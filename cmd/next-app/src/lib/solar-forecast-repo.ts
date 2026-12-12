@@ -7,7 +7,7 @@ import type {
   SolarForecastIntervalDTO,
 } from './solar-forecast-wasm';
 
-export type SolarForecastCohort = 'same_day' | 'day_ahead';
+export type SolarForecastCohort = 'same_day' | 'day_ahead' | 'later_days';
 
 export type CompactIntervalTuple =
   | [number, number, number]
@@ -16,6 +16,7 @@ export type CompactIntervalTuple =
 export interface SolarForecastCorrectionSummary {
   sameDay?: SolarForecastCorrectionDTO;
   dayAhead?: SolarForecastCorrectionDTO;
+  laterDays?: SolarForecastCorrectionDTO;
 }
 
 export interface SolarForecastCacheRow {
@@ -368,6 +369,7 @@ export class SolarForecastRepo {
    * `SolarForecastHistory.pastForecast` rules:
    * - `same_day`: `hourLocalDay === fetchLocalDay && fetchedAtSec <= hourStartSec`
    * - `day_ahead`: `hourLocalDay === addDays(fetchLocalDay, 1)`
+   * - `later_days`: `hourLocalDay === addDays(fetchLocalDay, 2)`
    * - Existing hours are only overwritten when `fetchedAtSec > existing.fetchedAt`.
    */
   async upsertHistoryCohorts(
@@ -382,6 +384,11 @@ export class SolarForecastRepo {
     const fetchLocalDay = formatSiteDate(new Date(fetchedAtSec * 1000), timeZone);
     const nextLocalDay = formatSiteDate(
       addDaysInSiteTimezone(parseSiteLocalDateToMidnight(fetchLocalDay, timeZone), 1, timeZone),
+      timeZone,
+    );
+
+    const laterLocalDay = formatSiteDate(
+      addDaysInSiteTimezone(parseSiteLocalDateToMidnight(fetchLocalDay, timeZone), 2, timeZone),
       timeZone,
     );
 
@@ -410,6 +417,16 @@ export class SolarForecastRepo {
         let bucket = buckets.get(key);
         if (!bucket) {
           bucket = { cohort: 'day_ahead', localDay: hourLocalDay, hours: {} };
+          buckets.set(key, bucket);
+        }
+        bucket.hours[hourKey] = entry;
+      }
+
+      if (hourLocalDay === laterLocalDay) {
+        const key = `later_days:${hourLocalDay}`;
+        let bucket = buckets.get(key);
+        if (!bucket) {
+          bucket = { cohort: 'later_days', localDay: hourLocalDay, hours: {} };
           buckets.set(key, bucket);
         }
         bucket.hours[hourKey] = entry;
@@ -451,6 +468,7 @@ export class SolarForecastRepo {
   ): Promise<{
     sameDayPastForecast: SolarForecastHourEnergy[];
     dayAheadPastForecast: SolarForecastHourEnergy[];
+    laterDaysPastForecast: SolarForecastHourEnergy[];
   }> {
     const res = await this.db.query<RawHistoryRow>(
       `SELECT cohort, hours
@@ -463,9 +481,11 @@ export class SolarForecastRepo {
 
     const sameDayMap = new Map<number, number>();
     const dayAheadMap = new Map<number, number>();
+    const laterDaysMap = new Map<number, number>();
 
     for (const row of res.rows) {
-      const target = row.cohort === 'same_day' ? sameDayMap : dayAheadMap;
+      const target =
+        row.cohort === 'same_day' ? sameDayMap : row.cohort === 'later_days' ? laterDaysMap : dayAheadMap;
       const hours = row.hours ?? {};
       for (const [hourKey, entry] of Object.entries(hours)) {
         const hourStartSec = Number(hourKey);
@@ -489,6 +509,7 @@ export class SolarForecastRepo {
     return {
       sameDayPastForecast: toSortedList(sameDayMap),
       dayAheadPastForecast: toSortedList(dayAheadMap),
+      laterDaysPastForecast: toSortedList(laterDaysMap),
     };
   }
 

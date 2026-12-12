@@ -273,9 +273,11 @@ describe('PWUsageCore Wasm bridge', () => {
             acClipKw: 5.5,
             sameDayPastForecast,
             dayAheadPastForecast,
+            laterDaysPastForecast: [],
             actuals,
         });
 
+        expect(corrected.laterDays.samples).toBe(0);
         expect(corrected.sameDay.samples).toBe(6);
         expect(corrected.sameDay.fallbackFactor).toBeCloseTo(0.8, 3);
         expect(corrected.dayAhead.fallbackFactor).toBeCloseTo(1.28, 3);
@@ -489,6 +491,7 @@ describe('PWUsageCore Wasm bridge', () => {
             timeZone: 'UTC',
             sameDayPastForecast: [],
             dayAheadPastForecast: [],
+            laterDaysPastForecast: [],
             actuals: [],
         })).rejects.toBeInstanceOf(PWUsageCoreWasmError);
     });

@@ -109,6 +109,7 @@ describe('solar-forecast-service', () => {
     }));
     const sameDayPastForecast = actuals.map(({ hourStartSec }) => ({ hourStartSec, energyWh: 4000 }));
     const dayAheadPastForecast = actuals.map(({ hourStartSec }) => ({ hourStartSec, energyWh: 2500 }));
+    const laterDaysPastForecast: typeof dayAheadPastForecast = [];
     const upsertCache = vi.fn<SolarForecastRepo['upsertCache']>()
       .mockImplementation(async row => ({
         ...row,
@@ -127,7 +128,7 @@ describe('solar-forecast-service', () => {
         releaseRefreshLease: vi.fn().mockResolvedValue(undefined),
         reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
         upsertHistoryCohorts: vi.fn().mockResolvedValue(undefined),
-        readHistoryCohorts: vi.fn().mockResolvedValue({ sameDayPastForecast, dayAheadPastForecast }),
+        readHistoryCohorts: vi.fn().mockResolvedValue({ sameDayPastForecast, dayAheadPastForecast, laterDaysPastForecast }),
         upsertCache,
       } as unknown as SolarForecastServiceDeps['forecastRepo'],
       openMeteoClient: new OpenMeteoClient({ fetchImpl, apiKey: null }),
@@ -433,7 +434,7 @@ describe('solar-forecast-service', () => {
         releaseRefreshLease: vi.fn().mockResolvedValue(undefined),
         reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
         upsertHistoryCohorts: vi.fn().mockResolvedValue(undefined),
-        readHistoryCohorts: vi.fn().mockResolvedValue({ sameDayPastForecast: [], dayAheadPastForecast: [] }),
+        readHistoryCohorts: vi.fn().mockResolvedValue({ sameDayPastForecast: [], dayAheadPastForecast: [], laterDaysPastForecast: [] }),
         upsertCache: vi.fn().mockResolvedValue(savedRow),
       } as unknown as SolarForecastServiceDeps['forecastRepo'],
       openMeteoClient: { forecast: forecastMock } as unknown as SolarForecastServiceDeps['openMeteoClient'],
@@ -444,6 +445,7 @@ describe('solar-forecast-service', () => {
       correctForecastWasm: vi.fn().mockResolvedValue({
         sameDay: { hourFactors: {}, fallbackFactor: 1, samples: 0 },
         dayAhead: { hourFactors: {}, fallbackFactor: 1, samples: 0 },
+        laterDays: { hourFactors: {}, fallbackFactor: 1, samples: 0 },
         intervals: [{ periodStart: 1795867200, periodEnd: 1795870800, powerKw: 3.0 }],
       }),
     };
@@ -469,7 +471,7 @@ describe('solar-forecast-service', () => {
         releaseRefreshLease: vi.fn().mockResolvedValue(undefined),
         reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
         upsertHistoryCohorts: vi.fn().mockResolvedValue(undefined),
-        readHistoryCohorts: vi.fn().mockResolvedValue({ sameDayPastForecast: [], dayAheadPastForecast: [] }),
+        readHistoryCohorts: vi.fn().mockResolvedValue({ sameDayPastForecast: [], dayAheadPastForecast: [], laterDaysPastForecast: [] }),
         upsertCache,
       } as unknown as SolarForecastServiceDeps['forecastRepo'],
       openMeteoClient: {
@@ -484,6 +486,7 @@ describe('solar-forecast-service', () => {
       correctForecastWasm: vi.fn().mockResolvedValue({
         sameDay: { hourFactors: {}, fallbackFactor: 1, samples: 0 },
         dayAhead: { hourFactors: {}, fallbackFactor: 1, samples: 0 },
+        laterDays: { hourFactors: {}, fallbackFactor: 1, samples: 0 },
         intervals: [{ periodStart: 1795867200, periodEnd: 1795870800, powerKw: 3.0 }],
       }),
     };
@@ -494,5 +497,49 @@ describe('solar-forecast-service', () => {
       expect.objectContaining({ layoutUpdatedAt: new Date('2026-11-20T01:02:03.456Z') }),
     );
     expect(result).toEqual({ status: 'none' });
+  });
+
+  it('refresh passes laterDaysPastForecast to correction and stores laterDays in the summary', async () => {
+    const layoutRow = makeLayoutRow();
+    const now = new Date('2026-11-28T12:00:00Z');
+    const laterDaysPastForecast = [{ hourStartSec: 1795867200, energyWh: 1234 }];
+    const laterDays = { hourFactors: { 12: 0.9 }, fallbackFactor: 0.9, samples: 3 };
+    const upsertCache = vi.fn().mockResolvedValue(null);
+    const correctForecastWasm = vi.fn().mockResolvedValue({
+      sameDay: { hourFactors: {}, fallbackFactor: 1, samples: 0 },
+      dayAhead: { hourFactors: {}, fallbackFactor: 1, samples: 0 },
+      laterDays,
+      intervals: [{ periodStart: 1795867200, periodEnd: 1795870800, powerKw: 3.0 }],
+    });
+    const deps: SolarForecastServiceDeps = {
+      layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(layoutRow) },
+      forecastRepo: {
+        acquireRefreshLease: vi.fn().mockResolvedValue(true),
+        releaseRefreshLease: vi.fn().mockResolvedValue(undefined),
+        reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
+        upsertHistoryCohorts: vi.fn().mockResolvedValue(undefined),
+        readHistoryCohorts: vi.fn().mockResolvedValue({
+          sameDayPastForecast: [], dayAheadPastForecast: [], laterDaysPastForecast,
+        }),
+        upsertCache,
+      } as unknown as SolarForecastServiceDeps['forecastRepo'],
+      openMeteoClient: {
+        forecast: vi.fn().mockResolvedValue({
+          utc_offset_seconds: 0,
+          hourly_units: {},
+          hourly: { time: [1795867200], shortwave_radiation: [500], direct_normal_irradiance: [600], diffuse_radiation: [100] },
+        }),
+      } as unknown as SolarForecastServiceDeps['openMeteoClient'],
+      readActuals: vi.fn().mockResolvedValue([]),
+      computeForecastWasm: vi.fn().mockResolvedValue([{ periodStart: 1795867200, periodEnd: 1795870800, powerKw: 3.2 }]),
+      correctForecastWasm,
+    };
+
+    await refreshSolarForecastForSite(site, now, deps);
+
+    expect(correctForecastWasm).toHaveBeenCalledWith(expect.objectContaining({ laterDaysPastForecast }));
+    expect(upsertCache).toHaveBeenCalledWith(
+      expect.objectContaining({ correctionSummary: expect.objectContaining({ laterDays }) }),
+    );
   });
 });

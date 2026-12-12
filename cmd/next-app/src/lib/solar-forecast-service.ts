@@ -377,6 +377,7 @@ export async function refreshSolarForecastForSite(
         acClipKw: config.layout.acClipKw,
         sameDayPastForecast: cohorts.sameDayPastForecast,
         dayAheadPastForecast: cohorts.dayAheadPastForecast,
+        laterDaysPastForecast: cohorts.laterDaysPastForecast,
         actuals,
       });
 
@@ -411,6 +412,7 @@ export async function refreshSolarForecastForSite(
         correctionSummary: {
           sameDay: corrected.sameDay,
           dayAhead: corrected.dayAhead,
+          laterDays: corrected.laterDays,
         },
         correctedAt: now,
         actualsThrough: maxActualHourSec !== null ? new Date((maxActualHourSec + 3600) * 1000) : null,

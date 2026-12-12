@@ -36,13 +36,13 @@ transition. The web Wasm tests exercise the UTC request edges in Honolulu, Sydne
   revision bypasses the old batch, and the foreground drops the old publication when it reads
   the new setup. A matching fresh automatic refresh reuses the batch. A manual Smart Shift
   refresh can still request weather, subject to the same provider backoff and budget.
-- Both use separate same-day and day-ahead correction. Five complete samples are needed for an
+- Both use separate same-day, day-ahead and later-days correction. Five complete samples are needed for an
   hour-specific factor. Fewer use the cohort-wide factor when available. With no eligible pairs,
   the factor is 1. The phone keeps enough raw captures for day-ahead training on the earliest
   eligible site-local day, including across DST.
-- The phone adds a later-day cohort for leads of two days and beyond, trained only from captures
-  fetched two site-local days before the target. With no later-day pairs those hours stay raw; they
-  never fall back to day-ahead factors. Each phone batch keeps 72 hours of raw history per fetch.
+- The later-days cohort covers leads of two days and beyond, trained only from captures fetched
+  two site-local days before the target (the web stores them as `later_days` history rows). With no
+  later-days pairs those hours stay raw; they never fall back to day-ahead factors. Each phone batch keeps 72 hours of raw history per fetch.
 
 ## Independent refreshes
 
