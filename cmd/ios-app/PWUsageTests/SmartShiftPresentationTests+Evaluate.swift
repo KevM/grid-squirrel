@@ -77,7 +77,8 @@ extension SmartShiftPresentationTests {
                           balanceSourceTime: oakridge.now, billingCycleEnd: Self.at(48),
                           currencyCode: "USD", timeZone: "UTC"))
         let assumptions = try #require(evaluation.result.comparison).assumptions
-        let expectedAssumption = "Solar follows your solar forecast for the next 7 days, "
+        let expectedAssumption = "Solar follows your solar forecast for the next 3 days, "
+            + "then a mix of your forecast and your last four weeks through day 7, "
             + "then your last four weeks through the bill date."
         #expect(assumptions.contains(expectedAssumption))
         #expect(assumptions.contains(

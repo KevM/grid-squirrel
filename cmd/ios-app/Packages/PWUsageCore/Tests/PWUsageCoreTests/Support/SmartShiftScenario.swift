@@ -155,10 +155,29 @@ struct SmartShiftReference {
                     ? fixture.forecast[0].periodEnd
                     : min(fixture.forecast[0].periodEnd, fixture.now.addingTimeInterval(7 * 86400))
                 forecastHours = overlap(tariff.start, tariff.end, start, min(end, cutoff))
+                // Forecast days mix with history by day weight; mode 3 has no history, so the forecast stands alone.
+                for (day, weight) in forecastDayWeights(start: start, cutoff: min(end, cutoff), tariff: tariff) {
+                    let mixed = fixture.mode == 3 ? 1 : weight
+                    result[bank] += day * (mixed * (sun - fixture.home - fixture.battery) + (1 - mixed) * history)
+                }
             }
-            result[bank] += (hours - forecastHours) * history + forecastHours * (sun - fixture.home - fixture.battery)
+            result[bank] += (hours - forecastHours) * history
         }
         return result
+    }
+    /// Hours of the forecast window inside `tariff`, split by site-local day counted from the projection
+    /// start, each with that day's forecast weight (days 1-3 full, 4-5 three quarters, 6-7 half, then history).
+    func forecastDayWeights(start: Date, cutoff: Date, tariff: LoadTimingTariffSegment) -> [(Double, Double)] {
+        let weights = [1.0, 1, 1, 0.75, 0.75, 0.5, 0.5]
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: scenario.zone) ?? .gmt
+        let first = calendar.startOfDay(for: scenario.projectionStart)
+        return (0 ... weights.count).map { day in
+            let from = calendar.date(byAdding: .day, value: day, to: first) ?? first
+            let to = calendar.date(byAdding: .day, value: day + 1, to: first) ?? first
+            let hours = max(0, min(to, tariff.end, cutoff).timeIntervalSince(max(from, tariff.start, start))) / 3600
+            return (hours, day < weights.count ? weights[day] : 0)
+        }
     }
     func draws(start: Date, until cutoff: Date) -> [Double] {
         let fixture = scenario

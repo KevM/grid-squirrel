@@ -24,6 +24,15 @@ public enum LoadTimingForecastEstimator {
     public static let observedIntervalDuration: TimeInterval = 5 * 60
     /// How far ahead the solar forecast drives the projection; site history takes over after it.
     static let forecastWindow: TimeInterval = 7 * 86_400
+    /// How much of each forecast day Smart Shift trusts over the site's grid history, by site-local
+    /// calendar day from now (index 0 is today); history only after the last entry. The lead-time
+    /// backtest in docs/superpowers/specs/2026-12-12-week-ahead-solar-design.md ("Evidence") shows
+    /// the forecast beating history through day 3 and fading to a coin flip by days 6-7.
+    static let forecastDayWeights: [Double] = [1, 1, 1, 0.75, 0.75, 0.5, 0.5]
+    /// The day indexes where the weight changes, including the switch to history after the last one.
+    static let forecastWeightChangeDays: [Int] =
+        forecastDayWeights.indices.dropFirst().filter { forecastDayWeights[$0] != forecastDayWeights[$0 - 1] }
+            + [forecastDayWeights.count]
     /// How far below zero a cloudy week may leave a bank a start dips into.
     public static let safetyShortfallKwh = 3.0
     /// How far each forecast interval moves from `pv_estimate` toward `pv_estimate10`
@@ -128,8 +137,8 @@ public enum LoadTimingForecastEstimator {
                 "Typical household and battery behavior follows the historical local-time profile.",
                 "Battery behavior is assumed unchanged by this added load."
             ] + (context.hasGridHistory
-                ? ["Solar follows your solar forecast for the next 7 days, then your last four weeks "
-                    + "through the bill date.",
+                ? ["Solar follows your solar forecast for the next 3 days, then a mix of your forecast "
+                    + "and your last four weeks through day 7, then your last four weeks through the bill date.",
                     safetyAssumption]
                 : [])
         case .history:
