@@ -44,6 +44,7 @@ import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/lib/smart-shi
 import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
 import { parseSiteTab, type SiteTabId } from '@/lib/site-tabs';
 import { historyEarliestDate } from '@/lib/history-days-urls';
+import { touchSiteActivity } from '@/lib/full-history/site-activity';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
@@ -163,6 +164,9 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     if (result.status === 'needs-setup') {
         return <SiteSetup siteId={id} />;
     }
+
+    // A signed-in render of the dashboard counts as opening the site (every tab). The sign-in and access screens above never reach here.
+    await touchSiteActivity(id);
 
     const {
         site,

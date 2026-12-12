@@ -89,6 +89,19 @@ and setup alongside AI apps and integration tokens.
 The TRMNL energy chart shows today's solar forecast as a dotted line when a
 usable forecast is cached. Forecast refreshes run after the markup response.
 
+## Active days and full history
+
+A site counts one active day for each site-local date on which a person opens it. The web
+dashboard counts a signed-in render of `/site/[id]` (every tab; sign-in and access screens don't
+count), and the iOS app calls `POST /api/site/[id]/activity` when it comes to the foreground with the
+site selected. Widgets, Live Activities, `/power`, TRMNL, MCP and crons never count. A site with no
+time zone is not counted. The first counted day also starts the solar layout scan when the site has
+no scan row yet; an existing row is left alone. A failed count or scan start is logged as
+`site.activity.failed` and never fails the page or the route. The route returns the full-history
+access state (`{ version: 1, access }`). See
+[`src/lib/full-history/README.md`](src/lib/full-history/README.md) and the
+[design](../../docs/superpowers/specs/2026-12-12-full-history-opt-in-design.md).
+
 ## Integration Tokens
 
 Create an integration token under **Site Settings → Connections** to read the

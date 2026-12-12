@@ -16,3 +16,6 @@ Design: `docs/superpowers/specs/2026-12-12-full-history-opt-in-design.md`.
   `readHistoryAccess` (one query per site; `null` when the site is missing or has no timezone).
 - `history-access.test.ts` — unit tests of the rules. `history-access.postgres.test.ts` — `readHistoryAccess`
   against the migrated schema: each blocker, the precedence, loaded-back in site-local time.
+- `site-activity.ts` — `touchSiteActivity` (the web render and `POST /api/site/[id]/activity`): counts the
+  site-local day once, starts the solar layout scan on the first counted day, then returns the access state.
+  `recordSiteActivity` is the count alone. `site-activity.postgres.test.ts` covers both on the migrated schema.

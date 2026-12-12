@@ -14,6 +14,7 @@ const {
     reauthMock,
     readCurrentBillingMock,
     getEvForecastMock,
+    touchActivityMock,
     jobCookies,
 } = vi.hoisted(() => ({
     loadMock: vi.fn(),
@@ -28,6 +29,7 @@ const {
     reauthMock: vi.fn(),
     readCurrentBillingMock: vi.fn(),
     getEvForecastMock: vi.fn(),
+    touchActivityMock: vi.fn(),
     // Smart Shift pick cookies by name; every other cookie reads as a session token.
     jobCookies: {} as Record<string, string>,
 }));
@@ -53,6 +55,7 @@ vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock })
 vi.mock('@/lib/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
 vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
 vi.mock('@/lib/smart-shift-service', () => ({ evaluateSmartShiftForSite: evaluateSmartShiftMock }));
+vi.mock('@/lib/full-history/site-activity', () => ({ touchSiteActivity: touchActivityMock }));
 vi.mock('@/lib/current-billing-service', () => ({ readCurrentBilling: readCurrentBillingMock }));
 vi.mock('@/lib/ev-calendar/ev-calendar-forecast-service', () => ({
     getEvCalendarForecastForSite: getEvForecastMock,
@@ -328,6 +331,34 @@ describe('site page tabs', () => {
     it('smart-shift passes no pick when the browser has no cookie', async () => {
         await render('smart-shift');
         expect(evaluateSmartShiftMock).toHaveBeenCalledWith('s1', expect.objectContaining({ jobPick: null }));
+    });
+});
+
+describe('site page activity', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        reauthMock.mockResolvedValue(null);
+        touchActivityMock.mockResolvedValue(null);
+        loadMock.mockResolvedValue(readyResult('bill'));
+    });
+
+    it('counts a visit only for a signed-in viewer', async () => {
+        await SitePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({}) });
+        expect(touchActivityMock).toHaveBeenCalledWith('s1');
+
+        touchActivityMock.mockClear();
+        await SitePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({ view: 'history' }) });
+        expect(touchActivityMock).toHaveBeenCalledTimes(1);
+
+        touchActivityMock.mockClear();
+        reauthMock.mockResolvedValue('signed-out');
+        await SitePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({}) });
+        expect(touchActivityMock).not.toHaveBeenCalled();
+
+        reauthMock.mockResolvedValue(null);
+        loadMock.mockResolvedValue({ status: 'unauthorized' });
+        await SitePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({}) });
+        expect(touchActivityMock).not.toHaveBeenCalled();
     });
 });
 

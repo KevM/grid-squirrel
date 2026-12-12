@@ -23,6 +23,9 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   screens, inline live-refresh failures, background refresh exceptions.
 - `/api/site/[id]/power` and `/api/site/[id]/days/today/refresh`: request outcome/duration, today's
   refresh outcome (`mobile.history.checked`) and Tesla refresh events.
+- `/api/site/[id]/activity` (POST): request outcome/duration only (no success event). The
+  web dashboard counts the same day without a route, so a failed count or scan start shows up as
+  `site.activity.failed` (`warn`, `siteId` and the error) from either path.
 - `/auth/tesla-callback`: sign-in outcome, request completion/redirect/failure.
 - All `/api/cron/*` routes: request outcomes, job summaries and failures.
 - Tesla refreshes inside those routes: start/success/failure, lock contention,
