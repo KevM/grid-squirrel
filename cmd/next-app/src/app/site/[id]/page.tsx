@@ -8,7 +8,7 @@ import { callbackPathWithQuery } from '@/lib/callback-path';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
 import { UserRepo } from '@/lib/user-repo';
-import { observePage, setLogContext } from '@/lib/observability';
+import { errorFields, logEvent, observePage, setLogContext } from '@/lib/observability';
 import { SiteRepo } from '@/lib/site-repo';
 import { SiteService } from '@/lib/site-service';
 import { cookies } from 'next/headers';
@@ -166,7 +166,12 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     }
 
     // A signed-in render of the dashboard counts as opening the site (every tab). The sign-in and access screens above never reach here.
-    await touchSiteActivity(id);
+    // Counting is best effort: a failure is logged and the dashboard still renders.
+    try {
+        await touchSiteActivity(id);
+    } catch (error) {
+        logEvent('warn', 'site.activity.failed', { siteId: id, ...errorFields(error) });
+    }
 
     const {
         site,

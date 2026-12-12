@@ -15,6 +15,7 @@ const {
     readCurrentBillingMock,
     getEvForecastMock,
     touchActivityMock,
+    logEventMock,
     jobCookies,
 } = vi.hoisted(() => ({
     loadMock: vi.fn(),
@@ -30,6 +31,7 @@ const {
     readCurrentBillingMock: vi.fn(),
     getEvForecastMock: vi.fn(),
     touchActivityMock: vi.fn(),
+    logEventMock: vi.fn(),
     // Smart Shift pick cookies by name; every other cookie reads as a session token.
     jobCookies: {} as Record<string, string>,
 }));
@@ -55,6 +57,10 @@ vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock })
 vi.mock('@/lib/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
 vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
 vi.mock('@/lib/smart-shift-service', () => ({ evaluateSmartShiftForSite: evaluateSmartShiftMock }));
+vi.mock('@/lib/observability', async importOriginal => ({
+    ...(await importOriginal<typeof import('@/lib/observability')>()),
+    logEvent: logEventMock,
+}));
 vi.mock('@/lib/full-history/site-activity', () => ({ touchSiteActivity: touchActivityMock }));
 vi.mock('@/lib/current-billing-service', () => ({ readCurrentBilling: readCurrentBillingMock }));
 vi.mock('@/lib/ev-calendar/ev-calendar-forecast-service', () => ({
@@ -340,6 +346,13 @@ describe('site page activity', () => {
         reauthMock.mockResolvedValue(null);
         touchActivityMock.mockResolvedValue(null);
         loadMock.mockResolvedValue(readyResult('bill'));
+    });
+
+    it('still renders the dashboard when counting fails', async () => {
+        touchActivityMock.mockRejectedValue(new Error('database unavailable'));
+        const tree = await SitePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({}) });
+        expect(findTabs(tree as ReactNode)).not.toBeNull();
+        expect(logEventMock).toHaveBeenCalledWith('warn', 'site.activity.failed', expect.objectContaining({ siteId: 's1' }));
     });
 
     it('counts a visit only for a signed-in viewer', async () => {
