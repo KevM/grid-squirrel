@@ -38,7 +38,10 @@ scan loads.
 - Counting background traffic as use. Widgets, Live Activities, TRMNL screens, MCP tools and crons read
   live data without anyone looking. If they counted, a widget installed once would earn the offer.
 - Stopping walks that are already under way. Users who have them did nothing wrong.
-- Nagging. The offer is not shown before the site qualifies.
+- Nagging. No banners, cards or notifications before the site qualifies.
+- Hiding the gate. A site that hasn't opted in has only 14 days or so, which shows in Savings, Payback
+  and the history. Unexplained, that gap reads as a bug or as Tesla missing data.
+- Game language ("unlock", "earn", streaks). It's the user's own data; the reason is cost, said plainly.
 
 ## Approaches
 
@@ -124,7 +127,7 @@ One server function works out the state for a site; both apps read it:
 | State | Meaning |
 | --- | --- |
 | `covered` | Nothing older to load: the stored history already reaches the history start (`siteHistoryStart(installed, history_backfill_from)`), or the walk has finished. |
-| `locked` | Not yet qualified. Includes `activeDays` and `daysNeeded` (7), and `availableOn` when the 14-day rule is what's missing. |
+| `locked` | Not yet available. Includes `activeDays` and `daysNeeded` (7), `availableOn` when the 14-day rule is what's missing, and `blockedBy` (`rate_plan`, `tesla` or `no_data`) when the site qualifies but the walk couldn't start. |
 | `available` | Qualified, not opted in, and the walk could run: show the offer. |
 | `loading` | Opted in (or grandfathered) and the walk is not finished. Includes the oldest loaded day, so the apps can say how far back it has reached. |
 
@@ -133,7 +136,7 @@ offer. A site qualifies when `active_days >= 7 AND first_active_on <= today - 14
 
 The offer is shown only when the walk could actually start: the same prerequisites `findSites` checks
 (a time zone, a usable Tesla connection, a rate plan, at least one stored day). A qualified site missing
-one stays `locked`, so nobody opts in and then watches "Loading history" go nowhere. A missing Tesla
+one stays `locked` with `blockedBy` set, so nobody opts in and then watches "Loading history" go nowhere. A missing Tesla
 connection is already handled by the reconnect prompts. Put those prerequisites in one SQL fragment
 shared by `findSites` and the state function, with the cron gate covered by the parity test.
 
@@ -176,9 +179,30 @@ Copy follows `docs/voice-and-terms.md`: plain, benefit first, no exclamation mar
   background over a few hours." One button: "Load history".
 - **`loading`:** the card becomes a quiet status line: "Loading history, back to {oldest month year} so
   far." It disappears at `covered`.
-- **`locked` and `covered`:** no card.
+- **`locked`:** no card, no banner. The gate is explained only where the missing history shows (below).
+- **`covered`:** nothing.
 
-Placement:
+**Being open about the gate.** The owner chose to say plainly why older history isn't there yet, at the
+point of need only. Each place where a site's history runs out shows one quiet line with the progress:
+
+- "Older history loads once you've used PWUsage on 7 days. 3 so far."
+- When the days are met and only the 14-day rule is left: "Older history is available from {availableOn}."
+- When `blockedBy` is set, the line names the fix instead: "Add your rate plan to load older history"
+  (`rate_plan`, linking to the rate plan setup). For `tesla` the existing reconnect prompt already shows,
+  so the line just says older history loads after reconnecting. For `no_data` show nothing.
+- Where the reason fits (the iOS row's detail, the web settings entry), one sentence says why: PWUsage is
+  free, and loading years of Tesla data has a real cost, so it loads once you're settled in.
+
+Where the line appears:
+
+- iOS: the "Older History" row on the Solar System screen (its status line).
+- Web: where the history view's day list or year picker reaches the oldest stored day, and in the
+  Savings and Payback panels when their coverage starts after the install date.
+- Web site settings: the same line in the entry that holds the offer.
+
+When the state turns `available`, those lines become the Load action.
+
+Placement of the offer:
 
 - **Web:** on the site dashboard, below the solar setup banner (`SolarOnboardingBanner`) and in the same
   style.
@@ -210,11 +234,12 @@ so dismissing it never loses it: in the web site settings page, and in the iOS "
   foreground. Widgets, Live Activities, TRMNL and MCP don't count.
 - No guaranteed year before the opt-in: 14 days plus whatever the scan loads.
 - The iOS "Older History" Load becomes the opt-in, and the phone-driven walk is removed.
+- Be open about the gate, but only where the missing history shows: one quiet line with progress, no
+  banners or notifications before the site qualifies, and no game language.
 
 ## Calls I made (the owner can change them)
 
 - Walks already started keep running (grandfathered).
-- The offer is hidden until the site qualifies, with no "N more days" teaser.
 - Any member of a shared site counts toward it and may opt in.
 - The web card and the iOS accessory offer are dismissible per device; web site settings and the iOS
   "Older History" row always keep the offer.
