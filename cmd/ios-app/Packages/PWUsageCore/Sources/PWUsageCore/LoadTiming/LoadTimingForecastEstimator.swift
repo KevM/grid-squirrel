@@ -28,7 +28,8 @@ public enum LoadTimingForecastEstimator {
     /// calendar day from now (index 0 is today); history only after the last entry. The lead-time
     /// backtest in docs/superpowers/specs/2026-12-12-week-ahead-solar-design.md ("Evidence") shows
     /// the forecast beating history through day 3 and fading to a coin flip by days 6-7.
-    static let forecastDayWeights: [Double] = [1, 1, 1, 0.75, 0.75, 0.5, 0.5]
+    /// The Home week card shades its bars by the same table, so what people see matches what Smart Shift trusts.
+    public static let forecastDayWeights: [Double] = [1, 1, 1, 0.75, 0.75, 0.5, 0.5]
     /// The day indexes where the weight changes, including the switch to history after the last one.
     static let forecastWeightChangeDays: [Int] =
         forecastDayWeights.indices.dropFirst().filter { forecastDayWeights[$0] != forecastDayWeights[$0 - 1] }

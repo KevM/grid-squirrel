@@ -55,13 +55,14 @@ struct WeekSolarOutlookTests {
         #expect(abs((outlook.days.first?.solarKwh ?? 0) - 24) < 1e-9)
     }
 
-    @Test("Days four to seven are faded")
-    func fadesDaysFourToSeven() throws {
+    @Test("Each day carries Smart Shift's trust in its forecast; day +7 takes the last tier")
+    func forecastWeightsFollowSmartShift() throws {
         let intervals = Self.hourly(from: Self.local(2026, 12, 12), to: Self.local(2026, 12, 20), kilowatts: 1)
         let outlook = try #require(WeekSolarOutlook(
             intervals: intervals, usualDailyUseKwh: nil, timeZone: Self.chicago, now: Self.now
         ))
-        #expect(outlook.days.map(\.isFaded) == [false, false, false, true, true, true, true])
+        #expect(outlook.days.map(\.forecastWeight) == [1, 1, 0.75, 0.75, 0.5, 0.5, 0.5])
+        #expect(outlook.days.map(\.isFaded) == [false, false, true, true, true, true, true])
     }
 
     @Test("A day the forecast ends inside is kept but marked incomplete")

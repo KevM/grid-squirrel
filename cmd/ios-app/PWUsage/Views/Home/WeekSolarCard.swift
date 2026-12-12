@@ -2,14 +2,15 @@ import Charts
 import PWUsageCore
 import SwiftUI
 
-/// The Home "Next 7 days" card: one bar per forecast day in the solar colour, faded for the less
-/// certain days, with a dark tick at the household's usual daily use. Each bar opens that day's screen.
+/// The Home "Next 7 days" card: one bar per forecast day in the solar colour, lighter the less Smart Shift
+/// trusts that day's forecast, with a dark tick at the household's usual daily use. Each bar opens that day's screen.
 struct WeekSolarCard: View {
     let outlook: WeekSolarOutlook
     let coordinator: DashboardCoordinator
     let timeZone: TimeZone
 
-    private static let fadedOpacity = 0.55
+    /// The legend's steps: one swatch per distinct trust tier, lightest last.
+    private static let certaintyTiers = Array(Set(LoadTimingForecastEstimator.forecastDayWeights)).sorted(by: >)
     private static let chartHeight: CGFloat = 150
     /// The tick's thickness as a share of the tallest value, so it reads as a line at any scale.
     private static let tickShare = 0.025
@@ -48,7 +49,7 @@ struct WeekSolarCard: View {
             ForEach(outlook.days, id: \.dayStart) { day in
                 BarMark(x: .value("Day", Self.key(day)),
                         y: .value("Solar kWh", day.solarKwh))
-                    .foregroundStyle(DayChartSeries.solar.color.opacity(day.isFaded ? Self.fadedOpacity : 1))
+                    .foregroundStyle(DayChartSeries.solar.color.opacity(day.forecastWeight))
                     .annotation(position: .top, spacing: 2) {
                         Text(Int(day.solarKwh.rounded()), format: .number)
                             .font(.caption2.monospacedDigit())
@@ -115,9 +116,13 @@ struct WeekSolarCard: View {
                 }
             }
             if outlook.days.contains(where: \.isFaded) {
-                legendItem("Less certain") {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(DayChartSeries.solar.color.opacity(Self.fadedOpacity)).frame(width: 10, height: 10)
+                legendItem("Less certain further out") {
+                    HStack(spacing: 1) {
+                        ForEach(Self.certaintyTiers, id: \.self) { weight in
+                            Rectangle().fill(DayChartSeries.solar.color.opacity(weight)).frame(width: 5, height: 10)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 2))
                 }
             }
         }

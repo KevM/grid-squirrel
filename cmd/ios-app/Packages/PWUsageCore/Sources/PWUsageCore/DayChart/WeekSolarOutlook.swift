@@ -10,8 +10,11 @@ public struct WeekSolarOutlook: Equatable, Sendable {
     public struct Day: Equatable, Sendable {
         public let dayStart: Date
         public let solarKwh: Double
-        /// Days +4 to +7 are drawn faded: the forecast is less certain that far out.
-        public let isFaded: Bool
+        /// How much Smart Shift trusts this day's forecast (`LoadTimingForecastEstimator.forecastDayWeights`,
+        /// indexed from today). Day +7 sits past Smart Shift's forecast window and takes the last tier.
+        public let forecastWeight: Double
+        /// Less than fully trusted: drawn lighter, and VoiceOver says so.
+        public var isFaded: Bool { forecastWeight < 1 }
         /// The forecast intervals contiguously cover the whole local day.
         public let isComplete: Bool
     }
@@ -22,7 +25,6 @@ public struct WeekSolarOutlook: Equatable, Sendable {
     public static let underDayFactor = 0.5
 
     private static let dayCount = 7
-    private static let firstFadedDayOffset = 4
 
     /// Covered days only, in order: tomorrow first.
     public let days: [Day]
@@ -60,13 +62,18 @@ public struct WeekSolarOutlook: Equatable, Sendable {
             days.append(Day(
                 dayStart: start,
                 solarKwh: solarKwh,
-                isFaded: offset >= Self.firstFadedDayOffset,
+                forecastWeight: Self.forecastWeight(dayOffset: offset),
                 isComplete: isComplete
             ))
         }
         guard days.contains(where: { $0.solarKwh > 0 }) else { return nil }
         self.days = days
         self.usualDailyUseKwh = usualDailyUseKwh
+    }
+
+    private static func forecastWeight(dayOffset: Int) -> Double {
+        let weights = LoadTimingForecastEstimator.forecastDayWeights
+        return weights[min(dayOffset, weights.count - 1)]
     }
 
     private var positiveUsualUse: Double? {

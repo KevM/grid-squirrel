@@ -10,7 +10,7 @@ planning context's half-hour home-kW pattern, and `expectedTotals` (solar kWh, u
 `PowerSparklines` builds recent and day-so-far normalized sparklines from `EnergyFlowDay` or
 `SiteDayRecord` flow slots for the Live power and Today so far tiles. `TodayEnergySnapshot+Sparklines.swift`
 gives the widget snapshot the same day-so-far sparklines. `WeekSolarOutlook` sums forecast intervals into
-per-site-local-day kWh for tomorrow through day +7 (days +4 to +7 faded, incomplete days flagged) and
+per-site-local-day kWh for tomorrow through day +7 (each day shaded by Smart Shift's forecast weight, incomplete days flagged) and
 compares them with usual daily use. `UsualDailyUse` is that usual daily use: the median home kWh of
 the last 28 complete days from on-device history, nil under seven days. The iOS Home preview, Live
 power card, Today so far card and day screen render these. Nothing here fetches data or formats text.
