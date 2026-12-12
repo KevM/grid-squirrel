@@ -177,9 +177,10 @@ Copy follows `docs/voice-and-terms.md`: plain, benefit first, no exclamation mar
 
 - **`available`:** a card. Title "Load your full history". Body along the lines of "Bring in your energy
   history back to {install month year}, so Savings and Payback cover every year. It loads in the
-  background over a few hours." One button: "Load history".
-- **`loading`:** the card becomes a quiet status line: "Loading history, back to {oldest month year} so
-  far." It disappears at `covered`.
+  background and can take up to a day." One button: "Load history".
+- **`loading`:** the card becomes a quiet status line: "Loading history, about {40}% done. This can take
+  up to a day." ("Loading history. This can take up to a day." before the walk has a position.) It
+  disappears at `covered`.
 - **`locked`:** no card, no banner. The gate is explained only where the missing history shows (below).
 - **`covered`:** nothing.
 
@@ -212,6 +213,19 @@ Placement of the offer:
 
 The web card and the iOS accessory's offer can be dismissed on that device. The offer stays reachable,
 so dismissing it never loses it: in the web site settings page, and in the iOS "Full History" row.
+
+### Loading progress (added 2026-12-12)
+
+The walk loads at most 15 Tesla days per site every 10 minutes, so three years take about 12 hours.
+To keep that honest:
+
+- The access state carries `progress` (0 to 0.99, from `SiteHistoryBackfill.started_from`,
+  `checked_from` and the history start) while `loading`, and `completedAt` (the walk's `finished_at`)
+  at `covered`.
+- A read-only `GET /api/site/[id]/history/access` returns the state without counting a day. While a
+  loading indicator is on screen, both apps re-read it every 90 seconds.
+- When a walk finishes, each app shows "All your history is loaded, back to {Mar 2023}." once per device,
+  within 30 days of `completedAt`. iOS marks it seen only once it is on screen.
 
 ### Observability
 
