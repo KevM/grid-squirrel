@@ -41,6 +41,10 @@ struct WeekSolarPresentationTests {
         #expect(DashboardPresentation.weekSolarSummary(outlook) == "Up to about 33 kWh of solar a day")
     }
 
+    @Test func usualUseLineLabel() {
+        #expect(DashboardPresentation.weekSolarUsualLabel(31.6) == "Usual 32 kWh")
+    }
+
     @Test func voiceOverDayLabel() throws {
         let outlook = try outlook(kwh: [9, 40, 28, 28, 28, 28, 28], usual: 28)
         let label = DashboardPresentation.weekSolarDayLabel(

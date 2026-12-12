@@ -3,7 +3,8 @@ import PWUsageCore
 import SwiftUI
 
 /// The Home "Next 7 days" card: one bar per forecast day in the solar colour, lighter the less Smart Shift
-/// trusts that day's forecast, with a dark tick at the household's usual daily use. Each bar opens that day's screen.
+/// trusts that day's forecast, with one labelled line at the household's usual daily use. Each bar opens
+/// that day's screen.
 struct WeekSolarCard: View {
     let outlook: WeekSolarOutlook
     let coordinator: DashboardCoordinator
@@ -12,8 +13,6 @@ struct WeekSolarCard: View {
     /// The legend's steps: one swatch per distinct trust tier, lightest last.
     private static let certaintyTiers = Array(Set(LoadTimingForecastEstimator.forecastDayWeights)).sorted(by: >)
     private static let chartHeight: CGFloat = 150
-    /// The tick's thickness as a share of the tallest value, so it reads as a line at any scale.
-    private static let tickShare = 0.025
 
     /// The bar's category: the day itself, so two days never merge however the weekday is abbreviated.
     private static func key(_ day: WeekSolarOutlook.Day) -> String {
@@ -56,7 +55,7 @@ struct WeekSolarCard: View {
                             .foregroundStyle(.secondary)
                     }
             }
-            usualTicks
+            usualLine
         }
         .chartYScale(domain: 0 ... max(peak, 1) * 1.15)
         .chartYAxis(.hidden)
@@ -74,15 +73,18 @@ struct WeekSolarCard: View {
         .overlay { barLinks }
     }
 
-    /// One tick across each bar at the usual daily use; hidden when history is too thin to know it.
-    @ChartContentBuilder private var usualTicks: some ChartContent {
+    /// One line across the chart at the usual daily use, labelled with its value; hidden when history is
+    /// too thin to know it.
+    @ChartContentBuilder private var usualLine: some ChartContent {
         if let usual = outlook.usualDailyUseKwh, usual > 0 {
-            let half = max(peak, 1) * Self.tickShare / 2
-            ForEach(outlook.days, id: \.dayStart) { day in
-                BarMark(x: .value("Day", Self.key(day)),
-                        yStart: .value("Usual use", usual - half), yEnd: .value("Usual use", usual + half))
-                    .foregroundStyle(Color.primary)
-            }
+            RuleMark(y: .value("Usual use", usual))
+                .foregroundStyle(Color.primary.opacity(0.7))
+                .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                .annotation(position: .top, alignment: .trailing, spacing: 2) {
+                    Text(DashboardPresentation.weekSolarUsualLabel(usual))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
         }
     }
 
@@ -105,36 +107,22 @@ struct WeekSolarCard: View {
         }
     }
 
-    private var legend: some View {
-        HStack(spacing: 14) {
-            legendItem("Solar forecast") {
-                RoundedRectangle(cornerRadius: 2).fill(DayChartSeries.solar.color).frame(width: 10, height: 10)
-            }
-            if outlook.usualDailyUseKwh != nil {
-                legendItem("Usual daily use") {
-                    Capsule().fill(Color.primary).frame(width: 14, height: 3)
-                }
-            }
-            if outlook.days.contains(where: \.isFaded) {
-                legendItem("Less certain further out") {
-                    HStack(spacing: 1) {
-                        ForEach(Self.certaintyTiers, id: \.self) { weight in
-                            Rectangle().fill(DayChartSeries.solar.color.opacity(weight)).frame(width: 5, height: 10)
-                        }
+    /// Only the shading needs explaining: the bars are solar (the summary says so) and the usual-use line
+    /// carries its own label.
+    @ViewBuilder private var legend: some View {
+        if outlook.days.contains(where: \.isFaded) {
+            HStack(spacing: 5) {
+                HStack(spacing: 1) {
+                    ForEach(Self.certaintyTiers, id: \.self) { weight in
+                        Rectangle().fill(DayChartSeries.solar.color.opacity(weight)).frame(width: 5, height: 10)
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 2))
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 2))
+                Text("Lighter bars are less certain")
             }
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .accessibilityHidden(true)
-    }
-
-    private func legendItem(_ title: String, @ViewBuilder swatch: () -> some View) -> some View {
-        HStack(spacing: 5) {
-            swatch()
-            Text(title)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
         }
     }
 }

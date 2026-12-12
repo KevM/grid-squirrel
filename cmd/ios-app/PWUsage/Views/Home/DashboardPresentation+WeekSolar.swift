@@ -13,6 +13,11 @@ extension DashboardPresentation {
         return "Up to about \(Int(peak.rounded())) kWh of solar a day"
     }
 
+    /// The label on the chart's usual-use line: "Usual 32 kWh". It carries the unit for the bar values too.
+    static func weekSolarUsualLabel(_ usualDailyUseKwh: Double) -> String {
+        "Usual \(Int(usualDailyUseKwh.rounded())) kWh"
+    }
+
     /// One bar for VoiceOver: "Tuesday, about 9 kWh of solar, under your usual 28". Faded and partly covered
     /// days say so, since a bar's opacity and height carry that only for sighted readers.
     static func weekSolarDayLabel(
