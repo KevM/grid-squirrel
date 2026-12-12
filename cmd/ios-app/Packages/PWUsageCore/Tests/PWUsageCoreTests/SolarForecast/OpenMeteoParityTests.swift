@@ -45,8 +45,10 @@ struct OpenMeteoParityTests {
         await seedHistory(history, fingerprint: config.fingerprint, actuals: fixture.actuals)
         let corrected = try #require(await service.publication(for: request, actuals: fixture.actuals))
         let raw = try #require(await service.publication(for: request, actuals: []))
-        #expect(raw.coverage == DateInterval(start: fixture.coverageStart, end: fixture.coverageEnd))
-        #expect(raw.intervals.count == 97)
+        // iOS keeps every hour the response carries through day seven; the web fixture stops at
+        // coverageEnd. The matched hours both paths publish are the ones compared below.
+        #expect(raw.coverage.start == fixture.coverageStart)
+        #expect(raw.coverage.end > fixture.coverageEnd)
         #expect(raw.intervals.allSatisfy { $0.periodEnd.timeIntervalSince($0.periodStart) == 3600 })
         #expect(!raw.intervals.contains { $0.periodStart == fixture.missingHour })
         #expect(raw.correction == .identity)
@@ -57,9 +59,13 @@ struct OpenMeteoParityTests {
         #expect(sparse.correction.dayAheadFactors.isEmpty)
         #expect(sparse.correction.sameDaySamples == 1)
         #expect(sparse.correction.dayAheadSamples == 1)
-        expectPower(raw.intervals, matches: fixture.rawPowerKw)
-        expectPower(corrected.intervals, matches: fixture.correctedPowerKw)
-        expectPower(sparse.intervals, matches: fixture.correctedPowerKw)
+        let matched = { (intervals: [SolarForecastInterval]) in
+            intervals.filter { $0.periodEnd <= fixture.coverageEnd }
+        }
+        #expect(matched(raw.intervals).count == 97)
+        expectPower(matched(raw.intervals), matches: fixture.rawPowerKw)
+        expectPower(matched(corrected.intervals), matches: fixture.correctedPowerKw)
+        expectPower(matched(sparse.intervals), matches: fixture.correctedPowerKw)
         #expect(await harness.transport.requests.count == 1)
     }
 
