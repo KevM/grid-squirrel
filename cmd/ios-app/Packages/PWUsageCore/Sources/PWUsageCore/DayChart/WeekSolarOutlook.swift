@@ -53,11 +53,15 @@ public struct WeekSolarOutlook: Equatable, Sendable {
             let end = zone.startOfDay(addingDays: offset + 1, to: now)
             let covering = intervals.filter { $0.periodEnd > start && $0.periodStart < end }
             guard !covering.isEmpty else { continue }
+            let solarKwh = Self.kwh(covering, from: start, to: end)
+            let isComplete = Self.isComplete(covering, from: start, to: end)
+            // A night sliver at the end of the window is not a day worth a bar.
+            guard isComplete || solarKwh > 0 else { continue }
             days.append(Day(
                 dayStart: start,
-                solarKwh: Self.kwh(covering, from: start, to: end),
+                solarKwh: solarKwh,
                 isFaded: offset >= Self.firstFadedDayOffset,
-                isComplete: Self.isComplete(covering, from: start, to: end)
+                isComplete: isComplete
             ))
         }
         guard days.contains(where: { $0.solarKwh > 0 }) else { return nil }

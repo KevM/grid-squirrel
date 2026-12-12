@@ -485,7 +485,14 @@ export class SolarForecastRepo {
 
     for (const row of res.rows) {
       const target =
-        row.cohort === 'same_day' ? sameDayMap : row.cohort === 'later_days' ? laterDaysMap : dayAheadMap;
+        row.cohort === 'same_day'
+          ? sameDayMap
+          : row.cohort === 'day_ahead'
+            ? dayAheadMap
+            : row.cohort === 'later_days'
+              ? laterDaysMap
+              : undefined;
+      if (!target) continue;
       const hours = row.hours ?? {};
       for (const [hourKey, entry] of Object.entries(hours)) {
         const hourStartSec = Number(hourKey);

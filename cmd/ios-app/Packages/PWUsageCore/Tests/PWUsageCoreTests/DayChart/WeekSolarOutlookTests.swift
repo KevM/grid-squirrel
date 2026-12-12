@@ -146,4 +146,24 @@ struct WeekSolarOutlookTests {
         #expect(outlook.days[3].isFaded)
         #expect(outlook.days[3].dayStart == Self.local(2026, 12, 17))
     }
+
+    @Test("A trailing partial day with no production is dropped")
+    func dropsNightSliver() throws {
+        let adelaide = TimeZone(identifier: "Australia/Adelaide") ?? .gmt
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = adelaide
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: 10)) ?? Date()
+        let firstDay = calendar.date(from: DateComponents(year: 2026, month: 12, day: 13)) ?? Date()
+        let lastDay = calendar.date(from: DateComponents(year: 2026, month: 12, day: 19)) ?? Date()
+        let intervals = Self.hourly(from: firstDay, to: lastDay, kilowatts: 1)
+            + [SolarForecastInterval(
+                periodStart: lastDay, periodEnd: lastDay.addingTimeInterval(1800), powerKw: 0
+            )]
+        let outlook = try #require(WeekSolarOutlook(
+            intervals: intervals, usualDailyUseKwh: 20, timeZone: adelaide, now: now
+        ))
+        #expect(outlook.days.count == 6)
+        let allComplete = outlook.days.allSatisfy(\.isComplete)
+        #expect(allComplete)
+    }
 }

@@ -12,6 +12,15 @@ EV planner forecast lookup misses :30 slots (`charge-planner.ts:211`). It looks 
 exact half-hour start, but intervals are hourly, so every :30 slot misses and falls back to the usual
 pattern. Fix on its own; not part of the week-ahead solar work.
 
+Week-ahead solar follow-ups (2026-12-12):
+
+- [ ] Profile the per-call `calendarDays` cost in the Smart Shift forecast weighting with PWUsageDevOptimized.
+- [ ] Add a spring-forward test for the forecast-weight edges.
+- [ ] Add a seam and a test for the usual-daily-use stale-generation guard.
+- [ ] Show usual use in the future-day chart scrub.
+- [ ] Consider using over and under days in the week summary.
+- [ ] Reconcile the Home tick's usual use (28-day on-device median) with the day screen's "Usual use" tile (household pattern sum), or label them differently.
+
 ## Calendar EV charging forecast (2026-12-07, PR #571 + Phase 2–4 follow-ups)
 
 Spec: [docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md](docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).

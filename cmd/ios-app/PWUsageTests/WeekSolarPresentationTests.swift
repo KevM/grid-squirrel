@@ -38,7 +38,7 @@ struct WeekSolarPresentationTests {
 
     @Test func summaryWithoutUsualUse() throws {
         let outlook = try outlook(kwh: [10, 33.2, 20, 5, 12, 8, 30], usual: nil)
-        #expect(DashboardPresentation.weekSolarSummary(outlook) == "Up to 33 kWh of solar a day this week")
+        #expect(DashboardPresentation.weekSolarSummary(outlook) == "Up to about 33 kWh of solar a day")
     }
 
     @Test func voiceOverDayLabel() throws {

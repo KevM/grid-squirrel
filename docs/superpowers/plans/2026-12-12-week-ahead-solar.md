@@ -230,5 +230,5 @@ Wasm rebuild `cmd/next-app/scripts/build-pwusage-core-wasm.sh`.
 - [ ] **Step 2: Run `cd cmd/ios-app && ./run-tests.sh --quick WeekSolarPresentationTests` and confirm FAIL.**
 - [ ] **Step 3: Implement the views and presentation.**
 - [ ] **Step 4: Run the tests: PASS. Run `./cmd/ios-app/lint.sh`: clean. Run the full `./run-tests.sh` once: PASS, zero warnings.**
-- [ ] **Step 5: Device check handoff.** Give the worktree path and `open /Users/kevm/github/pwusage/.worktrees/week-ahead-solar/cmd/ios-app/PWUsage.xcodeproj` for an on-device look at the card, the forward arrows and Smart Shift's assumption text.
+- [ ] **Step 5: Device check handoff.** Give the worktree path and `open <repo>/cmd/ios-app/PWUsage.xcodeproj` for an on-device look at the card, the forward arrows and Smart Shift's assumption text.
 - [ ] **Step 6: Commit** `feat(ios): Next 7 days solar card and future days on the day screen`

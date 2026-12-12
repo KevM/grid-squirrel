@@ -4,13 +4,13 @@ import PWUsageCore
 /// Copy for the Home "Next 7 days" solar card.
 extension DashboardPresentation {
     /// "Solar should cover about 86% of your usual use", or without a usual-use figure the biggest day:
-    /// "Up to 33 kWh of solar a day this week".
+    /// "Up to about 33 kWh of solar a day".
     static func weekSolarSummary(_ outlook: WeekSolarOutlook) -> String {
         if let ratio = outlook.coverageRatio {
             return "Solar should cover about \(Int((ratio * 100).rounded()))% of your usual use"
         }
         let peak = outlook.days.map(\.solarKwh).max() ?? 0
-        return "Up to \(Int(peak.rounded())) kWh of solar a day this week"
+        return "Up to about \(Int(peak.rounded())) kWh of solar a day"
     }
 
     /// One bar for VoiceOver: "Tuesday, about 9 kWh of solar, under your usual 28". Faded and partly covered
