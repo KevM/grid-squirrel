@@ -14,6 +14,11 @@ struct WeekSolarCard: View {
     /// The tick's thickness as a share of the tallest value, so it reads as a line at any scale.
     private static let tickShare = 0.025
 
+    /// The bar's category: the day itself, so two days never merge however the weekday is abbreviated.
+    private static func key(_ day: WeekSolarOutlook.Day) -> String {
+        String(day.dayStart.timeIntervalSince1970)
+    }
+
     private var peak: Double {
         max(outlook.days.map(\.solarKwh).max() ?? 0, outlook.usualDailyUseKwh ?? 0)
     }
@@ -41,7 +46,7 @@ struct WeekSolarCard: View {
     private var chart: some View {
         Chart {
             ForEach(outlook.days, id: \.dayStart) { day in
-                BarMark(x: .value("Day", day.dayStart.formatted(weekdayFormat)),
+                BarMark(x: .value("Day", Self.key(day)),
                         y: .value("Solar kWh", day.solarKwh))
                     .foregroundStyle(DayChartSeries.solar.color.opacity(day.isFaded ? Self.fadedOpacity : 1))
                     .annotation(position: .top, spacing: 2) {
@@ -55,7 +60,13 @@ struct WeekSolarCard: View {
         .chartYScale(domain: 0 ... max(peak, 1) * 1.15)
         .chartYAxis(.hidden)
         .chartXAxis {
-            AxisMarks { _ in AxisValueLabel() }
+            AxisMarks { value in
+                AxisValueLabel {
+                    if let key = value.as(String.self), let day = outlook.days.first(where: { Self.key($0) == key }) {
+                        Text(day.dayStart, format: weekdayFormat)
+                    }
+                }
+            }
         }
         .frame(height: Self.chartHeight)
         .accessibilityHidden(true)
@@ -67,7 +78,7 @@ struct WeekSolarCard: View {
         if let usual = outlook.usualDailyUseKwh, usual > 0 {
             let half = max(peak, 1) * Self.tickShare / 2
             ForEach(outlook.days, id: \.dayStart) { day in
-                BarMark(x: .value("Day", day.dayStart.formatted(weekdayFormat)),
+                BarMark(x: .value("Day", Self.key(day)),
                         yStart: .value("Usual use", usual - half), yEnd: .value("Usual use", usual + half))
                     .foregroundStyle(Color.primary)
             }

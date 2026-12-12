@@ -22,7 +22,12 @@ struct DayEnergyView: View {
         coordinator.solarForecastPublication?.intervals ?? []
     }
 
-    private var futureModel: DayChartModel? {
+    /// The date after local midnight: a "tomorrow" that became today is today again.
+    private func shownDate(at now: Date) -> Date? {
+        DayEnergyNavigation.resolved(date, now: now, timeZone: timeZone)
+    }
+
+    private func futureModel(for date: Date?) -> DayChartModel? {
         date.map {
             DayChartModel(
                 futureDayStart: $0, forecast: forecast, usualUse: coordinator.householdPattern, timeZone: timeZone
@@ -40,10 +45,17 @@ struct DayEnergyView: View {
     }
 
     var body: some View {
+        // Re-checks each minute so a screen left open across midnight moves on to today.
+        TimelineView(.periodic(from: .now, by: 60)) { _ in
+            content(shownDate: shownDate(at: coordinator.now()))
+        }
+    }
+
+    private func content(shownDate date: Date?) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                dateHeader
-                if let futureModel {
+                dateHeader(date)
+                if let futureModel = futureModel(for: date) {
                     futureContent(futureModel)
                 } else if let model, model.hasReadings {
                     StatusCard {
@@ -78,22 +90,22 @@ struct DayEnergyView: View {
         }
     }
 
-    private var dateHeader: some View {
+    private func dateHeader(_ date: Date?) -> some View {
         HStack {
-            arrow("chevron.left", label: "Previous day", step: -1,
+            arrow("chevron.left", label: "Previous day", step: -1, from: date,
                   isShown: DayEnergyNavigation.canStepBack(from: date, now: coordinator.now(), timeZone: timeZone))
             Spacer()
             Text(date ?? coordinator.now(), format: Date.FormatStyle(timeZone: timeZone).weekday(.wide).month().day())
                 .font(.headline)
             Spacer()
-            arrow("chevron.right", label: "Next day", step: 1,
+            arrow("chevron.right", label: "Next day", step: 1, from: date,
                   isShown: DayEnergyNavigation.canStepForward(from: date, now: coordinator.now(), timeZone: timeZone))
         }
     }
 
-    private func arrow(_ symbol: String, label: String, step: Int, isShown: Bool) -> some View {
+    private func arrow(_ symbol: String, label: String, step: Int, from date: Date?, isShown: Bool) -> some View {
         Button {
-            date = DayEnergyNavigation.stepped(date, by: step, now: coordinator.now(), timeZone: timeZone)
+            self.date = DayEnergyNavigation.stepped(date, by: step, now: coordinator.now(), timeZone: timeZone)
         } label: {
             Image(systemName: symbol).padding(8).contentShape(Rectangle())
         }

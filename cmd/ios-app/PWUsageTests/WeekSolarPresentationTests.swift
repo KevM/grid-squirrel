@@ -72,6 +72,22 @@ struct WeekSolarPresentationTests {
         #expect(!DayEnergyNavigation.canStepForward(from: dayStart(7), now: now, timeZone: timeZone))
     }
 
+    @Test func aDateBeforeTodayCountsAsToday() {
+        let yesterday = dayStart(-1)
+        #expect(DayEnergyNavigation.dayOffset(of: yesterday, now: now, timeZone: timeZone) == 0)
+        #expect(DayEnergyNavigation.canStepForward(from: yesterday, now: now, timeZone: timeZone))
+        #expect(!DayEnergyNavigation.canStepBack(from: yesterday, now: now, timeZone: timeZone))
+    }
+
+    @Test func aDateThatBecameTodayResolvesToLiveReadings() {
+        let tomorrow = dayStart(1)
+        #expect(DayEnergyNavigation.resolved(tomorrow, now: now, timeZone: timeZone) == tomorrow)
+        // After local midnight the same date is today.
+        #expect(DayEnergyNavigation.resolved(tomorrow, now: dayStart(1).addingTimeInterval(60), timeZone: timeZone)
+            == nil)
+        #expect(DayEnergyNavigation.resolved(nil, now: now, timeZone: timeZone) == nil)
+    }
+
     @Test func previousArrowStaysHiddenOnToday() {
         #expect(!DayEnergyNavigation.canStepBack(from: nil, now: now, timeZone: timeZone))
         #expect(DayEnergyNavigation.canStepBack(from: dayStart(1), now: now, timeZone: timeZone))

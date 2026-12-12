@@ -10,7 +10,13 @@ enum DayEnergyNavigation {
     static func dayOffset(of date: Date?, now: Date, timeZone: TimeZone) -> Int {
         guard let date else { return 0 }
         let zone = SiteTimeZone(timeZone)
-        return (0 ... maxDaysAhead + 1).count { zone.startOfDay(addingDays: $0, to: now) <= date } - 1
+        return max(0, (0 ... maxDaysAhead + 1).count { zone.startOfDay(addingDays: $0, to: now) <= date } - 1)
+    }
+
+    /// The date to show: a date that has become today (the screen stayed open past local midnight) is
+    /// `nil`, so live readings return instead of today drawing as a forecast.
+    static func resolved(_ date: Date?, now: Date, timeZone: TimeZone) -> Date? {
+        dayOffset(of: date, now: now, timeZone: timeZone) == 0 ? nil : date
     }
 
     static func canStepForward(from date: Date?, now: Date, timeZone: TimeZone) -> Bool {

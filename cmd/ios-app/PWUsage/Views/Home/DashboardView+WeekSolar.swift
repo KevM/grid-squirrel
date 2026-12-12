@@ -2,8 +2,12 @@ import PWUsageCore
 import SwiftUI
 
 extension DashboardView {
+    typealias WeekSolar = (outlook: WeekSolarOutlook, timeZone: TimeZone)
+
     /// The forecast week from tomorrow, against usual use; nil until a forecast covers tomorrow or later.
-    func weekSolarOutlook() -> (outlook: WeekSolarOutlook, timeZone: TimeZone)? {
+    /// `tick` is the minute clock: body passes it so the week re-anchors to the new tomorrow after local
+    /// midnight, and the card and its grid row come and go together.
+    func weekSolarOutlook(tick _: Date) -> WeekSolar? {
         guard let publication = coordinator.solarForecastPublication,
               let timeZone = coordinator.knownSiteTimeZone,
               let outlook = WeekSolarOutlook(
@@ -13,18 +17,13 @@ extension DashboardView {
         return (outlook, timeZone)
     }
 
-    /// "Next 7 days" under Today. A minute timeline re-anchors it, so after local midnight it starts at the
-    /// new tomorrow rather than keeping a stale bar.
-    @ViewBuilder var weekSolarSection: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { _ in
-            if let week = weekSolarOutlook() {
-                VStack(alignment: .leading, spacing: 12) {
-                    sectionHeading("Next 7 days")
-                    WeekSolarCard(outlook: week.outlook, coordinator: coordinator, timeZone: week.timeZone)
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("home.weekSolar.section")
-            }
+    /// "Next 7 days" under Today.
+    func weekSolarSection(_ week: WeekSolar) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeading("Next 7 days")
+            WeekSolarCard(outlook: week.outlook, coordinator: coordinator, timeZone: week.timeZone)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.weekSolar.section")
     }
 }
