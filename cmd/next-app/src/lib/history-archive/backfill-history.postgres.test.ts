@@ -29,7 +29,7 @@ describe.skipIf(!socket)('history backfill store on private local PostgreSQL', {
         is_active boolean DEFAULT true, refresh_token text DEFAULT 'token', auth_status text DEFAULT 'active',
         tesla_refresh_state text DEFAULT 'ready');
       CREATE TABLE "Site" (id text PRIMARY KEY, timezone text, installed timestamptz NOT NULL, user_id text,
-        history_backfill_from timestamptz);
+        history_backfill_from timestamptz, history_opted_in_at timestamptz);
       CREATE TABLE "Tariff" (id int PRIMARY KEY, site_id text, is_current boolean NOT NULL DEFAULT true);
       CREATE TABLE "TariffEffectivePeriod" (id int PRIMARY KEY, site_id text, tariff_id int);
       CREATE TABLE "EnergyDayArchive" (site_id text, day_start timestamptz, day_end timestamptz, status text, payload bytea,
@@ -44,14 +44,14 @@ describe.skipIf(!socket)('history backfill store on private local PostgreSQL', {
     await pool.query(`TRUNCATE "SiteHistoryBackfill", "EnergyDayArchive", "Tariff", "TariffEffectivePeriod";
       DELETE FROM "Site"; DELETE FROM "User";
       INSERT INTO "User" (id, tesla_history_retry_after) VALUES ('owner', NULL), ('limited', '2026-12-01T19:00:00Z');
-      INSERT INTO "Site" VALUES
-        ('ready', 'America/Chicago', '2024-01-10T06:00:00Z', 'owner', NULL),
+      INSERT INTO "Site" (id, timezone, installed, user_id, history_opted_in_at) VALUES
+        ('ready', 'America/Chicago', '2024-01-10T06:00:00Z', 'owner', '2026-11-30T12:00:00Z'),
         ('no-data', 'America/Chicago', '2024-01-10T06:00:00Z', 'owner', NULL),
         ('only-empty', 'America/Chicago', '2024-01-10T06:00:00Z', 'owner', NULL),
         ('no-plan', 'America/Chicago', '2024-01-10T06:00:00Z', 'owner', NULL),
-        ('rate-limited', 'America/Chicago', '2024-01-10T06:00:00Z', 'limited', NULL),
+        ('rate-limited', 'America/Chicago', '2024-01-10T06:00:00Z', 'limited', '2026-11-30T12:00:00Z'),
         ('no-user', 'America/Chicago', '2024-01-10T06:00:00Z', NULL, NULL),
-        ('period-plan', 'America/Chicago', '2024-01-10T06:00:00Z', 'owner', NULL);
+        ('period-plan', 'America/Chicago', '2024-01-10T06:00:00Z', 'owner', '2026-11-30T12:00:00Z');
       INSERT INTO "Tariff" VALUES (1, 'ready'), (2, 'no-data'), (3, 'only-empty'), (4, 'rate-limited'), (5, 'no-user');
       INSERT INTO "TariffEffectivePeriod" VALUES (1, 'period-plan', 9);
       INSERT INTO "EnergyDayArchive" VALUES
@@ -84,8 +84,8 @@ describe.skipIf(!socket)('history backfill store on private local PostgreSQL', {
         ('revoked', 'revoked', 'ready', true, 'token'), ('reconnect', 'active', 'reconnect_required', true, 'token'),
         ('uncertain', 'active', 'uncertain', true, 'token'), ('inactive', 'active', 'ready', false, 'token'),
         ('tokenless', 'active', 'ready', true, '');
-      INSERT INTO "Site" (id, timezone, installed, user_id)
-        SELECT 'site-' || id, 'America/Chicago', '2024-01-10T06:00:00Z', id FROM "User" WHERE id NOT IN ('owner', 'limited');
+      INSERT INTO "Site" (id, timezone, installed, user_id, history_opted_in_at)
+        SELECT 'site-' || id, 'America/Chicago', '2024-01-10T06:00:00Z', id, '2026-11-30T12:00:00Z' FROM "User" WHERE id NOT IN ('owner', 'limited');
       INSERT INTO "Tariff" (id, site_id) SELECT 100 + row_number() OVER (), id FROM "Site" WHERE id LIKE 'site-%';
       INSERT INTO "EnergyDayArchive" (site_id, day_start, day_end, status)
         SELECT id, '2026-06-01T05:00:00Z', '2026-06-02T05:00:00Z', 'complete' FROM "Site" WHERE id LIKE 'site-%';`);
