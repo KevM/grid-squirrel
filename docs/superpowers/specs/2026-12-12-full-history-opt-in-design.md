@@ -100,9 +100,10 @@ no-ops. A site with no time zone is not counted (the backfill needs one anyway).
 
 Use by any member of a shared site counts toward that site.
 
-### The iOS "Older History" row becomes the opt-in
+### The iOS "Older History" row becomes "Full History", the opt-in
 
-iOS already has a way into deep history. The Solar System screen's "Older History" row and the tab
+iOS already has a way into deep history. The Solar System screen's "Older History" row (renamed
+"Full History" everywhere it appears, including `SiteDeepHistoryPresentation.title`) and the tab
 accessory (`SiteDeepHistoryModel`, `SiteDeepHistory`, `SiteDeepHistoryPresentation`) let the user tap
 Load. The phone then walks back in slices while the app is in the foreground, calling
 `POST /api/site/[id]/days` for each slice. Nothing gates it today.
@@ -182,20 +183,20 @@ Copy follows `docs/voice-and-terms.md`: plain, benefit first, no exclamation mar
 - **`locked`:** no card, no banner. The gate is explained only where the missing history shows (below).
 - **`covered`:** nothing.
 
-**Being open about the gate.** The owner chose to say plainly why older history isn't there yet, at the
+**Being open about the gate.** The owner chose to say plainly why the full history isn't there yet, at the
 point of need only. Each place where a site's history runs out shows one quiet line with the progress:
 
-- "Older history loads once you've used PWUsage on 7 days. 3 so far."
-- When the days are met and only the 14-day rule is left: "Older history is available from {availableOn}."
-- When `blockedBy` is set, the line names the fix instead: "Add your rate plan to load older history"
+- "Your full history loads once you've used PWUsage on 7 days. 3 so far."
+- When the days are met and only the 14-day rule is left: "Your full history is available from {availableOn}."
+- When `blockedBy` is set, the line names the fix instead: "Add your rate plan to load your full history"
   (`rate_plan`, linking to the rate plan setup). For `tesla` the existing reconnect prompt already shows,
-  so the line just says older history loads after reconnecting. For `no_data` show nothing.
+  so the line just says your full history loads after reconnecting. For `no_data` show nothing.
 - Where the reason fits (the iOS row's detail, the web settings entry), one sentence says why: PWUsage is
   free, and loading years of Tesla data has a real cost, so it loads once you're settled in.
 
 Where the line appears:
 
-- iOS: the "Older History" row on the Solar System screen (its status line).
+- iOS: the "Full History" row on the Solar System screen (its status line).
 - Web: where the history view's day list or year picker reaches the oldest stored day, and in the
   Savings and Payback panels when their coverage starts after the install date.
 - Web site settings: the same line in the entry that holds the offer.
@@ -206,11 +207,11 @@ Placement of the offer:
 
 - **Web:** on the site dashboard, below the solar setup banner (`SolarOnboardingBanner`) and in the same
   style.
-- **iOS:** the existing "Older History" row on the Solar System screen and the tab accessory (above).
+- **iOS:** the existing "Full History" row on the Solar System screen and the tab accessory (above).
   When the state turns `available`, the accessory shows the offer once so people find it.
 
 The web card and the iOS accessory's offer can be dismissed on that device. The offer stays reachable,
-so dismissing it never loses it: in the web site settings page, and in the iOS "Older History" row.
+so dismissing it never loses it: in the web site settings page, and in the iOS "Full History" row.
 
 ### Observability
 
@@ -233,7 +234,7 @@ so dismissing it never loses it: in the web site settings page, and in the iOS "
 - Only a person opening the app counts as use: the web dashboard render and the iOS app coming to the
   foreground. Widgets, Live Activities, TRMNL and MCP don't count.
 - No guaranteed year before the opt-in: 14 days plus whatever the scan loads.
-- The iOS "Older History" Load becomes the opt-in, and the phone-driven walk is removed.
+- The iOS row is renamed "Full History"; its Load becomes the opt-in, and the phone-driven walk is removed.
 - Be open about the gate, but only where the missing history shows: one quiet line with progress, no
   banners or notifications before the site qualifies, and no game language.
 
@@ -242,7 +243,7 @@ so dismissing it never loses it: in the web site settings page, and in the iOS "
 - Walks already started keep running (grandfathered).
 - Any member of a shared site counts toward it and may opt in.
 - The web card and the iOS accessory offer are dismissible per device; web site settings and the iOS
-  "Older History" row always keep the offer.
+  "Full History" row always keep the offer.
 - iOS counts a day through an explicit `POST /activity` rather than a header on `/power`, so the read
   route keeps no side effect.
 - The first active day starts the solar layout scan when the site has never had one.
