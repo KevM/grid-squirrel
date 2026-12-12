@@ -71,9 +71,11 @@ public struct WeekSolarOutlook: Equatable, Sendable {
         self.usualDailyUseKwh = usualDailyUseKwh
     }
 
-    private static func forecastWeight(dayOffset: Int) -> Double {
+    /// Smart Shift's trust in the forecast for the day `dayOffset` days from today, with days past its
+    /// table taking the last tier. The week card and the day screen shade future days by it.
+    public static func forecastWeight(dayOffset: Int) -> Double {
         let weights = LoadTimingForecastEstimator.forecastDayWeights
-        return weights[min(dayOffset, weights.count - 1)]
+        return weights[min(max(dayOffset, 0), weights.count - 1)]
     }
 
     private var positiveUsualUse: Double? {

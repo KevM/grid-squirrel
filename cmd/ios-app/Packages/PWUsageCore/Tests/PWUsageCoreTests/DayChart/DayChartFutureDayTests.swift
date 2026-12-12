@@ -74,7 +74,9 @@ struct DayChartFutureDayTests {
         )
     }
 
-    private static func futureModel(context: LoadTimingForecastEstimator.PlanningContext?) -> DayChartModel {
+    private static func futureModel(
+        context: LoadTimingForecastEstimator.PlanningContext?, usualDailyUseKwh: Double? = nil
+    ) -> DayChartModel {
         let dayStart = localMidnight(2026, 11, 12)
         return DayChartModel(
             futureDayStart: dayStart,
@@ -83,6 +85,7 @@ struct DayChartFutureDayTests {
                 interval(from: localTime(dayStart, hour: 10), to: localTime(dayStart, hour: 12), kw: 4)
             ],
             usualUse: context,
+            usualDailyUseKwh: usualDailyUseKwh,
             timeZone: zone
         )
     }
@@ -121,6 +124,16 @@ struct DayChartFutureDayTests {
         #expect(withPattern.expectedTotals == DayChartExpectedTotals(solarKwh: solar, useKwh: 1.25))
         let without = Self.futureModel(context: nil)
         #expect(without.expectedTotals == DayChartExpectedTotals(solarKwh: solar, useKwh: nil))
+    }
+
+    @Test("With a usual daily use, the total is that figure and the pattern's shape scales to it")
+    func futureDayUseMatchesUsualDailyUse() {
+        let model = Self.futureModel(context: Self.pattern([0: 1.0, 30: 1.5, 60: nil]), usualDailyUseKwh: 2.5)
+        #expect(model.expectedTotals?.useKwh == 2.5)
+        #expect(model.expectedUse.map(\.powerKw) == [2.0, 3.0])
+        let withoutPattern = Self.futureModel(context: nil, usualDailyUseKwh: 28)
+        #expect(withoutPattern.expectedTotals?.useKwh == 28)
+        #expect(withoutPattern.expectedUse.isEmpty)
     }
 
     @Test("Totals clip an interval that straddles local midnight")

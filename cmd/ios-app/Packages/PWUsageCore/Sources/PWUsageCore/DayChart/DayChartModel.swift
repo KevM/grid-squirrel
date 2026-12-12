@@ -113,16 +113,25 @@ public struct DayChartModel: Equatable, Sendable {
     }
 
     /// A day with no readings yet: the forecast over the whole day, the household's usual use from
-    /// `context`, and the expected totals.
+    /// `context`, and the expected totals. With `usualDailyUseKwh` (the Home card's figure), the use total
+    /// is that figure and the pattern's shape scales to match, so the day and the week tell one story.
     public init(
         futureDayStart dayStart: Date, forecast intervals: [SolarForecastInterval],
-        usualUse context: LoadTimingForecastEstimator.PlanningContext?, timeZone: TimeZone
+        usualUse context: LoadTimingForecastEstimator.PlanningContext?, usualDailyUseKwh: Double? = nil,
+        timeZone: TimeZone
     ) {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
         let forecast = Self.forecast(intervals, dayStart: dayStart, dayEnd: dayEnd)
-        let expectedUse = Self.expectedUse(context, dayStart: dayStart, dayEnd: dayEnd, calendar: calendar)
+        let pattern = Self.expectedUse(context, dayStart: dayStart, dayEnd: dayEnd, calendar: calendar)
+        let patternKwh = pattern.reduce(0) { $0 + $1.powerKw * Self.patternSlotHours }
+        let usual = usualDailyUseKwh.flatMap { $0 > 0 ? $0 : nil }
+        let expectedUse = if let usual, patternKwh > 0 {
+            pattern.map { DayChartForecastPoint(time: $0.time, powerKw: $0.powerKw * usual / patternKwh) }
+        } else {
+            pattern
+        }
 
         self.dayStart = dayStart
         self.axisEnd = dayEnd
@@ -131,7 +140,7 @@ public struct DayChartModel: Equatable, Sendable {
         self.expectedUse = expectedUse
         self.expectedTotals = DayChartExpectedTotals(
             solarKwh: Self.solarKwh(intervals, dayStart: dayStart, dayEnd: dayEnd),
-            useKwh: expectedUse.isEmpty ? nil : expectedUse.reduce(0) { $0 + $1.powerKw * Self.patternSlotHours }
+            useKwh: usual ?? (pattern.isEmpty ? nil : patternKwh)
         )
         self.isFuture = true
         self.now = nil

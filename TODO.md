@@ -19,7 +19,6 @@ pattern. Fix on its own; not part of the week-ahead solar work.
 - [ ] Add a seam and a test for the usual-daily-use stale-generation guard.
 - [ ] Show usual use in the future-day chart scrub.
 - [ ] Consider using over and under days in the week summary.
-- [ ] Reconcile the Home tick's usual use (28-day on-device median) with the day screen's "Usual use" tile (household pattern sum), or label them differently.
 
 ## Site images refresh (2026-12-11, branch `about-page-refresh`)
 

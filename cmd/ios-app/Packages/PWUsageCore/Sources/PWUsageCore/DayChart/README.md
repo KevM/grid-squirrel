@@ -8,8 +8,8 @@ and the day's totals. Forecast points sit at interval midpoints (Open-Meteo valu
 reads the forecast by linear interpolation so the number matches the drawn line, and carries the
 battery level there, including past the last reading. `init(futureDayStart:forecast:usualUse:timeZone:)`
 builds tomorrow through day +7: no readings, the forecast over the whole day, `expectedUse` from the
-planning context's half-hour home-kW pattern, and `expectedTotals` (solar kWh, use kWh when a pattern
-exists). `DayChartRateBands` splits the day into rate period bands. `PowerSparklines` builds recent
+planning context's half-hour home-kW pattern (scaled to the Home card's usual daily use when given),
+and `expectedTotals` (solar kWh, and use kWh from that usual daily use or the pattern). `DayChartRateBands` splits the day into rate period bands. `PowerSparklines` builds recent
 and day-so-far normalized sparklines from `EnergyFlowDay` or `SiteDayRecord` flow slots for the Live
 power and Today so far tiles. `TodayEnergySnapshot+Sparklines.swift` gives the widget snapshot the
 same day-so-far sparklines. `WeekSolarOutlook` sums forecast intervals into per-site-local-day kWh for

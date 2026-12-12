@@ -101,6 +101,7 @@ struct DayEnergyView: View {
                 futureDayStart: activeDayStart,
                 forecast: forecastIntervals,
                 usualUse: coordinator.householdPattern,
+                usualDailyUseKwh: coordinator.usualDailyUseKwh,
                 timeZone: timeZone
             )
         }
@@ -267,6 +268,21 @@ struct DayEnergyView: View {
         }
     }
 
+    /// Marks a future day as a forecast, lighter on the days Smart Shift trusts less, matching the week card.
+    private var futureBadge: some View {
+        let offset = DayEnergyNavigation.dayOffset(of: activeDayStart, now: coordinator.now(), timeZone: timeZone)
+        return Label(DayEnergyPresentation.futureBadge(dayOffset: offset), systemImage: "sun.haze")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(DayChartSeries.solar.color)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(
+                DayChartSeries.solar.color.opacity(0.15 * WeekSolarOutlook.forecastWeight(dayOffset: offset)),
+                in: Capsule()
+            )
+            .accessibilityIdentifier("day.futureBadge")
+    }
+
     private var datePickerTitleButton: some View {
         Button {
             isShowingDatePicker = true
@@ -294,6 +310,7 @@ struct DayEnergyView: View {
             }
         } else if let model, showsChart(model) {
             VStack(alignment: .leading, spacing: 12) {
+                if model.isFuture { futureBadge }
                 StatusCard {
                     DayEnergyChart(
                         model: model,

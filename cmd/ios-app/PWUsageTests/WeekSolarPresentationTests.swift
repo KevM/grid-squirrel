@@ -41,6 +41,12 @@ struct WeekSolarPresentationTests {
         #expect(DashboardPresentation.weekSolarSummary(outlook) == "Up to about 33 kWh of solar a day")
     }
 
+    @Test func futureDayBadgeFollowsForecastTrust() {
+        #expect(DayEnergyPresentation.futureBadge(dayOffset: 1) == "Forecast")
+        #expect(DayEnergyPresentation.futureBadge(dayOffset: 3) == "Less certain forecast")
+        #expect(DayEnergyPresentation.futureBadge(dayOffset: 7) == "Less certain forecast")
+    }
+
     @Test func usualUseLineLabel() {
         #expect(DashboardPresentation.weekSolarUsualLabel(31.6) == "Usual 32 kWh")
     }

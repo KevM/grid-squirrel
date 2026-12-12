@@ -46,6 +46,7 @@ extension DayEnergyChart {
             rateBandMarks
             if showCoveredArea { coveredArea }
             seriesLines
+            if showForecastLine, model.isFuture { forecastArea }
             if showForecastLine { forecastLine }
             if showExpectedUseLine { expectedUseLine }
             nowRule
@@ -124,6 +125,21 @@ extension DayEnergyChart {
                          series: .value("Series", "Covered-\(run.offset)"))
                     .foregroundStyle(DayChartSeries.solar.color.opacity(0.22))
             }
+        }
+    }
+
+    /// A future day's forecast as a soft fill under its dotted line, so it reads as expected rather than
+    /// measured solar.
+    @ChartContentBuilder private var forecastArea: some ChartContent {
+        ForEach(model.forecast, id: \.time) { point in
+            AreaMark(x: .value("Time", point.time), y: .value("kW", point.powerKw),
+                     series: .value("Series", "Forecast area"))
+                .foregroundStyle(
+                    .linearGradient(
+                        colors: [DayChartSeries.solar.color.opacity(0.28), DayChartSeries.solar.color.opacity(0.04)],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                )
         }
     }
 

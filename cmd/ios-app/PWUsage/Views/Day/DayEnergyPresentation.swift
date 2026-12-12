@@ -61,6 +61,12 @@ enum DayEnergyPresentation {
             + "Home \(TodayEnergyPresentation.energy(totals.loadWh / 1000))"
     }
 
+    /// The badge over a future day's chart: "Forecast", or "Less certain forecast" on the days Smart Shift
+    /// trusts less, the same days the Home week card draws lighter.
+    static func futureBadge(dayOffset: Int) -> String {
+        WeekSolarOutlook.forecastWeight(dayOffset: dayOffset) < 1 ? "Less certain forecast" : "Forecast"
+    }
+
     /// "Tuesday: expected solar 9.4 kWh, usual use 28.0 kWh"; a future day has no readings to summarise.
     static func accessibilitySummary(expected: DayChartExpectedTotals, weekday: String) -> String {
         var summary = "\(weekday): expected solar \(TodayEnergyPresentation.energy(expected.solarKwh))"
