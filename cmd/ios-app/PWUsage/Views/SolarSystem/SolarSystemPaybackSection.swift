@@ -13,7 +13,7 @@ struct SolarSystemPaybackSection: View {
     /// While days from before the phone's history can still load, payback waits for them.
     var historyCoverage: SavingsHistoryCoverage = .complete
     var computedAt: Date?
-    var onHistoryAction: (SiteDeepHistoryPresentation.Action) -> Void = { _ in }
+    var onHistoryAction: (FullHistoryPresentation.Action) -> Void = { _ in }
 
     var body: some View {
         if state.cycle != nil {

@@ -28,7 +28,7 @@ struct PWUsageAppModelSiteHistoryTests {
     private let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 
     private func makeLifecycle() -> SiteHistoryLifecycle {
-        SiteHistoryLifecycle()
+        SiteHistoryLifecycle(fullHistory: FullHistoryModel(api: FakeFullHistoryAPI()))
     }
 
     /// The server's body for every site, cut from the shared fixture.

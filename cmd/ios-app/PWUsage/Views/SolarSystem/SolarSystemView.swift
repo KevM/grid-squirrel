@@ -18,8 +18,8 @@ struct SolarSystemView: View {
     var onRevealSeen: () -> Void = {}
     /// The screen appeared (`true`) or went away (`false`), so onboarding progress is watched.
     var onWatchingChanged: (Bool) -> Void = { _ in }
-    /// Loads history older than the layout search reads, on request; nil hides the row.
-    var deepHistory: SiteDeepHistoryModel?
+    /// The server's full-history access and its opt-in; nil hides the row.
+    var fullHistory: FullHistoryModel?
     /// On-device health classification for demo fixtures.
     var solarHealth: SolarHealthModel?
 
@@ -234,14 +234,17 @@ struct SolarSystemView: View {
     private var historyCoverage: SavingsHistoryCoverage {
         if let snapshot = analysisSnapshot { return SavingsHistoryCoverage(snapshot: snapshot) }
         guard case .ready(let report) = coordinator.savings else { return .complete }
-        return SavingsHistoryCoverage(firstStoredDay: report.firstStoredDay, olderHistory: deepHistory?.status)
+        return SavingsHistoryCoverage(firstStoredDay: report.firstStoredDay, fullHistory: fullHistory?.access)
     }
 
-    private func runHistoryAction(_ action: SiteDeepHistoryPresentation.Action) {
+    /// The site's install day ("yyyy-MM-dd") for the Full History offer.
+    var siteInstalled: String? { coordinator.savingsTimeline?.systemCosts?.siteInstalled }
+
+    func runHistoryAction(_ action: FullHistoryPresentation.Action) {
         switch action {
-        case .load, .continueLoading: deepHistory?.start()
-        case .stop: Task { await deepHistory?.stop() }
+        case .load: Task { await fullHistory?.optIn() }
         case .reconnectTesla: Task { await reconnectTesla?.perform() }
+        case .addRatePlan: savingsSheet = .ratePlans(startsAdding: true, scrollTo: nil)
         }
     }
 

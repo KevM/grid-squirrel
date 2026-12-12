@@ -18,7 +18,7 @@ struct SolarSystemSavingsSection: View {
     var historyCoverage: SavingsHistoryCoverage = .complete
     var timeZone: TimeZone = .current
     var computedAt: Date?
-    var onHistoryAction: (SiteDeepHistoryPresentation.Action) -> Void = { _ in }
+    var onHistoryAction: (FullHistoryPresentation.Action) -> Void = { _ in }
 
     var body: some View {
         Section("Savings") {

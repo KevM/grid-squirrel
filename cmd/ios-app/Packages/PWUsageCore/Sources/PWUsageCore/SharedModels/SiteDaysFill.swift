@@ -48,21 +48,3 @@ public struct SiteDaysFill: Decodable, Equatable, Sendable {
         self.days = days
     }
 }
-
-/// Fill failures the caller schedules around instead of treating as a failed import.
-public enum SiteDaysFillError: Error, Equatable {
-    /// Tesla is limiting requests until `retryAt`. `isFallback` when Tesla named no wait.
-    case rateLimited(retryAt: Date, isFallback: Bool)
-    /// The account's Tesla token refresh is backing off until `retryAt`.
-    case teslaUnavailable(retryAt: Date)
-    /// The Tesla connection must be renewed before history can be imported.
-    case teslaReconnectRequired
-
-    /// Wait assumed when a throttle names no deadline (mirrors the server's fallback).
-    public static let fallbackWait: TimeInterval = 60
-}
-
-public protocol SiteDaysFillAPI: Sendable {
-    /// Ask the server to fill complete site-local days `[from, from + days)`, `days` 1...92.
-    func fillSiteDays(siteID: String, from: String, days: Int) async throws -> SiteDaysFill
-}

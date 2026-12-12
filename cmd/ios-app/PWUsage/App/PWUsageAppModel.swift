@@ -66,7 +66,7 @@ final class PWUsageAppModel: ObservableObject {
     let solarHistory: SolarHistoryStore
     /// Every reader and writer of a site's solar setup goes through the server adapter.
     let solarSetup: ServerSolarLayoutRecords
-    /// Older history and Solar Health for the selected site. Absent in the demo.
+    /// Full History access for the selected site. Absent in the demo.
     let siteHistory: SiteHistoryLifecycle?
     /// The server's onboarding progress and reveal for the selected site; the demo's is offline.
     let solarProgress: SolarSetupProgressModel
@@ -278,9 +278,7 @@ final class PWUsageAppModel: ObservableObject {
         }
         guard generation == siteInstallGeneration else { return }
         coordinator?.requiresTeslaCommandReauthorization = false
-        if let accountScopeID {
-            await siteHistory?.resumePaused(accountScopeID: accountScopeID, reason: .reconnectTesla)
-        }
+        await siteHistory?.fullHistory.refresh()
         await reloadSitesAfterSignIn()
         // Only a fresh reading clears the reconnect screen. Stay "Connecting…" until it
         // lands, or the screen offers its button again after the auth sheet closes.

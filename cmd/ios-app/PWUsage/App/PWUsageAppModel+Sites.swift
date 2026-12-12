@@ -37,9 +37,6 @@ extension PWUsageAppModel {
         guard generation == siteInstallGeneration else { return }
         await forecastService?.activateAccountScope(accountScopeID)
         guard generation == siteInstallGeneration else { return }
-        // An authorized site list is the sign-in a paused job was waiting for.
-        await siteHistory?.resumePaused(accountScopeID: accountScopeID, reason: .signIn)
-        guard generation == siteInstallGeneration else { return }
         siteStore?.storeSites(availableSites)
         sessionVerified = true
         controlSiteStore?.save(availableSites.map { BatteryHoldControlSite(id: $0.id, name: $0.name) })

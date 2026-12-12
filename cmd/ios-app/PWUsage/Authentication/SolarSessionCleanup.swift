@@ -11,7 +11,6 @@ final class SolarSessionCleanup: SolarForecastSessionCleanup {
     private let service: (any SolarForecastServing)?
     private let historyStore: SolarHistoryStore
     private let serverRecords: ServerSolarLayoutRecords
-    private let deepHistoryStore: SiteDeepHistoryStore
     private let ratePlanTimelineStore: RatePlanTimelineStore
     private let evPlanStore: EvPlanStore
     private var inFlight: Task<Result<Void, any Error>, Never>?
@@ -21,14 +20,12 @@ final class SolarSessionCleanup: SolarForecastSessionCleanup {
         service: (any SolarForecastServing)? = nil,
         historyStore: SolarHistoryStore = .shared,
         serverRecords: ServerSolarLayoutRecords = .shared,
-        deepHistoryStore: SiteDeepHistoryStore = .shared,
         ratePlanTimelineStore: RatePlanTimelineStore = .shared,
         evPlanStore: EvPlanStore = .shared
     ) {
         self.service = service
         self.historyStore = historyStore
         self.serverRecords = serverRecords
-        self.deepHistoryStore = deepHistoryStore
         self.ratePlanTimelineStore = ratePlanTimelineStore
         self.evPlanStore = evPlanStore
     }
@@ -56,7 +53,6 @@ final class SolarSessionCleanup: SolarForecastSessionCleanup {
             { try await self.service?.clearAccountData() },
             { try await self.historyStore.removeAll() },
             { try await self.serverRecords.removeAll() },
-            { try await self.deepHistoryStore.removeAll() },
             { try await self.ratePlanTimelineStore.removeAll() },
             { try SolarAnalysisStore.shared.removeAll() },
             { try self.evPlanStore.removeAll() },

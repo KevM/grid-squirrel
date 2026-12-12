@@ -21,8 +21,8 @@ struct SettingsView: View {
     var onRevealSeen: () -> Void = {}
     /// Solar System appeared (`true`) or went away (`false`).
     var onWatchingSolarSystem: (Bool) -> Void = { _ in }
-    /// The user-started load of older solar history; nil in the demo and without available history.
-    var deepHistory: SiteDeepHistoryModel?
+    /// The server's full-history access and its opt-in; nil in the demo and without available history.
+    var fullHistory: FullHistoryModel?
     /// On-device solar health model for the demo.
     var solarHealth: SolarHealthModel?
     /// Where the Trmnl screen reads from; nil hides the row (for example in isolated previews).
@@ -142,7 +142,7 @@ struct SettingsView: View {
                     coordinator: coordinator, site: site, status: siteHistory, debugActions: siteHistoryDebug,
                     startsAtLocation: startsAtLocation, onLocationSaved: onLocationSaved,
                     onRevealSeen: onRevealSeen, onWatchingChanged: onWatchingSolarSystem,
-                    deepHistory: deepHistory, solarHealth: solarHealth)
+                    fullHistory: fullHistory, solarHealth: solarHealth)
             case .billingDay:
                 BillingDaySettingsView(site: site, save: onSaveBillingDay)
                     .id(site.id)

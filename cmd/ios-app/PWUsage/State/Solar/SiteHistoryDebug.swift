@@ -19,10 +19,9 @@ struct SiteHistoryDebugActions {
         /// The server restarts the selected site's onboarding ("Forget onboarding progress"), and its
         /// on-device solar history is forgotten; the server's history, the layout and other sites stay.
         func resetSiteHistoryOnDevice() async {
-            guard let siteHistory, let accountScopeID, let selectedSiteID else { return }
+            guard let accountScopeID, let selectedSiteID else { return }
             let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
             solarProgress.restart()
-            await siteHistory.forget(scope: scope)
             try? await solarHistory.remove(scope: scope)
             updateSiteHistory()
         }
