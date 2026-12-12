@@ -253,10 +253,7 @@ struct SavingsModelTests {
             batteryWh: [0],
             batterySoc: [nil]
         )
-        try await store.merge(
-            SiteDaysFill(timeZone: zone, status: .complete, historyStart: day, days: [entry]),
-            scope: scope
-        )
+        try await store.merge(days: [entry], timeZone: zone, scope: scope)
     }
 
     private func makeUTCDate(year: Int, month: Int, day: Int) -> Date {

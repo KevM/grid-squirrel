@@ -86,9 +86,8 @@ struct SolarHistoryStoreFlowsTests {
             day: "2026-10-24", dayStart: dayStart, status: .complete, fetchedAt: dayStart,
             solarWh: solar, loadWh: load, gridWh: grid, batteryWh: battery, batterySoc: soc
         )
-        let fill = SiteDaysFill(timeZone: utc, status: .complete, historyStart: "2026-01-01", days: [day])
 
-        try await history.merge(fill, scope: scope)
+        try await history.merge(days: [day], timeZone: utc, scope: scope)
 
         let reloaded = store(in: folder)
         let days = try #require(try await reloaded.flowDays(scope: scope, from: dayStart, to: dayStart))
@@ -138,10 +137,7 @@ struct SolarHistoryStoreFlowsTests {
             batteryWh: Array(repeating: 4, count: 288),
             batterySoc: Array(repeating: 50, count: 288)
         )
-        try await history.merge(
-            SiteDaysFill(timeZone: utc, status: .complete, historyStart: "2026-01-01", days: [fresh]),
-            scope: scope
-        )
+        try await history.merge(days: [fresh], timeZone: utc, scope: scope)
 
         #expect(try await history.flowDays(scope: scope, from: oldDay, to: newDay) == nil)
         let onlyNew = try #require(try await history.flowDays(scope: scope, from: newDay, to: newDay))
@@ -162,8 +158,7 @@ struct SolarHistoryStoreFlowsTests {
             batteryWh: Array(repeating: 4, count: 288),
             batterySoc: Array(repeating: nil, count: 288)
         )
-        let fill = SiteDaysFill(timeZone: utc, status: .complete, historyStart: "2026-01-01", days: [day])
-        try await history.merge(fill, scope: scope)
+        try await history.merge(days: [day], timeZone: utc, scope: scope)
 
         let days = try #require(try await history.flowDays(scope: scope, from: dayStart, to: dayStart))
         #expect(days.count == 1)
@@ -268,10 +263,7 @@ struct SolarHistoryStoreFlowsTests {
         let history = store()
         defer { Task { try? await history.removeAll() } }
         let cycleDay = try makeFlowDay("2026-10-01")
-        try await history.merge(
-            SiteDaysFill(timeZone: utc, status: .complete, historyStart: "2026-01-01", days: [cycleDay]),
-            scope: scope
-        )
+        try await history.merge(days: [cycleDay], timeZone: utc, scope: scope)
         let now = try date("2026-10-24T12:00:00Z")
         let api = HistoryAPI(responses: [
             SiteDaysResponse(timeZone: utc, days: [cycleDay], nextFrom: nil)
