@@ -10,8 +10,21 @@ export function offerDismissedKey(siteId: string): string {
   return `pwusage:full-history-offer-dismissed:${siteId}`;
 }
 
-/** Storage can be unavailable (private browsing, blocked cookies); then the offer is simply not dismissed. */
-export function isOfferDismissed(storage: Storage, siteId: string): boolean {
+/**
+ * The browser's localStorage, or null when it is unavailable. Reading the property itself throws when
+ * storage is blocked, so the access is guarded too.
+ */
+export function safeStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Null storage (blocked, or no window on the server) means the offer is not dismissed. */
+export function isOfferDismissed(storage: Storage | null, siteId: string): boolean {
+  if (!storage) return false;
   try {
     return storage.getItem(offerDismissedKey(siteId)) === '1';
   } catch {
@@ -19,7 +32,8 @@ export function isOfferDismissed(storage: Storage, siteId: string): boolean {
   }
 }
 
-export function dismissOffer(storage: Storage, siteId: string): void {
+export function dismissOffer(storage: Storage | null, siteId: string): void {
+  if (!storage) return;
   try {
     storage.setItem(offerDismissedKey(siteId), '1');
   } catch {
@@ -44,7 +58,7 @@ export function FullHistoryCard({ siteId, access, installed }: {
   // hydrates to the same markup before the client reads its stored choice.
   const storedDismissal = useSyncExternalStore(
     noSubscribe,
-    () => isOfferDismissed(window.localStorage, siteId),
+    () => isOfferDismissed(safeStorage(), siteId),
     () => false,
   );
   const [dismissedHere, setDismissedHere] = useState(false);
@@ -66,7 +80,7 @@ export function FullHistoryCard({ siteId, access, installed }: {
   if (dismissed) return null;
 
   const dismiss = () => {
-    dismissOffer(window.localStorage, siteId);
+    dismissOffer(safeStorage(), siteId);
     setDismissedHere(true);
   };
 
