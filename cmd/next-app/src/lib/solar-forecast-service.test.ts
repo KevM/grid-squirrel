@@ -27,6 +27,7 @@ interface MatchedForecastFixture {
   actuals: Array<{ hourStart: number; wh: number; complete: boolean }>;
   rawPowerKw: number[];
   correctedPowerKw: number[];
+  laterDaysCorrectedPowerKw: number[];
 }
 
 function makeLayoutRow(overrides: Partial<SiteSolarLayoutRow> = {}): SiteSolarLayoutRow {
@@ -155,6 +156,65 @@ describe('solar-forecast-service', () => {
         .toBeCloseTo((samples ? fixture.correctedPowerKw : fixture.rawPowerKw)[index], 8);
     });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it.runIf(shouldTestWasm)('scales lead-2+ hours by the laterDays factor and matches native', async () => {
+    const fixture = JSON.parse(readFileSync(new URL(
+      '../../../ios-app/Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/SolarForecast/matched-open-meteo.json',
+      import.meta.url,
+    ), 'utf8')) as MatchedForecastFixture;
+    const actuals = fixture.actuals.map(hour => ({
+      hourStartSec: hour.hourStart, energyWh: hour.wh, complete: hour.complete,
+    }));
+    const upsertCache = vi.fn<SolarForecastRepo['upsertCache']>()
+      .mockImplementation(async row => ({
+        ...row,
+        providerId: row.providerId ?? 'open-meteo',
+        refreshInFlightUntil: null,
+        refreshOwner: null,
+        updatedAt: row.fetchedAt,
+      }));
+    const deps: SolarForecastServiceDeps = {
+      layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(makeLayoutRow({
+        ...fixture.location, result: null, manualLayout: fixture.manualLayout,
+      })) },
+      forecastRepo: {
+        acquireRefreshLease: vi.fn().mockResolvedValue(true),
+        releaseRefreshLease: vi.fn().mockResolvedValue(undefined),
+        reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
+        upsertHistoryCohorts: vi.fn().mockResolvedValue(undefined),
+        readHistoryCohorts: vi.fn().mockResolvedValue({
+          sameDayPastForecast: actuals.map(({ hourStartSec }) => ({ hourStartSec, energyWh: 4000 })),
+          dayAheadPastForecast: actuals.map(({ hourStartSec }) => ({ hourStartSec, energyWh: 2500 })),
+          laterDaysPastForecast: actuals.map(({ hourStartSec }) => ({ hourStartSec, energyWh: 5000 })),
+        }),
+        upsertCache,
+      } as unknown as SolarForecastServiceDeps['forecastRepo'],
+      openMeteoClient: new OpenMeteoClient({
+        fetchImpl: vi.fn().mockResolvedValue(Response.json(fixture.weather)), apiKey: null,
+      }),
+      readActuals: vi.fn().mockResolvedValue(actuals),
+    };
+
+    await refreshSolarForecastForSite(
+      { id: 'matched-fixture', timezone: fixture.siteTimeZone }, new Date(fixture.now * 1000), deps,
+    );
+    const [cached] = upsertCache.mock.calls[0];
+    expect(cached.correctionSummary).toMatchObject({
+      dayAhead: { fallbackFactor: 1.28 },
+      laterDays: { hourFactors: { 13: 0.64 }, fallbackFactor: 0.64, samples: 5 },
+    });
+    cached.correctedIntervals.forEach((interval, index) => {
+      expect(interval.powerKw).toBeCloseTo(fixture.laterDaysCorrectedPowerKw[index], 8);
+    });
+    // Hours that differ from the same/day-ahead-only expectation are the lead >= 2 ones, scaled by 0.64.
+    const changed = cached.correctedIntervals
+      .map((interval, index) => ({ interval, index }))
+      .filter(({ index }) => Math.abs(fixture.laterDaysCorrectedPowerKw[index] - fixture.correctedPowerKw[index]) > 1e-9);
+    expect(changed.length).toBeGreaterThan(0);
+    for (const { interval, index } of changed) {
+      expect(interval.powerKw).toBeCloseTo(cached.rawIntervals[index].powerKw * 0.64, 8);
+    }
   });
 
   it('caps a manual layout only when every system has an inverter rating', () => {
