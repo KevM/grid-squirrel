@@ -68,7 +68,7 @@ extension LoadTimingForecastEstimator {
             let clock = WallClock(siteTimeZone: build.zone, from: build.projectionStart, to: build.projectionEnd)
             let model = FlowModel(projection: request.projection, clock: clock,
                                   forecastStart: build.forecastStart, forecastEnd: build.forecastEnd,
-                                  tariffs: build.tariffs)
+                                  tariffs: build.tariffs, today: request.now)
             try build.applyRates(model: model)
             try build.applyBalances()
             // Forecast/context/tariff coverage from the end of observed data through

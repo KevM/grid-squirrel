@@ -22,7 +22,7 @@ struct LoadTimingForecastWeightingTests {
     }
 
     private func model(now: Date, gridExport: Double? = 2, dull: Double? = 0, cautious: Bool = false,
-                       clockStart: Date? = nil) -> Estimator.FlowModel {
+                       clockStart: Date? = nil, today: Date? = nil) -> Estimator.FlowModel {
         let slots = stride(from: 0, to: 1440, by: 30).map {
             Estimator.PlanningSlot(localMinute: $0, homeKw: 1, batteryNetChargeKw: 0,
                                    gridNetExportKw: gridExport, cautiousGridNetExportKw: dull)
@@ -36,7 +36,7 @@ struct LoadTimingForecastWeightingTests {
         let start = clockStart ?? now
         let clock = Estimator.WallClock(siteTimeZone: chicago, from: start, to: start.addingTimeInterval(9 * 86_400))
         let base = Estimator.FlowModel(projection: .forecast(intervals: intervals, context: context), clock: clock,
-                                       forecastStart: now, forecastEnd: end, tariffs: [])
+                                       forecastStart: now, forecastEnd: end, tariffs: [], today: today)
         return cautious ? base.cautiousModel() : base
     }
 
@@ -109,6 +109,17 @@ struct LoadTimingForecastWeightingTests {
         let formerDayFour = noon(ofDay: 4, from: now)
         #expect(flowModel.forecastWeight(at: formerDayFour) == 1)
         #expect(try #require(flowModel.flow(at: formerDayFour)).netExportKw == 4)
+    }
+
+    @Test func weightsCountFromTodayNotAStaleProjectionStart() throws {
+        // The balance is from 23:40; the phone plans at 00:10, so day 1 is the new local day.
+        let midnight = chicago.startOfDay(addingDays: 1, to: now)
+        let staleStart = midnight.addingTimeInterval(-20 * 60)
+        let flowModel = model(now: staleStart, clockStart: staleStart, today: midnight.addingTimeInterval(10 * 60))
+        // Two days after the new today is day 3: fully trusted, not the 0.75 a stale anchor
+        // (counting from yesterday) would give.
+        let dayThree = chicago.startOfDay(addingDays: 2, to: midnight).addingTimeInterval(12 * 3600)
+        #expect(flowModel.forecastWeight(at: dayThree) == 1)
     }
 
     @Test func assumptionTextDescribesMix() {

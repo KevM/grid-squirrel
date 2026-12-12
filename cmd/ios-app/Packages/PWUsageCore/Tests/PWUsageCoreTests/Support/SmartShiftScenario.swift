@@ -165,15 +165,16 @@ struct SmartShiftReference {
         }
         return result
     }
-    /// Hours of the forecast window inside `tariff`, split by site-local day counted from the projection
-    /// start, each with that day's forecast weight (days 1-3 full, 4-5 three quarters, 6-7 half, then history).
+    /// Hours of the forecast window inside `tariff`, split by site-local day counted from now (an earlier
+    /// projection start counts as day 1), each with that day's forecast weight (days 1-3 full, 4-5 three
+    /// quarters, 6-7 half, then history).
     func forecastDayWeights(start: Date, cutoff: Date, tariff: LoadTimingTariffSegment) -> [(Double, Double)] {
         let weights = [1.0, 1, 1, 0.75, 0.75, 0.5, 0.5]
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: scenario.zone) ?? .gmt
-        let first = calendar.startOfDay(for: scenario.projectionStart)
+        let first = calendar.startOfDay(for: scenario.now)
         return (0 ... weights.count).map { day in
-            let from = calendar.date(byAdding: .day, value: day, to: first) ?? first
+            let from = day == 0 ? .distantPast : calendar.date(byAdding: .day, value: day, to: first) ?? first
             let to = calendar.date(byAdding: .day, value: day + 1, to: first) ?? first
             let hours = max(0, min(to, tariff.end, cutoff).timeIntervalSince(max(from, tariff.start, start))) / 3600
             return (hours, day < weights.count ? weights[day] : 0)

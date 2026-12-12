@@ -97,6 +97,9 @@ extension LoadTimingForecastEstimator {
         /// The forecast drives the flow over [forecastStart, forecastEnd); history elsewhere.
         let forecastStart: Date
         let forecastEnd: Date
+        /// The instant whose site-local day is day 1 of the forecast weights: the present, so the
+        /// tiers move at local midnight even when the projection starts from an older balance.
+        let today: Date
         /// Use `pv_estimate10` and the 1-in-4 week instead of the medians.
         let cautious: Bool
         static let daysPerWeekRoot = 7.0.squareRoot()
@@ -108,9 +111,10 @@ extension LoadTimingForecastEstimator {
         let boundaries: [Date]
 
         init(projection: Projection, clock: WallClock, forecastStart: Date = .distantPast, forecastEnd: Date,
-             tariffs: [LoadTimingTariffSegment], cautious: Bool = false) {
+             tariffs: [LoadTimingTariffSegment], cautious: Bool = false, today: Date? = nil) {
             self.projection = projection
             self.clock = clock
+            self.today = today ?? clock.start
             self.forecastStart = forecastStart
             self.forecastEnd = forecastEnd
             self.cautious = cautious
@@ -124,7 +128,7 @@ extension LoadTimingForecastEstimator {
             // The forecast weight steps at local midnight, so integration splits there.
             if case .forecast = projection {
                 for day in LoadTimingForecastEstimator.forecastWeightChangeDays {
-                    let edge = clock.siteTimeZone.startOfDay(addingDays: day, to: clock.start)
+                    let edge = clock.siteTimeZone.startOfDay(addingDays: day, to: self.today)
                     if edge > forecastStart, edge < forecastEnd { edges.append(edge) }
                 }
             }
@@ -146,6 +150,7 @@ extension LoadTimingForecastEstimator {
         private init(cautiousCopyOf model: FlowModel) {
             projection = model.projection
             clock = model.clock
+            today = model.today
             forecastStart = model.forecastStart
             forecastEnd = model.forecastEnd
             cautious = true
@@ -184,12 +189,12 @@ extension LoadTimingForecastEstimator {
         }
 
         /// How much of the flow at `date` comes from the forecast: the day weight by
-        /// site-local calendar days from `clock.start`, and 0 outside the forecast
+        /// site-local calendar days from `today`, and 0 outside the forecast
         /// window (history carries the rest).
         func forecastWeight(at date: Date) -> Double {
             guard usesForecast(at: date) else { return 0 }
             let weights = LoadTimingForecastEstimator.forecastDayWeights
-            let day = max(clock.siteTimeZone.calendarDays(from: clock.start, to: date), 0)
+            let day = max(clock.siteTimeZone.calendarDays(from: today, to: date), 0)
             return day < weights.count ? weights[day] : 0
         }
 
