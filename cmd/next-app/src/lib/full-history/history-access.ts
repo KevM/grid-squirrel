@@ -38,9 +38,9 @@ export function resolveHistoryAccess(input: HistoryAccessInput): HistoryAccess {
   const settleCutoff = Temporal.PlainDate.from(today).subtract({ days: FULL_HISTORY_SETTLE_DAYS });
   const settled = firstActiveOn !== null && Temporal.PlainDate.compare(firstActiveOn, settleCutoff) <= 0;
   if (!daysMet || !settled) {
-    // Only the 14-day rule left (and nothing blocking): the date it lifts. Otherwise there is no date.
+    // The 14-day rule is what's missing once the days are met: give the date it lifts, whatever the blocker.
     // blockedBy is reported only once the site qualifies, so an unqualified site never names a fix.
-    const availableOn = daysMet && firstActiveOn !== null && blockedBy === null
+    const availableOn = daysMet && firstActiveOn !== null
       ? Temporal.PlainDate.from(firstActiveOn).add({ days: FULL_HISTORY_SETTLE_DAYS }).toString()
       : null;
     return { ...base, state: 'locked', availableOn, blockedBy: null };

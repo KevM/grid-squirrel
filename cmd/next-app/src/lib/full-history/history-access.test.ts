@@ -45,7 +45,7 @@ describe('resolveHistoryAccess', () => {
     expect(resolveHistoryAccess({ ...base, activeDays: 3, blockedBy: 'tesla' }))
       .toMatchObject({ state: 'locked', blockedBy: null, availableOn: null });
     expect(resolveHistoryAccess({ ...base, firstActiveOn: '2026-12-01', blockedBy: 'no_data' }))
-      .toMatchObject({ state: 'locked', blockedBy: null, availableOn: null });
+      .toMatchObject({ state: 'locked', blockedBy: null, availableOn: '2026-12-15' });
   });
 
   it('is available when qualified and unblocked', () => {
