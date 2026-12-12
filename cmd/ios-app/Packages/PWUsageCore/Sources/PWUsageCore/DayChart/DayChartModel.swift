@@ -105,7 +105,7 @@ public struct DayChartModel: Equatable, Sendable {
         calendar.timeZone = timeZone
         let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
         let forecast = Self.forecast(intervals, dayStart: dayStart, dayEnd: dayEnd)
-        let expectedUse = Self.expectedUse(context, dayStart: dayStart, calendar: calendar)
+        let expectedUse = Self.expectedUse(context, dayStart: dayStart, dayEnd: dayEnd, calendar: calendar)
 
         self.dayStart = dayStart
         self.axisEnd = dayEnd
@@ -118,10 +118,8 @@ public struct DayChartModel: Equatable, Sendable {
         )
         self.isFuture = true
         self.now = nil
-        self.totals = DayEnergyTotals.sum(
-            EnergyFlowDay(
-                day: "", dayStart: dayStart, solarWh: [], loadWh: [], gridWh: [], batteryWh: [], batterySoc: []
-            )
+        self.totals = DayEnergyTotals(
+            solarWh: 0, loadWh: 0, importWh: 0, exportWh: 0, chargeWh: 0, dischargeWh: 0
         )
         self.yDomain = Self.yDomain(points: [], forecast: forecast + expectedUse)
     }
@@ -161,18 +159,27 @@ public struct DayChartModel: Equatable, Sendable {
     private static let patternSlotMinutes = 30
     private static var patternSlotHours: Double { Double(patternSlotMinutes) / 60 }
 
+    /// One point per real half-hour step of the day (46 or 50 on a DST day), looked up by the step's
+    /// local clock time, so times stay unique and the repeated fall hour reuses its slot.
     private static func expectedUse(
-        _ context: LoadTimingForecastEstimator.PlanningContext?, dayStart: Date, calendar: Calendar
+        _ context: LoadTimingForecastEstimator.PlanningContext?, dayStart: Date, dayEnd: Date, calendar: Calendar
     ) -> [DayChartForecastPoint] {
-        (context?.slots ?? []).sorted { $0.localMinute < $1.localMinute }.compactMap { slot in
-            guard let homeKw = slot.homeKw, slot.localMinute >= 0, slot.localMinute < 1440,
-                  let start = calendar.date(
-                      bySettingHour: slot.localMinute / 60, minute: slot.localMinute % 60, second: 0, of: dayStart
-                  ) else { return nil }
-            return DayChartForecastPoint(
-                time: start.addingTimeInterval(Double(patternSlotMinutes) * 30), powerKw: homeKw
-            )
+        let homeKwByMinute = (context?.slots ?? []).reduce(into: [Int: Double]()) { result, slot in
+            if let homeKw = slot.homeKw { result[slot.localMinute] = homeKw }
         }
+        guard !homeKwByMinute.isEmpty else { return [] }
+        let step = Double(patternSlotMinutes) * 60
+        var points: [DayChartForecastPoint] = []
+        var start = dayStart
+        while start < dayEnd {
+            let parts = calendar.dateComponents([.hour, .minute], from: start)
+            let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+            if let homeKw = homeKwByMinute[minute] {
+                points.append(DayChartForecastPoint(time: start.addingTimeInterval(step / 2), powerKw: homeKw))
+            }
+            start = start.addingTimeInterval(step)
+        }
+        return points
     }
 
     private static func solarKwh(_ intervals: [SolarForecastInterval], dayStart: Date, dayEnd: Date) -> Double {

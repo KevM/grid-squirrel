@@ -122,4 +122,57 @@ struct DayChartFutureDayTests {
         let without = Self.futureModel(context: nil)
         #expect(without.expectedTotals == DayChartExpectedTotals(solarKwh: solar, useKwh: nil))
     }
+
+    @Test("Totals clip an interval that straddles local midnight")
+    func futureDayTotalsClipAtMidnight() {
+        let dayStart = Self.localMidnight(2026, 11, 12)
+        let model = DayChartModel(
+            futureDayStart: dayStart,
+            forecast: [
+                Self.interval(from: Self.localTime(dayStart, hour: -1), to: Self.localTime(dayStart, hour: 1), kw: 2),
+                Self.interval(from: Self.localTime(dayStart, hour: 23), to: Self.localTime(dayStart, hour: 25), kw: 4)
+            ],
+            usualUse: nil,
+            timeZone: Self.zone
+        )
+        #expect(model.expectedTotals == DayChartExpectedTotals(solarKwh: 2 + 4, useKwh: nil))
+    }
+
+    @Test("A future day's selection reads the forecast line and no readings")
+    func futureDaySelection() {
+        let dayStart = Self.localMidnight(2026, 11, 12)
+        let model = Self.futureModel(context: nil)
+        let selection = model.selection(at: Self.localTime(dayStart, hour: 10, minute: 15))
+        #expect(selection.point == nil)
+        #expect(selection.time == Self.localTime(dayStart, hour: 10, minute: 15))
+        // 9:30 is 2 kW and 11:00 is 4 kW, so 10:15 is halfway.
+        #expect(selection.forecastKw == 3)
+        #expect(model.selection(at: Self.localTime(dayStart, hour: 3)).forecastKw == nil)
+    }
+
+    private static func flatPattern(_ homeKw: Double) -> LoadTimingForecastEstimator.PlanningContext {
+        pattern(Dictionary(uniqueKeysWithValues: stride(from: 0, to: 1440, by: 30).map { ($0, homeKw) }))
+    }
+
+    @Test("A spring-forward day has 46 unique expected-use steps and 23 hours of use")
+    func expectedUseOnSpringForwardDay() {
+        let model = DayChartModel(
+            futureDayStart: Self.localMidnight(2026, 3, 8), forecast: [], usualUse: Self.flatPattern(2),
+            timeZone: Self.zone
+        )
+        #expect(model.expectedUse.count == 46)
+        #expect(Set(model.expectedUse.map(\.time)).count == 46)
+        #expect(model.expectedTotals?.useKwh == 46)
+    }
+
+    @Test("A fall-back day has 50 unique expected-use steps and 25 hours of use")
+    func expectedUseOnFallBackDay() {
+        let model = DayChartModel(
+            futureDayStart: Self.localMidnight(2026, 11, 1), forecast: [], usualUse: Self.flatPattern(2),
+            timeZone: Self.zone
+        )
+        #expect(model.expectedUse.count == 50)
+        #expect(Set(model.expectedUse.map(\.time)).count == 50)
+        #expect(model.expectedTotals?.useKwh == 50)
+    }
 }
