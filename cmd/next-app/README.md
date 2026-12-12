@@ -287,6 +287,13 @@ use). Both send `Vary: Cookie`. `changedSince` syncs, fills and errors stay `pri
 response whose payload read disagrees with its version read (a day rewritten in between) is sent
 `no-store` without an ETag. `request.completed` logs a 304 with `notModified: true`.
 
+Fills reach at most `FULL_HISTORY_FREE_FILL_DAYS` (365) days back for every member with site access.
+A fill whose Tesla import would start earlier than that answers `403 FULL_HISTORY_NOT_ENABLED` until
+the site opts in (`isFullHistoryEnabled`: `Site.history_opted_in_at` set, or a `SiteHistoryBackfill`
+row exists). The refusal is checked before any Tesla client or import lock. The web sync
+(`data-sync-client.ts`) treats it as a quiet stop: no error status, no retry, and no further older
+slices in that run. Slices wholly before the history start never reach Tesla and are never refused.
+
 Why a day: a final day is rewritten only by an admin re-import or the archive cron's re-auth refetch
 of a given-up day. Tariff re-attribution and the R2 roll-up keep the samples and fetch time, so the
 JSON is unchanged (re-attribution still mints a new revision, which only costs one full response).

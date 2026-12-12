@@ -282,6 +282,20 @@ describe('runDataSync with POST /api/site/[id]/days', () => {
         expect(onIdle).toHaveBeenCalledTimes(1);
     });
 
+    it('stops older slices quietly when full history is not enabled', async () => {
+        const { d, fetchMock, onHistoryChanged, onStatus, sleep } = makeDeps([
+            // The hot zone (2026-11-16..18) is inside the free year and fills.
+            () => jsonResponse({ version: 1, timeZone: 'UTC', status: 'complete', days: [] }),
+            // The older slice starts before the free year: the server refuses it.
+            () => jsonResponse({ error: 'Your full history loads after you choose Load history.', code: 'FULL_HISTORY_NOT_ENABLED' }, 403),
+        ]);
+        expect(await runDataSync(d, currentPeriod)).toBe(true);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(onStatus).not.toHaveBeenCalledWith('active', expect.anything());
+        expect(sleep).not.toHaveBeenCalled();
+        expect(onHistoryChanged).not.toHaveBeenCalled();
+    });
+
     it('stops after two consecutive idle partials with no day changes', async () => {
         const { d, fetchMock } = makeDeps(Array.from({ length: 5 }, () =>
             () => jsonResponse({ version: 1, timeZone: 'UTC', status: 'partial', days: [] })));

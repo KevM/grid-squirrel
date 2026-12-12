@@ -41,6 +41,8 @@ export interface SyncStepResult {
     retryAfterMs?: number;
     stopAll: boolean;
     error: boolean;
+    /** The slice reaches before the free year and the site has not opted in to its full history. */
+    notEnabled: boolean;
     historyStart?: string;
     historyRevision?: string;
     /** Site-local `YYYY-MM-DD` days whose stored record changed during this request. */
@@ -230,6 +232,7 @@ export async function runSyncStep(deps: DataSyncDeps, slice: DaySlice): Promise<
         rateLimited: false,
         stopAll: false,
         error: false,
+        notEnabled: false,
         changedDays: [],
     };
     const nowFn = deps.now ?? (() => new Date());
@@ -261,6 +264,10 @@ export async function runSyncStep(deps: DataSyncDeps, slice: DaySlice): Promise<
                 return { ...result, stopAll: true };
             }
             return { ...result, error: true };
+        }
+
+        if (res.status === 403 && (payload as { code?: unknown } | null)?.code === 'FULL_HISTORY_NOT_ENABLED') {
+            return { ...result, notEnabled: true };
         }
 
         if (res.status === 529) {
@@ -330,7 +337,7 @@ export async function syncAndNotify(deps: DataSyncDeps, slice: DaySlice): Promis
 async function syncSliceUntilDone(
     deps: DataSyncDeps,
     slice: DaySlice,
-): Promise<{ complete: boolean; stopAll: boolean; historyStart?: string }> {
+): Promise<{ complete: boolean; stopAll: boolean; notEnabled?: boolean; historyStart?: string }> {
     const sleep = deps.sleep ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)));
     let attempts = 0;
     let consecutiveIdle = 0;
@@ -342,6 +349,7 @@ async function syncSliceUntilDone(
         if (res.historyStart) historyStart = res.historyStart;
         if (res.complete) return { complete: true, stopAll: false, historyStart };
         if (res.stopAll) return { complete: false, stopAll: true, historyStart };
+        if (res.notEnabled) return { complete: false, stopAll: false, notEnabled: true, historyStart };
 
         if (res.rateLimited) {
             const waitMs = res.retryAfterMs ?? 5_000;
@@ -400,7 +408,9 @@ export function hotZone(viewDate: Date | undefined, now: Date): { start: Date; e
 /**
  * Sync past complete days in `[start, min(end, yesterday)]` in `<= 92`-day
  * chunks, prioritizing the hot zone around `viewDate` first.
- * Returns whether all slices completed (or there were no past days to sync).
+ * Returns whether all slices completed (or there were no past days to sync). A slice refused as
+ * not enabled (older than the free year) ends the run quietly and returns true: the page does not
+ * retry it until the site opts in.
  */
 export async function runDataSync(
     deps: DataSyncDeps,
@@ -424,6 +434,10 @@ export async function runDataSync(
             continue;
         }
         const outcome = await syncSliceUntilDone(sessionDeps, slice);
+        // Quiet stop: the refused slice reaches before the free year, and the rest of this run is
+        // older or near the same period, so the run ends without a retry or an error. Returning
+        // true keeps DataSyncer from re-sending the refused slice on each re-render.
+        if (outcome.notEnabled) return true;
         if (outcome.historyStart) knownHistoryStart = outcome.historyStart;
         if (outcome.stopAll) return false;
         if (!outcome.complete) allComplete = false;

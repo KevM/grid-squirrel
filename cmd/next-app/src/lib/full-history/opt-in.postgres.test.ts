@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { optInFullHistory } from './opt-in';
+import { isFullHistoryEnabled, optInFullHistory } from './opt-in';
 
 const logs = vi.hoisted(() => ({ logEvent: vi.fn() }));
 vi.mock('../observability', async importOriginal => ({ ...(await importOriginal<object>()), logEvent: logs.logEvent }));
@@ -117,5 +117,18 @@ describe.skipIf(!socket)('optInFullHistory on private local PostgreSQL', { timeo
 
   it('is null for a site that does not exist', async () => {
     expect(await optInFullHistory(pool, 'missing', now)).toBeNull();
+  });
+
+  it('enables full history after an opt-in or once the walk has started, not before', async () => {
+    await seed('plain');
+    await seed('opted');
+    await seed('walking');
+    await pool.query(`UPDATE "Site" SET history_opted_in_at = $1 WHERE id = 'opted'`, [now]);
+    await pool.query(`INSERT INTO "SiteHistoryBackfill" (site_id, checked_from) VALUES ('walking', '2026-05-01')`);
+
+    expect(await isFullHistoryEnabled(pool, 'plain')).toBe(false);
+    expect(await isFullHistoryEnabled(pool, 'opted')).toBe(true);
+    expect(await isFullHistoryEnabled(pool, 'walking')).toBe(true);
+    expect(await isFullHistoryEnabled(pool, 'missing')).toBe(false);
   });
 });

@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 import { logEvent } from '../observability';
 import { readHistoryAccess } from './history-access';
 import type { HistoryAccess } from './history-access-contract';
+import { historyWalkOptedInSql } from './walk-sql';
 
 /**
  * Opts a site into its full history. Only the `available` state moves: any other state returns its
@@ -20,4 +21,18 @@ export async function optInFullHistory(db: Pick<Pool, 'query'>, siteId: string, 
     logEvent('info', 'site.history.opted-in', { siteId, activeDays: access.activeDays });
   }
   return readHistoryAccess(db, siteId, now);
+}
+
+/**
+ * Whether a site may load history older than the free fill year: it opted in, or its walk already
+ * started (the same rule the walk itself uses, so a walk under way is never cut off).
+ */
+export async function isFullHistoryEnabled(db: Pick<Pool, 'query'>, siteId: string): Promise<boolean> {
+  const { rows } = await db.query<{ enabled: boolean }>(
+    `SELECT ${historyWalkOptedInSql('s', 'b')} AS enabled
+       FROM "Site" s LEFT JOIN "SiteHistoryBackfill" b ON b.site_id = s.id
+      WHERE s.id = $1`,
+    [siteId],
+  );
+  return rows[0]?.enabled === true;
 }

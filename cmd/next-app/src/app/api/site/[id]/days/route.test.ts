@@ -1,9 +1,9 @@
 import { Temporal } from '@js-temporal/polyfill';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { verifyAccessMock, siteMock, readDaysMock, emptyDaysMock, versionsMock, boundaryMock, clientMock, ensureMock, planMissingMock } = vi.hoisted(() => ({
+const { verifyAccessMock, siteMock, readDaysMock, emptyDaysMock, versionsMock, boundaryMock, clientMock, ensureMock, planMissingMock, enabledMock } = vi.hoisted(() => ({
     verifyAccessMock: vi.fn(), siteMock: vi.fn(), readDaysMock: vi.fn(), emptyDaysMock: vi.fn(), versionsMock: vi.fn(),
-    boundaryMock: vi.fn(), clientMock: vi.fn(), ensureMock: vi.fn(), planMissingMock: vi.fn(),
+    boundaryMock: vi.fn(), clientMock: vi.fn(), ensureMock: vi.fn(), planMissingMock: vi.fn(), enabledMock: vi.fn(),
 }));
 
 vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: verifyAccessMock }));
@@ -17,6 +17,7 @@ vi.mock('@/lib/history-day-reads', () => ({
 }));
 vi.mock('@/lib/tesla-client-factory', () => ({ createTeslaClientForSite: clientMock }));
 vi.mock('@/lib/importer', () => ({ Importer: class { ensureDataForRange = ensureMock; }, planMissingWindows: planMissingMock }));
+vi.mock('@/lib/full-history/opt-in', () => ({ isFullHistoryEnabled: enabledMock }));
 
 import { TeslaRateLimitError } from '@/lib/tesla-client';
 import { TeslaConnectionRequiredError, TeslaRefreshBackoffError } from '@/lib/tesla-refresh-outcome';
@@ -525,6 +526,8 @@ describe('site day records fill', () => {
         ensureMock.mockResolvedValue({ complete: true, rows: [], processedWindows: 3, totalWindows: 3 });
         planMissingMock.mockReset();
         planMissingMock.mockResolvedValue([{ start: midnight('2026-10-24'), end: midnight('2026-10-25') }]);
+        enabledMock.mockReset();
+        enabledMock.mockResolvedValue(false);
         readDaysMock.mockReset();
         readDaysMock.mockResolvedValue([]);
         emptyDaysMock.mockReset();
@@ -551,8 +554,35 @@ describe('site day records fill', () => {
         expect((await fill({ from: '2019-06-01', days: 1 })).status).toBe(200);
         expect(ensureMock).not.toHaveBeenCalled();
         siteMock.mockResolvedValueOnce({ id: 'site-a', timezone: TZ, installed: new Date('2019-01-01T18:00:00Z') });
+        enabledMock.mockResolvedValueOnce(true);
         expect((await fill({ from: '2019-06-01', days: 1 })).status).toBe(200);
         expect(ensureMock.mock.calls[0][1]).toEqual(midnight('2019-06-01'));
+    });
+
+    it('refuses a fill reaching more than 365 days back until the site opts in', async () => {
+        // 2026-10-27 minus 366 days: the slice starts before the free year.
+        const res = await fill({ from: '2025-10-26', days: 1 });
+        expect(res.status).toBe(403);
+        expect(res.headers.get('Cache-Control')).toBe(NO_STORE);
+        expect(await res.json()).toEqual({ error: 'Your full history loads after you choose Load history.', code: 'FULL_HISTORY_NOT_ENABLED' });
+        expect(enabledMock).toHaveBeenCalledWith({}, 'site-a');
+        expect(planMissingMock).not.toHaveBeenCalled();
+        expect(clientMock).not.toHaveBeenCalled();
+        expect(ensureMock).not.toHaveBeenCalled();
+    });
+
+    it('fills it once opted in or already walking', async () => {
+        enabledMock.mockResolvedValueOnce(true);
+        const res = await fill({ from: '2025-10-26', days: 1 });
+        expect(res.status).toBe(200);
+        expect(ensureMock).toHaveBeenCalledOnce();
+    });
+
+    it('still fills the last 365 days for everyone', async () => {
+        const res = await fill({ from: '2025-10-27', days: 1 });
+        expect(res.status).toBe(200);
+        expect(enabledMock).not.toHaveBeenCalled();
+        expect(ensureMock).toHaveBeenCalledOnce();
     });
 
     it('requires access to the site', async () => {
