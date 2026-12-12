@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
-import { FullHistoryCard, dismissOffer, isOfferDismissed, offerDismissedKey, safeStorage } from './FullHistoryCard';
+import {
+  FullHistoryCard, HISTORY_POLL_MS, dismissOffer, doneNoticeKey, isOfferDismissed, offerDismissedKey, safeStorage,
+} from './FullHistoryCard';
 import { requestFullHistoryOptIn } from './FullHistoryNote';
 
 const { refreshMock } = vi.hoisted(() => ({ refreshMock: vi.fn() }));
@@ -13,7 +15,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: refreshMock }) 
 function access(overrides: Partial<HistoryAccess>): HistoryAccess {
   return {
     state: 'available', activeDays: 10, daysNeeded: 7, availableOn: null, blockedBy: null,
-    historyStart: '2023-03-14', loadedBack: null, ...overrides,
+    historyStart: '2023-03-14', loadedBack: null, progress: null, completedAt: null, ...overrides,
   };
 }
 
@@ -38,11 +40,17 @@ describe('FullHistoryCard', () => {
     expect(html).toContain('Dismiss');
   });
 
-  it('shows a quiet loading line instead of the offer while loading', () => {
+  it('shows a quiet loading line with the percent done instead of the offer while loading', () => {
     const html = renderToStaticMarkup(<FullHistoryCard siteId="site-1" installed="2023-03-14"
-      access={access({ state: 'loading', loadedBack: '2024-03-02' })} />);
-    expect(html).toContain('Loading history, back to Mar 2024 so far.');
+      access={access({ state: 'loading', progress: 0.4 })} />);
+    expect(html).toContain('Loading history, about 40% done. This can take up to a day.');
     expect(html).not.toContain('Load history');
+  });
+
+  it('renders no finish notice on the server, where storage is not read', () => {
+    const html = renderToStaticMarkup(<FullHistoryCard siteId="site-1" installed="2023-03-14"
+      access={access({ state: 'covered', completedAt: '2026-12-10T12:00:00.000Z', loadedBack: '2023-03-14' })} />);
+    expect(html).toBe('');
   });
 
   it('renders nothing when locked or covered', () => {
@@ -158,5 +166,150 @@ describe('requestFullHistoryOptIn', () => {
   it('reports failure when the server refuses', async () => {
     const fetchMock = vi.fn(async () => new Response('{}', { status: 500 }));
     await expect(requestFullHistoryOptIn('site-1', fetchMock)).resolves.toBe(false);
+  });
+});
+
+/** A polled access state, as the access route returns it. */
+function pollResponse(overrides: Partial<HistoryAccess>): Response {
+  return new Response(JSON.stringify({ version: 1, access: access(overrides) }), { status: 200 });
+}
+
+/** Lets the pending promises and effects settle under fake timers. */
+async function settle(): Promise<void> {
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+}
+
+function setVisibility(state: 'visible' | 'hidden'): () => void {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+  return () => { delete (document as unknown as Record<string, unknown>).visibilityState; };
+}
+
+describe('FullHistoryCard live refresh', () => {
+  const pollUrl = '/api/site/site-1/history/access';
+  let restoreVisibility: () => void = () => undefined;
+  let restore: () => void = () => undefined;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-12T12:00:00.000Z'));
+    window.localStorage.clear();
+    refreshMock.mockReset();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    restoreVisibility();
+    restore();
+    restoreVisibility = () => undefined;
+    restore = () => undefined;
+  });
+
+  it('polls the access state every 90 seconds while loading', async () => {
+    const fetchMock = vi.fn(async () => pollResponse({ state: 'loading', progress: 0.5 }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<FullHistoryCard siteId="site-1" installed="2023-03-14" access={access({ state: 'loading', progress: 0.4 })} />);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(HISTORY_POLL_MS - 1); });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(fetchMock).toHaveBeenCalledWith(pollUrl, { credentials: 'include' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(HISTORY_POLL_MS); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Loading history, about 50% done. This can take up to a day.')).toBeTruthy();
+  });
+
+  it('does not poll a card that is not loading', async () => {
+    const fetchMock = vi.fn(async () => pollResponse({}));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<FullHistoryCard siteId="site-1" installed="2023-03-14" access={access({})} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(HISTORY_POLL_MS * 5); });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('stops polling on unmount', async () => {
+    const fetchMock = vi.fn(async () => pollResponse({ state: 'loading' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { unmount } = render(<FullHistoryCard siteId="site-1" installed="2023-03-14" access={access({ state: 'loading' })} />);
+    unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(HISTORY_POLL_MS * 3); });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('skips the poll while the tab is hidden, then reads at once when it is shown again', async () => {
+    const fetchMock = vi.fn(async () => pollResponse({ state: 'loading' }));
+    vi.stubGlobal('fetch', fetchMock);
+    restoreVisibility = setVisibility('hidden');
+    render(<FullHistoryCard siteId="site-1" installed="2023-03-14" access={access({ state: 'loading' })} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(HISTORY_POLL_MS); });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    restoreVisibility();
+    restoreVisibility = setVisibility('visible');
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes the page once the polled state is covered', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => pollResponse({ state: 'covered', loadedBack: '2023-03-14' })));
+    render(<FullHistoryCard siteId="site-1" installed="2023-03-14" access={access({ state: 'loading' })} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(HISTORY_POLL_MS); });
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Loading history/)).toBeNull();
+  });
+
+  it('keeps polling and does not refresh when the poll fails', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 500 }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<FullHistoryCard siteId="site-1" installed="2023-03-14" access={access({ state: 'loading' })} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(HISTORY_POLL_MS); });
+    expect(refreshMock).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(HISTORY_POLL_MS); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the finish notice once, then remembers it on this device', async () => {
+    const completedAt = '2026-12-10T12:00:00.000Z';
+    vi.stubGlobal('fetch', vi.fn(async () => pollResponse({ state: 'covered', loadedBack: '2023-03-14', completedAt })));
+    const { unmount } = render(<FullHistoryCard siteId="site-1" installed="2023-03-14" access={access({ state: 'loading' })} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(HISTORY_POLL_MS); });
+    expect(screen.getByRole('status').textContent).toBe('All your history is loaded, back to Mar 2023.');
+    expect(window.localStorage.getItem(doneNoticeKey('site-1'))).toBe(completedAt);
+
+    unmount();
+    vi.stubGlobal('fetch', vi.fn());
+    render(<FullHistoryCard siteId="site-1" installed="2023-03-14" access={access({ state: 'covered', loadedBack: '2023-03-14', completedAt })} />);
+    await settle();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('shows the finish notice for a walk completed within 30 days', async () => {
+    render(<FullHistoryCard siteId="site-1" installed="2023-03-14"
+      access={access({ state: 'covered', loadedBack: '2023-03-14', completedAt: '2026-11-12T12:00:00.000Z' })} />);
+    await settle();
+    expect(screen.getByRole('status').textContent).toBe('All your history is loaded, back to Mar 2023.');
+  });
+
+  it('does not show a finish notice for a walk completed more than 30 days ago', async () => {
+    render(<FullHistoryCard siteId="site-1" installed="2023-03-14"
+      access={access({ state: 'covered', loadedBack: '2023-03-14', completedAt: '2026-11-11T11:59:59.000Z' })} />);
+    await settle();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(window.localStorage.getItem(doneNoticeKey('site-1'))).toBeNull();
+  });
+
+  it('shows no finish notice when covered without a completion time, or when storage is blocked', async () => {
+    const { unmount } = render(<FullHistoryCard siteId="site-1" installed="2023-03-14"
+      access={access({ state: 'covered', loadedBack: '2023-03-14' })} />);
+    await settle();
+    expect(screen.queryByRole('status')).toBeNull();
+    unmount();
+
+    restore = blockLocalStorage();
+    render(<FullHistoryCard siteId="site-1" installed="2023-03-14"
+      access={access({ state: 'covered', loadedBack: '2023-03-14', completedAt: '2026-12-10T12:00:00.000Z' })} />);
+    await settle();
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });

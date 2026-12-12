@@ -26,6 +26,8 @@ region; a dataset in another edge region needs matching SDK edge configuration.
 - `/api/site/[id]/activity` (POST): request outcome/duration only (no success event). The
   web dashboard counts the same day without a route, so a failed count or scan start shows up as
   `site.activity.failed` (`warn`, `siteId` and the error) from either path.
+- `/api/site/[id]/history/access` (GET): request outcome/duration only. Read-only: it never counts a day
+  or starts a scan; the loading card polls it every 90 seconds while the tab is visible.
 - `/api/site/[id]/history/opt-in` (POST): request outcome/duration. `site.history.opted-in` (`info`,
   `siteId` and `activeDays`) when the opt-in sets the column; a retry or a site not in the `available`
   state logs nothing.

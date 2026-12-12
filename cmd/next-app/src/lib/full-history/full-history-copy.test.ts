@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryAccess } from './history-access-contract';
-import { fullHistoryCopy } from './full-history-copy';
+import { fullHistoryCopy, fullHistoryDoneText } from './full-history-copy';
 
 const INSTALLED = '2023-03-14';
 
@@ -13,34 +13,57 @@ function access(overrides: Partial<HistoryAccess>): HistoryAccess {
     blockedBy: null,
     historyStart: '2023-03-14',
     loadedBack: null,
+    progress: null,
+    completedAt: null,
     ...overrides,
   };
 }
 
 const REASON = 'PWUsage is free, and loading years of Tesla data has a real cost, so it loads once you’re settled in.';
 
+describe('fullHistoryDoneText', () => {
+  it('says the history is loaded back to the loaded-back month, else the history start', () => {
+    expect(fullHistoryDoneText(access({ state: 'covered', loadedBack: '2023-03-14', completedAt: '2026-12-10T12:00:00.000Z' })))
+      .toBe('All your history is loaded, back to Mar 2023.');
+    expect(fullHistoryDoneText(access({ state: 'covered', loadedBack: null, historyStart: '2024-03-02', completedAt: '2026-12-10T12:00:00.000Z' })))
+      .toBe('All your history is loaded, back to Mar 2024.');
+  });
+
+  it('is null unless covered with a completion time', () => {
+    expect(fullHistoryDoneText(access({ state: 'covered', loadedBack: '2023-03-14' }))).toBeNull();
+    expect(fullHistoryDoneText(access({ state: 'loading', completedAt: '2026-12-10T12:00:00.000Z' }))).toBeNull();
+    expect(fullHistoryDoneText(access({ state: 'available' }))).toBeNull();
+  });
+});
+
 describe('fullHistoryCopy', () => {
   it('offers the history back to the install month when available', () => {
     expect(fullHistoryCopy(access({ state: 'available', activeDays: 10 }), INSTALLED)).toEqual({
       title: 'Load your full history',
-      body: 'Bring in your energy history back to Mar 2023, so Savings and Payback cover every year. It loads in the background over a few hours.',
+      body: 'Bring in your energy history back to Mar 2023, so Savings and Payback cover every year. It loads in the background and can take up to a day.',
       line: null,
       reason: REASON,
       action: 'load',
     });
   });
 
-  it('shows the loaded-back month while loading', () => {
-    expect(fullHistoryCopy(access({ state: 'loading', loadedBack: '2024-03-02' }), INSTALLED)).toEqual({
-      line: 'Loading history, back to Mar 2024 so far.',
+  it('shows the rounded percent done while loading, with the up-to-a-day note', () => {
+    expect(fullHistoryCopy(access({ state: 'loading', loadedBack: '2024-03-02', progress: 0.4 }), INSTALLED)).toEqual({
+      line: 'Loading history, about 40% done. This can take up to a day.',
       reason: REASON,
       action: null,
     });
   });
 
-  it('shows the plain loading line before any history is stored', () => {
+  it('never shows 0% done while loading', () => {
+    expect(fullHistoryCopy(access({ state: 'loading', progress: 0 }), INSTALLED)).toMatchObject({
+      line: 'Loading history, about 1% done. This can take up to a day.',
+    });
+  });
+
+  it('shows the plain loading line without a progress figure', () => {
     expect(fullHistoryCopy(access({ state: 'loading' }), INSTALLED)).toMatchObject({
-      line: 'Loading history.',
+      line: 'Loading history. This can take up to a day.',
       action: null,
     });
   });

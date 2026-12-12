@@ -25,6 +25,10 @@ export interface HistoryAccess {
   historyStart: string;
   /** Oldest stored non-empty day, site-local YYYY-MM-DD. */
   loadedBack: string | null;
+  /** Fraction 0 to 0.99 of the walk done (rounded to 2 decimals); only on loading, null without a started walk. */
+  progress: number | null;
+  /** ISO time the walk finished; only on covered when the walk finished, else null. */
+  completedAt: string | null;
 }
 
 export interface HistoryAccessBody {

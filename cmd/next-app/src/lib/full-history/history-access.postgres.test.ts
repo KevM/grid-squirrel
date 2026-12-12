@@ -106,6 +106,30 @@ describe.skipIf(!socket)('readHistoryAccess on private local PostgreSQL', { time
     expect(await readHistoryAccess(pool, 'missing', now)).toBeNull();
   });
 
+  it('reports the walk progress while it runs, and completedAt once the walk finished', async () => {
+    // Installed 2023-11-28 (local), so the history starts there; 2023-11-28 to 2026-11-28 is 1096 days.
+    await seed('site-1', { days: [['2026-06-01T05:00:00Z', 'complete']] });
+    await pool.query(`UPDATE "Site" SET installed = '2023-11-28T06:00:00Z' WHERE id = 'site-1'`);
+    await pool.query(`INSERT INTO "SiteHistoryBackfill" (site_id, checked_from, started_from)
+      VALUES ('site-1', '2025-11-28', '2026-11-28')`);
+    expect(await readHistoryAccess(pool, 'site-1', now)).toMatchObject({
+      state: 'loading', historyStart: '2023-11-28', progress: 0.33, completedAt: null,
+    });
+
+    await pool.query(`UPDATE "SiteHistoryBackfill" SET checked_from = '2023-11-28', finished_at = '2026-12-10T12:00:00Z'
+      WHERE site_id = 'site-1'`);
+    expect(await readHistoryAccess(pool, 'site-1', now)).toMatchObject({
+      state: 'covered', progress: null, completedAt: '2026-12-10T12:00:00.000Z',
+    });
+  });
+
+  it('reports no progress before a walk row exists', async () => {
+    await seed('site-1');
+    expect(await readHistoryAccess(pool, 'site-1', now)).toMatchObject({ state: 'available', progress: null });
+    await pool.query(`INSERT INTO "SiteHistoryBackfill" (site_id, checked_from) VALUES ('site-1', '2026-11-28')`);
+    expect(await readHistoryAccess(pool, 'site-1', now)).toMatchObject({ state: 'loading', progress: null });
+  });
+
   it('reports loadedBack as the site-local day of the oldest stored day', async () => {
     // 06:00Z is local midnight in January (CST); 2026-01-15T00:00 local is 2026-01-15T06:00Z.
     await seed('site-1', { days: [['2026-01-15T06:00:00Z', 'complete'], ['2026-06-01T05:00:00Z', 'complete']] });

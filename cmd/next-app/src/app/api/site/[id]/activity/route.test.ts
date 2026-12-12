@@ -28,6 +28,8 @@ const locked: HistoryAccess = {
   blockedBy: null,
   historyStart: '2024-01-10',
   loadedBack: '2026-06-01',
+  progress: null,
+  completedAt: null,
 };
 
 function activityRequest(): NextRequest {

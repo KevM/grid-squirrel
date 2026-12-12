@@ -98,7 +98,10 @@ site selected. Widgets, Live Activities, `/power`, TRMNL, MCP and crons never co
 time zone is not counted. The first counted day also starts the solar layout scan when the site has
 no scan row yet; an existing row is left alone. A failed count or scan start is logged as
 `site.activity.failed` and never fails the page or the route. The route returns the full-history
-access state (`{ version: 1, access }`). `POST /api/site/[id]/history/opt-in` opts an `available` site
+access state (`{ version: 1, access }`). `GET /api/site/[id]/history/access` returns the same state without
+counting anything: the dashboard's loading card polls it every 90 seconds while visible, shows the walk's
+percent done (`progress`), and once the walk finishes shows a one-time notice (`completedAt`, 30-day window).
+`POST /api/site/[id]/history/opt-in` opts an `available` site
 into its full history (sets `history_opted_in_at` once, logs `site.history.opted-in`) and returns the
 new state; any other state, or a retry, changes nothing. See
 [`src/lib/full-history/README.md`](src/lib/full-history/README.md) and the

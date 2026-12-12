@@ -8,7 +8,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => undefined
 function access(overrides: Partial<HistoryAccess>): HistoryAccess {
   return {
     state: 'locked', activeDays: 3, daysNeeded: 7, availableOn: null, blockedBy: null,
-    historyStart: '2023-03-14', loadedBack: '2026-11-20', ...overrides,
+    historyStart: '2023-03-14', loadedBack: '2026-11-20', progress: null, completedAt: null, ...overrides,
   };
 }
 

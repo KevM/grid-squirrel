@@ -36,6 +36,15 @@ function formatMonthDayYear(ymd: string): string {
 const TESLA_LINE = 'Your full history loads after you reconnect Tesla.';
 
 /**
+ * The one-time finish notice for a covered site whose walk finished (`completedAt` set), else null. The
+ * 30-day window and the once-per-device check belong to the place that shows it.
+ */
+export function fullHistoryDoneText(access: HistoryAccess): string | null {
+  if (access.state !== 'covered' || access.completedAt === null) return null;
+  return `All your history is loaded, back to ${formatMonthYear(access.loadedBack ?? access.historyStart)}.`;
+}
+
+/**
  * The words for one full-history state. `installed` is the site's install day (site-local
  * YYYY-MM-DD). Every place that shows the history takes its line from here.
  */
@@ -45,7 +54,7 @@ export function fullHistoryCopy(access: HistoryAccess, installed: string): FullH
     case 'available':
       return {
         title: 'Load your full history',
-        body: `Bring in your energy history back to ${formatMonthYear(installed)}, so Savings and Payback cover every year. It loads in the background over a few hours.`,
+        body: `Bring in your energy history back to ${formatMonthYear(installed)}, so Savings and Payback cover every year. It loads in the background and can take up to a day.`,
         line: null,
         reason,
         action: 'load',
@@ -53,9 +62,9 @@ export function fullHistoryCopy(access: HistoryAccess, installed: string): FullH
     case 'loading':
       if (access.blockedBy === 'tesla') return { line: TESLA_LINE, reason, action: 'reconnect' };
       return {
-        line: access.loadedBack
-          ? `Loading history, back to ${formatMonthYear(access.loadedBack)} so far.`
-          : 'Loading history.',
+        line: access.progress === null
+          ? 'Loading history. This can take up to a day.'
+          : `Loading history, about ${Math.max(1, Math.round(access.progress * 100))}% done. This can take up to a day.`,
         reason,
         action: null,
       };
