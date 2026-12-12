@@ -46,6 +46,12 @@ struct DashboardView: View {
                             liveSection.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             todaySection.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         }
+                        if weekSolarOutlook() != nil {
+                            GridRow {
+                                weekSolarSection.frame(maxWidth: .infinity, alignment: .topLeading)
+                                    .gridCellColumns(2)
+                            }
+                        }
                         GridRow {
                             billNavigation.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             loadTimingNavigation.frame(maxWidth: .infinity, maxHeight: .infinity,
@@ -57,6 +63,7 @@ struct DashboardView: View {
                 } else {
                     liveSection
                     todaySection
+                    if weekSolarOutlook() != nil { weekSolarSection }
                     billNavigation
                     loadTimingNavigation
                 }

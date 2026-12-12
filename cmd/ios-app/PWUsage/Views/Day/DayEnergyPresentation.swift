@@ -42,6 +42,28 @@ enum DayEnergyPresentation {
             + "Home \(TodayEnergyPresentation.energy(totals.loadWh / 1000))"
     }
 
+    /// "Tuesday: expected solar 9.4 kWh, usual use 28.0 kWh"; a future day has no readings to summarise.
+    static func accessibilitySummary(expected: DayChartExpectedTotals, weekday: String) -> String {
+        var summary = "\(weekday): expected solar \(TodayEnergyPresentation.energy(expected.solarKwh))"
+        if let useKwh = expected.useKwh { summary += ", usual use \(TodayEnergyPresentation.energy(useKwh))" }
+        return summary
+    }
+
+    /// The totals tiles for a future day: forecast solar, and usual use when the household has a pattern.
+    static func expectedTiles(_ totals: DayChartExpectedTotals) -> [MetricTile] {
+        var tiles = [
+            MetricTile(title: "Expected solar", value: TodayEnergyPresentation.energy(totals.solarKwh),
+                       detail: "Forecast", symbol: "sun.max.fill", tint: TodayEnergyMetric.solar.tint)
+        ]
+        if let useKwh = totals.useKwh {
+            tiles.append(MetricTile(
+                title: "Usual use", value: TodayEnergyPresentation.energy(useKwh),
+                detail: "From your usual pattern", symbol: "house.fill", tint: TodayEnergyMetric.home.tint
+            ))
+        }
+        return tiles
+    }
+
     private static func power(_ kilowatts: Double?, downWhenPositive: Bool? = nil) -> String {
         guard let kilowatts else { return missing }
         let text = abs(kilowatts).formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "en_US")))

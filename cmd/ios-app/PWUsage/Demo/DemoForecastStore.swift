@@ -22,10 +22,11 @@ actor DemoForecastStore: SolarForecastProviding {
         Self.descriptorValue
     }
 
-    /// Daily weather multipliers across the 7-day forecast horizon (Day 0 through Day 6).
+    /// Daily weather multipliers across the forecast horizon (Day 0 through Day 8), as the phone keeps it.
     /// Models realistic weather progression: clear winter sun today, bright tomorrow, a low-solar
-    /// cloudy system moving through on days 2-3, clearing on day 4, high sun on day 5, and steady on day 6.
-    private static let dailyWeatherFactors: [Double] = [1.0, 1.25, 0.40, 0.20, 0.75, 1.30, 1.05]
+    /// cloudy system moving through on days 2-3, clearing on day 4, high sun on day 5, steady on day 6,
+    /// then a mixed spell so the Next 7 days card spans bright, dull and uncertain days.
+    private static let dailyWeatherFactors: [Double] = [1.0, 1.25, 0.40, 0.20, 0.75, 1.30, 1.05, 0.85, 0.55]
     private let now: @Sendable () -> Date
 
     /// Follows the clock, so a long demo session never ages out of the
@@ -34,7 +35,7 @@ actor DemoForecastStore: SolarForecastProviding {
         self.now = now
     }
 
-    /// The planning history's winter curve, half-hourly for a week from the half
+    /// The planning history's winter curve, half-hourly for nine days from the half
     /// hour before now, shaped by day-to-day weather variation so the forecast is curvy.
     func intervals() -> [SolarForecastInterval] {
         let step: TimeInterval = 30 * 60
@@ -42,7 +43,7 @@ actor DemoForecastStore: SolarForecastProviding {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = DemoFixtures.timeZone
         let startDay = calendar.startOfDay(for: start)
-        return (0 ..< 7 * 48).map { index in
+        return (0 ..< Self.dailyWeatherFactors.count * 48).map { index in
             let periodStart = start.addingTimeInterval(TimeInterval(index) * step)
             let periodDay = calendar.startOfDay(for: periodStart)
             let dayOffset = max(0, min(Self.dailyWeatherFactors.count - 1,

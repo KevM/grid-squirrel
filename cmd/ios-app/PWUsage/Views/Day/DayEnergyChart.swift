@@ -75,7 +75,17 @@ struct DayEnergyChart: View {
                 .frame(height: compact ? 96 : 240)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(DayEnergyPresentation.accessibilitySummary(totals: model.totals))
+        .accessibilityLabel(accessibilitySummary)
+    }
+
+    private var accessibilitySummary: String {
+        guard let expected = model.expectedTotals else {
+            return DayEnergyPresentation.accessibilitySummary(totals: model.totals)
+        }
+        return DayEnergyPresentation.accessibilitySummary(
+            expected: expected,
+            weekday: DayEnergyNavigation.title(for: model.dayStart, timeZone: timeZone)
+        )
     }
 
     @ViewBuilder private var header: some View {
@@ -167,6 +177,7 @@ struct DayEnergyChart: View {
             coveredArea
             seriesLines
             forecastLine
+            expectedUseLine
             nowRule
             selectionRule
         }
@@ -250,6 +261,16 @@ struct DayEnergyChart: View {
                      series: .value("Series", "Forecast"))
                 .foregroundStyle(DayChartSeries.solar.color.opacity(0.6))
                 .lineStyle(StrokeStyle(lineWidth: 2, dash: [1, 4]))
+        }
+    }
+
+    /// A future day's usual use from the household pattern: dashed, in the Home colour.
+    @ChartContentBuilder private var expectedUseLine: some ChartContent {
+        ForEach(model.expectedUse, id: \.time) { point in
+            LineMark(x: .value("Time", point.time), y: .value("kW", point.powerKw),
+                     series: .value("Series", "Usual use"))
+                .foregroundStyle(DayChartSeries.usage.color)
+                .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 3]))
         }
     }
 

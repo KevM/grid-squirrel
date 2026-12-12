@@ -1,14 +1,33 @@
 import PWUsageCore
 import SwiftUI
 
-/// One day of flows from the phone's history store: today for now. The date arrows are built but
-/// hidden until past days ship.
+/// One day of flows from the phone's history store, or a forecast for a day up to a week ahead. A `nil`
+/// date is today. The next arrow walks forward a day at a time, the previous arrow back toward today;
+/// past days are not built yet, so the previous arrow stays hidden on today.
 struct DayEnergyView: View {
     @ObservedObject var coordinator: DashboardCoordinator
+    @State private var date: Date?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(coordinator: DashboardCoordinator, date: Date? = nil) {
+        _coordinator = ObservedObject(wrappedValue: coordinator)
+        _date = State(initialValue: date)
+    }
 
     private var timeZone: TimeZone {
         coordinator.siteTimeZone ?? .current
+    }
+
+    private var forecast: [SolarForecastInterval] {
+        coordinator.solarForecastPublication?.intervals ?? []
+    }
+
+    private var futureModel: DayChartModel? {
+        date.map {
+            DayChartModel(
+                futureDayStart: $0, forecast: forecast, usualUse: coordinator.householdPattern, timeZone: timeZone
+            )
+        }
     }
 
     private var model: DayChartModel? {
@@ -24,7 +43,9 @@ struct DayEnergyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 dateHeader
-                if let model, model.hasReadings {
+                if let futureModel {
+                    futureContent(futureModel)
+                } else if let model, model.hasReadings {
                     StatusCard {
                         DayEnergyChart(model: model, timeZone: timeZone, rateBands: coordinator.todayRateBands)
                     }
@@ -39,36 +60,59 @@ struct DayEnergyView: View {
             .frame(maxWidth: .infinity)
         }
         .background(SectionTheme.groupedBackground)
-        .navigationTitle("Today")
+        .navigationTitle(DayEnergyNavigation.title(for: date, timeZone: timeZone))
         .navigationBarTitleDisplayMode(.inline)
         .task { await coordinator.dayScreenAppeared() }
         .accessibilityIdentifier("day.screen")
     }
 
-    private var dateHeader: some View {
-        HStack {
-            arrow("chevron.left", label: "Previous day")
-            Spacer()
-            Text(coordinator.now(), format: Date.FormatStyle(timeZone: timeZone).weekday(.wide).month().day())
-                .font(.headline)
-            Spacer()
-            arrow("chevron.right", label: "Next day")
+    @ViewBuilder private func futureContent(_ model: DayChartModel) -> some View {
+        if let expected = model.expectedTotals, !model.forecast.isEmpty {
+            StatusCard {
+                DayEnergyChart(model: model, timeZone: timeZone)
+            }
+            tileGrid(DayEnergyPresentation.expectedTiles(expected))
+        } else {
+            EmptyCard(symbol: "sun.max", title: "No forecast yet",
+                      message: "The solar forecast for this day appears here once it is available.")
         }
     }
 
-    private func arrow(_ symbol: String, label: String) -> some View {
-        Button {} label: { Image(systemName: symbol) }
-            .accessibilityLabel(label)
-            .hidden()
-            .accessibilityHidden(true)
+    private var dateHeader: some View {
+        HStack {
+            arrow("chevron.left", label: "Previous day", step: -1,
+                  isShown: DayEnergyNavigation.canStepBack(from: date, now: coordinator.now(), timeZone: timeZone))
+            Spacer()
+            Text(date ?? coordinator.now(), format: Date.FormatStyle(timeZone: timeZone).weekday(.wide).month().day())
+                .font(.headline)
+            Spacer()
+            arrow("chevron.right", label: "Next day", step: 1,
+                  isShown: DayEnergyNavigation.canStepForward(from: date, now: coordinator.now(), timeZone: timeZone))
+        }
+    }
+
+    private func arrow(_ symbol: String, label: String, step: Int, isShown: Bool) -> some View {
+        Button {
+            date = DayEnergyNavigation.stepped(date, by: step, now: coordinator.now(), timeZone: timeZone)
+        } label: {
+            Image(systemName: symbol).padding(8).contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("day.arrow.\(step > 0 ? "next" : "previous")")
+        .opacity(isShown ? 1 : 0)
+        .disabled(!isShown)
+        .accessibilityHidden(!isShown)
     }
 
     @ViewBuilder private func totals(_ totals: DayEnergyTotals) -> some View {
-        let tiles = TodayEnergyPresentation.tiles(
+        tileGrid(TodayEnergyPresentation.tiles(
             homeKwh: totals.loadWh / 1000, solarKwh: totals.solarWh / 1000,
             gridNetKwh: (totals.importWh - totals.exportWh) / 1000,
             batteryNetKwh: (totals.dischargeWh - totals.chargeWh) / 1000
-        )
+        ))
+    }
+
+    @ViewBuilder private func tileGrid(_ tiles: [MetricTile]) -> some View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(spacing: 10) { ForEach(tiles.indices, id: \.self) { tiles[$0] } }
         } else {
