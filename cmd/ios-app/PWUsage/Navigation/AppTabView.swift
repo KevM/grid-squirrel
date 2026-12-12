@@ -74,10 +74,14 @@ struct AppTabView: View {
                     BatteryHoldAccessory(model: hold) { coordinator.isBatteryHoldSheetPresented = true }
                 } else if let deep {
                     FullHistoryAccessory(
-                        kind: deep.kind, presentation: deep.presentation,
+                        kind: deep.kind, detail: deep.detail,
                         onOpen: { model.openSolarSystem() },
-                        onDismiss: { fullHistoryDismissals.dismiss(siteID: site.id) }
+                        onDismiss: { dismissFullHistory(deep.kind) }
                     )
+                    .task(id: deep.kind == .loading) {
+                        guard deep.kind == .loading else { return }
+                        await model.siteHistory?.fullHistory.watch()
+                    }
                 } else if showsBanner {
                     SolarSystemBanner(model: banner, clocks: bannerClocks) {
                         model.openSolarSystem(focusingLocation: banner.mode == .needsLocation)
@@ -100,20 +104,29 @@ struct AppTabView: View {
         }
     }
 
-    /// The accessory for the full history: while it loads, and once at `available` until dismissed.
-    private var fullHistoryAccessory: (kind: FullHistoryAccessoryKind, presentation: FullHistoryPresentation)? {
-        guard !model.isDemo, !model.isShowingSolarSystem, let access = model.siteHistory?.fullHistory.access else {
-            return nil
-        }
-        let presentation = FullHistoryPresentation(
-            access: access, installed: coordinator.savingsTimeline?.systemCosts?.siteInstalled)
-        switch access.state {
-        case .loading where presentation.action == nil:
-            return (.loading, presentation)
-        case .available where !fullHistoryDismissals.isDismissed(siteID: site.id):
-            return (.offer, presentation)
-        case .loading, .available, .locked, .covered:
-            return nil
+    /// The accessory for the full history: the offer, the progress while it loads, and the finish notice.
+    private var fullHistoryAccessory: (kind: FullHistoryAccessoryKind, detail: String)? {
+        guard !model.isDemo, !model.isShowingSolarSystem, let fullHistory = model.siteHistory?.fullHistory,
+              let access = fullHistory.access,
+              let kind = FullHistoryAccessoryKind.resolve(
+                  access,
+                  isOfferDismissed: fullHistoryDismissals.isDismissed(siteID: site.id),
+                  finishNotice: fullHistory.finishNotice)
+        else { return nil }
+        let detail = kind == .done
+            ? fullHistory.finishNotice?.text ?? ""
+            : FullHistoryPresentation(
+                access: access, installed: coordinator.savingsTimeline?.systemCosts?.siteInstalled
+            ).accessoryDetail
+        return (kind, detail)
+    }
+
+    /// The offer is dismissed per site; the finish notice is closed for this session.
+    private func dismissFullHistory(_ kind: FullHistoryAccessoryKind) {
+        if kind == .done {
+            model.siteHistory?.fullHistory.dismissFinishNotice()
+        } else {
+            fullHistoryDismissals.dismiss(siteID: site.id)
         }
     }
 

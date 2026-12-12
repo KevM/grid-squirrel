@@ -14,7 +14,7 @@ struct SavingsHistoryCoverageTests {
     ) -> HistoryAccess {
         HistoryAccess(
             state: state, activeDays: activeDays, daysNeeded: 14, availableOn: nil, blockedBy: blockedBy,
-            historyStart: "2023-03-03", loadedBack: nil)
+            historyStart: "2023-03-03", loadedBack: nil, progress: nil, completedAt: nil)
     }
 
     private static func coverage(_ access: HistoryAccess?) -> SavingsHistoryCoverage {

@@ -25,6 +25,10 @@ public struct HistoryAccess: Decodable, Equatable, Sendable {
     public let historyStart: String
     /// Oldest stored non-empty day, site-local YYYY-MM-DD.
     public let loadedBack: String?
+    /// Fraction 0 to 0.99 of the walk done; only on `loading`, nil without a started walk.
+    public let progress: Double?
+    /// When the walk finished; only on `covered` after a finished walk.
+    public let completedAt: Date?
 
     public init(
         state: State,
@@ -33,7 +37,9 @@ public struct HistoryAccess: Decodable, Equatable, Sendable {
         availableOn: String?,
         blockedBy: Blocker?,
         historyStart: String,
-        loadedBack: String?
+        loadedBack: String?,
+        progress: Double?,
+        completedAt: Date?
     ) {
         self.state = state
         self.activeDays = activeDays
@@ -42,6 +48,8 @@ public struct HistoryAccess: Decodable, Equatable, Sendable {
         self.blockedBy = blockedBy
         self.historyStart = historyStart
         self.loadedBack = loadedBack
+        self.progress = progress
+        self.completedAt = completedAt
     }
 }
 
@@ -68,4 +76,6 @@ public struct HistoryAccessBody: Decodable, Equatable, Sendable {
 public protocol FullHistoryAPI: Sendable {
     func recordSiteActivity(siteID: String) async throws -> HistoryAccess?
     func optInFullHistory(siteID: String) async throws -> HistoryAccess?
+    /// Reads the current state without counting a day or starting a walk; the loading indicator polls it.
+    func historyAccess(siteID: String) async throws -> HistoryAccess?
 }

@@ -5,8 +5,8 @@ Wire contracts and value types more than one domain or target uses:
 - The live power contract (`MobileLiveContract.swift`: `MobileLivePowerResponse` for `/api/site/[id]/power`,
   `MobileHistoryRefreshStatus`, `ActiveLoadTiming` and `Period`). It is the client half of
   `cmd/next-app/src/lib/mobile-dashboard-contract.ts`: change both in the same PR.
-- Full-history access (`HistoryAccess.swift`: the `{ version, access }` answer of `POST /activity` and
-  `POST /history/opt-in`, and the `FullHistoryAPI` protocol). It is the client half of
+- Full-history access (`HistoryAccess.swift`: the `{ version, access }` answer of `POST /activity`,
+  `POST /history/opt-in` and `GET /history/access`, and the `FullHistoryAPI` protocol). It is the client half of
   `cmd/next-app/src/lib/full-history/history-access-contract.ts`: change both in the same PR.
 - Solar analysis snapshots (`SolarAnalysisSnapshot.swift`), the client half of
   `cmd/next-app/src/lib/solar-analysis-contract.ts` and its Wasm results.

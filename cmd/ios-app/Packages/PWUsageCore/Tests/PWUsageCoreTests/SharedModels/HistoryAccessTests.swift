@@ -28,7 +28,9 @@ struct HistoryAccessTests {
             availableOn: nil,
             blockedBy: .ratePlan,
             historyStart: "2024-02-14",
-            loadedBack: "2026-11-30"
+            loadedBack: "2026-11-30",
+            progress: nil,
+            completedAt: nil
         ))
     }
 
@@ -52,6 +54,52 @@ struct HistoryAccessTests {
         #expect(body.access?.state == .covered)
         #expect(body.access?.blockedBy == nil)
         #expect(body.access?.loadedBack == nil)
+    }
+
+    @Test("Decodes a loading body with its walk progress and no finish time")
+    func decodesLoadingProgress() throws {
+        let json = """
+        {
+          "version": 1,
+          "access": {
+            "state": "loading",
+            "activeDays": 40,
+            "daysNeeded": 7,
+            "availableOn": null,
+            "blockedBy": null,
+            "historyStart": "2023-03-03",
+            "loadedBack": "2025-06-20",
+            "progress": 0.4,
+            "completedAt": null
+          }
+        }
+        """
+        let body = try MobileContractDecoder.make().decode(HistoryAccessBody.self, from: Data(json.utf8))
+        #expect(body.access?.progress == 0.4)
+        #expect(body.access?.completedAt == nil)
+    }
+
+    @Test("Decodes a covered body with the ISO time its walk finished")
+    func decodesCompletedAt() throws {
+        let json = """
+        {
+          "version": 1,
+          "access": {
+            "state": "covered",
+            "activeDays": 400,
+            "daysNeeded": 7,
+            "availableOn": null,
+            "blockedBy": null,
+            "historyStart": "2023-03-03",
+            "loadedBack": "2023-03-03",
+            "progress": null,
+            "completedAt": "2026-12-10T08:00:00.000Z"
+          }
+        }
+        """
+        let body = try MobileContractDecoder.make().decode(HistoryAccessBody.self, from: Data(json.utf8))
+        #expect(body.access?.progress == nil)
+        #expect(body.access?.completedAt == Date(timeIntervalSince1970: 1_796_889_600))
     }
 
     @Test("A null access decodes to nil")

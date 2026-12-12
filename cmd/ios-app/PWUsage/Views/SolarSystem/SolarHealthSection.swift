@@ -291,7 +291,7 @@ private struct SolarHistoryAnalyzedRow: View {
 }
 
 /// The Full History row: the server's state in one quiet line, why it waits while locked, and the action
-/// that moves it along.
+/// that moves it along. While it loads the row re-reads the state; the finish notice replaces the line once.
 struct FullHistoryControls: View {
     let model: FullHistoryModel
     let installed: String?
@@ -303,17 +303,7 @@ struct FullHistoryControls: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(FullHistoryPresentation.title)
                     .font(.subheadline.weight(.medium))
-                if !presentation.statusLine.isEmpty {
-                    HStack(spacing: 8) {
-                        if access.state == .loading, presentation.action == nil {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
-                        Text(presentation.statusLine)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                statusLine(access: access, presentation: presentation)
                 if let reason = presentation.reason {
                     Text(reason)
                         .font(.caption)
@@ -324,6 +314,26 @@ struct FullHistoryControls: View {
                         .font(.subheadline.weight(.medium))
                         .disabled(model.isOptingIn)
                 }
+            }
+            .task(id: access.state == .loading) {
+                guard access.state == .loading else { return }
+                await model.watch()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func statusLine(access: HistoryAccess, presentation: FullHistoryPresentation) -> some View {
+        let line = model.finishNotice?.text ?? presentation.statusLine
+        if !line.isEmpty {
+            HStack(spacing: 8) {
+                if access.state == .loading, presentation.action == nil, model.finishNotice == nil {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Text(line)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }

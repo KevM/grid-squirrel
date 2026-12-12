@@ -1,10 +1,28 @@
 import Foundation
 import PWUsageCore
 
+/// Which tab accessory the full history shows, if any: the offer, the progress while it loads, or the
+/// one-time finish notice. Nil when nothing should show.
+enum FullHistoryAccessoryKind: Equatable {
+    case offer, loading, done
+
+    /// A due finish notice wins; then the load in progress; then the offer until it is dismissed.
+    static func resolve(
+        _ access: HistoryAccess, isOfferDismissed: Bool, finishNotice: FullHistoryFinishNotice?
+    ) -> FullHistoryAccessoryKind? {
+        if finishNotice != nil { return .done }
+        switch access.state {
+        case .loading: return access.blockedBy == .tesla ? nil : .loading
+        case .available: return isOfferDismissed ? nil : .offer
+        case .locked, .covered: return nil
+        }
+    }
+}
+
 /// The words and the action of the Solar System screen's "Full History" row, the tab accessory and the
 /// Savings and Payback notes. The strings match `cmd/next-app/src/lib/full-history/full-history-copy.ts`
-/// word for word, except the `covered` status line and the row title "Full History", which only iOS
-/// has; change both sides together.
+/// word for word, except the `covered` status line, the row title "Full History" and the accessory's own
+/// titles, which only iOS has; change both sides together.
 struct FullHistoryPresentation: Equatable {
     enum Action: Equatable { case load, reconnectTesla, addRatePlan }
 
@@ -18,25 +36,30 @@ struct FullHistoryPresentation: Equatable {
     /// Why the history loads once the site is settled in; only while locked.
     let reason: String?
     let action: Action?
-    /// The accessory's second line.
+    /// The accessory's second line: the percentage while the walk runs.
     let accessoryDetail: String
+    /// The one-time finish sentence once the walk finished; nil otherwise. Whether this device still owes it
+    /// is decided by `FullHistoryFinishNotice`.
+    let doneNotice: String?
 
     /// `installed` is the site's install day ("yyyy-MM-dd"); the access's `historyStart` stands in without it.
     init(access: HistoryAccess, installed: String?) {
-        accessoryDetail = access.loadedBack.map { "Back to \(Self.formatMonthYear($0))" } ?? ""
+        accessoryDetail = access.state == .loading ? Self.progressDetail(access.progress) : ""
         reason = access.state == .locked ? Self.reason : nil
+        doneNotice = access.state == .covered && access.completedAt != nil
+            ? "All your history is loaded, back to \(Self.formatMonthYear(access.loadedBack ?? access.historyStart))."
+            : nil
         switch access.state {
         case .available:
             let back = Self.formatMonthYear(installed ?? access.historyStart)
             statusLine = "Bring in your energy history back to \(back), so Savings and Payback cover every year. "
-                + "It loads in the background over a few hours."
+                + "It loads in the background and can take up to a day."
             action = .load
         case .loading:
             if access.blockedBy == .tesla {
                 (statusLine, action) = (Self.teslaLine, .reconnectTesla)
             } else {
-                statusLine = access.loadedBack.map { "Loading history, back to \(Self.formatMonthYear($0)) so far." }
-                    ?? "Loading history."
+                statusLine = Self.loadingLine(access.progress)
                 action = nil
             }
         case .locked:
@@ -46,6 +69,20 @@ struct FullHistoryPresentation: Equatable {
                 + "\(Self.format(access.loadedBack ?? access.historyStart))."
             action = nil
         }
+    }
+
+    /// The percentage done, at least 1 once the walk has started.
+    private static func percent(_ progress: Double) -> Int {
+        max(1, Int((progress * 100).rounded()))
+    }
+
+    private static func progressDetail(_ progress: Double?) -> String {
+        progress.map { "About \(percent($0))% done" } ?? ""
+    }
+
+    private static func loadingLine(_ progress: Double?) -> String {
+        guard let progress else { return "Loading history. This can take up to a day." }
+        return "Loading history, about \(percent(progress))% done. This can take up to a day."
     }
 
     private static func lockedLine(_ access: HistoryAccess) -> (String, Action?) {
