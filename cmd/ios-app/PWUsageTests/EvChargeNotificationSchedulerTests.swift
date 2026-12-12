@@ -8,6 +8,7 @@ import UserNotifications
 private final class SpyNotificationCenter: EvChargeNotificationCenter {
     var status: UNAuthorizationStatus = .authorized
     var pendingIDs: [String] = []
+    var deliveredIDs: [String] = []
     private(set) var addedRequests: [UNNotificationRequest] = []
     private(set) var removedIDs: [String] = []
     private(set) var requestAuthorizationCount = 0
@@ -21,6 +22,12 @@ private final class SpyNotificationCenter: EvChargeNotificationCenter {
     }
 
     func pendingNotificationIdentifiers() async -> [String] { pendingIDs }
+
+    func deliveredNotificationIdentifiers() async -> [String] { deliveredIDs }
+
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {
+        deliveredIDs.removeAll { identifiers.contains($0) }
+    }
 
     func addNotificationRequest(_ request: UNNotificationRequest) async throws {
         addedRequests.append(request)
@@ -62,6 +69,20 @@ struct EvChargeNotificationSchedulerTests {
             ),
             generatedAt: "2026-12-07T12:00:00Z"
         )
+    }
+
+    @Test("Sign out clears pending and delivered EV notifications only")
+    func clearsAccountNotifications() async throws {
+        let suite = "pwusage.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let center = SpyNotificationCenter()
+        center.pendingIDs = ["ev-charge-site-car", "other-pending"]
+        center.deliveredIDs = ["ev-charge-site-car", "other-delivered"]
+        let scheduler = EvChargeNotificationScheduler(center: center, userDefaults: defaults)
+        await scheduler.clearAllNotifications()
+        #expect(center.pendingIDs == ["other-pending"])
+        #expect(center.deliveredIDs == ["other-delivered"])
     }
 
     @Test("Schedules local notification with deep link and deduplicates same cycle")

@@ -191,14 +191,15 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
         }
     }
 
-    func logout() async throws {
+    func logout(beforeRemoteLogout: @MainActor () async -> Void = {}) async throws {
         endLocalSession()
-        // Clear before the first suspension: a cleanup that ran after the server call
-        // could erase a sign-in that completed in the meantime.
-        api.clearSiteAuthCookie()
+        let credential = api.takeSiteAuthCookie()
         var serverError: Error?
-        do { try await api.logout() } catch { serverError = error }
-        do { try await forecastCleanup.signOut() } catch { throw AuthError.forecastCleanupFailed }
+        var cleanupFailed = false
+        do { try await forecastCleanup.signOut() } catch { cleanupFailed = true }
+        await beforeRemoteLogout()
+        do { try await api.logout(credential: credential) } catch { serverError = error }
+        if cleanupFailed { throw AuthError.forecastCleanupFailed }
         if let serverError { throw serverError }
     }
 

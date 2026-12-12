@@ -262,14 +262,23 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
         }
     }
 
-    func logout() async throws {
+    func logout(credential: MobileSessionCredential?) async throws {
+        guard let credential, !credential.cookies.isEmpty else { return }
         let url = try makeURL(path: "/logout")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         // The local cookie is cleared before this request. Its response's cookie deletion
         // must not reach the jar later, where it could remove a newer sign-in's session.
         request.httpShouldHandleCookies = false
+        let headers = HTTPCookie.requestHeaderFields(with: credential.cookies)
+        request.setValue(headers["Cookie"], forHTTPHeaderField: "Cookie")
         _ = try await perform(request)
+    }
+
+    func takeSiteAuthCookie() -> MobileSessionCredential? {
+        let cookies = (cookieStorage.cookies(for: origin) ?? []).filter { $0.name == "site_auth" }
+        for cookie in cookies { cookieStorage.deleteCookie(cookie) }
+        return cookies.isEmpty ? nil : MobileSessionCredential(cookies: cookies)
     }
 
     func clearSiteAuthCookie() {

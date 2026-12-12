@@ -145,16 +145,16 @@ does not exist.
 | `OAuthAuthCode` | All rows deleted | Short-lived OAuth 2.1 authorization codes |
 | `OAuthGrant` | All rows deleted (cascades `OAuthGrantSite`) | AI app grants and integration tokens are scoped to their original environment |
 | `OAuthClient` | All rows deleted | Dynamic client registrations are scoped to their original environment |
-| `TrmnlInstallation` | `refresh_token` set to NULL | Stored but never used by the app |
+| `TrmnlInstallation` | `access_token` and `refresh_token` set to NULL | Production installation credentials must not authenticate against Dev |
 | `ArchiveObjectTombstone` | All rows deleted | Prod's R2 deletion queue; nothing on Dev may name a prod object for deletion |
 | `BatteryHoldActivity` | All rows deleted | Live Activity push tokens; beta must never push to copied prod registrations |
 | `SiteCalendarSubscription` | All rows deleted (cascades `SiteCalendarTripForecast`) | The encrypted `.ics` URL is a bearer secret for a prod user's calendar |
 | `User` | `access_token`, `refresh_token` set to NULL; `auth_status = 'revoked'` | Tesla refresh tokens are single-use. A copied token is prod's live grant: whichever environment rotates it second presents a consumed token, failing with `invalid_grant` and risking Tesla's reuse detection revoking prod's grant. Beta logs are not sent to Axiom, so this looked like unexplained prod failures |
 | `SiteUtility` | Every site except Oakridge gets `next_check_at = 'infinity'` (and `ready` if it was `pending` or `running`); sites without a row get a parked one | Keeps the dev OpenEI estimate cron to Oakridge, so a copy does not rerun prod's estimates and queue re-attribution across every site |
 
-Kept on purpose: `TrmnlInstallation.access_token` (inbound-only) and `User`
-emails. Beta's Tesla crons skip users without tokens; sign in on beta to give
-it its own grant (it lasts until the next copy).
+User emails are retained. Connect a separate TRMNL installation to Dev after each copy;
+production installation credentials are cleared. Beta's Tesla crons skip users without
+tokens; sign in on beta to give it its own grant (it lasts until the next copy).
 
 When a table holds new secrets, add its rule to `sanitize-dev-copy.sql` in the
 same PR that creates the table.

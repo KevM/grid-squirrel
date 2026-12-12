@@ -2,8 +2,8 @@
 -- the data restore, so beta and the dev pg_cron jobs never see unscrubbed rows.
 -- Idempotent; each rule is skipped while its table does not exist.
 --
--- Deliberately kept: TrmnlInstallation.access_token (inbound-only) and User
--- emails. User Tesla tokens are cleared: Tesla refresh tokens are single-use, so
+-- User emails are retained. TRMNL credentials are cleared; reconnect a separate
+-- dev installation after each copy. User Tesla tokens are cleared: Tesla refresh tokens are single-use, so
 -- beta refreshing a copied token races prod for the same grant (see
 -- docs/dev-database-copy.md). Sign in on beta to get beta's own grant.
 -- Set here, not only in the guard: psql ignores a \set made inside an included
@@ -41,9 +41,12 @@ BEGIN
     IF to_regclass('public."ArchiveObjectTombstone"') IS NOT NULL THEN
         EXECUTE 'DELETE FROM public."ArchiveObjectTombstone"';
     END IF;
-    -- Stored but never used by the app.
+    -- Production installation credentials must not authenticate against dev.
     IF to_regclass('public."TrmnlInstallation"') IS NOT NULL THEN
-        EXECUTE 'UPDATE public."TrmnlInstallation" SET refresh_token = NULL WHERE refresh_token IS NOT NULL';
+        EXECUTE 'UPDATE public."TrmnlInstallation" SET access_token = NULL, refresh_token = NULL WHERE access_token IS NOT NULL OR refresh_token IS NOT NULL';
+        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'TrmnlInstallation' AND column_name = 'access_token_fp') THEN
+            EXECUTE 'UPDATE public."TrmnlInstallation" SET access_token_fp = NULL WHERE access_token_fp IS NOT NULL';
+        END IF;
     END IF;
     -- Tesla credentials: a copied refresh token is prod's live grant. Whichever
     -- environment rotates it second presents a consumed token, and Tesla's

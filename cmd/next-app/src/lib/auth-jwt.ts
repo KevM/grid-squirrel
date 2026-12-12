@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { createHash, randomUUID } from 'node:crypto';
 import { logSessionRejection } from './observability';
 
 const AUTH_SECRET = process.env.AUTH_SECRET || 'default-dev-secret-do-not-use-in-prod';
@@ -18,7 +19,7 @@ const MAX_SESSION_DAYS = 30; // Absolute limit even with sliding refresh
 
 export const COOKIE_MAX_AGE_SECONDS = EXPIRY_DAYS * 24 * 60 * 60;
 const REFRESH_THRESHOLD_SECONDS = REFRESH_HOURS * 60 * 60;
-const MAX_SESSION_SECONDS = MAX_SESSION_DAYS * 24 * 60 * 60;
+export const MAX_SESSION_SECONDS = MAX_SESSION_DAYS * 24 * 60 * 60;
 
 // signSiteToken always issues HS256. Pinning it here means a future change to
 // AUTH_SECRET (for example an asymmetric key) cannot silently make verification
@@ -27,6 +28,7 @@ const SITE_TOKEN_ALGORITHM = 'HS256';
 
 export interface SiteAuthClaims {
     sites: string[];
+    sid?: string;
     roles?: string[]; // Added roles
     sub?: string;     // User ID (Standard JWT Subject claim)
     sv?: number;      // session_version from User row; absent = legacy token (treated as 0)
@@ -62,31 +64,52 @@ export function validateSessionAgainstAuthState(
     return null;
 }
 
-export function signSiteToken(siteIds: string[], roles: string[] = [], userId?: string, originalIat?: number, sessionVersion: number = 0): string {
+export function signSiteToken(siteIds: string[], roles: string[] = [], userId?: string, originalIat?: number, sessionVersion: number = 0, sessionId: string = randomUUID()): string {
     const now = Math.floor(Date.now() / 1000);
+    const origin = originalIat ?? now;
+    const lifetime = Math.min(COOKIE_MAX_AGE_SECONDS, origin + MAX_SESSION_SECONDS - now);
+    if (lifetime <= 0) throw new Error('Cannot sign an expired session');
     const payload: SiteAuthClaims = {
         sites: siteIds,
+        sid: sessionId,
         roles,
         sv: sessionVersion,
-        orig_iat: originalIat || now
+        orig_iat: origin
     };
     if (userId) payload.sub = userId;
 
     return jwt.sign(payload, getAuthSecret(), {
-        expiresIn: COOKIE_MAX_AGE_SECONDS
+        expiresIn: lifetime
     });
 }
 
-export function verifySiteToken(token: string): { sites: string[], roles: string[], sub?: string, sv?: number, orig_iat?: number } | null {
+function sessionOrigin(decoded: SiteAuthClaims): number | null {
+    const origin = decoded.orig_iat ?? decoded.iat;
+    const now = Math.floor(Date.now() / 1000);
+    return typeof origin === 'number' && Number.isFinite(origin) && origin <= now &&
+        now < origin + MAX_SESSION_SECONDS ? origin : null;
+}
+
+function sessionId(decoded: SiteAuthClaims, token: string): string {
+    return decoded.sid ?? createHash('sha256').update(token).digest('hex');
+}
+
+export function verifySiteToken(token: string): { sites: string[], roles: string[], sub?: string, sv?: number, orig_iat?: number, sid?: string } | null {
     try {
         const decoded = jwt.verify(token, getAuthSecret(), { algorithms: [SITE_TOKEN_ALGORITHM] }) as SiteAuthClaims;
+        const origin = sessionOrigin(decoded);
+        if (origin === null) {
+            logSessionRejection('expired-session');
+            return null;
+        }
         if (decoded && Array.isArray(decoded.sites)) {
             return {
                 sites: decoded.sites,
+                sid: sessionId(decoded, token),
                 roles: decoded.roles || [],
                 sub: decoded.sub,
                 sv: decoded.sv,
-                orig_iat: decoded.orig_iat
+                orig_iat: origin
             };
         }
         logSessionRejection('invalid-session');
@@ -105,17 +128,16 @@ export async function checkRefreshNeeded(token: string): Promise<string | null> 
     try {
         const decoded = jwt.verify(token, getAuthSecret(), { algorithms: [SITE_TOKEN_ALGORITHM] }) as SiteAuthClaims;
         if (!decoded || !decoded.exp || !Array.isArray(decoded.sites)) return null;
+        const origin = sessionOrigin(decoded);
+        if (origin === null) return null;
 
         const now = Math.floor(Date.now() / 1000);
         const timeRemaining = decoded.exp - now;
 
-        // Check absolute session lifetime
-        if (decoded.orig_iat && (now - decoded.orig_iat) > MAX_SESSION_SECONDS) {
-            console.log(`[AuthJWT] Session expired (absolute lifetime ${MAX_SESSION_DAYS} days reached)`);
-            return null;
-        }
-
         if (timeRemaining < REFRESH_THRESHOLD_SECONDS) {
+            const { isSessionRevoked } = await import('./session-revocation-repo');
+            const sid = sessionId(decoded, token);
+            if (await isSessionRevoked(sid)) return null;
             let refreshedSites = decoded.sites;
             let refreshedRoles = decoded.roles || [];
             let refreshedSessionVersion = decoded.sv ?? 0;
@@ -157,7 +179,7 @@ export async function checkRefreshNeeded(token: string): Promise<string | null> 
                 }
 
                 const createdAt = user.created_at ? new Date(user.created_at).getTime() / 1000 : null;
-                if (tokenPredatesAccount(decoded.orig_iat, createdAt)) {
+                if (tokenPredatesAccount(origin, createdAt)) {
                     console.warn(`[AuthJWT] Refusing to refresh a token issued before account ${decoded.sub} was created`);
                     return null;
                 }
@@ -171,7 +193,7 @@ export async function checkRefreshNeeded(token: string): Promise<string | null> 
             }
 
             // Token is valid but expiring soon -> Refresh with updated claims
-            return signSiteToken(refreshedSites, refreshedRoles, decoded.sub, decoded.orig_iat, refreshedSessionVersion);
+            return signSiteToken(refreshedSites, refreshedRoles, decoded.sub, origin, refreshedSessionVersion, sid);
         }
 
         return null;

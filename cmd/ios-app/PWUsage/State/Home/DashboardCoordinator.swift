@@ -189,7 +189,7 @@ final class DashboardCoordinator: ObservableObject {
     /// Trip stops for the map: memory only, never saved or logged (Apple Maps terms).
     @Published var evMapStops: EvMapStops?
     var evMapStopsRequest = EvMapStopsRequest()
-    var evChargeNotificationScheduler: EvChargeNotificationScheduler? = EvChargeNotificationScheduler()
+    var evChargeNotificationScheduler: EvChargeNotificationScheduler? = .shared
 
     struct PlanningContextCacheEntry {
         let response: MobileLoadPlanningContextResponse
@@ -327,7 +327,7 @@ final class DashboardCoordinator: ObservableObject {
         evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil
         if let scheduler = evChargeNotificationScheduler {
-            Task { await scheduler.clearAllPendingNotifications() }
+            _ = scheduler.beginClearingNotifications()
         }
         today.response = nil
         today.isRestored = false
