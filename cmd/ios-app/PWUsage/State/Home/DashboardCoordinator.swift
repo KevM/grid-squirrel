@@ -112,6 +112,7 @@ final class DashboardCoordinator: ObservableObject {
     }
     /// Today's rate periods for the day chart's background; empty without a day or a rate plan.
     @Published var todayRateBands: [DayChartRateBand] = []
+    @Published var usualDailyUseKwh: Double?
 
     var pollingTimerIsActive: Bool { timerTask != nil }
     var livePowerIsUnavailable: Bool { power.isUnavailable }
@@ -346,6 +347,7 @@ final class DashboardCoordinator: ObservableObject {
         savings = .notReady(.noTimeline)
         savingsTimeline = nil
         todayFlowDay = nil
+        usualDailyUseKwh = nil
     }
 
     func selectSite(_ siteID: String) {
@@ -369,6 +371,7 @@ final class DashboardCoordinator: ObservableObject {
         tariffs.reset()
         savingsTimeline = nil
         todayFlowDay = nil
+        usualDailyUseKwh = nil
         if let site = siteStore?.snapshot.sites.first(where: { $0.id == siteID }) {
             billingDay = site.billingDay
         }
@@ -388,7 +391,7 @@ final class DashboardCoordinator: ObservableObject {
         savings = .notReady(.noTimeline)
         // Last, so the resets above publish the old site's data while the widget still shows it.
         if canRequestAccountData { siteStore?.selectWidgetSite(siteID) }
-        Task { await refreshTodayFlowDay() }
+        Task { await refreshTodayFlowDay(); await refreshUsualDailyUse() }
         guard isForeground, canRequestAccountData else { return }
         Task { await refreshDue() }
         // The destination view isn't re-inserted on a site switch, so re-run the enhancement or it stays basic.
