@@ -1,0 +1,87 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { fullHistoryCopy, type FullHistoryAction } from '@/lib/full-history/full-history-copy';
+import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
+import { siteSettingsHref } from '@/lib/site-settings';
+
+/** POSTs the opt-in for a site. True when the server accepted it. */
+export async function requestFullHistoryOptIn(
+  siteId: string,
+  send: (url: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<boolean> {
+  const res = await send(`/api/site/${encodeURIComponent(siteId)}/history/opt-in`, { method: 'POST', credentials: 'include' });
+  return res.ok;
+}
+
+/** The "Load history" action: opts in, then refreshes the server-rendered page. */
+export function LoadHistoryButton({ siteId }: { siteId: string }) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const load = async () => {
+    setPending(true);
+    setFailed(false);
+    try {
+      if (await requestFullHistoryOptIn(siteId)) router.refresh();
+      else setFailed(true);
+    } catch {
+      setFailed(true);
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <span className="inline-flex flex-col items-end gap-1">
+      <Button type="button" variant="outline" size="sm" disabled={pending} onClick={load}>Load history</Button>
+      {failed && <span role="alert" className="text-xs text-muted-foreground">Loading didn’t start. Try again.</span>}
+    </span>
+  );
+}
+
+/** The state's line. The rate plan and reconnect fixes are the line's link. */
+export function FullHistoryLine({ siteId, line, action }: { siteId: string; line: string; action: FullHistoryAction | null }) {
+  if (action === 'rate_plan') {
+    return <Link tabIndex={0} href={siteSettingsHref(siteId, 'billing')} prefetch={false} className="underline underline-offset-4">{line}</Link>;
+  }
+  if (action === 'reconnect') {
+    return <Link tabIndex={0} href={`/login?callback=${encodeURIComponent(`/site/${siteId}`)}`} prefetch={false} className="underline underline-offset-4">{line}</Link>;
+  }
+  return <>{line}</>;
+}
+
+/**
+ * The quiet gate line where a site's history runs out (history view, Savings, Payback). It becomes the
+ * Load action once the state is available. `withReason` adds the one-sentence reason (settings entry).
+ * Dismissing the dashboard offer never hides it.
+ */
+export function FullHistoryNote({ siteId, access, installed, withReason = false }: {
+  siteId: string;
+  access: HistoryAccess | null;
+  /** The site's install day, site-local YYYY-MM-DD. */
+  installed: string;
+  withReason?: boolean;
+}) {
+  if (!access) return null;
+  const copy = fullHistoryCopy(access, installed);
+  if (access.state === 'available') {
+    return (
+      <div className="space-y-2 text-sm">
+        <LoadHistoryButton siteId={siteId} />
+        {withReason && <p className="text-muted-foreground">{copy.reason}</p>}
+      </div>
+    );
+  }
+  if (copy.line === null && !withReason) return null;
+  return (
+    <div className="space-y-2 text-sm">
+      {copy.line !== null && <p className="text-foreground"><FullHistoryLine siteId={siteId} line={copy.line} action={copy.action} /></p>}
+      {withReason && <p className="text-muted-foreground">{copy.reason}</p>}
+    </div>
+  );
+}

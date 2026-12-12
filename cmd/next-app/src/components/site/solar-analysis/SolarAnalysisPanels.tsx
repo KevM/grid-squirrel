@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
 import type { SolarAnalysisSnapshot } from '@/lib/solar-analysis-contract';
@@ -11,10 +11,12 @@ type SnapshotState = { status: 'loading' | 'error' } | {
     snapshot: SolarAnalysisSnapshot | null;
 };
 
-export function SolarAnalysisPanels({ siteId, timeZone, surface }: {
+export function SolarAnalysisPanels({ siteId, timeZone, surface, historyNote }: {
     siteId: string;
     timeZone: string;
     surface: 'bill' | 'solar';
+    /** The gate line for where coverage starts after the install date; shown in Savings and Payback. */
+    historyNote?: ReactNode;
 }) {
     const [state, setState] = useState<SnapshotState>({ status: 'loading' });
     const [attempt, setAttempt] = useState(0);
@@ -61,7 +63,7 @@ export function SolarAnalysisPanels({ siteId, timeZone, surface }: {
     return (
         <div className="space-y-4">
             {surface === 'solar' && <PanelHealth snapshot={snapshot} />}
-            <SavingsResults snapshot={snapshot} timeZone={timeZone} surface={surface} />
+            <SavingsResults snapshot={snapshot} timeZone={timeZone} surface={surface} historyNote={historyNote} />
             <p className="text-sm text-slate-700 dark:text-slate-300">
                 Updated <time dateTime={snapshot.computedAt}>{updated}</time>
                 {snapshot.historyFrom && snapshot.historyThrough && <> · History {snapshot.historyFrom} to {snapshot.historyThrough}</>}

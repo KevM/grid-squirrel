@@ -19,6 +19,8 @@ Design: `docs/superpowers/specs/2026-12-12-full-history-opt-in-design.md`.
 - `site-activity.ts` — `touchSiteActivity` (the web render and `POST /api/site/[id]/activity`): counts the
   site-local day once, starts the solar layout scan on the first counted day, then returns the access state.
   `recordSiteActivity` is the count alone. `site-activity.postgres.test.ts` covers both on the migrated schema.
+- `full-history-copy.ts` — `fullHistoryCopy(access, installed)`: the exact words, action and reason for each
+  access state, shared by the dashboard card, the history picker, Savings and Payback, and the settings entry.
 - `opt-in.ts` — `optInFullHistory` (`POST /api/site/[id]/history/opt-in`): sets `history_opted_in_at` once, only
   when the state is `available`, and logs `site.history.opted-in`; any other state returns its current access.
   `opt-in.postgres.test.ts` covers the opt-in, the untouched states and a retry.

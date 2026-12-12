@@ -5,6 +5,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { H2 } from '@/components/ui/Typography';
 import { DEFAULT_RENDERER_ID } from '@/lib/sankey/renderers/registry';
 import { SITE_SETTINGS_SECTIONS, siteSettingsHref, type SiteSettingsSection } from '@/lib/site-settings';
+import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
+import { FullHistoryNote } from './full-history/FullHistoryNote';
 import type { SiteWithTariffs, TrmnlInstallation } from '@/lib/db';
 import type { SiteTariffsTimelineResponse } from '@/lib/tariff-contract';
 import { BatterySaverQuickLink } from './BatterySaverQuickLink';
@@ -23,6 +25,9 @@ interface SettingsViewProps {
     installations: TrmnlInstallation[];
     memberEmails: string[];
     tariffTimeline?: SiteTariffsTimelineResponse | null;
+    historyAccess: HistoryAccess | null;
+    /** The site's install day (site-local YYYY-MM-DD). */
+    installed: string;
 }
 
 function DisplaySettings({ site }: { site: SiteWithTariffs }) {
@@ -64,16 +69,19 @@ function PeopleSettings({ emails }: { emails: string[] }) {
     );
 }
 
-function SettingsPanel({ site, section, installations, memberEmails, tariffTimeline }: SettingsViewProps) {
+function SettingsPanel({ site, section, installations, memberEmails, tariffTimeline, historyAccess, installed }: SettingsViewProps) {
     switch (section) {
         case 'billing':
             return <BillingSettings key={site.id} siteId={site.id} billingDay={site.billing_start_day || 1} tariffTimeline={tariffTimeline ?? null} />;
         case 'solar-system':
             return <div key={site.id} className="space-y-4">
                 <SolarSystemCard siteId={site.id} />
-                <SolarAnalysisPanels siteId={site.id} timeZone={site.timezone} surface="solar" />
+                <SolarAnalysisPanels siteId={site.id} timeZone={site.timezone} surface="solar"
+                    historyNote={<FullHistoryNote siteId={site.id} access={historyAccess} installed={installed} />} />
                 <SystemCostsEditor siteId={site.id} />
             </div>;
+        case 'full-history':
+            return <FullHistoryNote siteId={site.id} access={historyAccess} installed={installed} withReason />;
         case 'display':
             return <DisplaySettings site={site} />;
         case 'people':

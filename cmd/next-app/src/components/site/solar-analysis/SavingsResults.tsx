@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { Table } from '@/components/ui/Table';
 import type { SolarAnalysisSnapshot } from '@/lib/solar-analysis-contract';
@@ -33,10 +34,11 @@ function Coverage({ figures }: { figures: Savings['cycle'] }) {
     </div>;
 }
 
-export function SavingsResults({ snapshot, surface, timeZone }: {
+export function SavingsResults({ snapshot, surface, timeZone, historyNote }: {
     snapshot: SolarAnalysisSnapshot;
     surface: 'bill' | 'solar';
     timeZone: string;
+    historyNote?: ReactNode;
 }) {
     const savings = snapshot.savings;
     const figures = surface === 'bill' ? savings?.cycle : savings?.lifetime;
@@ -71,8 +73,9 @@ export function SavingsResults({ snapshot, surface, timeZone }: {
                 </Table>
             ) : <p>{figures ? 'There are no days covered by both rate plans in this period.' : message}</p>}
             {figures && <Coverage figures={figures} />}
+            {historyNote}
         </SectionCard>
-        {surface === 'solar' && savings && <PaybackResults payback={savings.payback} money={money} timeZone={timeZone} />}
+        {surface === 'solar' && savings && <PaybackResults payback={savings.payback} money={money} timeZone={timeZone} historyNote={historyNote} />}
     </>;
 }
 
@@ -85,10 +88,11 @@ function breakEvenLabel(component: Component, month: Intl.DateTimeFormat) {
     return 'No net cost to pay back.';
 }
 
-function PaybackResults({ payback, money, timeZone }: {
+function PaybackResults({ payback, money, timeZone, historyNote }: {
     payback?: Payback;
     money: Intl.NumberFormat;
     timeZone: string;
+    historyNote?: ReactNode;
 }) {
     const month = new Intl.DateTimeFormat(undefined, { timeZone, month: 'long', year: 'numeric' });
     const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
@@ -107,6 +111,7 @@ function PaybackResults({ payback, money, timeZone }: {
                 </div>)}
             </dl>
             <Coverage figures={payback.coverage} />
+            {historyNote}
             {payback.unrecordedBeforeDay && <p>Energy history before {payback.unrecordedBeforeDay} is unavailable.</p>}
             <p className="text-sm">
                 Assumes {percent.format(payback.assumptions.rateGrowth.annualRate)} yearly rate growth

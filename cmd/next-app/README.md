@@ -104,6 +104,14 @@ new state; any other state, or a retry, changes nothing. See
 [`src/lib/full-history/README.md`](src/lib/full-history/README.md) and the
 [design](../../docs/superpowers/specs/2026-12-12-full-history-opt-in-design.md).
 
+The site dashboard shows a full-history card below the solar setup banner: the offer when `available`
+(dismissible on this device, `pwusage:full-history-offer-dismissed:<siteId>`), one status line while
+`loading`, and nothing when `locked` or `covered`. Where the stored history runs out, one quiet line says
+what is missing or becomes the Load action: the History day picker at the oldest stored day, the Savings
+and Payback panels when coverage starts after the install date, and the Full History site settings entry
+(which also gives the reason). The words live in `src/lib/full-history/full-history-copy.ts`; the components
+are in `src/components/site/full-history/`.
+
 ## Integration Tokens
 
 Create an integration token under **Site Settings → Connections** to read the
