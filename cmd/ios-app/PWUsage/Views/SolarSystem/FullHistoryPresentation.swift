@@ -10,7 +10,7 @@ enum FullHistoryAccessoryKind: Equatable {
     static func resolve(
         _ access: HistoryAccess, isOfferDismissed: Bool, finishNotice: FullHistoryFinishNotice?
     ) -> FullHistoryAccessoryKind? {
-        if finishNotice != nil { return .done }
+        if finishNotice != nil, access.state == .covered { return .done }
         switch access.state {
         case .loading: return access.blockedBy == .tesla ? nil : .loading
         case .available: return isOfferDismissed ? nil : .offer

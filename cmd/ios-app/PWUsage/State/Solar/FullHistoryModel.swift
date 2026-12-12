@@ -27,6 +27,9 @@ final class FullHistoryModel {
     private(set) var isOptingIn = false
     /// The finish notice this session owes or shows; cleared by `dismissFinishNotice`, a site change or sign-out.
     private(set) var finishNotice: FullHistoryFinishNotice?
+    /// Counts the ends of watches. Owners key their `.task` on `watchKey`, so a still-visible owner restarts
+    /// when the watch it was not running ends, and can take the watch over.
+    private(set) var watchEnds = 0
 
     init(
         api: any FullHistoryAPI,
@@ -75,13 +78,22 @@ final class FullHistoryModel {
         }
     }
 
+    /// The identity an owner's `.task` runs under: the site, whether it loads, and the watch ends so far.
+    var watchKey: String {
+        "\(scope?.siteID ?? "")|\(access?.state == .loading)|\(watchEnds)"
+    }
+
     /// While the state is `loading`, re-read it every `pollInterval` until it leaves loading, the site changes,
     /// or the caller is cancelled (SwiftUI cancels a `.task` when its view disappears). A failed read keeps the
-    /// last state and tries again at the next tick.
+    /// last state and tries again at the next tick. One watch runs at a time; when it ends, `watchKey` changes
+    /// so another owner that is still on screen starts one.
     func watch() async {
-        guard !isWatching, let watched = scope else { return }
+        guard !isWatching, let watched = scope, access?.state == .loading else { return }
         isWatching = true
-        defer { isWatching = false }
+        defer {
+            isWatching = false
+            watchEnds += 1
+        }
         while access?.state == .loading {
             do { try await sleep(Self.pollInterval) } catch { return }
             guard scope == watched, !Task.isCancelled else { return }
@@ -95,9 +107,16 @@ final class FullHistoryModel {
         }
     }
 
-    /// The owner closed the finish notice.
+    /// The owner closed the finish notice, which it could only do after showing it.
     func dismissFinishNotice() {
+        markFinishNoticeSeen()
         finishNotice = nil
+    }
+
+    /// The finish notice was shown: only now does this device stop owing it.
+    func markFinishNoticeSeen() {
+        guard let finishNotice, let scope else { return }
+        defaults.set(finishNotice.completedAt, forKey: Self.doneSeenKey(scope.siteID))
     }
 
     /// Sign-out or a lost session: no site and nothing to show.
@@ -119,15 +138,14 @@ final class FullHistoryModel {
         }
     }
 
-    /// Takes the answer as the state and latches the finish notice the first time this device is owed it,
-    /// marking that finish as seen so it is never announced twice.
+    /// Takes the answer as the state and latches the finish notice this device is owed. The notice is marked
+    /// seen only when an owner shows it (`markFinishNoticeSeen`).
     private func settle(_ answer: HistoryAccess?, for target: SolarForecastSiteScope) {
         access = answer
         guard let answer, let due = FullHistoryFinishNotice.due(
             for: answer, now: now(), seen: defaults.object(forKey: Self.doneSeenKey(target.siteID)) as? Date
         ) else { return }
         finishNotice = due
-        defaults.set(due.completedAt, forKey: Self.doneSeenKey(target.siteID))
     }
 
     private static func doneSeenKey(_ siteID: String) -> String {

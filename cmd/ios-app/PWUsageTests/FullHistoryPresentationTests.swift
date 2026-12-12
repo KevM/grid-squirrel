@@ -142,6 +142,11 @@ struct FullHistoryAccessoryKindTests {
             access(.loading, blockedBy: .tesla), isOfferDismissed: false, finishNotice: nil) == nil)
     }
 
+    @Test func aFinishNoticeOnlyShowsAsDoneOnceCovered() {
+        #expect(FullHistoryAccessoryKind.resolve(
+            access(.loading), isOfferDismissed: false, finishNotice: notice) == .loading)
+    }
+
     @Test func aDueFinishNoticeShowsAsDone() {
         #expect(FullHistoryAccessoryKind.resolve(
             access(.covered), isOfferDismissed: false, finishNotice: notice) == .done)

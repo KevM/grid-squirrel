@@ -315,8 +315,7 @@ struct FullHistoryControls: View {
                         .disabled(model.isOptingIn)
                 }
             }
-            .task(id: access.state == .loading) {
-                guard access.state == .loading else { return }
+            .task(id: model.watchKey) {
                 await model.watch()
             }
         }
@@ -334,6 +333,7 @@ struct FullHistoryControls: View {
                 Text(line)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .onAppear { if model.finishNotice != nil { model.markFinishNoticeSeen() } }
             }
         }
     }

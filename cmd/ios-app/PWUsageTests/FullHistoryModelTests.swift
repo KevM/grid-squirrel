@@ -175,12 +175,29 @@ struct FullHistoryWatchTests {
         let box = ModelBox()
         let api = FakeFullHistoryAPI(activity: [.value(loading())], read: [.value(covered())])
         let model = FullHistoryModel(api: api, calendar: calendar, sleep: { _ in
-            await box.model?.end()
+            await box.model?.activate(scope: other)
         })
         box.model = model
         await model.activate(scope: scope)
         await model.watch()
         #expect(api.readCalls.isEmpty)
+        #expect(api.activityCalls == ["site-1", "site-2"])
+    }
+
+    @Test func aSecondWatchStartsOnceTheFirstEnds() async {
+        let counter = CallCounter()
+        let api = FakeFullHistoryAPI(activity: [.value(loading())], read: [.value(covered())])
+        let model = FullHistoryModel(api: api, calendar: calendar, sleep: { _ in
+            if counter.next() == 1 { throw CancellationError() }
+        })
+        await model.activate(scope: scope)
+        let keyBeforeEnd = model.watchKey
+        await model.watch()
+        #expect(api.readCalls.isEmpty)
+        #expect(model.watchKey != keyBeforeEnd)
+        await model.watch()
+        #expect(api.readCalls == ["site-1"])
+        #expect(model.access?.state == .covered)
     }
 
     @Test func aSecondWatchWhileOneRunsDoesNothing() async {
@@ -217,7 +234,7 @@ struct FullHistoryFinishNoticeTests {
         UserDefaults(suiteName: "FullHistoryFinishNoticeTests-\(UUID().uuidString)") ?? .standard
     }
 
-    @Test func aRecentUnseenFinishShowsOnceAndIsMarkedSeen() async {
+    @Test func aDueFinishIsLatchedButNotMarkedSeenUntilShown() async {
         let defaults = freshDefaults()
         let finish = now.addingTimeInterval(-86_400)
         let api = FakeFullHistoryAPI(activity: [.value(covered(completedAt: finish))])
@@ -226,7 +243,36 @@ struct FullHistoryFinishNoticeTests {
         await model.activate(scope: scope)
         #expect(model.finishNotice?.text == "All your history is loaded, back to Mar 2023.")
         #expect(model.finishNotice?.completedAt == finish)
+        #expect(defaults.object(forKey: "fullHistory.doneSeen.site-1") == nil)
+        model.markFinishNoticeSeen()
         #expect(defaults.object(forKey: "fullHistory.doneSeen.site-1") as? Date == finish)
+    }
+
+    @Test func aLatchedFinishNotShownIsOwedAgainOnTheNextLaunch() async {
+        let defaults = freshDefaults()
+        let finish = now.addingTimeInterval(-86_400)
+        let api = FakeFullHistoryAPI(activity: [.value(covered(completedAt: finish))])
+        let first = FullHistoryModel(
+            api: api, now: { now }, calendar: calendar, sleep: SleepRecorder().sleep, defaults: defaults)
+        await first.activate(scope: scope)
+        let relaunched = FullHistoryModel(
+            api: api, now: { now }, calendar: calendar, sleep: SleepRecorder().sleep, defaults: defaults)
+        await relaunched.activate(scope: scope)
+        #expect(relaunched.finishNotice != nil)
+    }
+
+    @Test func aShownFinishIsNotOwedAgain() async {
+        let defaults = freshDefaults()
+        let finish = now.addingTimeInterval(-86_400)
+        let api = FakeFullHistoryAPI(activity: [.value(covered(completedAt: finish))])
+        let first = FullHistoryModel(
+            api: api, now: { now }, calendar: calendar, sleep: SleepRecorder().sleep, defaults: defaults)
+        await first.activate(scope: scope)
+        first.markFinishNoticeSeen()
+        let relaunched = FullHistoryModel(
+            api: api, now: { now }, calendar: calendar, sleep: SleepRecorder().sleep, defaults: defaults)
+        await relaunched.activate(scope: scope)
+        #expect(relaunched.finishNotice == nil)
     }
 
     @Test func aFinishAlreadySeenOnThisDeviceDoesNotShowAgain() async {
@@ -288,6 +334,19 @@ final class SleepRecorder: @unchecked Sendable {
                 return _durations.count
             }
             if count > 10 { throw CancellationError() }
+        }
+    }
+}
+
+/// Counts sleep calls so a fake can end only the first one.
+final class CallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls = 0
+
+    func next() -> Int {
+        lock.withLock {
+            calls += 1
+            return calls
         }
     }
 }
