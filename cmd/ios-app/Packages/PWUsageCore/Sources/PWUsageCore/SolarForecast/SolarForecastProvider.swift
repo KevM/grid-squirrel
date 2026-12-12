@@ -236,18 +236,24 @@ public struct SolarForecastCorrectionSummary: Equatable, Sendable {
     public var dayAheadFactors: [Int: Double] = [:]
     public var sameDaySamples = 0
     public var dayAheadSamples = 0
+    public var laterDaysFactors: [Int: Double] = [:]
+    public var laterDaysSamples = 0
     public static let identity = SolarForecastCorrectionSummary()
 
     public init(
         sameDayFactors: [Int: Double] = [:],
         dayAheadFactors: [Int: Double] = [:],
         sameDaySamples: Int = 0,
-        dayAheadSamples: Int = 0
+        dayAheadSamples: Int = 0,
+        laterDaysFactors: [Int: Double] = [:],
+        laterDaysSamples: Int = 0
     ) {
         self.sameDayFactors = sameDayFactors
         self.dayAheadFactors = dayAheadFactors
         self.sameDaySamples = sameDaySamples
         self.dayAheadSamples = dayAheadSamples
+        self.laterDaysFactors = laterDaysFactors
+        self.laterDaysSamples = laterDaysSamples
     }
 }
 

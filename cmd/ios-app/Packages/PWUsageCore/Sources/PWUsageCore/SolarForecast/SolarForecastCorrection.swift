@@ -117,16 +117,24 @@ public struct SolarForecastCorrection: Equatable, Sendable {
 }
 
 /// Separate factors by forecast lead. A batch's intervals on its fetch date use same-day
-/// factors, the next date day-ahead factors; longer leads are not yet evaluated, so stay raw.
+/// factors, the next date day-ahead factors, and two or more dates ahead later-day factors.
+/// Later-day factors are trained only from their own cohort, so with no samples they stay raw
+/// rather than borrowing day-ahead factors, which over-correct later leads.
 public struct SolarForecastCohortCorrection: Equatable, Sendable {
     public let sameDay: SolarForecastCorrection
     public let dayAhead: SolarForecastCorrection
+    public let laterDays: SolarForecastCorrection
 
     public static let identity = SolarForecastCohortCorrection(sameDay: .identity, dayAhead: .identity)
 
-    public init(sameDay: SolarForecastCorrection, dayAhead: SolarForecastCorrection) {
+    public init(
+        sameDay: SolarForecastCorrection,
+        dayAhead: SolarForecastCorrection,
+        laterDays: SolarForecastCorrection = .identity
+    ) {
         self.sameDay = sameDay
         self.dayAhead = dayAhead
+        self.laterDays = laterDays
     }
 
     public func apply(
@@ -149,7 +157,7 @@ public struct SolarForecastCohortCorrection: Equatable, Sendable {
             let correction: SolarForecastCorrection = switch lead {
             case ...0: sameDay
             case 1: dayAhead
-            default: .identity
+            default: laterDays
             }
             let hour = siteTimeZone.localHour(for: interval.periodStart)
             return correction.scaled(interval, by: correction.factor(forLocalHour: hour), clip: acClipKw)

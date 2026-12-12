@@ -40,6 +40,9 @@ transition. The web Wasm tests exercise the UTC request edges in Honolulu, Sydne
   hour-specific factor. Fewer use the cohort-wide factor when available. With no eligible pairs,
   the factor is 1. The phone keeps enough raw captures for day-ahead training on the earliest
   eligible site-local day, including across DST.
+- The phone adds a later-day cohort for leads of two days and beyond, trained only from captures
+  fetched two site-local days before the target. With no later-day pairs those hours stay raw; they
+  never fall back to day-ahead factors. Each phone batch keeps 72 hours of raw history per fetch.
 
 ## Independent refreshes
 
