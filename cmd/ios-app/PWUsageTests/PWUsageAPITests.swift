@@ -191,6 +191,32 @@ final class PWUsageAPITests {
         }
     }
 
+    @Test("Logout sends only the captured cookie without storing response cookies")
+    @MainActor
+    func logoutUsesCapturedCredential() async throws {
+        let old = try #require(HTTPCookie(properties: [
+            .domain: "pwusage.test", .path: "/", .name: "site_auth", .value: "old-session"
+        ]))
+        cookieStorage.setCookie(old)
+        let credential = api.takeSiteAuthCookie()
+        let replacement = try #require(HTTPCookie(properties: [
+            .domain: "pwusage.test", .path: "/", .name: "site_auth", .value: "new-session"
+        ]))
+        cookieStorage.setCookie(replacement)
+        var recordedRequest: URLRequest?
+        StubURLProtocol.requestHandler = { request in
+            recordedRequest = request
+            return (try Self.response(request, status: 200), Data())
+        }
+        try await api.logout(credential: credential)
+        #expect(recordedRequest?.url?.path == "/logout")
+        #expect(recordedRequest?.httpMethod == "POST")
+        #expect(recordedRequest?.value(forHTTPHeaderField: "Cookie") == "site_auth=old-session")
+        #expect(recordedRequest?.httpShouldHandleCookies == false)
+        #expect(cookieStorage.cookies(for: try #require(recordedRequest?.url))?.first { $0.name == "site_auth" }?.value
+            == "new-session")
+    }
+
     @Test("Starting a hold sends the selected timer and reserve with the session cookie")
     func batteryHoldStartPayload() async throws {
         let cookie = try #require(HTTPCookie(properties: [

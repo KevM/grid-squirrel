@@ -9,6 +9,19 @@ public struct DayChartPoint: Equatable, Sendable {
     public let batteryKw: Double?
     /// The part of load that solar covers, `min(solar, load)`; nil when either is missing.
     public let solarCoveredKw: Double?
+    /// Battery state of charge in percent (`0 ... 100`), when recorded for this slot.
+    public let batterySoc: Double?
+}
+
+/// One validated battery state-of-charge reading for the SoC chart below the power plot.
+public struct DayChartSocPoint: Equatable, Sendable {
+    public let time: Date
+    public let percent: Double
+
+    public init(time: Date, percent: Double) {
+        self.time = time
+        self.percent = percent
+    }
 }
 
 /// A forecast point at an interval's midpoint (Open-Meteo values are hourly means), clipped into the day.
@@ -28,18 +41,21 @@ public struct DayChartExpectedTotals: Equatable, Sendable {
     }
 }
 
-/// What a drag over the chart picks: the snapped slot time, its readings when the slot has any, and
-/// the solar forecast at that time when one covers it.
+/// What a drag over the chart picks: the snapped slot time, its readings when the slot has any,
+/// the solar forecast at that time when one covers it, and the battery level there when known.
 public struct DayChartSelection: Equatable, Sendable {
     public let time: Date
     /// Nil past the last reading, where only the forecast exists.
     public let point: DayChartPoint?
     public let forecastKw: Double?
+    /// Battery state of charge (%) at or near `time`, nil past the last reading or when SoC is absent.
+    public let batterySoc: Double?
 
-    public init(time: Date, point: DayChartPoint?, forecastKw: Double?) {
+    public init(time: Date, point: DayChartPoint?, forecastKw: Double?, batterySoc: Double? = nil) {
         self.time = time
         self.point = point
         self.forecastKw = forecastKw
+        self.batterySoc = batterySoc
     }
 }
 
@@ -66,6 +82,7 @@ public struct DayChartModel: Equatable, Sendable {
     public let isFuture: Bool
 
     public var hasReadings: Bool { !points.isEmpty }
+    public var hasBatterySoc: Bool { points.contains { $0.batterySoc != nil } }
 
     public init(day: EnergyFlowDay, forecast intervals: [SolarForecastInterval], now: Date, timeZone: TimeZone) {
         var calendar = Calendar(identifier: .gregorian)
@@ -131,6 +148,36 @@ public struct DayChartModel: Equatable, Sendable {
         return points[slot]
     }
 
+    /// The Y domain for a subset of visible series (and optionally the solar forecast), with 10% headroom.
+    public func yDomain(for visibleSeries: Set<DayChartSeries>, includeForecast: Bool = true) -> ClosedRange<Double> {
+        let seriesValues = points.flatMap { point in
+            visibleSeries.compactMap { $0.kilowatts(point) }
+        }
+        let forecastValues = includeForecast ? forecast.map(\.powerKw) : []
+        // A future day's expected use draws with Home, so it scales with that series.
+        let expectedValues = visibleSeries.contains(.usage) ? expectedUse.map(\.powerKw) : []
+        let values = seriesValues + forecastValues + expectedValues
+        let lower = min(0, values.min() ?? 0)
+        let upper = max(1, values.max() ?? 1) * Self.headroom
+        return lower ... upper
+    }
+
+    /// Validated battery SoC readings split into continuous runs; gaps longer than `maxGap` break the line.
+    public func socRuns(maxGap: TimeInterval = 7200) -> [[DayChartSocPoint]] {
+        var runs: [[DayChartSocPoint]] = []
+        var current: [DayChartSocPoint] = []
+        for point in points {
+            guard let percent = point.batterySoc else { continue }
+            if let previous = current.last, point.time.timeIntervalSince(previous.time) > maxGap {
+                runs.append(current)
+                current = []
+            }
+            current.append(DayChartSocPoint(time: point.time, percent: percent))
+        }
+        if !current.isEmpty { runs.append(current) }
+        return runs
+    }
+
     /// The selection for a drag at `time`, snapped to the nearest slot and clamped to the axis, so a
     /// drag past now still reads the forecast.
     public func selection(at time: Date) -> DayChartSelection {
@@ -138,9 +185,22 @@ public struct DayChartModel: Equatable, Sendable {
         let slot = Int((clamped.timeIntervalSince(dayStart) / Self.slotSeconds + 0.5).rounded(.down))
         let snapped = min(dayStart.addingTimeInterval(Double(slot) * Self.slotSeconds), axisEnd)
         let forecastKw = interpolatedForecastKw(at: snapped)
-        return DayChartSelection(
-            time: snapped, point: points.indices.contains(slot) ? points[slot] : nil, forecastKw: forecastKw
-        )
+        let point = points.indices.contains(slot) ? points[slot] : nil
+        let batterySoc = point.flatMap { $0.batterySoc ?? nearestBatterySoc(to: slot, maxOffset: 3) }
+        return DayChartSelection(time: snapped, point: point, forecastKw: forecastKw, batterySoc: batterySoc)
+    }
+
+    /// Looks within `maxOffset` slots (15 min by default) so scrubbing between sparse SoC readings still reads one.
+    private func nearestBatterySoc(to slot: Int, maxOffset: Int) -> Double? {
+        for offset in 1 ... maxOffset {
+            if points.indices.contains(slot - offset), let soc = points[slot - offset].batterySoc {
+                return soc
+            }
+            if points.indices.contains(slot + offset), let soc = points[slot + offset].batterySoc {
+                return soc
+            }
+        }
+        return nil
     }
 
     /// The drawn forecast line's value at `time`: linear between neighbouring points, nil outside them.
@@ -204,7 +264,8 @@ public struct DayChartModel: Equatable, Sendable {
                 loadKw: load,
                 gridKw: kilowatts(day.gridWh, slot),
                 batteryKw: kilowatts(day.batteryWh, slot),
-                solarCoveredKw: solar.flatMap { solar in load.map { min(solar, $0) } }
+                solarCoveredKw: solar.flatMap { solar in load.map { min(solar, $0) } },
+                batterySoc: stateOfCharge(day.batterySoc, slot)
             )
         }
     }
@@ -212,6 +273,13 @@ public struct DayChartModel: Equatable, Sendable {
     private static func kilowatts(_ series: [Float?], _ slot: Int) -> Double? {
         guard slot < series.count, let wattHours = series[slot] else { return nil }
         return Double(wattHours) * 12 / 1000
+    }
+
+    private static func stateOfCharge(_ series: [Float?], _ slot: Int) -> Double? {
+        guard slot < series.count, let percent = series[slot], percent.isFinite, (0 ... 100).contains(percent) else {
+            return nil
+        }
+        return Double(percent)
     }
 
     private static func forecast(

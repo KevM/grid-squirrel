@@ -229,7 +229,12 @@ private final class BackgroundForecastAPI: PWUsageApplicationAPI {
         throw PWUsageAPIError.invalidResponse
     }
     func store(_ credential: MobileSessionCredential) {}
-    func logout() async throws {}
+    func logout(credential: MobileSessionCredential?) async throws {}
+    func takeSiteAuthCookie() -> MobileSessionCredential? {
+        clearSiteAuthCookie()
+        return nil
+    }
+
     func clearSiteAuthCookie() {}
 }
 

@@ -52,7 +52,13 @@ final class ApplicationAPISpy: PWUsageApplicationAPI, MobileBatteryHoldDataAPI {
     private(set) var todayRequests: [SiteTodayRefreshRequest] = []
     private(set) var billSiteIDs: [String] = []
     private(set) var contextSiteIDs: [String] = []
+    private(set) var jobsSiteIDs: [String] = []
     private(set) var cookieClearCount = 0
+
+    func fetchJobs(siteID: String) async throws -> [SiteJob] {
+        jobsSiteIDs.append(siteID)
+        return []
+    }
     private var todayContinuations: [(String, CheckedContinuation<SiteTodayRefreshResponse, Error>)] = []
 
     init(sites: [MobileSite], sitesError: Error? = nil, sitesSequence: [[MobileSite]] = []) {
@@ -149,7 +155,7 @@ final class ApplicationAPISpy: PWUsageApplicationAPI, MobileBatteryHoldDataAPI {
         return MobileSessionCredential(cookies: [])
     }
     func store(_ credential: MobileSessionCredential) {}
-    func logout() async throws {
+    func logout(credential: MobileSessionCredential?) async throws {
         logoutStarted = true
         if holdLogout {
             await withCheckedContinuation { logoutContinuation = $0 }
@@ -160,6 +166,11 @@ final class ApplicationAPISpy: PWUsageApplicationAPI, MobileBatteryHoldDataAPI {
         logoutContinuation?.resume()
         logoutContinuation = nil
     }
+    func takeSiteAuthCookie() -> MobileSessionCredential? {
+        clearSiteAuthCookie()
+        return nil
+    }
+
     func clearSiteAuthCookie() { cookieClearCount += 1 }
 
     private static func powerResponse(siteID: String) throws -> MobileLivePowerResponse {

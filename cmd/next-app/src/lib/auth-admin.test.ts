@@ -4,6 +4,9 @@ import { SiteService } from './site-service';
 import { TeslaClient } from './tesla-client';
 import { SiteRepo } from './site-repo';
 import { Site } from './db';
+import { isSessionRevoked } from './session-revocation-repo';
+
+vi.mock('./session-revocation-repo', () => ({ isSessionRevoked: vi.fn().mockResolvedValue(false) }));
 
 // Mock dependencies
 // Legacy tokens (no `sub`) list their claimed sites through the ID-scoped read.
@@ -36,6 +39,14 @@ describe('Admin Authorization', () => {
 
         beforeEach(() => {
             vi.clearAllMocks();
+        });
+
+        it('rejects a revoked legacy admin session for both access and listing', async () => {
+            const token = signSiteToken(['site1'], ['admin']);
+            const service = new SiteService({ siteRepo: mockEnergyRepo, siteAuthToken: token });
+            vi.mocked(isSessionRevoked).mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+            expect(await service.validateSiteAccess('site1')).toBe(false);
+            await expect(service.getAuthorizedSites()).rejects.toThrow('Revoked session');
         });
 
         it('should allow admin to access any site via validateSiteAccess', async () => {

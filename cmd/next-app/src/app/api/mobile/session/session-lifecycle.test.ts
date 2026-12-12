@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import jwt from 'jsonwebtoken';
 
 const state = vi.hoisted(() => ({
   cookie: '',
+  revoked: new Set<string>(),
+  revokeFails: false,
   active: true,
   sessionVersion: 0,
   siteIds: ['site-1'],
@@ -11,6 +14,11 @@ const state = vi.hoisted(() => ({
   getSitesForUser: vi.fn(),
   deleteCookie: vi.fn(),
   redirect: vi.fn(),
+}));
+
+vi.mock('@/lib/session-revocation-repo', () => ({
+  isSessionRevoked: async (id: string) => state.revoked.has(id),
+  revokeSession: async (id: string) => { if (state.revokeFails) throw new Error('db unavailable'); state.revoked.add(id); },
 }));
 
 vi.mock('next/headers', () => ({
@@ -64,6 +72,8 @@ describe('mobile session lifecycle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     state.cookie = '';
+    state.revoked.clear();
+    state.revokeFails = false;
     state.active = true;
     state.sessionVersion = 0;
     state.siteIds = ['site-1'];
@@ -119,6 +129,45 @@ describe('mobile session lifecycle', () => {
     }));
     expect(logoutResponse.status).toBe(303);
     expect(logoutResponse.cookies.get('site_auth')?.value).toBe('');
+  });
+
+  it.each(['current', 'legacy'])('revokes %s cookies and their concurrent renewal without affecting another session', async (kind) => {
+    const login = () => exchangeSession(new NextRequest('https://pwusage.test/api/mobile/session', {
+      method: 'POST', body: JSON.stringify(exchangePayload), headers: { 'content-type': 'application/json' },
+    }));
+    const first = (await login()).cookies.get('site_auth')!.value;
+    const other = (await login()).cookies.get('site_auth')!.value;
+    const original = kind === 'legacy'
+      ? jwt.sign({ sites: ['site-1'], sub: 'user-1', sv: 0 }, 'default-dev-secret-do-not-use-in-prod', { expiresIn: '7d' })
+      : first;
+    vi.setSystemTime(new Date('2026-01-07T00:05:00.000Z'));
+    const renewed = (await proxy(new NextRequest('https://pwusage.test/api/test', {
+      headers: { cookie: `site_auth=${original}` },
+    }))).cookies.get('site_auth')!.value;
+    expect(verifySiteToken(renewed)?.sid).toBe(verifySiteToken(original)?.sid);
+    expect((await logout(new NextRequest('https://pwusage.test/logout', {
+      method: 'POST', headers: { cookie: `site_auth=${original}` },
+    }))).status).toBe(303);
+    state.cookie = renewed;
+    expect(await verifySiteAccess('site-1')).toBe(false);
+    const after = await proxy(new NextRequest('https://pwusage.test/api/test', {
+      headers: { cookie: `site_auth=${original}` },
+    }));
+    expect(after.cookies.get('site_auth')).toBeUndefined();
+    state.cookie = other;
+    expect(await verifySiteAccess('site-1')).toBe(true);
+  });
+
+  it('reports a database failure without clearing the cookie', async () => {
+    const response = await exchangeSession(new NextRequest('https://pwusage.test/api/mobile/session', {
+      method: 'POST', body: JSON.stringify(exchangePayload), headers: { 'content-type': 'application/json' },
+    }));
+    state.revokeFails = true;
+    const result = await logout(new NextRequest('https://pwusage.test/logout', {
+      method: 'POST', headers: { cookie: `site_auth=${response.cookies.get('site_auth')!.value}` },
+    }));
+    expect(result.status).toBe(503);
+    expect(result.cookies.get('site_auth')).toBeUndefined();
   });
 
   // Sign-out-everywhere end-to-end: after the DB session_version bumps, the

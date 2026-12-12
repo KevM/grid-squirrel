@@ -1,5 +1,19 @@
 import { pool, TrmnlInstallation } from './db';
 import { SiteRepo } from './site-repo';
+import { decryptSecret, encryptSecret, isEncryptedToken, tokenFingerprint } from './token-crypto';
+
+const context = (column: string) => `TrmnlInstallation:${column}`;
+const fingerprint = (token: string) => tokenFingerprint(`TrmnlInstallation:access_token:${token}`);
+function decode(row: TrmnlInstallation | undefined): TrmnlInstallation | undefined {
+    if (!row) return row;
+    const { access_token_fp: _fingerprint, ...safe } = row as TrmnlInstallation & { access_token_fp?: string | null };
+    void _fingerprint;
+    return { ...safe, ...Object.fromEntries((['access_token', 'refresh_token'] as const).filter(column => column in row).map(column => {
+        const value = row[column];
+        return [column, value && isEncryptedToken(value) ? decryptSecret(value, context(column)) : value];
+    })) };
+}
+
 
 export interface LoosePendingClaim {
     accessToken: string;
@@ -10,12 +24,12 @@ export class TrmnlInstallationRepo {
     // === Queries (Read Operations) ===
     async findById(id: number): Promise<TrmnlInstallation | undefined> {
         const { rows } = await pool.query('SELECT * FROM "TrmnlInstallation" WHERE id = $1', [id]);
-        return rows[0] as TrmnlInstallation | undefined;
+        return decode(rows[0] as TrmnlInstallation | undefined);
     }
 
     async findByUuid(uuid: string): Promise<TrmnlInstallation | undefined> {
         const { rows } = await pool.query('SELECT * FROM "TrmnlInstallation" WHERE uuid = $1', [uuid]);
-        return rows[0] as TrmnlInstallation | undefined;
+        return decode(rows[0] as TrmnlInstallation | undefined);
     }
 
     async findByUuidWithSite(
@@ -48,7 +62,7 @@ export class TrmnlInstallationRepo {
             WHERE site_id = $1
             ORDER BY (plugin_setting_id IS NOT NULL) DESC, created_at DESC, id DESC
         `, [siteId]);
-        return rows as TrmnlInstallation[];
+        return (rows as TrmnlInstallation[]).map(row => decode(row)!);
     }
 
     async findBySiteId(siteId: string): Promise<TrmnlInstallation | undefined> {
@@ -58,7 +72,7 @@ export class TrmnlInstallationRepo {
             ORDER BY (plugin_setting_id IS NOT NULL) DESC, created_at DESC, id DESC
             LIMIT 1
         `, [siteId]);
-        return rows[0] as TrmnlInstallation | undefined;
+        return decode(rows[0] as TrmnlInstallation | undefined);
     }
 
     async findPendingByPluginId(
@@ -69,7 +83,7 @@ export class TrmnlInstallationRepo {
             ? 'SELECT * FROM "TrmnlInstallation" WHERE plugin_setting_id = $1 AND uuid IS NULL AND plugin_setting_id_verified = true'
             : 'SELECT * FROM "TrmnlInstallation" WHERE plugin_setting_id = $1 AND uuid IS NULL';
         const { rows } = await pool.query(query, [pluginSettingId]);
-        return rows[0] as TrmnlInstallation | undefined;
+        return decode(rows[0] as TrmnlInstallation | undefined);
     }
 
     async findLatestLoosePending(): Promise<TrmnlInstallation | undefined> {
@@ -79,7 +93,7 @@ export class TrmnlInstallationRepo {
             ORDER BY created_at DESC 
             LIMIT 1
         `);
-        return rows[0] as TrmnlInstallation | undefined;
+        return decode(rows[0] as TrmnlInstallation | undefined);
     }
 
     async findRecentLoosePending(maxAgeMs: number = 15 * 60 * 1000): Promise<TrmnlInstallation[]> {
@@ -90,7 +104,7 @@ export class TrmnlInstallationRepo {
               AND created_at >= NOW() - ($1 * interval '1 millisecond')
             ORDER BY created_at DESC, id DESC
         `, [maxAgeMs]);
-        return rows as TrmnlInstallation[];
+        return (rows as TrmnlInstallation[]).map(row => decode(row)!);
     }
 
     // === Commands (Write/Mutate Operations) ===
@@ -103,18 +117,21 @@ export class TrmnlInstallationRepo {
         installedByUserId: string | null = null,
         options?: { allowedExistingSiteIds?: string[] | null; pluginSettingIdVerified?: boolean }
     ): Promise<number | null> {
+        const tokenFp = accessToken ? fingerprint(accessToken) : null;
+        accessToken = accessToken ? encryptSecret(accessToken, context('access_token')) : accessToken;
         const allowedExistingSiteIds = options?.allowedExistingSiteIds ?? null;
         const pluginSettingIdVerified = options?.pluginSettingIdVerified ?? false;
         if (uuid && allowedExistingSiteIds !== null) {
-            const params = [siteId, uuid, pluginSettingId, json, accessToken, installedByUserId, allowedExistingSiteIds];
+            const params = [siteId, uuid, pluginSettingId, json, accessToken, installedByUserId, allowedExistingSiteIds, tokenFp];
             const query = `
-                INSERT INTO "TrmnlInstallation" (site_id, uuid, plugin_setting_id, json, access_token, installed_by_user_id)
-                VALUES ($1, $2, $3, $4, $5, $6)
+                INSERT INTO "TrmnlInstallation" (site_id, uuid, plugin_setting_id, json, access_token, installed_by_user_id, access_token_fp)
+                VALUES ($1, $2, $3, $4, $5, $6, $8)
                 ON CONFLICT(uuid) DO UPDATE SET 
                     site_id = EXCLUDED.site_id,
                     plugin_setting_id = COALESCE(EXCLUDED.plugin_setting_id, "TrmnlInstallation".plugin_setting_id),
                     json = COALESCE(EXCLUDED.json, "TrmnlInstallation".json),
                     access_token = COALESCE(EXCLUDED.access_token, "TrmnlInstallation".access_token),
+                    access_token_fp = COALESCE(EXCLUDED.access_token_fp, "TrmnlInstallation".access_token_fp),
                     installed_by_user_id = COALESCE(EXCLUDED.installed_by_user_id, "TrmnlInstallation".installed_by_user_id)
                 WHERE "TrmnlInstallation".site_id = ANY($7::text[])
                 RETURNING id
@@ -124,29 +141,30 @@ export class TrmnlInstallationRepo {
         }
 
         if (!uuid && pluginSettingIdVerified) {
-            const params = [siteId, null, pluginSettingId, json, accessToken, installedByUserId, true];
+            const params = [siteId, null, pluginSettingId, json, accessToken, installedByUserId, true, tokenFp];
             const { rows } = await pool.query(`
-                INSERT INTO "TrmnlInstallation" (site_id, uuid, plugin_setting_id, json, access_token, installed_by_user_id, plugin_setting_id_verified)
-                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                INSERT INTO "TrmnlInstallation" (site_id, uuid, plugin_setting_id, json, access_token, installed_by_user_id, plugin_setting_id_verified, access_token_fp)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
                 RETURNING id
             `, params);
             return rows[0].id;
         }
 
-        const params = [siteId, uuid || null, pluginSettingId, json, accessToken, installedByUserId];
+        const params = [siteId, uuid || null, pluginSettingId, json, accessToken, installedByUserId, tokenFp];
         const query = uuid ? `
-            INSERT INTO "TrmnlInstallation" (site_id, uuid, plugin_setting_id, json, access_token, installed_by_user_id)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO "TrmnlInstallation" (site_id, uuid, plugin_setting_id, json, access_token, installed_by_user_id, access_token_fp)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             ON CONFLICT(uuid) DO UPDATE SET 
                 site_id = EXCLUDED.site_id,
                 plugin_setting_id = COALESCE(EXCLUDED.plugin_setting_id, "TrmnlInstallation".plugin_setting_id),
                 json = COALESCE(EXCLUDED.json, "TrmnlInstallation".json),
                 access_token = COALESCE(EXCLUDED.access_token, "TrmnlInstallation".access_token),
+                    access_token_fp = COALESCE(EXCLUDED.access_token_fp, "TrmnlInstallation".access_token_fp),
                 installed_by_user_id = COALESCE(EXCLUDED.installed_by_user_id, "TrmnlInstallation".installed_by_user_id)
             RETURNING id
         ` : `
-            INSERT INTO "TrmnlInstallation" (site_id, uuid, plugin_setting_id, json, access_token, installed_by_user_id)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO "TrmnlInstallation" (site_id, uuid, plugin_setting_id, json, access_token, installed_by_user_id, access_token_fp)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING id
         `;
         const { rows } = await pool.query(query, params);
@@ -218,18 +236,18 @@ export class TrmnlInstallationRepo {
         // or the originally authenticated row expired after the lookup.
         const looseMatch = loose ? `
               AND plugin_setting_id IS NULL
-              AND access_token = $5
+              AND (access_token_fp = $7 OR (access_token_fp IS NULL AND access_token = $5))
               AND created_at > NOW() - ($6 * interval '1 millisecond')
               AND NOT EXISTS (
                   SELECT 1 FROM "TrmnlInstallation" other
                   WHERE other.id <> $4
                     AND other.uuid IS NULL
                     AND other.plugin_setting_id IS NULL
-                    AND other.access_token = $5
+                    AND (other.access_token_fp = $7 OR (other.access_token_fp IS NULL AND other.access_token = $5))
                     AND other.created_at > NOW() - ($6 * interval '1 millisecond')
               )` : '';
         const params = [uuid, pluginSettingId, json, id];
-        if (loose) params.push(loose.accessToken, loose.maxAgeMs);
+        if (loose) params.push(loose.accessToken, loose.maxAgeMs, fingerprint(loose.accessToken));
         const { rows } = await pool.query(`
             UPDATE "TrmnlInstallation"
             SET uuid = $1, plugin_setting_id = $2, json = $3

@@ -100,7 +100,8 @@ import PWUsageCore
             MobileSessionCredential(cookies: [])
         }
         func store(_ credential: MobileSessionCredential) {}
-        func logout() async throws {}
+        func logout(credential: MobileSessionCredential?) async throws {}
+        func takeSiteAuthCookie() -> MobileSessionCredential? { nil }
         func clearSiteAuthCookie() {}
     }
 

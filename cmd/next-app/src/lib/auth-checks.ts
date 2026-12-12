@@ -4,6 +4,7 @@ import { validateSessionAgainstAuthState, verifySiteToken } from './auth-jwt';
 import { UserRepo } from './user-repo';
 import { SiteRepo, type SiteSummary } from './site-repo';
 import { logSessionRejection } from './observability';
+import { isSessionRevoked } from './session-revocation-repo';
 
 const SITE_AUTH_COOKIE = 'site_auth';
 
@@ -39,6 +40,10 @@ const resolveAuth = cache(async (): Promise<ResolvedAuth | null> => {
 
     const decoded = verifySiteToken(token);
     if (!decoded) return null;
+    if (decoded.sid && await isSessionRevoked(decoded.sid)) {
+        logSessionRejection('revoked-session', decoded.sub);
+        return null;
+    }
 
     if (!decoded.sub) {
         // Legacy token without a subject claim: no DB identity to check.

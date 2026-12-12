@@ -21,6 +21,27 @@ pattern. Fix on its own; not part of the week-ahead solar work.
 - [ ] Consider using over and under days in the week summary.
 - [ ] Reconcile the Home tick's usual use (28-day on-device median) with the day screen's "Usual use" tile (household pattern sum), or label them differently.
 
+## Site images refresh (2026-12-11, branch `about-page-refresh`)
+
+Spec: [docs/superpowers/specs/2026-12-11-about-page-refresh-design.md](docs/superpowers/specs/2026-12-11-about-page-refresh-design.md);
+plan Task 4 covers the login hero.
+
+- [ ] **Login hero, day and evening:** replace `login-summary-v2.png` / `login-summary-dark-v2.png` on `/` with a
+  wide midday scene (light mode) and a matching evening scene (dark mode), in the About page frames' style, with the
+  product sentence in HTML. `hero-midday.png` exists in the image scratch; the evening one is being generated with an OpenAI
+  image model (exact prompt and crop recorded with it). `login-summary-v2.png` also feeds the home link preview
+  (`src/lib/og-hero-images.tsx`); move that to the new hero before deleting it.
+- [ ] **Product tour page:** a separate page that walks through the app. `src/app/about/sample-bill-model.ts` (real-shaped
+  sample bill) can drive `BillEstimateHeaderCard` + `BillOutlookLanesCard` there; first step its points by local
+  calendar day (it steps fixed 24 h, so daylight-saving months shift dates by an hour and repeat the last point).
+
+## Multi-provider data sources — parked (2026-12-11)
+
+Notes and outline plan: [docs/plans/2026-12-11-multi-provider-data-sources.md](docs/plans/2026-12-11-multi-provider-data-sources.md).
+
+- [ ] **Waiting on Enphase:** reply to the 2026-12-11 email about free API access for open-source apps.
+- [ ] **Resume when** a second provider offers free access at useful volume; don't re-architect before then.
+
 ## Calendar EV charging forecast (2026-12-07, PR #571 + Phase 2–4 follow-ups)
 
 Spec: [docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md](docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
@@ -39,12 +60,6 @@ Phases 1–4 (server ingestion/pruning, Next-2-Charges planner, Smart Shift + Bi
   how far apart they get, and whether the plan should use the route people see.
 - [ ] **Phase 5 (future):** direct telemetry webhooks (WiCAN Pro / Tesla Vehicle OAuth writing `measured`
   `VehicleSocSnapshot` rows) and optional on-device EventKit ingestion for iOS calendars.
-
-## Day records follow-ups (2026-11-30, branch `feat/day-records`)
-
-Spec: [docs/superpowers/specs/2026-11-29-day-records-route-design.md](docs/superpowers/specs/2026-11-29-day-records-route-design.md).
-
-- [ ] **Past days on iOS:** turn on the ‹ › arrows on the day screen (`Views/Day/DayEnergyView.swift`) and add a date picker. The arrows are built but hidden until then.
 
 ## Settled-year day files follow-ups (2026-11-30, branch `feat/ios-bulk-history`)
 
@@ -133,15 +148,15 @@ The old conditional timeline and unchanged flow reads used 21,925 and 2,558 byte
 ## Server Solar Health, Savings, and Payback
 
 - [x] Scheduled refresh in Prod (checked 2026-12-04, deploy `ffd31073`): the `solar-analysis-trigger` pg_cron
-  job runs every 10 minutes (739 succeeded since 2026-11-30). Oakridge's snapshot refreshes about hourly:
+  job runs every 10 minutes (739 succeeded since 2026-11-30). Oakridge's snapshot refreshed about hourly:
   history 2023-11-14 to 2026-12-04, coverage complete, 8.4 KB result, no weather requests on the recent runs.
   Recent `solar-analysis.refresh` runs took 16–29 s (`healthMs` 12–24 s, 1 of 37 Savings cycles recomputed).
   The 21 `IO_DEADLINE_EXCEEDED` failures were all on 2026-11-30, before the checkpoint release (#526).
-- [ ] Cached reads in Prod: `/api/site/[id]/solar-analysis` has served only two reads (2026-11-30, ~1 s), so
-  the warm read is untimed in Prod. Oakridge is the only snapshot row. Its demand stamp is
-  2026-11-30 20:12 UTC, so the scheduled refresh stops after 2026-12-07 20:12 UTC unless the web Bill page
-  or the iOS app reads it again. That is the intended demand window. Time a warm read and check that a
-  read past the window queues a refresh.
+  Since #608, Solar Health covers completed months only, so the health year recomputes once a month;
+  Savings still refreshes hourly.
+- [x] Cached reads in Prod (checked 2026-12-07): a read past Oakridge's demand window returned 200 in 961 ms
+  (warm reads 542 ms) at 21:51 UTC and queued a refresh (`requested_at` set to `next_check_at`). The 21:53
+  tick published it in 28.1 s with `saved: true`.
 - [ ] Verify the web panels and System Costs editing on deployed Oakridge Dev (needs a signed-in browser).
   Prod and Dev each hold Oakridge's two System Costs rows (last saved 2026-11-19); nothing was edited.
 - [ ] Verify the server-backed iOS screens on a signed-in device after the snapshot worker deploys. Check first-open

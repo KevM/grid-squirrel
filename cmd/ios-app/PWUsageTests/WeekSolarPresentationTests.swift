@@ -72,11 +72,11 @@ struct WeekSolarPresentationTests {
         #expect(!DayEnergyNavigation.canStepForward(from: dayStart(7), now: now, timeZone: timeZone))
     }
 
-    @Test func aDateBeforeTodayCountsAsToday() {
+    @Test func aPastDayHasANegativeOffsetAndCanStepForward() {
         let yesterday = dayStart(-1)
-        #expect(DayEnergyNavigation.dayOffset(of: yesterday, now: now, timeZone: timeZone) == 0)
+        #expect(DayEnergyNavigation.dayOffset(of: yesterday, now: now, timeZone: timeZone) == -1)
+        #expect(DayEnergyNavigation.dayOffset(of: dayStart(3), now: now, timeZone: timeZone) == 3)
         #expect(DayEnergyNavigation.canStepForward(from: yesterday, now: now, timeZone: timeZone))
-        #expect(!DayEnergyNavigation.canStepBack(from: yesterday, now: now, timeZone: timeZone))
     }
 
     @Test func aDateThatBecameTodayResolvesToLiveReadings() {
@@ -88,22 +88,36 @@ struct WeekSolarPresentationTests {
         #expect(DayEnergyNavigation.resolved(nil, now: now, timeZone: timeZone) == nil)
     }
 
-    @Test func previousArrowStaysHiddenOnToday() {
-        #expect(!DayEnergyNavigation.canStepBack(from: nil, now: now, timeZone: timeZone))
-        #expect(DayEnergyNavigation.canStepBack(from: dayStart(1), now: now, timeZone: timeZone))
+    @Test func aPastDayStaysPastAfterMidnight() {
+        let yesterday = dayStart(-1)
+        #expect(DayEnergyNavigation.resolved(yesterday, now: now, timeZone: timeZone) == yesterday)
+        let nextMidnight = dayStart(1).addingTimeInterval(60)
+        #expect(DayEnergyNavigation.resolved(yesterday, now: nextMidnight, timeZone: timeZone) == yesterday)
+        #expect(DayEnergyNavigation.resolved(dayStart(-30), now: nextMidnight, timeZone: timeZone) == dayStart(-30))
     }
 
-    @Test func steppingWalksFromTodayAndBackToIt() {
+    @Test func steppingBackFromTodayWalksIntoThePast() {
+        let yesterday = DayEnergyNavigation.stepped(nil, by: -1, now: now, timeZone: timeZone)
+        #expect(yesterday == dayStart(-1))
+        #expect(DayEnergyNavigation.stepped(yesterday, by: -1, now: now, timeZone: timeZone) == dayStart(-2))
+        // Forward from yesterday is today, which is nil so the screen shows live readings.
+        #expect(DayEnergyNavigation.stepped(yesterday, by: 1, now: now, timeZone: timeZone) == nil)
+    }
+
+    @Test func steppingWalksForwardAndStopsAtDaySeven() {
         let tomorrow = DayEnergyNavigation.stepped(nil, by: 1, now: now, timeZone: timeZone)
         #expect(tomorrow == dayStart(1))
         #expect(DayEnergyNavigation.stepped(tomorrow, by: 1, now: now, timeZone: timeZone) == dayStart(2))
         // Back from tomorrow is today, which is nil so the screen shows live readings.
         #expect(DayEnergyNavigation.stepped(tomorrow, by: -1, now: now, timeZone: timeZone) == nil)
+        #expect(DayEnergyNavigation.stepped(dayStart(7), by: 1, now: now, timeZone: timeZone) == dayStart(7))
+        #expect(DayEnergyNavigation.clamped(dayStart(12), now: now, timeZone: timeZone) == dayStart(7))
+        #expect(DayEnergyNavigation.clamped(dayStart(-9), now: now, timeZone: timeZone) == dayStart(-9))
+        #expect(DayEnergyNavigation.clamped(now, now: now, timeZone: timeZone) == nil)
     }
 
-    @Test func titleIsTodayOrTheWeekday() {
-        #expect(DayEnergyNavigation.title(for: nil, timeZone: timeZone, locale: locale) == "Today")
-        #expect(DayEnergyNavigation.title(for: dayStart(1), timeZone: timeZone, locale: locale) == "Tuesday")
+    @Test func latestDayIsSevenDaysAhead() {
+        #expect(DayEnergyNavigation.latestDay(now: now, timeZone: timeZone) == dayStart(7))
     }
 
     @Test func futureDayVoiceOverNamesExpectedTotals() {

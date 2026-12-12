@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { backfillTrmnlTokens } from './trmnl-token-backfill';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { createActivityTestDatabase, safeActivityTestSocket } from './battery-hold-activity-test-db';
@@ -15,25 +17,49 @@ describe.skipIf(!safeActivityTestSocket)('loose TRMNL claims (PostgreSQL)', () =
     const maxAgeMs = 15 * 60 * 1000;
 
     beforeAll(async () => {
+        vi.stubEnv('TOKEN_FINGERPRINT_KEY', Buffer.alloc(32, 2).toString('base64'));
+        vi.stubEnv('TOKEN_ENCRYPTION_KEYS', 'test:' + Buffer.alloc(32, 1).toString('base64'));
         pool = await createActivityTestDatabase('trmnl_installation_claims');
         query.mockImplementation(pool.query.bind(pool));
         await pool.query(`
             CREATE TABLE "TrmnlInstallation" (
-                id integer PRIMARY KEY,
+                id serial PRIMARY KEY,
                 uuid text UNIQUE,
                 site_id text NOT NULL,
                 plugin_setting_id integer,
                 access_token text,
+                refresh_token text,
+                installed_by_user_id text,
                 created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 json jsonb
             )
         `);
+        const sql = await readFile('db-migrations/20261212122933_trmnl_token_fingerprint.sql', 'utf8');
+        await pool.query(sql);
+        await pool.query(sql);
     });
 
-    afterAll(async () => { await pool?.end(); });
+    afterAll(async () => { vi.unstubAllEnvs(); await pool?.end(); });
 
     beforeEach(async () => {
         await pool.query('TRUNCATE "TrmnlInstallation"');
+    });
+
+    it('backfills legacy tokens and binds encrypted installations without storing raw credentials', async () => {
+        await pool.query(`INSERT INTO "TrmnlInstallation" (site_id, access_token, refresh_token)
+                          VALUES ('home-a', 'legacy', 'old-refresh')`);
+        const id = await repo.create('home-b', null, null, {}, 'fresh');
+        expect(await backfillTrmnlTokens(pool, { dryRun: true })).toEqual({ scanned: 1, updated: 0, raced: 0 });
+        expect(await backfillTrmnlTokens(pool)).toEqual({ scanned: 1, updated: 1, raced: 0 });
+        expect(await backfillTrmnlTokens(pool)).toEqual({ scanned: 0, updated: 0, raced: 0 });
+        const stored = await pool.query('SELECT * FROM "TrmnlInstallation" ORDER BY site_id');
+        for (const row of stored.rows) {
+            expect(row.access_token).toMatch(/^enc:v1:test:/);
+            expect(row.access_token_fp).toBeTruthy();
+        }
+        expect(stored.rows[0].refresh_token).toMatch(/^enc:v1:test:/);
+        expect(await repo.findBySiteId('home-a')).toMatchObject({ access_token: 'legacy', refresh_token: 'old-refresh' });
+        expect(await repo.claimPendingById(id!, 'device-b', 102, {}, { accessToken: 'fresh', maxAgeMs })).toBe(true);
     });
 
     it('keeps concurrent installations bound to their own credentials', async () => {
