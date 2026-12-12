@@ -15,6 +15,8 @@ import { TrmnlInstallationRepo } from './trmnl-installation-repo';
 describe('TrmnlInstallationRepo', () => {
     beforeEach(() => {
         queryMock.mockReset();
+        process.env.TOKEN_ENCRYPTION_KEYS = `test:${Buffer.alloc(32, 1).toString('base64')}`;
+        process.env.TOKEN_FINGERPRINT_KEY = Buffer.alloc(32, 2).toString('base64');
     });
 
     it('findByUuid queries correct table', async () => {
@@ -83,8 +85,15 @@ describe('TrmnlInstallationRepo', () => {
         expect(id).toBe(10);
         expect(queryMock).toHaveBeenCalledWith(
             expect.stringContaining('INSERT INTO "TrmnlInstallation"'),
-            ['site-1', 'uuid-1', 456, { name: 'test' }, 'token-abc', null]
+            ['site-1', 'uuid-1', 456, { name: 'test' }, expect.stringMatching(/^enc:v1:test:/), null, expect.stringMatching(/^[a-f0-9]{64}$/)]
         );
+    });
+
+    it('reads encrypted and legacy credentials and hides the fingerprint', async () => {
+        const { encryptSecret } = await import('./token-crypto');
+        const encrypted = encryptSecret('secret', 'TrmnlInstallation:access_token');
+        queryMock.mockResolvedValueOnce({ rows: [{ id: 1, access_token: encrypted, refresh_token: 'legacy', access_token_fp: 'digest' }] });
+        expect(await new TrmnlInstallationRepo().findByUuid('uuid')).toEqual({ id: 1, access_token: 'secret', refresh_token: 'legacy' });
     });
 
     it('upsertSettings saves settings payload', async () => {
@@ -169,7 +178,7 @@ describe('TrmnlInstallationRepo', () => {
         expect(id).toBeNull();
         expect(queryMock).toHaveBeenCalledWith(
             expect.stringContaining('WHERE "TrmnlInstallation".site_id = ANY($7::text[])'),
-            ['site-a', 'uuid-b', 10, {}, 'tok-a', 'user-a', ['site-a']]
+            ['site-a', 'uuid-b', 10, {}, expect.stringMatching(/^enc:v1:test:/), 'user-a', ['site-a'], expect.stringMatching(/^[a-f0-9]{64}$/)]
         );
     });
 
@@ -197,6 +206,8 @@ describe('TrmnlInstallationRepo', () => {
 describe('TrmnlInstallationRepo.findByUuidWithSite', () => {
     beforeEach(() => {
         queryMock.mockReset();
+        process.env.TOKEN_ENCRYPTION_KEYS = `test:${Buffer.alloc(32, 1).toString('base64')}`;
+        process.env.TOKEN_FINGERPRINT_KEY = Buffer.alloc(32, 2).toString('base64');
     });
 
     it('returns installation + site when both exist', async () => {

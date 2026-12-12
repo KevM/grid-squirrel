@@ -18,11 +18,11 @@ INSERT INTO public."Tariff" VALUES (1);
 INSERT INTO public."TariffSchedule" VALUES (1);
 CREATE TABLE public."MobileLoginHandoff" (attempt_id uuid PRIMARY KEY, user_id text NOT NULL);
 CREATE TABLE public."TrmnlManageHandoff" (id uuid PRIMARY KEY, device_uuid text NOT NULL, trmnl_token text NOT NULL);
-CREATE TABLE public."TrmnlInstallation" (uuid text PRIMARY KEY, access_token text, refresh_token text);
+CREATE TABLE public."TrmnlInstallation" (uuid text PRIMARY KEY, access_token text, refresh_token text, access_token_fp text);
 INSERT INTO public."Site" VALUES ('s1');
 INSERT INTO public."MobileLoginHandoff" VALUES ('00000000-0000-0000-0000-000000000001', 'u1');
 INSERT INTO public."TrmnlManageHandoff" VALUES ('00000000-0000-0000-0000-000000000011', 'dev-1', 'prod-trmnl-jwt');
-INSERT INTO public."TrmnlInstallation" VALUES ('t1', 'inbound-token', 'unused-refresh-token');
+INSERT INTO public."TrmnlInstallation" VALUES ('t1', 'inbound-token', 'unused-refresh-token', 'test-fingerprint');
 CREATE TABLE public."User" (id text PRIMARY KEY, email text, access_token text, refresh_token text, auth_status text,
     tesla_refresh_state text, is_refreshing integer, refresh_lock_expires bigint, tesla_refresh_attempt_id text,
     refresh_token_fp text, roles text[]);
@@ -98,7 +98,7 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
     const snapshot = async () => ({
         energy: await rows(`SELECT count(*)::int AS n FROM public."EnergyDayArchive"`),
         handoffs: await rows(`SELECT count(*)::int AS n FROM public."MobileLoginHandoff"`),
-        trmnl: await rows(`SELECT access_token, refresh_token FROM public."TrmnlInstallation"`),
+        trmnl: await rows(`SELECT access_token, refresh_token, access_token_fp FROM public."TrmnlInstallation"`),
         activities: await rows(`SELECT count(*)::int AS n FROM public."BatteryHoldActivity"`),
         users: await rows(`SELECT access_token, refresh_token FROM public."User"`),
         tombstones: await rows(`SELECT count(*)::int AS n FROM public."ArchiveObjectTombstone"`),
@@ -138,8 +138,8 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
         expect(result.code, result.out).toBe(0);
         expect(await rows(`SELECT count(*)::int AS n FROM public."MobileLoginHandoff"`)).toEqual([{ n: 0 }]);
         expect(await rows(`SELECT count(*)::int AS n FROM public."TrmnlManageHandoff"`)).toEqual([{ n: 0 }]);
-        expect(await rows(`SELECT access_token, refresh_token FROM public."TrmnlInstallation"`))
-            .toEqual([{ access_token: 'inbound-token', refresh_token: null }]);
+        expect(await rows(`SELECT access_token, refresh_token, access_token_fp FROM public."TrmnlInstallation"`))
+            .toEqual([{ access_token: null, refresh_token: null, access_token_fp: null }]);
         expect(await rows(`SELECT count(*)::int AS n FROM public."EnergyDayArchive"`)).toEqual([{ n: 1 }]);
         expect(await rows(`SELECT count(*)::int AS n FROM public."BatteryHoldActivity"`)).toEqual([{ n: 0 }]);
         // A prod user's secret calendar URL, and the trips derived from it.

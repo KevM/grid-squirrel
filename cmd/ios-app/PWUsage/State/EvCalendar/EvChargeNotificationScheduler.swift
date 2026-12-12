@@ -7,6 +7,8 @@ protocol EvChargeNotificationCenter: AnyObject {
     func authorizationStatus() async -> UNAuthorizationStatus
     func requestAuthorization() async throws -> Bool
     func pendingNotificationIdentifiers() async -> [String]
+    func deliveredNotificationIdentifiers() async -> [String]
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String])
     func addNotificationRequest(_ request: UNNotificationRequest) async throws
     func removePendingNotificationRequests(withIdentifiers identifiers: [String])
 }
@@ -30,6 +32,14 @@ final class SystemEvChargeNotificationCenter: EvChargeNotificationCenter {
         return requests.map(\.identifier)
     }
 
+    func deliveredNotificationIdentifiers() async -> [String] {
+        await center.deliveredNotifications().map(\.request.identifier)
+    }
+
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+
     func addNotificationRequest(_ request: UNNotificationRequest) async throws {
         try await center.add(request)
     }
@@ -41,6 +51,11 @@ final class SystemEvChargeNotificationCenter: EvChargeNotificationCenter {
 
 @MainActor
 final class EvChargeNotificationScheduler {
+    static let shared = EvChargeNotificationScheduler()
+    private var generation = 0
+    private var cleanupTask: Task<Void, Never>?
+    private var activeSyncs = 0
+    private var syncDrain: CheckedContinuation<Void, Never>?
     private struct PendingCycle: Equatable {
         let cycleKey: String
         let signature: String
@@ -71,7 +86,12 @@ final class EvChargeNotificationScheduler {
     }
 
     func sync(siteID: String, forecast: EvCalendarForecast, now: Date) async -> UNAuthorizationStatus {
+        await waitForCleanup()
+        beginSync()
+        defer { finishSync() }
+        let currentGeneration = generation
         let status = await center.authorizationStatus()
+        guard currentGeneration == generation else { return status }
         guard Self.isAuthorized(status), forecast.hasCalendars else {
             await clearPendingNotifications(for: siteID)
             return status
@@ -79,6 +99,7 @@ final class EvChargeNotificationScheduler {
 
         let prefix = "ev-charge-\(siteID)-"
         let pendingIDs = Set(await center.pendingNotificationIdentifiers())
+        guard currentGeneration == generation else { return status }
         var deliveredCycles = storedDeliveredCycles()
         var pendingCycles = storedPendingCycles()
         promoteDeliveredCycles(
@@ -92,14 +113,7 @@ final class EvChargeNotificationScheduler {
             now: now,
             deliveredCycleKeys: deliveredCycles
         )
-        let wantedIDs = Set(activePlans.map(\.identifier))
-        let staleIDs = pendingIDs.filter { $0.hasPrefix(prefix) && !wantedIDs.contains($0) }
-        if !staleIDs.isEmpty {
-            center.removePendingNotificationRequests(withIdentifiers: Array(staleIDs))
-            for id in staleIDs {
-                pendingCycles.removeValue(forKey: id)
-            }
-        }
+        removeStale(pendingIDs, prefix: prefix, plans: activePlans, cycles: &pendingCycles)
 
         let timeZone = TimeZone(identifier: forecast.timeZone) ?? .gmt
         for plan in activePlans {
@@ -111,6 +125,7 @@ final class EvChargeNotificationScheduler {
             guard let request = Self.makeNotificationRequest(for: plan, timeZone: timeZone) else { continue }
             do {
                 try await center.addNotificationRequest(request)
+                guard currentGeneration == generation else { return status }
                 pendingCycles[plan.identifier] = PendingCycle(cycleKey: plan.cycleKey, signature: signature)
             } catch {
                 continue
@@ -120,6 +135,16 @@ final class EvChargeNotificationScheduler {
         saveDeliveredCycles(deliveredCycles)
         savePendingCycles(pendingCycles)
         return status
+    }
+
+    private func removeStale(
+        _ pendingIDs: Set<String>, prefix: String, plans: [EvChargeNotificationRequest],
+        cycles: inout [String: PendingCycle]
+    ) {
+        let wanted = Set(plans.map(\.identifier))
+        let stale = pendingIDs.filter { $0.hasPrefix(prefix) && !wanted.contains($0) }
+        center.removePendingNotificationRequests(withIdentifiers: Array(stale))
+        for id in stale { cycles.removeValue(forKey: id) }
     }
 
     func clearPendingNotifications(for siteID: String) async {
@@ -142,13 +167,60 @@ final class EvChargeNotificationScheduler {
         savePendingCycles(pendingCycles)
     }
 
-    func clearAllPendingNotifications() async {
+    func beginClearingNotifications() -> Task<Void, Never> {
+        generation += 1
+        let currentGeneration = generation
+        let previous = cleanupTask
+        let task = Task {
+            await previous?.value
+            await waitForSyncs()
+            await clearAllNotifications(generation: currentGeneration)
+        }
+        cleanupTask = task
+        return task
+    }
+
+    private func waitForCleanup() async {
+        while true {
+            let observedGeneration = generation
+            await cleanupTask?.value
+            if observedGeneration == generation { return }
+        }
+    }
+
+    private func waitForSyncs() async {
+        guard activeSyncs > 0 else { return }
+        await withCheckedContinuation { syncDrain = $0 }
+    }
+
+    private func beginSync() { activeSyncs += 1 }
+
+    private func finishSync() {
+        activeSyncs -= 1
+        if activeSyncs == 0 {
+            syncDrain?.resume()
+            syncDrain = nil
+        }
+    }
+
+    func clearAllNotifications() async {
+        await beginClearingNotifications().value
+    }
+
+    private func clearAllNotifications(generation currentGeneration: Int) async {
         let pendingIDs = await center.pendingNotificationIdentifiers()
+        guard currentGeneration == generation else { return }
         let matching = pendingIDs.filter { $0.hasPrefix("ev-charge-") }
         if !matching.isEmpty {
             center.removePendingNotificationRequests(withIdentifiers: matching)
         }
+        let delivered = await center.deliveredNotificationIdentifiers().filter { $0.hasPrefix("ev-charge-") }
+        guard currentGeneration == generation else { return }
+        if !delivered.isEmpty {
+            center.removeDeliveredNotifications(withIdentifiers: delivered)
+        }
         savePendingCycles([:])
+        saveDeliveredCycles([])
     }
 
     private func promoteDeliveredCycles(

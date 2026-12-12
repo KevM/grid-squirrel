@@ -1,3 +1,4 @@
+import { isSessionRevoked } from './session-revocation-repo';
 import { assertTeslaConnection, isTeslaConnectionRequired } from './tesla-refresh-outcome';
 import { Site, SiteWithTariffs, TrmnlInstallation } from './db';
 import { TeslaClient, TeslaClientConfig, isTeslaAuthError } from './tesla-client';
@@ -101,6 +102,7 @@ export class SiteService {
         if (this.deps.siteAuthToken) {
             const decoded = verifySiteToken(this.deps.siteAuthToken);
             if (decoded) {
+                if (decoded.sid && await isSessionRevoked(decoded.sid)) throw new Error('Unauthorized: Revoked session');
                 // The JWT claims are trusted offline, so a revoked/deactivated user
                 // or a session revoked by sign-out-everywhere would otherwise keep
                 // access until the token expires. Re-check against the DB.
@@ -363,6 +365,7 @@ export class SiteService {
         if (this.deps.siteAuthToken) {
             const decoded = verifySiteToken(this.deps.siteAuthToken);
             if (decoded) {
+                if (decoded.sid && await isSessionRevoked(decoded.sid)) return false;
                 if (decoded.sub) {
                     // The JWT claims are trusted offline, so a revoked/deactivated
                     // user, a session revoked by sign-out-everywhere, or a token

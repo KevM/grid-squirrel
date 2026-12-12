@@ -147,6 +147,11 @@ extension PWUsageAppModelTests {
         #expect(model.isSigningOut)
         #expect(model.screenState == .signedOut)
 
+        #expect(model.accountScopeID == nil)
+        #expect(model.selectedSiteID == nil)
+        #expect(model.sites.isEmpty)
+        #expect(model.coordinator == nil)
+
         let initialSiteFetches = api.siteFetchCount
         await model.signIn()
 
