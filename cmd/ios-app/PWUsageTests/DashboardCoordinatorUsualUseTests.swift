@@ -17,13 +17,15 @@ struct DashboardCoordinatorUsualUseTests {
         let history: SolarHistoryStore
         let api = AutomaticForecastAPISpy()
         let coordinator: DashboardCoordinator
+        let historySync: SolarHistorySync
 
         init() {
             history = SolarHistoryStore(directory: folder)
             let clock = api.clock
+            historySync = SolarHistorySync(history: history, api: api, now: { clock.now() })
             coordinator = DashboardCoordinator(
                 siteID: "site-a", api: api, accountScopeID: "account",
-                now: { clock.now() }, timerInterval: nil, history: history
+                now: { clock.now() }, timerInterval: nil, history: history, historySync: historySync
             )
         }
 
@@ -75,6 +77,25 @@ struct DashboardCoordinatorUsualUseTests {
 
         await fixture.coordinator.refreshUsualDailyUse()
 
+        let usual = try #require(fixture.coordinator.usualDailyUseKwh)
+        #expect(abs(usual - Self.sevenDayMedianKwh) < 0.001)
+    }
+
+    @Test("A production history sync republishes usual daily use")
+    func historySyncRefreshesUsualUse() async throws {
+        let fixture = Fixture()
+        fixture.coordinator.bill.response = try Self.bill(siteID: "site-a")
+        await fixture.coordinator.refreshUsualDailyUse()
+        #expect(fixture.coordinator.usualDailyUseKwh == nil)
+
+        fixture.api.historyResponse = SiteDaysResponse(
+            timeZone: .gmt, days: (1 ... 7).map { Self.completeDay(daysBack: $0, slotWh: Double($0)) }, nextFrom: nil
+        )
+        _ = await fixture.historySync.sync(scope: Self.siteA)
+
+        for _ in 0 ..< 200 where fixture.coordinator.usualDailyUseKwh == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         let usual = try #require(fixture.coordinator.usualDailyUseKwh)
         #expect(abs(usual - Self.sevenDayMedianKwh) < 0.001)
     }
