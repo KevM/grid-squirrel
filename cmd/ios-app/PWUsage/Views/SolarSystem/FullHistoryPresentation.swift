@@ -3,7 +3,8 @@ import PWUsageCore
 
 /// The words and the action of the Solar System screen's "Full History" row, the tab accessory and the
 /// Savings and Payback notes. The strings match `cmd/next-app/src/lib/full-history/full-history-copy.ts`
-/// word for word; change both sides together.
+/// word for word, except the `covered` status line and the row title "Full History", which only iOS
+/// has; change both sides together.
 struct FullHistoryPresentation: Equatable {
     enum Action: Equatable { case load, reconnectTesla, addRatePlan }
 

@@ -77,10 +77,11 @@ export function FullHistoryNote({ siteId, access, installed, withReason = false 
       </div>
     );
   }
-  if (copy.line === null && !withReason) return null;
+  // The reason only accompanies a line or the Load action; with neither there is nothing to explain.
+  if (copy.line === null) return null;
   return (
     <div className="space-y-2 text-sm">
-      {copy.line !== null && <p className="text-foreground"><FullHistoryLine siteId={siteId} line={copy.line} action={copy.action} /></p>}
+      <p className="text-foreground"><FullHistoryLine siteId={siteId} line={copy.line} action={copy.action} /></p>
       {withReason && <p className="text-muted-foreground">{copy.reason}</p>}
     </div>
   );

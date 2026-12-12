@@ -46,6 +46,11 @@ describe('FullHistoryNote', () => {
     expect(html).toContain('Your full history is available from Dec 15, 2026.');
   });
 
+  it('shows no bare reason when covered or when the site has no data', () => {
+    expect(note({ access: access({ state: 'covered' }), withReason: true })).toBe('');
+    expect(note({ access: access({ activeDays: 7, blockedBy: 'no_data' }), withReason: true })).toBe('');
+  });
+
   it('renders nothing when covered and no reason is asked for', () => {
     expect(note({ access: access({ state: 'covered' }) })).toBe('');
     expect(note({ access: null })).toBe('');

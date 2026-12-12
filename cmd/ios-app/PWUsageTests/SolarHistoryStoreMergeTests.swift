@@ -19,7 +19,7 @@ struct SolarHistoryStoreMergeTests {
         SolarHistoryStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
     }
 
-    @Test("A fill's days join the history without marking it synced")
+    @Test("Merged days join the history, replace a same-day record and leave the store unsynced")
     func mergeKeepsDays() async throws {
         let history = store()
         try await history.merge(days: [day("2026-01-01", solarWh: 4)], timeZone: .gmt, scope: scope)
