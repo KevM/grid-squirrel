@@ -16,3 +16,4 @@ extension PWUsageAPI: MobileTrmnlAPI {}
 extension PWUsageAPI: MobileConnectionsAPI {}
 extension PWUsageAPI: SmartShiftJobsTransport {}
 extension PWUsageAPI: EvCalendarAPI {}
+extension PWUsageAPI: FullHistoryAPI {}
