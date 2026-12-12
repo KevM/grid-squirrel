@@ -112,6 +112,7 @@ final class DashboardCoordinator: ObservableObject {
     }
     /// Today's rate periods for the day chart's background; empty without a day or a rate plan.
     @Published var todayRateBands: [DayChartRateBand] = []
+    /// Median home kWh over the last 28 complete days of on-device history; `nil` under seven days.
     @Published var usualDailyUseKwh: Double?
 
     var pollingTimerIsActive: Bool { timerTask != nil }
@@ -346,8 +347,7 @@ final class DashboardCoordinator: ObservableObject {
         solarAnalysis = .pending
         savings = .notReady(.noTimeline)
         savingsTimeline = nil
-        todayFlowDay = nil
-        usualDailyUseKwh = nil
+        todayFlowDay = nil; usualDailyUseKwh = nil
     }
 
     func selectSite(_ siteID: String) {

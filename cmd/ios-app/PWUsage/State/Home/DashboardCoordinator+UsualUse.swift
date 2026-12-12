@@ -20,11 +20,11 @@ extension DashboardCoordinator {
             return
         }
         let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
-        // Stops at yesterday: today's partial record would otherwise make the whole window read as nil.
-        let days = try? await history.flowDays(scope: scope, from: windowStart, to: yesterdayStart)
+        // Today is still filling in, so the read stops at yesterday.
+        let days = try? await history.flowDaysSkippingIncomplete(scope: scope, from: windowStart, to: yesterdayStart)
         guard generation == siteGeneration, !Task.isCancelled else { return }
-        usualDailyUseKwh = days.flatMap {
-            UsualDailyUse.medianKwh(days: $0, now: currentNow, timeZone: timeZone)
-        }
+        // A failed read keeps the published value: only a read that worked can say there are too few days.
+        guard let days else { return }
+        usualDailyUseKwh = UsualDailyUse.medianKwh(days: days, now: currentNow, timeZone: timeZone)
     }
 }
