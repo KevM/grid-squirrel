@@ -59,6 +59,25 @@ Phases 1–4 (server ingestion/pruning, Next-2-Charges planner, Smart Shift + Bi
   how far apart they get, and whether the plan should use the route people see.
 - [ ] **Phase 5 (future):** direct telemetry webhooks (WiCAN Pro / Tesla Vehicle OAuth writing `measured`
   `VehicleSocSnapshot` rows) and optional on-device EventKit ingestion for iOS calendars.
+- [ ] **Web calendar link check (2026-12-12, after `feat/ev-calendar-settings-crud`):** iOS checks a
+  pasted link on the phone; browsers can't fetch iCloud/Google feeds across origins, so the web needs a
+  server check endpoint (fetch with `fetchIcs`, confirm `BEGIN:VCALENDAR`, store nothing) used by
+  `EvCalendarSettings.tsx`, plus the same per-provider "where do I find this link" steps. Spec:
+  [2026-12-12-ev-calendar-settings-crud-design.md](docs/superpowers/specs/2026-12-12-ev-calendar-settings-crud-design.md).
+- [ ] **Smart Shift calendar setup cue (iOS, 2026-12-12):** a dismissible tab bottom accessory on Smart
+  Shift (`AppTabView.swift` `tabViewBottomAccessory`) when the site has no calendar linked and no other
+  accessory is showing, opening EV Calendar settings. Dismissal persists.
+- [ ] **Share a calendar link into the app (iOS, 2026-12-13):** a share extension that accepts web links,
+  so iPhone Calendar's Public Calendar › Share Link (`webcal://`) can go straight to Add Calendar. Turn
+  away shared `.ics` files (a one-time copy, not a subscription). A share extension can't open the
+  app, so it either adds the calendar itself (shared sign-in, link check, label) or hands the link to
+  the app to finish. Helps iCloud mostly; Google and Outlook links come from their websites.
+- [ ] **Use the iPhone's calendars (iOS, 2026-12-13):** a second way to add a calendar, through EventKit
+  full access ("Use This iPhone's Calendars" next to "Add Link"). It reads every calendar on the phone
+  (iCloud, Google, Exchange) with no public link. Needs its own design: the phone uploads only what
+  the planner needs (the next week's events with a location: times, place, title for `#tag`) to a new
+  endpoint; freshness depends on the app running or background refresh (`EKEventStoreChanged`); the
+  usage string must say exactly what leaves the phone.
 
 ## Settled-year day files follow-ups (2026-11-30, branch `feat/ios-bulk-history`)
 
