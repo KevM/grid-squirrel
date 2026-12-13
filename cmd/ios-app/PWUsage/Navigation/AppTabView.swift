@@ -78,9 +78,6 @@ struct AppTabView: View {
                         onOpen: { model.openSolarSystem(focusingFullHistory: true) },
                         onDismiss: { dismissFullHistory(deep.kind) }
                     )
-                    .task(id: model.siteHistory?.fullHistory.watchKey ?? "") {
-                        await model.siteHistory?.fullHistory.watch()
-                    }
                     .onAppear { if deep.kind == .done { model.siteHistory?.fullHistory.markFinishNoticeSeen() } }
                 } else if showsBanner {
                     SolarSystemBanner(model: banner, clocks: bannerClocks) {

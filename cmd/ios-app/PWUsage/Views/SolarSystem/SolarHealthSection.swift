@@ -281,7 +281,7 @@ private struct SolarHistoryAnalyzedRow: View {
 }
 
 /// The Full History row: the server's state in one quiet line, why it waits while locked, and the action
-/// that moves it along. While it loads the row re-reads the state; the finish notice replaces the line once.
+/// that moves it along. While it loads the model re-reads the state; the finish notice replaces the line once.
 struct FullHistoryControls: View {
     let model: FullHistoryModel
     let installed: String?
@@ -304,9 +304,6 @@ struct FullHistoryControls: View {
                         .font(.subheadline.weight(.medium))
                         .disabled(model.isOptingIn)
                 }
-            }
-            .task(id: model.watchKey) {
-                await model.watch()
             }
         }
     }
