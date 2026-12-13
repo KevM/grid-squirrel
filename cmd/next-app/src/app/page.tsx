@@ -35,18 +35,20 @@ export default observePage('/', async function Home() {
       <div data-sign-in className="flex min-h-[calc(100svh-4.5rem)] flex-col bg-linear-to-b from-[#e4f5ff] to-[#f5f2ff] dark:from-[#091433] dark:to-slate-950">
         <RedirectBanner />
         <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center px-4 py-10">
-          <section className="w-full rounded-3xl bg-white px-6 pb-6 pt-4 text-center text-slate-950 shadow-sm ring-1 ring-black/5 sm:px-9 dark:bg-slate-900 dark:text-white dark:ring-white/10">
-            <Image unoptimized src="/brand/solar-acorn.svg" alt="" width={72} height={72} className="mx-auto mb-2" />
-            <h1 className="text-3xl font-semibold tracking-tight">Welcome</h1>
-            <p className="mt-2 text-balance text-slate-700 dark:text-slate-300">
-              Sign in to see your energy use and what it costs.
-            </p>
-            <a tabIndex={0} href="/login" aria-describedby="tesla-consent-note" className="mt-6 block rounded-md">
-              <Button renderAs="span" size="lg" className="w-full dark:bg-cyan-200 dark:text-slate-950">
-                Sign in with Tesla
-              </Button>
-            </a>
-            <TeslaConsentNote id="tesla-consent-note" className="mt-3 text-balance" />
+          <section className="w-full overflow-hidden rounded-3xl bg-white text-center text-slate-950 shadow-sm ring-1 ring-black/5 dark:bg-slate-900 dark:text-white dark:ring-white/10">
+            <Image unoptimized src="/brand/solar-home.svg" alt="" width={480} height={176} loading="eager" className="h-auto w-full" />
+            <div className="px-6 py-6 sm:px-9">
+              <h1 className="text-3xl font-semibold tracking-tight">Welcome</h1>
+              <p className="mt-2 text-balance text-slate-700 dark:text-slate-300">
+                Sign in to see your energy use and what it costs.
+              </p>
+              <a tabIndex={0} href="/login" aria-describedby="tesla-consent-note" className="mt-6 block rounded-md">
+                <Button renderAs="span" size="lg" className="w-full dark:bg-cyan-200 dark:text-slate-950">
+                  Sign in with Tesla
+                </Button>
+              </a>
+              <TeslaConsentNote id="tesla-consent-note" className="mt-3 text-balance" />
+            </div>
           </section>
           <nav aria-label="Sign-in links" className="mt-4 flex flex-wrap justify-center gap-x-6 text-sm font-medium text-slate-700 dark:text-slate-300">
             <Link tabIndex={0} href="/privacy" className="py-3 hover:underline">Privacy</Link>

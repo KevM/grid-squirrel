@@ -121,7 +121,8 @@ describe('Home', () => {
         expect(html).toContain('Latest update · Hello');
         expect(html).not.toMatch(/<details[^>]* open/);
         for (const path of ['/privacy', '/ios', '/support']) expect(html).toContain(`href="${path}"`);
-        expect(html).not.toMatch(/horizon-artwork|voltage-skyline|Now or later|Save your battery|Use power when/);
+        expect(html).toContain('src="/brand/solar-home.svg"');
+        expect(html).not.toMatch(/solar-acorn|horizon-artwork|voltage-skyline|Now or later|Save your battery|Use power when/);
     });
 
     it('unfurls as a large card with the hero', () => {
