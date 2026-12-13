@@ -104,12 +104,15 @@ export class SiteService {
         if (this.deps.siteAuthToken) {
             const decoded = verifySiteToken(this.deps.siteAuthToken);
             if (decoded) {
-                if (decoded.sid && await isSessionRevoked(decoded.sid)) throw new Error('Unauthorized: Revoked session');
                 // The JWT claims are trusted offline, so a revoked/deactivated user
                 // or a session revoked by sign-out-everywhere would otherwise keep
                 // access until the token expires. Re-check against the DB.
                 if (decoded.sub) {
-                    const authState = await this.getAuthState(decoded.sub);
+                    const [revoked, authState] = await Promise.all([
+                        decoded.sid ? isSessionRevoked(decoded.sid) : Promise.resolve(false),
+                        this.getAuthState(decoded.sub),
+                    ]);
+                    if (revoked) throw new Error('Unauthorized: Revoked session');
                     const rejection = validateSessionAgainstAuthState(
                         { sub: decoded.sub, sv: decoded.sv, orig_iat: decoded.orig_iat },
                         authState
@@ -127,6 +130,7 @@ export class SiteService {
                     // The user-scoped query already returns the rows, so no second read.
                     return this.deps.siteRepo.getSitesForUser(decoded.sub, { includeJson: options?.includeJson });
                 } else {
+                    if (decoded.sid && await isSessionRevoked(decoded.sid)) throw new Error('Unauthorized: Revoked session');
                     authorizedSiteIds = new Set(decoded.sites);
                 }
             } else {
@@ -381,12 +385,15 @@ export class SiteService {
         if (this.deps.siteAuthToken) {
             const decoded = verifySiteToken(this.deps.siteAuthToken);
             if (decoded) {
-                if (decoded.sid && await isSessionRevoked(decoded.sid)) return false;
                 if (decoded.sub) {
                     // The JWT claims are trusted offline, so a revoked/deactivated
                     // user, a session revoked by sign-out-everywhere, or a token
                     // predating a recreated account would otherwise keep access.
-                    const authState = await this.getAuthState(decoded.sub);
+                    const [revoked, authState] = await Promise.all([
+                        decoded.sid ? isSessionRevoked(decoded.sid) : Promise.resolve(false),
+                        this.getAuthState(decoded.sub),
+                    ]);
+                    if (revoked) return false;
                     const rejection = validateSessionAgainstAuthState(
                         { sub: decoded.sub, sv: decoded.sv, orig_iat: decoded.orig_iat },
                         authState
@@ -405,6 +412,7 @@ export class SiteService {
                     if (!allowed) logSessionRejection('site-not-assigned', decoded.sub);
                     return allowed;
                 }
+                if (decoded.sid && await isSessionRevoked(decoded.sid)) return false;
                 if (decoded.roles.includes('admin')) {
                     return true;
                 }

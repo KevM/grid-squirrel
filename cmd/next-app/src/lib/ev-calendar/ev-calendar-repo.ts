@@ -393,12 +393,11 @@ export interface SiteForecastBasis {
 type Queryable = Pick<Pool, 'query'> | PoolClient;
 
 async function readForecastBasis(db: Queryable, siteId: string): Promise<SiteForecastBasis> {
-    const excluded = await db.query<{ event_uid_hash: string; vehicle_job_id: string }>(
-        'SELECT event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND excluded',
-        [siteId],
-    );
-    const chainRows = await db.query<{ event_uid_hash: string; vehicle_job_id: string; chain_override: boolean }>(
-        'SELECT event_uid_hash, vehicle_job_id, chain_override FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND chain_override IS NOT NULL',
+    // Sequential on purpose: lockForecastBasis passes a transaction client.
+    const tripFlags = await db.query<{ event_uid_hash: string; vehicle_job_id: string; excluded: boolean; chain_override: boolean | null }>(
+        `SELECT event_uid_hash, vehicle_job_id, excluded, chain_override
+         FROM "SiteCalendarTripForecast"
+         WHERE site_id = $1 AND (excluded OR chain_override IS NOT NULL)`,
         [siteId],
     );
     const ignored = await db.query<{ normalized_location_hash: string }>(
@@ -410,9 +409,16 @@ async function readForecastBasis(db: Queryable, siteId: string): Promise<SiteFor
          FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id`,
         [siteId],
     );
+    const excludedKeys = new Set<string>();
+    const chainOverrides = new Map<string, boolean>();
+    for (const r of tripFlags.rows) {
+        const key = `${r.event_uid_hash}:${r.vehicle_job_id}`;
+        if (r.excluded) excludedKeys.add(key);
+        if (r.chain_override !== null) chainOverrides.set(key, r.chain_override);
+    }
     return {
-        excludedKeys: new Set(excluded.rows.map(r => `${r.event_uid_hash}:${r.vehicle_job_id}`)),
-        chainOverrides: new Map(chainRows.rows.map(r => [`${r.event_uid_hash}:${r.vehicle_job_id}`, r.chain_override])),
+        excludedKeys,
+        chainOverrides,
         ignoredLocationHashes: new Set(ignored.rows.map(r => r.normalized_location_hash)),
         calendars: calendars.rows.map(r => r.revision).join(','),
     };
@@ -605,29 +611,37 @@ export class EvCalendarRepo {
     }
 
     /** Where the forecast starts each car's day, the zone its days are counted in, and member emails. */
-    async getSiteContext(siteId: string): Promise<SiteCalendarContext | null> {
-        const res = await this.db.query<{ timezone: string; latitude: number | string | null; longitude: number | string | null }>(
-            `SELECT s.timezone, l.latitude, l.longitude
-             FROM "Site" s LEFT JOIN "SiteSolarLayout" l ON l.site_id = s.id
-             WHERE s.id = $1`,
-            [siteId],
-        );
+    async getSiteContext(
+        siteId: string,
+        options: { includeMemberEmails?: boolean } = {},
+    ): Promise<SiteCalendarContext | null> {
+        const includeMemberEmails = options.includeMemberEmails ?? true;
+        const [res, emailsRes] = await Promise.all([
+            this.db.query<{ timezone: string; latitude: number | string | null; longitude: number | string | null }>(
+                `SELECT s.timezone, l.latitude, l.longitude
+                 FROM "Site" s LEFT JOIN "SiteSolarLayout" l ON l.site_id = s.id
+                 WHERE s.id = $1`,
+                [siteId],
+            ),
+            includeMemberEmails
+                ? this.db.query<{ email: string }>(
+                    `SELECT DISTINCT LOWER(TRIM(u.email)) AS email
+                     FROM "User" u
+                     WHERE NULLIF(TRIM(u.email), '') IS NOT NULL
+                       AND (
+                         u.id = (SELECT user_id FROM "Site" WHERE id = $1)
+                         OR EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = $1 AND m.user_id = u.id)
+                       )
+                     ORDER BY email`,
+                    [siteId],
+                )
+                : Promise.resolve({ rows: [] as { email: string }[] }),
+        ]);
         const row = res.rows[0];
         if (!row) return null;
         const home = row.latitude !== null && row.longitude !== null
             ? { latitude: Number(row.latitude), longitude: Number(row.longitude) }
             : null;
-        const emailsRes = await this.db.query<{ email: string }>(
-            `SELECT DISTINCT LOWER(TRIM(u.email)) AS email
-             FROM "User" u
-             WHERE NULLIF(TRIM(u.email), '') IS NOT NULL
-               AND (
-                 u.id = (SELECT user_id FROM "Site" WHERE id = $1)
-                 OR EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = $1 AND m.user_id = u.id)
-               )
-             ORDER BY email`,
-            [siteId],
-        );
         return {
             timeZone: row.timezone,
             home,

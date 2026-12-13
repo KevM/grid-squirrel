@@ -817,6 +817,20 @@ export class SiteRepo {
     }
 
     /**
+     * Keep the cached site entry warm across live-status writes: patch the live columns in place
+     * instead of evicting, so the next request (for example iOS `today/refresh` or `bill-summary`
+     * right after `power`) does not reload the whole Site + tariff tree.
+     */
+    private syncLiveFieldsInSiteCache(
+        siteId: string,
+        patch: Partial<Pick<SiteWithTariffs, 'last_live_claim_at' | 'last_live_refresh_at' | 'live_status_cache'>>,
+    ): void {
+        const cached = siteCache.get(siteId);
+        if (!cached) return;
+        cached.data = { ...cached.data, ...patch };
+    }
+
+    /**
      * Atomically claim the right to refresh a site's live status across
      * serverless instances, using last_live_claim_at as a dedicated claim
      * marker so last_live_refresh_at is kept separate and only updated when
@@ -830,8 +844,11 @@ export class SiteRepo {
             WHERE id = $2
               AND (last_live_claim_at IS NULL OR last_live_claim_at <= $3)
         `, [nowMs, siteId, nowMs - minIntervalMs]);
-        siteCache.delete(siteId);
-        return (result.rowCount ?? 0) > 0;
+        const claimed = (result.rowCount ?? 0) > 0;
+        if (claimed) {
+            this.syncLiveFieldsInSiteCache(siteId, { last_live_claim_at: nowMs });
+        }
+        return claimed;
     }
 
     /**
@@ -840,12 +857,14 @@ export class SiteRepo {
      * already called updateLiveStatusCache) is never clobbered.
      */
     async releaseLiveRefreshClaim(siteId: string, claimMs: number, previousMs: number | null): Promise<void> {
-        await pool.query(`
+        const result = await pool.query(`
             UPDATE "Site"
             SET last_live_claim_at = $1
             WHERE id = $2 AND last_live_claim_at = $3
         `, [previousMs, siteId, claimMs]);
-        siteCache.delete(siteId);
+        if ((result.rowCount ?? 0) > 0) {
+            this.syncLiveFieldsInSiteCache(siteId, { last_live_claim_at: previousMs ?? undefined });
+        }
     }
 
 
@@ -867,7 +886,10 @@ export class SiteRepo {
             SET live_status_cache = $1, last_live_refresh_at = $2
             WHERE id = $3
         `, [JSON.stringify(status), fetchedAt, siteId]);
-        siteCache.delete(siteId);
+        this.syncLiveFieldsInSiteCache(siteId, {
+            live_status_cache: status,
+            last_live_refresh_at: fetchedAt,
+        });
     }
 
     /**

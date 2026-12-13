@@ -1147,6 +1147,7 @@ export async function hydrateTariffs(
   const map = new Map<number, Tariff>();
   if (tariffIds.length === 0) return map;
 
+  // Sequential on purpose: callers pass transaction clients, which must not run two queries at once.
   const tariffsRes = await queryable.query<Tariff>(
     'SELECT id, site_id, updated, name, version, is_current, content_hash, source, created_by_user_id, plan_name, plan_code FROM "Tariff" WHERE id = ANY($1::int[])',
     [tariffIds]
@@ -3444,33 +3445,71 @@ export class TariffTimelineRepo {
   }
 
   async getTimeline(siteId: string, viewerUserId: string | null): Promise<SiteTariffsTimelineResponse> {
-    const siteRes = await pool.query<{
-      id: string;
-      timezone: string;
-      installed: Date | string;
-      currency: string | null;
-      rate_country?: string | null;
-      rate_country_source?: RateCountrySource | null;
-      rate_country_updated_at?: Date | string | null;
-      nameplate_energy: string | number | null;
-      nameplate_power: string | number | null;
-      backup_reserve_percent: string | number | null;
-      tou_capable: boolean | null;
-      has_tesla_content: boolean;
-    }>(
-      `SELECT id, timezone, installed,
-              COALESCE(json -> 'tariff_content_v2' ->> 'currency', json ->> 'currency', 'USD') AS currency,
-              rate_country,
-              rate_country_source,
-              rate_country_updated_at,
-              json ->> 'nameplate_energy' AS nameplate_energy,
-              json ->> 'nameplate_power' AS nameplate_power,
-              json ->> 'backup_reserve_percent' AS backup_reserve_percent,
-              (json -> 'components' ->> 'tou_capable') = 'true' AS tou_capable,
-              json ->> 'tariff_content_v2' IS NOT NULL AS has_tesla_content
-       FROM "Site" WHERE id = $1`,
-      [siteId]
-    );
+    const [
+      siteRes,
+      actualPeriodRows,
+      referencePeriodRows,
+      latestTeslaRes,
+      lastSync,
+      systemCostRes,
+      reattrRes,
+      utilityRes,
+      estimateSourceRes,
+    ] = await Promise.all([
+      pool.query<{
+        id: string;
+        timezone: string;
+        installed: Date | string;
+        currency: string | null;
+        rate_country?: string | null;
+        rate_country_source?: RateCountrySource | null;
+        rate_country_updated_at?: Date | string | null;
+        nameplate_energy: string | number | null;
+        nameplate_power: string | number | null;
+        backup_reserve_percent: string | number | null;
+        tou_capable: boolean | null;
+        has_tesla_content: boolean;
+      }>(
+        `SELECT id, timezone, installed,
+                COALESCE(json -> 'tariff_content_v2' ->> 'currency', json ->> 'currency', 'USD') AS currency,
+                rate_country,
+                rate_country_source,
+                rate_country_updated_at,
+                json ->> 'nameplate_energy' AS nameplate_energy,
+                json ->> 'nameplate_power' AS nameplate_power,
+                json ->> 'backup_reserve_percent' AS backup_reserve_percent,
+                (json -> 'components' ->> 'tou_capable') = 'true' AS tou_capable,
+                json ->> 'tariff_content_v2' IS NOT NULL AS has_tesla_content
+         FROM "Site" WHERE id = $1`,
+        [siteId]
+      ),
+      loadScopePeriodRows(pool, siteId, 'actual'),
+      loadScopePeriodRows(pool, siteId, 'reference'),
+      pool.query<LatestTeslaTariffSummary>(
+        `SELECT id, name, updated, content_hash
+         FROM "Tariff"
+         WHERE site_id = $1 AND source = 'tesla'
+         ORDER BY id DESC LIMIT 1`,
+        [siteId]
+      ),
+      new TeslaTariffSyncRepo(pool).latestForSite(siteId),
+      pool.query<SystemCostRow>(
+        `SELECT component, install_date::text, price::text, tax_credit_percent::text, incentives::text
+         FROM "SiteSystemCost" WHERE site_id = $1`,
+        [siteId]
+      ),
+      pool.query<SiteTariffReattributionRow>(
+        'SELECT * FROM "SiteTariffReattribution" WHERE site_id = $1',
+        [siteId]
+      ),
+      pool.query<{ status: string; choice: string; urdb_utility: string | null; newer_urdb_name: string | null; newer_urdb_start: string | null }>(
+        `SELECT u.status, u.choice, u.urdb_utility, (SELECT newer_urdb_name FROM "TariffUrdbSource" WHERE site_id = u.site_id AND role = 'tesla_anchor' AND newer_urdb_label IS NOT NULL AND tariff_id = (SELECT id FROM "Tariff" WHERE site_id = u.site_id AND source = 'tesla' ORDER BY id DESC LIMIT 1)) AS newer_urdb_name, (SELECT newer_urdb_start::text FROM "TariffUrdbSource" WHERE site_id = u.site_id AND role = 'tesla_anchor' AND newer_urdb_label IS NOT NULL AND tariff_id = (SELECT id FROM "Tariff" WHERE site_id = u.site_id AND source = 'tesla' ORDER BY id DESC LIMIT 1)) AS newer_urdb_start FROM "SiteUtility" u WHERE u.site_id = $1`, [siteId]
+      ),
+      pool.query<{ tariff_id: number; role: string; start_date: string; revision_start: string | null }>(
+        `SELECT tariff_id, role, start_date::text, revision_start::text FROM "TariffUrdbSource" WHERE site_id = $1 AND role IN ('estimated_actual', 'estimated_reference')`,
+        [siteId]
+      ),
+    ]);
     const siteRow = siteRes.rows[0];
     if (!siteRow) throw new TariffNotFoundError('Site not found');
     const timezone = siteRow.timezone || 'UTC';
@@ -3479,43 +3518,16 @@ export class TariffTimelineRepo {
     const siteInstalled = siteLocalDateString(new Date(siteRow.installed), timezone);
     const battery = parseSiteBattery(siteRow);
 
-    const periodsRes = { rows: await loadScopePeriodRows(pool, siteId, 'actual') };
-    const referencePeriodsRes = { rows: await loadScopePeriodRows(pool, siteId, 'reference') };
-
-    const latestTeslaRes = await pool.query<LatestTeslaTariffSummary>(
-      `SELECT id, name, updated, content_hash
-       FROM "Tariff"
-       WHERE site_id = $1 AND source = 'tesla'
-       ORDER BY id DESC LIMIT 1`,
-      [siteId]
-    );
+    const periodsRes = { rows: actualPeriodRows };
+    const referencePeriodsRes = { rows: referencePeriodRows };
+    const utility = utilityRes.rows[0];
     const tariffIds = [...new Set([
       ...periodsRes.rows.map(r => Number(r.tariff_id)),
       ...referencePeriodsRes.rows.map(r => Number(r.tariff_id)),
       ...(latestTeslaRes.rows[0] ? [Number(latestTeslaRes.rows[0].id)] : []),
     ])];
     const tariffMap = await hydrateTariffs(pool, tariffIds);
-    const lastSync = await new TeslaTariffSyncRepo(pool).latestForSite(siteId);
 
-    const systemCostRes = await pool.query<SystemCostRow>(
-      `SELECT component, install_date::text, price::text, tax_credit_percent::text, incentives::text
-       FROM "SiteSystemCost" WHERE site_id = $1`,
-      [siteId]
-    );
-
-    const reattrRes = await pool.query<SiteTariffReattributionRow>(
-      'SELECT * FROM "SiteTariffReattribution" WHERE site_id = $1',
-      [siteId]
-    );
-
-    const utilityRes = await pool.query<{ status: string; choice: string; urdb_utility: string | null; newer_urdb_name: string | null; newer_urdb_start: string | null }>(
-      `SELECT u.status, u.choice, u.urdb_utility, (SELECT newer_urdb_name FROM "TariffUrdbSource" WHERE site_id = u.site_id AND role = 'tesla_anchor' AND newer_urdb_label IS NOT NULL AND tariff_id = (SELECT id FROM "Tariff" WHERE site_id = u.site_id AND source = 'tesla' ORDER BY id DESC LIMIT 1)) AS newer_urdb_name, (SELECT newer_urdb_start::text FROM "TariffUrdbSource" WHERE site_id = u.site_id AND role = 'tesla_anchor' AND newer_urdb_label IS NOT NULL AND tariff_id = (SELECT id FROM "Tariff" WHERE site_id = u.site_id AND source = 'tesla' ORDER BY id DESC LIMIT 1)) AS newer_urdb_start FROM "SiteUtility" u WHERE u.site_id = $1`, [siteId]
-    );
-    const utility = utilityRes.rows[0];
-    const estimateSourceRes = await pool.query<{ tariff_id: number; role: string; start_date: string; revision_start: string | null }>(
-      `SELECT tariff_id, role, start_date::text, revision_start::text FROM "TariffUrdbSource" WHERE site_id = $1 AND role IN ('estimated_actual', 'estimated_reference')`,
-      [siteId]
-    );
     const timeline = buildSiteTariffsTimelineResponse({
       siteId,
       timezone,

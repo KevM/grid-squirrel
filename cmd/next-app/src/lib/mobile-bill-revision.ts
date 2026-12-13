@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Temporal } from '@js-temporal/polyfill';
 import { effectiveTariffIdSql } from './effective-tariff-sql';
 import { pool, type SiteWithTariffs } from './db';
-import { readMobileHistoryRevision } from './mobile-history-revision';
+import { readMobileHistoryRevision, type MobileHistoryRevision } from './mobile-history-revision';
 import { getRequestContext } from './request-context';
 import type { SiteRepo } from './site-repo';
 import type { Schedule } from './schedule';
@@ -44,8 +44,10 @@ export function matchesMobileBillConfiguration(site: SiteWithTariffs, config: Mo
 export async function readCurrentMobileSite(
     siteRepo: Pick<SiteRepo, 'getSite' | 'invalidateCache'>, siteId: string
 ): Promise<{ site?: SiteWithTariffs; config: MobileBillConfiguration | null }> {
-    const site = await siteRepo.getSite(siteId);
-    const config = site && await readMobileBillConfiguration(siteId);
+    const [site, config] = await Promise.all([
+        siteRepo.getSite(siteId),
+        readMobileBillConfiguration(siteId),
+    ]);
     if (!site || !config) return { config: null };
     if (matchesMobileBillConfiguration(site, config)) return { site, config };
     getRequestContext().siteCache.delete(siteId);
@@ -77,8 +79,9 @@ export async function readMobileBillRevision(
     includeOutlook: boolean,
     reattribution?: ReattributionStatusDTO | null,
     projectedTariffs?: ReadonlyMap<string, number | undefined>,
+    prefetchedHistory?: MobileHistoryRevision,
 ): Promise<string | null> {
-    const history = await readMobileHistoryRevision(site.id, cycleStart, cycleEnd);
+    const history = prefetchedHistory ?? await readMobileHistoryRevision(site.id, cycleStart, cycleEnd);
     if (!history.latest || history.latest >= now || history.hasFutureSamples) return null;
     const active = schedule.getTariffPeriod(now);
     const activeReattribution = reattribution === undefined

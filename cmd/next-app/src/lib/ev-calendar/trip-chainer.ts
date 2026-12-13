@@ -31,6 +31,8 @@ export interface DrivingLeg {
 export interface TripRouter {
     locate(location: string): Promise<LatLng | null>;
     leg(from: LatLng, to: LatLng): Promise<DrivingLeg | null>;
+    /** Optional batched leg lookup from one origin to many destinations (e.g. Apple Maps /v1/etas). */
+    legsFrom?(from: LatLng, destinations: readonly LatLng[]): Promise<(DrivingLeg | null)[]>;
 }
 
 export type TripSkipReason = 'over_driving_limit' | 'location_not_found';
@@ -112,6 +114,27 @@ function plan(trip: CalendarTrip, fields: Partial<PlannedTrip>): PlannedTrip {
     };
 }
 
+const ROUTER_CONCURRENCY = 6;
+
+async function mapWithConcurrency<T, R>(
+    items: readonly T[],
+    limit: number,
+    worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+    if (items.length === 0) return [];
+    const results = new Array<R>(items.length);
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+        while (cursor < items.length) {
+            const index = cursor;
+            cursor += 1;
+            results[index] = await worker(items[index], index);
+        }
+    });
+    await Promise.all(workers);
+    return results;
+}
+
 /** Plans every car's day; returns one PlannedTrip per input trip, sorted by car, then start. */
 export async function chainDailyTrips(trips: readonly CalendarTrip[], options: ChainOptions): Promise<PlannedTrip[]> {
     const limitMiles = (trip: CalendarTrip) =>
@@ -125,18 +148,80 @@ export async function chainDailyTrips(trips: readonly CalendarTrip[], options: C
         groups.set(key, list);
     }
 
-    const planned: PlannedTrip[] = [];
+    const sortedGroups: CalendarTrip[][] = [];
+    const activeTrips: CalendarTrip[] = [];
     for (const dayTrips of groups.values()) {
         dayTrips.sort((a, b) => Temporal.ZonedDateTime.compare(a.start, b.start));
+        sortedGroups.push(dayTrips);
+        for (const trip of dayTrips) {
+            if (!options.excludedKeys?.has(tripKey(trip))) {
+                activeTrips.push(trip);
+            }
+        }
+    }
+
+    // Phase 1: Geocode all non-excluded trips concurrently instead of one-by-one.
+    const locatedList = await mapWithConcurrency(
+        activeTrips,
+        ROUTER_CONCURRENCY,
+        trip => options.router.locate(trip.location),
+    );
+    const locatedByTrip = new Map<CalendarTrip, LatLng | null>();
+    for (let i = 0; i < activeTrips.length; i += 1) {
+        locatedByTrip.set(activeTrips[i], locatedList[i]);
+    }
+
+    // Phase 2: Resolve Home→Stop (batched when the router supports legsFrom) and Stop→Home concurrently.
+    const resolvedTrips = activeTrips.filter(trip => locatedByTrip.get(trip) != null);
+    if (options.router.legsFrom && resolvedTrips.length > 0) {
+        const uniqueDestinations: LatLng[] = [];
+        const seenDest = new Set<string>();
+        for (const trip of resolvedTrips) {
+            const point = locatedByTrip.get(trip)!;
+            if (sameSpot(options.home, point)) continue;
+            const key = `${point.latitude},${point.longitude}`;
+            if (seenDest.has(key)) continue;
+            seenDest.add(key);
+            uniqueDestinations.push(point);
+        }
+        if (uniqueDestinations.length > 0) {
+            await options.router.legsFrom(options.home, uniqueDestinations);
+        }
+    }
+    const homeLegsList = await mapWithConcurrency(
+        resolvedTrips,
+        ROUTER_CONCURRENCY,
+        async trip => {
+            const at = locatedByTrip.get(trip)!;
+            const [out, back] = await Promise.all([
+                leg(options.home, at),
+                leg(at, options.home),
+            ]);
+            return { out, back };
+        },
+    );
+    const homeLegsByTrip = new Map<CalendarTrip, { out: DrivingLeg | null; back: DrivingLeg | null }>();
+    for (let i = 0; i < resolvedTrips.length; i += 1) {
+        homeLegsByTrip.set(resolvedTrips[i], homeLegsList[i]);
+    }
+
+    const planned: PlannedTrip[] = [];
+    interface DayChain {
+        stops: Stop[];
+        directPairs: Array<{ index: number; from: LatLng; to: LatLng }>;
+    }
+    const dayChains: DayChain[] = [];
+    for (const dayTrips of sortedGroups) {
         const stops: Stop[] = [];
         for (const trip of dayTrips) {
             if (options.excludedKeys?.has(tripKey(trip))) {
                 planned.push(plan(trip, { excluded: true }));
                 continue;
             }
-            const at = await options.router.locate(trip.location);
-            const out = at && await leg(options.home, at);
-            const back = at && await leg(at, options.home);
+            const at = locatedByTrip.get(trip) ?? null;
+            const homeLegs = homeLegsByTrip.get(trip);
+            const out = homeLegs?.out ?? null;
+            const back = homeLegs?.back ?? null;
             if (!at || !out || !back) {
                 planned.push(plan(trip, { skipReason: 'location_not_found' }));
                 continue;
@@ -148,6 +233,40 @@ export async function chainDailyTrips(trips: readonly CalendarTrip[], options: C
             stops.push({ trip, at, out, back, meters: 0, chained: false });
         }
 
+        const directPairs: Array<{ index: number; from: LatLng; to: LatLng }> = [];
+        for (let index = 1; index < stops.length; index += 1) {
+            const stop = stops[index];
+            const previous = stops[index - 1];
+            const gapSeconds = previous.trip.end.until(stop.trip.start, { largestUnit: 'seconds' }).seconds;
+            const homeAndBackSeconds = previous.back.durationSeconds + stop.out.durationSeconds;
+            const override = options.chainOverrides?.get(tripKey(stop.trip));
+            const shouldChain = override !== undefined
+                ? override
+                : (gapSeconds < CHAIN_GAP_MINUTES * 60 || gapSeconds < homeAndBackSeconds);
+            if (shouldChain && !isSamePlace(previous.at, stop.at)) {
+                directPairs.push({ index, from: previous.at, to: stop.at });
+            }
+        }
+        dayChains.push({ stops, directPairs });
+    }
+
+    // Phase 3: Resolve all direct stop-to-stop chain legs concurrently across all days.
+    const allDirectRequests = dayChains.flatMap((chain, chainIndex) =>
+        chain.directPairs.map(pair => ({ chainIndex, ...pair })),
+    );
+    const directResults = await mapWithConcurrency(
+        allDirectRequests,
+        ROUTER_CONCURRENCY,
+        req => leg(req.from, req.to),
+    );
+    const directByChainAndIndex = new Map<string, DrivingLeg | null>();
+    for (let i = 0; i < allDirectRequests.length; i += 1) {
+        const req = allDirectRequests[i];
+        directByChainAndIndex.set(`${req.chainIndex}:${req.index}`, directResults[i]);
+    }
+
+    for (let chainIndex = 0; chainIndex < dayChains.length; chainIndex += 1) {
+        const { stops } = dayChains[chainIndex];
         for (let index = 0; index < stops.length; index += 1) {
             const stop = stops[index];
             const previous = stops[index - 1];
@@ -164,7 +283,7 @@ export async function chainDailyTrips(trips: readonly CalendarTrip[], options: C
             const direct = shouldChain
                 ? (isSamePlace(previous.at, stop.at)
                     ? { distanceMeters: 0, durationSeconds: 0 }
-                    : await leg(previous.at, stop.at))
+                    : (directByChainAndIndex.get(`${chainIndex}:${index}`) ?? null))
                 : null;
             if (direct) {
                 stop.meters += direct.distanceMeters;
