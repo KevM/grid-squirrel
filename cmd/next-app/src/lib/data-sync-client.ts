@@ -10,6 +10,7 @@
  */
 
 import type { DayRecordJson } from './day-records';
+import { FULL_HISTORY_FREE_FILL_DAYS } from './full-history/history-access-contract';
 
 export type SyncStatus = 'checking' | 'active';
 
@@ -41,6 +42,8 @@ export interface SyncStepResult {
     retryAfterMs?: number;
     stopAll: boolean;
     error: boolean;
+    /** The slice reaches before the free year and the site has not opted in to its full history. */
+    notEnabled: boolean;
     historyStart?: string;
     historyRevision?: string;
     /** Site-local `YYYY-MM-DD` days whose stored record changed during this request. */
@@ -230,6 +233,7 @@ export async function runSyncStep(deps: DataSyncDeps, slice: DaySlice): Promise<
         rateLimited: false,
         stopAll: false,
         error: false,
+        notEnabled: false,
         changedDays: [],
     };
     const nowFn = deps.now ?? (() => new Date());
@@ -261,6 +265,10 @@ export async function runSyncStep(deps: DataSyncDeps, slice: DaySlice): Promise<
                 return { ...result, stopAll: true };
             }
             return { ...result, error: true };
+        }
+
+        if (res.status === 403 && (payload as { code?: unknown } | null)?.code === 'FULL_HISTORY_NOT_ENABLED') {
+            return { ...result, notEnabled: true };
         }
 
         if (res.status === 529) {
@@ -330,7 +338,7 @@ export async function syncAndNotify(deps: DataSyncDeps, slice: DaySlice): Promis
 async function syncSliceUntilDone(
     deps: DataSyncDeps,
     slice: DaySlice,
-): Promise<{ complete: boolean; stopAll: boolean; historyStart?: string }> {
+): Promise<{ complete: boolean; stopAll: boolean; notEnabled?: boolean; historyStart?: string }> {
     const sleep = deps.sleep ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)));
     let attempts = 0;
     let consecutiveIdle = 0;
@@ -342,6 +350,7 @@ async function syncSliceUntilDone(
         if (res.historyStart) historyStart = res.historyStart;
         if (res.complete) return { complete: true, stopAll: false, historyStart };
         if (res.stopAll) return { complete: false, stopAll: true, historyStart };
+        if (res.notEnabled) return { complete: false, stopAll: false, notEnabled: true, historyStart };
 
         if (res.rateLimited) {
             const waitMs = res.retryAfterMs ?? 5_000;
@@ -400,7 +409,10 @@ export function hotZone(viewDate: Date | undefined, now: Date): { start: Date; e
 /**
  * Sync past complete days in `[start, min(end, yesterday)]` in `<= 92`-day
  * chunks, prioritizing the hot zone around `viewDate` first.
- * Returns whether all slices completed (or there were no past days to sync).
+ * Returns whether all slices completed (or there were no past days to sync). A slice refused as
+ * not enabled (reaching before the free year) is skipped quietly and counts as done, so the page
+ * does not retry it until the site opts in; its days inside the free year are still filled, and once
+ * the gate is known, slices wholly before the free year are not sent.
  */
 export async function runDataSync(
     deps: DataSyncDeps,
@@ -417,19 +429,39 @@ export async function runDataSync(
 
     let allComplete = true;
     let knownHistoryStart: string | undefined;
+    // The first day the server fills without the opt-in; the server checks the same rule.
+    const freeFrom = addDaysYmd(formatYmdInTimeZone(now, deps.siteTimezone), -FULL_HISTORY_FREE_FILL_DAYS);
+    let gated = false;
 
     for (const slice of slices) {
         if (sessionDeps.signal.aborted) return false;
         if (knownHistoryStart && addDaysYmd(slice.from, slice.days) <= knownHistoryStart) {
             continue;
         }
-        const outcome = await syncSliceUntilDone(sessionDeps, slice);
+        if (gated && addDaysYmd(slice.from, slice.days) <= freeFrom) continue;
+        let outcome = await syncSliceUntilDone(sessionDeps, slice);
+        if (outcome.notEnabled) {
+            // Quiet skip, without a retry or an error: the slice reaches before the free year. Its
+            // free part, if any, is filled on its own; the slices around it go on.
+            gated = true;
+            const freePart = freePartOf(slice, freeFrom);
+            if (!freePart) continue;
+            outcome = await syncSliceUntilDone(sessionDeps, freePart);
+            if (outcome.notEnabled) continue;
+        }
         if (outcome.historyStart) knownHistoryStart = outcome.historyStart;
         if (outcome.stopAll) return false;
         if (!outcome.complete) allComplete = false;
     }
 
     return allComplete && !sessionDeps.signal.aborted;
+}
+
+/** The part of `slice` from `freeFrom` on; null when the slice has no day before or no day after it. */
+export function freePartOf(slice: DaySlice, freeFrom: string): DaySlice | null {
+    const until = addDaysYmd(slice.from, slice.days);
+    if (slice.from >= freeFrom || until <= freeFrom) return null;
+    return { from: freeFrom, days: diffDaysYmd(freeFrom, until) };
 }
 
 /** `X-PWUsage-History-Refresh` / body `status` of `POST /api/site/[id]/days/today/refresh`. */

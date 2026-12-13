@@ -4,7 +4,7 @@ import PWUsageCore
 // declared next to the type that consumes it, which is why these used to be one
 // line each in three files.
 extension PWUsageAPI: MobileDashboardDataAPI, MobileConditionalDashboardDataAPI {}
-extension PWUsageAPI: MobileLoadPlanningDataAPI, SiteDaysAPI, SiteDaysFillAPI {}
+extension PWUsageAPI: MobileLoadPlanningDataAPI, SiteDaysAPI {}
 extension PWUsageAPI: MobileBillingDayAPI {}
 extension PWUsageAPI: PWUsageApplicationAPI {}
 
@@ -16,3 +16,4 @@ extension PWUsageAPI: MobileTrmnlAPI {}
 extension PWUsageAPI: MobileConnectionsAPI {}
 extension PWUsageAPI: SmartShiftJobsTransport {}
 extension PWUsageAPI: EvCalendarAPI {}
+extension PWUsageAPI: FullHistoryAPI {}

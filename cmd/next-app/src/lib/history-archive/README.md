@@ -60,7 +60,10 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   `refetchReauthDays` retry given-up days once the site has re-authorized. `defaultHealDeps` wires the
   real Tesla client and importer.
 - `backfill-history.ts` — `runBackfillPass`, the walk of each site's history back to its first real data
-  (`/api/cron/backfill-history`, every 10 minutes). Gates first: a dev-marked database (`isDevDatabase` from
+  (`/api/cron/backfill-history`, every 10 minutes). The walk runs only for sites a member opted into
+  (`Site.history_opted_in_at`) or whose walk already started (a `SiteHistoryBackfill` row); the pg_cron gate
+  `public.history_backfill_due()` (`20261212235001_full_history_opt_in.sql`) makes the same selection, and
+  `src/lib/full-history/walk-sql.ts` holds the shared clauses. Gates first: a dev-marked database (`isDevDatabase` from
   `bucket-guard.ts`), `pg_database_size` over `HISTORY_BACKFILL_MAX_DB_MB`, or more than `BACKLOG_MAX_DAYS`
   settled days still inline stop the run before any Tesla call. Then up to 6 due sites, least recently run
   first: each moves its `SiteHistoryBackfill.checked_from` cursor (site-local date, starting 14 days back)

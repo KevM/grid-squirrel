@@ -195,43 +195,6 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
         }
     }
 
-    func fillSiteDays(siteID: String, from: String, days: Int) async throws -> SiteDaysFill {
-        var request = URLRequest(url: try makeSiteURL(siteID: siteID, suffix: "days"))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(FillRequest(from: from, days: days))
-        let (data, http) = try await send(request)
-        if let failure = Self.fillFailure(http, data: data, now: Date()) { throw failure }
-        let body = try check(http, data: data)
-        do { return try MobileContractDecoder.make().decode(SiteDaysFill.self, from: body) } catch {
-            throw PWUsageAPIError.invalidResponse
-        }
-    }
-
-    /// A throttle, token backoff or reconnect, typed with its deadline; nil for any other answer.
-    private static func fillFailure(_ http: HTTPURLResponse, data: Data, now: Date) -> SiteDaysFillError? {
-        let failure = try? MobileContractDecoder.make().decode(FillFailure.self, from: data)
-        let headerWait = http.value(forHTTPHeaderField: "Retry-After").flatMap { value in
-            UInt(value.trimmingCharacters(in: .whitespaces)).map { TimeInterval($0) }
-        }
-        switch (http.statusCode, failure?.code) {
-        case (529, _):
-            if let retryAt = failure?.retryAt {
-                return .rateLimited(retryAt: retryAt, isFallback: failure?.retryAfterSource == "fallback")
-            }
-            return .rateLimited(
-                retryAt: now.addingTimeInterval(headerWait ?? SiteDaysFillError.fallbackWait),
-                isFallback: headerWait == nil)
-        case (503, "TESLA_REFRESH_BACKOFF"):
-            let wait = headerWait ?? SiteDaysFillError.fallbackWait
-            return .teslaUnavailable(retryAt: now.addingTimeInterval(wait))
-        case (409, "TESLA_CONNECTION_REQUIRED"):
-            return .teslaReconnectRequired
-        default:
-            return nil
-        }
-    }
-
     func exchangeSession(_ exchange: MobileSessionExchange) async throws -> MobileSessionCredential {
         let url = try makeURL(path: "/api/mobile/session")
         var request = URLRequest(url: url)
@@ -357,8 +320,6 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
     }
 
     private struct BillingDayRequest: Encodable { let billingDay: Int }
-    private struct FillRequest: Encodable { let from: String; let days: Int }
-    private struct FillFailure: Decodable { let code: String?; let retryAt: Date?; let retryAfterSource: String? }
     private struct ErrorResponse: Decodable { let error: String?; let code: String? }
 }
 

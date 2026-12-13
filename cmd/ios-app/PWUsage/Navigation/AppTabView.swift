@@ -15,6 +15,7 @@ struct AppTabView: View {
     /// The banner's motion outlives its content, which the tab bar recreates as it updates.
     @State private var bannerClocks = SolarSystemBannerClocks()
     @State private var accessoryDismissals = RateEstimatesAccessoryDismissals()
+    @State private var fullHistoryDismissals = FullHistoryOfferDismissals()
     private let historyOfferDismissals = RateEstimatesAccessoryDismissals.sharedHistoryOffer
 
     var body: some View {
@@ -55,11 +56,8 @@ struct AppTabView: View {
             // One accessory slot: a running Battery Saver session outranks the banner on its own tab.
             let hold = model.selectedTab == .smartShift
                 ? BatteryHoldAccessoryModel(state: coordinator.batteryHold, now: .now) : nil
-            // Loading older history is the user's choice and runs after the layout import.
-            let deep = model.siteHistory?.deepHistory.flatMap {
-                $0.status.isLoading && !model.isDemo && !model.isShowingSolarSystem
-                    ? SiteDeepHistoryPresentation(status: $0.status) : nil
-            }
+            // Loading the full history is the owner's choice and runs after the layout import.
+            let deep = fullHistoryAccessory
             // Setup for estimated rate plans comes last: it yields to every history accessory.
             let guide = coordinator.savingsTimeline?.estimates?.historyGuide
             let estimate = RateEstimatesAccessoryRule.prompt(
@@ -75,7 +73,12 @@ struct AppTabView: View {
                 if let hold {
                     BatteryHoldAccessory(model: hold) { coordinator.isBatteryHoldSheetPresented = true }
                 } else if let deep {
-                    SiteDeepHistoryAccessory(presentation: deep) { model.openSolarSystem() }
+                    FullHistoryAccessory(
+                        kind: deep.kind, detail: deep.detail,
+                        onOpen: { model.openSolarSystem(focusingFullHistory: true) },
+                        onDismiss: { dismissFullHistory(deep.kind) }
+                    )
+                    .onAppear { if deep.kind == .done { model.siteHistory?.fullHistory.markFinishNoticeSeen() } }
                 } else if showsBanner {
                     SolarSystemBanner(model: banner, clocks: bannerClocks) {
                         model.openSolarSystem(focusingLocation: banner.mode == .needsLocation)
@@ -95,6 +98,32 @@ struct AppTabView: View {
             .onChange(of: banner.days, initial: true) { bannerClocks.observe(days: banner.days, now: .now) }
         } else {
             tabView
+        }
+    }
+
+    /// The accessory for the full history: the offer, the progress while it loads, and the finish notice.
+    private var fullHistoryAccessory: (kind: FullHistoryAccessoryKind, detail: String)? {
+        guard !model.isDemo, !model.isShowingSolarSystem, let fullHistory = model.siteHistory?.fullHistory,
+              let access = fullHistory.access,
+              let kind = FullHistoryAccessoryKind.resolve(
+                  access,
+                  isOfferDismissed: fullHistoryDismissals.isDismissed(siteID: site.id),
+                  finishNotice: fullHistory.finishNotice)
+        else { return nil }
+        let detail = kind == .done
+            ? fullHistory.finishNotice?.text ?? ""
+            : FullHistoryPresentation(
+                access: access, installed: coordinator.savingsTimeline?.systemCosts?.siteInstalled
+            ).accessoryDetail
+        return (kind, detail)
+    }
+
+    /// The offer is dismissed per site; the finish notice is closed for this session.
+    private func dismissFullHistory(_ kind: FullHistoryAccessoryKind) {
+        if kind == .done {
+            model.siteHistory?.fullHistory.dismissFinishNotice()
+        } else {
+            fullHistoryDismissals.dismiss(siteID: site.id)
         }
     }
 
@@ -182,8 +211,8 @@ struct AppTabView: View {
                          onSaveBillingDay: { try await model.saveBillingDay($0, siteID: site.id) },
                          onRevealSeen: model.solarSystemRevealSeen,
                          onWatchingSolarSystem: { model.setWatchingSolarSetup(.solarSystem, $0) },
-                         deepHistory: coordinator.solarLayoutStatus == .disabled
-                             ? nil : model.siteHistory?.deepHistory,
+                         fullHistory: coordinator.solarLayoutStatus == .disabled
+                             ? nil : model.siteHistory?.fullHistory,
                          solarHealth: coordinator.solarLayoutStatus == .disabled
                              ? nil : model.demoSolarHealth,
                          trmnl: TrmnlSettingsAccess(api: model.api),

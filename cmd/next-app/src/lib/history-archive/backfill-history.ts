@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import { Temporal } from '@js-temporal/polyfill';
 import { formatSiteDate, parseSiteLocalDateToMidnight } from '../date-utils';
+import { historyWalkDataSql, historyWalkOptedInSql } from '../full-history/walk-sql';
 import type { EnsureDataResult } from '../importer';
 import type { DateWindow } from '../importer/import-planner';
 import { siteConnectionUserSql } from '../site-outage-sql';
@@ -329,9 +330,8 @@ export function createBackfillStore(pool: Pick<Pool, 'query'>): BackfillStore {
            AND ${usableTeslaConnectionSql()}
            AND (u.tesla_history_retry_after IS NULL OR u.tesla_history_retry_after <= $1)
            AND ($3::text[] IS NULL OR s.id = ANY($3::text[]))
-           AND EXISTS (SELECT 1 FROM "EnergyDayArchive" a WHERE a.site_id = s.id AND a.status IS DISTINCT FROM 'empty')
-           AND (EXISTS (SELECT 1 FROM "TariffEffectivePeriod" p WHERE p.site_id = s.id)
-                OR EXISTS (SELECT 1 FROM "Tariff" t WHERE t.site_id = s.id AND t.is_current))
+           AND ${historyWalkDataSql()}
+           AND ${historyWalkOptedInSql()}
          ORDER BY b.last_run_at NULLS FIRST, s.id
          LIMIT $2`,
         [now, limit, siteIds],

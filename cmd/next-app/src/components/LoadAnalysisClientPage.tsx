@@ -13,6 +13,8 @@ import { HISTORY_CHANGED_EVENT, changedDaysTouchDate, type HistoryChangedDetail 
 import { historyDaysUrl, historyPickerMinDate, neighbourHistoryDaysUrls } from '@/lib/history-days-urls';
 import { energyToAveragePower } from '@/lib/energy-utils';
 import type { DayEnergyTotals, DayRecordJson } from '@/lib/day-records';
+import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
+import { FullHistoryNote } from '@/components/site/full-history/FullHistoryNote';
 
 interface LoadAnalysisClientPageProps {
     siteId: string;
@@ -22,6 +24,8 @@ interface LoadAnalysisClientPageProps {
     /** First date the picker offers (YYYY-MM-DD): the site's install day. */
     earliestDate: string;
     displayMode: 'SITE' | 'BROWSER';
+    historyAccess: HistoryAccess | null;
+    installed: string;
 }
 
 interface SiteDaysResponse {
@@ -202,7 +206,7 @@ function formatKwh(wh: number): string {
     return `${(wh / 1000).toFixed(1)} kWh`;
 }
 
-export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezone, earliestDate, displayMode }: LoadAnalysisClientPageProps) {
+export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezone, earliestDate, displayMode, historyAccess, installed }: LoadAnalysisClientPageProps) {
     const router = useRouter();
     const pathname = usePathname();
     const searchParams = useSearchParams();
@@ -455,6 +459,12 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                             displayMode={displayMode}
                             emptyMessage={emptyMessageForDay(dayStatus, date, historyStart)}
                         />
+                    )}
+
+                    {!loading && historyAccess?.loadedBack && date <= historyAccess.loadedBack && (
+                        <div className="mt-4">
+                            <FullHistoryNote siteId={siteId} access={historyAccess} installed={installed} />
+                        </div>
                     )}
                 </CardContent>
             </Card>

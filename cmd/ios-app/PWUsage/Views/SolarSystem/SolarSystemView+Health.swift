@@ -9,7 +9,7 @@ extension SolarSystemView {
                 isLoading: solarHealth?.isRunning ?? false,
                 onShowFindings: onShowFindings,
                 onEditLayout: onEditLayout,
-                deepHistory: deepHistory,
+                fullHistory: fullHistory,
                 healthResult: healthInspection,
                 snapshot: analysisSnapshot)
         } else if coordinator.usesServerSolarAnalysis {
@@ -18,7 +18,6 @@ extension SolarSystemView {
                 if let snapshot = analysisSnapshot, snapshot.solarHealthUnavailable != nil {
                     SolarAnalysisFreshnessLabel(computedAt: snapshot.computedAt)
                 }
-                if let deepHistory { OlderHistoryControls(model: deepHistory) }
             }
         } else if solarHealth?.isRunning == true {
             Section("Panel Health") {

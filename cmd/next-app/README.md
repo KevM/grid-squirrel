@@ -90,6 +90,32 @@ and setup alongside AI apps and integration tokens.
 The TRMNL energy chart shows today's solar forecast as a dotted line when a
 usable forecast is cached. Forecast refreshes run after the markup response.
 
+## Active days and full history
+
+A site counts one active day for each site-local date on which a person opens it. The web
+dashboard counts a signed-in render of `/site/[id]` (every tab; sign-in and access screens don't
+count), and the iOS app calls `POST /api/site/[id]/activity` when it comes to the foreground with the
+site selected. Widgets, Live Activities, `/power`, TRMNL, MCP and crons never count. A site with no
+time zone is not counted. The first counted day also starts the solar layout scan when the site has
+no scan row yet; an existing row is left alone. A failed count or scan start is logged as
+`site.activity.failed` and never fails the page or the route. The route returns the full-history
+access state (`{ version: 1, access }`). `GET /api/site/[id]/history/access` returns the same state without
+counting anything: the dashboard's loading card polls it every 90 seconds while visible, shows the walk's
+percent done (`progress`), and once the walk finishes shows a one-time notice (`completedAt`, 30-day window).
+`POST /api/site/[id]/history/opt-in` opts an `available` site
+into its full history (sets `history_opted_in_at` once, logs `site.history.opted-in`) and returns the
+new state; any other state, or a retry, changes nothing. See
+[`src/lib/full-history/README.md`](src/lib/full-history/README.md) and the
+[design](../../docs/superpowers/specs/2026-12-12-full-history-opt-in-design.md).
+
+The site dashboard shows a full-history card below the solar setup banner: the offer when `available`
+(dismissible on this device, `pwusage:full-history-offer-dismissed:<siteId>`), one status line while
+`loading`, and nothing when `locked` or `covered`. Where the stored history runs out, one quiet line says
+what is missing or becomes the Load action: the History day picker at the oldest stored day, the Savings
+and Payback panels when coverage starts after the install date, and the Full History site settings entry
+(which also gives the reason). The words live in `src/lib/full-history/full-history-copy.ts`; the components
+are in `src/components/site/full-history/`.
+
 ## Integration Tokens
 
 Create an integration token under **Site Settings → Connections** to read the
@@ -272,6 +298,14 @@ and none today, is `private, max-age=86400`; any other range is `private, no-cac
 use). Both send `Vary: Cookie`. `changedSince` syncs, fills and errors stay `private, no-store`. A
 response whose payload read disagrees with its version read (a day rewritten in between) is sent
 `no-store` without an ETag. `request.completed` logs a 304 with `notModified: true`.
+
+Fills reach at most `FULL_HISTORY_FREE_FILL_DAYS` (365) days back for every member with site access.
+A fill whose Tesla import would start earlier than that answers `403 FULL_HISTORY_NOT_ENABLED` until
+the site opts in (`isFullHistoryEnabled`: `Site.history_opted_in_at` set, or a `SiteHistoryBackfill`
+row exists). The refusal is checked before any Tesla client or import lock. The web sync
+(`data-sync-client.ts`) treats it as a quiet skip: no error status and no retry. The refused slice's
+days inside the free year are sent on their own, the run goes on to its other slices, and once the gate
+is known it no longer sends slices wholly before the free year. Slices wholly before the history start never reach Tesla and are never refused.
 
 Why a day: a final day is rewritten only by an admin re-import or the archive cron's re-auth refetch
 of a given-up day. Tariff re-attribution and the R2 roll-up keep the samples and fetch time, so the

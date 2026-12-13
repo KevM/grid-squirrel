@@ -49,14 +49,13 @@ extension PWUsageAppModel {
         solarProgress.setWatching(!solarSetupWatchers.isEmpty)
     }
 
-    /// Older history and Solar Health follow the selected site of a verified, foreground session,
+    /// Full History access and Solar Health follow the selected site of a verified, foreground session,
     /// and so does onboarding progress.
     func updateSiteHistory() {
         updateSolarProgress()
         guard let siteHistory else { return }
         guard sceneIsActive, sessionVerified, screenState == .signedIn,
               let accountScopeID, let selectedSiteID else {
-            Task { await siteHistory.deactivate() }
             return
         }
         let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)

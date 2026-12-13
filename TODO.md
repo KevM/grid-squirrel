@@ -67,9 +67,14 @@ Spec: [docs/superpowers/specs/2026-11-30-day-year-files-design.md](docs/superpow
 - [ ] **Watch the first fill-in on Prod:** check `yearFilesBuilt` on the `archive-history` cron summary until
   candidates drain. On 2026-12-04 two recent runs built 2 and 4 files with no failures; both stopped on the
   overall budget while also archiving months. Check that the archive queue keeps up with backfill.
-- [ ] **On-device check:** on Oakridge, start Load Older History from a fresh install. The walk should skip
-  the settled years without fills (no `POST /days` in the logs for them) and the payback and Solar Health
-  views should match a fill-based install.
+- [ ] **On-device check:** on Oakridge, opt in to Full History from the Solar System row. The server walk
+  should reach install; confirm the payback and Solar Health views fill in as the history loads.
+- [ ] **Wire the year-file loader (`SiteDayYearFileLoader`) to the opt-in:** the phone-driven walk is gone, so
+  nothing calls it. On-device Savings (`SavingsModel`, flows from `.distantPast`) and Solar Health
+  (`SolarHealthPass`, `allSamples`) still read the phone's own store, so after an opt-in it only holds the
+  synced year. Call `SiteDayYearFileLoader.load` when the site's `HistoryAccess` turns `loading`/`covered`
+  (and on later launches while `covered`), or move those two views to the server snapshot and delete the
+  loader, `PWUsageAPI+DayYearFiles`, `SolarHistoryStore+YearFiles` and their tests.
 - [ ] **Bootstrap sync:** the first 365-day sync still pages `/days`. Use the previous year's file there
   only if first-launch timing shows it is worth it.
 
@@ -89,7 +94,7 @@ Spec: [docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md](
 - [ ] **Solar analysis budget with full history:** Savings is now cached per billing cycle and the refresh is
   time-budgeted (`perf/solar-analysis-years`). As sites finish the backfill, check `solar-analysis.refresh`
   and `.checkpoint`: `durationMs` should stay under ~30 s, `savingsCyclesComputed` should be 1–2 on a normal
-  day, and `yearFileLoads`/`yearReaderLoads` should show settled years coming from year files. While a
+  day, and `yearFileLoads`/`yearReaderLoads` (server-side counters) should show settled years coming from year files. While a
   backfill is still moving the first day back, expect Savings to re-price from there each time.
 
 ## Day row footprint follow-ups (2026-12-01, branch `perf/day-row-footprint`)

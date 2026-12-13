@@ -31,7 +31,8 @@ struct AppLaunchMaintenanceTests {
         let onboarding = support.appendingPathComponent("SiteHistoryOnboarding", isDirectory: true)
         let layout = support.appendingPathComponent("SolarLayout", isDirectory: true)
         let server = support.appendingPathComponent("ServerSolarSystem", isDirectory: true)
-        for folder in [onboarding, layout, server] {
+        let deepHistory = support.appendingPathComponent("SiteDeepHistory", isDirectory: true)
+        for folder in [onboarding, layout, server, deepHistory] {
             try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         let retired = [
@@ -41,7 +42,8 @@ struct AppLaunchMaintenanceTests {
             support.appendingPathComponent("SolarLayout-unsynced.json"),
             layout.appendingPathComponent("record.json"),
             layout.appendingPathComponent("sync-engine-state.json"),
-            support.appendingPathComponent("SolarSetupUploads.json")
+            support.appendingPathComponent("SolarSetupUploads.json"),
+            deepHistory.appendingPathComponent("progress.json")
         ]
         let kept = server.appendingPathComponent("body.json")
         for url in retired + [kept] { try Data("{}".utf8).write(to: url) }
@@ -52,6 +54,7 @@ struct AppLaunchMaintenanceTests {
 
         #expect(!fileManager.fileExists(atPath: onboarding.path))
         #expect(!fileManager.fileExists(atPath: layout.path))
+        #expect(!fileManager.fileExists(atPath: deepHistory.path))
         for url in retired { #expect(!fileManager.fileExists(atPath: url.path)) }
         #expect(fileManager.fileExists(atPath: kept.path))
     }

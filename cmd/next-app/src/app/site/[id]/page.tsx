@@ -8,7 +8,7 @@ import { callbackPathWithQuery } from '@/lib/callback-path';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
 import { UserRepo } from '@/lib/user-repo';
-import { observePage, setLogContext } from '@/lib/observability';
+import { errorFields, logEvent, observePage, setLogContext } from '@/lib/observability';
 import { SiteRepo } from '@/lib/site-repo';
 import { SiteService } from '@/lib/site-service';
 import { cookies } from 'next/headers';
@@ -44,6 +44,10 @@ import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/lib/smart-shi
 import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
 import { parseSiteTab, type SiteTabId } from '@/lib/site-tabs';
 import { historyEarliestDate } from '@/lib/history-days-urls';
+import { touchSiteActivity } from '@/lib/full-history/site-activity';
+import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
+import { FullHistoryCard } from '@/components/site/full-history/FullHistoryCard';
+import { FullHistoryNote } from '@/components/site/full-history/FullHistoryNote';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
@@ -164,6 +168,15 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         return <SiteSetup siteId={id} />;
     }
 
+    // A signed-in render of the dashboard counts as opening the site (every tab). The sign-in and access screens above never reach here.
+    // Counting is best effort: a failure is logged and the dashboard still renders.
+    let historyAccess: HistoryAccess | null = null;
+    try {
+        historyAccess = await touchSiteActivity(id);
+    } catch (error) {
+        logEvent('warn', 'site.activity.failed', { siteId: id, ...errorFields(error) });
+    }
+
     const {
         site,
         installations,
@@ -193,6 +206,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         settingsSection === 'billing' ? loadSettingsTariffTimeline(id) : null,
     ]);
     const reconnectRequired = !connection || requiresTeslaReconnect(connection);
+    const installedDate = historyEarliestDate(site.installed, site.timezone);
 
     let tabContent: ReactNode;
     if (activeTab === 'history') {
@@ -202,8 +216,10 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 siteName={site.name}
                 defaultDate={dateStr}
                 siteTimezone={site.timezone}
-                earliestDate={historyEarliestDate(site.installed, site.timezone)}
+                earliestDate={installedDate}
                 displayMode={site.timezone_display_mode || 'SITE'}
+                historyAccess={historyAccess}
+                installed={installedDate}
             />
         );
     } else if (activeTab === 'settings') {
@@ -215,6 +231,8 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 installations={installations ?? []}
                 memberEmails={memberEmails}
                 tariffTimeline={tariffTimeline}
+                historyAccess={historyAccess}
+                installed={installedDate}
             />
         );
     } else if (activeTab === 'smart-shift') {
@@ -303,7 +321,9 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 outlookModel={outlookModel}
                 plannedEvForecast={plannedEvForecast}
                 savingsSlot={isCurrentPeriod ? (
-                    <SolarAnalysisPanels key={site.id} siteId={site.id} timeZone={site.timezone} surface="bill" />
+                    <SolarAnalysisPanels key={site.id} siteId={site.id} timeZone={site.timezone} surface="bill"
+                        freshAfter={historyAccess?.completedAt ?? null}
+                        historyNote={<FullHistoryNote siteId={id} access={historyAccess} installed={installedDate} />} />
                 ) : null}
                 billNavSlot={
                     <BillDateNav
@@ -340,6 +360,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             )}
 
             <SolarOnboardingBanner siteId={id} />
+            <FullHistoryCard siteId={id} access={historyAccess} installed={installedDate} />
 
             <SiteTabs activeTab={activeTab}>
                 {tabContent}

@@ -37,9 +37,6 @@ extension PWUsageAppModel {
         guard generation == siteInstallGeneration else { return }
         await forecastService?.activateAccountScope(accountScopeID)
         guard generation == siteInstallGeneration else { return }
-        // An authorized site list is the sign-in a paused job was waiting for.
-        await siteHistory?.resumePaused(accountScopeID: accountScopeID, reason: .signIn)
-        guard generation == siteInstallGeneration else { return }
         siteStore?.storeSites(availableSites)
         sessionVerified = true
         controlSiteStore?.save(availableSites.map { BatteryHoldControlSite(id: $0.id, name: $0.name) })
@@ -87,9 +84,11 @@ extension PWUsageAppModel {
     }
 
     /// From the banner; `focusingLocation` opens straight into the home location step.
-    func openSolarSystem(focusingLocation: Bool = false) {
+    func openSolarSystem(focusingLocation: Bool = false, focusingFullHistory: Bool = false) {
         selectTab(.settings)
-        settingsPath = [.solarSystem(.root(startsAtLocation: focusingLocation))]
+        settingsPath = [
+            .solarSystem(.root(startsAtLocation: focusingLocation, focusesFullHistory: focusingFullHistory))
+        ]
     }
 
     /// Solar System is the visible screen, where the banner would only repeat it.

@@ -48,10 +48,7 @@ struct DashboardCoordinatorUsualUseTests {
     /// per slot, which is 1.152 kWh.
     private static func seedSevenCompleteDays(_ history: SolarHistoryStore) async throws {
         let days = (1 ... 7).map { completeDay(daysBack: $0, slotWh: Double($0)) }
-        try await history.merge(
-            SiteDaysFill(timeZone: .gmt, status: .complete, historyStart: "2026-01-01", days: days),
-            scope: siteA
-        )
+        try await history.merge(days: days, timeZone: .gmt, scope: siteA)
     }
 
     private static let sevenDayMedianKwh = 1.152

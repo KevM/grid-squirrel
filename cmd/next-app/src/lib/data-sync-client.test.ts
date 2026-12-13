@@ -282,6 +282,43 @@ describe('runDataSync with POST /api/site/[id]/days', () => {
         expect(onIdle).toHaveBeenCalledTimes(1);
     });
 
+    it('stops older slices quietly when full history is not enabled', async () => {
+        const { d, fetchMock, onHistoryChanged, onStatus, sleep } = makeDeps([
+            // The hot zone (2026-11-16..18) is inside the free year and fills.
+            () => jsonResponse({ version: 1, timeZone: 'UTC', status: 'complete', days: [] }),
+            // The older slice starts before the free year: the server refuses it.
+            () => jsonResponse({ error: 'Your full history loads after you choose Load history.', code: 'FULL_HISTORY_NOT_ENABLED' }, 403),
+        ]);
+        expect(await runDataSync(d, currentPeriod)).toBe(true);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(onStatus).not.toHaveBeenCalledWith('active', expect.anything());
+        expect(sleep).not.toHaveBeenCalled();
+        expect(onHistoryChanged).not.toHaveBeenCalled();
+    });
+
+    it('keeps filling the free year around a refused slice at the 365-day boundary', async () => {
+        const refused = () => jsonResponse({ error: 'Your full history loads after you choose Load history.', code: 'FULL_HISTORY_NOT_ENABLED' }, 403);
+        const filled = () => jsonResponse({ version: 1, timeZone: 'UTC', status: 'complete', days: [] });
+        // Today 2026-12-13, so the free year starts 2025-12-13. Slices: hot zone 2025-12-11..17,
+        // then 2025-12-01..10 (wholly before the free year), then 2025-12-18..31.
+        const { d, fetchMock } = makeDeps([refused, filled, filled]);
+        d.now = () => new Date('2026-12-13T18:00:00.000Z');
+        const period = {
+            start: new Date('2025-12-01T00:00:00.000Z'),
+            end: new Date('2026-01-01T00:00:00.000Z'),
+            viewDate: new Date('2025-12-14T00:00:00.000Z'),
+        };
+        expect(await runDataSync(d, period)).toBe(true);
+        const bodies = fetchMock.mock.calls.map(call => JSON.parse(String(call[1]?.body)) as { from: string; days: number });
+        expect(bodies.map(b => [b.from, b.days])).toEqual([
+            ['2025-12-11', 7],
+            // The refused hot zone's free part, from the first free day.
+            ['2025-12-13', 5],
+            // 2025-12-01..10 is wholly before the free year: no request once the gate is known.
+            ['2025-12-18', 14],
+        ]);
+    });
+
     it('stops after two consecutive idle partials with no day changes', async () => {
         const { d, fetchMock } = makeDeps(Array.from({ length: 5 }, () =>
             () => jsonResponse({ version: 1, timeZone: 'UTC', status: 'partial', days: [] })));

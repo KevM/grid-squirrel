@@ -37,10 +37,6 @@ struct DashboardCoordinatorDayFlowsTests {
         )
     }
 
-    private static func fill(_ days: [SiteDayRecord]) -> SiteDaysFill {
-        SiteDaysFill(timeZone: .gmt, status: .complete, historyStart: "2027-01-01", days: days)
-    }
-
     private static func bill(siteID: String) throws -> MobileBillResponse {
         let json = #"{"version":1,"site":{"id":"\#(siteID)","name":"Home","timezone":"UTC"},"#
             + #""currentBill":{"estimatedCost":1,"currency":"USD","cycleStart":"2027-01-01T00:00:00Z","#
@@ -54,7 +50,7 @@ struct DashboardCoordinatorDayFlowsTests {
         let fixture = Fixture()
         let scope = SolarForecastSiteScope(accountScopeID: "account", siteID: "site-a")
         try await fixture.history.merge(
-            Self.fill([Self.day("2027-01-15", start: Self.midnight)]), scope: scope
+            days: [Self.day("2027-01-15", start: Self.midnight)], timeZone: .gmt, scope: scope
         )
         fixture.coordinator.bill.response = try Self.bill(siteID: "site-a")
 
@@ -73,7 +69,7 @@ struct DashboardCoordinatorDayFlowsTests {
 
         let noZone = Fixture()
         try await noZone.history.merge(
-            Self.fill([Self.day("2027-01-15", start: Self.midnight)]), scope: scope
+            days: [Self.day("2027-01-15", start: Self.midnight)], timeZone: .gmt, scope: scope
         )
         await noZone.coordinator.refreshTodayFlowDay()
         #expect(noZone.coordinator.todayFlowDay == nil, "Without a site time zone today is unknown")
@@ -84,7 +80,7 @@ struct DashboardCoordinatorDayFlowsTests {
         let fixture = Fixture()
         let scope = SolarForecastSiteScope(accountScopeID: "account", siteID: "site-a")
         try await fixture.history.merge(
-            Self.fill([Self.day("2027-01-15", start: Self.midnight)]), scope: scope
+            days: [Self.day("2027-01-15", start: Self.midnight)], timeZone: .gmt, scope: scope
         )
         fixture.coordinator.bill.response = try Self.bill(siteID: "site-a")
         await fixture.coordinator.refreshTodayFlowDay()
@@ -125,7 +121,7 @@ struct DashboardCoordinatorDayFlowsTests {
         let fixture = Fixture()
         let scope = SolarForecastSiteScope(accountScopeID: "account", siteID: "site-a")
         try await fixture.history.merge(
-            Self.fill([Self.day("2027-01-15", start: Self.midnight)]), scope: scope
+            days: [Self.day("2027-01-15", start: Self.midnight)], timeZone: .gmt, scope: scope
         )
         fixture.coordinator.bill.response = try Self.bill(siteID: "site-a")
 
@@ -140,10 +136,11 @@ struct DashboardCoordinatorDayFlowsTests {
         let scope = SolarForecastSiteScope(accountScopeID: "account", siteID: "site-a")
         let nextMidnight = Self.midnight.addingTimeInterval(86400)
         try await fixture.history.merge(
-            Self.fill([
+            days: [
                 Self.day("2027-01-15", start: Self.midnight),
                 Self.day("2027-01-16", start: nextMidnight, solar: 3)
-            ]),
+            ],
+            timeZone: .gmt,
             scope: scope
         )
         fixture.coordinator.bill.response = try Self.bill(siteID: "site-a")
@@ -163,7 +160,7 @@ struct DashboardCoordinatorDayFlowsTests {
         let fixture = Fixture()
         let scope = SolarForecastSiteScope(accountScopeID: "account", siteID: "site-a")
         try await fixture.history.merge(
-            Self.fill([Self.day("2027-01-15", start: Self.midnight)]), scope: scope
+            days: [Self.day("2027-01-15", start: Self.midnight)], timeZone: .gmt, scope: scope
         )
         let siteStore = SiteStore(fileURL: fixture.folder.appendingPathComponent("site-store.json"))
         siteStore.storeSites([MobileSite(id: "site-a", name: "Home", utility: "Utility")])
@@ -179,7 +176,7 @@ struct DashboardCoordinatorDayFlowsTests {
         let fixture = Fixture()
         let scope = SolarForecastSiteScope(accountScopeID: "account", siteID: "site-a")
         try await fixture.history.merge(
-            Self.fill([Self.day("2027-01-15", start: Self.midnight)]), scope: scope
+            days: [Self.day("2027-01-15", start: Self.midnight)], timeZone: .gmt, scope: scope
         )
         fixture.coordinator.bill.response = try Self.bill(siteID: "site-a")
         await fixture.coordinator.refreshTodayFlowDay()

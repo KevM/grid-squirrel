@@ -12,14 +12,16 @@ struct SolarSystemView: View {
     var debugActions: SiteHistoryDebugActions?
     /// Opened from the banner's location prompt: go straight to the location step.
     var startsAtLocation = false
+    /// Opened from the Full History accessory: scroll to the Full History section, where the load is.
+    var focusesFullHistory = false
     /// After a new home location is saved, so a search that stopped for want of one resumes.
     var onLocationSaved: () -> Void = {}
     /// The reveal owed for a system found while nobody was watching has been seen.
     var onRevealSeen: () -> Void = {}
     /// The screen appeared (`true`) or went away (`false`), so onboarding progress is watched.
     var onWatchingChanged: (Bool) -> Void = { _ in }
-    /// Loads history older than the layout search reads, on request; nil hides the row.
-    var deepHistory: SiteDeepHistoryModel?
+    /// The server's full-history access and its opt-in; nil hides the row.
+    var fullHistory: FullHistoryModel?
     /// On-device health classification for demo fixtures.
     var solarHealth: SolarHealthModel?
 
@@ -30,6 +32,7 @@ struct SolarSystemView: View {
     @State private var isConfirmingLocation = false
     @State private var outcome: SolarLocationShareResult?
     @State private var didStartAtLocation = false
+    @State private var didFocusFullHistory = false
     @State private var record: SolarLayoutRecord?
     @State private var isEditingLayout = false
     @State private var isShowingFindings = false
@@ -152,7 +155,11 @@ struct SolarSystemView: View {
         return ScrollViewReader { proxy in
             list(presentation, layout: layout)
                 // The screen keeps its place between visits, and an owed reveal plays only once.
-                .onAppear { scrollToRevealIfOwed(proxy) }
+                .onAppear {
+                    scrollToRevealIfOwed(proxy)
+                    focusFullHistoryIfAsked(proxy, done: $didFocusFullHistory)
+                }
+                .onChange(of: fullHistory?.access != nil) { focusFullHistoryIfAsked(proxy, done: $didFocusFullHistory) }
                 .onChange(of: status?.isRevealOwed) { withAnimation { scrollToRevealIfOwed(proxy) } }
         }
     }
@@ -190,6 +197,7 @@ struct SolarSystemView: View {
             } else if stored == nil {
                 Section { Text("Solar forecasting isn’t available for this site yet.") }
             }
+            fullHistorySection
             savingsSection
             paybackSection
             panelHealthSection(
@@ -234,14 +242,14 @@ struct SolarSystemView: View {
     private var historyCoverage: SavingsHistoryCoverage {
         if let snapshot = analysisSnapshot { return SavingsHistoryCoverage(snapshot: snapshot) }
         guard case .ready(let report) = coordinator.savings else { return .complete }
-        return SavingsHistoryCoverage(firstStoredDay: report.firstStoredDay, olderHistory: deepHistory?.status)
+        return SavingsHistoryCoverage(firstStoredDay: report.firstStoredDay, fullHistory: fullHistory?.access)
     }
 
-    private func runHistoryAction(_ action: SiteDeepHistoryPresentation.Action) {
+    func runHistoryAction(_ action: FullHistoryPresentation.Action) {
         switch action {
-        case .load, .continueLoading: deepHistory?.start()
-        case .stop: Task { await deepHistory?.stop() }
+        case .load: Task { await fullHistory?.optIn() }
         case .reconnectTesla: Task { await reconnectTesla?.perform() }
+        case .addRatePlan: savingsSheet = .ratePlans(startsAdding: true, scrollTo: nil)
         }
     }
 
