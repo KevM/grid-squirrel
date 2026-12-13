@@ -601,6 +601,26 @@ describe('SiteService Security', () => {
                 expect(mockTrmnlService.getInstallationsBySiteId).not.toHaveBeenCalled();
                 expect(result.dateStr).toBe('2026-07-02');
             });
+
+            it('fast path uses verifyAccess and cached getSite once without fetching uncached tokens', async () => {
+                const repo = readySiteRepo();
+                const verifyAccess = vi.fn().mockResolvedValue(true);
+                const service = new SiteService({
+                    siteRepo: repo as unknown as SiteRepo,
+                    verifyAccess,
+                    energyRepo: mockEnergyRepo as unknown as EnergyRepo,
+                    teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
+                    trmnlService: mockTrmnlService as unknown as TrmnlService,
+                    readHistoryRevision,
+                });
+
+                const result = await service.loadSitePageData('12345', undefined, { view: 'history' });
+                expect(result.status).toBe('ready');
+                expect(verifyAccess).toHaveBeenCalledWith('12345');
+                expect(repo.getSitesForUser).not.toHaveBeenCalled();
+                expect(repo.getSite).toHaveBeenCalledTimes(1);
+                expect(repo.getSite).toHaveBeenCalledWith('12345');
+            });
         });
 
         it('pins page recovery to the selected Tesla connection owner, not the legacy site owner', async () => {

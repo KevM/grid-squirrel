@@ -1,12 +1,18 @@
 import { Temporal } from '@js-temporal/polyfill';
 import { readCurrentBilling } from '../current-billing-service';
+import type { SiteWithTariffs } from '../db-types';
 import { createEnergyRepo } from '../energy-repo-factory';
+import type { CachedHouseholdPattern } from '../household-pattern-cache';
 import { loadHouseholdPatternForSite, toPlanningContextDTO } from '../household-pattern-service';
 import { SiteRepo } from '../site-repo';
 import { resolveCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
 import { SmartShiftJobsRepo } from '../smart-shift-jobs-repo';
 import type { SmartShiftLoadTimingDTO } from '../smart-shift-wasm';
-import { getSolarForecastForSite, MAXIMUM_USABLE_AGE_MS } from '../solar-forecast-service';
+import {
+    getSolarForecastForSite,
+    MAXIMUM_USABLE_AGE_MS,
+    type SolarForecastResult,
+} from '../solar-forecast-service';
 import { planVehicleCharges, type VehicleChargePlanDTO } from './charge-planner';
 import { syncSiteCalendars, type CalendarSyncDeps } from './calendar-sync-service';
 import { EvCalendarRepo, type CalendarSubscription, type TripForecast } from './ev-calendar-repo';
@@ -37,6 +43,8 @@ export interface EvCalendarForecastDTO {
     vehicles: VehicleChargePlanDTO[];
     billSummary: EvCalendarBillSummaryDTO;
     generatedAt: string;
+    /** True when stale calendars were served from cache while a non-blocking sync runs. */
+    syncPending?: boolean;
 }
 
 /**
@@ -54,10 +62,30 @@ export const EV_FORECAST_BILLING_OPTIONS = {
 export interface EvCalendarForecastOptions {
     now?: Date;
     syncIfStale?: boolean;
+    /**
+     * When `false` and `scheduleBackground` is provided, stale calendar syncs run in the background
+     * while returning the latest cached forecast immediately (used on SSR so external ICS / Apple Maps
+     * calls never block initial page rendering). Defaults to `true`.
+     */
+    allowBlockingSync?: boolean;
     forceSync?: boolean;
+    /**
+     * When `false`, skips reading 48 h of raw energy history and detecting completed EV charges
+     * (used on headless surfaces like Bill Outlook that never show the charge-detection prompt).
+     * Defaults to `true`.
+     */
+    includeChargeDetection?: boolean;
     scheduleBackground?: (fn: () => Promise<void>) => void;
+    /** Site row the caller already loaded; skips `siteRepo.getSite`. */
+    site?: Pick<SiteWithTariffs, 'id' | 'timezone' | 'json'>;
     /** A read the caller already started with `EV_FORECAST_BILLING_OPTIONS`; skips this function's own read. */
     billing?: ReturnType<typeof readCurrentBilling>;
+    /** A household-pattern read the caller already started; skips this function's own read. */
+    householdPattern?: Promise<CachedHouseholdPattern>;
+    /** A solar-forecast read the caller already started; skips this function's own read. */
+    solarForecast?: Promise<SolarForecastResult>;
+    /** A jobs read the caller already started; skips `jobsRepo.listOrSeed`. */
+    jobs?: Promise<SiteLoadProfile[]>;
     deps?: {
         siteRepo?: Pick<SiteRepo, 'getSite'>;
         jobsRepo?: Pick<SmartShiftJobsRepo, 'listOrSeed'>;
@@ -136,35 +164,113 @@ export async function getEvCalendarForecastForSite(
     const readRecentEnergy = options.deps?.readRecentEnergy
         ?? ((id, tz, from, to) => createEnergyRepo(tz).getRawEnergyData(id, from, to));
 
-    const site = await siteRepo.getSite(siteId);
+    const site = options.site ?? (await siteRepo.getSite(siteId));
     if (!site) return null;
 
+    const includeChargeDetection = options.includeChargeDetection ?? true;
+    const siteJson = site.json as { tariff_content_v2?: { currency?: string } } | null | undefined;
+    const fallbackCurrencyCode = siteJson?.tariff_content_v2?.currency || 'USD';
+
     let subscriptions = await calendarRepo.listSubscriptions(siteId);
-    const jobs = await jobsRepo.listOrSeed(siteId);
-    if (options.forceSync || (options.syncIfStale !== false && shouldSyncSubscriptions(subscriptions, now, site.timezone))) {
+    if (subscriptions.length === 0 && !includeChargeDetection) {
+        return {
+            siteId,
+            timeZone: site.timezone,
+            currencyCode: fallbackCurrencyCode,
+            hasCalendars: false,
+            subscriptions: [],
+            lastSyncedAt: null,
+            syncStatus: null,
+            detectedCharge: null,
+            vehicles: [],
+            billSummary: summarizeBillImpact([], fallbackCurrencyCode),
+            generatedAt: now.toISOString(),
+        };
+    }
+
+    const jobs = await (options.jobs ?? jobsRepo.listOrSeed(siteId));
+    const carJobs: SiteLoadProfile[] = jobs.filter(j => j.kind === 'car' && j.carSettings);
+
+    if (subscriptions.length === 0) {
+        let detectedCharge: DetectedEvChargePrompt | null = null;
+        if (carJobs.length > 0) {
+            const [snapshotsByJob, confirmedAnchorsByJob, dismissedEndedAt, recentRows] = await Promise.all([
+                socRepo.latestBySite(siteId),
+                socRepo.latestConfirmedAnchorsBySite
+                    ? socRepo.latestConfirmedAnchorsBySite(siteId)
+                    : Promise.resolve(new Map()),
+                socRepo.getDismissedChargeEndedAt(siteId),
+                readRecentEnergy(siteId, site.timezone, new Date(now.getTime() - DETECT_LOOKBACK_MS), now).catch(() => []),
+            ]);
+            const socByJob = new Map<string, VehicleCurrentSoc>();
+            for (const car of carJobs) {
+                socByJob.set(car.id, resolveVehicleCurrentSoc(car, snapshotsByJob.get(car.id) ?? null, now));
+            }
+            detectedCharge = detectCompletedEvCharge({
+                rows: recentRows,
+                cars: carJobs,
+                socByJob,
+                confirmedAnchorByJob: confirmedAnchorsByJob,
+                rawSnapshotsByJob: snapshotsByJob,
+                dismissedEndedAt,
+                now,
+            });
+        }
+        return {
+            siteId,
+            timeZone: site.timezone,
+            currencyCode: fallbackCurrencyCode,
+            hasCalendars: false,
+            subscriptions: [],
+            lastSyncedAt: null,
+            syncStatus: null,
+            detectedCharge,
+            vehicles: [],
+            billSummary: summarizeBillImpact([], fallbackCurrencyCode),
+            generatedAt: now.toISOString(),
+        };
+    }
+
+    const needsStaleSync = options.syncIfStale !== false && shouldSyncSubscriptions(subscriptions, now, site.timezone);
+    const shouldBlockForSync = Boolean(
+        options.forceSync || (needsStaleSync && (options.allowBlockingSync !== false || !options.scheduleBackground)),
+    );
+    const syncPending = Boolean(needsStaleSync && !shouldBlockForSync);
+
+    if (shouldBlockForSync) {
         try {
             await syncFn(siteId, undefined, options.forceSync ? { force: true } : undefined);
             subscriptions = await calendarRepo.listSubscriptions(siteId);
         } catch {
             // Transient sync failures still serve the latest cached forecast.
         }
-    } else if (subscriptions.length > 0 && typeof calendarRepo.pruneFinishedTrips === 'function') {
-        // Reconcile any completed cached trips into VehicleSocSnapshot even on cached-only reads
-        // (e.g. Bill Outlook with `syncIfStale: false`) so finished driving is never dropped silently.
-        const pruneCars = jobs
-            .filter(j => j.kind === 'car' && j.carSettings)
-            .map(j => ({
+    } else {
+        if (needsStaleSync && options.scheduleBackground) {
+            options.scheduleBackground(async () => {
+                try {
+                    await syncFn(siteId);
+                } catch {
+                    // Transient background sync failures keep the latest cached forecast.
+                }
+            });
+        }
+        if (typeof calendarRepo.pruneFinishedTrips === 'function') {
+            // Reconcile any completed cached trips into VehicleSocSnapshot even on cached-only reads
+            // (e.g. Bill Outlook with `syncIfStale: false`) so finished driving is never dropped silently.
+            const pruneCars = carJobs.map(j => ({
                 jobId: j.id,
                 capacityKwh: j.carSettings!.capacityKwh,
                 initialStateOfCharge: j.carSettings!.initialStateOfCharge,
                 driving: resolveCarDrivingSettings(j.carSettings!),
                 createdAt: j.createdAt ?? null,
             }));
-        if (pruneCars.length > 0) {
-            await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars);
+            if (pruneCars.length > 0) {
+                await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars);
+            }
         }
     }
 
+    const needRecentEnergy = includeChargeDetection && carJobs.length > 0;
     const [
         snapshotsByJob,
         confirmedAnchorsByJob,
@@ -181,31 +287,34 @@ export async function getEvCalendarForecastForSite(
                 ? socRepo.latestConfirmedAnchorsBySite(siteId)
                 : Promise.resolve(new Map()),
             subscriptions.length > 0 ? calendarRepo.listTripForecasts(siteId) : Promise.resolve<TripForecast[]>([]),
-            socRepo.getDismissedChargeEndedAt(siteId),
+            needRecentEnergy ? socRepo.getDismissedChargeEndedAt(siteId) : Promise.resolve(null),
             options.billing ?? readBilling(siteId, EV_FORECAST_BILLING_OPTIONS),
-            loadPattern({ id: site.id, timezone: site.timezone }, now),
-            getForecast(
+            options.householdPattern ?? loadPattern({ id: site.id, timezone: site.timezone }, now),
+            options.solarForecast ?? getForecast(
                 { id: site.id, timezone: site.timezone },
                 { now, allowBlockingRefresh: false, scheduleBackground: options.scheduleBackground },
             ),
-            readRecentEnergy(siteId, site.timezone, new Date(now.getTime() - DETECT_LOOKBACK_MS), now).catch(() => []),
+            needRecentEnergy
+                ? readRecentEnergy(siteId, site.timezone, new Date(now.getTime() - DETECT_LOOKBACK_MS), now).catch(() => [])
+                : Promise.resolve([]),
         ]);
 
-    const carJobs: SiteLoadProfile[] = jobs.filter(j => j.kind === 'car' && j.carSettings);
     const socByJob = new Map<string, VehicleCurrentSoc>();
     for (const car of carJobs) {
         socByJob.set(car.id, resolveVehicleCurrentSoc(car, snapshotsByJob.get(car.id) ?? null, now));
     }
 
-    const detectedCharge = detectCompletedEvCharge({
-        rows: recentRows,
-        cars: carJobs,
-        socByJob,
-        confirmedAnchorByJob: confirmedAnchorsByJob,
-        rawSnapshotsByJob: snapshotsByJob,
-        dismissedEndedAt,
-        now,
-    });
+    const detectedCharge = needRecentEnergy
+        ? detectCompletedEvCharge({
+            rows: recentRows,
+            cars: carJobs,
+            socByJob,
+            confirmedAnchorByJob: confirmedAnchorsByJob,
+            rawSnapshotsByJob: snapshotsByJob,
+            dismissedEndedAt,
+            now,
+        })
+        : null;
 
     const summary = billingResult.status === 'current' ? billingResult.summary : null;
     const currencyCode = summary?.currentBill.currency || 'USD';
@@ -283,5 +392,6 @@ export async function getEvCalendarForecastForSite(
         vehicles,
         billSummary: summarizeBillImpact(vehicles, currencyCode),
         generatedAt: now.toISOString(),
+        ...(syncPending ? { syncPending: true } : {}),
     };
 }
