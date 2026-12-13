@@ -26,12 +26,15 @@ before you change how this runs.
    ./dev.sh 612 --install      # the folder that has PR #612's branch
    ```
 
-4. **Wait for it to finish starting.** Watch its output and stop waiting once one of these lines appears:
-   - `==> Serving <origin> (Ctrl-C to stop)`: the server is up. Report the origin.
-   - `==> Opened on <phone>` or `==> Installed. Unlock your phone and open PWUsage.`: the app is on the phone.
-   - `dev.sh: not installed on your iPhone: …`: the web app is served but the phone step failed. Pass the reason on
-     (usually the phone is locked, not paired, or `SANDBOX_DEVICE` is unset when several devices are paired).
-   - Any other line starting with `dev.sh:` is fatal. Report it word for word.
+4. **Wait for it to finish starting.** dev.sh prints `==> Serving <origin> (Ctrl-C to stop)` before it knows how the phone
+   step went and before Next.js is up, so that banner alone isn't success. Keep reading until all of these are known:
+   - **Phone step.** The line right after the banner may be `dev.sh: not installed on your iPhone: …`. Then the web app
+     is still served but nothing new is on the phone. Pass the reason on: usually the build failed (the log path is in
+     the line), the phone is locked or out of reach, or `SANDBOX_DEVICE` is unset with several devices paired.
+   - **Server ready.** Next.js prints `✓ Ready in …`. The app is opened on the phone only after that, and a successful
+     launch prints nothing. `==> Installed. Unlock your phone and open PWUsage.` means it is installed but couldn't be
+     opened.
+   - **Fatal.** Any other line starting with `dev.sh:` stops it. Report that line word for word.
 
    The first iOS build takes a few minutes. Don't treat a quiet wait as a failure.
 5. **Port 5173 in use.** dev.sh stops and names the process. That is usually an earlier dev.sh, perhaps from another
