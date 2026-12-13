@@ -1,21 +1,16 @@
-import type { ReactNode } from 'react';
-
 import { BRAND_NAME, BRAND_TAGLINE } from '@/lib/brand';
 
 interface BrandHeroProps {
     /** The line under the headline. */
-    subline: ReactNode;
-    /** Optional actions under the sub-line. */
-    children?: ReactNode;
+    subline: string;
 }
 
 /**
- * The Grid Squirrel hero: wordmark, headline and sub-line over the town artwork. Horizon (day)
+ * The Grid Squirrel hero: headline and sub-line over the town artwork. Horizon (day)
  * shows in light mode and Voltage (night) in dark mode, switched by `prefers-color-scheme` like
  * the rest of the app. Wide layouts set the text over the open sky; narrow ones stack it below.
- * The wordmark is text only: the header already carries the app icon and the artwork the squirrel.
  */
-export function BrandHero({ subline, children }: BrandHeroProps) {
+export function BrandHero({ subline }: BrandHeroProps) {
     return (
         <section
             aria-label={BRAND_NAME}
@@ -34,14 +29,10 @@ export function BrandHero({ subline, children }: BrandHeroProps) {
                 />
             </picture>
             <div className="relative px-6 pt-4 pb-6 text-left @3xl:absolute @3xl:top-[9%] @3xl:left-[5.5%] @3xl:w-1/2 @3xl:p-0">
-                <p className="text-2xl font-semibold tracking-tight whitespace-nowrap @3xl:text-[clamp(22px,3.3cqw,34px)]">
-                    {BRAND_NAME}
-                </p>
-                <h1 className="mt-3 text-4xl leading-[1.05] font-bold tracking-tight text-balance @3xl:text-[5.4cqw]">
+                <h1 className="text-4xl leading-[1.05] font-bold tracking-tight text-balance @3xl:text-[5.4cqw]">
                     {BRAND_TAGLINE}
                 </h1>
                 <p className="mt-3 max-w-[34ch] text-base font-medium @3xl:text-[clamp(15px,1.9cqw,20px)]">{subline}</p>
-                {children ? <div className="mt-5 flex flex-wrap gap-3">{children}</div> : null}
             </div>
         </section>
     );

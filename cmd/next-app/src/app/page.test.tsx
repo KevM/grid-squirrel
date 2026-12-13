@@ -36,7 +36,7 @@ vi.mock('@/lib/db', async importOriginal => {
             const ids = /ANY/.test(sql) ? (params as [string[]])[0] : null;
             return { rows: ids ? h.siteRows.filter(r => ids.includes(r.id)) : h.siteRows };
         }
-        if (sql.includes('"SystemAnnouncement"')) return { rows: [{ id: 'a1', message: 'Hello' }] };
+        if (sql.includes('"SystemAnnouncement"')) return { rows: [{ id: 'a1', title: 'Hello', content: 'Update', created_at: new Date() }] };
         throw new Error(`unexpected query: ${sql}`);
     });
     return { ...await importOriginal<typeof import('@/lib/db')>(), pool: { query }, getDb: () => ({ query }) };
@@ -113,42 +113,15 @@ describe('Home', () => {
         expect(h.redirect).not.toHaveBeenCalled();
     });
 
-    it('shows the Grid Squirrel hero with Horizon in light mode and Voltage in dark mode', async () => {
+    it('keeps sign-in focused on Tesla and leaves the marketing examples on About', async () => {
         h.cookie = undefined;
         const html = renderToStaticMarkup(await Home());
-        expect(html).toContain('>Grid Squirrel</');
-        expect(html).toContain('Use power when it costs less.');
-        expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="\/brand\/voltage-skyline\.svg"/);
-        expect(html).toMatch(/<img[^>]*src="\/brand\/horizon-artwork\.svg"/);
-        expect(html).not.toMatch(/-mark\.svg/);
-        expect(html).toContain('Time your heavy energy use for when grid power is cheapest');
-        expect(html).not.toContain('Powerwall Usage');
-        expect(html).not.toContain('login-summary');
-    });
-
-    it('keeps the Tesla sign-in and the TestFlight line', async () => {
-        h.cookie = undefined;
-        const html = renderToStaticMarkup(await Home());
-        expect(html).toMatch(/href="\/login"[\s\S]*?Login with Tesla/);
-        expect(html).toContain('New: the Grid Squirrel iPhone app is in beta. Join on TestFlight →');
-        expect(html).not.toContain('pwusage iPhone app');
-    });
-
-    it('shows the Smart Shift sample with EV charging selected', async () => {
-        h.cookie = undefined;
-        const html = renderToStaticMarkup(await Home());
-        expect(html).toContain('Now or later?');
-        expect(html).toContain('Plug in at 10 PM');
-        expect(html).toContain('Save about $4.80');
-        expect(html).toMatch(/aria-pressed="true"[^>]*>EV charging</);
-    });
-
-    it('shows the battery section with the midday photo in light mode and the evening one in dark mode', async () => {
-        h.cookie = undefined;
-        const html = renderToStaticMarkup(await Home());
-        expect(html).toContain('Save your battery for peak rates.');
-        expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="[^"]*hero-evening[^"]*"/);
-        expect(html).toMatch(/<img[^>]*hero-midday/);
+        expect(html).toMatch(/href="\/login" aria-describedby="tesla-consent-note"[^>]*><span[^>]*>Sign in with Tesla/);
+        expect(html).toContain('id="tesla-consent-note"');
+        expect(html).toContain('Latest update · Hello');
+        expect(html).not.toMatch(/<details[^>]* open/);
+        for (const path of ['/privacy', '/ios', '/support']) expect(html).toContain(`href="${path}"`);
+        expect(html).not.toMatch(/horizon-artwork|voltage-skyline|Now or later|Save your battery|Use power when/);
     });
 
     it('unfurls as a large card with the hero', () => {

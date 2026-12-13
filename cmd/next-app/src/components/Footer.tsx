@@ -10,8 +10,8 @@ export function Footer() {
                     <div>
                         <h3 className="text-white text-lg font-bold mb-4">About {BRAND_NAME}</h3>
                         <p className="leading-relaxed text-sm">
-                            We use the data from your Tesla Powerwall gateway to assist in monitoring your electricity consumption.
-                            This helps you make smart decisions about when best to use energy in your home to save money using energy arbitrage.
+                            See what drives your electricity bill, find cheaper times to run appliances
+                            and save stored solar energy for the evening.
                         </p>
                     </div>
 

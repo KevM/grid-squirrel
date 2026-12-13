@@ -18,12 +18,18 @@ afterAll(() => {
 
 describe('About page', () => {
     it('opens with the Grid Squirrel hero', () => {
-        expect(html).toContain('>Grid Squirrel</');
+        expect(html).not.toContain('>Grid Squirrel</');
         expect(html).toMatch(/<h1[^>]*>Use power when it costs less\.<\/h1>/);
         expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="\/brand\/voltage-skyline\.svg"/);
         expect(html).toMatch(/<img[^>]*src="\/brand\/horizon-artwork\.svg"/);
         expect(html).not.toContain('About Powerwall Usage');
         expect(html).not.toContain('Powerwall Usage helps you save money');
+    });
+
+    it('shows the interactive Smart Shift example', () => {
+        expect(html).toContain('Now or later?');
+        expect(html).toContain('Plug in at 10 PM');
+        expect(html).toMatch(/aria-pressed="true"[^>]*>EV charging</);
     });
 
     it('shows the battery section after the hero', () => {

@@ -31,7 +31,7 @@ const JOBS: readonly SampleJob[] = [
 
 const DEFAULT_JOB = 1;
 
-/** The "Now or later?" Smart Shift sample on the landing page. A fixed example, not live data. */
+/** The "Now or later?" Smart Shift sample on the About page. A fixed example, not live data. */
 export function SmartShiftSample() {
     const [selected, setSelected] = useState(DEFAULT_JOB);
     const job = JOBS[selected];

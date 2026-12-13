@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({
     useParams: () => ({}),
-    usePathname: () => '/',
+    usePathname: () => '/products',
     useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
     useSearchParams: () => new URLSearchParams(),
 }));
@@ -254,8 +254,10 @@ describe('dialogs and navigation', () => {
         expect(markup).toContain(`id="${labelledBy}"`);
     });
 
-    it('names icon-only buttons', () => {
-        expect(html(<LoginAnnouncement announcement={{ id: '1', title: 't', content: 'c', created_at: new Date(), updated_at: null } as never} />)).toContain('aria-label="Dismiss update"');
+    it('names the announcement disclosure and keeps it in the tab order', () => {
+        const date = new Date();
+        const markup = html(<LoginAnnouncement announcement={{ id: '1', title: 'Changes', content: 'News', created_at: date, updated_at: date }} />);
+        expect(markup).toMatch(/<summary tabIndex="0"[^>]*>Latest update · Changes<\/summary>/i);
     });
 
     it('offers a skip link first and names the header links', () => {

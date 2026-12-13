@@ -1,5 +1,6 @@
 import Link from 'next/link';
 
+import { SmartShiftSample } from '@/components/brand/smart-shift-sample';
 import { BatterySection } from '@/components/brand/battery-section';
 import { BrandHero } from '@/components/brand/brand-hero';
 import { RedirectBanner } from '@/components/brand/RedirectBanner';
@@ -53,6 +54,8 @@ export default function AboutPage() {
                         </p>
                     </div>
                 </SectionCard>
+
+                <SmartShiftSample />
 
                 <SectionCard title="How Grid Squirrel helps">
                     <FeatureGrid bill={sampleBill} />
