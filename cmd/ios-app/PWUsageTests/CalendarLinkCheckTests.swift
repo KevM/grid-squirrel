@@ -172,4 +172,14 @@ struct CalendarLinkCheckTests {
         checker.linkChanged("  ")
         #expect(checker.state == .idle)
     }
+
+    @Test("Changing a checked link drops the green check at once")
+    func changeClearsValidImmediately() async {
+        let checker = checker(FakeFeedFetcher())
+        checker.linkChanged("https://x.com/a.ics")
+        await checker.waitForCheck()
+        #expect(checker.state == .valid(URL(string: "https://x.com/a.ics")!))
+        checker.linkChanged("https://x.com/a.ics2")
+        #expect(checker.state == .checking)
+    }
 }

@@ -78,6 +78,8 @@ final class CalendarLinkChecker {
             task = nil
             return
         }
+        // Drop any earlier verdict at once: Add must never see a check meant for older text.
+        state = .checking
         let current = generation
         let fetcher = fetcher
         let debounce = debounce
@@ -88,7 +90,6 @@ final class CalendarLinkChecker {
             case .failure(let problem):
                 state = .problem(problem)
             case .success(let url):
-                state = .checking
                 let result: State
                 do {
                     let prefix = try await fetcher.prefix(of: url, maxBytes: CalendarLinkRules.maxPrefixBytes)

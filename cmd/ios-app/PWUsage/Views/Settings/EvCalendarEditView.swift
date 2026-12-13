@@ -12,6 +12,7 @@ struct EvCalendarEditView: View {
     @State private var fields: EvCalendarFields?
     @State private var isConfirmingRemove = false
     @State private var isRemoved = false
+    @State private var errorMessage: String?
 
     private var subscription: EvCalendarSubscription? {
         model.subscriptions.first { $0.id == subscriptionID }
@@ -36,6 +37,11 @@ struct EvCalendarEditView: View {
                 Toggle("Only events with a car #tag", isOn: binding.taggedOnly)
                     .onChange(of: binding.wrappedValue.taggedOnly) { _, _ in Task { await save() } }
                 EvCalendarRoundTripStepper(miles: binding.maxRoundTripMiles)
+            }
+            if let errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
             }
             statusSection(for: subscription)
             Section {
@@ -84,12 +90,16 @@ struct EvCalendarEditView: View {
 
     private func save() async {
         guard let fields else { return }
-        await model.update(subscriptionID, to: fields)
+        errorMessage = await model.update(subscriptionID, to: fields)
     }
 
+    /// Pops back only once the calendar is gone; a failure stays here, edits intact.
     private func remove() async {
+        guard await model.delete(subscriptionID) else {
+            errorMessage = model.errorMessage
+            return
+        }
         isRemoved = true
-        await model.delete(subscriptionID)
         dismiss()
     }
 }

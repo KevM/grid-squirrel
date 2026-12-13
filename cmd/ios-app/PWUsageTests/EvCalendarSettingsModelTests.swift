@@ -155,4 +155,38 @@ struct EvCalendarSettingsModelTests {
         #expect(api.calls == [.fetch, .fetch])
         #expect(!model.isSyncing)
     }
+
+    @Test("A failed update returns its message for the edit screen")
+    func updateReturnsFailureMessage() async {
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        let model = await loadedModel(with: [sub])
+        api.failure = URLError(.notConnectedToInternet)
+        let failed = await model.update(sub.id, to: EvCalendarFields(label: "Work"))
+        #expect(failed != nil)
+        api.failure = nil
+        let saved = await model.update(sub.id, to: EvCalendarFields(label: "Work"))
+        #expect(saved == nil)
+    }
+
+    @Test("Delete reports whether it worked")
+    func deleteReportsResult() async {
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        let model = await loadedModel(with: [sub])
+        api.failure = URLError(.timedOut)
+        #expect(await model.delete(sub.id) == false)
+        #expect(model.subscriptions == [sub])
+        api.failure = nil
+        #expect(await model.delete(sub.id) == true)
+    }
+
+    @Test("A later success clears the screen's error")
+    func successClearsError() async {
+        let model = await loadedModel(with: [])
+        api.failure = URLError(.timedOut)
+        _ = await model.addIgnoredPlace("Office")
+        #expect(model.errorMessage != nil)
+        api.failure = nil
+        _ = await model.addIgnoredPlace("Office")
+        #expect(model.errorMessage == nil)
+    }
 }

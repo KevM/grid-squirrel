@@ -75,6 +75,7 @@ final class EvCalendarSettingsModel {
             subscriptions = response.subscriptions
             ignoredLocations = response.ignoredLocations
             phase = .loaded
+            errorMessage = nil
         } catch {
             let message = Self.message(error, fallback: "Could not load calendars.")
             if phase == .loaded { errorMessage = message } else { phase = .failed(message) }
@@ -101,6 +102,7 @@ final class EvCalendarSettingsModel {
             )
             subscriptions = result.subscriptions
             phase = .loaded
+            errorMessage = nil
             await refreshForecast()
             return nil
         } catch {
@@ -109,11 +111,12 @@ final class EvCalendarSettingsModel {
     }
 
     /// Saves one calendar's settings when they differ from the server's. The forecast waits for
-    /// `endEditing()`.
-    func update(_ id: String, to fields: EvCalendarFields) async {
-        guard let api, let current = subscriptions.first(where: { $0.id == id }) else { return }
+    /// `endEditing()`. Returns the failure message, if any, for the edit screen.
+    @discardableResult
+    func update(_ id: String, to fields: EvCalendarFields) async -> String? {
+        guard let api, let current = subscriptions.first(where: { $0.id == id }) else { return nil }
         let fields = fields.normalized
-        guard fields != EvCalendarFields(current) else { return }
+        guard fields != EvCalendarFields(current) else { return nil }
         do {
             let result = try await api.updateEvCalendarSubscription(
                 siteID: siteID, subscriptionID: id,
@@ -121,8 +124,12 @@ final class EvCalendarSettingsModel {
             )
             subscriptions = result.subscriptions
             savedSinceLastRefresh = true
+            errorMessage = nil
+            return nil
         } catch {
-            errorMessage = Self.message(error, fallback: "Could not update calendar.")
+            let message = Self.message(error, fallback: "Could not update calendar.")
+            errorMessage = message
+            return message
         }
     }
 
@@ -133,13 +140,18 @@ final class EvCalendarSettingsModel {
         await refreshForecast()
     }
 
-    func delete(_ id: String) async {
-        guard let api else { return }
+    /// Returns whether the calendar was removed.
+    @discardableResult
+    func delete(_ id: String) async -> Bool {
+        guard let api else { return false }
         do {
             subscriptions = try await api.deleteEvCalendarSubscription(siteID: siteID, subscriptionID: id)
+            errorMessage = nil
             await refreshForecast()
+            return true
         } catch {
             errorMessage = Self.message(error, fallback: "Could not remove calendar.")
+            return false
         }
     }
 
@@ -167,6 +179,7 @@ final class EvCalendarSettingsModel {
     }
 
     private func applyPlaceChange(_ result: EvTripMutationResponse) async {
+        errorMessage = nil
         if let list = result.ignoredLocations { ignoredLocations = list }
         if let forecast = result.forecast { await applyForecast(forecast) }
     }
