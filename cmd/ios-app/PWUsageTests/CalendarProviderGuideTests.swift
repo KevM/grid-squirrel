@@ -19,4 +19,12 @@ struct CalendarProviderGuideTests {
             #expect(guide.helpURL.scheme == "https", "\(guide.id)")
         }
     }
+
+    @Test("Only iCloud opens an app on the phone: the Calendar app")
+    func onlyICloudOpensAnApp() {
+        let apps = CalendarProviderGuide.all.compactMap { guide in guide.app.map { (guide.id, $0) } }
+        #expect(apps.map(\.0) == ["icloud"])
+        #expect(apps.first?.1.title == "Open Calendar")
+        #expect(apps.first?.1.url.scheme == "calshow")
+    }
 }

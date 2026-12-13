@@ -3,11 +3,18 @@ import Foundation
 /// Where to find a calendar's iCal (.ics) link, per provider. Checked against each provider's help page
 /// on 2026-12-12; the help link is the fallback when a provider changes its menus.
 struct CalendarProviderGuide: Identifiable, Equatable {
+    /// An app on the phone where the steps start.
+    struct App: Equatable {
+        let title: String
+        let url: URL
+    }
+
     let id: String
     let name: String
     let steps: [String]
     let privacyNote: String
     let helpURL: URL
+    var app: App?
 
     static let all: [CalendarProviderGuide] = [
         CalendarProviderGuide(
@@ -20,7 +27,10 @@ struct CalendarProviderGuide: Identifiable, Equatable {
                     + "turn on Public Calendar and select Copy."
             ],
             privacyNote: "Anyone with a public calendar link can see its events.",
-            helpURL: link("https://support.apple.com/guide/icloud/share-a-calendar-mm6b1a9479/icloud")
+            helpURL: link("https://support.apple.com/guide/icloud/share-a-calendar-mm6b1a9479/icloud"),
+            // `calshow:` opens the Calendar app. Apple doesn't document it, and nothing opens its
+            // Calendars list directly, so the first step says where to tap.
+            app: App(title: "Open Calendar", url: link("calshow:"))
         ),
         CalendarProviderGuide(
             id: "google", name: "Google Calendar",
@@ -61,7 +71,7 @@ struct CalendarProviderGuide: Identifiable, Equatable {
     ]
 
     private static func link(_ string: String) -> URL {
-        guard let url = URL(string: string) else { preconditionFailure("Bad help link: \(string)") }
+        guard let url = URL(string: string) else { preconditionFailure("Bad link: \(string)") }
         return url
     }
 }

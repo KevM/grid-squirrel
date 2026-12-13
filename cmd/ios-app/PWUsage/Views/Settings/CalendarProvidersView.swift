@@ -30,6 +30,9 @@ private struct CalendarProviderStepsView: View {
                 Text(guide.privacyNote)
             }
             Section {
+                if let app = guide.app {
+                    Link(app.title, destination: app.url)
+                }
                 Link("Open \(guide.name) Help", destination: guide.helpURL)
             }
         }

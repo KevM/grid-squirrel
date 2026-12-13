@@ -162,7 +162,12 @@ for getting a public or secret iCal (.ics) link, a note on whether the link is p
 "Open <Provider> Help" link to the provider's official page (opened with `openURL`). Keep the
 provider data (name, steps, help URL) in a plain value type so a unit test can check every provider
 has steps and an https help URL. The builder must check each provider's current steps and help URL
-against its live help page, preferring the mobile/web path where one exists.
+against its live help page, preferring the mobile/web path where one exists. iCloud's page also has
+an "Open Calendar" link (`calshow:`, undocumented by Apple), because its steps start in the Calendar
+app; nothing opens the Calendars list directly.
+
+The Add sheet's link field shows the system Paste button while empty (one tap, no clipboard
+permission prompt; it's greyed out when the clipboard has no text).
 
 ### Edit Calendar screen (new view, pushed)
 
