@@ -72,11 +72,11 @@ enum BatteryHoldActivityPresentation {
         case .restored:
             return restoredStatus(state.restoreReason)
         case .cancelled:
-            let detail = state.cancelledObservedReserve.map { "Backup reserve set to \($0)% outside pwusage" }
-                ?? "Backup reserve changed outside pwusage"
+            let detail = state.cancelledObservedReserve.map { "Backup reserve set to \($0)% outside \(Brand.name)" }
+                ?? "Backup reserve changed outside \(Brand.name)"
             return info(detail)
         case .ended, .unknown:
-            return info("Open pwusage for details")
+            return info("Open \(Brand.name) for details")
         case .active:
             return nil
         }
@@ -87,7 +87,7 @@ enum BatteryHoldActivityPresentation {
         switch reason {
         case .loadEnded: return info("Home use dropped")
         case .noLoadDetected: return info("No job detected")
-        case .manual: return info("Stopped in pwusage")
+        case .manual: return info("Stopped in \(Brand.name)")
         case .safetyTimeout: return info("8-hour safety limit")
         case .timerElapsed: return info("Stop time reached")
         default: return nil

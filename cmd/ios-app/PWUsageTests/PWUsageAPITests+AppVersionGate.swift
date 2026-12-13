@@ -37,7 +37,7 @@ extension PWUsageAPITests {
         )
         let payload = """
         {
-          "error": "Update PWUsage to continue.",
+          "error": "Update Grid Squirrel to continue.",
           "code": "APP_UPDATE_REQUIRED",
           "minVersion": "1.2.0+5",
           "storeUrl": "https://apps.apple.com/app/id123456789"
@@ -50,7 +50,7 @@ extension PWUsageAPITests {
         let expected = AppUpdateRequirement(
             minVersion: "1.2.0+5",
             storeURL: URL(string: "https://apps.apple.com/app/id123456789"),
-            message: "Update PWUsage to continue."
+            message: "Update Grid Squirrel to continue."
         )
         await #expect(throws: PWUsageAPIError.updateRequired(expected)) {
             _ = try await gatedAPI.fetchSites()

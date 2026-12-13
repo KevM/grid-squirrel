@@ -79,12 +79,12 @@ struct PWUsageApp: App {
             // the failure this replaces: it silently became a production client.
             PWUsageApp.reportMisconfiguration(error)
             return .misconfigured(
-                "This build of pwusage was misconfigured and cannot choose a server. "
+                "This build of \(Brand.name) was misconfigured and cannot choose a server. "
                     + "The bundled API origin was rejected as invalid."
             )
         } catch {
             PWUsageApp.reportMisconfiguration(error)
-            return .misconfigured("pwusage could not finish secure startup. Close the app and try again.")
+            return .misconfigured("\(Brand.name) could not finish secure startup. Close the app and try again.")
         }
     }
 
@@ -107,7 +107,7 @@ struct PWUsageApp: App {
         WindowGroup {
             switch launch {
             case .starting:
-                ProgressView("Starting pwusage…")
+                ProgressView("Starting \(Brand.name)…")
                     .task { launch = await launchTask.value }
             case .ready(let model):
                 let active = demo.model ?? model
@@ -122,7 +122,7 @@ struct PWUsageApp: App {
             case .misconfigured(let message):
                 EmptyStateScreen(
                     symbol: "exclamationmark.triangle",
-                    title: "pwusage can’t start",
+                    title: "\(Brand.name) can’t start",
                     message: message,
                     actionTitle: "Copy details",
                     action: { Clipboard.copy(message) }

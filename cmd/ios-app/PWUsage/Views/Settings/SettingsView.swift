@@ -177,7 +177,7 @@ struct SettingsView: View {
     private var signOutSection: some View {
         Section {
             Button("Sign Out", role: .destructive) { isConfirmingSignOut = true }
-                .confirmationDialog("Sign out of pwusage?", isPresented: $isConfirmingSignOut,
+                .confirmationDialog("Sign out of \(Brand.name)?", isPresented: $isConfirmingSignOut,
                                     titleVisibility: .visible) {
                     Button("Sign Out", role: .destructive, action: onSignOut)
                     Button("Cancel", role: .cancel) {}

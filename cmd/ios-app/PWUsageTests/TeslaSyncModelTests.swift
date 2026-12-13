@@ -161,7 +161,7 @@ struct TeslaSyncModelTests {
     func unconfirmedPullsTimeline() async throws {
         let spy = Spy()
         spy.commitResult = try Self.result(
-            "unconfirmed", message: "Sent to Tesla. It hasn't confirmed yet; PWUsage will check again."
+            "unconfirmed", message: "Sent to Tesla. It hasn't confirmed yet; Grid Squirrel will check again."
         )
         var handedBack: SiteTariffsTimelineResponse?
         let model = TeslaSyncModel(actions: spy.actions, onTimeline: { handedBack = $0 })
@@ -173,7 +173,7 @@ struct TeslaSyncModelTests {
         }
         #expect(
             TeslaSyncCopy.resultMessage(finished.outcome, message: finished.message)
-                == "Sent to Tesla. It hasn't confirmed yet; PWUsage will check again."
+                == "Sent to Tesla. It hasn't confirmed yet; Grid Squirrel will check again."
         )
         #expect(spy.pulls == 1)
         #expect(handedBack != nil)
@@ -263,7 +263,7 @@ struct TeslaSyncCopyTests {
         let couldNotReach = "Couldn't reach Tesla. Nothing changed on your Powerwall."
         #expect(TeslaSyncCopy.resultMessage("confirmed", message: nil) == "Tesla now has this plan.")
         #expect(TeslaSyncCopy.resultMessage("unconfirmed", message: "ignored")
-            == "Sent to Tesla. It hasn't confirmed yet; PWUsage will check again.")
+            == "Sent to Tesla. It hasn't confirmed yet; Grid Squirrel will check again.")
         #expect(TeslaSyncCopy.resultMessage("rejected", message: "Battery mode is locked")
             == "Tesla didn't accept this plan: Battery mode is locked. Nothing changed on your Powerwall.")
         #expect(TeslaSyncCopy.resultMessage("rejected", message: "Battery mode is locked.")

@@ -13,7 +13,7 @@ enum TeslaSyncCopy {
         + "You can change this in the Tesla app at any time."
     static let publicPlans = "These rates are estimated from public utility rates. Tesla will use them as shown."
     static let confirmed = "Tesla now has this plan."
-    static let unconfirmed = "Sent to Tesla. It hasn't confirmed yet; PWUsage will check again."
+    static let unconfirmed = "Sent to Tesla. It hasn't confirmed yet; \(Brand.name) will check again."
     static let inFlight = "Already sending this plan to Tesla."
     static let notAllowed = "Tesla didn't allow this account to change the Powerwall's rate plan. Nothing changed."
     static let reconnectNeeded = "Reconnect Tesla to sync this plan."

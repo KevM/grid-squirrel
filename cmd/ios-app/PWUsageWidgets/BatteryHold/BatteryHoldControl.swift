@@ -3,7 +3,7 @@ import SwiftUI
 import WidgetKit
 
 struct BatteryHoldControlConfiguration: ControlConfigurationIntent {
-    static let title: LocalizedStringResource = "pwusage Battery Saver"
+    static let title: LocalizedStringResource = "Grid Squirrel Battery Saver"
     @Parameter(title: "Site") var site: BatteryHoldControlSite?
     static var parameterSummary: some ParameterSummary { Summary("Open Battery Saver for \(\.$site)") }
 }
@@ -28,10 +28,10 @@ struct BatteryHoldControl: ControlWidget {
                 Text(site.name)
             }
         }
-        .displayName("pwusage Battery Saver")
+        .displayName("\(Brand.name) Battery Saver")
         .description("""
         Keeps a big job, like charging the car, from running down your Powerwall. \
-        Opens pwusage to turn Battery Saver on or off. Sign in to the app first to choose a site.
+        Opens \(Brand.name) to turn Battery Saver on or off. Sign in to the app first to choose a site.
         """)
         .promptsForUserConfiguration()
     }

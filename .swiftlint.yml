@@ -89,3 +89,20 @@ identifier_name:
   excluded:
     - id
     - to
+
+# The app is Grid Squirrel. User-facing strings take the name from Brand.name.
+# Identifiers that keep the old name on purpose (URL scheme, bundle ids, headers,
+# asset names, "pwusage-…", "pwusage.…", "PWUsageLogo") are not matched: the word
+# must stand alone, not touch [\w.-/:] before it or [-_:/], ".letter" or a letter
+# after it. The bare literal "pwusage" (URL scheme, folder name) is allowed.
+custom_rules:
+  legacy_brand_name:
+    name: "Legacy brand name"
+    regex: '(?<![\w.\-/:])(?:(?<!")pwusage|pwusage(?!")|PWUsage|Pwusage|Powerwall Usage)(?![\w\-:/]|\.\w)'
+    match_kinds:
+      - string
+    excluded:
+      - "cmd/ios-app/Shared/Brand.swift"
+      - "cmd/ios-app/PWUsageTests"
+    message: "Use Brand.name — the app is Grid Squirrel"
+    severity: error

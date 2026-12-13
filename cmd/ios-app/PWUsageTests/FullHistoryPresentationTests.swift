@@ -67,10 +67,11 @@ struct FullHistoryPresentationTests {
 
     @Test func lockedCountsTheDaysAndGivesTheReason() {
         let shown = presentation(access(.locked, activeDays: 3))
-        #expect(shown.statusLine == "Your full history loads once you’ve used PWUsage on 14 days. 3 so far.")
+        #expect(shown.statusLine == "Your full history loads once you’ve used Grid Squirrel on 14 days. 3 so far.")
         #expect(shown.action == nil)
         #expect(shown.reason
-            == "PWUsage is free, and loading years of Tesla data has a real cost, so it loads once you’re settled in.")
+            == "Grid Squirrel is free, and loading years of Tesla data has a real cost, "
+            + "so it loads once you’re settled in.")
     }
 
     @Test func lockedWithTheDaysMetNamesTheDate() {

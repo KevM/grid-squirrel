@@ -129,7 +129,7 @@ struct SignInView: View {
         .shadow(color: buttonBackground.opacity(0.18), radius: 12, y: 6)
         .disabled(isWorking)
         .hoverEffect()
-        .accessibilityHint("Opens the pwusage secure sign-in page")
+        .accessibilityHint("Opens the \(Brand.name) secure sign-in page")
     }
 
     private func tryDemoButton(_ action: @escaping () -> Void) -> some View {

@@ -97,7 +97,7 @@ struct SolarLocationOutcomeView: View {
             Text("Location shared. Your panel layout will be detected from it.")
                 .foregroundStyle(.secondary)
         case .denied, .restricted:
-            Text("Location access is off for pwusage. Turn it on in Settings to share your home location.")
+            Text("Location access is off for \(Brand.name). Turn it on in Settings to share your home location.")
                 .foregroundStyle(.secondary)
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
