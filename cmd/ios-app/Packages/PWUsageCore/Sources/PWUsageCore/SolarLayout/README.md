@@ -9,10 +9,6 @@ and the server runs them, so they stay here.
 `ServerSolarSystem.swift` holds the wire types for the server's solar setup body
 (`ServerSolarSystem`), decoded with `MobileContractDecoder.make()`.
 
-`SiteDeepHistoryStart.swift` says where the user's load of older history starts: just below the year
-the phone syncs, whatever the server's onboarding cursor says (those days are on the server, not the
-phone), with the server's history start.
-
 `ServerSolarLayoutMapping.swift` maps the server row to `SolarLayoutRecord` and the manual layout
 both ways (`ManualSolarLayout(server:siteID:calendar:)`, `ServerManualLayout(_:calendar:)`). Server
 rows without an id get a deterministic UUID (SHA-256 of site, position and content); outgoing ids
@@ -24,7 +20,7 @@ The record also selects the layout for forecasting, preferring saved manual geom
 
 - The server owns each site's solar setup. `PWUsage/State/Solar/` holds `ServerSolarLayoutRecords`
   and its cache (reads and writes through the routes), `SolarSetupProgressModel` (server-driven
-  onboarding status) and `SiteDeepHistory` (the user's load of older history). The phone keeps no
+  onboarding status) and `FullHistoryModel` (the server's full-history access and the opt-in). The phone keeps no
   layout record of its own. See the iOS README's "Solar setup cache".
 - `PWUsage/State/Home/DashboardCoordinator+SolarLayout.swift` and `PWUsage/Views/Solar/`.
 

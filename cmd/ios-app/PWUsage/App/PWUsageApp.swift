@@ -65,7 +65,7 @@ struct PWUsageApp: App {
                     store: .init(defaults: .standard)
                 ),
                 historySync: historySync,
-                siteHistory: .live(api: api, historySync: historySync)
+                siteHistory: .live(api: api)
             )
             api.setUpdateRequiredHandler { [weak model] requirement in
                 Task { @MainActor in

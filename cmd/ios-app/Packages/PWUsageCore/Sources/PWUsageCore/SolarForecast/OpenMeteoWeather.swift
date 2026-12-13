@@ -26,6 +26,9 @@ public struct OpenMeteoWeatherHourly: Decodable, Sendable {
 }
 
 public struct OpenMeteoWeather: Decodable, Sendable {
+    /// Two past and nine forecast UTC days at hourly resolution.
+    public static let maximumHourlyRows = 288
+
     public let utcOffsetSeconds: Int
     public let units: [String: String]
     public let hourly: OpenMeteoWeatherHourly
@@ -55,18 +58,21 @@ public struct OpenMeteoWeather: Decodable, Sendable {
     }
 
     /// Radiation labelled h is mean W/m² during [h−1h,h), using a `SiteTimeZone`.
+    /// Hours are kept through `keepingThrough` when Open-Meteo has them; missing hours after the
+    /// window end only shorten the result.
     public func intervals(
         layout: SolarLayout,
         location: SolarHomeLocation,
         window: DateInterval,
         siteTimeZone: SiteTimeZone,
-        retainingAdjacentDays: Bool = false
+        retainingAdjacentDays: Bool = false,
+        keepingThrough: Date? = nil
     ) throws -> [SolarForecastInterval] {
         let count = hourly.time.count
         let radiationFields = ["shortwave_radiation", "direct_normal_irradiance", "diffuse_radiation"]
         guard utcOffsetSeconds == 0, units["time"] == "unixtime",
               radiationFields.allSatisfy({ units[$0] == "W/m²" }),
-              count > 0, count <= 240,
+              count > 0, count <= Self.maximumHourlyRows,
               hourly.ghi.count == count, hourly.dni.count == count, hourly.dhi.count == count,
               window.duration > 0 else { throw OpenMeteoClientError.invalidResponse }
         // Adjacent days allow elapsed balance projection and cache reuse after local midnight.
@@ -74,8 +80,9 @@ public struct OpenMeteoWeather: Decodable, Sendable {
         let retentionStart = siteTimeZone.startOfDay(
             addingDays: retainingAdjacentDays ? -1 : 0, to: window.start
         ).addingTimeInterval(-3600)
-        let retentionEnd = retainingAdjacentDays
+        let adjacentEnd = retainingAdjacentDays
             ? siteTimeZone.startOfDay(addingDays: 1, to: window.end) : window.end
+        let retentionEnd = max(adjacentEnd, keepingThrough ?? adjacentEnd)
         var result: [SolarForecastInterval] = []
         for index in 0 ..< count {
             let stamp = hourly.time[index]

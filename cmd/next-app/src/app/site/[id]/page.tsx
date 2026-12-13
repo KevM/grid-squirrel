@@ -8,7 +8,7 @@ import { callbackPathWithQuery } from '@/lib/callback-path';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
 import { UserRepo } from '@/lib/user-repo';
-import { observePage, setLogContext } from '@/lib/observability';
+import { errorFields, logEvent, observePage, setLogContext } from '@/lib/observability';
 import { SiteRepo } from '@/lib/site-repo';
 import { SiteService } from '@/lib/site-service';
 import { cookies } from 'next/headers';
@@ -33,12 +33,21 @@ import { SolarOnboardingBanner } from '@/components/site/SolarOnboardingBanner';
 import { EstimatedBillView } from '@/components/site/EstimatedBillView';
 import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/components/site/SiteTabPanels';
 import { parseSiteSettingsSection } from '@/lib/site-settings';
-import { getEvCalendarForecastForSite, type EvCalendarForecastDTO } from '@/lib/ev-calendar/ev-calendar-forecast-service';
+import { readCurrentBilling } from '@/lib/current-billing-service';
+import {
+    EV_FORECAST_BILLING_OPTIONS,
+    getEvCalendarForecastForSite,
+    type EvCalendarForecastDTO,
+} from '@/lib/ev-calendar/ev-calendar-forecast-service';
 import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
 import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
 import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
 import { parseSiteTab, type SiteTabId } from '@/lib/site-tabs';
 import { historyEarliestDate } from '@/lib/history-days-urls';
+import { touchSiteActivity } from '@/lib/full-history/site-activity';
+import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
+import { FullHistoryCard } from '@/components/site/full-history/FullHistoryCard';
+import { FullHistoryNote } from '@/components/site/full-history/FullHistoryNote';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
@@ -48,6 +57,10 @@ import { SectionCard } from '@/components/ui/SectionCard';
 export const metadata: Metadata = { title: 'Site Overview | Powerwall Usage' };
 
 export const dynamic = 'force-dynamic';
+// The project default is 10 s (fluid compute off). A cold Smart Shift render (Wasm fetch,
+// calendar sync, two bill reads) plus its after() work runs past that, and each timeout kills
+// the instance so the next request is cold again. 60 s is the Hobby cap.
+export const maxDuration = 60;
 
 async function loadSettingsTariffTimeline(siteId: string) {
     const currentUser = await getCurrentUser();
@@ -155,6 +168,15 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         return <SiteSetup siteId={id} />;
     }
 
+    // A signed-in render of the dashboard counts as opening the site (every tab). The sign-in and access screens above never reach here.
+    // Counting is best effort: a failure is logged and the dashboard still renders.
+    let historyAccess: HistoryAccess | null = null;
+    try {
+        historyAccess = await touchSiteActivity(id);
+    } catch (error) {
+        logEvent('warn', 'site.activity.failed', { siteId: id, ...errorFields(error) });
+    }
+
     const {
         site,
         installations,
@@ -184,6 +206,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         settingsSection === 'billing' ? loadSettingsTariffTimeline(id) : null,
     ]);
     const reconnectRequired = !connection || requiresTeslaReconnect(connection);
+    const installedDate = historyEarliestDate(site.installed, site.timezone);
 
     let tabContent: ReactNode;
     if (activeTab === 'history') {
@@ -193,8 +216,10 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 siteName={site.name}
                 defaultDate={dateStr}
                 siteTimezone={site.timezone}
-                earliestDate={historyEarliestDate(site.installed, site.timezone)}
+                earliestDate={installedDate}
                 displayMode={site.timezone_display_mode || 'SITE'}
+                historyAccess={historyAccess}
+                installed={installedDate}
             />
         );
     } else if (activeTab === 'settings') {
@@ -206,6 +231,8 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 installations={installations ?? []}
                 memberEmails={memberEmails}
                 tariffTimeline={tariffTimeline}
+                historyAccess={historyAccess}
+                installed={installedDate}
             />
         );
     } else if (activeTab === 'smart-shift') {
@@ -216,13 +243,17 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 // Outside Next.js request lifecycle (e.g. unit tests).
             }
         };
+        // One bill read serves both: the EV forecast's 11-day timeline covers Smart Shift's needs.
+        const billing = readCurrentBilling(id, EV_FORECAST_BILLING_OPTIONS);
         const [smartShiftModel, evForecast] = await Promise.all([
             evaluateSmartShiftForSite(id, {
                 site,
+                billing,
                 scheduleBackground: bgSchedule,
                 jobPick: parseSmartShiftJobPick(cookieStore.get(smartShiftJobCookieName(id))?.value),
             }),
-            getEvCalendarForecastForSite(id, { syncIfStale: true, scheduleBackground: bgSchedule }).catch(() => null),
+            getEvCalendarForecastForSite(id, { syncIfStale: true, billing, scheduleBackground: bgSchedule })
+                .catch(() => null),
         ]);
         const smartShiftPresentation = smartShiftModel ? buildSmartShiftPresentation(smartShiftModel) : null;
         tabContent = (
@@ -290,7 +321,9 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 outlookModel={outlookModel}
                 plannedEvForecast={plannedEvForecast}
                 savingsSlot={isCurrentPeriod ? (
-                    <SolarAnalysisPanels key={site.id} siteId={site.id} timeZone={site.timezone} surface="bill" />
+                    <SolarAnalysisPanels key={site.id} siteId={site.id} timeZone={site.timezone} surface="bill"
+                        freshAfter={historyAccess?.completedAt ?? null}
+                        historyNote={<FullHistoryNote siteId={id} access={historyAccess} installed={installedDate} />} />
                 ) : null}
                 billNavSlot={
                     <BillDateNav
@@ -327,6 +360,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             )}
 
             <SolarOnboardingBanner siteId={id} />
+            <FullHistoryCard siteId={id} access={historyAccess} installed={installedDate} />
 
             <SiteTabs activeTab={activeTab}>
                 {tabContent}

@@ -5,7 +5,7 @@ import SwiftUI
 struct SavingsHistoryCoverageRows: View {
     let coverage: SavingsHistoryCoverage
     let notePath: KeyPath<SavingsHistoryCoverage, String?>
-    let onAction: (SiteDeepHistoryPresentation.Action) -> Void
+    let onAction: (FullHistoryPresentation.Action) -> Void
 
     var body: some View {
         if let note = coverage[keyPath: notePath] {

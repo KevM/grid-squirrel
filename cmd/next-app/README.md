@@ -20,6 +20,7 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 
 ### Optional / Integrations
 - `DISCORD_ANNOUNCEMENTS_WEBHOOK_URL`: Discord webhook URL for sending system announcements.
+- `TOKEN_ENCRYPTION_KEYS` and `TOKEN_FINGERPRINT_KEY`: required to protect Tesla and TRMNL tokens at rest; see [Authentication](../../Authentication.md) for setup and rotation.
 - `TRMNL_CLIENT_ID`: Client ID for Trmnl integration.
 - `TRMNL_CLIENT_SECRET`: Client Secret for Trmnl integration.
 - `JWT_EXPIRY_DAYS`: Session duration in days (default: `7`).
@@ -89,6 +90,32 @@ and setup alongside AI apps and integration tokens.
 The TRMNL energy chart shows today's solar forecast as a dotted line when a
 usable forecast is cached. Forecast refreshes run after the markup response.
 
+## Active days and full history
+
+A site counts one active day for each site-local date on which a person opens it. The web
+dashboard counts a signed-in render of `/site/[id]` (every tab; sign-in and access screens don't
+count), and the iOS app calls `POST /api/site/[id]/activity` when it comes to the foreground with the
+site selected. Widgets, Live Activities, `/power`, TRMNL, MCP and crons never count. A site with no
+time zone is not counted. The first counted day also starts the solar layout scan when the site has
+no scan row yet; an existing row is left alone. A failed count or scan start is logged as
+`site.activity.failed` and never fails the page or the route. The route returns the full-history
+access state (`{ version: 1, access }`). `GET /api/site/[id]/history/access` returns the same state without
+counting anything: the dashboard's loading card polls it every 90 seconds while visible, shows the walk's
+percent done (`progress`), and once the walk finishes shows a one-time notice (`completedAt`, 30-day window).
+`POST /api/site/[id]/history/opt-in` opts an `available` site
+into its full history (sets `history_opted_in_at` once, logs `site.history.opted-in`) and returns the
+new state; any other state, or a retry, changes nothing. See
+[`src/lib/full-history/README.md`](src/lib/full-history/README.md) and the
+[design](../../docs/superpowers/specs/2026-12-12-full-history-opt-in-design.md).
+
+The site dashboard shows a full-history card below the solar setup banner: the offer when `available`
+(dismissible on this device, `pwusage:full-history-offer-dismissed:<siteId>`), one status line while
+`loading`, and nothing when `locked` or `covered`. Where the stored history runs out, one quiet line says
+what is missing or becomes the Load action: the History day picker at the oldest stored day, the Savings
+and Payback panels when coverage starts after the install date, and the Full History site settings entry
+(which also gives the reason). The words live in `src/lib/full-history/full-history-copy.ts`; the components
+are in `src/components/site/full-history/`.
+
 ## Integration Tokens
 
 Create an integration token under **Site Settings → Connections** to read the
@@ -110,17 +137,14 @@ Users find the server address and per-app setup steps on the public `/mcp` page
 
 ## Cron Jobs
 
-The application uses [Vercel Cron Jobs](https://vercel.com/docs/cron-jobs) for background maintenance. These are configured in `vercel.json`:
+Every schedule is a Supabase `pg_cron` + `pg_net` job created by a migration (search `db-migrations/` for `cron.schedule`) and authorized with `CRON_SECRET`. Most call the app only when their work queue has something due; pg_cron "succeeded" therefore means the gate ran, not that a request was sent: in `cron.job_run_details`, `return_message` is `1 row` when a request went out and `0 rows` when the gate held it. Outcomes are in Axiom (`route startswith '/api/cron/'`) and, for 6 hours, in `net._http_response`.
 
-- **User Status Check** (`/api/cron/check-users`): Runs daily at 08:00 UTC. Verifies Tesla Fleet API credentials for all users to ensure tokens are valid and active. Updates `last_checked_at` and `auth_status`.
-- Energy history is compact day records written straight from Tesla (`CompactHistoryStore.writeDay`); there is no raw table, archive job or retention cron.
-
-Sub-daily jobs run from Supabase `pg_cron` + `pg_net` (created by migrations, authorized with `CRON_SECRET`), not `vercel.json`:
-
+- **User Status Check** (`/api/cron/check-users`): daily at 08:21 UTC, every run. Verifies Tesla Fleet API credentials for all users to ensure tokens are valid and active. Updates `last_checked_at` and `auth_status`. Accounts that are inactive or must reconnect Tesla are counted (`inactive`, `awaitingReconnect`) but not checked, since only a new login changes them. A no-op on the dev-marked copy.
+- Energy history is compact day records written straight from Tesla (`CompactHistoryStore.writeDay`); there is no raw table or retention cron.
 - **Battery Saver** (`/api/cron/restore-reserve`): every 5 minutes, called only while a hold is active or a Live Activity needs work. Checks each hold, then sends Live Activity updates (a no-op until the `APNS_*` variables are set). See [Live Activity delivery](../../docs/battery-hold-live-activity-delivery.md).
 - **Gap heal** (`/api/cron/heal-gaps`): every 2 hours at :37. Re-fetches missing history days for sites used in the last 7 days.
-- **History archive** (`/api/cron/archive-history`): hourly at :43. Sweeps unreferenced R2 objects, refetches re-authorized days, heals then moves settled months of day records from Postgres into R2 (and rolls years up when enabled), then writes settled-year day files for client downloads; stops starting work at 40 s. A no-op unless `HISTORY_ARCHIVE_ENABLED=true` and the R2 variables are set. To run it by hand with exported env vars: `npx tsx scripts/archive-history.ts --site <id> [--rollup]` (ignores the enabled flag, 10-minute budget, prints the summary JSON).
-- **History backfill** (`/api/cron/backfill-history`): every 10 minutes at :04. Walks each site's day records back to its first real data in budgeted slices (`SiteHistoryBackfill` keeps the cursor), records that first day in `Site.history_backfill_from`, and leaves moving them to R2 to the history archive. A no-op unless `HISTORY_BACKFILL_ENABLED=true` and the archive is enabled; it pauses while the database is over `HISTORY_BACKFILL_MAX_DB_MB` or 1,500 settled days wait to be archived. Design: [history back to install](../../docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md).
+- **History archive** (`/api/cron/archive-history`): hourly at :43, called only when `archive_history_due()` says so: a settled month still holds inline payloads, a re-login made given-up days refetchable, a tombstone is due, or `ArchiveHistorySchedule.next_run_at` has passed (the route sets it to the next slot after a pass with work, otherwise 23 hours later, so it still runs about once a day). Sweeps unreferenced R2 objects, refetches re-authorized days, heals then moves settled months of day records from Postgres into R2 (and rolls years up when enabled), then writes settled-year day files for client downloads; stops starting work at 40 s. A no-op unless `HISTORY_ARCHIVE_ENABLED=true` and the R2 variables are set. To run it by hand with exported env vars: `npx tsx scripts/archive-history.ts --site <id> [--rollup]` (ignores the enabled flag, 10-minute budget, prints the summary JSON).
+- **History backfill** (`/api/cron/backfill-history`): every 10 minutes at :04, called only while a site with a usable Tesla connection is due. Walks each site's day records back to its first real data in budgeted slices (`SiteHistoryBackfill` keeps the cursor), records that first day in `Site.history_backfill_from`, and leaves moving them to R2 to the history archive. A no-op unless `HISTORY_BACKFILL_ENABLED=true` and the archive is enabled; it pauses while the database is over `HISTORY_BACKFILL_MAX_DB_MB` or 1,500 settled days wait to be archived. Design: [history back to install](../../docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md).
 - **Tariff re-attribution** (`/api/cron/reattribute-tariffs`): every 5 minutes, called only while a re-attribution is pending or stalled.
 - **Utility rate estimates** (`/api/cron/urdb-estimates`): every 10 minutes, called only while a site needs an estimate; at most five sites a run.
 - **Run-history prune**: nightly at 03:41 UTC, deletes `cron.job_run_details` rows older than 7 days (SQL only, no route).
@@ -274,6 +298,14 @@ and none today, is `private, max-age=86400`; any other range is `private, no-cac
 use). Both send `Vary: Cookie`. `changedSince` syncs, fills and errors stay `private, no-store`. A
 response whose payload read disagrees with its version read (a day rewritten in between) is sent
 `no-store` without an ETag. `request.completed` logs a 304 with `notModified: true`.
+
+Fills reach at most `FULL_HISTORY_FREE_FILL_DAYS` (365) days back for every member with site access.
+A fill whose Tesla import would start earlier than that answers `403 FULL_HISTORY_NOT_ENABLED` until
+the site opts in (`isFullHistoryEnabled`: `Site.history_opted_in_at` set, or a `SiteHistoryBackfill`
+row exists). The refusal is checked before any Tesla client or import lock. The web sync
+(`data-sync-client.ts`) treats it as a quiet skip: no error status and no retry. The refused slice's
+days inside the free year are sent on their own, the run goes on to its other slices, and once the gate
+is known it no longer sends slices wholly before the free year. Slices wholly before the history start never reach Tesla and are never refused.
 
 Why a day: a final day is rewritten only by an admin re-import or the archive cron's re-auth refetch
 of a given-up day. Tariff re-attribution and the R2 roll-up keep the samples and fetch time, so the

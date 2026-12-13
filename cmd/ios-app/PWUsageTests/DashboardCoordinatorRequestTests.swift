@@ -108,6 +108,9 @@ extension DashboardCoordinatorTests {
         api.holdToday = true
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, now: Date.init, timerInterval: nil)
         coordinator.scenePhaseChanged(isActive: true)
+        // The poll and the pull both wait on one live power request. Whichever resumes first
+        // sends the next Today request, so start the pull only once the poll's is in flight.
+        await api.waitUntilTodayRequestStarts()
 
         let pull = Task { await coordinator.billOutlookRefreshed() }
         try await eventually { api.billSiteIDs.count == 1 && api.todaySiteIDs.count == 1 }
@@ -185,6 +188,10 @@ extension DashboardCoordinatorTests {
         try await eventually { api.powerSiteIDs.count == 2 && coordinator.powerTask == nil }
         #expect(api.todaySiteIDs.count == 1)
         #expect(api.billSiteIDs.isEmpty)
+        // `powerTask` clears just before the second refresh resumes from it. Let that resumption
+        // reach the held today request first: releasing it earlier lets the first refresh finish
+        // and clear `todayTask`, so the second legitimately starts a fresh request.
+        for _ in 0 ..< 20 { await Task.yield() }
         api.resumeRequests()
         await first.value
         await secondRefresh.value

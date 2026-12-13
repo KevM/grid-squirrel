@@ -147,6 +147,11 @@ extension PWUsageAppModelTests {
         #expect(model.isSigningOut)
         #expect(model.screenState == .signedOut)
 
+        #expect(model.accountScopeID == nil)
+        #expect(model.selectedSiteID == nil)
+        #expect(model.sites.isEmpty)
+        #expect(model.coordinator == nil)
+
         let initialSiteFetches = api.siteFetchCount
         await model.signIn()
 
@@ -212,7 +217,7 @@ extension PWUsageAppModelTests {
                                     userDefaults: makeDefaults(), siteStore: siteStore)
         model.scenePhaseChanged(isActive: true)
         await model.bootstrap()
-        try await waitUntil { model.coordinator?.bill.response != nil }
+        try await waitUntil { model.coordinator?.bill.response != nil && model.coordinator?.today.response != nil }
         let coordinator = try #require(model.coordinator)
         await model.signOut()
         await coordinator.refreshAll(trigger: .userGesture)

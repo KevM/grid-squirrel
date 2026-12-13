@@ -6,6 +6,41 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## EV planner forecast lookup (2026-12-12, week-ahead solar)
+
+EV planner forecast lookup misses :30 slots (`charge-planner.ts:211`). It looks up forecast power by
+exact half-hour start, but intervals are hourly, so every :30 slot misses and falls back to the usual
+pattern. Fix on its own; not part of the week-ahead solar work.
+
+## Week-ahead solar follow-ups (2026-12-12)
+
+- [ ] Profile the per-call `calendarDays` cost in the Smart Shift forecast weighting with PWUsageDevOptimized.
+- [ ] Add a spring-forward test for the forecast-weight edges.
+- [ ] Add a seam and a test for the usual-daily-use stale-generation guard.
+- [ ] Show usual use in the future-day chart scrub.
+- [ ] Consider using over and under days in the week summary.
+
+## Site images refresh (2026-12-11, branch `about-page-refresh`)
+
+Spec: [docs/superpowers/specs/2026-12-11-about-page-refresh-design.md](docs/superpowers/specs/2026-12-11-about-page-refresh-design.md);
+plan Task 4 covers the login hero.
+
+- [ ] **Login hero, day and evening:** replace `login-summary-v2.png` / `login-summary-dark-v2.png` on `/` with a
+  wide midday scene (light mode) and a matching evening scene (dark mode), in the About page frames' style, with the
+  product sentence in HTML. `hero-midday.png` exists in the image scratch; the evening one is being generated with an OpenAI
+  image model (exact prompt and crop recorded with it). `login-summary-v2.png` also feeds the home link preview
+  (`src/lib/og-hero-images.tsx`); move that to the new hero before deleting it.
+- [ ] **Product tour page:** a separate page that walks through the app. `src/app/about/sample-bill-model.ts` (real-shaped
+  sample bill) can drive `BillEstimateHeaderCard` + `BillOutlookLanesCard` there; first step its points by local
+  calendar day (it steps fixed 24 h, so daylight-saving months shift dates by an hour and repeat the last point).
+
+## Multi-provider data sources — parked (2026-12-11)
+
+Notes and outline plan: [docs/plans/2026-12-11-multi-provider-data-sources.md](docs/plans/2026-12-11-multi-provider-data-sources.md).
+
+- [ ] **Waiting on Enphase:** reply to the 2026-12-11 email about free API access for open-source apps.
+- [ ] **Resume when** a second provider offers free access at useful volume; don't re-architect before then.
+
 ## Calendar EV charging forecast (2026-12-07, PR #571 + Phase 2–4 follow-ups)
 
 Spec: [docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md](docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
@@ -25,12 +60,6 @@ Phases 1–4 (server ingestion/pruning, Next-2-Charges planner, Smart Shift + Bi
 - [ ] **Phase 5 (future):** direct telemetry webhooks (WiCAN Pro / Tesla Vehicle OAuth writing `measured`
   `VehicleSocSnapshot` rows) and optional on-device EventKit ingestion for iOS calendars.
 
-## Day records follow-ups (2026-11-30, branch `feat/day-records`)
-
-Spec: [docs/superpowers/specs/2026-11-29-day-records-route-design.md](docs/superpowers/specs/2026-11-29-day-records-route-design.md).
-
-- [ ] **Past days on iOS:** turn on the ‹ › arrows on the day screen (`Views/Day/DayEnergyView.swift`) and add a date picker. The arrows are built but hidden until then.
-
 ## Settled-year day files follow-ups (2026-11-30, branch `feat/ios-bulk-history`)
 
 Spec: [docs/superpowers/specs/2026-11-30-day-year-files-design.md](docs/superpowers/specs/2026-11-30-day-year-files-design.md).
@@ -38,9 +67,14 @@ Spec: [docs/superpowers/specs/2026-11-30-day-year-files-design.md](docs/superpow
 - [ ] **Watch the first fill-in on Prod:** check `yearFilesBuilt` on the `archive-history` cron summary until
   candidates drain. On 2026-12-04 two recent runs built 2 and 4 files with no failures; both stopped on the
   overall budget while also archiving months. Check that the archive queue keeps up with backfill.
-- [ ] **On-device check:** on Oakridge, start Load Older History from a fresh install. The walk should skip
-  the settled years without fills (no `POST /days` in the logs for them) and the payback and Solar Health
-  views should match a fill-based install.
+- [ ] **On-device check:** on Oakridge, opt in to Full History from the Solar System row. The server walk
+  should reach install; confirm the payback and Solar Health views fill in as the history loads.
+- [ ] **Wire the year-file loader (`SiteDayYearFileLoader`) to the opt-in:** the phone-driven walk is gone, so
+  nothing calls it. On-device Savings (`SavingsModel`, flows from `.distantPast`) and Solar Health
+  (`SolarHealthPass`, `allSamples`) still read the phone's own store, so after an opt-in it only holds the
+  synced year. Call `SiteDayYearFileLoader.load` when the site's `HistoryAccess` turns `loading`/`covered`
+  (and on later launches while `covered`), or move those two views to the server snapshot and delete the
+  loader, `PWUsageAPI+DayYearFiles`, `SolarHistoryStore+YearFiles` and their tests.
 - [ ] **Bootstrap sync:** the first 365-day sync still pages `/days`. Use the previous year's file there
   only if first-launch timing shows it is worth it.
 
@@ -60,7 +94,7 @@ Spec: [docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md](
 - [ ] **Solar analysis budget with full history:** Savings is now cached per billing cycle and the refresh is
   time-budgeted (`perf/solar-analysis-years`). As sites finish the backfill, check `solar-analysis.refresh`
   and `.checkpoint`: `durationMs` should stay under ~30 s, `savingsCyclesComputed` should be 1–2 on a normal
-  day, and `yearFileLoads`/`yearReaderLoads` should show settled years coming from year files. While a
+  day, and `yearFileLoads`/`yearReaderLoads` (server-side counters) should show settled years coming from year files. While a
   backfill is still moving the first day back, expect Savings to re-price from there each time.
 
 ## Day row footprint follow-ups (2026-12-01, branch `perf/day-row-footprint`)
@@ -118,15 +152,15 @@ The old conditional timeline and unchanged flow reads used 21,925 and 2,558 byte
 ## Server Solar Health, Savings, and Payback
 
 - [x] Scheduled refresh in Prod (checked 2026-12-04, deploy `ffd31073`): the `solar-analysis-trigger` pg_cron
-  job runs every 10 minutes (739 succeeded since 2026-11-30). Oakridge's snapshot refreshes about hourly:
+  job runs every 10 minutes (739 succeeded since 2026-11-30). Oakridge's snapshot refreshed about hourly:
   history 2023-11-14 to 2026-12-04, coverage complete, 8.4 KB result, no weather requests on the recent runs.
   Recent `solar-analysis.refresh` runs took 16–29 s (`healthMs` 12–24 s, 1 of 37 Savings cycles recomputed).
   The 21 `IO_DEADLINE_EXCEEDED` failures were all on 2026-11-30, before the checkpoint release (#526).
-- [ ] Cached reads in Prod: `/api/site/[id]/solar-analysis` has served only two reads (2026-11-30, ~1 s), so
-  the warm read is untimed in Prod. Oakridge is the only snapshot row. Its demand stamp is
-  2026-11-30 20:12 UTC, so the scheduled refresh stops after 2026-12-07 20:12 UTC unless the web Bill page
-  or the iOS app reads it again. That is the intended demand window. Time a warm read and check that a
-  read past the window queues a refresh.
+  Since #608, Solar Health covers completed months only, so the health year recomputes once a month;
+  Savings still refreshes hourly.
+- [x] Cached reads in Prod (checked 2026-12-07): a read past Oakridge's demand window returned 200 in 961 ms
+  (warm reads 542 ms) at 21:51 UTC and queued a refresh (`requested_at` set to `next_check_at`). The 21:53
+  tick published it in 28.1 s with `saved: true`.
 - [ ] Verify the web panels and System Costs editing on deployed Oakridge Dev (needs a signed-in browser).
   Prod and Dev each hold Oakridge's two System Costs rows (last saved 2026-11-19); nothing was edited.
 - [ ] Verify the server-backed iOS screens on a signed-in device after the snapshot worker deploys. Check first-open

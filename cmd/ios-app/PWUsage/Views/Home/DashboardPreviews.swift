@@ -100,7 +100,8 @@ import PWUsageCore
             MobileSessionCredential(cookies: [])
         }
         func store(_ credential: MobileSessionCredential) {}
-        func logout() async throws {}
+        func logout(credential: MobileSessionCredential?) async throws {}
+        func takeSiteAuthCookie() -> MobileSessionCredential? { nil }
         func clearSiteAuthCookie() {}
     }
 
@@ -147,6 +148,8 @@ import PWUsageCore
                 if mode == .normal {
                     let midday = Calendar.current.date(bySettingHour: 13, minute: 30, second: 0, of: .now) ?? .now
                     coordinator.todayFlowDay = DemoFixtures.todayFlowDay(asOf: midday)
+                    coordinator.solarForecastPublication = await DashboardPreviewForecast.publication()
+                    coordinator.usualDailyUseKwh = DashboardPreviewForecast.usualDailyUseKwh
                 }
             }
         }

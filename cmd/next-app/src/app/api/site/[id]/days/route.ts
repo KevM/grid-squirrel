@@ -14,6 +14,8 @@ import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
 import { historyReadStatsFields, newHistoryReadStats } from '@/lib/history-read-stats';
 import { observeRoute, setLogContext, setRequestMetrics } from '@/lib/observability';
 import { readEnergyHistoryDays } from '@/lib/history-day-reads';
+import { isFullHistoryEnabled } from '@/lib/full-history/opt-in';
+import { FULL_HISTORY_FREE_FILL_DAYS } from '@/lib/full-history/history-access-contract';
 import { SiteRepo } from '@/lib/site-repo';
 import { siteHistoryStart } from '@/lib/site-history-start';
 import { TeslaRateLimitError } from '@/lib/tesla-client';
@@ -193,6 +195,8 @@ async function readChangedDays(params: { siteId: string; timeZone: string; start
  * a slice wholly before it is complete without calling Tesla.
  * A Tesla throttle stops the fill and answers 529 with Tesla's `Retry-After`; days already
  * written stay written and are skipped on the retry.
+ * A fill that would import from before the free year (`FULL_HISTORY_FREE_FILL_DAYS`) answers 403
+ * `FULL_HISTORY_NOT_ENABLED` until the site opts in to its full history.
  */
 export function POST(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<NextResponse> {
     return observeRoute(ROUTE, (req: Request) => fillDays(req, params))(request);
@@ -241,8 +245,13 @@ async function fillDays(request: Request, params: Promise<{ id: string }>): Prom
             const end = parseSiteLocalDateToMidnight(until.toString(), timeZone);
             let status: 'complete' | 'partial' | 'busy' = 'complete';
             if (Temporal.PlainDate.compare(until, historyStart) > 0) {
-                const importFrom = Temporal.PlainDate.compare(from, historyStart) < 0
-                    ? parseSiteLocalDateToMidnight(historyStart.toString(), timeZone) : start;
+                const importFromDay = Temporal.PlainDate.compare(from, historyStart) < 0 ? historyStart : from;
+                // Beyond the free year, only a site that opted in (or is already walking) may import from Tesla.
+                const freeFrom = today.subtract({ days: FULL_HISTORY_FREE_FILL_DAYS });
+                if (Temporal.PlainDate.compare(importFromDay, freeFrom) < 0 && !(await isFullHistoryEnabled(pool, siteId))) {
+                    return json({ error: 'Your full history loads after you choose Load history.', code: 'FULL_HISTORY_NOT_ENABLED' }, 403);
+                }
+                const importFrom = parseSiteLocalDateToMidnight(importFromDay.toString(), timeZone);
                 const missing = await planMissingWindows(site, importFrom, end);
                 if (missing.length > 0) {
                     const client = await createTeslaClientForSite(siteId, { rateLimit: 'surface' });

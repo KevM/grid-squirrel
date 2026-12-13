@@ -97,6 +97,9 @@ extension LoadTimingForecastEstimator {
         /// The forecast drives the flow over [forecastStart, forecastEnd); history elsewhere.
         let forecastStart: Date
         let forecastEnd: Date
+        /// The instant whose site-local day is day 1 of the forecast weights: the present, so the
+        /// tiers move at local midnight even when the projection starts from an older balance.
+        let today: Date
         /// Use `pv_estimate10` and the 1-in-4 week instead of the medians.
         let cautious: Bool
         static let daysPerWeekRoot = 7.0.squareRoot()
@@ -108,9 +111,10 @@ extension LoadTimingForecastEstimator {
         let boundaries: [Date]
 
         init(projection: Projection, clock: WallClock, forecastStart: Date = .distantPast, forecastEnd: Date,
-             tariffs: [LoadTimingTariffSegment], cautious: Bool = false) {
+             tariffs: [LoadTimingTariffSegment], cautious: Bool = false, today: Date? = nil) {
             self.projection = projection
             self.clock = clock
+            self.today = today ?? clock.start
             self.forecastStart = forecastStart
             self.forecastEnd = forecastEnd
             self.cautious = cautious
@@ -121,6 +125,13 @@ extension LoadTimingForecastEstimator {
             edges.append(contentsOf: intervals.flatMap { [$0.periodStart, $0.periodEnd] })
             edges.append(forecastStart)
             edges.append(forecastEnd)
+            // The forecast weight steps at local midnight, so integration splits there.
+            if case .forecast = projection {
+                for day in LoadTimingForecastEstimator.forecastWeightChangeDays {
+                    let edge = clock.siteTimeZone.startOfDay(addingDays: day, to: self.today)
+                    if edge > forecastStart, edge < forecastEnd { edges.append(edge) }
+                }
+            }
             edges.append(contentsOf: tariffs.flatMap { [$0.start, $0.end] })
             edges.sort()
             var unique: [Date] = []
@@ -139,6 +150,7 @@ extension LoadTimingForecastEstimator {
         private init(cautiousCopyOf model: FlowModel) {
             projection = model.projection
             clock = model.clock
+            today = model.today
             forecastStart = model.forecastStart
             forecastEnd = model.forecastEnd
             cautious = true
@@ -176,37 +188,70 @@ extension LoadTimingForecastEstimator {
             return false
         }
 
-        /// The household pattern (forecast window) or the grid history covers `date`.
+        /// How much of the flow at `date` comes from the forecast: the day weight by
+        /// site-local calendar days from `today`, and 0 outside the forecast
+        /// window (history carries the rest).
+        func forecastWeight(at date: Date) -> Double {
+            guard usesForecast(at: date) else { return 0 }
+            let weights = LoadTimingForecastEstimator.forecastDayWeights
+            let day = max(clock.siteTimeZone.calendarDays(from: today, to: date), 0)
+            return day < weights.count ? weights[day] : 0
+        }
+
+        private func forecastContextCovers(_ slot: PlanningSlot) -> Bool {
+            guard let home = slot.homeKw, let battery = slot.batteryNetChargeKw else { return false }
+            return home.isFinite && battery.isFinite
+        }
+
+        private func historyCovers(_ slot: PlanningSlot) -> Bool {
+            slot.gridNetExportKw?.isFinite ?? false
+        }
+
+        /// The household pattern (forecast hours) or the grid history (history hours)
+        /// covers `date`; where the sources mix, either side is enough.
         func hasContext(at date: Date) -> Bool {
             guard projection.projectsFlow else { return true }
             guard let slot = slot(at: date) else { return false }
-            if usesForecast(at: date) {
-                guard let home = slot.homeKw, let battery = slot.batteryNetChargeKw else { return false }
-                return home.isFinite && battery.isFinite
-            }
-            return slot.gridNetExportKw?.isFinite ?? false
+            guard usesForecast(at: date) else { return historyCovers(slot) }
+            return forecastContextCovers(slot) || (forecastWeight(at: date) < 1 && historyCovers(slot))
         }
 
         /// A forecast interval covers `date`, or `date` is outside the forecast window.
+        /// Where the sources mix, history can stand in for a missing interval.
         func hasForecast(at date: Date) -> Bool {
-            guard usesForecast(at: date) else { return true }
-            return interval(at: date) != nil
+            guard usesForecast(at: date), interval(at: date) == nil else { return true }
+            guard forecastWeight(at: date) < 1, let slot = slot(at: date) else { return false }
+            return historyCovers(slot)
         }
 
         /// `nil` when the forecast, household pattern or history doesn't cover `date`. `.flat` never moves.
+        /// Days 4-7 mix the two sources by `forecastWeight`; if one side is missing the other counts in full.
+        /// Past the table but inside the window, history leads and the forecast covers a site with none.
         func flow(at date: Date) -> Flow? {
             guard projection.projectsFlow else { return Flow(netExportKw: 0, physicalSurplusKw: 0) }
             guard let slot = slot(at: date) else { return nil }
-            if usesForecast(at: date) {
-                guard let interval = interval(at: date),
-                      let home = slot.homeKw, let battery = slot.batteryNetChargeKw,
-                      home.isFinite, battery.isFinite else { return nil }
-                var solar = interval.powerKw
-                if cautious, let dull = interval.cautiousPowerKw, dull.isFinite {
-                    solar += (dull - solar) * LoadTimingForecastEstimator.forecastCautiousWeight
-                }
-                return Flow(netExportKw: solar - home - battery, physicalSurplusKw: solar - home - max(battery, 0))
+            guard usesForecast(at: date) else { return historyFlow(slot) }
+            let weight = forecastWeight(at: date)
+            let history = weight < 1 ? historyFlow(slot) : nil
+            let forecast = weight > 0 || history == nil ? forecastFlow(slot, at: date) : nil
+            guard let history else { return forecast }
+            guard let forecast else { return history }
+            return Flow(netExportKw: weight * forecast.netExportKw + (1 - weight) * history.netExportKw,
+                        physicalSurplusKw: weight * forecast.physicalSurplusKw
+                            + (1 - weight) * history.physicalSurplusKw)
+        }
+
+        private func forecastFlow(_ slot: PlanningSlot, at date: Date) -> Flow? {
+            guard let interval = interval(at: date), forecastContextCovers(slot),
+                  let home = slot.homeKw, let battery = slot.batteryNetChargeKw else { return nil }
+            var solar = interval.powerKw
+            if cautious, let dull = interval.cautiousPowerKw, dull.isFinite {
+                solar += (dull - solar) * LoadTimingForecastEstimator.forecastCautiousWeight
             }
+            return Flow(netExportKw: solar - home - battery, physicalSurplusKw: solar - home - max(battery, 0))
+        }
+
+        private func historyFlow(_ slot: PlanningSlot) -> Flow? {
             guard let typical = slot.gridNetExportKw, typical.isFinite else { return nil }
             var grid = typical
             if cautious, let dull = slot.cautiousGridNetExportKw, dull.isFinite {

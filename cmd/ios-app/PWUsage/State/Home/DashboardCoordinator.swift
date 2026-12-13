@@ -112,6 +112,8 @@ final class DashboardCoordinator: ObservableObject {
     }
     /// Today's rate periods for the day chart's background; empty without a day or a rate plan.
     @Published var todayRateBands: [DayChartRateBand] = []
+    /// Median home kWh over the last 28 complete days of on-device history; `nil` under seven days.
+    @Published var usualDailyUseKwh: Double?
 
     var pollingTimerIsActive: Bool { timerTask != nil }
     var livePowerIsUnavailable: Bool { power.isUnavailable }
@@ -154,6 +156,8 @@ final class DashboardCoordinator: ObservableObject {
     /// Identity of the running timer loop, so an exiting loop clears only its own handle.
     var timerTaskToken: UUID?
     var todayTask: Task<Void, Never>?
+    /// The refresh a raise, sign-in or site switch started, until it finishes (see `waitForPendingToday`).
+    var raiseRefreshTask: Task<Void, Never>?
     /// Whether `todayTask` asked the server to import today's history (`force: true`).
     var todayTaskImportsHistory = false
     /// Counts Today requests sent, so a refresh can tell one landed while it waited.
@@ -177,7 +181,8 @@ final class DashboardCoordinator: ObservableObject {
     var historyGeneration = 0
     var planningContextCache: [String: PlanningContextCacheEntry] = [:]
     var planningContextTasks: [String: PlanningContextTask] = [:]
-    var evCalendarTask: Task<EvCalendarForecast?, Error>?
+    var evCalendarTask: Task<Bool, Never>?
+    var evCalendarRequestToken = 0
     var evCalendarLastLoadedAt: Date?
     var evPlanStore = EvPlanStore.shared
     var evTripsRequest = EvTripsRequest()
@@ -186,7 +191,7 @@ final class DashboardCoordinator: ObservableObject {
     /// Trip stops for the map: memory only, never saved or logged (Apple Maps terms).
     @Published var evMapStops: EvMapStops?
     var evMapStopsRequest = EvMapStopsRequest()
-    var evChargeNotificationScheduler: EvChargeNotificationScheduler? = EvChargeNotificationScheduler()
+    var evChargeNotificationScheduler: EvChargeNotificationScheduler? = .shared
 
     struct PlanningContextCacheEntry {
         let response: MobileLoadPlanningContextResponse
@@ -266,7 +271,7 @@ final class DashboardCoordinator: ObservableObject {
             // A glance at Control Center is not time away: age counts from when they left.
             holdStaleReadings(at: now(), seenUntil: leftForegroundAt)
             startTimer()
-            Task {
+            startRaiseRefresh { [self] in
                 guard isForeground else { return }
                 await refreshPower(force: livePowerIsVisible)
                 await refreshAll(trigger: .scheduled, revalidatingHistory: true)
@@ -301,7 +306,7 @@ final class DashboardCoordinator: ObservableObject {
         refreshSettled = false
         holdStaleReadings(at: now())
         startTimer()
-        Task { await refreshAll(trigger: .scheduled, revalidatingHistory: true) }
+        startRaiseRefresh { [self] in await refreshAll(trigger: .scheduled, revalidatingHistory: true) }
         if usesServerSolarAnalysis { Task { await refreshSolarAnalysis() } }
     }
 
@@ -324,7 +329,7 @@ final class DashboardCoordinator: ObservableObject {
         evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil
         if let scheduler = evChargeNotificationScheduler {
-            Task { await scheduler.clearAllPendingNotifications() }
+            _ = scheduler.beginClearingNotifications()
         }
         today.response = nil
         today.isRestored = false
@@ -346,52 +351,6 @@ final class DashboardCoordinator: ObservableObject {
         savings = .notReady(.noTimeline)
         savingsTimeline = nil
         todayFlowDay = nil
-    }
-
-    func selectSite(_ siteID: String) {
-        guard siteID != selectedSiteID else { return }
-        presentedSheet = nil
-        selectedSiteID = siteID
-        siteGeneration += 1
-        forecastGeneration += 1
-        cancelInFlightRequests()
-        historySync?.cancel()
-        refreshSettled = false
-        batteryHold = BatteryHoldState()
-        evCalendarError = nil
-        evCalendarLastLoadedAt = nil
-        focusedEvVehicleJobID = nil
-        requiresTeslaReconnect = false
-        requiresTeslaCommandReauthorization = false
-        today.reset()
-        power.reset()
-        bill.reset()
-        tariffs.reset()
-        savingsTimeline = nil
-        todayFlowDay = nil
-        if let site = siteStore?.snapshot.sites.first(where: { $0.id == siteID }) {
-            billingDay = site.billingDay
-        }
-        restoreCachedReadings()
-        // Checking, not "not connected": the new site's setup is read next, and
-        // until then the card waits rather than showing a forecast-free answer.
-        resetForecastEnhancement(state: .basic, connection: .checking)
-        clearSolarLayoutState()
-        reapplyLaunchSiteCheckFailure()
-        historyEnabled = true
-        layoutInvalidated = false
-        // The pattern belongs to the old site; connecting or disconnecting
-        // Solcast leaves it in place.
-        householdPattern = nil
-        forecastLoadSettled = false
-        savingsModel.reset()
-        savings = .notReady(.noTimeline)
-        // Last, so the resets above publish the old site's data while the widget still shows it.
-        if canRequestAccountData { siteStore?.selectWidgetSite(siteID) }
-        Task { await refreshTodayFlowDay() }
-        guard isForeground, canRequestAccountData else { return }
-        Task { await refreshDue() }
-        // The destination view isn't re-inserted on a site switch, so re-run the enhancement or it stays basic.
-        Task { await loadTimingDetailAppeared(surface: nil) }
+        usualDailyUseKwh = nil
     }
 }

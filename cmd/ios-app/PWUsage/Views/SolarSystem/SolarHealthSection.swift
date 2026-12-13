@@ -7,7 +7,8 @@ struct SolarHealthSection: View {
     let isLoading: Bool
     var onShowFindings: () -> Void = {}
     var onEditLayout: () -> Void = {}
-    var deepHistory: SiteDeepHistoryModel?
+    /// Only for how far back the history reaches; the Full History row has its own section.
+    var fullHistory: FullHistoryModel?
     var healthResult: SolarHealthInspection?
     var snapshot: SolarAnalysisSnapshot?
 
@@ -228,17 +229,16 @@ struct SolarHealthSection: View {
         SolarHistoryAnalyzedRow(
             report: report,
             healthResult: healthResult,
-            deepHistory: deepHistory,
+            fullHistory: fullHistory,
             snapshot: snapshot)
     }
 }
 
-/// Compact summary of what went into the health analysis (history span, clear days, weather),
-/// with inline deep-history controls only while more history can be or is being loaded.
+/// Compact summary of what went into the health analysis (history span, clear days, weather).
 private struct SolarHistoryAnalyzedRow: View {
     let report: SolarHealthReport
     let healthResult: SolarHealthInspection?
-    let deepHistory: SiteDeepHistoryModel?
+    let fullHistory: FullHistoryModel?
     let snapshot: SolarAnalysisSnapshot?
 
     var body: some View {
@@ -250,7 +250,6 @@ private struct SolarHistoryAnalyzedRow: View {
                     .foregroundStyle(.secondary)
             }
             if let snapshot { SolarAnalysisFreshnessLabel(computedAt: snapshot.computedAt) }
-            if let deepHistory { OlderHistoryControls(model: deepHistory) }
         }
     }
 
@@ -263,101 +262,75 @@ private struct SolarHistoryAnalyzedRow: View {
     private var detailParts: [String] {
         var parts: [String] = []
         if let from = snapshot?.historyFrom, let through = snapshot?.historyThrough {
-            parts.append("\(SiteDeepHistoryPresentation.format(from)) – \(SiteDeepHistoryPresentation.format(through))")
-        } else if let back = deepHistory?.status.loadedBack {
-            parts.append("Back to \(SiteDeepHistoryPresentation.format(back))")
+            parts.append("\(FullHistoryPresentation.format(from)) – \(FullHistoryPresentation.format(through))")
+        } else if let back = fullHistory?.access?.loadedBack {
+            parts.append("Back to \(FullHistoryPresentation.format(back))")
         } else if !report.changeOverTime.years.isEmpty {
             let count = report.changeOverTime.years.count
             parts.append("\(count) \(count == 1 ? "year" : "years")")
-        }
-        if snapshot == nil, let days = deepHistory?.status.daysLoaded, days > 0 {
-            parts.append("\(days) days loaded")
         }
         if let precipDays = healthResult?.precipitationDays, precipDays > 0 {
             parts.append("\(precipDays) rain/snow \(precipDays == 1 ? "day" : "days")")
         }
         if let through = snapshot?.weatherThrough {
-            parts.append("Weather through \(SiteDeepHistoryPresentation.format(through))")
+            parts.append("Weather through \(FullHistoryPresentation.format(through))")
         }
         if snapshot?.weatherComplete == false { parts.append("Weather history is incomplete") }
         return parts
     }
 }
 
-struct OlderHistoryControls: View {
-    let model: SiteDeepHistoryModel
-    @Environment(\.reconnectTesla) private var reconnectTesla
+/// The Full History row: the server's state in one quiet line, why it waits while locked, and the action
+/// that moves it along. While it loads the model re-reads the state; the finish notice replaces the line once.
+struct FullHistoryControls: View {
+    let model: FullHistoryModel
+    let installed: String?
+    let onAction: (FullHistoryPresentation.Action) -> Void
 
     var body: some View {
-        let presentation = SiteDeepHistoryPresentation(status: model.status)
-        if shouldShowHistoryStatus(model.status, presentation: presentation) {
-            deepHistoryActionView(model: model, presentation: presentation)
-        }
-    }
-
-    private func shouldShowHistoryStatus(
-        _ status: SiteDeepHistoryModel.Status,
-        presentation: SiteDeepHistoryPresentation
-    ) -> Bool {
-        if presentation.action != nil || status.isLoading { return true }
-        switch status.phase {
-        case .paused(.signIn), .unavailable:
-            return true
-        case .finished:
-            return status.loadedBack == nil
-        case .idle, .running, .waiting, .paused(.reconnectTesla):
-            return false
+        if let access = model.access {
+            let presentation = FullHistoryPresentation(access: access, installed: installed)
+            VStack(alignment: .leading, spacing: 6) {
+                // The spinner sits by the title, so the status sentence keeps the row's full width.
+                HStack(spacing: 8) {
+                    Text(FullHistoryPresentation.title)
+                        .font(.subheadline.weight(.medium))
+                    if access.state == .loading, presentation.action == nil, model.finishNotice == nil {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+                statusLine(presentation: presentation)
+                if let reason = presentation.reason {
+                    Text(reason)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let action = presentation.action {
+                    Button(title(for: action)) { onAction(action) }
+                        .font(.subheadline.weight(.medium))
+                        .disabled(model.isOptingIn)
+                }
+            }
         }
     }
 
     @ViewBuilder
-    private func deepHistoryActionView(
-        model: SiteDeepHistoryModel,
-        presentation: SiteDeepHistoryPresentation
-    ) -> some View {
-        if model.status.isLoading {
-            HStack(spacing: 8) {
-                ProgressView()
-                    .controlSize(.small)
-                Text(presentation.statusLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        } else if shouldShowNonLoadingStatus(model.status) {
-            Text(presentation.statusLine)
+    private func statusLine(presentation: FullHistoryPresentation) -> some View {
+        let line = model.finishNotice?.text ?? presentation.statusLine
+        if !line.isEmpty {
+            Text(line)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-        }
-        if let action = presentation.action {
-            actionButton(action, model: model)
-                .font(.subheadline.weight(.medium))
+                .onAppear { if model.finishNotice != nil { model.markFinishNoticeSeen() } }
         }
     }
 
-    private func shouldShowNonLoadingStatus(_ status: SiteDeepHistoryModel.Status) -> Bool {
-        switch status.phase {
-        case .paused, .unavailable:
-            true
-        case .finished:
-            status.loadedBack == nil
-        case .idle, .running, .waiting:
-            false
-        }
-    }
-
-    @ViewBuilder
-    private func actionButton(_ action: SiteDeepHistoryPresentation.Action, model: SiteDeepHistoryModel) -> some View {
+    private func title(for action: FullHistoryPresentation.Action) -> String {
         switch action {
-        case .load:
-            Button("Load More History") { model.start() }
-        case .continueLoading:
-            Button("Continue Loading") { model.start() }
-        case .stop:
-            Button("Stop") { Task { await model.stop() } }
-        case .reconnectTesla:
-            if let reconnectTesla {
-                Button("Reconnect Tesla") { Task { await reconnectTesla.perform() } }
-            }
+        case .load: "Load History"
+        case .reconnectTesla: "Reconnect Tesla"
+        case .addRatePlan: "Add Rate Plan"
         }
     }
 }

@@ -25,9 +25,11 @@ actor OpenMeteoTestTransport: OpenMeteoTransport {
 }
 
 enum OpenMeteoFixture {
-    static func body(start: Date, hours: Int = 72, missing: Bool = false) throws -> Data {
+    static func body(start: Date, hours: Int = 72, missing: Bool = false, nullFrom: Int? = nil) throws -> Data {
         let time = (0 ..< hours).map { start.addingTimeInterval(Double($0) * 3600).timeIntervalSince1970 }
-        let values: [Double?] = (0 ..< hours).map { missing && $0 == 1 ? nil : 400 }
+        let values: [Double?] = (0 ..< hours).map { index in
+            (missing && index == 1) || index >= (nullFrom ?? hours) ? nil : 400
+        }
         return try JSONEncoder().encode(OpenMeteoFixtureBody(
             utcOffsetSeconds: 0,
             units: ["time": "unixtime", "shortwave_radiation": "W/m²",
@@ -77,12 +79,79 @@ struct OpenMeteoClientTests {
         #expect(components.queryItems?.contains(where: { $0.name == "tilt" || $0.name == "azimuth" }) == false)
     }
 
-    @Test("Weather request covers yesterday through the third site-local midnight at either UTC date boundary")
+    @Test("Weather request covers yesterday through the ninth forecast day in UTC")
     func requestsEnoughUTCDays() throws {
         let url = try #require(OpenMeteoClient.url(location: SolarProviderFixture.location))
         let parts = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
         #expect(parts.queryItems?.first { $0.name == "past_days" }?.value == "2")
-        #expect(parts.queryItems?.first { $0.name == "forecast_days" }?.value == "4")
+        #expect(parts.queryItems?.first { $0.name == "forecast_days" }?.value == "9")
+    }
+
+    /// A week-horizon response with its window (now to the end of tomorrow) and `keepingThrough`.
+    private struct WeekResponse {
+        let weather: OpenMeteoWeather
+        let now: Date
+        let end: Date
+        let keepingThrough: Date
+    }
+
+    /// Window: now (Dec 12 10:00 Chicago) to the end of tomorrow. Open-Meteo starts at UTC midnight
+    /// Dec 11 and carries 264 hours (2 past + 9 forecast UTC days).
+    private static func weekResponse(nullFrom: Int? = nil) async throws -> WeekResponse {
+        let now = SolarProviderFixture.date("2026-12-12 10:00:00")
+        let utcStart = SolarProviderFixture.date("2026-12-11 00:00:00", in: .gmt)
+        let transport = OpenMeteoTestTransport(
+            body: try OpenMeteoFixture.body(start: utcStart, hours: 264, nullFrom: nullFrom))
+        let weather = try await OpenMeteoClient(transport: transport).forecast(location: SolarProviderFixture.location)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = SolarProviderFixture.chicago
+        let end = try #require(calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: now)))
+        let keepingThrough = try #require(calendar.date(byAdding: .day, value: 8, to: calendar.startOfDay(for: now)))
+        return WeekResponse(weather: weather, now: now, end: end, keepingThrough: keepingThrough)
+    }
+
+    @Test("Parses a nine-day response of 264 hourly rows")
+    func parsesNineForecastDays() async throws {
+        let start = SolarProviderFixture.date("2026-12-10 00:00:00", in: .gmt)
+        let transport = OpenMeteoTestTransport(body: try OpenMeteoFixture.body(start: start, hours: 264))
+        let weather = try await OpenMeteoClient(transport: transport).forecast(location: SolarProviderFixture.location)
+        let window = DateInterval(start: start.addingTimeInterval(3600), end: start.addingTimeInterval(263 * 3600))
+        let intervals = try weather.intervals(
+            layout: SolarProviderFixture.layout(), location: SolarProviderFixture.location, window: window)
+        #expect(intervals.last?.periodEnd == window.end)
+    }
+
+    @Test("Keeps hours through keepingThrough, beyond the window end")
+    func keepsHoursThroughKeepingThrough() async throws {
+        let response = try await Self.weekResponse()
+        let intervals = try response.weather.intervals(
+            layout: SolarProviderFixture.layout(), location: SolarProviderFixture.location,
+            window: DateInterval(start: response.now, end: response.end),
+            siteTimeZone: SiteTimeZone(SolarProviderFixture.chicago), keepingThrough: response.keepingThrough)
+        #expect(intervals.last?.periodEnd == response.keepingThrough)
+    }
+
+    @Test("Radiation missing after the window end does not reject and stops at the last complete hour")
+    func missingHoursAfterWindowDoNotReject() async throws {
+        // Index 79 is 07:00 UTC Dec 14, the first hour after the window end (06:00 UTC).
+        let response = try await Self.weekResponse(nullFrom: 79)
+        let intervals = try response.weather.intervals(
+            layout: SolarProviderFixture.layout(), location: SolarProviderFixture.location,
+            window: DateInterval(start: response.now, end: response.end),
+            siteTimeZone: SiteTimeZone(SolarProviderFixture.chicago), keepingThrough: response.keepingThrough)
+        #expect(intervals.last?.periodEnd == response.end)
+    }
+
+    @Test("Radiation missing inside the window still rejects the response")
+    func missingRequiredHourStillRejects() async throws {
+        // Index 60 is 12:00 UTC Dec 13, well inside the window.
+        let response = try await Self.weekResponse(nullFrom: 60)
+        #expect(throws: OpenMeteoClientError.invalidResponse) {
+            try response.weather.intervals(
+                layout: SolarProviderFixture.layout(), location: SolarProviderFixture.location,
+                window: DateInterval(start: response.now, end: response.end),
+                siteTimeZone: SiteTimeZone(SolarProviderFixture.chicago), keepingThrough: response.keepingThrough)
+        }
     }
 
     @Test func radiationBelongsToPrecedingHour() async throws {

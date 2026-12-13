@@ -74,7 +74,7 @@ enum AppLaunchMaintenance {
         guard let support else { return }
         let retired = [
             "SiteHistoryOnboarding", "SolarLayout-reveals.json", "SolarLayout-unsynced.json",
-            "SolarLayout", "SolarSetupUploads.json"
+            "SolarLayout", "SolarSetupUploads.json", "SiteDeepHistory"
         ]
         for name in retired {
             try? fileManager.removeItem(at: support.appendingPathComponent(name))

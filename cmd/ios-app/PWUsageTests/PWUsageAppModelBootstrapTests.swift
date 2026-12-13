@@ -22,7 +22,8 @@ extension PWUsageAppModelTests {
         #expect(model.selectedSiteID == "site-1")
         #expect(model.coordinator?.selectedSiteID == "site-1")
         #expect(api.todaySiteIDs == ["site-1"])
-        #expect(api.billSiteIDs == ["site-1"])
+        // The sign-in Smart Shift warm-up waits for the launch refresh, so the bill is priced once.
+        try await staysTrue { api.billSiteIDs == ["site-1"] }
     }
 
     @Test("Site selection persists and does not refetch site list")

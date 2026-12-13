@@ -23,6 +23,14 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   screens, inline live-refresh failures, background refresh exceptions.
 - `/api/site/[id]/power` and `/api/site/[id]/days/today/refresh`: request outcome/duration, today's
   refresh outcome (`mobile.history.checked`) and Tesla refresh events.
+- `/api/site/[id]/activity` (POST): request outcome/duration only (no success event). The
+  web dashboard counts the same day without a route, so a failed count or scan start shows up as
+  `site.activity.failed` (`warn`, `siteId` and the error) from either path.
+- `/api/site/[id]/history/access` (GET): request outcome/duration only. Read-only: it never counts a day
+  or starts a scan; the loading card polls it every 90 seconds while the tab is visible.
+- `/api/site/[id]/history/opt-in` (POST): request outcome/duration. `site.history.opted-in` (`info`,
+  `siteId` and `activeDays`) when the opt-in sets the column; a retry or a site not in the `available`
+  state logs nothing.
 - `/auth/tesla-callback`: sign-in outcome, request completion/redirect/failure.
 - All `/api/cron/*` routes: request outcomes, job summaries and failures.
 - Tesla refreshes inside those routes: start/success/failure, lock contention,
@@ -139,7 +147,8 @@ partial progress can reach Axiom even when a later operation times out. The
 existing network deadline, redaction, and per-invocation event cap still apply;
 checkpoints do not guarantee delivery or increase the cap.
 
-Each invocation exports at most 200 events; arrays, object depth, field counts and
+Each invocation exports at most 200 events, plus its closing `request.*` or `page.*` event, which is
+always exported and carries `['data']['droppedEvents']` when the cap left events out; arrays, object depth, field counts and
 string length are bounded. Export uses a 2.5-second shared network deadline per
 batch (SDK retry delays can add time). Delivery is best effort: function timeouts,
 network errors, rate limits and quota exhaustion can lose Axiom events. These
@@ -216,6 +225,14 @@ After measuring normal volume, configure Axiom monitors for an unusual increase
 in confirmed reconnect-required transitions, unknown refresh outcomes, guarded-save
 failures, failed cron requests and TRMNL errors. Monitor rules and
 notification destinations are account configuration, not installed by this code.
+
+Cron coverage today: **pwusage - Cron job failures** alerts on any failed cron
+request, 5xx or 401 (a `CRON_SECRET` mismatch). **pwusage - Cron heartbeat
+missing** alerts when `heal-gaps` (5 h), `archive-history` (26 h) or `check-users`
+(26 h) has not completed a request. `heal-gaps` and `check-users` run on every tick;
+`archive-history` runs at least once a day (its gate waits 23 hours after a pass with
+nothing to do). Their silence means the shared pg_cron → pg_net → Vault URL path stopped. The gated jobs normally go
+quiet when their queue is empty, so they are not heartbeat-monitored themselves.
 
 References: https://axiom.co/docs/send-data/nextjs and
 https://nextjs.org/docs/app/api-reference/functions/after.

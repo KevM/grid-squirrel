@@ -20,6 +20,25 @@ extension SolarHistoryStore {
     /// Energy flows for every stored day in `[startDate, endDate]`, or `nil` when any day in range
     /// lacks one of the four flow series. Gaps inside `batterySoc` are normal and never mark a day unready.
     func flowDays(scope: SolarForecastSiteScope, from startDate: Date, to endDate: Date) throws -> [EnergyFlowDay]? {
+        try flowRows(scope: scope, from: startDate, to: endDate, skippingIncomplete: false)
+    }
+
+    /// The same days as `flowDays`, leaving out any day that lacks a flow series instead of failing the
+    /// whole range, so one solar-only day cannot hide the complete days around it.
+    func flowDaysSkippingIncomplete(
+        scope: SolarForecastSiteScope,
+        from startDate: Date,
+        to endDate: Date
+    ) throws -> [EnergyFlowDay] {
+        try flowRows(scope: scope, from: startDate, to: endDate, skippingIncomplete: true) ?? []
+    }
+
+    private func flowRows(
+        scope: SolarForecastSiteScope,
+        from startDate: Date,
+        to endDate: Date,
+        skippingIncomplete: Bool
+    ) throws -> [EnergyFlowDay]? {
         let state = try load(scope)
         let daysInRange = state.days
             .filter { $0.dayStart >= startDate && $0.dayStart <= endDate }
@@ -33,6 +52,7 @@ extension SolarHistoryStore {
                   let grid = stored.grid,
                   let battery = stored.battery,
                   let soc = stored.soc else {
+                if skippingIncomplete { continue }
                 return nil
             }
             result.append(EnergyFlowDay(

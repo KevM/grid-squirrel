@@ -65,6 +65,28 @@ struct OpenMeteoProviderTests {
         #expect(await harness.transport.requests.count == 2)
     }
 
+    @Test("Week-horizon cache revision is tagged without changing the fingerprint")
+    func cacheRevisionTagsWeekHorizon() async throws {
+        let now = SolarProviderFixture.date("2026-12-12 10:00:00")
+        let harness = OpenMeteoHarness(clock: MutableSolarClock(now), body: Data())
+        let configuration = await harness.provider.configuration(for: SolarProviderFixture.request(now: now))
+        #expect(configuration.cacheRevision.hasSuffix("@week"))
+        // Captured before the week-horizon change: history and correction keys depend on it.
+        #expect(configuration.fingerprint == "e1a6b63ed6aaeeac926b92f054932f98540285174000308c989ed39fce5146cd")
+    }
+
+    @Test("A refresh keeps forecast hours through day seven")
+    func keepsWeekOfForecastHours() async throws {
+        let now = SolarProviderFixture.date("2026-12-12 10:00:00")
+        let start = SolarProviderFixture.date("2026-12-11 00:00:00", in: .gmt)
+        let body = try OpenMeteoFixture.body(start: start, hours: 264)
+        let harness = OpenMeteoHarness(clock: MutableSolarClock(now), body: body)
+        let result = await harness.provider.refresh(SolarProviderFixture.request(now: now))
+        #expect(result.outcome == .refreshed)
+        // Start of the 8th local day after today: Dec 20 00:00 Chicago.
+        #expect(result.batch?.coverage.end == SolarProviderFixture.date("2026-12-20 00:00:00"))
+    }
+
     @Test func rateLimitDefersNextAttempt() async throws {
         let now = SolarProviderFixture.date("2026-10-28 09:00:00")
         let clock = MutableSolarClock(now)

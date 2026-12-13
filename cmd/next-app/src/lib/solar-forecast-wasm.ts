@@ -63,6 +63,7 @@ export interface SolarForecastCorrectInput {
     acClipKw?: number | null;
     sameDayPastForecast: SolarForecastHourEnergy[];
     dayAheadPastForecast: SolarForecastHourEnergy[];
+    laterDaysPastForecast: SolarForecastHourEnergy[];
     actuals: SolarActualsHourDTO[];
 }
 
@@ -75,6 +76,7 @@ export interface SolarForecastCorrectionDTO {
 export interface SolarForecastCorrectOutput {
     sameDay: SolarForecastCorrectionDTO;
     dayAhead: SolarForecastCorrectionDTO;
+    laterDays: SolarForecastCorrectionDTO;
     intervals: SolarForecastIntervalDTO[];
 }
 
@@ -110,6 +112,9 @@ export async function correctSolarForecastWasm(
     for (const item of input.dayAheadPastForecast) {
         if (item.hourStartSec < startSec) startSec = item.hourStartSec;
     }
+    for (const item of input.laterDaysPastForecast) {
+        if (item.hourStartSec < startSec) startSec = item.hourStartSec;
+    }
     let endSec = Math.max(input.nowSec, input.fetchedAtSec);
     for (const interval of input.intervals) {
         if (interval.periodStart < startSec) startSec = interval.periodStart;
@@ -127,6 +132,10 @@ export async function correctSolarForecastWasm(
             energyWh: item.energyWh,
         })),
         dayAheadPastForecast: input.dayAheadPastForecast.map(item => ({
+            hourStart: item.hourStartSec,
+            energyWh: item.energyWh,
+        })),
+        laterDaysPastForecast: input.laterDaysPastForecast.map(item => ({
             hourStart: item.hourStartSec,
             energyWh: item.energyWh,
         })),

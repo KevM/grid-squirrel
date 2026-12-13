@@ -1,32 +1,44 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
 import type { SolarAnalysisSnapshot } from '@/lib/solar-analysis-contract';
 import { SavingsResults } from './SavingsResults';
+
+/** How often the results are re-read while they predate the full history's finish. */
+export const SNAPSHOT_RECHECK_MS = 60_000;
+/** The server recomputes within minutes; the re-reads stop after half an hour either way. */
+const MAX_SNAPSHOT_RECHECKS = 30;
+
+async function fetchSnapshot(siteId: string, signal: AbortSignal): Promise<SolarAnalysisSnapshot | null> {
+    const response = await fetch(`/api/site/${encodeURIComponent(siteId)}/solar-analysis`, { signal });
+    if (!response.ok) throw new Error('Snapshot request failed');
+    return (await response.json() as { snapshot: SolarAnalysisSnapshot | null }).snapshot;
+}
 
 type SnapshotState = { status: 'loading' | 'error' } | {
     status: 'loaded';
     snapshot: SolarAnalysisSnapshot | null;
 };
 
-export function SolarAnalysisPanels({ siteId, timeZone, surface }: {
+export function SolarAnalysisPanels({ siteId, timeZone, surface, historyNote, freshAfter }: {
     siteId: string;
     timeZone: string;
     surface: 'bill' | 'solar';
+    /** The gate line for where coverage starts after the install date; shown in Savings and Payback. */
+    historyNote?: ReactNode;
+    /** When the full history finished loading: results computed before it are re-read until newer ones arrive. */
+    freshAfter?: string | null;
 }) {
     const [state, setState] = useState<SnapshotState>({ status: 'loading' });
     const [attempt, setAttempt] = useState(0);
+    const [rechecks, setRechecks] = useState<{ for: string; count: number } | null>(null);
 
     useEffect(() => {
         const controller = new AbortController();
-        void fetch(`/api/site/${encodeURIComponent(siteId)}/solar-analysis`, { signal: controller.signal })
-            .then(async response => {
-                if (!response.ok) throw new Error('Snapshot request failed');
-                return await response.json() as { snapshot: SolarAnalysisSnapshot | null };
-            })
-            .then(({ snapshot }) => {
+        void fetchSnapshot(siteId, controller.signal)
+            .then(snapshot => {
                 if (!controller.signal.aborted) setState({ status: 'loaded', snapshot });
             })
             .catch(() => {
@@ -34,6 +46,31 @@ export function SolarAnalysisPanels({ siteId, timeZone, surface }: {
             });
         return () => controller.abort();
     }, [siteId, attempt]);
+
+    // Results that predate the finish are re-read in the background; the shown ones stay until newer arrive.
+    const loadedAt = state.status === 'loaded' ? state.snapshot?.computedAt ?? null : undefined;
+    const recheckCount = rechecks !== null && rechecks.for === freshAfter ? rechecks.count : 0;
+    useEffect(() => {
+        if (!freshAfter || loadedAt === undefined) return undefined;
+        if (loadedAt !== null && Date.parse(loadedAt) >= Date.parse(freshAfter)) return undefined;
+        if (recheckCount >= MAX_SNAPSHOT_RECHECKS) return undefined;
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+            // The count moves only once the read is done, so the re-render it causes cancels nothing.
+            void fetchSnapshot(siteId, controller.signal)
+                .then(snapshot => {
+                    if (!controller.signal.aborted && snapshot) setState({ status: 'loaded', snapshot });
+                })
+                .catch(() => undefined)
+                .finally(() => {
+                    if (!controller.signal.aborted) setRechecks({ for: freshAfter, count: recheckCount + 1 });
+                });
+        }, SNAPSHOT_RECHECK_MS);
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
+    }, [siteId, freshAfter, loadedAt, recheckCount]);
 
     const reload = () => {
         setState({ status: 'loading' });
@@ -61,7 +98,7 @@ export function SolarAnalysisPanels({ siteId, timeZone, surface }: {
     return (
         <div className="space-y-4">
             {surface === 'solar' && <PanelHealth snapshot={snapshot} />}
-            <SavingsResults snapshot={snapshot} timeZone={timeZone} surface={surface} />
+            <SavingsResults snapshot={snapshot} timeZone={timeZone} surface={surface} historyNote={historyNote} />
             <p className="text-sm text-slate-700 dark:text-slate-300">
                 Updated <time dateTime={snapshot.computedAt}>{updated}</time>
                 {snapshot.historyFrom && snapshot.historyThrough && <> · History {snapshot.historyFrom} to {snapshot.historyThrough}</>}

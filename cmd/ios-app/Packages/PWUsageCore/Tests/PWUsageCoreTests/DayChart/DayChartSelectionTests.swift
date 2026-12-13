@@ -15,7 +15,7 @@ struct DayChartSelectionTests {
         dayStart.addingTimeInterval(Double(hour * 3600 + minute * 60))
     }
 
-    /// Readings from midnight through 10:00, now at 10:00, and a forecast of 1 kW from 9:00 to 12:00
+    /// Readings from midnight through 10:00, now at 10:00, and a forecast of 1 kW from 7:00 to 12:00
     /// then 3 kW from 12:00 to 15:00.
     private static func model() -> DayChartModel {
         let slots = 10 * 12 + 1
@@ -27,7 +27,7 @@ struct DayChartSelectionTests {
         return DayChartModel(
             day: day,
             forecast: [
-                SolarForecastInterval(periodStart: at(9), periodEnd: at(12), powerKw: 1),
+                SolarForecastInterval(periodStart: at(7), periodEnd: at(12), powerKw: 1),
                 SolarForecastInterval(periodStart: at(12), periodEnd: at(15), powerKw: 3)
             ],
             now: at(10), timeZone: zone
@@ -39,7 +39,7 @@ struct DayChartSelectionTests {
         let selection = Self.model().selection(at: Self.at(13, 2))
         #expect(selection.time == Self.at(13))
         #expect(selection.point == nil)
-        #expect(selection.forecastKw == 3)
+        #expect(abs((selection.forecastKw ?? 0) - 2.75) < 1e-9)
     }
 
     @Test("Over readings, the selection carries the reading and the forecast for that time")
@@ -62,5 +62,25 @@ struct DayChartSelectionTests {
         let model = Self.model()
         #expect(model.selection(at: Self.at(20)).time == model.axisEnd)
         #expect(model.selection(at: Self.dayStart.addingTimeInterval(-600)).time == Self.dayStart)
+    }
+
+    @Test("The forecast reads linearly between neighbouring points, so it matches the line")
+    func selectionInterpolatesForecast() {
+        let day = EnergyFlowDay(
+            day: "2026-11-10", dayStart: Self.dayStart,
+            solarWh: Array(repeating: 100, count: 12 * 12), loadWh: [], gridWh: [], batteryWh: [], batterySoc: []
+        )
+        let model = DayChartModel(
+            day: day,
+            forecast: [
+                SolarForecastInterval(periodStart: Self.at(9), periodEnd: Self.at(10), powerKw: 2),
+                SolarForecastInterval(periodStart: Self.at(10), periodEnd: Self.at(11), powerKw: 4)
+            ],
+            now: Self.at(10), timeZone: Self.zone
+        )
+        #expect(model.selection(at: Self.at(9, 30)).forecastKw == 2)
+        #expect(model.selection(at: Self.at(10, 30)).forecastKw == 4)
+        #expect(model.selection(at: Self.at(10)).forecastKw == 3)
+        #expect(model.selection(at: Self.at(9)).forecastKw == nil)
     }
 }

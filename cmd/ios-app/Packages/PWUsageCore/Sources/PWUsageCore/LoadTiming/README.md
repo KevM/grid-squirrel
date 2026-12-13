@@ -5,7 +5,8 @@ projections, `ActiveLoadTimingProjection` (active tariff label and active-period
 from tariffs, cycle bill, and today's flow delta), and `SmartShiftEvaluator`, which picks the projection (solar forecast, then grid history,
 then flat). The planner stops at a tariff name change because the next plan has a different billing
 balance. It also stops at a changed rate inside the same period because it prices each balance with
-one buy/sell pair. `SmartShiftDiagnostics` records a pass as JSON and replays it offline.
+one buy/sell pair. The solar forecast drives days 1-3 of the 7-day window, then mixes with grid history
+(`forecastDayWeights`: 0.75 on days 4-5, 0.5 on days 6-7, by site-local day from now). `SmartShiftDiagnostics` records a pass as JSON and replays it offline.
 `SiteJob`, `SiteJobsSnapshot` and `SiteJobRequest` are the wire model for the server's Jobs API
 (`/api/site/[id]/jobs`), mirroring the web's `SiteLoadProfile`.
 `JobsSyncState` holds the optimistic-sync rules (confirmed list, pending requests, rollback) and

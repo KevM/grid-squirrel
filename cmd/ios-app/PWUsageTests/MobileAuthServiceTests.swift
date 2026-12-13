@@ -330,9 +330,14 @@ final class FakeMobileAuthAPI: MobileAuthAPI {
         cookieEvents.append("set")
     }
 
-    func logout() async throws {
+    func logout(credential: MobileSessionCredential?) async throws {
         logoutCount += 1
         if let logoutError { throw logoutError }
+    }
+
+    func takeSiteAuthCookie() -> MobileSessionCredential? {
+        clearSiteAuthCookie()
+        return nil
     }
 
     func clearSiteAuthCookie() {

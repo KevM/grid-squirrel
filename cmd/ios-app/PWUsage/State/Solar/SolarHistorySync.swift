@@ -2,8 +2,8 @@ import Foundation
 import PWUsageCore
 
 /// Brings the selected site's recent solar history to the phone for the forecast, Solar Health and
-/// Savings. A second call for the same site joins the sync already running, and a sync that finds
-/// history disabled says so through `onHistoryDisabled`.
+/// Savings. A second call for the same site joins the sync already running. A sync that finds
+/// history disabled says so through `onHistoryDisabled`, and one that stores new days through `onSynced`.
 @MainActor
 final class SolarHistorySync {
     let history: SolarHistoryStore
@@ -11,6 +11,7 @@ final class SolarHistorySync {
     private let now: () -> Date
     private var inFlight: (scope: SolarForecastSiteScope, task: Task<SolarHistorySyncResult, Error>)?
     var onHistoryDisabled: ((SolarForecastSiteScope) -> Void)?
+    var onSynced: ((SolarForecastSiteScope) -> Void)?
 
     init(history: SolarHistoryStore, api: any SiteDaysAPI, now: @escaping () -> Date = Date.init) {
         self.history = history
@@ -31,7 +32,10 @@ final class SolarHistorySync {
         }
         do {
             let result = try await task.value
-            if case .disabled = result { onHistoryDisabled?(scope) }
+            switch result {
+            case .disabled: onHistoryDisabled?(scope)
+            case .synced: onSynced?(scope)
+            }
             return result
         } catch {
             return nil

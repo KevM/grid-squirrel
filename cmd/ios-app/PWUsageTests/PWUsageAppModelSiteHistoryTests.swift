@@ -18,7 +18,12 @@ private final class OnboardingAppAPI: PWUsageApplicationAPI {
         MobileSessionCredential(cookies: [])
     }
     func store(_ credential: MobileSessionCredential) {}
-    func logout() async throws {}
+    func logout(credential: MobileSessionCredential?) async throws {}
+    func takeSiteAuthCookie() -> MobileSessionCredential? {
+        clearSiteAuthCookie()
+        return nil
+    }
+
     func clearSiteAuthCookie() {}
 }
 
@@ -28,7 +33,7 @@ struct PWUsageAppModelSiteHistoryTests {
     private let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 
     private func makeLifecycle() -> SiteHistoryLifecycle {
-        SiteHistoryLifecycle()
+        SiteHistoryLifecycle(fullHistory: FullHistoryModel(api: FakeFullHistoryAPI()))
     }
 
     /// The server's body for every site, cut from the shared fixture.
@@ -114,7 +119,7 @@ struct PWUsageAppModelSiteHistoryTests {
         #expect(lifecycle.lastScope == nil)
     }
 
-    @Test("The banner opens Solar System in Settings, at the location step when asked")
+    @Test("The banner opens Solar System in Settings, at the location step or the Full History row when asked")
     func openSolarSystem() throws {
         let model = try makeModel(siteHistory: makeLifecycle())
         model.openSolarSystem()
@@ -122,6 +127,8 @@ struct PWUsageAppModelSiteHistoryTests {
         #expect(model.settingsPath == [.solarSystem()])
         model.openSolarSystem(focusingLocation: true)
         #expect(model.settingsPath == [.solarSystem(.root(startsAtLocation: true))])
+        model.openSolarSystem(focusingFullHistory: true)
+        #expect(model.settingsPath == [.solarSystem(.root(focusesFullHistory: true))])
         model.resetNavigation()
         #expect(model.settingsPath.isEmpty)
     }

@@ -37,7 +37,8 @@ struct DashboardView: View {
     }
 
     var body: some View {
-        ScrollView {
+        let week = weekSolarOutlook(tick: clock)
+        return ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 staleNotice
                 if usesTwoColumns {
@@ -45,6 +46,12 @@ struct DashboardView: View {
                         GridRow {
                             liveSection.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             todaySection.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        }
+                        if let week {
+                            GridRow {
+                                weekSolarSection(week).frame(maxWidth: .infinity, alignment: .topLeading)
+                                    .gridCellColumns(2)
+                            }
                         }
                         GridRow {
                             billNavigation.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -57,6 +64,7 @@ struct DashboardView: View {
                 } else {
                     liveSection
                     todaySection
+                    if let week { weekSolarSection(week) }
                     billNavigation
                     loadTimingNavigation
                 }
@@ -227,7 +235,7 @@ struct DashboardView: View {
         return TodayEnergyPresentation.applying(sparklines, to: tiles)
     }
 
-    /// Solar and usage so far today, under the tiles; opens the day screen. Only once readings exist.
+    /// Today's power preview under the tiles; opens the day screen. Only once readings exist.
     @ViewBuilder private var todayChartPreview: some View {
         if let day = coordinator.todayFlowDay, let timeZone = TimeZone(identifier: siteTimeZone) {
             let model = DayChartModel(
@@ -238,12 +246,24 @@ struct DashboardView: View {
                 NavigationLink {
                     DayEnergyView(coordinator: coordinator)
                 } label: {
-                    HStack(alignment: .center, spacing: 8) {
-                        DayEnergyChart(model: model, timeZone: timeZone, compact: true)
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Divider()
+                        HStack {
+                            Text("Today's chart")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
+                        }
+                        DayEnergyChart(
+                            model: model,
+                            timeZone: timeZone,
+                            compact: true,
+                            rateBands: coordinator.todayRateBands
+                        )
                     }
                     .padding(.top, 12)
                     .contentShape(Rectangle())

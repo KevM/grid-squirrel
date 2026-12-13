@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import Image from 'next/image';
 import Link from 'next/link';
 import QRCode from 'qrcode';
 
+import { PhoneFrame } from '@/components/phone-frame';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
@@ -45,7 +45,7 @@ const SCREENSHOTS: Screenshot[] = [
     },
     {
         src: '/ios/smart-shift.png',
-        alt: 'The Smart Shift screen recommending charging the car at 5:49 PM for about $5.60 less than starting now',
+        alt: 'The Smart Shift screen for Family SUV showing a 45% battery charging to 80%, recommending plugging in at 2:52 PM to save about $6.12, and a map of upcoming trips',
         title: 'Smart Shift',
         caption: 'Find the cheapest time to start a job, like charging the car, and about how much you save.',
     },
@@ -54,7 +54,7 @@ const SCREENSHOTS: Screenshot[] = [
 const EXTRAS: { title: string; body: string }[] = [
     {
         title: 'Battery Saver',
-        body: 'Saves your Powerwall charge for when rates spike, then restores your previous backup reserve.',
+        body: 'Keeps a big job, like charging the car, from running down your Powerwall.',
     },
     {
         title: 'Widgets and Live Activities',
@@ -77,22 +77,6 @@ async function makeJoinQrSvg(): Promise<string> {
         errorCorrectionLevel: 'M',
         color: { dark: '#000000', light: '#ffffff' },
     });
-}
-
-function PhoneFrame({ src, alt, priority = false }: { src: string; alt: string; priority?: boolean }) {
-    return (
-        <div className="mx-auto w-full max-w-[16rem] rounded-[2.25rem] border border-gray-300 bg-gray-900 p-1.5 shadow-xl dark:border-gray-700">
-            <Image
-                src={src}
-                alt={alt}
-                width={660}
-                height={1434}
-                sizes="(min-width: 768px) 16rem, 70vw"
-                className="h-auto w-full rounded-[1.85rem]"
-                priority={priority}
-            />
-        </div>
-    );
 }
 
 function JoinButton() {

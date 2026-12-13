@@ -17,6 +17,9 @@ public actor OpenMeteoProvider: SolarForecastProviding {
         attributionURL: URL(string: "https://open-meteo.com/")
     )
 
+    /// Hours are kept through the start of this local day after today: the end of day seven.
+    static let keptForecastDays = 8
+
     public static let requestLedger = SolarForecastRequestLedger(
         file: ProtectedSolarForecastFile(name: "open-meteo-ledger.json", backgroundAccessible: true)
     )
@@ -67,8 +70,10 @@ public actor OpenMeteoProvider: SolarForecastProviding {
             request.siteTimeZone.identifier])
         let detected = layout.detectedAt.map { String($0.timeIntervalSince1970) } ?? "none"
         let revision = layout.isManual ? "manual@\(detected)" : detected
+        // The "@week" tag refetches batches cached by the older four-day request without
+        // touching the fingerprint, which keys history and correction.
         return SolarForecastConfiguration(
-            readiness: .ready, fingerprint: fingerprint, cacheRevision: "\(fingerprint)@\(revision)"
+            readiness: .ready, fingerprint: fingerprint, cacheRevision: "\(fingerprint)@\(revision)@week"
         )
     }
 
@@ -221,9 +226,12 @@ public actor OpenMeteoProvider: SolarForecastProviding {
         do {
             try Task.checkCancellation()
             let weather = try await client.forecast(location: location)
+            let keepingThrough = SiteTimeZone(request.siteTimeZone).startOfDay(
+                addingDays: Self.keptForecastDays, to: request.window.start)
             let intervals = try weather.intervals(
                 layout: layout, location: location, window: request.window,
-                siteTimeZone: SiteTimeZone(request.siteTimeZone), retainingAdjacentDays: true)
+                siteTimeZone: SiteTimeZone(request.siteTimeZone), retainingAdjacentDays: true,
+                keepingThrough: keepingThrough)
             try Task.checkCancellation()
             let now = clock.now()
             guard fetchGeneration == generation, revisions[request.scope] == configuration.cacheRevision else {

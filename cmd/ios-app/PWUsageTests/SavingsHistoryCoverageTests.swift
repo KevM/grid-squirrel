@@ -9,72 +9,84 @@ struct SavingsHistoryCoverageTests {
     /// Nov 18, 2025, local midnight.
     private static let firstStored = Date(timeIntervalSince1970: 1_763_445_600)
 
-    private static func status(
-        _ phase: SiteDeepHistoryPhase, loadedBack: String? = nil
-    ) -> SiteDeepHistoryModel.Status {
-        .init(phase: phase, loadedBack: loadedBack, daysLoaded: loadedBack == nil ? 0 : 30)
+    private static func access(
+        _ state: HistoryAccess.State, activeDays: Int = 20, blockedBy: HistoryAccess.Blocker? = nil
+    ) -> HistoryAccess {
+        HistoryAccess(
+            state: state, activeDays: activeDays, daysNeeded: 14, availableOn: nil, blockedBy: blockedBy,
+            historyStart: "2023-03-03", loadedBack: nil, progress: nil, completedAt: nil)
     }
 
-    private static func coverage(_ status: SiteDeepHistoryModel.Status?) -> SavingsHistoryCoverage {
-        SavingsHistoryCoverage(firstStoredDay: firstStored, olderHistory: status)
+    private static func coverage(_ access: HistoryAccess?) -> SavingsHistoryCoverage {
+        SavingsHistoryCoverage(firstStoredDay: firstStored, fullHistory: access)
     }
 
-    @Test("Only a finished walk, or no walk to run, counts as the whole history")
+    @Test("Only a covered site, or no access to show, counts as the whole history")
     func completeness() {
-        #expect(Self.coverage(Self.status(.finished, loadedBack: "2023-11-14")) == .complete)
-        #expect(Self.coverage(nil) == .complete, "Demo and signed-out sites have no walk")
-        #expect(SavingsHistoryCoverage(firstStoredDay: nil, olderHistory: Self.status(.idle)) == .complete)
-        #expect(Self.coverage(Self.status(.running)) == .loading(since: Self.firstStored))
-        #expect(Self.coverage(Self.status(.waiting(until: .now))) == .loading(since: Self.firstStored))
-        #expect(Self.coverage(Self.status(.idle)) == .partial(since: Self.firstStored, action: .load))
-        #expect(Self.coverage(Self.status(.idle, loadedBack: "2025-06-01"))
-            == .partial(since: Self.firstStored, action: .continueLoading))
-        #expect(Self.coverage(Self.status(.paused(.reconnectTesla)))
-            == .partial(since: Self.firstStored, action: .reconnectTesla))
-        #expect(Self.coverage(Self.status(.unavailable)) == .partial(since: Self.firstStored, action: nil))
+        #expect(Self.coverage(Self.access(.covered)) == .complete)
+        #expect(Self.coverage(nil) == .complete, "Demo and signed-out sites have no access state")
+        #expect(SavingsHistoryCoverage(firstStoredDay: nil, fullHistory: Self.access(.available)) == .complete)
+        #expect(Self.coverage(Self.access(.loading)) == .loading(since: Self.firstStored))
+        #expect(Self.coverage(Self.access(.available)) == .partial(since: Self.firstStored, line: nil, action: .load))
+        #expect(Self.coverage(Self.access(.loading, blockedBy: .tesla)) == .partial(
+            since: Self.firstStored, line: "Your full history loads after you reconnect Tesla.",
+            action: .reconnectTesla))
+        #expect(Self.coverage(Self.access(.locked, blockedBy: .ratePlan)) == .partial(
+            since: Self.firstStored, line: "Add your rate plan to load your full history.", action: .addRatePlan))
+        #expect(Self.coverage(Self.access(.locked, blockedBy: .noData))
+            == .partial(since: Self.firstStored, line: nil, action: nil))
     }
 
-    @Test("Lifetime is named for what it covers until the whole history is on the phone")
+    @Test("Lifetime is named for what it covers until the whole history is stored")
     func titlesAndNotes() {
         #expect(SavingsHistoryCoverage.complete.lifetimeTitle(timeZone: Self.zone) == "Lifetime")
         #expect(SavingsHistoryCoverage.complete.note == nil)
-        let loading = Self.coverage(Self.status(.running))
+        let loading = Self.coverage(Self.access(.loading))
         #expect(loading.lifetimeTitle(timeZone: Self.zone) == "Since Nov 18, 2025")
-        #expect(loading.note == "Older history is loading, so this covers only the days loaded so far.")
+        #expect(loading.note == "Your full history is loading, so this covers only the days loaded so far.")
         #expect(loading.actionTitle == nil)
-        let partial = Self.coverage(Self.status(.idle))
-        #expect(partial.note == "This covers only the history on this phone. Load older history to see your lifetime.")
-        #expect(partial.actionTitle == "Load Older History")
-        #expect(Self.coverage(Self.status(.idle, loadedBack: "2025-06-01")).actionTitle == "Continue Loading")
-        let reconnect = Self.coverage(Self.status(.paused(.reconnectTesla)))
-        #expect(reconnect.note == "This covers only the history on this phone. Reconnect Tesla to load the rest.")
+        let available = Self.coverage(Self.access(.available))
+        #expect(available.note
+            == "This covers only part of your history. Load your full history to see your lifetime.")
+        #expect(available.actionTitle == "Load History")
+        let reconnect = Self.coverage(Self.access(.loading, blockedBy: .tesla))
+        #expect(reconnect.note == "Your full history loads after you reconnect Tesla.")
         #expect(reconnect.actionTitle == "Reconnect Tesla")
-        let unavailable = Self.coverage(Self.status(.unavailable))
-        #expect(unavailable.note == "Earlier history isn’t available, so this covers only the days on this phone.")
-        #expect(unavailable.actionTitle == nil)
+        let ratePlan = Self.coverage(Self.access(.locked, blockedBy: .ratePlan))
+        #expect(ratePlan.note == "Add your rate plan to load your full history.")
+        #expect(ratePlan.actionTitle == "Add Rate Plan")
+        let locked = Self.coverage(Self.access(.locked, activeDays: 3))
+        #expect(locked.note == "Your full history loads once you’ve used PWUsage on 14 days. 3 so far.")
+        #expect(locked.actionTitle == nil)
+        #expect(Self.coverage(Self.access(.locked, blockedBy: .noData)).note == nil)
     }
 
-    @Test("Payback waits only while history that predates the phone's can still load")
+    @Test("Payback waits only while history that predates the stored days can still load")
     func paybackHold() {
         let costs = SystemCostsDTO(
             siteInstalled: "2023-11-14",
             solar: SystemCostDTO(installDate: nil, price: 20_000, taxCreditPercent: 30, incentives: 0)
         )
-        let loading = Self.coverage(Self.status(.running))
+        let loading = Self.coverage(Self.access(.loading))
         #expect(loading.holdsPayback(costs: costs, timeZone: Self.zone))
         #expect(loading.paybackNote
-            == "Payback appears once older history finishes loading, so it counts every year since install.")
-        let partial = Self.coverage(Self.status(.idle))
+            == "Payback appears once your full history finishes loading, so it counts every year since install.")
+        let partial = Self.coverage(Self.access(.available))
         #expect(partial.holdsPayback(costs: costs, timeZone: Self.zone))
-        #expect(partial.paybackNote == "Payback needs your history back to install. Load older history to see it.")
-        #expect(!Self.coverage(Self.status(.unavailable)).holdsPayback(costs: costs, timeZone: Self.zone),
+        #expect(partial.paybackNote == "Payback needs your history back to install. Load your full history to see it.")
+        let nothingToLoad = Self.coverage(Self.access(.locked, blockedBy: .noData))
+        #expect(!nothingToLoad.holdsPayback(costs: costs, timeZone: Self.zone),
                 "Nothing more can load, so payback shows what there is")
+        let locked = Self.coverage(Self.access(.locked, activeDays: 3))
+        #expect(locked.holdsPayback(costs: costs, timeZone: Self.zone))
+        #expect(locked.paybackNote == "Payback needs your history back to install. "
+            + "Your full history loads once you’ve used PWUsage on 14 days. 3 so far.")
         #expect(!SavingsHistoryCoverage.complete.holdsPayback(costs: costs, timeZone: Self.zone))
         let installedLater = SystemCostsDTO(
             siteInstalled: "2025-12-01",
             solar: SystemCostDTO(installDate: nil, price: 20_000, taxCreditPercent: 30, incentives: 0)
         )
         #expect(!loading.holdsPayback(costs: installedLater, timeZone: Self.zone),
-                "The phone already holds every day since install")
+                "Every day since install is already stored")
     }
 }

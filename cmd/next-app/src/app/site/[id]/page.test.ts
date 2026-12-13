@@ -12,6 +12,10 @@ const {
     getSolarForecastMock,
     evaluateSmartShiftMock,
     reauthMock,
+    readCurrentBillingMock,
+    getEvForecastMock,
+    touchActivityMock,
+    logEventMock,
     jobCookies,
 } = vi.hoisted(() => ({
     loadMock: vi.fn(),
@@ -24,6 +28,10 @@ const {
     getSolarForecastMock: vi.fn(),
     evaluateSmartShiftMock: vi.fn(),
     reauthMock: vi.fn(),
+    readCurrentBillingMock: vi.fn(),
+    getEvForecastMock: vi.fn(),
+    touchActivityMock: vi.fn(),
+    logEventMock: vi.fn(),
     // Smart Shift pick cookies by name; every other cookie reads as a session token.
     jobCookies: {} as Record<string, string>,
 }));
@@ -49,7 +57,16 @@ vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock })
 vi.mock('@/lib/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
 vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
 vi.mock('@/lib/smart-shift-service', () => ({ evaluateSmartShiftForSite: evaluateSmartShiftMock }));
-vi.mock('@/lib/ev-calendar/ev-calendar-forecast-service', () => ({ getEvCalendarForecastForSite: vi.fn().mockResolvedValue(null) }));
+vi.mock('@/lib/observability', async importOriginal => ({
+    ...(await importOriginal<typeof import('@/lib/observability')>()),
+    logEvent: logEventMock,
+}));
+vi.mock('@/lib/full-history/site-activity', () => ({ touchSiteActivity: touchActivityMock }));
+vi.mock('@/lib/current-billing-service', () => ({ readCurrentBilling: readCurrentBillingMock }));
+vi.mock('@/lib/ev-calendar/ev-calendar-forecast-service', () => ({
+    getEvCalendarForecastForSite: getEvForecastMock,
+    EV_FORECAST_BILLING_OPTIONS: { includeOutlook: false, includeLoadTimingTimeline: true, loadTimingHorizonDays: 11, refreshStale: false },
+}));
 // Client components are opaque here: the test inspects which one the page chose.
 vi.mock('@/components/site/SiteTabPanels', () => ({
     LazyHistoryTab: function LazyHistoryTab() { return null; },
@@ -67,7 +84,7 @@ vi.mock('@/components/SiteSetup', () => ({ SiteSetup: () => null }));
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
-import SitePage from './page';
+import SitePage, { maxDuration } from './page';
 
 function readyResult(view: string) {
     return {
@@ -128,6 +145,12 @@ async function render(view?: string, section?: string, date?: string) {
     return { tabs, dataSyncer, panel, panelProps: panel?.props, panelName: (panel?.type as { name?: string } | undefined)?.name };
 }
 
+describe('site page route config', () => {
+    it('allows the Hobby maximum so cold Smart Shift renders outlive the 10 s project default', () => {
+        expect(maxDuration).toBe(60);
+    });
+});
+
 describe('site page tabs', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -139,6 +162,8 @@ describe('site page tabs', () => {
         timelineMock.mockResolvedValue(null);
         loadBillOutlookMock.mockResolvedValue({ siteId: 's1' });
         getSolarForecastMock.mockResolvedValue({ status: 'none' });
+        readCurrentBillingMock.mockResolvedValue({ status: 'not-found' });
+        getEvForecastMock.mockResolvedValue(null);
         evaluateSmartShiftMock.mockResolvedValue({
             state: 'no-jobs',
             site: { id: 's1', name: 'Home', timezone: 'UTC' },
@@ -294,6 +319,15 @@ describe('site page tabs', () => {
         expect(timelineMock).not.toHaveBeenCalled();
     });
 
+    it('smart-shift reads the bill once and shares it with the Smart Shift and EV forecast reads', async () => {
+        await render('smart-shift');
+        expect(readCurrentBillingMock).toHaveBeenCalledTimes(1);
+        expect(readCurrentBillingMock).toHaveBeenCalledWith('s1', expect.objectContaining({ loadTimingHorizonDays: 11 }));
+        const smartShiftBilling = evaluateSmartShiftMock.mock.calls[0][1].billing;
+        expect(smartShiftBilling).toBeInstanceOf(Promise);
+        expect(getEvForecastMock.mock.calls[0][1].billing).toBe(smartShiftBilling);
+    });
+
     it("smart-shift passes this browser's job pick cookie to the evaluation", async () => {
         jobCookies[smartShiftJobCookieName('s1')] = 'job b';
         await render('smart-shift');
@@ -303,6 +337,41 @@ describe('site page tabs', () => {
     it('smart-shift passes no pick when the browser has no cookie', async () => {
         await render('smart-shift');
         expect(evaluateSmartShiftMock).toHaveBeenCalledWith('s1', expect.objectContaining({ jobPick: null }));
+    });
+});
+
+describe('site page activity', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        reauthMock.mockResolvedValue(null);
+        touchActivityMock.mockResolvedValue(null);
+        loadMock.mockResolvedValue(readyResult('bill'));
+    });
+
+    it('still renders the dashboard when counting fails', async () => {
+        touchActivityMock.mockRejectedValue(new Error('database unavailable'));
+        const tree = await SitePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({}) });
+        expect(findTabs(tree as ReactNode)).not.toBeNull();
+        expect(logEventMock).toHaveBeenCalledWith('warn', 'site.activity.failed', expect.objectContaining({ siteId: 's1' }));
+    });
+
+    it('counts a visit only for a signed-in viewer', async () => {
+        await SitePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({}) });
+        expect(touchActivityMock).toHaveBeenCalledWith('s1');
+
+        touchActivityMock.mockClear();
+        await SitePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({ view: 'history' }) });
+        expect(touchActivityMock).toHaveBeenCalledTimes(1);
+
+        touchActivityMock.mockClear();
+        reauthMock.mockResolvedValue('signed-out');
+        await SitePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({}) });
+        expect(touchActivityMock).not.toHaveBeenCalled();
+
+        reauthMock.mockResolvedValue(null);
+        loadMock.mockResolvedValue({ status: 'unauthorized' });
+        await SitePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({}) });
+        expect(touchActivityMock).not.toHaveBeenCalled();
     });
 });
 
