@@ -1,6 +1,6 @@
 # PWUsage — agent guide
 
-**PWUsage** is a Tesla Powerwall energy monitoring and optimization app. It helps homeowners
+**Grid Squirrel** (code name PWUsage) is a Tesla Powerwall energy monitoring and optimization app. It helps homeowners
 maximize savings through Time-of-Use (ToU) rate optimization and battery management: it monitors
 solar production, battery state and grid imports/exports, and recommends moving consumption to
 cheaper rate periods. See [`GOALS.md`](./GOALS.md) for the strategy and success metrics.

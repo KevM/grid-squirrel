@@ -1,6 +1,6 @@
 # Voice and Terms
 
-How pwusage sounds, and what it calls things. Applies to every user-facing
+How Grid Squirrel sounds, and what it calls things. Applies to every user-facing
 string: iOS app, widgets, Control Center control, Live Activities, web app,
 TRMNL markup, and notifications. Code identifiers, API routes and database
 names are not bound by this list.
@@ -18,7 +18,11 @@ The product in one sentence, in the owner's words:
   about $1.40"), then the detail.
 - **Honest about estimates.** Say "about" and "estimated" where numbers are
   estimates; never promise a saving.
-- **Calm.** No exclamation marks, interjections, "please" or "sorry".
+- **Playful, not silly.** A little warmth and wit in brand moments (welcome,
+  empty states, the landing page). Alerts, battery controls and money figures
+  stay plain.
+- **Name.** Grid Squirrel, two words. GridSquirrel only in domains and
+  handles. The code name PWUsage stays in identifiers.
 
 Tension to manage: **plain vs. precise.** The app's numbers are careful; the
 words around them should be simple. When they conflict, keep the number exact
@@ -44,8 +48,8 @@ and simplify the sentence.
 | rate plan | tariff, tariff data, active tariff | The utility pricing plan for a site, with its seasons and rate periods |
 | From Tesla, From public utility rates, Entered by you | Tesla, Estimated, Custom (as a source) | Where a rate plan came from. Separate from who chose it ("Chosen automatically", "Chosen by you") and from **Verified by you**; public rates keep their estimated label even when verified |
 | Restore Original Tesla Rate Plan | Revert, Undo override | Puts back the saved Tesla plan an override replaced, for chosen dates. It never changes the Powerwall |
-| Sync to Tesla | Send to Tesla, Upload, Push | Sends PWUsage's rate plan to the Powerwall, after a confirmation |
-| Check Tesla | Sync, Pull from Tesla | Pulls Tesla's current rate plan into PWUsage. It never changes the Powerwall |
+| Sync to Tesla | Send to Tesla, Upload, Push | Sends Grid Squirrel’s rate plan to the Powerwall, after a confirmation |
+| Check Tesla | Sync, Pull from Tesla | Pulls Tesla's current rate plan into Grid Squirrel. It never changes the Powerwall |
 | fixed comparison plan | reference plan, baseline tariff | The flat plan savings are compared against; changing it never changes the plan for your energy |
 | export cushion | surplus, observed tariff surplus, billing-cycle balance, balance | kWh exported this billing cycle in a rate period that can cover new use in that same period |
 | import gap | deficit, shortfall | kWh imported beyond exports this billing cycle in a rate period; new use there is priced at the grid rate |
@@ -104,7 +108,7 @@ and simplify the sentence.
   goal. The chart slot says "Save <amount>" without "about"; the headline and
   VoiceOver include it.
 - **Time of Use is the niche; say it where we explain it.** A Powerwall plus a
-  Time of Use rate plan is the core of what pwusage helps with (solar is a
+  Time of Use rate plan is the core of what Grid Squirrel helps with (solar is a
   bonus). Use "Time of Use" on explainer surfaces only: the About page,
   help and FAQ text, and onboarding. Tie it to rate plans and rate periods
   ("A Time of Use rate plan splits the day into rate periods, like Peak and
