@@ -55,8 +55,9 @@ import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { BRAND_NAME } from '@/lib/brand';
 
-export const metadata: Metadata = { title: 'Site Overview | Powerwall Usage' };
+export const metadata: Metadata = { title: `Site Overview | ${BRAND_NAME}` };
 
 export const dynamic = 'force-dynamic';
 // The project default is 10 s (fluid compute off). A cold Smart Shift render (Wasm fetch,

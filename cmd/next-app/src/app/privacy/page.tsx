@@ -3,9 +3,10 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { BRAND_NAME } from '@/lib/brand';
 
 export const metadata: Metadata = {
-    title: 'Privacy Policy | Powerwall Usage',
+    title: `Privacy Policy | ${BRAND_NAME}`,
     description: 'How pwusage handles Tesla account and energy data, optional calendars and connections, and data stored by the iOS app.',
     alternates: { canonical: '/privacy' },
 };

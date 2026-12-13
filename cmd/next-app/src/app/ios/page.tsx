@@ -8,12 +8,13 @@ import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { TESTFLIGHT_APP_STORE_URL, TESTFLIGHT_JOIN_URL } from '@/lib/ios-beta';
 import { socialMetadata } from '@/lib/social-metadata';
+import { BRAND_NAME } from '@/lib/brand';
 
 const DESCRIPTION =
     'Join the pwusage beta for iPhone and iPad on TestFlight. See live power, track your bill and find the cheapest time to start a job.';
 
 export const metadata: Metadata = {
-    title: 'iPhone App Beta | Powerwall Usage',
+    title: `iPhone App Beta | ${BRAND_NAME}`,
     description: DESCRIPTION,
     alternates: { canonical: '/ios' },
     ...socialMetadata({

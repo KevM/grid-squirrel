@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { BRAND_NAME } from '@/lib/brand';
 
 /**
  * Link-preview (Open Graph / Twitter card) metadata. Unfurlers such as Discord, Slack, X and
@@ -10,10 +11,10 @@ import type { Metadata } from 'next';
  * through here to keep title, description and site name together.
  */
 
-export const SITE_NAME = 'pwusage';
+export const SITE_NAME = BRAND_NAME;
 
 /** The site title; preview deployments (pwusagebeta) say so. */
-export const APP_TITLE = process.env.VERCEL_ENV === 'preview' ? 'Powerwall Usage (Preview)' : 'Powerwall Usage';
+export const APP_TITLE = process.env.VERCEL_ENV === 'preview' ? `${BRAND_NAME} (Preview)` : BRAND_NAME;
 
 /** The product in one sentence (docs/voice-and-terms.md). */
 export const DEFAULT_DESCRIPTION =

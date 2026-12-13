@@ -24,8 +24,9 @@ import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
+import { BRAND_NAME } from '@/lib/brand';
 
-export const metadata: Metadata = { title: 'Live Detail | Powerwall Usage' };
+export const metadata: Metadata = { title: `Live Detail | ${BRAND_NAME}` };
 
 export const dynamic = 'force-dynamic';
 

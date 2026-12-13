@@ -21,8 +21,9 @@ import {
     validateRedirectUri,
 } from '@/lib/oauth/validation';
 import { getAppBaseUrl } from '@/lib/url-utils';
+import { BRAND_NAME } from '@/lib/brand';
 
-export const metadata: Metadata = { title: 'Connect an App | Powerwall Usage' };
+export const metadata: Metadata = { title: `Connect an App | ${BRAND_NAME}` };
 
 const SCOPE_DESCRIPTIONS: Record<OAuthScope, string> = {
     'billing:read': 'Read your current bill, rate plan, export cushion, and Smart Shift outlook',

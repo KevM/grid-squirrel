@@ -9,11 +9,12 @@ import { getCurrentUser } from '@/lib/auth-checks';
 import { resolveReauthReason } from '@/lib/reauth';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { accountFingerprint, logEvent, observePage } from '@/lib/observability';
+import { BRAND_NAME } from '@/lib/brand';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-    title: 'Delete Account | Powerwall Usage',
+    title: `Delete Account | ${BRAND_NAME}`,
     robots: { index: false, follow: false },
 };
 

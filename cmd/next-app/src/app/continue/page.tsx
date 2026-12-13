@@ -7,8 +7,9 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { Button } from '@/components/ui/Button';
 import { safeInternalPath, isIOSUserAgent } from './continue-logic';
 import { CameraScanInfographic } from './CameraScanInfographic';
+import { BRAND_NAME } from '@/lib/brand';
 
-export const metadata: Metadata = { title: 'Sign In to Continue | Powerwall Usage' };
+export const metadata: Metadata = { title: `Sign In to Continue | ${BRAND_NAME}` };
 
 export const dynamic = 'force-dynamic';
 

@@ -5,12 +5,13 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { CopyField } from '@/components/ui/CopyField';
 import { mcpServerUrl } from '@/lib/mcp/server-url';
 import { socialMetadata } from '@/lib/social-metadata';
+import { BRAND_NAME } from '@/lib/brand';
 
 const TITLE = 'Use pwusage with AI assistants';
 const DESCRIPTION = 'Connect pwusage to Claude, ChatGPT, Cursor, VS Code or Antigravity and ask about your Powerwall, energy use and bill.';
 
 export const metadata: Metadata = {
-    title: `${TITLE} | Powerwall Usage`,
+    title: `${TITLE} | ${BRAND_NAME}`,
     description: DESCRIPTION,
     alternates: { canonical: '/mcp' },
     ...socialMetadata({ title: TITLE, description: DESCRIPTION }),

@@ -7,6 +7,7 @@ import { useParams, usePathname } from 'next/navigation';
 import { HeaderLiveStats } from './HeaderLiveStats';
 import { NewsNotificationIcon } from './NewsNotificationIcon';
 import { Button } from '@/components/ui/Button';
+import { BRAND_NAME } from '@/lib/brand';
 
 interface GlobalHeaderProps {
     showStyleGuide?: boolean;
@@ -60,7 +61,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                 <div className="flex flex-nowrap items-center gap-x-2 md:gap-x-4 justify-between relative">
                     {/* Logo Group - Always First */}
                     <div className="flex items-center gap-6 shrink-0">
-                        <Link tabIndex={0} href="/" aria-label="Powerwall Usage home" className="flex items-center gap-3 group shrink-0">
+                        <Link tabIndex={0} href="/" aria-label={`${BRAND_NAME} home`} className="flex items-center gap-3 group shrink-0">
                             <div className="w-10 h-10 flex-shrink-0 relative overflow-hidden" style={{ width: '40px', height: '40px', minWidth: '40px', maxWidth: '40px' }}>
                                 <Image
                                     src="/icon.png"
@@ -71,7 +72,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                                 />
                             </div>
                             <span className="hidden text-3xl font-bold tracking-tight text-primary whitespace-nowrap min-[1400px]:block min-[1800px]:text-4xl">
-                                Powerwall Usage
+                                {BRAND_NAME}
                             </span>
                         </Link>
                     </div>

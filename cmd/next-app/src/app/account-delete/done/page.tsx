@@ -5,11 +5,12 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { getAppBaseUrl } from '@/lib/url-utils';
+import { BRAND_NAME } from '@/lib/brand';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-    title: 'Account Deleted | Powerwall Usage',
+    title: `Account Deleted | ${BRAND_NAME}`,
     robots: { index: false, follow: false },
 };
 

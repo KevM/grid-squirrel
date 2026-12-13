@@ -8,6 +8,7 @@ import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { socialMetadata } from '@/lib/social-metadata';
 import { renderTrmnlDemoMarkup } from '@/lib/trmnl/demo-screen';
+import { BRAND_NAME } from '@/lib/brand';
 
 // The demo screen shows the current time and billing cycle; re-render it every few minutes.
 export const revalidate = 300;
@@ -16,7 +17,7 @@ const DESCRIPTION =
     'Today’s solar, home use and your bill so far by rate period, on an e-ink display that updates itself.';
 
 export const metadata: Metadata = {
-    title: 'TRMNL Display | Powerwall Usage',
+    title: `TRMNL Display | ${BRAND_NAME}`,
     description: DESCRIPTION,
     alternates: { canonical: '/trmnl' },
     ...socialMetadata({

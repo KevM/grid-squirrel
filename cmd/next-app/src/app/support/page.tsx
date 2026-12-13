@@ -3,9 +3,10 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { BRAND_NAME } from '@/lib/brand';
 
 export const metadata: Metadata = {
-    title: 'Support | Powerwall Usage',
+    title: `Support | ${BRAND_NAME}`,
     description: 'Get help with the pwusage iOS app, Tesla sign-in, energy readings, and account or privacy requests.',
     alternates: { canonical: '/support' },
 };

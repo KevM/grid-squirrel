@@ -14,8 +14,9 @@ import { deriveActiveTariffLabel } from '@/lib/site-store/derive';
 import { NoPowerwallYet } from '@/components/no-powerwall-yet';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
+import { BRAND_NAME } from '@/lib/brand';
 
-export const metadata: Metadata = { title: 'Tesla Products | Powerwall Usage' };
+export const metadata: Metadata = { title: `Tesla Products | ${BRAND_NAME}` };
 
 export const dynamic = 'force-dynamic';
 

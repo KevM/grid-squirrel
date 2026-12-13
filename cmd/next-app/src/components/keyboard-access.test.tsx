@@ -262,7 +262,9 @@ describe('dialogs and navigation', () => {
         const markup = html(<GlobalHeader />);
         expect(markup.indexOf('href="#main-content"')).toBeGreaterThan(-1);
         expect(markup.indexOf('href="#main-content"')).toBeLessThan(markup.indexOf('href="/"'));
-        expect(markup).toContain('aria-label="Powerwall Usage home"');
+        expect(markup).toContain('aria-label="Grid Squirrel home"');
+        expect(markup).toContain('Grid Squirrel');
+        expect(markup).not.toContain('Powerwall Usage');
         expect(markup).toContain('aria-label="User Profile"');
     });
 

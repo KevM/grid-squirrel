@@ -5,8 +5,9 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { P } from '@/components/ui/Typography';
 import { resolveOAuthClient } from '@/lib/oauth/client-resolver';
 import { isRegisteredRedirectUri, validateRedirectUri } from '@/lib/oauth/validation';
+import { BRAND_NAME } from '@/lib/brand';
 
-export const metadata: Metadata = { title: 'No Powerwall Access | Powerwall Usage' };
+export const metadata: Metadata = { title: `No Powerwall Access | ${BRAND_NAME}` };
 
 async function resolveOAuthCancelUrl(callback: string | undefined): Promise<{
     retryHref: string;
