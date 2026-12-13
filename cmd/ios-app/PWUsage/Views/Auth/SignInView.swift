@@ -71,7 +71,6 @@ struct SignInView: View {
                 tryDemoButton(onTryDemo)
             }
             legalLinks
-            trustNote
         }
         .padding(20)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -192,14 +191,6 @@ struct SignInView: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
-    }
-
-    private var trustNote: some View {
-        Text("Your Tesla password stays with Tesla. This app uses a secure sign-in session.")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// Horizon in light mode, Voltage in dark (one imageset with both appearances).

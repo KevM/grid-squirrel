@@ -8,8 +8,8 @@ struct SignInPresentationTests {
         let presentation = SignInPresentation.signIn
         #expect(presentation.title == Brand.name)
         #expect(presentation.subtitle == Brand.tagline)
-        #expect(presentation.consentNote == Brand.Transition.signInNote)
-        #expect(presentation.buttonTitle == "Sign in")
+        #expect(presentation.consentNote == "\(Brand.Transition.signInNote) Your password stays with Tesla.")
+        #expect(presentation.buttonTitle == "Sign in with Tesla")
     }
 
     @Test("Reconnect keeps its own heading and still explains Tesla's consent screen")
@@ -18,6 +18,6 @@ struct SignInPresentationTests {
         #expect(presentation.title == "Reconnect Tesla")
         #expect(presentation.subtitle == "Reconnect your Tesla account to update your energy data.")
         #expect(presentation.buttonTitle == "Reconnect Tesla")
-        #expect(presentation.consentNote == Brand.Transition.signInNote)
+        #expect(presentation.consentNote == "\(Brand.Transition.signInNote) Your password stays with Tesla.")
     }
 }
