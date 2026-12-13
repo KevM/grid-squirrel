@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { useParams, usePathname } from 'next/navigation';
 import { HeaderLiveStats } from './HeaderLiveStats';
 import { NewsNotificationIcon } from './NewsNotificationIcon';
@@ -63,13 +62,16 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                     <div className="flex items-center gap-6 shrink-0">
                         <Link tabIndex={0} href="/" aria-label={`${BRAND_NAME} home`} className="flex items-center gap-3 group shrink-0">
                             <div className="w-10 h-10 flex-shrink-0 relative overflow-hidden" style={{ width: '40px', height: '40px', minWidth: '40px', maxWidth: '40px' }}>
-                                <Image
-                                    src="/icon.png"
-                                    alt=""
-                                    className="w-full h-full block object-cover group-hover:opacity-90 transition-opacity"
-                                    width={40}
-                                    height={40}
-                                />
+                                <picture>
+                                    <source media="(prefers-color-scheme: dark)" srcSet="/brand/icon-dark.png" />
+                                    <img
+                                        src="/brand/icon-light.png"
+                                        alt=""
+                                        className="w-full h-full block object-cover group-hover:opacity-90 transition-opacity"
+                                        width={40}
+                                        height={40}
+                                    />
+                                </picture>
                             </div>
                             <span className="hidden text-3xl font-bold tracking-tight text-primary whitespace-nowrap min-[1400px]:block min-[1800px]:text-4xl">
                                 {BRAND_NAME}
