@@ -2,6 +2,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
+import batteryEvening from '../../public/about/battery-evening.webp';
 
 export function NoPowerwallYet() {
     return (
@@ -16,7 +17,7 @@ export function NoPowerwallYet() {
 
             <div className="mx-auto w-full max-w-md overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
                 <Image
-                    src="/about/battery-evening.webp"
+                    src={batteryEvening}
                     alt="Evening: a Powerwall on the wall of the house powers the home while the grid sits idle."
                     width={1280}
                     height={960}
