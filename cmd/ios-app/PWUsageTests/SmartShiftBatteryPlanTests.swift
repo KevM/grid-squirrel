@@ -89,19 +89,57 @@ struct SmartShiftScreenRouteTests {
     @Test func theLoadingPageIsOnlyForWhatIsStillComing() {
         func route(bill: Bool, unavailable: Bool) -> SmartShiftScreenRoute {
             SmartShiftScreenRoute.resolve(
-                jobsUnavailable: false, jobsLoading: false, hasJob: true, hasPass: bill, billUnavailable: unavailable)
+                jobsUnavailable: false, jobsLoading: false, hasJob: true, pass: bill ? .answered : .missing,
+                billUnavailable: unavailable)
         }
         #expect(route(bill: false, unavailable: false) == .loading)
         #expect(route(bill: false, unavailable: true) == .noResponse)
         #expect(route(bill: true, unavailable: true) == .page)
         #expect(SmartShiftScreenRoute.resolve(
-            jobsUnavailable: true, jobsLoading: true, hasJob: false, hasPass: false, billUnavailable: true)
+            jobsUnavailable: true, jobsLoading: true, hasJob: false, pass: .missing,
+            billUnavailable: true)
             == .jobsUnavailable)
         #expect(SmartShiftScreenRoute.resolve(
-            jobsUnavailable: false, jobsLoading: true, hasJob: false, hasPass: false, billUnavailable: true)
+            jobsUnavailable: false, jobsLoading: true, hasJob: false, pass: .missing,
+            billUnavailable: true)
             == .loading)
         #expect(SmartShiftScreenRoute.resolve(
-            jobsUnavailable: false, jobsLoading: false, hasJob: false, hasPass: false, billUnavailable: true)
+            jobsUnavailable: false, jobsLoading: false, hasJob: false, pass: .missing,
+            billUnavailable: true)
             == .noJobs)
+    }
+
+    /// A job still waiting for its answer shows the same loading page as jobs or a bill on their way, so the page
+    /// keeps its place (and its clock) from the first wait to the answer.
+    @Test func aPassStillWaitingForItsAnswerIsTheSameLoadingPage() {
+        #expect(SmartShiftScreenRoute.resolve(
+            jobsUnavailable: false, jobsLoading: false, hasJob: true, pass: .waiting,
+            billUnavailable: false) == .loading)
+        #expect(SmartShiftScreenRoute.resolve(
+            jobsUnavailable: false, jobsLoading: false, hasJob: true, pass: .answered,
+            billUnavailable: false) == .page)
+    }
+}
+
+struct SmartShiftLoadingStoryTests {
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+
+    @Test func theStorySaysWhatItIsDoingThenThatItIsSlow() {
+        let early = SmartShiftLoadingStory(since: start, now: start.addingTimeInterval(1))
+        #expect(!early.isSlow)
+        #expect(HomeCard.smartShift.storyLines.contains(early.line))
+        #expect(early.hint == nil)
+
+        let late = SmartShiftLoadingStory(since: start, now: start.addingTimeInterval(10))
+        #expect(late.isSlow)
+        #expect(late.line == HomeLoadingPresentation.slowLine)
+        #expect(late.hint == HomeLoadingPresentation.retryHint)
+    }
+
+    @Test func theLinesTakeTurns() {
+        let lines = stride(from: 0.0, to: 9.0, by: 1.0).map {
+            SmartShiftLoadingStory(since: start, now: start.addingTimeInterval($0)).line
+        }
+        #expect(Set(lines) == Set(HomeCard.smartShift.storyLines))
     }
 }

@@ -160,47 +160,74 @@ struct SmartShiftDetailsRow: View {
     }
 }
 
-/// The page before its answer is known: a clear loading cue in the answer card's spot, and pulsing
-/// placeholders in the page's shape below it so nothing jumps when the answer lands. The owner keeps
-/// the title and menu.
+/// The page before its answer is known: the same shape, so nothing jumps when the answer lands. The answer's
+/// place says what is being fetched, and after a slow wait that it is taking longer and how to try again. The
+/// other places are blank cards in the page's own card color, plainly there on any screen. The owner keeps the
+/// title and menu.
 struct SmartShiftPageLoading: View {
     var showsBattery = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isPulsing = false
+    /// When the wait began, kept while the page stays so a slow wait is noticed.
+    @State private var since: Date
+
+    init(showsBattery: Bool = true, since: Date = .now) {
+        self.showsBattery = showsBattery
+        _since = State(initialValue: since)
+    }
 
     var body: some View {
         SmartShiftPage {
-            statusCard
+            SmartShiftLoadingStoryCard(since: since)
             if showsBattery { block(height: 96) }
         } supporting: {
             block(height: 190)
         } footer: {
             block(height: 44)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading Smart Shift")
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
-                isPulsing = true
-            }
-        }
-    }
-
-    private var statusCard: some View {
-        HStack(spacing: 12) {
-            ProgressView()
-            Text("Loading Smart Shift")
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
-        .padding(.horizontal, 22)
-        .background(SectionTheme.secondaryGroupedBackground, in: RoundedRectangle(cornerRadius: 20))
     }
 
     private func block(height: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 20)
-            .fill(Color.secondary.opacity(isPulsing ? 0.22 : 0.12))
+        RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .fill(SectionTheme.secondaryGroupedBackground)
             .frame(height: height)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The answer's place while it loads: a breathing symbol and a line about what is being fetched.
+private struct SmartShiftLoadingStoryCard: View {
+    let since: Date
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: HomeLoadingPresentation.lineInterval / 2)) { context in
+            // A resumed timeline can deliver a past date; the real clock decides.
+            story(SmartShiftLoadingStory(since: since, now: max(context.date, .now)))
+        }
+    }
+
+    private func story(_ story: SmartShiftLoadingStory) -> some View {
+        LoadTimingCard {
+            HStack(spacing: 14) {
+                Image(systemName: HomeCard.smartShift.waitingSymbol)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(Color.emphasis)
+                    .symbolEffect(.breathe, options: .repeating, isActive: !reduceMotion)
+                    .frame(width: 32)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(story.line)
+                        .font(.headline)
+                        .contentTransition(.opacity)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: story.line)
+                    if let hint = story.hint {
+                        Text(hint).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(minHeight: 62)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(["Loading Smart Shift", story.isSlow ? story.line : nil, story.hint]
+            .compactMap(\.self).joined(separator: ". "))
     }
 }

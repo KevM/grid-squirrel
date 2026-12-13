@@ -193,6 +193,9 @@ so pushes to beta and the Dev database cannot disturb it:
 ./dev.sh 574 --restore   # a migration was edited after it ran: go back to before it
 ```
 
+Coding agents run this for you: `/phone` in Claude Code or `$phone` in Codex
+([`.agents/skills/phone`](../../.agents/skills/phone/SKILL.md)) runs `./dev.sh --install` for the checkout they work in.
+
 It uses the folder that has the PR's branch checked out, uncommitted work included. It starts
 Docker and the database, applies the folder's new migrations (after a snapshot), installs
 dependencies and builds the shared core when needed, and serves the web app. Branches need this
