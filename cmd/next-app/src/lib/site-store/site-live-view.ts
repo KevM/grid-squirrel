@@ -18,13 +18,18 @@ const EMPTY_SPARKLINES: SiteLiveSparklines = { solar: [], grid: [], load: [] };
 const ZERO_SCALE = { minWatts: 0, maxWatts: 0 };
 const EMPTY_SCALES: SiteLiveSparklineScales = { solar: ZERO_SCALE, grid: ZERO_SCALE, load: ZERO_SCALE };
 
+export const EMPTY_SITE_LIVE_VIEW: SiteLiveView = {
+    status: 'loading',
+    power: null,
+    sparklines: EMPTY_SPARKLINES,
+    sparklineScales: EMPTY_SCALES,
+    loadHeadroom: null,
+    activeTariff: 'Unknown',
+    connectionRequired: false,
+};
+
 export function deriveSiteLiveView(state: SiteStoreState | null): SiteLiveView {
-    if (!state) {
-        return {
-            status: 'loading', power: null, sparklines: EMPTY_SPARKLINES, sparklineScales: EMPTY_SCALES,
-            loadHeadroom: null, activeTariff: 'Unknown', connectionRequired: false,
-        };
-    }
+    if (!state) return EMPTY_SITE_LIVE_VIEW;
     const now = new Date(state.updatedAt);
     const timeZone = state.site?.timezone ?? null;
     const { series, scales } = buildSparklines([state.yesterday, state.today], state.power, now);

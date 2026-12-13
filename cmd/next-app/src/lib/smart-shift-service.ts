@@ -1,5 +1,6 @@
 import type { SiteWithTariffs } from './db-types';
 import { readCurrentBilling } from './current-billing-service';
+import type { CachedHouseholdPattern } from './household-pattern-cache';
 import { loadHouseholdPatternForSite, toPlanningContextDTO } from './household-pattern-service';
 import { SiteRepo } from './site-repo';
 import { SmartShiftJobsRepo } from './smart-shift-jobs-repo';
@@ -11,7 +12,12 @@ import {
     type SmartShiftLoadTimingDTO,
     type SmartShiftUnavailableReason,
 } from './smart-shift-wasm';
-import { getSolarForecastForSite, MAXIMUM_USABLE_AGE_MS, OPEN_METEO_ATTRIBUTION } from './solar-forecast-service';
+import {
+    getSolarForecastForSite,
+    MAXIMUM_USABLE_AGE_MS,
+    OPEN_METEO_ATTRIBUTION,
+    type SolarForecastResult,
+} from './solar-forecast-service';
 
 export interface SmartShiftViewModel {
     state: 'ready' | 'no-jobs' | 'unavailable';
@@ -50,6 +56,10 @@ export interface EvaluateSmartShiftOptions {
      * longer horizon does not change its result. `refreshStale` is ignored when this is given.
      */
     billing?: ReturnType<typeof readCurrentBilling>;
+    /** Pre-started reads shared with sibling callers (e.g. EV forecast) on the same request. */
+    householdPattern?: Promise<CachedHouseholdPattern>;
+    solarForecast?: Promise<SolarForecastResult>;
+    jobs?: Promise<SiteLoadProfile[]>;
     site?: Pick<SiteWithTariffs, 'id' | 'name' | 'timezone' | 'tariffs'>;
     deps?: {
         siteRepo?: Pick<SiteRepo, 'getSite'>;
@@ -82,8 +92,8 @@ export async function evaluateSmartShiftForSite(
             includeLoadTimingTimeline: true,
             refreshStale: options.refreshStale,
         }),
-        loadPattern({ id: site.id, timezone: site.timezone }, now),
-        getForecast(
+        options.householdPattern ?? loadPattern({ id: site.id, timezone: site.timezone }, now),
+        options.solarForecast ?? getForecast(
             { id: site.id, timezone: site.timezone },
             {
                 now,
@@ -91,7 +101,7 @@ export async function evaluateSmartShiftForSite(
                 scheduleBackground: options.scheduleBackground,
             },
         ),
-        jobsRepo.listOrSeed(siteId),
+        options.jobs ?? jobsRepo.listOrSeed(siteId),
     ]);
 
     if (billingResult.status !== 'current') {

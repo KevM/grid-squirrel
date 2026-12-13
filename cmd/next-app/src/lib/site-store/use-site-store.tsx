@@ -2,7 +2,8 @@
 
 import { Suspense, use, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { isValidSiteId } from '../site-live-data-client';
-import { deriveSiteLiveView, type SiteLiveView } from './site-live-view';
+import { buildSparklines, deriveActiveTariffLabel, deriveLoadHeadroom } from './derive';
+import { EMPTY_SITE_LIVE_VIEW, type SiteLiveView } from './site-live-view';
 import { getSiteStore, type SiteStore, type SiteStoreInitialData, type SiteStoreState } from './site-store';
 
 const noopSubscribe = () => () => {};
@@ -71,5 +72,51 @@ export function useSiteStoreState(
 /** The live header projection: power, sparklines, headroom and active tariff. */
 export function useSiteLiveView(siteId: string, options: { poll?: boolean } = {}): SiteLiveView {
     const state = useSiteStoreState(siteId, options);
-    return useMemo(() => deriveSiteLiveView(state), [state]);
+    const yesterday = state?.yesterday ?? null;
+    const today = state?.today ?? null;
+    const power = state?.power ?? null;
+    const tariffs = state?.tariffs ?? null;
+    const timeZone = state?.site?.timezone ?? null;
+    const priorCycle = state?.priorCycle ?? null;
+    const updatedAt = state?.updatedAt ?? 0;
+    const powerSettled = state?.powerSettled ?? false;
+    const connectionRequired = state?.connectionRequired ?? false;
+    // Bucket to the minute so rapid non-data store updates (e.g. hydration + powerSettled +
+    // billSummary arriving within seconds) reuse the same derived sparklines and headroom.
+    const updatedMinute = Math.floor(updatedAt / 60_000);
+
+    const { series, scales } = useMemo(() => {
+        if (!state) return { series: EMPTY_SITE_LIVE_VIEW.sparklines, scales: EMPTY_SITE_LIVE_VIEW.sparklineScales };
+        return buildSparklines([yesterday, today], power, new Date(updatedAt));
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- bucketed by updatedMinute + data inputs
+    }, [Boolean(state), yesterday, today, power, updatedMinute]);
+
+    const { loadHeadroom, activeTariff } = useMemo(() => {
+        if (!tariffs) return { loadHeadroom: null, activeTariff: 'Unknown' };
+        const now = new Date(updatedAt);
+        let headroom = null;
+        try {
+            headroom = deriveLoadHeadroom({ tariffs, timeZone, today, priorCycle, now });
+        } catch (error) {
+            console.warn('[site-store] headroom unavailable:', error);
+        }
+        return {
+            loadHeadroom: headroom,
+            activeTariff: deriveActiveTariffLabel(tariffs, timeZone, now),
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- only recompute when tariff/day inputs or the minute move
+    }, [tariffs, timeZone, today, priorCycle, updatedMinute]);
+
+    return useMemo(() => {
+        if (!state) return EMPTY_SITE_LIVE_VIEW;
+        return {
+            status: power ? 'ready' : powerSettled ? 'unavailable' : 'loading',
+            power,
+            sparklines: series,
+            sparklineScales: scales,
+            loadHeadroom,
+            activeTariff,
+            connectionRequired,
+        };
+    }, [state, power, powerSettled, series, scales, loadHeadroom, activeTariff, connectionRequired]);
 }

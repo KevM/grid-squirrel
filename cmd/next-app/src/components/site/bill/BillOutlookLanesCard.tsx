@@ -1,17 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import {
-    ComposedChart,
-    Line,
-    ReferenceArea,
-    ReferenceDot,
-    ReferenceLine,
-    ResponsiveContainer,
-    Tooltip,
-    XAxis,
-    YAxis,
-} from 'recharts';
+import dynamic from 'next/dynamic';
+import { startTransition, useCallback, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
 import type { BillOutlookPoint } from '@/lib/bill-outlook-history';
@@ -23,6 +13,21 @@ import {
 } from '@/lib/bill-outlook-presentation';
 import type { BillOutlookViewModel } from '@/lib/bill-outlook-service';
 import { formatTouName } from '@/lib/format-utils';
+
+// Load Recharts lazily so its ~450 KB bundle never blocks hydration of tabs, buttons,
+// or the scrubber on /site/[id]. Fixed-height placeholder prevents layout shift.
+const LazyBillOutlookLaneChart = dynamic(
+    () => import('./BillOutlookLaneChart').then((mod) => mod.BillOutlookLaneChart),
+    {
+        ssr: false,
+        loading: () => (
+            <div
+                aria-hidden="true"
+                className="h-full w-full rounded-md bg-slate-100/70 dark:bg-slate-800/40"
+            />
+        ),
+    },
+);
 
 export interface OutlookLaneChartPoint {
     timeMs: number;
@@ -129,6 +134,12 @@ export function BillOutlookLanesCard({ model }: BillOutlookLanesCardProps) {
     const scrubberPoints = useMemo(() => buildScrubberPoints(model), [model]);
     const { lanes, distinctTariffsCount } = useMemo(() => buildOutlookLanes(model), [model]);
 
+    const handleChartSelectDate = useCallback((isoDate: string) => {
+        startTransition(() => {
+            setSelectedDateIso((prev) => (prev === isoDate ? prev : isoDate));
+        });
+    }, []);
+
     if (lanes.length === 0) {
         return null;
     }
@@ -223,104 +234,15 @@ export function BillOutlookLanesCard({ model }: BillOutlookLanesCardProps) {
                                     className="h-[125px] w-full text-slate-900 dark:text-slate-100"
                                     aria-label={`${formatTouName(lane.periodName)} export cushion and import gap in kilowatt-hours`}
                                 >
-                                    <ResponsiveContainer width="100%" height="100%">
-                                        <ComposedChart
-                                            data={lane.data}
-                                            syncId="bill-outlook"
-                                            margin={{ top: 6, right: 6, bottom: 6, left: 6 }}
-                                            onMouseMove={(state) => {
-                                                const activeIndex = typeof state?.activeTooltipIndex === 'number'
-                                                    ? state.activeTooltipIndex
-                                                    : -1;
-                                                const point = activeIndex >= 0 ? lane.data[activeIndex] : undefined;
-                                                if (point) {
-                                                    setSelectedDateIso(point.isoDate);
-                                                }
-                                            }}
-                                            onClick={(state) => {
-                                                const activeIndex = typeof state?.activeTooltipIndex === 'number'
-                                                    ? state.activeTooltipIndex
-                                                    : -1;
-                                                const point = activeIndex >= 0 ? lane.data[activeIndex] : undefined;
-                                                if (point) {
-                                                    setSelectedDateIso(point.isoDate);
-                                                }
-                                            }}
-                                        >
-                                            <XAxis
-                                                dataKey="timeMs"
-                                                type="number"
-                                                domain={[cycleStartMs, cycleEndMs]}
-                                                hide
-                                            />
-                                            <YAxis domain={lane.yDomain} hide />
-                                            <Tooltip content={() => null} />
-                                            <ReferenceArea
-                                                y1={0}
-                                                y2={lane.yDomain[1]}
-                                                fill="#f97316"
-                                                fillOpacity={0.14}
-                                                ifOverflow="extendDomain"
-                                            />
-                                            <ReferenceArea
-                                                y1={lane.yDomain[0]}
-                                                y2={0}
-                                                fill="#22c55e"
-                                                fillOpacity={0.12}
-                                                ifOverflow="extendDomain"
-                                            />
-                                            <ReferenceLine
-                                                y={0}
-                                                stroke="#64748b"
-                                                strokeOpacity={0.6}
-                                                strokeWidth={1}
-                                            />
-                                            <Line
-                                                type="monotone"
-                                                dataKey="recordedKwh"
-                                                stroke="currentColor"
-                                                strokeWidth={2.5}
-                                                dot={false}
-                                                connectNulls={false}
-                                                isAnimationActive={false}
-                                            />
-                                            <Line
-                                                type="monotone"
-                                                dataKey="projectedKwh"
-                                                stroke="currentColor"
-                                                strokeWidth={2}
-                                                strokeDasharray="4 3"
-                                                dot={false}
-                                                connectNulls={false}
-                                                isAnimationActive={false}
-                                            />
-                                            {Number.isFinite(nowMs) && nowMs >= cycleStartMs && nowMs < cycleEndMs ? (
-                                                <ReferenceLine
-                                                    x={nowMs}
-                                                    stroke="#64748b"
-                                                    strokeDasharray="2 3"
-                                                    label={{ value: 'Now', position: 'insideTopLeft', fontSize: 11, fill: '#64748b' }}
-                                                />
-                                            ) : null}
-                                            <ReferenceLine x={cycleEndMs} stroke="#64748b" strokeOpacity={0.6} />
-                                            {selectedPoint && selectedDotY !== null ? (
-                                                <ReferenceLine
-                                                    x={Date.parse(selectedPoint.date)}
-                                                    stroke="currentColor"
-                                                    strokeOpacity={0.5}
-                                                />
-                                            ) : null}
-                                            {selectedPoint && selectedDotY !== null ? (
-                                                <ReferenceDot
-                                                    x={Date.parse(selectedPoint.date)}
-                                                    y={selectedDotY}
-                                                    r={4}
-                                                    fill="currentColor"
-                                                    stroke="none"
-                                                />
-                                            ) : null}
-                                        </ComposedChart>
-                                    </ResponsiveContainer>
+                                    <LazyBillOutlookLaneChart
+                                        lane={lane}
+                                        cycleStartMs={cycleStartMs}
+                                        cycleEndMs={cycleEndMs}
+                                        nowMs={nowMs}
+                                        selectedDateMs={selectedPoint ? Date.parse(selectedPoint.date) : null}
+                                        selectedDotY={selectedDotY}
+                                        onSelectDate={handleChartSelectDate}
+                                    />
                                 </div>
                             </div>
                         );

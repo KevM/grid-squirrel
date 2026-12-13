@@ -179,15 +179,43 @@ async function fetchCalendar(
     }
 }
 
+const globalForSync = globalThis as unknown as {
+    __evCalendarInFlightSyncs?: Map<string, Promise<SiteCalendarSyncResult>>;
+};
+const inFlightCalendarSyncs = globalForSync.__evCalendarInFlightSyncs ?? new Map<string, Promise<SiteCalendarSyncResult>>();
+globalForSync.__evCalendarInFlightSyncs = inFlightCalendarSyncs;
+
 /**
  * Syncs every calendar on a site. Every stored trip comes from one route calculation: when a
  * calendar read earlier today fails, the previous forecast is kept and retried; when one not read
  * today fails, the rest are planned without it and its stale trips are cleared.
+ *
+ * Concurrent default-dependency non-forced syncs for the same site coalesce onto one in-flight
+ * promise so an SSR `after()` refresh and a follow-up client refetch never duplicate ICS/Maps work.
  */
-export async function syncSiteCalendars(
+export function syncSiteCalendars(
     siteId: string,
-    deps: CalendarSyncDeps = defaultCalendarSyncDeps(),
+    deps?: CalendarSyncDeps,
     options: CalendarSyncOptions = {},
+): Promise<SiteCalendarSyncResult> {
+    if (deps !== undefined || options.force) {
+        return runSyncSiteCalendars(siteId, deps ?? defaultCalendarSyncDeps(), options);
+    }
+    const existing = inFlightCalendarSyncs.get(siteId);
+    if (existing) return existing;
+    const promise = runSyncSiteCalendars(siteId, defaultCalendarSyncDeps(), options).finally(() => {
+        if (inFlightCalendarSyncs.get(siteId) === promise) {
+            inFlightCalendarSyncs.delete(siteId);
+        }
+    });
+    inFlightCalendarSyncs.set(siteId, promise);
+    return promise;
+}
+
+async function runSyncSiteCalendars(
+    siteId: string,
+    deps: CalendarSyncDeps,
+    options: CalendarSyncOptions,
 ): Promise<SiteCalendarSyncResult> {
     // The calendars' settings revision is read before the settings themselves, so it can only be older
     // than the snapshot planned with: an edit in between makes the plan look stale, never current.
