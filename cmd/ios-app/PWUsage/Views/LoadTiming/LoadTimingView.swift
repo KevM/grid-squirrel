@@ -209,18 +209,7 @@ struct LoadTimingView: View {
 
     private var evNotificationButton: some View {
         let status = coordinator.evNotificationStatus
-        let symbol: String = switch status {
-        case .authorized, .provisional, .ephemeral: "bell.fill"
-        case .denied: "bell.slash"
-        case .notDetermined: "bell"
-        @unknown default: "bell"
-        }
-        let label: String = switch status {
-        case .authorized, .provisional, .ephemeral: "Charging notifications on"
-        case .denied: "Charging notifications off"
-        case .notDetermined: "Notify me when to plug in"
-        @unknown default: "Charging notifications"
-        }
+        let state = ChargingNotificationsPresentation.state(for: status)
         return Button {
             if status == .notDetermined {
                 Task { await coordinator.enableEvChargeNotifications() }
@@ -228,13 +217,12 @@ struct LoadTimingView: View {
                 openURL(url)
             }
         } label: {
-            Image(systemName: symbol)
-                .foregroundStyle(status == .authorized || status == .provisional || status == .ephemeral
-                    ? Color.emphasis : Color.primary)
+            Image(systemName: ChargingNotificationsPresentation.symbol(for: state))
+                .foregroundStyle(state == .enabled ? Color.emphasis : Color.primary)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel(label)
+        .accessibilityLabel(ChargingNotificationsPresentation.label(for: state))
         .accessibilityHint(status == .notDetermined ? "" : "Opens notification settings")
         .accessibilityIdentifier("ev-notifications-toolbar")
     }
