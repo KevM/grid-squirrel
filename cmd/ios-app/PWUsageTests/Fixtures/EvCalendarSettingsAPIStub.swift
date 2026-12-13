@@ -24,7 +24,15 @@ final class EvCalendarSettingsAPIStub: EvCalendarSettingsAPI {
     var ignored: [EvIgnoredLocation] = []
     var forecastOnPlaceChange: EvCalendarForecast?
     var failure: (any Error)?
+    /// Holds the next update inside the call until `releaseHeldUpdate()`, like a slow network.
+    var holdsNextUpdate = false
+    private(set) var heldUpdate: CheckedContinuation<Void, Never>?
     private(set) var calls: [Call] = []
+
+    func releaseHeldUpdate() {
+        heldUpdate?.resume()
+        heldUpdate = nil
+    }
 
     static func subscription(
         id: String = "sub-1", label: String = "Personal", taggedOnly: Bool = false, miles: Double = 400
@@ -61,6 +69,10 @@ final class EvCalendarSettingsAPIStub: EvCalendarSettingsAPI {
     ) async throws -> EvSubscriptionMutationResponse {
         try record(.update(
             id: subscriptionID, Fields(label: label, taggedOnly: taggedOnly, maxRoundTripMiles: maxRoundTripMiles)))
+        if holdsNextUpdate {
+            holdsNextUpdate = false
+            await withCheckedContinuation { heldUpdate = $0 }
+        }
         let updated = Self.subscription(
             id: subscriptionID, label: label, taggedOnly: taggedOnly, miles: maxRoundTripMiles)
         subscriptions = subscriptions.map { $0.id == subscriptionID ? updated : $0 }

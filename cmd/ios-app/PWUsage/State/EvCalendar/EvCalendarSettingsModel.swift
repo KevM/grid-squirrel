@@ -53,6 +53,9 @@ final class EvCalendarSettingsModel {
     private let syncForecast: @MainActor () async -> Void
     private let applyForecast: @MainActor (EvCalendarForecast) async -> Void
     private var savedSinceLastRefresh = false
+    /// The last save in line. Saves run one at a time, so each compares against the answer to the
+    /// one before it and a quick change back is never skipped.
+    private var lastSave: Task<String?, Never>?
 
     init(
         siteID: String,
@@ -110,10 +113,21 @@ final class EvCalendarSettingsModel {
         }
     }
 
-    /// Saves one calendar's settings when they differ from the server's. The forecast waits for
-    /// `endEditing()`. Returns the failure message, if any, for the edit screen.
+    /// Saves one calendar's settings when they differ from the server's, after any save already
+    /// running. The forecast waits for `endEditing()`. Returns the failure message, if any, for the
+    /// edit screen.
     @discardableResult
     func update(_ id: String, to fields: EvCalendarFields) async -> String? {
+        let previous = lastSave
+        let save = Task { @MainActor in
+            _ = await previous?.value
+            return await self.save(id, fields)
+        }
+        lastSave = save
+        return await save.value
+    }
+
+    private func save(_ id: String, _ fields: EvCalendarFields) async -> String? {
         guard let api, let current = subscriptions.first(where: { $0.id == id }) else { return nil }
         let fields = fields.normalized
         guard fields != EvCalendarFields(current) else { return nil }
@@ -135,6 +149,7 @@ final class EvCalendarSettingsModel {
 
     /// The owner left a calendar: refresh the forecast once if anything was saved.
     func endEditing() async {
+        _ = await lastSave?.value
         guard savedSinceLastRefresh else { return }
         savedSinceLastRefresh = false
         await refreshForecast()

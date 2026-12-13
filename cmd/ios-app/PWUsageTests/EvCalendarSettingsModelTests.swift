@@ -112,6 +112,32 @@ struct EvCalendarSettingsModelTests {
         #expect(counters.refreshes == 1)
     }
 
+    @Test("Quick edits save in order, so the last one wins, and leaving waits for them")
+    func quickEditsSaveInOrder() async throws {
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        let model = await loadedModel(with: [sub])
+        api.holdsNextUpdate = true
+        let tagOn = EvCalendarFields(label: "Personal", taggedOnly: true, maxRoundTripMiles: 400)
+        let tagOff = EvCalendarFields(label: "Personal", taggedOnly: false, maxRoundTripMiles: 400)
+        let first = Task { await model.update(sub.id, to: tagOn) }
+        try await eventually { api.heldUpdate != nil }
+        let leaving = Task {
+            await model.update(sub.id, to: tagOff)
+            await model.endEditing()
+        }
+        await Task.yield()
+        await Task.yield()
+        api.releaseHeldUpdate()
+        _ = await first.value
+        await leaving.value
+        #expect(api.calls.dropFirst() == [
+            .update(id: sub.id, .init(label: "Personal", taggedOnly: true, maxRoundTripMiles: 400)),
+            .update(id: sub.id, .init(label: "Personal", taggedOnly: false, maxRoundTripMiles: 400))
+        ])
+        #expect(model.subscriptions.first?.taggedOnly == false)
+        #expect(counters.refreshes == 1)
+    }
+
     @Test("A failed update keeps the server's values and says so")
     func failedUpdateKeepsServerValues() async {
         let sub = EvCalendarSettingsAPIStub.subscription()
