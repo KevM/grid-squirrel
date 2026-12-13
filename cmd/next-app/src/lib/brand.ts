@@ -9,7 +9,7 @@ export const VIA_VALUE = 'gridsquirrel';
 
 /** Transition copy, deleted in one change once the domain moves (step 2). */
 export const TRANSITION_COPY = {
-  signInNote: 'Tesla will ask you to allow “pwusage”. That’s us, Grid Squirrel’s earlier name.',
+  signInNote: 'Tesla will ask you to allow “pwusage”, our earlier name.',
   footer: 'Grid Squirrel was called PWUsage. Same app, same account, and the same address for now.',
   supportQuestion: 'Why does the address say pwusage?',
   supportAnswer:
