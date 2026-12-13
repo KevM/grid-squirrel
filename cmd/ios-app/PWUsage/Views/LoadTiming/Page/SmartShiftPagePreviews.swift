@@ -137,6 +137,8 @@
 
     #Preview("Loading") { background { SmartShiftPageLoading() } }
 
+    #Preview("Loading, slow") { background { SmartShiftPageLoading(since: .now.addingTimeInterval(-30)) } }
+
     #Preview("Largest text") {
         background { CarPage() }.environment(\.dynamicTypeSize, .accessibility5)
     }

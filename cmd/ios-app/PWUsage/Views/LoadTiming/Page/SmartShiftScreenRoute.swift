@@ -1,16 +1,26 @@
 import Foundation
 
-/// Which page the Smart Shift screen shows before any job's answer is known. The loading page is only for what is
-/// still coming: with no bill and none on its way (the bill is unavailable) the screen says so instead.
+/// Which page the Smart Shift screen shows. The loading page is only for what is still coming: with no bill and
+/// none on its way (the bill is unavailable) the screen says so instead. Every wait, for the jobs, the bill or the
+/// open job's answer, is the one loading page, so it keeps its place and its clock until the answer lands.
 enum SmartShiftScreenRoute: Equatable {
     case jobsUnavailable, loading, noJobs, page, noResponse
 
-    static func resolve(jobsUnavailable: Bool, jobsLoading: Bool, hasJob: Bool, hasPass: Bool,
+    /// Where the open job's pass stands: not worked out (no bill yet), worked out but its answer still coming,
+    /// or answered.
+    enum Pass: Equatable {
+        case missing, waiting, answered
+    }
+
+    static func resolve(jobsUnavailable: Bool, jobsLoading: Bool, hasJob: Bool, pass: Pass,
                         billUnavailable: Bool) -> SmartShiftScreenRoute {
         if jobsUnavailable { return .jobsUnavailable }
         if jobsLoading { return .loading }
         if !hasJob { return .noJobs }
-        if hasPass { return .page }
-        return billUnavailable ? .noResponse : .loading
+        switch pass {
+        case .answered: return .page
+        case .waiting: return .loading
+        case .missing: return billUnavailable ? .noResponse : .loading
+        }
     }
 }
