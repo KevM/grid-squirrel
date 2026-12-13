@@ -16,6 +16,9 @@ const {
     getEvForecastMock,
     touchActivityMock,
     logEventMock,
+    verifySiteAccessMock,
+    loadHouseholdPatternMock,
+    listOrSeedJobsMock,
     jobCookies,
 } = vi.hoisted(() => ({
     loadMock: vi.fn(),
@@ -32,14 +35,19 @@ const {
     getEvForecastMock: vi.fn(),
     touchActivityMock: vi.fn(),
     logEventMock: vi.fn(),
-    // Smart Shift pick cookies by name; every other cookie reads as a session token.
+    verifySiteAccessMock: vi.fn(),
+    loadHouseholdPatternMock: vi.fn(),
+    listOrSeedJobsMock: vi.fn(),
+    // Smart Shift pick and tab cookies by name; every other cookie reads as a session token.
     jobCookies: {} as Record<string, string>,
 }));
 
 vi.mock('next/headers', () => ({
     cookies: async () => ({
         get: (name: string) => {
-            if (name.startsWith('smart_shift_job_')) return name in jobCookies ? { value: jobCookies[name] } : undefined;
+            if (name.startsWith('smart_shift_job_') || name === 'pwusage_last_site_tab') {
+                return name in jobCookies ? { value: jobCookies[name] } : undefined;
+            }
             return { value: 'token' };
         },
     }),
@@ -49,12 +57,14 @@ vi.mock('@/lib/site-repo', () => ({ SiteRepo: class {} }));
 vi.mock('@/lib/site-service', () => ({ SiteService: class { loadSitePageData = loadMock; } }));
 vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getSiteMemberEmails = memberEmailsMock; } }));
 vi.mock('@/lib/tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = timelineMock; } }));
-vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: currentUserMock }));
+vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: currentUserMock, verifySiteAccess: verifySiteAccessMock }));
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: reauthMock }));
 vi.mock('@/lib/tesla-client-factory', () => ({ getSiteConnectionTokens: connectionMock }));
 vi.mock('@/lib/tesla-refresh-outcome', () => ({ requiresTeslaReconnect: () => false }));
 vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock }));
 vi.mock('@/lib/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
+vi.mock('@/lib/household-pattern-service', () => ({ loadHouseholdPatternForSite: loadHouseholdPatternMock }));
+vi.mock('@/lib/smart-shift-jobs-repo', () => ({ SmartShiftJobsRepo: class { listOrSeed = listOrSeedJobsMock; } }));
 vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
 vi.mock('@/lib/smart-shift-service', () => ({ evaluateSmartShiftForSite: evaluateSmartShiftMock }));
 vi.mock('@/lib/observability', async importOriginal => ({
@@ -162,6 +172,8 @@ describe('site page tabs', () => {
         timelineMock.mockResolvedValue(null);
         loadBillOutlookMock.mockResolvedValue({ siteId: 's1' });
         getSolarForecastMock.mockResolvedValue({ status: 'none' });
+        loadHouseholdPatternMock.mockResolvedValue({ computedAt: '2026-11-19T00:00:00Z', pattern: { availability: 'unavailable' } });
+        listOrSeedJobsMock.mockResolvedValue([]);
         readCurrentBillingMock.mockResolvedValue({ status: 'not-found' });
         getEvForecastMock.mockResolvedValue(null);
         evaluateSmartShiftMock.mockResolvedValue({
@@ -259,13 +271,25 @@ describe('site page tabs', () => {
         expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'bill' });
     });
 
-    it('history renders the lazily loaded chart and no Settings reads', async () => {
-        const { tabs, panelName, panelProps } = await render('history');
+    it('history renders the lazily loaded chart, disables DataSyncer page refresh, and skips Settings reads', async () => {
+        const { tabs, dataSyncer, panelName, panelProps } = await render('history');
         expect(tabs?.props.activeTab).toBe('history');
         expect(panelName).toBe('LazyHistoryTab');
+        expect(dataSyncer?.props).toMatchObject({ refreshPage: false });
         expect(panelProps).toMatchObject({ earliestDate: '2023-11-14' });
         expect(memberEmailsMock).not.toHaveBeenCalled();
         expect(timelineMock).not.toHaveBeenCalled();
+    });
+
+    it('uses the remembered tab cookie when no ?view= query is present, while explicit ?view= overrides it', async () => {
+        jobCookies.pwusage_last_site_tab = 'history';
+        const fromCookie = await render();
+        expect(fromCookie.tabs?.props.activeTab).toBe('history');
+        expect(fromCookie.panelName).toBe('LazyHistoryTab');
+
+        const overridden = await render('bill');
+        expect(overridden.tabs?.props.activeTab).toBe('bill');
+        expect(overridden.panelName).toBe('EstimatedBillView');
     });
 
     it('the Settings overview skips section-specific reads', async () => {
@@ -319,13 +343,22 @@ describe('site page tabs', () => {
         expect(timelineMock).not.toHaveBeenCalled();
     });
 
-    it('smart-shift reads the bill once and shares it with the Smart Shift and EV forecast reads', async () => {
+    it('smart-shift shares billing, pattern, forecast, and jobs and never blocks SSR on stale calendar syncs', async () => {
         await render('smart-shift');
         expect(readCurrentBillingMock).toHaveBeenCalledTimes(1);
         expect(readCurrentBillingMock).toHaveBeenCalledWith('s1', expect.objectContaining({ loadTimingHorizonDays: 11 }));
-        const smartShiftBilling = evaluateSmartShiftMock.mock.calls[0][1].billing;
-        expect(smartShiftBilling).toBeInstanceOf(Promise);
-        expect(getEvForecastMock.mock.calls[0][1].billing).toBe(smartShiftBilling);
+        expect(loadHouseholdPatternMock).toHaveBeenCalledTimes(1);
+        expect(getSolarForecastMock).toHaveBeenCalledTimes(1);
+        expect(listOrSeedJobsMock).toHaveBeenCalledTimes(1);
+
+        const smartShiftOpts = evaluateSmartShiftMock.mock.calls[0][1];
+        const evOpts = getEvForecastMock.mock.calls[0][1];
+        expect(smartShiftOpts.billing).toBeInstanceOf(Promise);
+        expect(evOpts.billing).toBe(smartShiftOpts.billing);
+        expect(evOpts.householdPattern).toBe(smartShiftOpts.householdPattern);
+        expect(evOpts.solarForecast).toBe(smartShiftOpts.solarForecast);
+        expect(evOpts.jobs).toBe(smartShiftOpts.jobs);
+        expect(evOpts.allowBlockingSync).toBe(false);
     });
 
     it("smart-shift passes this browser's job pick cookie to the evaluation", async () => {

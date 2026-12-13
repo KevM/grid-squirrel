@@ -195,4 +195,83 @@ describe('getEvCalendarForecastForSite', () => {
         const horizon = loadTimingHorizonEnd(now, cycleEnd, false, 11);
         expect(horizon.getTime()).toBe(now.getTime() + 11 * 24 * 60 * 60 * 1000);
     });
+
+    it('serves cached forecast and schedules background sync when allowBlockingSync is false', async () => {
+        const { syncCalendars, options } = scenario();
+        const scheduled: Array<() => Promise<void>> = [];
+        const staleSub = {
+            ...(await options.deps!.calendarRepo!.listSubscriptions('site-1'))[0],
+            lastFetchedAt: '2026-12-07T10:00:00Z',
+            lastParsedAt: '2026-12-07T10:00:00Z',
+        };
+        const forecast = await getEvCalendarForecastForSite('site-1', {
+            ...options,
+            syncIfStale: true,
+            allowBlockingSync: false,
+            scheduleBackground: (fn) => { scheduled.push(fn); },
+            deps: {
+                ...options.deps,
+                calendarRepo: {
+                    ...options.deps!.calendarRepo!,
+                    listSubscriptions: async () => [staleSub],
+                },
+            },
+        });
+
+        expect(forecast?.hasCalendars).toBe(true);
+        expect(syncCalendars).not.toHaveBeenCalled();
+        expect(scheduled).toHaveLength(1);
+        await scheduled[0]();
+        expect(syncCalendars).toHaveBeenCalledTimes(1);
+    });
+
+    it('short-circuits without billing, pattern, forecast, or energy reads when there are no calendars and charge detection is off', async () => {
+        const { options } = scenario();
+        const readBilling = vi.fn();
+        const loadPattern = vi.fn();
+        const getForecast = vi.fn();
+        const readRecentEnergy = vi.fn();
+        const listOrSeed = vi.fn();
+
+        const forecast = await getEvCalendarForecastForSite('site-1', {
+            ...options,
+            syncIfStale: false,
+            includeChargeDetection: false,
+            deps: {
+                ...options.deps,
+                jobsRepo: { listOrSeed },
+                calendarRepo: {
+                    ...options.deps!.calendarRepo!,
+                    listSubscriptions: async () => [],
+                },
+                readBilling,
+                loadPattern,
+                getForecast,
+                readRecentEnergy,
+            },
+        });
+
+        expect(forecast).not.toBeNull();
+        expect(forecast!.hasCalendars).toBe(false);
+        expect(forecast!.detectedCharge).toBeNull();
+        expect(listOrSeed).not.toHaveBeenCalled();
+        expect(readBilling).not.toHaveBeenCalled();
+        expect(loadPattern).not.toHaveBeenCalled();
+        expect(getForecast).not.toHaveBeenCalled();
+        expect(readRecentEnergy).not.toHaveBeenCalled();
+    });
+
+    it('skips 48h energy reads when includeChargeDetection is false even with calendars', async () => {
+        const { options } = scenario();
+        const readRecentEnergy = vi.fn();
+        const forecast = await getEvCalendarForecastForSite('site-1', {
+            ...options,
+            syncIfStale: false,
+            includeChargeDetection: false,
+            deps: { ...options.deps, readRecentEnergy },
+        });
+        expect(forecast?.billSummary.hasPlannedCharges).toBe(true);
+        expect(forecast?.detectedCharge).toBeNull();
+        expect(readRecentEnergy).not.toHaveBeenCalled();
+    });
 });

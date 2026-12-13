@@ -95,6 +95,36 @@ export function matchesScheduleForDay(weekday: number, hour: number, minute: num
     return matchDayOfWeek(weekday, schedule) && matchTimeOfDay(hour, minute, schedule);
 }
 
+const scheduleFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const sortedSchedulesCache = new WeakMap<TariffSchedule[], TariffSchedule[]>();
+
+function getScheduleFormatter(timeZone: string): Intl.DateTimeFormat {
+    let formatter = scheduleFormatterCache.get(timeZone);
+    if (!formatter) {
+        formatter = new Intl.DateTimeFormat('en-US', {
+            timeZone,
+            year: 'numeric',
+            month: 'numeric',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: 'numeric',
+            weekday: 'short',
+            hour12: false,
+        });
+        scheduleFormatterCache.set(timeZone, formatter);
+    }
+    return formatter;
+}
+
+function getSortedSchedules(schedules: TariffSchedule[]): TariffSchedule[] {
+    let sorted = sortedSchedulesCache.get(schedules);
+    if (!sorted) {
+        sorted = sortSchedulesBySpecificity(schedules);
+        sortedSchedulesCache.set(schedules, sorted);
+    }
+    return sorted;
+}
+
 export class Schedule {
     private tariffs: Tariff[];
     private timeZone: string;
@@ -111,16 +141,7 @@ export class Schedule {
         this.tariffs = tariffs;
         this.timeZone = timeZone;
         this.holidayRules = holidayRules;
-        this.formatter = new Intl.DateTimeFormat('en-US', {
-            timeZone: this.timeZone,
-            year: 'numeric',
-            month: 'numeric',
-            day: 'numeric',
-            hour: 'numeric',
-            minute: 'numeric',
-            weekday: 'short',
-            hour12: false
-        });
+        this.formatter = getScheduleFormatter(this.timeZone);
     }
 
     private getLocalParts(d: Date): { month: number, day: number, hour: number, minute: number, weekday: number, year: number } {
@@ -214,7 +235,7 @@ export class Schedule {
 
                 if (!season.schedules) continue;
 
-                const sortedSchedules = sortSchedulesBySpecificity(season.schedules);
+                const sortedSchedules = getSortedSchedules(season.schedules);
 
                 for (const schedule of sortedSchedules) {
                     if (!matchesScheduleForDay(effectiveWeekday, hour, minute, schedule)) {

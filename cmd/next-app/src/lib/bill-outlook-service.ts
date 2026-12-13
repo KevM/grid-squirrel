@@ -1,5 +1,6 @@
 import type { BillOutlookPoint } from './bill-outlook-history';
 import { evaluateBillOutlookWasm, type BillOutlookShiftDTO } from './bill-outlook-wasm';
+import type { CachedHouseholdPattern } from './household-pattern-cache';
 import { loadHouseholdPatternForSite, toPlanningContextDTO } from './household-pattern-service';
 import type { MobileBillPeriod, MobileBillSummary } from './mobile-dashboard-contract';
 import type { SolarForecastIntervalDTO } from './solar-forecast-wasm';
@@ -39,6 +40,8 @@ export interface LoadBillOutlookInput {
     site: { id: string; name: string; timezone: string };
     summary: MobileBillSummary;
     solarForecast?: BillOutlookSolarForecastInput | null;
+    /** A household-pattern read the caller already started; skips loading it again. */
+    householdPattern?: Promise<CachedHouseholdPattern>;
     now?: Date;
 }
 
@@ -51,6 +54,7 @@ export async function loadBillOutlookViewModel({
     site,
     summary,
     solarForecast = null,
+    householdPattern,
     now = new Date(),
 }: LoadBillOutlookInput): Promise<BillOutlookViewModel> {
     const { currentBill, outlook } = summary;
@@ -89,7 +93,7 @@ export async function loadBillOutlookViewModel({
         return baseModel;
     }
 
-    const { pattern, computedAt } = await loadHouseholdPatternForSite(site, now);
+    const { pattern, computedAt } = await (householdPattern ?? loadHouseholdPatternForSite(site, now));
     const computedAtMs = Date.parse(computedAt);
     const computedAtSec = Number.isFinite(computedAtMs)
         ? Math.floor(computedAtMs / 1000)
