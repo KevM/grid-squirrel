@@ -39,7 +39,7 @@ public enum EvChargeNotificationPlanner {
 
     public static func smartShiftDeepLink(siteID: String, vehicleJobID: String) -> URL? {
         var components = URLComponents()
-        components.scheme = "pwusage"
+        components.scheme = LegacyIdentifiers.urlScheme
         components.host = "smart-shift"
         components.queryItems = [
             URLQueryItem(name: "siteId", value: siteID),

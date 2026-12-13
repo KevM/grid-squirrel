@@ -17,7 +17,7 @@ struct SiteStoreFile: Sendable {
                                 ) {
             container
         } else {
-            URL.cachesDirectory.appendingPathComponent("pwusage", isDirectory: true)
+            URL.cachesDirectory.appendingPathComponent(Brand.cacheFolderName, isDirectory: true)
         }
         return SiteStoreFile(fileURL: directory.appendingPathComponent("site-store-\(key).json"))
     }

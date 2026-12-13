@@ -23,7 +23,7 @@ struct BatteryHoldControl: ControlWidget {
                                       provider: BatteryHoldControlProvider()) { site in
             ControlWidgetButton(action: OpenBatteryHoldIntent(site: site)) {
                 // Control Center draws the resting tile from this label.
-                Label("pwusage", systemImage: BatteryHoldControlIdentity.symbolName)
+                Label(Brand.name, systemImage: BatteryHoldControlIdentity.symbolName)
             } actionLabel: { _ in
                 Text(site.name)
             }
