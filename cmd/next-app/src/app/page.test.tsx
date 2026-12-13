@@ -120,6 +120,7 @@ describe('Home', () => {
         expect(html).toContain('Use power when it costs less.');
         expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="\/brand\/voltage-skyline\.svg"/);
         expect(html).toMatch(/<img[^>]*src="\/brand\/horizon-artwork\.svg"/);
+        expect(html).not.toMatch(/-mark\.svg/);
         expect(html).toContain('Time your heavy energy use for when grid power is cheapest');
         expect(html).not.toContain('Powerwall Usage');
         expect(html).not.toContain('login-summary');
