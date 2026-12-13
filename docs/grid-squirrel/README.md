@@ -30,4 +30,6 @@ Use “battery” in brand copy. Reserve “Powerwall” for Tesla-specific scre
 
 Open [Grid Squirrel.icon](Grid%20Squirrel.icon) in Icon Composer to edit the layered icon. The [assets folder](assets/) contains editable SVG artwork and PNG exports for the proposal, including social artwork and phone wallpapers.
 
+The layers are grouped into three (eye, body, glow) because Xcode allows at most four groups; the app copy at `cmd/ios-app/PWUsage/AppIcon.icon` is identical.
+
 This proposal leaves the shipping apps, sign-in flow, bundle identifiers and store listing unchanged. Confirm name and domain availability before launch.

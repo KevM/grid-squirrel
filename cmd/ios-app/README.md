@@ -30,7 +30,7 @@ ictool PWUsage/AppIcon.icon --export-image --output-file icon.png \
   --platform iOS --rendition Default --width 1024 --height 1024 --scale 1 --design-generation 27
 ```
 
-`--rendition` takes `Default`, `Dark`, `TintedLight`, `TintedDark`, `ClearLight` or `ClearDark`, and `--design-generation 26` previews the earlier treatment. Per-appearance colour overrides live in each layer's `fill-specializations`; the tinted entries are a deliberate luminance ramp that keeps the bolt readable against the body. The artwork is vector, so the layers scale without the raster artefacts the old PNG picked up at small sizes.
+`--rendition` takes `Default`, `Dark`, `TintedLight`, `TintedDark`, `ClearLight` or `ClearDark`, and `--design-generation 26` previews the earlier treatment. Per-appearance colour overrides live in each layer's `fill-specializations`. The layers sit in three groups (eye, body, glow) because Xcode allows at most four. The artwork is vector, so the layers scale without raster artefacts.
 
 [`PWUsage/Assets.xcassets/AppIcon.appiconset`](./PWUsage/Assets.xcassets/AppIcon.appiconset) holds a flat 1024 render of the light icon (`docs/grid-squirrel/assets/default.png`, alpha removed). Xcode ignores it for the primary icon, because the `.icon` supersedes it; it is the raster record of the mark.
 
