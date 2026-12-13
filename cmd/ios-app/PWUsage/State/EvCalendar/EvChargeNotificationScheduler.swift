@@ -63,6 +63,7 @@ final class EvChargeNotificationScheduler {
 
     private static let deliveredKeysDefaultsKey = "pwusage.evChargeNudges.delivered.v3"
     private static let pendingCyclesDefaultsKey = "pwusage.evChargeNudges.pending.v3"
+    private static let soundFileName = "ChargeTap.wav"
     private static let maximumStoredKeys = 48
 
     private let center: any EvChargeNotificationCenter
@@ -264,7 +265,7 @@ final class EvChargeNotificationScheduler {
     }
 
     private static func planSignature(_ plan: EvChargeNotificationRequest) -> String {
-        "\(Int(plan.fireDate.timeIntervalSince1970))|\(plan.body)"
+        "\(Int(plan.fireDate.timeIntervalSince1970))|\(plan.body)|\(soundFileName)"
     }
 
     private static func isAuthorized(_ status: UNAuthorizationStatus) -> Bool {
@@ -282,7 +283,7 @@ final class EvChargeNotificationScheduler {
         let content = UNMutableNotificationContent()
         content.title = plan.title
         content.body = plan.body
-        content.sound = .default
+        content.sound = UNNotificationSound(named: UNNotificationSoundName(soundFileName))
         content.userInfo = ["deepLink": plan.deepLinkURL.absoluteString]
 
         var calendar = Calendar(identifier: .gregorian)
