@@ -7,10 +7,8 @@ struct SolarHealthSection: View {
     let isLoading: Bool
     var onShowFindings: () -> Void = {}
     var onEditLayout: () -> Void = {}
+    /// Only for how far back the history reaches; the Full History row has its own section.
     var fullHistory: FullHistoryModel?
-    /// The site's install day ("yyyy-MM-dd") for the Full History offer.
-    var installed: String?
-    var onFullHistoryAction: (FullHistoryPresentation.Action) -> Void = { _ in }
     var healthResult: SolarHealthInspection?
     var snapshot: SolarAnalysisSnapshot?
 
@@ -232,20 +230,15 @@ struct SolarHealthSection: View {
             report: report,
             healthResult: healthResult,
             fullHistory: fullHistory,
-            installed: installed,
-            onFullHistoryAction: onFullHistoryAction,
             snapshot: snapshot)
     }
 }
 
-/// Compact summary of what went into the health analysis (history span, clear days, weather),
-/// with the Full History row.
+/// Compact summary of what went into the health analysis (history span, clear days, weather).
 private struct SolarHistoryAnalyzedRow: View {
     let report: SolarHealthReport
     let healthResult: SolarHealthInspection?
     let fullHistory: FullHistoryModel?
-    let installed: String?
-    let onFullHistoryAction: (FullHistoryPresentation.Action) -> Void
     let snapshot: SolarAnalysisSnapshot?
 
     var body: some View {
@@ -257,9 +250,6 @@ private struct SolarHistoryAnalyzedRow: View {
                     .foregroundStyle(.secondary)
             }
             if let snapshot { SolarAnalysisFreshnessLabel(computedAt: snapshot.computedAt) }
-            if let fullHistory {
-                FullHistoryControls(model: fullHistory, installed: installed, onAction: onFullHistoryAction)
-            }
         }
     }
 

@@ -84,9 +84,11 @@ extension PWUsageAppModel {
     }
 
     /// From the banner; `focusingLocation` opens straight into the home location step.
-    func openSolarSystem(focusingLocation: Bool = false) {
+    func openSolarSystem(focusingLocation: Bool = false, focusingFullHistory: Bool = false) {
         selectTab(.settings)
-        settingsPath = [.solarSystem(.root(startsAtLocation: focusingLocation))]
+        settingsPath = [
+            .solarSystem(.root(startsAtLocation: focusingLocation, focusesFullHistory: focusingFullHistory))
+        ]
     }
 
     /// Solar System is the visible screen, where the banner would only repeat it.

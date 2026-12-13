@@ -10,8 +10,6 @@ extension SolarSystemView {
                 onShowFindings: onShowFindings,
                 onEditLayout: onEditLayout,
                 fullHistory: fullHistory,
-                installed: siteInstalled,
-                onFullHistoryAction: runHistoryAction,
                 healthResult: healthInspection,
                 snapshot: analysisSnapshot)
         } else if coordinator.usesServerSolarAnalysis {
@@ -19,9 +17,6 @@ extension SolarSystemView {
                 Text(panelHealthStatus).foregroundStyle(.secondary)
                 if let snapshot = analysisSnapshot, snapshot.solarHealthUnavailable != nil {
                     SolarAnalysisFreshnessLabel(computedAt: snapshot.computedAt)
-                }
-                if let fullHistory {
-                    FullHistoryControls(model: fullHistory, installed: siteInstalled, onAction: runHistoryAction)
                 }
             }
         } else if solarHealth?.isRunning == true {

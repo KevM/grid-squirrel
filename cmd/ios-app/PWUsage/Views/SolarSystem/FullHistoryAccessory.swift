@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The tab bar's accessory for the full history: the offer to load it, its progress while it loads, and the
 /// one-time finish notice. Its own wording, so it is not mistaken for the layout import. Opens the Solar
-/// System screen, where the Full History row holds the load.
+/// System screen scrolled to its Full History section, which holds the load.
 @available(iOS 26.0, *)
 struct FullHistoryAccessory: View {
     let kind: FullHistoryAccessoryKind

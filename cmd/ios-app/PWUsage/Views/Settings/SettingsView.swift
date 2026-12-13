@@ -137,10 +137,11 @@ struct SettingsView: View {
                     actions: .live(coordinator)
                 )
                 .id(site.id)
-            case .solarSystem(.root(let startsAtLocation)):
+            case .solarSystem(.root(let startsAtLocation, let focusesFullHistory)):
                 SolarSystemView(
                     coordinator: coordinator, site: site, status: siteHistory, debugActions: siteHistoryDebug,
-                    startsAtLocation: startsAtLocation, onLocationSaved: onLocationSaved,
+                    startsAtLocation: startsAtLocation, focusesFullHistory: focusesFullHistory,
+                    onLocationSaved: onLocationSaved,
                     onRevealSeen: onRevealSeen, onWatchingChanged: onWatchingSolarSystem,
                     fullHistory: fullHistory, solarHealth: solarHealth)
             case .billingDay:
@@ -186,8 +187,9 @@ struct SettingsView: View {
 }
 
 enum SolarSystemDestination: Hashable {
-    /// `startsAtLocation` opens straight into the home location step.
-    case root(startsAtLocation: Bool = false)
+    /// `startsAtLocation` opens straight into the home location step; `focusesFullHistory` scrolls to the
+    /// Full History row.
+    case root(startsAtLocation: Bool = false, focusesFullHistory: Bool = false)
 }
 
 enum SettingsDestination: Hashable {

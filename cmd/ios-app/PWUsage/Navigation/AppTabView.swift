@@ -75,7 +75,7 @@ struct AppTabView: View {
                 } else if let deep {
                     FullHistoryAccessory(
                         kind: deep.kind, detail: deep.detail,
-                        onOpen: { model.openSolarSystem() },
+                        onOpen: { model.openSolarSystem(focusingFullHistory: true) },
                         onDismiss: { dismissFullHistory(deep.kind) }
                     )
                     .task(id: model.siteHistory?.fullHistory.watchKey ?? "") {
