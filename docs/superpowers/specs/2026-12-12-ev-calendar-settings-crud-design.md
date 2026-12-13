@@ -1,15 +1,14 @@
-# EV Calendar settings: standard iOS editing, onboarding and charge reminders
+# EV Calendar settings: standard iOS editing, onboarding and charging notifications
 
 Status: draft for approval (2026-12-12). iOS only; no server changes.
 
 ## Why
 
-EV charge reminders (`EvChargeNotificationScheduler`) only work once a calendar is linked, yet the
-only way to turn them on is a "Remind Me Before Charging" button on the Smart Shift answer card. It
-shows only for a car job with calendars, and only until iOS's permission prompt has been answered.
-After a "Don't Allow" there is no path back. The owner's original idea, nudging frequent Smart Shift
-visitors, was dropped: without a calendar there is nothing to remind about, so the prompt belongs
-where calendars are managed.
+EV charging notifications (`EvChargeNotificationScheduler`) only work once a calendar is linked. Since
+#592 the only control is a bell in the Smart Shift toolbar ("Notify me when to plug in"), shown only
+for a car job with calendars; Settings has no control at all. The owner's original idea, nudging
+frequent Smart Shift visitors, was dropped: without a calendar there is nothing to notify about, so
+the control also belongs where calendars are managed.
 
 The EV Calendars screen (`cmd/ios-app/PWUsage/Views/Settings/EvCalendarSettingsView.swift`) is also a
 single long `Form`: an always-open add form, rows with an inline toggle and an unconfirmed "Remove
@@ -23,8 +22,8 @@ people find their calendar's link.
 - An empty-state card that explains the feature and prompts the owner to add a calendar.
 - In-app, per-provider steps for finding a calendar's .ics link, with a link to each provider's own
   help page.
-- A Charge Reminders section that turns reminders on, shows when they're on, and recovers from a
-  denied permission.
+- A Charging Notifications section that turns notifications on, shows when they're on, and opens iOS
+  Settings when they're off, using the same wording as the Smart Shift toolbar bell.
 - Check a pasted calendar link right away, on the phone, and show a green check or say what's wrong.
 - Fewer buttons: edits save as you go.
 
@@ -36,7 +35,7 @@ people find their calendar's link.
   iCloud/Google feeds across origins, plus web link checking and provider steps) goes in `TODO.md` as
   part of this work.
 - No visit-counting nudge on the Smart Shift tab.
-- No in-app reminders on/off preference. EV reminders are the app's only notifications, so iOS's
+- No in-app notifications on/off preference. EV charging notifications are the app's only notifications, so iOS's
   notification permission is the switch.
 - No editing of a calendar's link (see Constraints).
 
@@ -89,7 +88,7 @@ EV Calendars                          Sync   +
 LINKED CALENDARS            (hidden when empty)
   Personal          ✓ Synced           ›
   icloud.com · Max 400 mi
-CHARGE REMINDERS            (only when ≥1 calendar)
+CHARGING NOTIFICATIONS      (only when ≥1 calendar)
 IGNORED PLACES
   Office
   Add Place…
@@ -186,25 +185,32 @@ Saving: save as you go, with no Save button (owner's choice: fewer buttons).
 - A failed save shows the error on the parent list (the screen is gone by then) and the list shows the
   server's values.
 
-### Charge Reminders section
+### Charging Notifications section
 
 Only shown when at least one calendar is linked. It's driven by `coordinator.evNotificationStatus`,
 which `syncEvNotificationsIfNeeded` keeps current. Re-read it when the screen appears and when the app
 returns to the foreground (so returning from iOS Settings updates it).
 
-| Status | Shows |
-| --- | --- |
-| `.notDetermined` | **Remind Me Before Charging** button (`bell.badge`) → `coordinator.enableEvChargeNotifications()` |
-| `.authorized` / `.provisional` / `.ephemeral` | "Reminders are on" with a checkmark |
-| `.denied` | "Reminders are off in iOS Settings" + **Open Settings** button (`UIApplication.openNotificationSettingsURLString`) |
+It uses the same words and symbols as the Smart Shift toolbar bell (`LoadTimingView.evNotificationButton`,
+#592). Pull the bell's status → label/symbol mapping into one shared presentation type and use it in
+both places, so the two can't drift:
+
+| Status | Symbol | Label | Settings row |
+| --- | --- | --- | --- |
+| `.notDetermined` | `bell` | "Notify me when to plug in" | Button **Notify Me When to Plug In** → `coordinator.enableEvChargeNotifications()` |
+| `.authorized` / `.provisional` / `.ephemeral` | `bell.fill` | "Charging notifications on" | Plain row, symbol in `Color.emphasis` |
+| `.denied` | `bell.slash` | "Charging notifications off" | Row + **Open Settings** button (`UIApplication.openNotificationSettingsURLString`) |
+
+(The toolbar uses the labels for VoiceOver; Settings shows them as text, in title case on the button
+per the voice guide.)
 
 Footer for every state: "One alert per charge when a drive on your calendar is within 48 hours,
 timed to avoid 10 PM–7 AM." (Builder's call, made in review: the planner moves an alert that would
 land in quiet hours to the evening before or to 7 AM, so "an hour before" would often be wrong. This
 wording stays true without exposing new constants from `PWUsageCore`.) Get 48 and the quiet hours from
 `EvChargeNotificationPlanner` constants (`deadlineHorizonSeconds`, `defaultQuietStartHour`,
-`defaultQuietEndHour`) rather than hard-coding them. Put the state → copy mapping in a small presentation type with unit
-tests for each state. The Smart Shift answer card's button stays unchanged.
+`defaultQuietEndHour`) rather than hard-coding them. Unit-test the shared mapping for each state and
+the footer.
 
 ### Ignored Places
 
@@ -221,5 +227,5 @@ section, since a place is one field and doesn't need a sheet. The current footer
 - The exact download cap, and the exact patterns for spotting a pasted web page.
 - Verifying provider steps and help URLs against current provider docs.
 - Whether swipe-to-delete uses `.onDelete` or `.swipeActions`.
-- Tests: presentation types (reminders state, provider data, link check normalization and result mapping, edit save rules) in the app
+- Tests: presentation types (notification states, provider data, link check normalization and result mapping, edit save rules) in the app
   test target. Check light and dark mode on the simulator.

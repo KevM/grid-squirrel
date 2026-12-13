@@ -1,10 +1,10 @@
-# EV Calendar Settings Editing and Charge Reminders Implementation Plan
+# EV Calendar Settings Editing and Charging Notifications Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Rebuild iOS Settings › EV Calendars as a standard list editor (+ to add, tap to edit,
 swipe to delete) with an empty-state card, an on-phone link check, per-provider link steps, and a
-Charge Reminders section.
+Charging Notifications section.
 
 **Architecture:** The logic moves into testable `@Observable` models and pure presentation types
 under `State/EvCalendar/` and `Views/Settings/`. SwiftUI views stay thin. The model talks to a new
@@ -44,7 +44,7 @@ URLSession.
    unsaved ones, and say it failed. Test in Task 1 (`failedUpdateKeepsServerValues`).
 4. **Pasting with whitespace, angle brackets or quotes** (common from email and notes): normalizes
    the same way the server does. Test in Task 2 (`normalizesLikeServer`).
-5. **Returning from iOS Settings after turning notifications on:** the Charge Reminders section must
+5. **Returning from iOS Settings after turning notifications on:** the Charging Notifications section must
    update without leaving the screen. Covered in Task 6 by re-syncing status on `scenePhase == .active`.
    Verify by hand on the simulator.
 
@@ -173,35 +173,36 @@ URLSession.
 
 ---
 
-### Task 3: Charge Reminders presentation
+### Task 3: Shared charging notifications presentation
 
 **Files:**
-- Create: `cmd/ios-app/PWUsage/Views/Settings/ChargeRemindersPresentation.swift`
-- Test: `cmd/ios-app/PWUsageTests/ChargeRemindersPresentationTests.swift`
+- Create: `cmd/ios-app/PWUsage/Views/Settings/ChargingNotificationsPresentation.swift`
+- Modify: `cmd/ios-app/PWUsage/Views/LoadTiming/LoadTimingView.swift` (`evNotificationButton` uses it; behavior unchanged)
+- Test: `cmd/ios-app/PWUsageTests/ChargingNotificationsPresentationTests.swift`
 
 **Interfaces:**
 - Produces:
   ```swift
-  enum ChargeRemindersPresentation {
-      enum State: Equatable { case offer, on, deniedInSettings }
-      static func state(for status: UNAuthorizationStatus) -> State
-      static let offerTitle = "Remind Me Before Charging"   // systemImage "bell.badge"
-      static let onText = "Reminders are on"
-      static let deniedText = "Reminders are off in iOS Settings"
+  enum ChargingNotificationsPresentation {
+      enum State: Equatable { case offer, on, off }
+      static func state(for status: UNAuthorizationStatus) -> State   // @unknown default → .offer
+      static func symbol(for state: State) -> String                  // "bell" / "bell.fill" / "bell.slash"
+      static func label(for state: State) -> String                   // "Notify me when to plug in" / "Charging notifications on" / "Charging notifications off"
+      static let offerButtonTitle = "Notify Me When to Plug In"
       static let openSettingsTitle = "Open Settings"
       static func footer(locale: Locale) -> String
   }
   ```
 
-- [ ] **Step 1: Write the failing tests:** `.notDetermined` gives `.offer`; `.authorized`, `.provisional` and `.ephemeral` give `.on`; `.denied` gives `.deniedInSettings`. `footer(locale: Locale(identifier: "en_US")) == "One alert per charge when a drive on your calendar is within 48 hours, timed to avoid 10 PM–7 AM."`
+- [ ] **Step 1: Write the failing tests:** `.notDetermined` gives `.offer`; `.authorized`, `.provisional` and `.ephemeral` give `.on`; `.denied` gives `.off`. Symbols and labels as above, exactly. `footer(locale: Locale(identifier: "en_US")) == "One alert per charge when a drive on your calendar is within 48 hours, timed to avoid 10 PM–7 AM."`
 
-- [ ] **Step 2: Run to verify they fail.** `PWUSAGE_TEST_TIMEOUT_SECONDS=240 ./run-tests.sh --quick ChargeRemindersPresentationTests`
+- [ ] **Step 2: Run to verify they fail.** `PWUSAGE_TEST_TIMEOUT_SECONDS=240 ./run-tests.sh --quick ChargingNotificationsPresentationTests`
 
-- [ ] **Step 3: Implement.** Hours come from `EvChargeNotificationPlanner.deadlineHorizonSeconds / 3600`, and the times from `defaultQuietStartHour`/`defaultQuietEndHour` formatted with `Date.FormatStyle().hour(.defaultDigits(amPM: .abbreviated))` in the given locale, on a fixed gregorian date. The dash is an en dash (U+2013). `@unknown default` gives `.offer`.
+- [ ] **Step 3: Implement, and switch the toolbar bell to it.** Hours come from `EvChargeNotificationPlanner.deadlineHorizonSeconds / 3600`, and the times from `defaultQuietStartHour`/`defaultQuietEndHour` formatted with `Date.FormatStyle().hour(.defaultDigits(amPM: .abbreviated))` in the given locale on a fixed gregorian date. The dash is an en dash (U+2013). In `LoadTimingView.evNotificationButton`, replace the two local `switch`es with the presentation. Keep its tap behavior, emphasis color for `.on`, accessibility hint and identifier exactly as they are.
 
-- [ ] **Step 4: Run to verify they pass.**
+- [ ] **Step 4: Run to verify they pass,** plus `SmartShiftWarmupTests` to confirm nothing nearby broke.
 
-- [ ] **Step 5: Commit.** `feat(ios): add charge reminders presentation`
+- [ ] **Step 5: Commit.** `refactor(ios): share charging notification wording between Smart Shift and Settings`
 
 ---
 
@@ -275,12 +276,12 @@ URLSession.
 
 ---
 
-### Task 6: Main screen, Charge Reminders, ignored places, and docs
+### Task 6: Main screen, Charging Notifications, ignored places, and docs
 
 **Files:**
 - Modify: `cmd/ios-app/PWUsage/Views/Settings/EvCalendarSettingsView.swift` (rewrite the view; keep `EvCalendarSyncStatusPresentation`)
 - Create: `cmd/ios-app/PWUsage/Views/Settings/EvCalendarEmptyStateCard.swift`
-- Create: `cmd/ios-app/PWUsage/Views/Settings/ChargeRemindersSection.swift`
+- Create: `cmd/ios-app/PWUsage/Views/Settings/ChargingNotificationsSection.swift`
 - Check: `cmd/ios-app/PWUsage/Views/LoadTiming/LoadTimingView+Sheets.swift:47-56` (Done button alongside the new toolbar items)
 - Modify: `TODO.md` only if an entry this work lands needs updating (the two follow-ups are already there)
 
@@ -288,7 +289,7 @@ URLSession.
 - Consumes: everything above; `coordinator.evNotificationStatus`, `coordinator.enableEvChargeNotifications()`, `coordinator.syncEvNotificationsIfNeeded()`, `coordinator.refreshEvCalendarForecast(forceSync:bypassCooldown:)`, `coordinator.applyEvCalendarForecast(_:)`, `coordinator.evCalendarAPI`.
 - Produces: `EvCalendarSettingsView(coordinator:siteID:)` with the same initializer as today, so `SettingsView` and the Smart Shift sheet are unchanged.
   ```swift
-  struct ChargeRemindersSection: View { init(status: UNAuthorizationStatus, onEnable: @escaping () -> Void) }
+  struct ChargingNotificationsSection: View { init(status: UNAuthorizationStatus, onEnable: @escaping () -> Void) }
   struct EvCalendarEmptyStateCard: View { init(onAdd: @escaping () -> Void) }
   ```
 
@@ -304,7 +305,7 @@ URLSession.
   - Otherwise, **Linked Calendars**: each row is a `NavigationLink` to `EvCalendarEditView`. It shows the name, "`host` · Max N mi", and a trailing status label. If the status has a `detail`, show it under the row in the status color.
     - `.swipeActions` with a destructive Delete sets a pending-delete item.
     - `.confirmationDialog` with title "Remove \(name)?", message "Smart Shift will stop planning around its drives.", Remove (destructive) and Cancel.
-  - **Charge Reminders** (only when `!model.subscriptions.isEmpty`): `ChargeRemindersSection(status: coordinator.evNotificationStatus, onEnable: { Task { await coordinator.enableEvChargeNotifications() } })`. It renders `ChargeRemindersPresentation`: the `.offer` button, the `.on` checkmark row, or the `.deniedInSettings` text plus an "Open Settings" button opening `UIApplication.openNotificationSettingsURLString`. The footer is `ChargeRemindersPresentation.footer(locale:)`.
+  - **Charging Notifications** (only when `!model.subscriptions.isEmpty`): `ChargingNotificationsSection(status: coordinator.evNotificationStatus, onEnable: { Task { await coordinator.enableEvChargeNotifications() } })`. It renders `ChargingNotificationsPresentation`: for `.offer`, a button with `offerButtonTitle` and the `bell` symbol; for `.on`, a row with `bell.fill` (in `Color.emphasis`) and the label; for `.off`, a row with `bell.slash` and the label, plus an "Open Settings" button opening `UIApplication.openNotificationSettingsURLString`. The footer is `ChargingNotificationsPresentation.footer(locale:)`.
   - **Ignored Places**: rows are plain text with `.swipeActions` Delete (no confirmation) calling `removeIgnoredPlace`. Last row: an "Add place or address to ignore" `TextField` plus an "Add" button. Keep the header and footer copy.
   - A screen-level `model.errorMessage`, shown as a red footnote row at the top when set.
 
@@ -319,9 +320,9 @@ URLSession.
   - adding a calendar: paste a Google web-page URL, then a working .ics URL, to see the green check, then Add
   - opening a calendar: change max round trip and go Back; confirm the row shows the new miles and one forecast refresh happened
   - swipe delete with confirmation
-  - Charge Reminders in each state: deny in iOS Settings, come back, see the denied row; Open Settings; enable, come back, see it on
+  - Charging Notifications in each state: deny in iOS Settings, come back, see the denied row; Open Settings; enable, come back, see it on
   - ignored place add and swipe delete
 
   Save screenshots in the session scratchpad and show them.
 
-- [ ] **Step 5: Commit.** `feat(ios): rebuild EV Calendars settings as a list editor with charge reminders`
+- [ ] **Step 5: Commit.** `feat(ios): rebuild EV Calendars settings as a list editor with charging notifications`
