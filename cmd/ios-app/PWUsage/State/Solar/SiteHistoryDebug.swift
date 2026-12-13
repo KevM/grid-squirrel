@@ -12,6 +12,8 @@ struct SiteHistoryDebugActions {
     let replayReveal: @MainActor () async -> Void
     /// Runs the solar health pass on the site's stored history and returns a summary.
     let runHealthPass: @MainActor () async -> String
+    /// What the phone holds for the full history, read on each render.
+    var fullHistoryStatus: @MainActor () -> String = { "" }
 }
 
 #if DEBUG
@@ -36,6 +38,11 @@ struct SiteHistoryDebugActions {
                     guard let self else { return "Unavailable" }
                     let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
                     return await runSolarHealthPassDebug(scope: scope)
+                },
+                fullHistoryStatus: { [weak self] in
+                    guard let model = self?.siteHistory?.fullHistory else { return "No full history model" }
+                    let state = model.access.map { "\($0.state.rawValue), \($0.activeDays)/\($0.daysNeeded) days" }
+                    return "Full History: \(state ?? "no access")" + (model.lastFailure.map { " · \($0)" } ?? "")
                 }
             )
         }
@@ -72,6 +79,9 @@ struct SiteHistoryDebugActions {
 
         var body: some View {
             Section {
+                Text(actions.fullHistoryStatus())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Button(isRunningHealthPass ? "Running Health Pass…" : "Run Health Pass") {
                     isRunningHealthPass = true
                     Task {

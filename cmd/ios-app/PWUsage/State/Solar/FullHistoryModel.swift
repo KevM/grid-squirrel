@@ -25,6 +25,8 @@ final class FullHistoryModel {
     @ObservationIgnored private var isWatching = false
     private(set) var access: HistoryAccess?
     private(set) var isOptingIn = false
+    /// The last failed call, for the Debug section; cleared by the next answer.
+    private(set) var lastFailure: String?
     /// The finish notice this session owes or shows; cleared by `dismissFinishNotice`, a site change or sign-out.
     private(set) var finishNotice: FullHistoryFinishNotice?
     /// Counts the ends of watches. Owners key their `.task` on `watchKey`, so a still-visible owner restarts
@@ -75,6 +77,7 @@ final class FullHistoryModel {
             settle(answer, for: scope)
         } catch {
             // A failed call keeps the last state.
+            lastFailure = "opt-in: \(error)"
         }
     }
 
@@ -130,11 +133,15 @@ final class FullHistoryModel {
     private func record(_ target: SolarForecastSiteScope) async {
         do {
             let answer = try await api.recordSiteActivity(siteID: target.siteID)
-            guard scope == target else { return }
+            guard scope == target else {
+                lastFailure = "activity answer dropped: site changed"
+                return
+            }
             settle(answer, for: target)
             lastRecorded = (target, now())
         } catch {
             // A failed call keeps the last state.
+            lastFailure = "activity: \(error)"
         }
     }
 
@@ -142,6 +149,7 @@ final class FullHistoryModel {
     /// seen only when an owner shows it (`markFinishNoticeSeen`).
     private func settle(_ answer: HistoryAccess?, for target: SolarForecastSiteScope) {
         access = answer
+        lastFailure = answer == nil ? "server sent no access" : nil
         guard let answer, let due = FullHistoryFinishNotice.due(
             for: answer, now: now(), seen: defaults.object(forKey: Self.doneSeenKey(target.siteID)) as? Date
         ) else { return }
