@@ -6,7 +6,6 @@ import { BrandHero } from '@/components/brand/brand-hero';
 import { RedirectBanner } from '@/components/brand/RedirectBanner';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
-import { BRAND_NAME } from '@/lib/brand';
 
 import { ArbitrageScenarios } from './arbitrage-scenarios';
 import { FeatureGrid } from './feature-grid';
@@ -26,8 +25,8 @@ export default function AboutPage() {
                 <BrandHero subline="Time your heavy energy use for when grid power is cheapest, and save your battery for when rates spike." />
 
                 <p className="text-xl text-gray-700 dark:text-gray-200">
-                    {BRAND_NAME} helps you save money with a Powerwall on a Time of Use rate plan. If you have solar,
-                    the savings get even better.
+                    On a Time of Use plan, your battery can store cheaper power for peak hours.
+                    If you have solar, you can also save midday sunshine for the evening.
                 </p>
 
                 <BatterySection />
@@ -43,21 +42,20 @@ export default function AboutPage() {
                         <p>
                             A Powerwall turns that difference into savings. It stores energy when grid power is cheap, or
                             from your solar panels, and powers your home during Peak instead of the grid. That is{' '}
-                            <strong>energy arbitrage</strong>, and it is where Grid Squirrel helps the most.
+                            <strong>energy arbitrage</strong>.
                         </p>
 
                         <ArbitrageScenarios />
 
                         <p>
-                            The trick is knowing when to store, when to use the battery and when to run heavy jobs.{' '}
-                            <strong>Grid Squirrel helps you work that out.</strong>
+                            Smart Shift uses your rates to find a cheaper time to run the dishwasher or charge your car.
                         </p>
                     </div>
                 </SectionCard>
 
                 <SmartShiftSample />
 
-                <SectionCard title="How Grid Squirrel helps">
+                <SectionCard title="How it works">
                     <FeatureGrid bill={sampleBill} />
                 </SectionCard>
 

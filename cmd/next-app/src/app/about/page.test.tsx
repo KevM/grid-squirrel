@@ -18,7 +18,7 @@ afterAll(() => {
 
 describe('About page', () => {
     it('opens with the Grid Squirrel hero', () => {
-        expect(html).not.toContain('>Grid Squirrel</');
+        expect(html).not.toMatch(/<h[1-3][^>]*>[^<]*Grid Squirrel/);
         expect(html).toMatch(/<h1[^>]*>Use power when it costs less\.<\/h1>/);
         expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="\/brand\/voltage-skyline\.svg"/);
         expect(html).toMatch(/<img[^>]*src="\/brand\/horizon-artwork\.svg"/);
