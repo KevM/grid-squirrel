@@ -239,12 +239,43 @@ describe('site page tabs', () => {
         const panel = tabs?.props.children as ReactElement<{ outlookModel?: unknown }>;
         expect(warmWasmMock).toHaveBeenCalledTimes(1);
         expect(getSolarForecastMock).toHaveBeenCalledTimes(1);
+        expect(loadHouseholdPatternMock).not.toHaveBeenCalled();
         expect(loadBillOutlookMock).toHaveBeenCalledWith(
             expect.objectContaining({
                 solarForecast: { intervals: forecastIntervals, attribution: forecastAttribution },
+                householdPattern: undefined,
             }),
         );
         expect(panel.props.outlookModel).toEqual({ siteId: 's1' });
+    });
+
+    it('current cycle with complete outlook shares one household-pattern read between BillOutlookViewModel and EV forecast', async () => {
+        loadMock.mockResolvedValue({
+            ...readyResult('bill'),
+            outlook: {
+                points: [{ date: '2026-11-19T00:00:00Z', buckets: [], complete: true, estimatedCost: 10, periods: [] }],
+                observedThrough: '2026-11-19T00:00:00Z',
+                complete: true,
+                tariffTimeline: [{
+                    start: '2026-11-19T00:00:00Z',
+                    end: '2026-12-01T00:00:00Z',
+                    periodKey: 'OFF_PEAK',
+                    name: 'Off-Peak',
+                    periodName: 'OFF_PEAK',
+                    buyRate: 0.15,
+                    sellRate: 0.05,
+                }],
+            },
+            billingStatus: 'complete',
+        });
+        await SitePage({
+            params: Promise.resolve({ id: 's1' }),
+            searchParams: Promise.resolve({}),
+        });
+        expect(loadHouseholdPatternMock).toHaveBeenCalledTimes(1);
+        const outlookPattern = loadBillOutlookMock.mock.calls[0][0].householdPattern;
+        expect(outlookPattern).toBeInstanceOf(Promise);
+        expect(getEvForecastMock.mock.calls[0][1].householdPattern).toBe(outlookPattern);
     });
 
     it('past cycle (?date=...) skips Wasm warmup, solar forecast, and BillOutlookViewModel', async () => {

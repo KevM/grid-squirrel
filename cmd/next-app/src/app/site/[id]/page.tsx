@@ -260,6 +260,8 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             { now, allowBlockingRefresh: false, scheduleBackground: bgSchedule },
         );
         const jobs = new SmartShiftJobsRepo().listOrSeed(id);
+        // Observe rejections without changing what consumers await, so an early return never leaves an unhandled rejection.
+        void Promise.allSettled([billing, householdPattern, solarForecast, jobs]);
         const [smartShiftModel, evForecast] = await Promise.all([
             evaluateSmartShiftForSite(id, {
                 now,
@@ -330,10 +332,18 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 allowBlockingRefresh: false,
                 scheduleBackground: bgSchedule,
             });
-            const householdPatternPromise = loadHouseholdPatternForSite(
-                { id: site.id, timezone: site.timezone },
-                now,
-            );
+            // Only start the 28-day household-pattern read eagerly when Bill Outlook will actually
+            // consume it; incomplete or empty outlooks return their base model before awaiting it.
+            const needsOutlookPattern =
+                billingStatus !== 'incomplete-attribution' &&
+                Boolean(outlook && outlook.complete && outlook.points.length > 0 && outlook.tariffTimeline.length > 0);
+            const householdPatternPromise = needsOutlookPattern
+                ? loadHouseholdPatternForSite({ id: site.id, timezone: site.timezone }, now)
+                : undefined;
+            if (householdPatternPromise) {
+                // Observe rejections so an earlier failure before loadBillOutlookViewModel cannot become unhandled.
+                void householdPatternPromise.catch(() => undefined);
+            }
             const [solarForecastResult, loadedEvForecast] = await Promise.all([
                 solarForecastPromise,
                 getEvCalendarForecastForSite(id, {

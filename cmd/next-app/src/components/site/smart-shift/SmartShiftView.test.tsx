@@ -962,4 +962,85 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('refetches the EV forecast in place when SSR deferred a stale calendar sync (syncPending)', async () => {
+    const car = makeCarJob('car-1', 'EV', true, 0);
+    const model = makeReadyModel([car], 'car-1');
+    const presentation = buildSmartShiftPresentation(model);
+    const staleForecast = {
+      siteId: 's1',
+      timeZone: 'UTC',
+      currencyCode: 'USD',
+      hasCalendars: true,
+      subscriptions: [],
+      lastSyncedAt: '2026-11-28T10:00:00Z',
+      syncStatus: 'ok',
+      detectedCharge: null,
+      vehicles: [
+        {
+          vehicleJobId: 'car-1',
+          vehicleName: 'EV',
+          capacityKwh: 80,
+          targetStateOfCharge: 80,
+          comfortFloorPct: 20,
+          estimatedSoc: { socPct: 50, confidence: 'estimated' as const, source: 'manual' as const, recordedAt: '2026-11-28T10:00:00Z' },
+          status: 'no_driving' as const,
+          mode: null,
+          avoidedChargeNote: null,
+          total10DayWallKwh: 0,
+          coveredDays: 10,
+          dailyTotals: [],
+          charge1: null,
+          charge2: null,
+        },
+      ],
+      billSummary: {
+        hasPlannedCharges: false,
+        totalPlannedWallKwh: 0,
+        totalEstimatedCost: 0,
+        totalExportCushionKwh: 0,
+        totalGridKwh: 0,
+        currencyCode: 'USD',
+      },
+      generatedAt: '2026-11-28T16:00:00Z',
+      syncPending: true,
+    };
+    const refreshedForecast = {
+      ...staleForecast,
+      lastSyncedAt: '2026-11-28T16:00:05Z',
+      generatedAt: '2026-11-28T16:00:05Z',
+      syncPending: undefined,
+      vehicles: [
+        {
+          ...staleForecast.vehicles[0],
+          status: 'covered' as const,
+          total10DayWallKwh: 24,
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ forecast: refreshedForecast }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <SmartShiftView
+        siteId="s1"
+        initialModel={model}
+        initialPresentation={presentation}
+        initialEvForecast={staleForecast}
+      />,
+    );
+
+    expect(screen.getByText(/No planned drives found/i)).toBeTruthy();
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/site/s1/ev-calendar/forecast',
+        expect.objectContaining({ cache: 'no-store' }),
+      );
+      expect(screen.getByText(/Enough charge for the next 10 days/i)).toBeTruthy();
+    });
+    // Refreshed response has syncPending cleared so no second fetch loops.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

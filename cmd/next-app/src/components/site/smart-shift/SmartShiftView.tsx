@@ -156,6 +156,8 @@ export function SmartShiftView({
     const pendingQuickEditRef = useRef<{ jobId: string; patch: { current?: number; target?: number } } | null>(null);
     const activeAbortRef = useRef<AbortController | null>(null);
     const requestSeqRef = useRef(0);
+    // Monotonic guard so a background syncPending refetch never overwrites a newer user update.
+    const evForecastVersionRef = useRef(0);
     // Read by async server updates, which must not act on the selection their closure captured.
     const selectedJobIdRef = useRef(selectedJobId);
     useEffect(() => {
@@ -195,14 +197,39 @@ export function SmartShiftView({
 
     const refreshEvForecast = async () => {
         if (evForecast === null && initialEvForecast === null) return;
+        const version = ++evForecastVersionRef.current;
         const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/forecast?sync=0`, {
             cache: 'no-store',
         }).catch(() => null);
-        if (res && res.ok) {
+        if (res && res.ok && evForecastVersionRef.current === version) {
             const data = (await res.json()) as { forecast: EvCalendarForecastDTO };
             setEvForecast(data.forecast);
         }
     };
+
+    // When SSR served a cached EV forecast while a stale calendar sync was deferred,
+    // fetch the synced forecast in the background so charge recommendations update in place.
+    const pendingEvSync = Boolean(evForecast?.syncPending);
+    const evForecastGeneratedAt = evForecast?.generatedAt ?? null;
+    useEffect(() => {
+        if (!pendingEvSync) return undefined;
+        const controller = new AbortController();
+        const version = evForecastVersionRef.current;
+        void fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/forecast`, {
+            cache: 'no-store',
+            signal: controller.signal,
+        })
+            .then(async res => {
+                if (!res.ok || controller.signal.aborted) return;
+                const data = (await res.json()) as { forecast?: EvCalendarForecastDTO };
+                if (controller.signal.aborted || evForecastVersionRef.current !== version || !data.forecast) return;
+                setEvForecast(data.forecast);
+            })
+            .catch(() => {
+                // Keep the cached forecast on transient refresh failure.
+            });
+        return () => controller.abort();
+    }, [siteId, pendingEvSync, evForecastGeneratedAt]);
 
     const refreshSmartShift = async (jobIdOverride?: string | null) => {
         const query = jobIdOverride ? `?jobId=${encodeURIComponent(jobIdOverride)}` : '';
@@ -407,6 +434,7 @@ export function SmartShiftView({
                     selectedJobId={activeJob.id}
                     forecast={evForecast}
                     onForecastUpdated={(next, jobsChanged) => {
+                        evForecastVersionRef.current += 1;
                         setEvForecast(next);
                         if (jobsChanged) {
                             void refreshSmartShift(activeJob.id);

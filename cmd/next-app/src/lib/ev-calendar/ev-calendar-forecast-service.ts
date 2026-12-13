@@ -43,6 +43,8 @@ export interface EvCalendarForecastDTO {
     vehicles: VehicleChargePlanDTO[];
     billSummary: EvCalendarBillSummaryDTO;
     generatedAt: string;
+    /** True when stale calendars were served from cache while a non-blocking sync runs. */
+    syncPending?: boolean;
 }
 
 /**
@@ -233,6 +235,7 @@ export async function getEvCalendarForecastForSite(
     const shouldBlockForSync = Boolean(
         options.forceSync || (needsStaleSync && (options.allowBlockingSync !== false || !options.scheduleBackground)),
     );
+    const syncPending = Boolean(needsStaleSync && !shouldBlockForSync);
 
     if (shouldBlockForSync) {
         try {
@@ -389,5 +392,6 @@ export async function getEvCalendarForecastForSite(
         vehicles,
         billSummary: summarizeBillImpact(vehicles, currencyCode),
         generatedAt: now.toISOString(),
+        ...(syncPending ? { syncPending: true } : {}),
     };
 }

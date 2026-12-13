@@ -219,6 +219,7 @@ describe('getEvCalendarForecastForSite', () => {
         });
 
         expect(forecast?.hasCalendars).toBe(true);
+        expect(forecast?.syncPending).toBe(true);
         expect(syncCalendars).not.toHaveBeenCalled();
         expect(scheduled).toHaveLength(1);
         await scheduled[0]();
