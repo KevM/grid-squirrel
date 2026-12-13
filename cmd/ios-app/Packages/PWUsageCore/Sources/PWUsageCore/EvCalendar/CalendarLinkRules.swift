@@ -1,7 +1,7 @@
 import Foundation
 
 /// Why a pasted calendar link can't be used. The lines never mention the calendar's contents.
-enum CalendarLinkProblem: Error, Equatable {
+public enum CalendarLinkProblem: Error, Equatable, Sendable {
     case invalid
     case notHTTPS
     case credentials
@@ -12,12 +12,12 @@ enum CalendarLinkProblem: Error, Equatable {
 
 /// The phone's half of checking a calendar link. `normalize` mirrors the server's
 /// `normalizeCalendarUrl` (cmd/next-app/src/lib/ev-calendar/ics-fetch.ts), so the phone never
-/// approves a link the server would reject.
-enum CalendarLinkRules {
+/// approves a link the server would reject. The app owns the fetch and the user-facing lines.
+public enum CalendarLinkRules {
     /// Enough of the feed to see `BEGIN:VCALENDAR`; nothing past that is read.
-    static let maxPrefixBytes = 4096
+    public static let maxPrefixBytes = 4096
 
-    static func normalize(_ input: String) -> Result<URL, CalendarLinkProblem> {
+    public static func normalize(_ input: String) -> Result<URL, CalendarLinkProblem> {
         var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         text = String(text.drop { "<\"'".contains($0) })
         while let last = text.last, ">\"'".contains(last) { text.removeLast() }
@@ -49,25 +49,24 @@ enum CalendarLinkRules {
         }
     }
 
-    static func isCalendar(_ prefix: Data) -> Bool {
+    /// Whether a feed starts with `BEGIN:VCALENDAR` (after a BOM or whitespace, any case).
+    public static func isCalendar(_ prefix: Data) -> Bool {
+        let bom: [UInt8] = [0xEF, 0xBB, 0xBF]
+        let whitespace: Set<UInt8> = [0x20, 0x09, 0x0A, 0x0D]
         var bytes = prefix[...]
-        if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { bytes = bytes.dropFirst(3) }
-        let start = bytes.drop { [0x20, 0x09, 0x0A, 0x0D].contains($0) }
-        let marker = Array("BEGIN:VCALENDAR".utf8)
+        if bytes.starts(with: bom) { bytes = bytes.dropFirst(bom.count) }
+        let start = bytes.drop { whitespace.contains($0) }
+        let marker: [UInt8] = Array("BEGIN:VCALENDAR".utf8)
         guard start.count >= marker.count else { return false }
-        return zip(start.prefix(marker.count), marker).allSatisfy { byte, expected in
-            byte == expected || ((0x41 ... 0x5A).contains(expected) && byte == expected + 0x20)
+        for (byte, expected) in zip(start, marker) where uppercased(byte) != expected {
+            return false
         }
+        return true
     }
 
-    static func message(for problem: CalendarLinkProblem) -> String {
-        switch problem {
-        case .invalid: "That doesn't look like a link."
-        case .notHTTPS: "Use the https or webcal link."
-        case .credentials: "Use a link without a username or password."
-        case .webPage: "That's the calendar's web page, not its iCal link."
-        case .notCalendar: "This link didn't return a calendar."
-        case .unreachable: "Couldn't reach this link."
-        }
+    /// ASCII only: the marker has no other letters.
+    private static func uppercased(_ byte: UInt8) -> UInt8 {
+        let lowercase: ClosedRange<UInt8> = 0x61 ... 0x7A
+        return lowercase.contains(byte) ? byte - 0x20 : byte
     }
 }

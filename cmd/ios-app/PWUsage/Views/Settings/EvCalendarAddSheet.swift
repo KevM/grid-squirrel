@@ -1,3 +1,4 @@
+import PWUsageCore
 import SwiftUI
 
 /// Adds a calendar. The link is checked on the phone as it's pasted; Add waits for a working link.

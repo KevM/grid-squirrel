@@ -72,6 +72,12 @@ Phases 1–4 (server ingestion/pruning, Next-2-Charges planner, Smart Shift + Bi
   away shared `.ics` files (a one-time copy, not a subscription). A share extension can't open the
   app, so it either adds the calendar itself (shared sign-in, link check, label) or hands the link to
   the app to finish. Helps iCloud mostly; Google and Outlook links come from their websites.
+- [ ] **Use the iPhone's calendars (iOS, 2026-12-13):** a second way to add a calendar, through EventKit
+  full access ("Use This iPhone's Calendars" next to "Add Link"). It reads every calendar on the phone
+  (iCloud, Google, Exchange) with no public link. Needs its own design: the phone uploads only what
+  the planner needs (the next week's events with a location: times, place, title for `#tag`) to a new
+  endpoint; freshness depends on the app running or background refresh (`EKEventStoreChanged`); the
+  usage string must say exactly what leaves the phone.
 
 ## Settled-year day files follow-ups (2026-11-30, branch `feat/ios-bulk-history`)
 

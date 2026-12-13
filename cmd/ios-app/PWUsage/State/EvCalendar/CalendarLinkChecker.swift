@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import PWUsageCore
 
 /// Reads the first bytes of a calendar feed.
 protocol CalendarFeedFetching: Sendable {
