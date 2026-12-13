@@ -1,3 +1,4 @@
+// Test-only: imports the TypeScript compiler. Never import this from app code.
 import ts from 'typescript';
 
 export interface LegacyBrandHit {
