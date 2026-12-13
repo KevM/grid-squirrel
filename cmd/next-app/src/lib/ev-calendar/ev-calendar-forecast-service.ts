@@ -164,14 +164,20 @@ export async function getEvCalendarForecastForSite(
     const readRecentEnergy = options.deps?.readRecentEnergy
         ?? ((id, tz, from, to) => createEnergyRepo(tz).getRawEnergyData(id, from, to));
 
-    const site = options.site ?? (await siteRepo.getSite(siteId));
+    const includeChargeDetection = options.includeChargeDetection ?? true;
+    const [site, initialSubscriptions, initialJobs] = await Promise.all([
+        options.site ? Promise.resolve(options.site) : siteRepo.getSite(siteId),
+        calendarRepo.listSubscriptions(siteId),
+        includeChargeDetection || options.jobs !== undefined
+            ? (options.jobs ?? jobsRepo.listOrSeed(siteId))
+            : Promise.resolve<SiteLoadProfile[] | null>(null),
+    ]);
     if (!site) return null;
 
-    const includeChargeDetection = options.includeChargeDetection ?? true;
     const siteJson = site.json as { tariff_content_v2?: { currency?: string } } | null | undefined;
     const fallbackCurrencyCode = siteJson?.tariff_content_v2?.currency || 'USD';
 
-    let subscriptions = await calendarRepo.listSubscriptions(siteId);
+    let subscriptions = initialSubscriptions;
     if (subscriptions.length === 0 && !includeChargeDetection) {
         return {
             siteId,
@@ -188,7 +194,7 @@ export async function getEvCalendarForecastForSite(
         };
     }
 
-    const jobs = await (options.jobs ?? jobsRepo.listOrSeed(siteId));
+    const jobs = initialJobs ?? (await jobsRepo.listOrSeed(siteId));
     const carJobs: SiteLoadProfile[] = jobs.filter(j => j.kind === 'car' && j.carSettings);
 
     if (subscriptions.length === 0) {

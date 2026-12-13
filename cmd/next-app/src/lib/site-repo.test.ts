@@ -585,7 +585,24 @@ describe('SiteRepo new commands and queries', () => {
     });
 
 
-    it('updateLiveStatusCache updates the live status columns and invalidates the cache', async () => {
+    it('updateLiveStatusCache patches the cached site instead of evicting it', async () => {
+        const repo = new SiteRepo();
+        repo.invalidateCache('site-1');
+        mockSiteLoad([makeSiteRow()]);
+        await repo.getSite('site-1');
+        const loadCalls = queryMock.mock.calls.length;
+
+        queryMock.mockResolvedValueOnce({ rows: [], rowCount: 1 });
+        await repo.updateLiveStatusCache('site-1', { percentage_charged: 55 }, 42);
+
+        const cached = await repo.getSite('site-1');
+        expect(queryMock.mock.calls.length).toBe(loadCalls + 1);
+        expect(cached?.live_status_cache).toEqual({ percentage_charged: 55 });
+        expect(cached?.last_live_refresh_at).toBe(42);
+        repo.invalidateCache('site-1');
+    });
+
+    it('updateLiveStatusCache updates the live status columns', async () => {
         queryMock.mockResolvedValueOnce({ rows: [] });
         const repo = new SiteRepo();
         const testStatus = { percentage_charged: 80 };

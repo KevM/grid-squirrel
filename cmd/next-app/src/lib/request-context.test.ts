@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { withRequestContext, getRequestContext } from './request-context';
+import { withRequestContext, getRequestContext, memoizeInRequestContext, ensureRequestContext } from './request-context';
 import type { SiteWithTariffs } from './db';
 
 describe('request-context', () => {
@@ -84,5 +84,45 @@ describe('request-context', () => {
 
         expect(results[0]?.name).toBe('Site A');
         expect(results[1]?.name).toBe('Site B');
+    });
+
+    it('memoizes a loader once per request context and not outside one', async () => {
+        const key = Symbol('test');
+        let calls = 0;
+        const loader = async () => ++calls;
+
+        await withRequestContext(async () => {
+            expect(await memoizeInRequestContext(key, loader)).toBe(1);
+            expect(await memoizeInRequestContext(key, loader)).toBe(1);
+        });
+        await withRequestContext(async () => {
+            expect(await memoizeInRequestContext(key, loader)).toBe(2);
+        });
+        expect(await memoizeInRequestContext(key, loader)).toBe(3);
+        expect(await memoizeInRequestContext(key, loader)).toBe(4);
+    });
+
+    it('drops a rejected memo so the next call retries', async () => {
+        const key = Symbol('retry');
+        let calls = 0;
+        await withRequestContext(async () => {
+            await expect(memoizeInRequestContext(key, async () => { calls += 1; throw new Error('boom'); })).rejects.toThrow('boom');
+            expect(await memoizeInRequestContext(key, async () => { calls += 1; return 'ok'; })).toBe('ok');
+        });
+        expect(calls).toBe(2);
+    });
+
+    it('ensureRequestContext reuses an active context and creates one otherwise', async () => {
+        await withRequestContext(async () => {
+            const outer = getRequestContext();
+            await ensureRequestContext(async () => {
+                expect(getRequestContext()).toBe(outer);
+            });
+        });
+        await ensureRequestContext(async () => {
+            const ctx = getRequestContext();
+            ctx.siteCache.set('x', createTestSite('x'));
+            expect(getRequestContext().siteCache.has('x')).toBe(true);
+        });
     });
 });

@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic';
 
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
@@ -74,7 +74,12 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 symbol: body.symbol ?? null,
             });
             if (created.kind === 'car') {
-                await syncEvCalendarAfterJobChange({ siteId, updatedJob: created, carCountDelta: true }).catch(() => undefined);
+                const runSync = () => syncEvCalendarAfterJobChange({ siteId, updatedJob: created, carCountDelta: true }).catch(() => undefined);
+                try {
+                    after(runSync);
+                } catch {
+                    void runSync();
+                }
             }
             const jobs = await repo.listOrSeed(siteId);
             return json({ job: created, jobs }, 201);

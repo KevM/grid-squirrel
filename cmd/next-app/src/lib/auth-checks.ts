@@ -4,9 +4,11 @@ import { validateSessionAgainstAuthState, verifySiteToken } from './auth-jwt';
 import { UserRepo } from './user-repo';
 import { SiteRepo, type SiteSummary } from './site-repo';
 import { logSessionRejection } from './observability';
+import { memoizeInRequestContext } from './request-context';
 import { isSessionRevoked } from './session-revocation-repo';
 
 const SITE_AUTH_COOKIE = 'site_auth';
+const RESOLVED_AUTH_CONTEXT_KEY = Symbol('pwusage.resolvedAuth');
 
 interface ResolvedAuth {
     userId?: string;
@@ -21,16 +23,7 @@ interface ResolvedAuth {
     sessionVersion?: number;
 }
 
-/**
- * Resolves the request's auth state from the DB (source of truth) after
- * verifying the site_auth JWT. The JWT is only a cache: active status,
- * session_version, roles, and site memberships always come from the DB so
- * revoked sessions and stale claims take effect immediately, not at token
- * expiry. Legacy tokens without `sv` are treated as session_version 0.
- * Tokens without `sub` (pre-PR-#86) cannot be DB-checked and keep the
- * historical token-claims behavior.
- */
-const resolveAuth = cache(async (): Promise<ResolvedAuth | null> => {
+async function resolveAuthUncached(): Promise<ResolvedAuth | null> {
     const cookieStore = await cookies();
     const token = cookieStore.get(SITE_AUTH_COOKIE)?.value;
     if (!token) {
@@ -40,17 +33,25 @@ const resolveAuth = cache(async (): Promise<ResolvedAuth | null> => {
 
     const decoded = verifySiteToken(token);
     if (!decoded) return null;
-    if (decoded.sid && await isSessionRevoked(decoded.sid)) {
-        logSessionRejection('revoked-session', decoded.sub);
-        return null;
-    }
 
     if (!decoded.sub) {
+        if (decoded.sid && await isSessionRevoked(decoded.sid)) {
+            logSessionRejection('revoked-session');
+            return null;
+        }
         // Legacy token without a subject claim: no DB identity to check.
         return { roles: decoded.roles, siteIds: decoded.sites };
     }
 
-    const authState = await new UserRepo().getAuthState(decoded.sub);
+    const [revoked, authState] = await Promise.all([
+        decoded.sid ? isSessionRevoked(decoded.sid) : Promise.resolve(false),
+        new UserRepo().getAuthState(decoded.sub),
+    ]);
+    if (revoked) {
+        logSessionRejection('revoked-session', decoded.sub);
+        return null;
+    }
+
     const rejection = validateSessionAgainstAuthState(
         { sub: decoded.sub, sv: decoded.sv, orig_iat: decoded.orig_iat },
         authState
@@ -74,7 +75,23 @@ const resolveAuth = cache(async (): Promise<ResolvedAuth | null> => {
         sites,
         sessionVersion: decoded.sv ?? 0,
     };
-});
+}
+
+/**
+ * Resolves the request's auth state from the DB (source of truth) after
+ * verifying the site_auth JWT. The JWT is only a cache: active status,
+ * session_version, roles, and site memberships always come from the DB so
+ * revoked sessions and stale claims take effect immediately, not at token
+ * expiry. Legacy tokens without `sv` are treated as session_version 0.
+ * Tokens without `sub` (pre-PR-#86) cannot be DB-checked and keep the
+ * historical token-claims behavior.
+ *
+ * Uses both `React.cache` (for Server Component renders) and `RequestContext`
+ * (for Route Handlers, where `React.cache` does not memoize across calls).
+ */
+const resolveAuth = cache(async (): Promise<ResolvedAuth | null> =>
+    memoizeInRequestContext(RESOLVED_AUTH_CONTEXT_KEY, resolveAuthUncached)
+);
 
 /** The signed-in user's roles from the DB-checked auth state; [] when signed out. */
 export const getCurrentRoles = cache(async (): Promise<string[]> => {
