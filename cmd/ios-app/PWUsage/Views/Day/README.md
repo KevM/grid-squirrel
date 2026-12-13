@@ -14,6 +14,9 @@ The day energy screen and the chart behind the Home preview.
   Otherwise it has a fixed-height readout bar, collapsible Energy and `DayBatterySocChart`
   disclosures, pinch-to-zoom, panning while zoomed, directional-lock day swipes, and instant drag
   scrubbing synced across both charts.
+- `DayEnergyNavigation` holds the day-range rules: `nil` is today, past days are unbounded, and forward
+  stops at `maxDaysAhead` (7) for the arrows, swipes and calendar picker. A future day that becomes
+  today after midnight resolves to `nil` (live readings); past days never collapse to today.
 - `DayEnergyPresentation` formats the scrub readout (including battery SoC), date titles, and the
   VoiceOver summary.
 
@@ -22,3 +25,12 @@ past days, reading the on-device history store and falling back to `/api/site/[i
 bands from the saved rate plan, and the solar forecast for today. Home (`DashboardView.todayContent`)
 links the preview to this screen once the day has readings. Demo mode fills the history store
 through `DemoAPI`, so it needs nothing of its own.
+
+Future days (tomorrow through today + 7) render `DayChartModel(futureDayStart:...)` from the solar
+forecast and the household's usual-use pattern (`coordinator.householdPattern`). They never call
+`flowDay(for:timeZone:)`, are not cached or prewarmed, and show "No forecast yet" when no forecast
+covers the day. The chart draws `expectedUse` as a dashed line in the Home colour while Home is on,
+and hides the battery SoC disclosure. `DayMetricToggleGrid(expected:)` shows only "Expected solar"
+and "Usual use" (when the household has a pattern), still toggling their series. The Home "Next 7
+days" card (`Views/Home/WeekSolarCard.swift`) links each bar to `DayEnergyView(coordinator:date:)`;
+demo mode's forecast covers nine days.

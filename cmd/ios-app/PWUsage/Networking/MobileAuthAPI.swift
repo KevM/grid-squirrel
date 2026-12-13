@@ -19,6 +19,7 @@ protocol MobileAuthAPI: Sendable {
     /// Synchronous and on the main actor, so the sign-in ownership check that precedes
     /// it cannot be overtaken before the cookie lands.
     @MainActor func store(_ credential: MobileSessionCredential)
-    func logout() async throws
+    func logout(credential: MobileSessionCredential?) async throws
+    @MainActor func takeSiteAuthCookie() -> MobileSessionCredential?
     @MainActor func clearSiteAuthCookie()
 }

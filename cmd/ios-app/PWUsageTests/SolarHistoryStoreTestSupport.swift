@@ -63,3 +63,42 @@ actor SuspendedHistoryAPI: SiteDaysAPI {
         responseContinuation = nil
     }
 }
+
+/// Seeds a store the way it was before energy flows: solar-only days in one year file, so `load`,
+/// `grid`, `battery` and `soc` are absent. `dayStarts` must all fall in one UTC year.
+enum SolarHistoryLegacyFixture {
+    static func writeSolarOnlyDays(
+        folder: URL,
+        scope: SolarForecastSiteScope,
+        dayStarts: [Date]
+    ) throws {
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let daysFolder = folder.appendingPathComponent("\(scope.storageHash)-days", isDirectory: true)
+        try fileManager.createDirectory(at: daysFolder, withIntermediateDirectories: true)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let year = dayStarts.first.map { calendar.component(.year, from: $0) } ?? 2026
+
+        var stateData = Data()
+        for _ in 0 ..< (dayStarts.count * 288) {
+            var bits = Float(10).bitPattern.littleEndian
+            withUnsafeBytes(of: &bits) { stateData.append(contentsOf: $0) }
+        }
+        let yearPayload: [String: Any] = [
+            "year": year,
+            "dayStarts": dayStarts.map(\.timeIntervalSinceReferenceDate),
+            "counts": Array(repeating: 288, count: dayStarts.count),
+            "slots": stateData.base64EncodedString()
+        ]
+        try JSONSerialization.data(withJSONObject: yearPayload)
+            .write(to: daysFolder.appendingPathComponent("\(year).json"))
+
+        let sitePayload: [String: Any] = [
+            "timeZone": "UTC",
+            "isEnabled": true
+        ]
+        try JSONSerialization.data(withJSONObject: sitePayload)
+            .write(to: folder.appendingPathComponent("\(scope.storageHash).json"))
+    }
+}

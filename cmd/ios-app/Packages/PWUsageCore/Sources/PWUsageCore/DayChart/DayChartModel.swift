@@ -24,10 +24,21 @@ public struct DayChartSocPoint: Equatable, Sendable {
     }
 }
 
-/// A solar forecast point: an interval's start, clipped into the day.
+/// A forecast point at an interval's midpoint (Open-Meteo values are hourly means), clipped into the day.
 public struct DayChartForecastPoint: Equatable, Sendable {
     public let time: Date
     public let powerKw: Double
+}
+
+/// A future day's expected totals: forecast solar kWh, and household use kWh when a pattern exists.
+public struct DayChartExpectedTotals: Equatable, Sendable {
+    public let solarKwh: Double
+    public let useKwh: Double?
+
+    public init(solarKwh: Double, useKwh: Double?) {
+        self.solarKwh = solarKwh
+        self.useKwh = useKwh
+    }
 }
 
 /// What a drag over the chart picks: the snapped slot time, its readings when the slot has any,
@@ -60,12 +71,15 @@ public struct DayChartModel: Equatable, Sendable {
     public let points: [DayChartPoint]
     /// Empty unless the day is today and forecast intervals overlap it; never past `axisEnd`.
     public let forecast: [DayChartForecastPoint]
+    /// Expected household use from the usual pattern, one point per slot midpoint; future days only.
+    public let expectedUse: [DayChartForecastPoint]
+    /// Set only for future days.
+    public let expectedTotals: DayChartExpectedTotals?
     /// Set only when the day is today.
     public let now: Date?
     public let yDomain: ClosedRange<Double>
     public let totals: DayEnergyTotals
-    /// The forecast intervals behind `forecast`, clipped to the day, for looking up a selected time.
-    private let forecastIntervals: [SolarForecastInterval]
+    public let isFuture: Bool
 
     public var hasReadings: Bool { !points.isEmpty }
     public var hasBatterySoc: Bool { points.contains { $0.batterySoc != nil } }
@@ -82,9 +96,6 @@ public struct DayChartModel: Equatable, Sendable {
         let axisEnd = isToday
             ? Self.todayAxisEnd(now: now, intervals: intervals, dayStart: dayStart, dayEnd: dayEnd)
             : dayEnd
-        let forecastIntervals = isToday
-            ? intervals.filter { $0.periodStart < min(dayEnd, axisEnd) && $0.periodEnd > dayStart }
-            : []
         let forecast = isToday
             ? Self.forecast(intervals, dayStart: dayStart, dayEnd: dayEnd).filter { $0.time <= axisEnd }
             : []
@@ -92,11 +103,51 @@ public struct DayChartModel: Equatable, Sendable {
         self.dayStart = dayStart
         self.points = points
         self.forecast = forecast
-        self.forecastIntervals = forecastIntervals
+        self.expectedUse = []
+        self.expectedTotals = nil
+        self.isFuture = false
         self.now = isToday ? now : nil
         self.totals = DayEnergyTotals.sum(day)
         self.axisEnd = axisEnd
         self.yDomain = Self.yDomain(points: points, forecast: forecast)
+    }
+
+    /// A day with no readings yet: the forecast over the whole day, the household's usual use from
+    /// `context`, and the expected totals. With `usualDailyUseKwh` (the Home card's figure), the use total
+    /// is that figure and the pattern's shape scales to match, so the day and the week tell one story.
+    public init(
+        futureDayStart dayStart: Date, forecast intervals: [SolarForecastInterval],
+        usualUse context: LoadTimingForecastEstimator.PlanningContext?, usualDailyUseKwh: Double? = nil,
+        timeZone: TimeZone
+    ) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
+        let forecast = Self.forecast(intervals, dayStart: dayStart, dayEnd: dayEnd)
+        let pattern = Self.expectedUse(context, dayStart: dayStart, dayEnd: dayEnd, calendar: calendar)
+        let patternKwh = pattern.reduce(0) { $0 + $1.powerKw * Self.patternSlotHours }
+        let usual = usualDailyUseKwh.flatMap { $0 > 0 ? $0 : nil }
+        let expectedUse = if let usual, patternKwh > 0 {
+            pattern.map { DayChartForecastPoint(time: $0.time, powerKw: $0.powerKw * usual / patternKwh) }
+        } else {
+            pattern
+        }
+
+        self.dayStart = dayStart
+        self.axisEnd = dayEnd
+        self.points = []
+        self.forecast = forecast
+        self.expectedUse = expectedUse
+        self.expectedTotals = DayChartExpectedTotals(
+            solarKwh: Self.solarKwh(intervals, dayStart: dayStart, dayEnd: dayEnd),
+            useKwh: usual ?? (pattern.isEmpty ? nil : patternKwh)
+        )
+        self.isFuture = true
+        self.now = nil
+        self.totals = DayEnergyTotals(
+            solarWh: 0, loadWh: 0, importWh: 0, exportWh: 0, chargeWh: 0, dischargeWh: 0
+        )
+        self.yDomain = Self.yDomain(points: [], forecast: forecast + expectedUse)
     }
 
     /// The point for the slot nearest `time`, ties going to the later slot; nil outside `points`.
@@ -112,7 +163,9 @@ public struct DayChartModel: Equatable, Sendable {
             visibleSeries.compactMap { $0.kilowatts(point) }
         }
         let forecastValues = includeForecast ? forecast.map(\.powerKw) : []
-        let values = seriesValues + forecastValues
+        // A future day's expected use draws with Home, so it scales with that series.
+        let expectedValues = visibleSeries.contains(.usage) ? expectedUse.map(\.powerKw) : []
+        let values = seriesValues + forecastValues + expectedValues
         let lower = min(0, values.min() ?? 0)
         let upper = max(1, values.max() ?? 1) * Self.headroom
         return lower ... upper
@@ -140,9 +193,7 @@ public struct DayChartModel: Equatable, Sendable {
         let clamped = min(max(time, dayStart), axisEnd)
         let slot = Int((clamped.timeIntervalSince(dayStart) / Self.slotSeconds + 0.5).rounded(.down))
         let snapped = min(dayStart.addingTimeInterval(Double(slot) * Self.slotSeconds), axisEnd)
-        let forecastKw = forecastIntervals
-            .last { $0.periodStart <= snapped && snapped < $0.periodEnd }?
-            .powerKw
+        let forecastKw = interpolatedForecastKw(at: snapped)
         let point = points.indices.contains(slot) ? points[slot] : nil
         let batterySoc = point.flatMap { $0.batterySoc ?? nearestBatterySoc(to: slot, maxOffset: 3) }
         return DayChartSelection(time: snapped, point: point, forecastKw: forecastKw, batterySoc: batterySoc)
@@ -159,6 +210,53 @@ public struct DayChartModel: Equatable, Sendable {
             }
         }
         return nil
+    }
+
+    /// The drawn forecast line's value at `time`: linear between neighbouring points, nil outside them.
+    private func interpolatedForecastKw(at time: Date) -> Double? {
+        guard let first = forecast.first, let last = forecast.last, time >= first.time, time <= last.time else {
+            return nil
+        }
+        guard let after = forecast.first(where: { $0.time >= time }) else { return nil }
+        guard let before = forecast.last(where: { $0.time <= time }), before.time < after.time else {
+            return after.powerKw
+        }
+        let fraction = time.timeIntervalSince(before.time) / after.time.timeIntervalSince(before.time)
+        return before.powerKw + (after.powerKw - before.powerKw) * fraction
+    }
+
+    private static let patternSlotMinutes = 30
+    private static var patternSlotHours: Double { Double(patternSlotMinutes) / 60 }
+
+    /// One point per real half-hour step of the day (46 or 50 on a DST day), looked up by the step's
+    /// local clock time, so times stay unique and the repeated fall hour reuses its slot.
+    private static func expectedUse(
+        _ context: LoadTimingForecastEstimator.PlanningContext?, dayStart: Date, dayEnd: Date, calendar: Calendar
+    ) -> [DayChartForecastPoint] {
+        let homeKwByMinute = (context?.slots ?? []).reduce(into: [Int: Double]()) { result, slot in
+            if let homeKw = slot.homeKw { result[slot.localMinute] = homeKw }
+        }
+        guard !homeKwByMinute.isEmpty else { return [] }
+        let step = Double(patternSlotMinutes) * 60
+        var points: [DayChartForecastPoint] = []
+        var start = dayStart
+        while start < dayEnd {
+            let parts = calendar.dateComponents([.hour, .minute], from: start)
+            let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+            if let homeKw = homeKwByMinute[minute] {
+                points.append(DayChartForecastPoint(time: start.addingTimeInterval(step / 2), powerKw: homeKw))
+            }
+            start = start.addingTimeInterval(step)
+        }
+        return points
+    }
+
+    private static func solarKwh(_ intervals: [SolarForecastInterval], dayStart: Date, dayEnd: Date) -> Double {
+        intervals.reduce(0) { total, interval in
+            let start = max(interval.periodStart, dayStart)
+            let end = min(interval.periodEnd, dayEnd)
+            return end > start ? total + interval.powerKw * end.timeIntervalSince(start) / 3600 : total
+        }
     }
 
     private static func points(_ day: EnergyFlowDay, slotCount: Int, dayStart: Date) -> [DayChartPoint] {
@@ -198,7 +296,12 @@ public struct DayChartModel: Equatable, Sendable {
     ) -> [DayChartForecastPoint] {
         intervals
             .filter { $0.periodStart < dayEnd && $0.periodEnd > dayStart }
-            .map { DayChartForecastPoint(time: max($0.periodStart, dayStart), powerKw: $0.powerKw) }
+            .map { interval in
+                let midpoint = interval.periodStart.addingTimeInterval(
+                    interval.periodEnd.timeIntervalSince(interval.periodStart) / 2
+                )
+                return DayChartForecastPoint(time: min(max(midpoint, dayStart), dayEnd), powerKw: interval.powerKw)
+            }
     }
 
     /// Today runs until the last productive forecast interval ends, or now if that is later.

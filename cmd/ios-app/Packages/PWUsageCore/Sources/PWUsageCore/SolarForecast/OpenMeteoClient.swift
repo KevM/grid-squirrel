@@ -102,13 +102,13 @@ public struct OpenMeteoClient: Sendable {
         url.scheme = "https"
         url.host = host
         url.path = "/v1/forecast"
-        // Whole UTC days, with padding for yesterday and an extra forecast day in the site's time zone.
+        // Whole UTC days, with padding for yesterday and the forecast days past the site's day seven.
         url.queryItems = coordinateItems(location) + [
             URLQueryItem(name: "hourly", value: "shortwave_radiation,direct_normal_irradiance,diffuse_radiation"),
             URLQueryItem(name: "timezone", value: "GMT"),
             URLQueryItem(name: "timeformat", value: "unixtime"),
             URLQueryItem(name: "past_days", value: "2"),
-            URLQueryItem(name: "forecast_days", value: "4")]
+            URLQueryItem(name: "forecast_days", value: "9")]
         return url.url
     }
 

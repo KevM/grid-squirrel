@@ -166,12 +166,25 @@ final class AutomaticForecastHarness {
         location: detectedLocation, layout: detectedLayout, reason: nil
     )
 
-    init(siteID: String = "site-a", seedDetected: Bool = true) async {
+    /// `openMeteoBody` routes the service through the real `OpenMeteoProvider` over a recording transport
+    /// that answers with `openMeteoBody`; without it the stub automatic provider answers.
+    init(siteID: String = "site-a", seedDetected: Bool = true, openMeteoBody: Data? = nil) async {
         let clock = api.clock
         automatic = StubAutomaticProvider { clock.now() }
         history = SolarForecastHistory(file: InMemorySolarFile(), clock: clock)
+        let providers: [any SolarForecastProviding]
+        if let openMeteoBody {
+            providers = [OpenMeteoProvider(
+                client: OpenMeteoClient(transport: OpenMeteoTestTransport(body: openMeteoBody), clock: clock),
+                ledger: SolarForecastRequestLedger(file: InMemorySolarFile(), clock: clock),
+                cache: SolarForecastAutomaticCache(file: InMemorySolarFile()),
+                clock: clock
+            )]
+        } else {
+            providers = [automatic]
+        }
         service = SolarForecastService(
-            providers: [automatic],
+            providers: providers,
             policy: SolarForecastSelectionPolicy(automaticProviderID: .openMeteo),
             history: history, clock: clock
         )

@@ -133,6 +133,14 @@ struct DayEnergyPresentationTests {
         #expect(DayEnergyPresentation.navigationTitle(
             for: yesterday, now: today, timeZone: timeZone, locale: locale
         ) == "Yesterday")
+        let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: todayStart))
+        let laterThisWeek = try #require(calendar.date(byAdding: .day, value: 4, to: todayStart))
+        #expect(DayEnergyPresentation.navigationTitle(
+            for: tomorrow, now: today, timeZone: timeZone, locale: locale
+        ) == "Tomorrow")
+        #expect(DayEnergyPresentation.navigationTitle(
+            for: laterThisWeek, now: today, timeZone: timeZone, locale: locale
+        ) == "Dec 15")
         #expect(DayEnergyPresentation.navigationTitle(
             for: earlierThisYear, now: today, timeZone: timeZone, locale: locale
         ) == "Nov 8")

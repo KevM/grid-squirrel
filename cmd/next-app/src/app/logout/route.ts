@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { verifySiteToken } from '@/lib/auth-jwt';
+import { revokeSession } from '@/lib/session-revocation-repo';
 import { isCrossOriginRequest, isSecureRequest } from '@/lib/request-security';
 
 export const dynamic = 'force-dynamic';
@@ -17,6 +19,16 @@ const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
 export async function POST(request: NextRequest): Promise<NextResponse> {
     if (isCrossOriginRequest(request)) {
         return NextResponse.json({ error: 'Cross-origin requests are not allowed' }, { status: 403, headers: NO_STORE });
+    }
+
+    const token = request.cookies.get('site_auth')?.value;
+    const decoded = token ? verifySiteToken(token) : null;
+    if (decoded?.sid && decoded.orig_iat !== undefined) {
+        try {
+            await revokeSession(decoded.sid, decoded.orig_iat);
+        } catch {
+            return NextResponse.json({ error: 'Could not sign out' }, { status: 503, headers: NO_STORE });
+        }
     }
 
     const response = NextResponse.redirect(new URL('/', request.nextUrl), { status: 303, headers: NO_STORE });

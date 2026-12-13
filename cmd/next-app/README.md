@@ -20,6 +20,7 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 
 ### Optional / Integrations
 - `DISCORD_ANNOUNCEMENTS_WEBHOOK_URL`: Discord webhook URL for sending system announcements.
+- `TOKEN_ENCRYPTION_KEYS` and `TOKEN_FINGERPRINT_KEY`: required to protect Tesla and TRMNL tokens at rest; see [Authentication](../../Authentication.md) for setup and rotation.
 - `TRMNL_CLIENT_ID`: Client ID for Trmnl integration.
 - `TRMNL_CLIENT_SECRET`: Client Secret for Trmnl integration.
 - `JWT_EXPIRY_DAYS`: Session duration in days (default: `7`).

@@ -108,6 +108,35 @@ struct SolarForecastServiceTests {
         #expect(past[noon] == expected * 1000)
     }
 
+    @Test("The service trains same-day, day-ahead and later-day cohorts from history")
+    func serviceTrainsThreeCohorts() async throws {
+        let setup = Self.setup()
+        let request = Fixture.request(now: Self.now)
+        let first = try #require(await setup.service.publication(for: request))
+        let identity = SolarForecastHistoryIdentity(
+            accountScopeID: "account-a", siteID: "site-a", providerID: .openMeteo,
+            fingerprint: first.fingerprint
+        )
+        // Captures fetched two local days before 2026-10-26 pair with its measured hours.
+        let dayStart = Fixture.date("2026-10-26 00:00:00")
+        await setup.history.record(
+            identity: identity, intervals: Fixture.intervals(from: dayStart, hours: 24, powerKw: 1),
+            fetchedAt: Fixture.date("2026-10-24 06:00:00")
+        )
+        let actuals = (7 ... 17).map { hour in
+            MobileSolarActualsHour(
+                hourStart: dayStart.addingTimeInterval(TimeInterval(hour) * 3600),
+                energyWh: 800,
+                complete: true
+            )
+        }
+        let publication = try #require(await setup.service.publication(for: request, actuals: actuals))
+        #expect(publication.correction.laterDaysSamples > 0)
+        #expect(publication.correction.sameDaySamples == 0)
+        #expect(publication.correction.dayAheadSamples == 0)
+        #expect(publication.correction.laterDaysFactors.values.allSatisfy { abs($0 - 0.8) < 1e-9 })
+    }
+
     @Test("Clearing account data clears service history and keeps device ledger")
     func clearAccountDataKeepsLedger() async throws {
         let setup = Self.setup()

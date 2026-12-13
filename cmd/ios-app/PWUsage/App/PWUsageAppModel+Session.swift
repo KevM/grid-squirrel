@@ -44,14 +44,21 @@ extension PWUsageAppModel {
         screenState = .signedOut
         signInMessage = nil
         teardownCoordinator()
+        await EvChargeNotificationScheduler.shared.clearAllNotifications()
         var cleanupFailed = false
         do {
-            try await authService.logout()
+            try await authService.logout(beforeRemoteLogout: clearSignedInState)
         } catch let error as MobileAuthService.AuthError where error == .forecastCleanupFailed {
             cleanupFailed = true
         } catch {
             // A remote logout failure does not prevent local sign-out.
         }
+        screenState = .signedOut
+        solarCleanupPending = cleanupFailed
+        signInMessage = cleanupFailed ? "Could not clear local solar forecast data. Try again." : nil
+    }
+
+    private func clearSignedInState() async {
         coordinator = nil
         coordinatorAuthSubscription = nil
         sites = []
@@ -60,9 +67,6 @@ extension PWUsageAppModel {
         userDefaults.removeObject(forKey: Self.selectedSiteDefaultsKey)
         clearSelectedTab()
         await clearAccountScopeID()
-        screenState = .signedOut
-        solarCleanupPending = cleanupFailed
-        signInMessage = cleanupFailed ? "Could not clear local solar forecast data. Try again." : nil
     }
 
     func sessionExpired() async {
@@ -73,6 +77,7 @@ extension PWUsageAppModel {
     func invalidateSession(message: String?) async {
         guard !isSigningOut else { return }
         teardownCoordinator()
+        await EvChargeNotificationScheduler.shared.clearAllNotifications()
         await liveActivities?.sessionInvalidated()
         var cleanupFailed = false
         do {
@@ -80,14 +85,7 @@ extension PWUsageAppModel {
         } catch {
             cleanupFailed = true
         }
-        isSitePickerPresented = false
-        coordinator = nil
-        coordinatorAuthSubscription = nil
-        sites = []
-        selectedSiteID = nil
-        userDefaults.removeObject(forKey: Self.selectedSiteDefaultsKey)
-        clearSelectedTab()
-        await clearAccountScopeID()
+        await clearSignedInState()
         screenState = .signedOut
         solarCleanupPending = cleanupFailed
         signInMessage = cleanupFailed

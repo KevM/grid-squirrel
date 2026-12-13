@@ -457,7 +457,28 @@ private struct SolarForecastCorrectRequest: Decodable {
     let acClipKw: Double?
     let sameDayPastForecast: [PastForecastHourPayload]
     let dayAheadPastForecast: [PastForecastHourPayload]
+    let laterDaysPastForecast: [PastForecastHourPayload]
     let actuals: [MobileSolarActualsHour]
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        intervals = try container.decode([SolarForecastInterval].self, forKey: .intervals)
+        fetchedAt = try container.decode(Date.self, forKey: .fetchedAt)
+        now = try container.decode(Date.self, forKey: .now)
+        siteTimeZone = try container.decode(SiteTimeZonePayload.self, forKey: .siteTimeZone)
+        acClipKw = try container.decodeIfPresent(Double.self, forKey: .acClipKw)
+        sameDayPastForecast = try container.decode([PastForecastHourPayload].self, forKey: .sameDayPastForecast)
+        dayAheadPastForecast = try container.decode([PastForecastHourPayload].self, forKey: .dayAheadPastForecast)
+        laterDaysPastForecast = try container.decodeIfPresent(
+            [PastForecastHourPayload].self, forKey: .laterDaysPastForecast
+        ) ?? []
+        actuals = try container.decode([MobileSolarActualsHour].self, forKey: .actuals)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case intervals, fetchedAt, now, siteTimeZone, acClipKw
+        case sameDayPastForecast, dayAheadPastForecast, laterDaysPastForecast, actuals
+    }
 }
 
 private struct ForecastCorrectionDTO: Encodable {
@@ -475,6 +496,7 @@ private struct ForecastCorrectionDTO: Encodable {
 private struct SolarForecastCorrectResponse: Encodable {
     let sameDay: ForecastCorrectionDTO
     let dayAhead: ForecastCorrectionDTO
+    let laterDays: ForecastCorrectionDTO
     let intervals: [SolarForecastInterval]
 }
 
@@ -507,7 +529,7 @@ func solarForecastCorrect(
                 )
             }
         }
-        for entry in req.sameDayPastForecast + req.dayAheadPastForecast {
+        for entry in req.sameDayPastForecast + req.dayAheadPastForecast + req.laterDaysPastForecast {
             guard entry.hourStart.timeIntervalSince1970.isFinite, entry.energyWh.isFinite else {
                 throw BridgeError(code: "invalid_input", message: "Past forecast entries must be finite")
             }
@@ -521,19 +543,27 @@ func solarForecastCorrect(
             req.dayAheadPastForecast.map { ($0.hourStart, $0.energyWh) },
             uniquingKeysWith: { _, latest in latest }
         )
+        let laterDaysMap = Dictionary(
+            req.laterDaysPastForecast.map { ($0.hourStart, $0.energyWh) },
+            uniquingKeysWith: { _, latest in latest }
+        )
         let sameDay = SolarForecastCorrection.derive(
             pastForecastWh: sameDayMap, actuals: req.actuals, siteTimeZone: zone, now: req.now
         )
         let dayAhead = SolarForecastCorrection.derive(
             pastForecastWh: dayAheadMap, actuals: req.actuals, siteTimeZone: zone, now: req.now
         )
-        let cohort = SolarForecastCohortCorrection(sameDay: sameDay, dayAhead: dayAhead)
+        let laterDays = SolarForecastCorrection.derive(
+            pastForecastWh: laterDaysMap, actuals: req.actuals, siteTimeZone: zone, now: req.now
+        )
+        let cohort = SolarForecastCohortCorrection(sameDay: sameDay, dayAhead: dayAhead, laterDays: laterDays)
         let corrected = cohort.apply(
             to: req.intervals, fetchedAt: req.fetchedAt, siteTimeZone: zone, acClipKw: req.acClipKw
         )
         return SolarForecastCorrectResponse(
             sameDay: ForecastCorrectionDTO(sameDay),
             dayAhead: ForecastCorrectionDTO(dayAhead),
+            laterDays: ForecastCorrectionDTO(laterDays),
             intervals: corrected
         )
     }

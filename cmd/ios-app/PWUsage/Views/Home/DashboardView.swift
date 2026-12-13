@@ -37,7 +37,8 @@ struct DashboardView: View {
     }
 
     var body: some View {
-        ScrollView {
+        let week = weekSolarOutlook(tick: clock)
+        return ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 staleNotice
                 if usesTwoColumns {
@@ -45,6 +46,12 @@ struct DashboardView: View {
                         GridRow {
                             liveSection.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             todaySection.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        }
+                        if let week {
+                            GridRow {
+                                weekSolarSection(week).frame(maxWidth: .infinity, alignment: .topLeading)
+                                    .gridCellColumns(2)
+                            }
                         }
                         GridRow {
                             billNavigation.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -57,6 +64,7 @@ struct DashboardView: View {
                 } else {
                     liveSection
                     todaySection
+                    if let week { weekSolarSection(week) }
                     billNavigation
                     loadTimingNavigation
                 }

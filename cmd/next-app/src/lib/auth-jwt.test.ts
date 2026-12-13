@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { checkRefreshNeeded, signSiteToken, verifySiteToken } from './auth-jwt';
 
 const { rejectionLog } = vi.hoisted(() => ({ rejectionLog: vi.fn() }));
+vi.mock('./session-revocation-repo', () => ({ isSessionRevoked: vi.fn().mockResolvedValue(false) }));
 vi.mock('./observability', () => ({ logSessionRejection: rejectionLog }));
 
 const mockGetById = vi.fn();
@@ -51,6 +52,27 @@ function nowSeconds() {
 }
 
 describe('verifySiteToken', () => {
+    it('rejects a still-unexpired token at the absolute session boundary', () => {
+        const token = jwt.sign({ sites: ['s1'], orig_iat: nowSeconds() - 30 * DAY }, TEST_SECRET, { expiresIn: 60 });
+        expect(verifySiteToken(token)).toBeNull();
+    });
+
+    it('uses the original issued-at time for legacy tokens', async () => {
+        const origin = nowSeconds() - 29 * DAY - 60;
+        const token = jwt.sign({ sites: ['s1'], iat: origin }, TEST_SECRET, { expiresIn: 30 * DAY });
+        expect(verifySiteToken(token)?.orig_iat).toBe(origin);
+        const refreshed = await checkRefreshNeeded(token);
+        expect(refreshed).toBeTruthy();
+        expect((jwt.decode(refreshed!) as jwt.JwtPayload).exp).toBe(origin + 30 * DAY);
+    });
+
+    it('caps a refreshed token to the remaining absolute lifetime', async () => {
+        const origin = nowSeconds() - 30 * DAY + 60;
+        const token = jwt.sign({ sites: ['s1'], orig_iat: origin }, TEST_SECRET, { expiresIn: 30 });
+        const refreshed = await checkRefreshNeeded(token);
+        expect(refreshed).toBeTruthy();
+        expect((jwt.decode(refreshed!) as jwt.JwtPayload).exp).toBe(origin + 30 * DAY);
+    });
     it('accepts the HS256 tokens signSiteToken issues', () => {
         const token = signSiteToken(['s1'], ['user'], 'u1');
         expect(verifySiteToken(token)).toMatchObject({ sites: ['s1'], roles: ['user'], sub: 'u1' });

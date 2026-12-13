@@ -21,6 +21,8 @@ public enum SolarForecastTrainingCohort: Sendable, CaseIterable {
     case sameDay
     /// Fetched on the site-local date before the target's.
     case dayAhead
+    /// Fetched on the site-local date two days before the target's.
+    case laterDays
 }
 
 /// One raw fetch, integrated to the UTC hours it fully covers.
@@ -58,6 +60,8 @@ public actor SolarForecastHistory: SolarForecastRawHistoryRecording {
     )
     // A capture can date from 15 local days ago, early in that day. Allow for time changes too.
     private static let retention: TimeInterval = 17 * 24 * 60 * 60
+    /// Hours kept per fetch, counted from its fetch time. Later hours are not trained on.
+    public static let recordedHorizon: TimeInterval = 72 * 3600
 
     private let file: any SolarForecastFileStoring<[SolarForecastHistoryEntry]>
     private let clock: any SolarForecastClock
@@ -83,7 +87,8 @@ public actor SolarForecastHistory: SolarForecastRawHistoryRecording {
         await loadIfNeeded()
         guard started == generation else { return }
         guard !entries.contains(where: { $0.identity == identity && $0.fetchedAt == fetchedAt }) else { return }
-        let hours = Self.utcHours(intervals)
+        let horizonEnd = fetchedAt.addingTimeInterval(Self.recordedHorizon)
+        let hours = Self.utcHours(intervals).filter { $0.hourStart < horizonEnd }
         guard !hours.isEmpty else { return }
         entries.append(SolarForecastHistoryEntry(identity: identity, fetchedAt: fetchedAt, hours: hours))
         prune()
@@ -112,10 +117,14 @@ public actor SolarForecastHistory: SolarForecastRawHistoryRecording {
         if hour < from { hour.addTimeInterval(3600) }
         while hour < end {
             let targetDay = calendar.startOfDay(for: hour)
-            let wantedDay = cohort == .sameDay ? targetDay : calendar.date(byAdding: .day, value: -1, to: targetDay)
+            let wantedDay: Date? = switch cohort {
+            case .sameDay: targetDay
+            case .dayAhead: calendar.date(byAdding: .day, value: -1, to: targetDay)
+            case .laterDays: calendar.date(byAdding: .day, value: -2, to: targetDay)
+            }
             let match = candidates
                 .filter {
-                    $0.day == wantedDay && $0.hours[hour] != nil && (cohort == .dayAhead || $0.entry.fetchedAt <= hour)
+                    $0.day == wantedDay && $0.hours[hour] != nil && (cohort != .sameDay || $0.entry.fetchedAt <= hour)
                 }
                 .max { $0.entry.fetchedAt < $1.entry.fetchedAt }
             if let match { result[hour] = match.hours[hour] }

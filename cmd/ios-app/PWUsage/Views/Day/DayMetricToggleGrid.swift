@@ -12,20 +12,46 @@ struct DayChartFilter: Equatable {
 
 /// Compact grid of day totals that double as the chart's series toggles,
 /// saving vertical space so the chart stays the star without scrolling.
+/// A future day shows only its expected solar and usual use, since it has no grid or battery readings.
 struct DayMetricToggleGrid: View {
-    let totals: DayEnergyTotals
+    private let totals: DayEnergyTotals?
+    private let expected: DayChartExpectedTotals?
     @Binding var filter: DayChartFilter
     var singleColumn = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    init(totals: DayEnergyTotals, filter: Binding<DayChartFilter>, singleColumn: Bool = false) {
+        self.totals = totals
+        expected = nil
+        _filter = filter
+        self.singleColumn = singleColumn
+    }
+
+    init(expected: DayChartExpectedTotals, filter: Binding<DayChartFilter>, singleColumn: Bool = false) {
+        totals = nil
+        self.expected = expected
+        _filter = filter
+        self.singleColumn = singleColumn
+    }
+
     private struct MetricItem: Identifiable {
         let series: DayChartSeries
+        let title: String
         let symbol: String
         let value: String
         var id: DayChartSeries { series }
+
+        init(series: DayChartSeries, title: String? = nil, symbol: String, value: String) {
+            self.series = series
+            self.title = title ?? series.rawValue
+            self.symbol = symbol
+            self.value = value
+        }
     }
 
     private var items: [MetricItem] {
+        if let expected { return expectedItems(expected) }
+        guard let totals else { return [] }
         let gridNet = (totals.importWh - totals.exportWh) / 1000
         let batteryNet = (totals.dischargeWh - totals.chargeWh) / 1000
         return [
@@ -40,6 +66,18 @@ struct DayMetricToggleGrid: View {
                 value: TodayEnergyPresentation.signedEnergy(batteryNet)
             )
         ]
+    }
+
+    private func expectedItems(_ expected: DayChartExpectedTotals) -> [MetricItem] {
+        var items = [
+            MetricItem(series: .solar, title: "Expected solar", symbol: "sun.max.fill",
+                       value: TodayEnergyPresentation.energy(expected.solarKwh))
+        ]
+        if let useKwh = expected.useKwh {
+            items.append(MetricItem(series: .usage, title: "Usual use", symbol: "house.fill",
+                                    value: TodayEnergyPresentation.energy(useKwh)))
+        }
+        return items
     }
 
     var body: some View {
@@ -73,7 +111,7 @@ struct DayMetricToggleGrid: View {
                     .foregroundStyle(tint)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(item.series.rawValue)
+                    Text(item.title)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(tint)
                     Text(item.value)
@@ -95,7 +133,7 @@ struct DayMetricToggleGrid: View {
             .opacity(isOn ? 1 : 0.45)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(item.series.rawValue) \(item.value)")
+        .accessibilityLabel("\(item.title) \(item.value)")
         .accessibilityValue(isOn ? "Shown on chart" : "Hidden on chart")
         .accessibilityAddTraits(isOn ? [.isSelected] : [])
         .accessibilityHint("Toggles \(item.series.rawValue) on the chart")

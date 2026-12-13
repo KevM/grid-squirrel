@@ -59,5 +59,6 @@ extension DashboardCoordinator {
             // Fall back to the history store when no today day record was cached in SiteStore.
             Task { await refreshTodayFlowDay() }
         }
+        Task { await refreshUsualDailyUse() }
     }
 }

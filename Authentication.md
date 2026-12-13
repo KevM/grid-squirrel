@@ -122,7 +122,7 @@ User and site provisioning:
 
 Session issuance:
 - Signs `site_auth` JWT with `sites`, `roles`, `sub`, and `sv` (the user's
-  `session_version`). Fresh logins (web callback and mobile exchange) stamp the
+  `session_version`) and a random `sid` retained across refreshes. Fresh logins (web callback and mobile exchange) stamp the
   current DB value so a login after a sign-out-everywhere bump is not treated as
   a revoked session.
 - Sets `site_auth` cookie.
@@ -335,6 +335,9 @@ Middleware/proxy (`src/proxy.ts`):
 - On each request with `site_auth`, checks token expiry window.
 - If near expiry, re-signs and resets `site_auth` cookie (sliding session,
   7-day expiry with a 30-day absolute cap from `orig_iat`).
+- Verification enforces the cap on every request, and refreshed JWTs expire no
+  later than the cap. Older tokens without `orig_iat` use their `iat`; tokens
+  without a usable issuance time are rejected.
 - Refresh re-derives roles and sites from the DB and refuses to refresh when:
   - the user is missing or not active, or
   - the token's `sv` is behind the DB `session_version` (revoked by
@@ -363,7 +366,7 @@ Tesla token encryption:
   `User.refresh_token_fp` (HMAC-SHA256 of the refresh token). See `DesignDecisions.md`.
 - Calendar subscription URLs (`SiteCalendarSubscription.encrypted_url`) share these keys, with
   AAD `Secret:SiteCalendarSubscription:url:<id>` and no plaintext fallback.
-- TRMNL tokens are not covered; they remain a separate follow-up.
+- TRMNL installation tokens share these keys. Follow the [TRMNL backfill and rotation steps](#workflow-2-trmnl-install-and-configuration) before retiring old keys.
 
 Rotating `TOKEN_ENCRYPTION_KEYS` (runbook; example `k2` to `k3`):
 
@@ -389,9 +392,12 @@ corrupt ciphertext).
    re-encrypts calendar subscription URLs (`SiteCalendarSubscription.encrypted_url`), which use
    the same keys. Re-run until both passes report `scanned=0`. `raced` rows were rewritten by a live refresh and need nothing.
    Dormant and revoked users never refresh, which is why the backfill is required.
+   Run `npx tsx scripts/encrypt-trmnl-tokens.ts --dry-run` and then repeat without
+   `--dry-run` until both `scanned` and `raced` are zero. Keep the fingerprint key unchanged.
 4. Verify (read-only), expecting 0:
    `SELECT count(*) FROM "User" WHERE (NULLIF(access_token,'') IS NOT NULL AND access_token NOT LIKE 'enc:v1:k3:%') OR (NULLIF(refresh_token,'') IS NOT NULL AND refresh_token NOT LIKE 'enc:v1:k3:%');`
    and `SELECT count(*) FROM "SiteCalendarSubscription" WHERE encrypted_url NOT LIKE 'enc:v1:k3:%';`
+   Also verify `SELECT count(*) FROM "TrmnlInstallation" WHERE (NULLIF(access_token,'') IS NOT NULL AND (access_token NOT LIKE 'enc:v1:k3:%' OR access_token_fp IS NULL)) OR (NULLIF(refresh_token,'') IS NOT NULL AND refresh_token NOT LIKE 'enc:v1:k3:%');`
 5. Retire the old key: set `TOKEN_ENCRYPTION_KEYS` to `k3:<new>` only and deploy, and
    confirm the new deployment is serving as in step 2.
 6. Keep `k2` archived in 1Password for as long as the oldest database backup
@@ -481,6 +487,11 @@ Local logout — Route: `POST /logout`
   sign-out-everywhere (`isCrossOriginRequest`) runs first; a cross-origin POST
   gets 403 and the cookie is left alone. A request without `Origin` is allowed,
   because URLSession may omit it.
+- Records the session identifier as revoked until its 30-day absolute expiry.
+  Legacy cookies derive an identifier from the signed token; refresh retains it,
+  so a concurrent refresh cannot restore a logged-out session. Copies of legacy
+  tokens refreshed before this change have independent identifiers. Database
+  errors return 503 and leave the cookie in place for retry.
 - Clears `site_auth` (`Max-Age=0`, path `/`) and answers `303` to `/`, so the
   browser follows with `GET /` instead of re-posting to the home page.
 - `GET /logout` never signs out (a link, prefetch or image must not end a
@@ -540,6 +551,19 @@ Nothing in this app needs to change; the failure happens entirely on Tesla's
 origin before our callback runs.
 
 ## Workflow 2: Trmnl Install and Configuration
+
+Installation access and refresh tokens use AES-256-GCM with `TOKEN_ENCRYPTION_KEYS`;
+new access tokens also have a domain-separated HMAC using `TOKEN_FINGERPRINT_KEY`
+for the atomic loose-pending uniqueness check. The encryption AAD binds the table
+and column, not the installation row. Reads accept legacy plaintext during rollout.
+Apply the fingerprint migration before deploying the new code, then run
+`npx tsx scripts/encrypt-trmnl-tokens.ts --dry-run` and without `--dry-run` from
+`cmd/next-app` against the intended database. Re-run until `scanned` and `raced`
+are zero. To rotate encryption keys, keep old keys configured, put the new key
+first, deploy, run the backfill again to completion, then remove the old keys.
+The fingerprint key must remain stable; changing it requires a coordinated rebuild
+of all fingerprints and would otherwise break pending claims.
+
 
 ### 1. Install page bootstrap
 Page: `/trmnl/install`
@@ -681,8 +705,10 @@ ended by logout/session expiry drops its credential unstored. So a cancelled
 first sign-in leaves no cookie for the next launch to find, a cancelled reconnect
 keeps the session the app already had, and a late response cannot replace or erase
 a newer sign-in's cookie. Logout and session invalidation clear the local cookie
-before their first suspension; the server `/logout` request also opts out of
-cookie handling, so its cookie deletion cannot land on a newer session.
+before the auth service first suspends. The app clears account data before sending
+the captured cookie to `POST /logout` with automatic cookie handling disabled.
+A delayed response cannot erase a newer session. Offline logout clears the
+device but cannot revoke the server session until the server receives a request.
 
 The iOS app and its widget extension share the persistent `site_auth` cookie via
 Foundation's App Group cookie store (separate Debug and Release groups). The app

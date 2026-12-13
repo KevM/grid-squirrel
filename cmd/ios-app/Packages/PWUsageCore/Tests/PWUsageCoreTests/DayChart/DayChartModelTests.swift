@@ -168,7 +168,9 @@ struct DayChartModelTests {
             now: now,
             timeZone: Self.zone
         )
-        #expect(model.forecast == [DayChartForecastPoint(time: Self.localTime(dayStart, hour: 9), powerKw: 2)])
+        #expect(model.forecast == [
+            DayChartForecastPoint(time: Self.localTime(dayStart, hour: 9, minute: 2, second: 30), powerKw: 2)
+        ])
         #expect(model.now == now)
     }
 
@@ -227,7 +229,7 @@ struct DayChartModelTests {
             day: Self.flowDay(dayStart: dayStart, solar: [250]),
             forecast: [
                 Self.interval(
-                    from: Self.localTime(dayStart, hour: -1), to: Self.localTime(dayStart, hour: 1), kw: 1.5
+                    from: Self.localTime(dayStart, hour: -2), to: Self.localTime(dayStart, hour: 1), kw: 1.5
                 )
             ],
             now: Self.localTime(dayStart, hour: 11),
@@ -269,7 +271,9 @@ struct DayChartModelTests {
             timeZone: Self.zone
         )
         #expect(model.axisEnd == Self.localTime(dayStart, hour: 16))
-        #expect(model.forecast == [DayChartForecastPoint(time: Self.localTime(dayStart, hour: 9), powerKw: 2)])
+        #expect(model.forecast == [
+            DayChartForecastPoint(time: Self.localTime(dayStart, hour: 12, minute: 30), powerKw: 2)
+        ])
         #expect(model.forecast.allSatisfy { $0.time <= model.axisEnd })
     }
 

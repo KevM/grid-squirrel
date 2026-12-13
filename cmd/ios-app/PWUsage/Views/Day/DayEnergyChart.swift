@@ -82,7 +82,7 @@ struct DayEnergyChart: View {
         }
     }
 
-    private var activeFilter: DayChartFilter { filter.wrappedValue }
+    var activeFilter: DayChartFilter { filter.wrappedValue }
     var fullXDomain: ClosedRange<Date> { model.dayStart ... model.axisEnd }
     var activeXDomain: ClosedRange<Date> { compact ? fullXDomain : (visibleRange ?? fullXDomain) }
     var isZoomed: Bool { visibleRange != nil }
@@ -97,7 +97,7 @@ struct DayEnergyChart: View {
     }
 
     var showForecastLine: Bool { compact || activeFilter.showsSolarForecast }
-    private var hasSocDisclosure: Bool { !compact && model.hasBatterySoc }
+    private var hasSocDisclosure: Bool { !compact && !model.isFuture && model.hasBatterySoc }
     private var showPowerChart: Bool { compact || !hasSocDisclosure || isPowerExpanded.wrappedValue }
     var showSocChart: Bool { hasSocDisclosure && isSocExpanded.wrappedValue }
 
@@ -146,7 +146,14 @@ struct DayEnergyChart: View {
             dragMode = .undecided
         }
         .accessibilityElement(children: compact ? .ignore : .contain)
-        .accessibilityLabel(DayEnergyPresentation.accessibilitySummary(totals: model.totals, dayLabel: dayLabel))
+        .accessibilityLabel(accessibilitySummary)
+    }
+
+    private var accessibilitySummary: String {
+        guard let expected = model.expectedTotals else {
+            return DayEnergyPresentation.accessibilitySummary(totals: model.totals, dayLabel: dayLabel)
+        }
+        return DayEnergyPresentation.accessibilitySummary(expected: expected, weekday: dayLabel)
     }
 
     @ViewBuilder private var chartSection: some View {

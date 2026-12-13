@@ -140,11 +140,14 @@ public actor SolarForecastService: SolarForecastServing {
             )
         }
         let cohorts = SolarForecastCohortCorrection(
-            sameDay: factors[.sameDay] ?? .identity, dayAhead: factors[.dayAhead] ?? .identity
+            sameDay: factors[.sameDay] ?? .identity,
+            dayAhead: factors[.dayAhead] ?? .identity,
+            laterDays: factors[.laterDays] ?? .identity
         )
         let summary = SolarForecastCorrectionSummary(
             sameDayFactors: cohorts.sameDay.hourFactors, dayAheadFactors: cohorts.dayAhead.hourFactors,
-            sameDaySamples: cohorts.sameDay.samples, dayAheadSamples: cohorts.dayAhead.samples
+            sameDaySamples: cohorts.sameDay.samples, dayAheadSamples: cohorts.dayAhead.samples,
+            laterDaysFactors: cohorts.laterDays.hourFactors, laterDaysSamples: cohorts.laterDays.samples
         )
         let applied = cohorts.apply(
             to: batch.intervals, fetchedAt: batch.fetchedAt, siteTimeZone: siteTimeZone, acClipKw: batch.acClipKw

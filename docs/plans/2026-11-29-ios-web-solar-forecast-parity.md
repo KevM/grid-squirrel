@@ -10,9 +10,10 @@ cache, demand marker, refresh lease and quota.
 The [shared fixture](../../cmd/ios-app/Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/SolarForecast/matched-open-meteo.json)
 runs through the native iOS provider and the web refresh service using the same four-plane setup,
 location, weather, hourly actuals, prior raw forecast values and evaluation clock. It crosses the
-November fall-back in America/Chicago. The tests compare all 97 raw and corrected hourly powers
-within 0.00000001 kW. They check UTC boundaries, the missing elapsed hour, the AC cap, and correction
-with zero, one and five complete measured hours. Native coverage tests also include the spring
+November fall-back in America/Chicago. The tests compare the 97 raw and corrected hourly powers
+through the web's coverage end within 0.00000001 kW. The native path also keeps the later hours
+the response carries, which the web does not publish. They check UTC boundaries, the missing
+elapsed hour, the AC cap, and correction with zero, one and five complete measured hours. Native coverage tests also include the spring
 transition. The web Wasm tests exercise the UTC request edges in Honolulu, Sydney and Kiritimati.
 
 - Open-Meteo radiation is mean W/m² for the hour ending at the provider timestamp. The model
@@ -20,10 +21,12 @@ transition. The web Wasm tests exercise the UTC request edges in Honolulu, Sydne
   covered UTC forecast hours with measured Wh. Site-local dates determine coverage and forecast
   lead, and the local start hour determines the correction factor. Repeated local hours remain
   separate UTC intervals.
-- Both paths request two past and four forecast UTC days. Required coverage runs from the
-  evaluation instant through the end of tomorrow at the site. Available hours from yesterday
-  support balance projection. An extra forecast day can extend cache coverage across midnight.
-  Missing elapsed radiation is skipped. Missing required radiation rejects the batch.
+- Both paths request two past UTC days. The web requests four forecast days; iOS requests nine
+  and keeps hours through the start of site-local day eight when Open-Meteo has them, so the
+  phone holds a week of forecast. Required coverage runs from the evaluation instant through the
+  end of tomorrow at the site. Available hours from yesterday support balance projection. An extra forecast day can extend cache coverage across
+  midnight. Missing elapsed radiation is skipped. Missing radiation after the window end only
+  shortens the batch. Missing required radiation rejects the batch.
 - A saved manual layout takes precedence over detection on both paths, including layouts with
   more than three faces. Unspecified geometry uses the largest detected plane when available,
   then 180° azimuth and 20° tilt. The manual inverter cap applies when all systems have a rating.
@@ -33,10 +36,13 @@ transition. The web Wasm tests exercise the UTC request edges in Honolulu, Sydne
   revision bypasses the old batch, and the foreground drops the old publication when it reads
   the new setup. A matching fresh automatic refresh reuses the batch. A manual Smart Shift
   refresh can still request weather, subject to the same provider backoff and budget.
-- Both use separate same-day and day-ahead correction. Five complete samples are needed for an
+- Both use separate same-day, day-ahead and later-days correction. Five complete samples are needed for an
   hour-specific factor. Fewer use the cohort-wide factor when available. With no eligible pairs,
   the factor is 1. The phone keeps enough raw captures for day-ahead training on the earliest
   eligible site-local day, including across DST.
+- The later-days cohort covers leads of two days and beyond, trained only from captures fetched
+  two site-local days before the target (the web stores them as `later_days` history rows). With no
+  later-days pairs those hours stay raw; they never fall back to day-ahead factors. Each phone batch keeps 72 hours of raw history per fetch.
 
 ## Independent refreshes
 
