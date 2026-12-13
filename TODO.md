@@ -59,6 +59,14 @@ Phases 1–4 (server ingestion/pruning, Next-2-Charges planner, Smart Shift + Bi
   how far apart they get, and whether the plan should use the route people see.
 - [ ] **Phase 5 (future):** direct telemetry webhooks (WiCAN Pro / Tesla Vehicle OAuth writing `measured`
   `VehicleSocSnapshot` rows) and optional on-device EventKit ingestion for iOS calendars.
+- [ ] **Web calendar link check (2026-12-12, after `feat/ev-calendar-settings-crud`):** iOS checks a
+  pasted link on the phone; browsers can't fetch iCloud/Google feeds across origins, so the web needs a
+  server check endpoint (fetch with `fetchIcs`, confirm `BEGIN:VCALENDAR`, store nothing) used by
+  `EvCalendarSettings.tsx`, plus the same per-provider "where do I find this link" steps. Spec:
+  [2026-12-12-ev-calendar-settings-crud-design.md](docs/superpowers/specs/2026-12-12-ev-calendar-settings-crud-design.md).
+- [ ] **Smart Shift calendar setup cue (iOS, 2026-12-12):** a dismissible tab bottom accessory on Smart
+  Shift (`AppTabView.swift` `tabViewBottomAccessory`) when the site has no calendar linked and no other
+  accessory is showing, opening EV Calendar settings. Dismissal persists.
 
 ## Settled-year day files follow-ups (2026-11-30, branch `feat/ios-bulk-history`)
 
