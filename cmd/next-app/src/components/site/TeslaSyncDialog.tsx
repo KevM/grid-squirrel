@@ -192,12 +192,12 @@ export function TeslaSyncDialog({ client, currency, onClose, onTimeline, initial
               </p>
             )}
             <p className="text-sm text-gray-800 dark:text-gray-200">
-              This sends PWUsage’s plan for today to your Powerwall. It’s separate from saving a plan in PWUsage.
+              This sends Grid Squirrel’s plan for today to your Powerwall. It’s separate from saving a plan in Grid Squirrel.
             </p>
             <div className="grid gap-3 md:grid-cols-2">
               <PlanRows title="Tesla now" name={state.preview.current.name} seasons={state.preview.current.seasons} currency={currency} />
               <PlanRows
-                title="PWUsage will send"
+                title="Grid Squirrel will send"
                 name={state.preview.proposed.name}
                 detail={sourceLabel(state.preview.proposed.source)}
                 seasons={state.preview.proposed.seasons}
@@ -233,7 +233,7 @@ export function TeslaSyncDialog({ client, currency, onClose, onTimeline, initial
                 </p>
                 <label className="flex items-start gap-2 text-sm text-gray-900 dark:text-gray-100">
                   <Checkbox className="mt-0.5" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
-                  <span>Change my Powerwall’s rate plan to the plan PWUsage will send</span>
+                  <span>Change my Powerwall’s rate plan to the plan Grid Squirrel will send</span>
                 </label>
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                   <Button variant="outline" onClick={onClose}>Cancel</Button>

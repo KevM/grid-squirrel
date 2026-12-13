@@ -24,7 +24,7 @@ export function NoSupportedProducts() {
             className="border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
             icon={warningIcon}
             title="No Tesla Energy Products Found"
-            description="We couldn&apos;t find any Tesla energy products linked to your account. pwusage is designed for Powerwall and Tesla Energy monitoring."
+            description="We couldn&apos;t find any Tesla energy products linked to your account. Grid Squirrel is designed for Powerwall and Tesla Energy monitoring."
             action={(
                 <form action="/logout" method="POST">
                     <Button

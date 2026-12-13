@@ -142,7 +142,7 @@ describe('/api/mcp route', () => {
         const initJson = await initRes.json();
         expect(initJson.result.serverInfo).toEqual({
             name: 'pwusage',
-            title: 'PWUsage',
+            title: 'Grid Squirrel',
             version: '1.0.0',
             websiteUrl: 'https://pwusage.fm.rodeo',
             icons: [

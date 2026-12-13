@@ -7,8 +7,8 @@ import { mcpServerUrl } from '@/lib/mcp/server-url';
 import { socialMetadata } from '@/lib/social-metadata';
 import { BRAND_NAME } from '@/lib/brand';
 
-const TITLE = 'Use pwusage with AI assistants';
-const DESCRIPTION = 'Connect pwusage to Claude, ChatGPT, Cursor, VS Code or Antigravity and ask about your Powerwall, energy use and bill.';
+const TITLE = 'Use Grid Squirrel with AI assistants';
+const DESCRIPTION = 'Connect Grid Squirrel to Claude, ChatGPT, Cursor, VS Code or Antigravity and ask about your Powerwall, energy use and bill.';
 
 export const metadata: Metadata = {
     title: `${TITLE} | ${BRAND_NAME}`,
@@ -34,7 +34,7 @@ export default function McpPage() {
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
             <PageHeader
                 title="Ask your AI assistant about your Powerwall"
-                description="Connect pwusage to Claude, ChatGPT and other AI apps, then ask questions about your home’s energy use."
+                description="Connect Grid Squirrel to Claude, ChatGPT and other AI apps, then ask questions about your home’s energy use."
                 className="mb-8"
             />
             <div className="space-y-6 text-gray-700 dark:text-gray-300">
@@ -55,15 +55,15 @@ export default function McpPage() {
                 <SectionCard title="Set up" bodyClassName="space-y-4">
                     <div className="space-y-2">
                         <h3 className="font-semibold text-foreground">Claude</h3>
-                        <p>Go to Customize, then Connectors. Select Add, then Custom, then Web. Name it pwusage, paste the server address and continue.</p>
+                        <p>Go to Customize, then Connectors. Select Add, then Custom, then Web. Name it Grid Squirrel, paste the server address and continue.</p>
                     </div>
                     <div className="space-y-2">
                         <h3 className="font-semibold text-foreground">ChatGPT</h3>
-                        <p>Go to Plugins, select the plus button, then Add custom MCP server. Name it pwusage and paste the server address. In the desktop app, choose Streamable HTTP, leave the token and header fields empty, save, then sign in. Custom MCP servers are available on some ChatGPT plans.</p>
+                        <p>Go to Plugins, select the plus button, then Add custom MCP server. Name it Grid Squirrel and paste the server address. In the desktop app, choose Streamable HTTP, leave the token and header fields empty, save, then sign in. Custom MCP servers are available on some ChatGPT plans.</p>
                     </div>
                     <div className="space-y-2">
                         <h3 className="font-semibold text-foreground">Cursor</h3>
-                        <p>Add pwusage to <code>~/.cursor/mcp.json</code>:</p>
+                        <p>Add Grid Squirrel to <code>~/.cursor/mcp.json</code>:</p>
                         <ConfigSnippet>{cursorConfig}</ConfigSnippet>
                     </div>
                     <div className="space-y-2">
@@ -73,11 +73,11 @@ export default function McpPage() {
                     </div>
                     <div className="space-y-2">
                         <h3 className="font-semibold text-foreground">Antigravity</h3>
-                        <p>Add pwusage to <code>~/.gemini/config/mcp_config.json</code>:</p>
+                        <p>Add Grid Squirrel to <code>~/.gemini/config/mcp_config.json</code>:</p>
                         <ConfigSnippet>{antigravityConfig}</ConfigSnippet>
                         <p>In the <code>agy</code> CLI, run <code>/mcp</code> to sign in. In the Mac app, quit and reopen it, select Customizations, then Installed, and under MCP Servers select Authenticate. If Antigravity asks for a code, copy it from your browser.</p>
                     </div>
-                    <p>Your AI app opens pwusage. Sign in with Tesla and choose which homes to share.</p>
+                    <p>Your AI app opens Grid Squirrel. Sign in with Tesla and choose which homes to share.</p>
                 </SectionCard>
                 <SectionCard title="Disconnect" bodyClassName="space-y-4">
                     <p>Go to your home’s settings, then Connections, to disconnect an app. Sign out everywhere disconnects every app at once.</p>

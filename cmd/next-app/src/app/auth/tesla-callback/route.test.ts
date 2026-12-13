@@ -187,7 +187,7 @@ describe('GET /auth/tesla-callback', () => {
     it.each([
         ['db-error', { status: 'db-error' }, 500, 'Could not finish Tesla sign-in'],
         ['fleet-api-failed', { status: 'fleet-api-failed', reason: 'region' }, 502, 'Failed to load Tesla products'],
-        ['identity-conflict', { status: 'identity-conflict' }, 409, 'This Tesla account cannot sign in to the existing PWUsage account for its email'],
+        ['identity-conflict', { status: 'identity-conflict' }, 409, 'This Tesla account cannot sign in to the existing Grid Squirrel account for its email'],
     ])('returns %s as an explicit error instead of a success redirect', async (_label, result, expectedHttp, expectedError) => {
         mocks.handleTeslaCallback.mockResolvedValue(result);
         mocks.getCookie.mockReturnValue(undefined);

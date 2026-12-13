@@ -20,7 +20,7 @@ const messages: Record<ReauthReason, { title: string; body: string }> = {
     },
     'tesla-reconnect': {
         title: 'Reconnect Tesla',
-        body: 'PWUsage lost access to your Tesla account. Sign in with Tesla to reconnect and continue.',
+        body: 'Grid Squirrel lost access to your Tesla account. Sign in with Tesla to reconnect and continue.',
     },
 };
 

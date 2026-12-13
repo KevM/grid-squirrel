@@ -118,7 +118,7 @@ export default function TrmnlPage() {
                 bodyClassName="pt-2"
             >
                 <p className="mx-auto mb-8 max-w-xl text-center text-lg text-gray-600 dark:text-gray-300">
-                    Add the Powerwall Usage plugin in TRMNL, then choose the home to show.
+                    Add the Grid Squirrel plugin in TRMNL, then choose the home to show.
                 </p>
                 <div className="flex flex-col justify-center gap-4 sm:flex-row">
                     <a

@@ -18,7 +18,7 @@ const note = (props: Partial<Parameters<typeof FullHistoryNote>[0]> & { access: 
 describe('FullHistoryNote', () => {
   it('shows the locked progress line where the history runs out', () => {
     const html = note({ access: access({}) });
-    expect(html).toContain('Your full history loads once you’ve used PWUsage on 7 days. 3 so far.');
+    expect(html).toContain('Your full history loads once you’ve used Grid Squirrel on 7 days. 3 so far.');
     expect(html).not.toContain('Load history');
   });
 
@@ -42,7 +42,7 @@ describe('FullHistoryNote', () => {
 
   it('adds the reason in the settings entry', () => {
     const html = note({ access: access({ activeDays: 7, availableOn: '2026-12-15' }), withReason: true });
-    expect(html).toContain('PWUsage is free, and loading years of Tesla data has a real cost, so it loads once you’re settled in.');
+    expect(html).toContain('Grid Squirrel is free, and loading years of Tesla data has a real cost, so it loads once you’re settled in.');
     expect(html).toContain('Your full history is available from Dec 15, 2026.');
   });
 

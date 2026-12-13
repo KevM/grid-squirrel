@@ -228,7 +228,7 @@ describe('LiveDetailClient', () => {
         await waitFor(() => {
             expect(screen.queryByRole('button', { name: /Turn off Battery Saver/i })).toBeNull();
         });
-        expect(screen.getByText(/Battery Saver stopped\. Your reserve was changed outside pwusage to 65%/)).toBeTruthy();
+        expect(screen.getByText(/Battery Saver stopped\. Your reserve was changed outside Grid Squirrel to 65%/)).toBeTruthy();
     });
 
     it('calls router.refresh() once on site-local midnight rollover to refresh effective tariffs and forecast', async () => {

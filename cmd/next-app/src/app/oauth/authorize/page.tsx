@@ -131,7 +131,7 @@ export default async function OAuthAuthorizePage({
     if (!user) {
         return (
             <PageShell maxWidth="md">
-                <PageHeader title="Connect to PWUsage" titleTag="h1" />
+                <PageHeader title="Connect to Grid Squirrel" titleTag="h1" />
                 <Card>
                     <CardHeader>
                         <CardTitle>Sign in with your Tesla account to connect your Powerwall to {client.clientName}</CardTitle>
@@ -139,7 +139,7 @@ export default async function OAuthAuthorizePage({
                     <CardContent className="space-y-4">
                         <ClientIdentityNotice identity={identity} />
                         <P>
-                            PWUsage uses your Tesla account to read your Powerwall energy data and rate plan, then lets you choose which home to share.
+                            Grid Squirrel uses your Tesla account to read your Powerwall energy data and rate plan, then lets you choose which home to share.
                         </P>
                         <Link
                             tabIndex={0}

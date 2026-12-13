@@ -79,7 +79,7 @@ export default async function NoSitesPage({
         <PageShell maxWidth="lg">
             <PageHeader title="No Powerwall access" titleTag="h1" />
             <P>Tesla sign-in succeeded, but this account no longer has access to a Powerwall site.</P>
-            <P>If someone removed your access in Tesla, ask them to add you again. Then sign in to pwusage.</P>
+            <P>If someone removed your access in Tesla, ask them to add you again. Then sign in to Grid Squirrel.</P>
             {oauthActions ? (
                 <div className="flex flex-wrap items-center gap-4 pt-2">
                     <Link tabIndex={0} href={oauthActions.retryHref} className="underline">Try a different Tesla account</Link>
@@ -93,7 +93,7 @@ export default async function NoSitesPage({
                 <Link tabIndex={0} href="/login" className="underline">Sign in with another Tesla account</Link>
             )}
             <P className="text-sm text-muted-foreground">
-                Not planning to use pwusage? <Link tabIndex={0} href="/login?callback=/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>.
+                Not planning to use Grid Squirrel? <Link tabIndex={0} href="/login?callback=/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>.
             </P>
         </PageShell>
     );

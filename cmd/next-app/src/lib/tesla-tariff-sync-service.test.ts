@@ -361,7 +361,7 @@ describe('commitTeslaSync', () => {
   it('confirms when Tesla stored the adjusted rates', async () => {
     const h = harness({
       active: activePlan({ source: 'estimated', seasons: plan(0.04, 0.05), selectionId: null }),
-      storeOnWrite: () => teslaContent(applyTeslaAdjustments(plan(0.04, 0.05)).seasons, 'PWUsage Plan'),
+      storeOnWrite: () => teslaContent(applyTeslaAdjustments(plan(0.04, 0.05)).seasons, 'Grid Squirrel Plan'),
     });
     const fingerprint = await previewFingerprint(h);
 
@@ -376,7 +376,7 @@ describe('commitTeslaSync', () => {
 
     const result = await commitTeslaSync('s1', 'u1', fingerprint, h.deps);
 
-    expect(result).toEqual({ outcome: 'unconfirmed', message: "Sent to Tesla. It hasn't confirmed yet; PWUsage will check again.", timeline: TIMELINE });
+    expect(result).toEqual({ outcome: 'unconfirmed', message: "Sent to Tesla. It hasn't confirmed yet; Grid Squirrel will check again.", timeline: TIMELINE });
     expect(h.sleep).toHaveBeenCalledTimes(5);
     expect(h.sleep.mock.calls.every(([ms]) => ms === 4000)).toBe(true);
     expect(h.syncRepo.finishAttempt).toHaveBeenCalledWith(42, 'unconfirmed', expect.anything());

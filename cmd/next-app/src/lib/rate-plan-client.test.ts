@@ -63,7 +63,7 @@ describe('rate plan client', () => {
     expect(await createRatePlanClient('s', fetchImpl).commitSelection(commit)).toEqual({
       ok: false,
       status: 0,
-      message: "Couldn't reach PWUsage. Check your connection and try again.",
+      message: "Couldn't reach Grid Squirrel. Check your connection and try again.",
     });
   });
 
@@ -95,7 +95,7 @@ describe('rate plan client', () => {
 
   it.each([
     ['confirmed', { outcome: 'confirmed', timeline: { version: 2 } }],
-    ['unconfirmed', { outcome: 'unconfirmed', message: "Sent to Tesla. It hasn't confirmed yet; PWUsage will check again." }],
+    ['unconfirmed', { outcome: 'unconfirmed', message: "Sent to Tesla. It hasn't confirmed yet; Grid Squirrel will check again." }],
     ['failed', { outcome: 'failed', message: "Sync to Tesla didn't finish. Try again in a moment." }],
   ])('passes the %s Sync to Tesla outcome through with the confirmed fingerprint', async (_name, body) => {
     const fetchImpl = fetchReturning(200, body);

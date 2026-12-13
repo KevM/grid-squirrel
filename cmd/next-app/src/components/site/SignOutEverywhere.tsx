@@ -33,7 +33,7 @@ export function SignOutEverywherePanel({ confirming, busy, error, onStart, onCan
             {confirming ? (
                 <>
                     <p className="text-sm">
-                        This signs you out of PWUsage on every device, including this one, disconnects every
+                        This signs you out of Grid Squirrel on every device, including this one, disconnects every
                         connected app and revokes every integration token. You’ll sign in again, then reconnect
                         the apps and create new tokens for the scripts you still use.
                     </p>

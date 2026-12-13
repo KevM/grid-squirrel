@@ -39,19 +39,19 @@ export default function AboutPage() {
                         <p>
                             A Powerwall turns that difference into savings. It stores energy when grid power is cheap, or
                             from your solar panels, and powers your home during Peak instead of the grid. That is{' '}
-                            <strong>energy arbitrage</strong>, and it is where Powerwall Usage helps the most.
+                            <strong>energy arbitrage</strong>, and it is where Grid Squirrel helps the most.
                         </p>
 
                         <ArbitrageScenarios />
 
                         <p>
                             The trick is knowing when to store, when to use the battery and when to run heavy jobs.{' '}
-                            <strong>Powerwall Usage helps you work that out.</strong>
+                            <strong>Grid Squirrel helps you work that out.</strong>
                         </p>
                     </div>
                 </SectionCard>
 
-                <SectionCard title="How Powerwall Usage helps">
+                <SectionCard title="How Grid Squirrel helps">
                     <FeatureGrid bill={sampleBill} />
                 </SectionCard>
 

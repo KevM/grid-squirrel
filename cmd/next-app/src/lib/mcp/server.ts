@@ -8,6 +8,7 @@ import {
     liveStatusOutput,
     smartShiftOutlookOutput,
 } from './output-schemas';
+import { BRAND_NAME } from '@/lib/brand';
 import { logEvent } from '@/lib/observability';
 import { getAppBaseUrl } from '@/lib/url-utils';
 import {
@@ -64,7 +65,7 @@ export function createPwusageMcpServer(ctx: OAuthAccessContext, config: McpServe
     const origin = (config.origin ?? getAppBaseUrl()).replace(/\/$/, '');
     const server = new McpServer({
         name: 'pwusage',
-        title: 'PWUsage',
+        title: BRAND_NAME,
         version: '1.0.0',
         websiteUrl: origin,
         icons: [

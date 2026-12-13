@@ -8,9 +8,9 @@ describe('SavingsResults history note', () => {
     const snapshot = { currency: 'USD', savingsUnavailable: 'no_history', savings: undefined } as unknown as SolarAnalysisSnapshot;
     const html = renderToStaticMarkup(
       <SavingsResults snapshot={snapshot} surface="bill" timeZone="UTC"
-        historyNote={<p>Your full history loads once you’ve used PWUsage on 7 days. 3 so far.</p>} />,
+        historyNote={<p>Your full history loads once you’ve used Grid Squirrel on 7 days. 3 so far.</p>} />,
     );
     expect(html).toContain('Savings needs energy history.');
-    expect(html).toContain('Your full history loads once you’ve used PWUsage on 7 days. 3 so far.');
+    expect(html).toContain('Your full history loads once you’ve used Grid Squirrel on 7 days. 3 so far.');
   });
 });

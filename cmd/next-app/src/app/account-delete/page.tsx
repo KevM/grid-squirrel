@@ -42,7 +42,7 @@ export default observePage('/account-delete', async function AccountDeletePage()
         <PageShell maxWidth="lg">
             <PageHeader
                 title="Delete Account"
-                description="Permanently delete your pwusage account. This cannot be undone."
+                description="Permanently delete your Grid Squirrel account. This cannot be undone."
                 className="mb-6"
             />
             <div className="space-y-6">
@@ -61,12 +61,12 @@ export default observePage('/account-delete', async function AccountDeletePage()
                 ))}
                 <SectionCard title="What gets deleted" bodyClassName="space-y-4 text-sm">
                     {sites.length === 0 && (
-                        <p>Your pwusage account and the Tesla sign-in details stored with it. No sites are linked to this account.</p>
+                        <p>Your Grid Squirrel account and the Tesla sign-in details stored with it. No sites are linked to this account.</p>
                     )}
                     <p>Deleting your account disconnects your AI apps and revokes your integration tokens. It also removes any calendars you added and their upcoming trips, including on homes other members keep.</p>
                     {soleSites.length > 0 && (
                         <>
-                            <p>Your pwusage account and these sites, with their history, rate plans, Battery Saver settings and TRMNL connections:</p>
+                            <p>Your Grid Squirrel account and these sites, with their history, rate plans, Battery Saver settings and TRMNL connections:</p>
                             <ul className="list-disc space-y-1 pl-5">
                                 {soleSites.map(site => <li key={site.id}>{site.name}</li>)}
                             </ul>
@@ -85,8 +85,8 @@ export default observePage('/account-delete', async function AccountDeletePage()
                     <p>Your Powerwall and your Tesla account keep working as they do now.</p>
                     <p>Backups can keep deleted data for up to about 8 weeks, until they expire. Service logs can keep technical details until they expire.</p>
                     <p>If you use the iPhone app, its saved data clears the next time it opens. Any solar layout saved to your private iCloud stays there until you remove it in your iPhone&apos;s iCloud settings.</p>
-                    <p>If you use TRMNL, remove the pwusage plugin in TRMNL. It stops receiving data once your account is deleted.</p>
-                    <p>Signing in with Tesla later creates a new, empty pwusage account.</p>
+                    <p>If you use TRMNL, remove the Grid Squirrel plugin in TRMNL. It stops receiving data once your account is deleted.</p>
+                    <p>Signing in with Tesla later creates a new, empty Grid Squirrel account.</p>
                 </SectionCard>
                 <SectionCard title="Confirm">
                     <AccountDeleteForm sharedSites={sharedSites.map(({ id, name, otherMembers }) => ({ id, name, otherMembers }))} />

@@ -231,7 +231,7 @@ describe('season dates', () => {
 describe('Sync to Tesla copy', () => {
   it('describes each outcome without implying a change that did not happen', () => {
     expect(teslaSyncResultMessage('confirmed')).toBe('Tesla now has this plan.');
-    expect(teslaSyncResultMessage('unconfirmed')).toBe("Sent to Tesla. It hasn't confirmed yet; PWUsage will check again.");
+    expect(teslaSyncResultMessage('unconfirmed')).toBe("Sent to Tesla. It hasn't confirmed yet; Grid Squirrel will check again.");
     expect(teslaSyncResultMessage('failed', "Sync to Tesla didn't finish. Try again in a moment.")).toBe(
       "Sync to Tesla didn't finish. Try again in a moment."
     );

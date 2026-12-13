@@ -81,7 +81,7 @@ function buildSetupNotice(
     return {
         missingTariff: !hasTariff,
         missingBillingStartDay: !billingDayConfirmed,
-        message: 'Complete your rate plan and billing start day in PWUsage Settings for accurate bill and Smart Shift calculations.',
+        message: 'Complete your rate plan and billing start day in Grid Squirrel Settings for accurate bill and Smart Shift calculations.',
         settingsUrl: `${origin}/site/${encodeURIComponent(site.id)}/settings`,
     };
 }

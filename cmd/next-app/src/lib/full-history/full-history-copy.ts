@@ -14,7 +14,7 @@ export interface FullHistoryCopy {
 }
 
 export const FULL_HISTORY_REASON =
-  'PWUsage is free, and loading years of Tesla data has a real cost, so it loads once you’re settled in.';
+  'Grid Squirrel is free, and loading years of Tesla data has a real cost, so it loads once you’re settled in.';
 
 const monthYear = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const monthDayYear = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -71,7 +71,7 @@ export function fullHistoryCopy(access: HistoryAccess, installed: string): FullH
     case 'locked':
       if (access.activeDays < access.daysNeeded) {
         return {
-          line: `Your full history loads once you’ve used PWUsage on ${access.daysNeeded} days. ${access.activeDays} so far.`,
+          line: `Your full history loads once you’ve used Grid Squirrel on ${access.daysNeeded} days. ${access.activeDays} so far.`,
           reason,
           action: null,
         };

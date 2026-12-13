@@ -46,7 +46,7 @@ describe('Rates timeline actions', () => {
     expect(html).toContain("Your custom plan is newer than Tesla&#x27;s");
     expect(html).toContain('Sync to Tesla');
     expect(html).toMatch(/Last Sync to Tesla didn&#x27;t finish · Nov 20/);
-    expect(html).toContain('Saving a plan here changes PWUsage bills and savings only. Sync to Tesla sends it to your Powerwall separately.');
+    expect(html).toContain('Saving a plan here changes Grid Squirrel’s bills and savings only. Sync to Tesla sends it to your Powerwall separately.');
     expect(html).toContain('Check Tesla');
 
     const unavailable = renderList(timeline({ teslaSync: { ...timeline().teslaSync, syncAvailable: false, syncUnavailableReason: 'not_tou_capable' } }));
@@ -219,13 +219,13 @@ describe('Review panel', () => {
     expect(html).toContain('Your Powerwall will continue using the plan saved in Tesla.');
   });
 
-  it('needs acknowledgement, keeps bill verification separate and unchecked, and applies in PWUsage only', () => {
+  it('needs acknowledgement, keeps bill verification separate and unchecked, and applies in Grid Squirrel only', () => {
     const html = renderReview(reviewing);
     expect(html).toContain('I reviewed these changes');
     expect(html).toContain('I checked these details against my utility bill');
     expect(html).not.toMatch(/type="checkbox"[^>]*checked=""/);
     expect(html).toMatch(/aria-disabled="true"[^>]*>Apply Change</);
-    expect(html).toContain('Applying saves this change in PWUsage only.');
+    expect(html).toContain('Applying saves this change in Grid Squirrel only.');
 
     const acknowledged = renderReview({ ...reviewing, acknowledged: true });
     expect(acknowledged).not.toMatch(/aria-disabled="true"[^>]*>Apply Change</);
@@ -264,15 +264,15 @@ function renderSync(initial: TeslaSyncPhase) {
 }
 
 describe('Sync to Tesla dialog', () => {
-  it('previews Tesla now beside what PWUsage will send and needs explicit confirmation', () => {
+  it('previews Tesla now beside what Grid Squirrel will send and needs explicit confirmation', () => {
     const html = renderSync({ phase: 'review', preview: syncPreview, notice: null });
     expect(html).toContain('Tesla now');
-    expect(html).toContain('PWUsage will send');
+    expect(html).toContain('Grid Squirrel will send');
     expect(html).toContain('Buy $0.25 · Sell $0.05');
     expect(html).toContain('Tesla will store Off-Peak export as $0.00 (negative prices become zero).');
     expect(html).toContain('These rates are estimated from public utility rates. Tesla will use them as shown.');
     expect(html).toContain('Your Powerwall will start scheduling against these prices.');
-    expect(html).toContain('Change my Powerwall’s rate plan to the plan PWUsage will send');
+    expect(html).toContain('Change my Powerwall’s rate plan to the plan Grid Squirrel will send');
     expect(html).toMatch(/aria-disabled="true"[^>]*>Sync to Tesla</);
   });
 
@@ -309,7 +309,7 @@ describe('Sync to Tesla dialog', () => {
 
   it.each([
     ['confirmed', undefined, 'Tesla now has this plan.', 'status'],
-    ['unconfirmed', undefined, "Sent to Tesla. It hasn&#x27;t confirmed yet; PWUsage will check again.", 'status'],
+    ['unconfirmed', undefined, "Sent to Tesla. It hasn&#x27;t confirmed yet; Grid Squirrel will check again.", 'status'],
     ['failed', "Sync to Tesla didn't finish. Try again in a moment.", 'Sync to Tesla didn&#x27;t finish. Try again in a moment.', 'alert'],
   ])('reports the %s outcome', (outcome, message, text, role) => {
     const html = renderSync({ phase: 'finished', result: { outcome: outcome as 'confirmed', message } });
