@@ -101,6 +101,8 @@ struct EvChargeNotificationSchedulerTests {
         #expect(status == .authorized)
         #expect(center.removedIDs == ["ev-charge-site-1-stale-car"])
         let req = try #require(center.addedRequests.first)
+        #expect(Bundle.main.url(forResource: "ChargeTap", withExtension: "wav") != nil)
+        #expect(req.content.sound == UNNotificationSound(named: UNNotificationSoundName("ChargeTap.wav")))
         #expect(req.content.userInfo["deepLink"] as? String == "pwusage://smart-shift?siteId=site-1&jobId=car-1")
 
         // Second sync before the notification fires preserves the pending notification without adding a duplicate.
