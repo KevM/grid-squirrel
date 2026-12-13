@@ -34,6 +34,8 @@ ictool PWUsage/AppIcon.icon --export-image --output-file icon.png \
 
 [`PWUsage/Assets.xcassets/AppIcon.appiconset`](./PWUsage/Assets.xcassets/AppIcon.appiconset) holds a flat 1024 render of the light icon (`docs/grid-squirrel/assets/default.png`, alpha removed). Xcode ignores it for the primary icon, because the `.icon` supersedes it; it is the raster record of the mark.
 
+The sign-in screen's full-bleed artwork is [`BrandSky`](./PWUsage/Assets.xcassets/BrandSky.imageset): the brand kit's portrait wallpapers as vector SVGs (`horizon-wallpaper.svg` for light, `voltage-wallpaper.svg` for dark), with no baked-in text, because the screen draws its own wordmark and tagline. `SignInPresentation` holds the screen's words.
+
 To build for a device from the command line:
 
 ```sh
