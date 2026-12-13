@@ -59,20 +59,20 @@ struct SignInView: View {
     }
 
     /// The actions sit on a material panel so they read over the city in both
-    /// appearances, whatever the screen's shape crops the artwork to.
+    /// appearances, whatever the screen's shape crops the artwork to. It stays
+    /// compact so the button sits within thumb reach.
     private var actionPanel: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 12) {
             if let message {
                 errorCard(message)
             }
             signInButton
             consentNote
-            if let onTryDemo, !isWorking {
-                tryDemoButton(onTryDemo)
-            }
-            legalLinks
+            footerLinks
         }
-        .padding(20)
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 4)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
@@ -149,8 +149,9 @@ struct SignInView: View {
     private func tryDemoButton(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text("Try the demo")
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .fontWeight(.semibold)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
         .foregroundStyle(accent)
@@ -158,16 +159,18 @@ struct SignInView: View {
         .accessibilityHint("Shows the app with a sample home. No account needed.")
     }
 
-    private var legalLinks: some View {
+    /// Privacy, the demo and Support on one line; stacked when the text is too large to fit.
+    private var footerLinks: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
+            HStack(spacing: 0) {
                 privacyLink
-                Text("·")
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
+                Spacer(minLength: 4)
+                demoButtonIfOffered
+                Spacer(minLength: 4)
                 supportLink
             }
-            VStack(spacing: 4) {
+            VStack(spacing: 0) {
+                demoButtonIfOffered
                 privacyLink
                 supportLink
             }
@@ -175,9 +178,15 @@ struct SignInView: View {
         .font(.footnote)
     }
 
+    @ViewBuilder private var demoButtonIfOffered: some View {
+        if let onTryDemo, !isWorking {
+            tryDemoButton(onTryDemo)
+        }
+    }
+
     private var privacyLink: some View {
         Link(destination: AppConfiguration.defaultAPIOrigin.appendingPathComponent("privacy")) {
-            Text("Privacy Policy")
+            Text("Privacy")
                 .padding(.horizontal, 10)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
