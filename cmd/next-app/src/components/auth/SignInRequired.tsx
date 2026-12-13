@@ -36,10 +36,12 @@ export function SignInRequired({ reason, callbackPath }: SignInRequiredProps): J
                     <h1 className="text-xl font-semibold leading-tight tracking-tight text-foreground">{message.title}</h1>
                     <p className="text-sm text-foreground">{message.body}</p>
                 </div>
-                <a tabIndex={0} href={loginHref} className="block">
-                    <Button renderAs="span">Sign in with Tesla</Button>
-                </a>
-                <TeslaConsentNote />
+                <div className="space-y-2">
+                    <a tabIndex={0} href={loginHref} className="block" aria-describedby="tesla-consent-note">
+                        <Button renderAs="span">Sign in with Tesla</Button>
+                    </a>
+                    <TeslaConsentNote id="tesla-consent-note" />
+                </div>
                 <form method="post" action="/logout">
                     <Button type="submit" variant="outline">Sign out</Button>
                 </form>

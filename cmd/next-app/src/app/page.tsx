@@ -45,7 +45,7 @@ export default observePage('/', async function Home() {
         >
           <div className="w-full space-y-6">
             <BrandHero subline="Time your heavy energy use for when grid power is cheapest, and save your battery for when rates spike.">
-              <a tabIndex={0} href="/login">
+              <a tabIndex={0} href="/login" aria-describedby="tesla-consent-note">
                 <Button renderAs="span" size="lg">
                   Login with Tesla
                 </Button>
@@ -55,7 +55,7 @@ export default observePage('/', async function Home() {
                   Learn More
                 </Button>
               </Link>
-              <TeslaConsentNote className="w-full" />
+              <TeslaConsentNote id="tesla-consent-note" className="w-full" />
             </BrandHero>
 
             <div className="flex justify-center">

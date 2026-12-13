@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { P } from '@/components/ui/Typography';
 import { resolveOAuthClient } from '@/lib/oauth/client-resolver';
 import { isRegisteredRedirectUri, validateRedirectUri } from '@/lib/oauth/validation';
+import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
 import { BRAND_NAME } from '@/lib/brand';
 
 export const metadata: Metadata = { title: `No Powerwall Access | ${BRAND_NAME}` };
@@ -70,7 +71,10 @@ export default async function NoSitesPage({
                         )}
                     </div>
                 ) : (
-                    <Link tabIndex={0} href="/login" className="underline">Sign in with another Tesla account</Link>
+                    <div className="space-y-1">
+                        <Link tabIndex={0} href="/login" className="underline" aria-describedby="tesla-consent-note">Sign in with another Tesla account</Link>
+                        <TeslaConsentNote id="tesla-consent-note" />
+                    </div>
                 )}
             </PageShell>
         );
@@ -90,7 +94,10 @@ export default async function NoSitesPage({
                     )}
                 </div>
             ) : (
-                <Link tabIndex={0} href="/login" className="underline">Sign in with another Tesla account</Link>
+                <div className="space-y-1">
+                    <Link tabIndex={0} href="/login" className="underline" aria-describedby="tesla-consent-note">Sign in with another Tesla account</Link>
+                    <TeslaConsentNote id="tesla-consent-note" />
+                </div>
             )}
             <P className="text-sm text-muted-foreground">
                 Not planning to use Grid Squirrel? <Link tabIndex={0} href="/login?callback=/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>.
