@@ -77,6 +77,7 @@ function SettingsPanel({ site, section, installations, memberEmails, tariffTimel
             return <div key={site.id} className="space-y-4">
                 <SolarSystemCard siteId={site.id} />
                 <SolarAnalysisPanels siteId={site.id} timeZone={site.timezone} surface="solar"
+                    freshAfter={historyAccess?.completedAt ?? null}
                     historyNote={<FullHistoryNote siteId={site.id} access={historyAccess} installed={installed} />} />
                 <SystemCostsEditor siteId={site.id} />
             </div>;

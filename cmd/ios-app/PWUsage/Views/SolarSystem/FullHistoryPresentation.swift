@@ -21,8 +21,9 @@ enum FullHistoryAccessoryKind: Equatable {
 
 /// The words and the action of the Solar System screen's "Full History" row, the tab accessory and the
 /// Savings and Payback notes. The strings match `cmd/next-app/src/lib/full-history/full-history-copy.ts`
-/// word for word, except the `covered` status line, the row title "Full History" and the accessory's own
-/// titles, which only iOS has; change both sides together.
+/// word for word (the loading line puts its two sentences on separate lines), except the `covered` status
+/// line, the row title "Full History" and the accessory's own titles, which only iOS has; change both sides
+/// together.
 struct FullHistoryPresentation: Equatable {
     enum Action: Equatable { case load, reconnectTesla, addRatePlan }
 
@@ -81,8 +82,9 @@ struct FullHistoryPresentation: Equatable {
     }
 
     private static func loadingLine(_ progress: Double?) -> String {
-        guard let progress else { return "Loading history. This can take up to a day." }
-        return "Loading history, about \(percent(progress))% done. This can take up to a day."
+        // One sentence per line, so a narrow row never leaves "a day." alone; the words match the web.
+        guard let progress else { return "Loading history.\nThis can take up to a day." }
+        return "Loading history, about \(percent(progress))% done.\nThis can take up to a day."
     }
 
     private static func lockedLine(_ access: HistoryAccess) -> (String, Action?) {

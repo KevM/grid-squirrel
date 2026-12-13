@@ -38,14 +38,14 @@ struct FullHistoryPresentationTests {
 
     @Test func loadingWithoutAStartedWalkHasNoPercentage() {
         let started = presentation(access(.loading, progress: nil))
-        #expect(started.statusLine == "Loading history. This can take up to a day.")
+        #expect(started.statusLine == "Loading history.\nThis can take up to a day.")
         #expect(started.action == nil)
         #expect(started.accessoryDetail == "")
     }
 
     @Test func loadingShowsThePercentageDone() {
         let partway = presentation(access(.loading, progress: 0.4))
-        #expect(partway.statusLine == "Loading history, about 40% done. This can take up to a day.")
+        #expect(partway.statusLine == "Loading history, about 40% done.\nThis can take up to a day.")
         #expect(partway.accessoryDetail == "About 40% done")
         #expect(partway.action == nil)
     }

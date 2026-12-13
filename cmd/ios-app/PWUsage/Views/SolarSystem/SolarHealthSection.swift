@@ -291,9 +291,16 @@ struct FullHistoryControls: View {
         if let access = model.access {
             let presentation = FullHistoryPresentation(access: access, installed: installed)
             VStack(alignment: .leading, spacing: 6) {
-                Text(FullHistoryPresentation.title)
-                    .font(.subheadline.weight(.medium))
-                statusLine(access: access, presentation: presentation)
+                // The spinner sits by the title, so the status sentence keeps the row's full width.
+                HStack(spacing: 8) {
+                    Text(FullHistoryPresentation.title)
+                        .font(.subheadline.weight(.medium))
+                    if access.state == .loading, presentation.action == nil, model.finishNotice == nil {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
+                statusLine(presentation: presentation)
                 if let reason = presentation.reason {
                     Text(reason)
                         .font(.caption)
@@ -309,19 +316,13 @@ struct FullHistoryControls: View {
     }
 
     @ViewBuilder
-    private func statusLine(access: HistoryAccess, presentation: FullHistoryPresentation) -> some View {
+    private func statusLine(presentation: FullHistoryPresentation) -> some View {
         let line = model.finishNotice?.text ?? presentation.statusLine
         if !line.isEmpty {
-            HStack(spacing: 8) {
-                if access.state == .loading, presentation.action == nil, model.finishNotice == nil {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-                Text(line)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .onAppear { if model.finishNotice != nil { model.markFinishNoticeSeen() } }
-            }
+            Text(line)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .onAppear { if model.finishNotice != nil { model.markFinishNoticeSeen() } }
         }
     }
 

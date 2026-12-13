@@ -322,6 +322,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 plannedEvForecast={plannedEvForecast}
                 savingsSlot={isCurrentPeriod ? (
                     <SolarAnalysisPanels key={site.id} siteId={site.id} timeZone={site.timezone} surface="bill"
+                        freshAfter={historyAccess?.completedAt ?? null}
                         historyNote={<FullHistoryNote siteId={id} access={historyAccess} installed={installedDate} />} />
                 ) : null}
                 billNavSlot={
