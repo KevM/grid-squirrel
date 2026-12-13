@@ -1,7 +1,7 @@
 /**
  * The SQL clauses that decide whether the history walk (backfill-history.ts) may run for a site.
  * findSites uses both; the pg_cron gate public.history_backfill_due() repeats them in its migration
- * (20261212181219_full_history_opt_in.sql), and history-backfill-gate.postgres.test.ts keeps them in step.
+ * (20261212235001_full_history_opt_in.sql), and history-backfill-gate.postgres.test.ts keeps them in step.
  */
 
 /** The site has a rate plan the walk can price: a tariff period, or a current tariff. */

@@ -157,20 +157,18 @@ struct SolarHistoryStoreFlowsTests {
         try writeLegacyStore(folder: folder, dayStarts: [soloDay])
         let history = store(in: folder)
         try await history.merge(
-            SiteDaysFill(
-                timeZone: utc, status: .complete, historyStart: "2026-01-01",
-                days: [completeOne, completeTwo].map { start in
-                    SiteDayRecord(
-                        day: SolarHistoryStore.dayString(start, timeZone: utc), dayStart: start,
-                        status: .complete, fetchedAt: start,
-                        solarWh: Array(repeating: 1, count: 288),
-                        loadWh: Array(repeating: 2, count: 288),
-                        gridWh: Array(repeating: 3, count: 288),
-                        batteryWh: Array(repeating: 4, count: 288),
-                        batterySoc: Array(repeating: 50, count: 288)
-                    )
-                }
-            ),
+            days: [completeOne, completeTwo].map { start in
+                SiteDayRecord(
+                    day: SolarHistoryStore.dayString(start, timeZone: utc), dayStart: start,
+                    status: .complete, fetchedAt: start,
+                    solarWh: Array(repeating: 1, count: 288),
+                    loadWh: Array(repeating: 2, count: 288),
+                    gridWh: Array(repeating: 3, count: 288),
+                    batteryWh: Array(repeating: 4, count: 288),
+                    batterySoc: Array(repeating: 50, count: 288)
+                )
+            },
+            timeZone: utc,
             scope: scope
         )
 
