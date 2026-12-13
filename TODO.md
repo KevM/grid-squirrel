@@ -6,6 +6,20 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## EV planner forecast lookup (2026-12-12, week-ahead solar)
+
+EV planner forecast lookup misses :30 slots (`charge-planner.ts:211`). It looks up forecast power by
+exact half-hour start, but intervals are hourly, so every :30 slot misses and falls back to the usual
+pattern. Fix on its own; not part of the week-ahead solar work.
+
+## Week-ahead solar follow-ups (2026-12-12)
+
+- [ ] Profile the per-call `calendarDays` cost in the Smart Shift forecast weighting with PWUsageDevOptimized.
+- [ ] Add a spring-forward test for the forecast-weight edges.
+- [ ] Add a seam and a test for the usual-daily-use stale-generation guard.
+- [ ] Show usual use in the future-day chart scrub.
+- [ ] Consider using over and under days in the week summary.
+
 ## Site images refresh (2026-12-11, branch `about-page-refresh`)
 
 Spec: [docs/superpowers/specs/2026-12-11-about-page-refresh-design.md](docs/superpowers/specs/2026-12-11-about-page-refresh-design.md);

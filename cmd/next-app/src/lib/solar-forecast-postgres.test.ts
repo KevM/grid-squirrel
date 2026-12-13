@@ -69,6 +69,14 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     await pool.query(leaseSql);
     await pool.query(leaseSql); // idempotent
 
+    const widenMigration = (await readdir('db-migrations')).find(file =>
+      file.endsWith('_widen_solar_forecast_history_cohorts.sql'),
+    );
+    if (!widenMigration) throw new Error('widen_solar_forecast_history_cohorts migration missing');
+    const widenSql = await readFile(`db-migrations/${widenMigration}`, 'utf8');
+    await pool.query(widenSql);
+    await pool.query(widenSql); // idempotent
+
     repo = new SolarForecastRepo(pool);
     layoutRepo = new SolarLayoutRepo(pool);
   });
@@ -204,6 +212,57 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     const otherFp = await repo.readHistoryCohorts('s1', 'fp-b', '2026-11-28', hNext + 3600);
     expect(otherFp.sameDayPastForecast).toEqual([]);
     expect(otherFp.dayAheadPastForecast).toEqual([]);
+  });
+
+  it('upsertHistoryCohorts stores hours two local days ahead as later_days, and readHistoryCohorts returns laterDaysPastForecast', async () => {
+    const fetchSec = Date.parse('2026-11-28T10:30:00Z') / 1000;
+    const hD1 = Date.parse('2026-11-29T12:00:00Z') / 1000; // day_ahead
+    const hD2 = Date.parse('2026-11-30T12:00:00Z') / 1000; // later_days
+    const hD3 = Date.parse('2026-12-01T12:00:00Z') / 1000; // not stored
+
+    await repo.upsertHistoryCohorts('s1', 'fp-later', fetchSec, 'UTC', [
+      { hourStartSec: hD1, energyWh: 100 },
+      { hourStartSec: hD2, energyWh: 200 },
+      { hourStartSec: hD3, energyWh: 300 },
+    ]);
+
+    const rows = await pool.query<{ cohort: string; local_day: string }>(
+      `SELECT cohort, local_day::text AS local_day FROM "SolarForecastHistory" WHERE fingerprint = 'fp-later' ORDER BY cohort`,
+    );
+    expect(rows.rows).toEqual([
+      { cohort: 'day_ahead', local_day: '2026-11-29' },
+      { cohort: 'later_days', local_day: '2026-11-30' },
+    ]);
+
+    const cohorts = await repo.readHistoryCohorts('s1', 'fp-later', '2026-11-28', hD3 + 3600);
+    expect(cohorts.dayAheadPastForecast).toEqual([{ hourStartSec: hD1, energyWh: 100 }]);
+    expect(cohorts.laterDaysPastForecast).toEqual([{ hourStartSec: hD2, energyWh: 200 }]);
+    expect(cohorts.sameDayPastForecast).toEqual([]);
+  });
+
+  it('readHistoryCohorts skips rows with an unknown cohort instead of filing them as day_ahead', async () => {
+    const h = Date.parse('2026-11-29T12:00:00Z') / 1000;
+    // The CHECK constraint forbids unknown cohorts, so lift it for this row and put it back after.
+    const constraint = 'SolarForecastHistory_cohort_check_v2';
+    const def = await pool.query<{ def: string }>(
+      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = $1`,
+      [constraint],
+    );
+    await pool.query(`ALTER TABLE "SolarForecastHistory" DROP CONSTRAINT "${constraint}"`);
+    try {
+      await pool.query(
+        `INSERT INTO "SolarForecastHistory" (site_id, fingerprint, local_day, cohort, hours)
+         VALUES ('s1', 'fp-unknown', '2026-11-29', 'mystery', $1::jsonb)`,
+        [JSON.stringify({ [String(h)]: { wh: 123, fetchedAt: h - 86400 } })],
+      );
+      const cohorts = await repo.readHistoryCohorts('s1', 'fp-unknown', '2026-11-28', h + 3600);
+      expect(cohorts.sameDayPastForecast).toEqual([]);
+      expect(cohorts.dayAheadPastForecast).toEqual([]);
+      expect(cohorts.laterDaysPastForecast).toEqual([]);
+    } finally {
+      await pool.query(`DELETE FROM "SolarForecastHistory" WHERE fingerprint = 'fp-unknown'`);
+      await pool.query(`ALTER TABLE "SolarForecastHistory" ADD CONSTRAINT "${constraint}" ${def.rows[0].def}`);
+    }
   });
 
   describe('forecast cache invalidation on layout writes', () => {

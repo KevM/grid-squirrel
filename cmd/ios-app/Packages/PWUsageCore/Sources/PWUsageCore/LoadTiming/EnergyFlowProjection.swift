@@ -52,7 +52,7 @@ public enum EnergyFlowProjection {
         let clock = LoadTimingForecastEstimator.WallClock(siteTimeZone: zone, from: inputs.start, to: inputs.end)
         let model = LoadTimingForecastEstimator.FlowModel(projection: projection, clock: clock,
                                                           forecastStart: solar.start, forecastEnd: solar.end,
-                                                          tariffs: inputs.tariffs)
+                                                          tariffs: inputs.tariffs, today: inputs.now)
         let edges = model.boundaries(from: inputs.start, to: inputs.end)
         var result: [Interval] = []
         for (lower, upper) in zip(edges, edges.dropFirst()) {

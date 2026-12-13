@@ -20,8 +20,21 @@ extension DayEnergyView {
             }
     }
 
+    /// Whether a later day is allowed: forward stops at `DayEnergyNavigation.maxDaysAhead`.
+    var canStepForward: Bool {
+        DayEnergyNavigation.canStepForward(from: selectedDayStart, now: coordinator.now(), timeZone: timeZone)
+    }
+
+    /// Runs each minute: a future day that has become today turns into live today, while a past day
+    /// stays where it is. The state change also refreshes the labels that depend on the clock.
+    func minuteElapsed() {
+        let resolved = DayEnergyNavigation.resolved(selectedDayStart, now: coordinator.now(), timeZone: timeZone)
+        if resolved != selectedDayStart { selectedDayStart = resolved }
+        clockTick = coordinator.now()
+    }
+
     func handleSwipeChanged(_ translation: CGFloat) {
-        if translation < 0, isViewingToday {
+        if translation < 0, !canStepForward {
             swipeOffset = translation * 0.2
         } else {
             swipeOffset = translation
@@ -29,7 +42,7 @@ extension DayEnergyView {
     }
 
     func handleSwipeEnded(_ delta: Int) {
-        if delta == 0 || (delta > 0 && isViewingToday) {
+        if delta == 0 || (delta > 0 && !canStepForward) {
             withAnimation(.snappy(duration: 0.22)) { swipeOffset = 0 }
             return
         }
@@ -48,15 +61,16 @@ extension DayEnergyView {
     }
 
     func stepDay(by delta: Int) {
-        if delta > 0, isViewingToday { return }
-        guard let target = siteCalendar.date(byAdding: .day, value: delta, to: activeDayStart) else { return }
+        if delta > 0, !canStepForward { return }
+        let target = DayEnergyNavigation.stepped(
+            selectedDayStart, by: delta, now: coordinator.now(), timeZone: timeZone
+        )
         transitionDirection = delta < 0 ? -1 : 1
-        selectDay(target, animated: true)
+        selectDay(target ?? todayStart, animated: true)
     }
 
     func selectDay(_ date: Date, animated: Bool = false) {
-        let dayStart = min(siteCalendar.startOfDay(for: date), todayStart)
-        let nextValue: Date? = siteCalendar.isDate(dayStart, inSameDayAs: todayStart) ? nil : dayStart
+        let nextValue = DayEnergyNavigation.clamped(date, now: coordinator.now(), timeZone: timeZone)
         landscapeSelectedTime = nil
         landscapeVisibleRange = nil
         if !animated {
@@ -73,7 +87,7 @@ extension DayEnergyView {
 
     func loadActiveAndAdjacentDays() async {
         let key = activeCacheKey
-        if !isViewingToday, dayCache[key] == nil {
+        if !isViewingToday, !isViewingFuture, dayCache[key] == nil {
             isLoadingPastDay = true
             let loaded = await coordinator.flowDay(for: key.dayStart, timeZone: timeZone)
             guard !Task.isCancelled, coordinator.selectedSiteID == key.siteID else { return }

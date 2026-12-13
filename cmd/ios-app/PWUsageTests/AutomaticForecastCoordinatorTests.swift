@@ -192,4 +192,22 @@ struct AutomaticForecastCoordinatorTests {
             return !layout.planes.isEmpty && harness.coordinator.solarForecastSource == .openMeteo
         }
     }
+
+    @Test("The automatic forecast from a nine-day Open-Meteo response publishes through day seven")
+    func automaticForecastPublishesWeek() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = .gmt
+        let body = try OpenMeteoFixture.body(start: utc.startOfDay(for: now), hours: 9 * 24)
+        let harness = await AutomaticForecastHarness(openMeteoBody: body)
+
+        await harness.coordinator.loadTimingDetailAppeared()
+
+        #expect(harness.coordinator.solarForecastState == .enhanced)
+        #expect(harness.coordinator.solarForecastSource == .openMeteo)
+        let intervals = try #require(harness.coordinator.publishedForecastIntervals)
+        let daySevenStart = try #require(utc.date(byAdding: .day, value: 7, to: utc.startOfDay(for: now)))
+        let lastEnd = try #require(intervals.map(\.periodEnd).max())
+        #expect(lastEnd >= daySevenStart)
+    }
 }

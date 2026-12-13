@@ -141,6 +141,45 @@ struct SolarForecastHistoryTests {
         ).isEmpty)
     }
 
+    @Test("Later-day training reads the fetch two local days before the target; day-ahead reads one")
+    func pastForecastLaterDaysUsesFetchTwoDaysBefore() async {
+        let (history, _) = Self.history(now: Self.hour("2026-10-29 12:00:00"))
+        let start = Self.hour("2026-10-27 00:00:00")
+        for (fetched, power) in [("2026-10-26 06:00:00", 1.0), ("2026-10-27 06:00:00", 2.0)] {
+            await history.record(
+                identity: Self.identity, intervals: Fixture.intervals(from: start, hours: 72, powerKw: power),
+                fetchedAt: Self.hour(fetched)
+            )
+        }
+        let target = Self.hour("2026-10-28 10:00:00")
+        let laterDays = await history.pastForecast(
+            identity: Self.identity, cohort: .laterDays, from: target, to: target.addingTimeInterval(3600),
+            siteTimeZone: Fixture.chicago
+        )
+        #expect(laterDays[target] == 1000)
+        let dayAhead = await history.pastForecast(
+            identity: Self.identity, cohort: .dayAhead, from: target, to: target.addingTimeInterval(3600),
+            siteTimeZone: Fixture.chicago
+        )
+        #expect(dayAhead[target] == 2000)
+    }
+
+    @Test("A recorded fetch keeps only hours within the 72-hour horizon")
+    func recordKeepsOnlyThreeDays() async {
+        let file = InMemorySolarFile<[SolarForecastHistoryEntry]>()
+        let (history, _) = Self.history(now: Self.hour("2026-10-28 12:00:00"), file: file)
+        let fetched = Self.hour("2026-10-28 05:00:00")
+        await history.record(
+            identity: Self.identity, intervals: Fixture.intervals(from: fetched, hours: 120, powerKw: 1),
+            fetchedAt: fetched
+        )
+        let cutoff = fetched.addingTimeInterval(SolarForecastHistory.recordedHorizon)
+        let kept = await file.value?.first?.hours ?? []
+        #expect(SolarForecastHistory.recordedHorizon == 72 * 3600)
+        #expect(kept.count == 72)
+        #expect(kept.allSatisfy { $0.hourStart < cutoff })
+    }
+
     @Test("Sign-out clears history, and a failed write never throws to the caller")
     func clearingAndFailures() async throws {
         let file = InMemorySolarFile<[SolarForecastHistoryEntry]>()

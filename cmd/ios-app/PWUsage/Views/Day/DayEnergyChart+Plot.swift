@@ -46,7 +46,9 @@ extension DayEnergyChart {
             rateBandMarks
             if showCoveredArea { coveredArea }
             seriesLines
+            if showForecastLine, model.isFuture { forecastArea }
             if showForecastLine { forecastLine }
+            if showExpectedUseLine { expectedUseLine }
             nowRule
             selectionRule
         }
@@ -126,12 +128,39 @@ extension DayEnergyChart {
         }
     }
 
+    /// A future day's forecast as a soft fill under its dotted line, so it reads as expected rather than
+    /// measured solar.
+    @ChartContentBuilder private var forecastArea: some ChartContent {
+        ForEach(model.forecast, id: \.time) { point in
+            AreaMark(x: .value("Time", point.time), y: .value("kW", point.powerKw),
+                     series: .value("Series", "Forecast area"))
+                .foregroundStyle(
+                    .linearGradient(
+                        colors: [DayChartSeries.solar.color.opacity(0.28), DayChartSeries.solar.color.opacity(0.04)],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                )
+        }
+    }
+
     @ChartContentBuilder private var forecastLine: some ChartContent {
         ForEach(model.forecast, id: \.time) { point in
             LineMark(x: .value("Time", point.time), y: .value("kW", point.powerKw),
                      series: .value("Series", "Forecast"))
                 .foregroundStyle(DayChartSeries.solar.color.opacity(0.6))
                 .lineStyle(StrokeStyle(lineWidth: 2, dash: [1, 4]))
+        }
+    }
+
+    /// A future day's usual use from the household pattern: dashed, in the Home colour, while Home is on.
+    private var showExpectedUseLine: Bool { compact || activeFilter.visibleSeries.contains(.usage) }
+
+    @ChartContentBuilder private var expectedUseLine: some ChartContent {
+        ForEach(model.expectedUse, id: \.time) { point in
+            LineMark(x: .value("Time", point.time), y: .value("kW", point.powerKw),
+                     series: .value("Series", "Usual use"))
+                .foregroundStyle(DayChartSeries.usage.color)
+                .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 3]))
         }
     }
 

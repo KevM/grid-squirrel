@@ -61,7 +61,20 @@ enum DayEnergyPresentation {
             + "Home \(TodayEnergyPresentation.energy(totals.loadWh / 1000))"
     }
 
-    /// Navigation title for the day screen: "Today", "Yesterday", or a short date.
+    /// The badge over a future day's chart: "Forecast", or "Less certain forecast" on the days Smart Shift
+    /// trusts less, the same days the Home week card draws lighter.
+    static func futureBadge(dayOffset: Int) -> String {
+        WeekSolarOutlook.forecastWeight(dayOffset: dayOffset) < 1 ? "Less certain forecast" : "Forecast"
+    }
+
+    /// "Tuesday: expected solar 9.4 kWh, usual use 28.0 kWh"; a future day has no readings to summarise.
+    static func accessibilitySummary(expected: DayChartExpectedTotals, weekday: String) -> String {
+        var summary = "\(weekday): expected solar \(TodayEnergyPresentation.energy(expected.solarKwh))"
+        if let useKwh = expected.useKwh { summary += ", usual use \(TodayEnergyPresentation.energy(useKwh))" }
+        return summary
+    }
+
+    /// Navigation title for the day screen: "Today", "Yesterday", "Tomorrow", or a short date.
     static func navigationTitle(
         for dayStart: Date,
         now: Date,
@@ -72,6 +85,10 @@ enum DayEnergyPresentation {
         calendar.timeZone = timeZone
         let todayStart = calendar.startOfDay(for: now)
         if calendar.isDate(dayStart, inSameDayAs: todayStart) { return "Today" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: todayStart),
+           calendar.isDate(dayStart, inSameDayAs: tomorrow) {
+            return "Tomorrow"
+        }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: todayStart),
            calendar.isDate(dayStart, inSameDayAs: yesterday) {
             return "Yesterday"

@@ -9,13 +9,16 @@ struct DayCacheKey: Hashable {
 /// One day of energy flows from the phone's history store (or fetched on demand for past days),
 /// with a top-bar calendar picker, animated swipe navigation, pinch-to-zoom, collapsible Energy and
 /// Battery SoC charts, compact metric toggle tiles in portrait, and full-bleed floating chrome in landscape.
+/// Days after today, up to `DayEnergyNavigation.maxDaysAhead`, show the solar forecast and the household's
+/// usual use instead of readings.
 struct DayEnergyView: View {
     @ObservedObject var coordinator: DashboardCoordinator
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
 
-    /// `nil` tracks today reactively as readings arrive; non-nil holds a past site-local day's midnight.
+    /// `nil` tracks today reactively as readings arrive; non-nil holds another site-local day's midnight,
+    /// a past day or a future one.
     @State var selectedDayStart: Date?
     @State var dayCache: [DayCacheKey: EnergyFlowDay] = [:]
     @State var isLoadingPastDay = false
@@ -28,6 +31,13 @@ struct DayEnergyView: View {
     @State var swipeOffset: CGFloat = 0
     @State var landscapeSelectedTime: Date?
     @State var landscapeVisibleRange: ClosedRange<Date>?
+    /// Bumped each minute so the day labels and the Today button follow local midnight.
+    @State var clockTick = Date()
+
+    init(coordinator: DashboardCoordinator, date: Date? = nil) {
+        _coordinator = ObservedObject(wrappedValue: coordinator)
+        _selectedDayStart = State(initialValue: date)
+    }
 
     private var isLandscape: Bool { verticalSizeClass == .compact }
     private var usesFullBleedLandscape: Bool { isLandscape && !dynamicTypeSize.isAccessibilitySize }
@@ -54,12 +64,18 @@ struct DayEnergyView: View {
         selectedDayStart == nil || siteCalendar.isDate(activeDayStart, inSameDayAs: todayStart)
     }
 
+    /// A day after today: it has a forecast rather than readings.
+    var isViewingFuture: Bool {
+        !isViewingToday && activeDayStart > todayStart
+    }
+
     var activeCacheKey: DayCacheKey {
         DayCacheKey(siteID: coordinator.selectedSiteID, dayStart: activeDayStart)
     }
 
     private var activeDay: EnergyFlowDay? {
-        isViewingToday ? coordinator.todayFlowDay : dayCache[activeCacheKey]
+        if isViewingToday { return coordinator.todayFlowDay }
+        return isViewingFuture ? nil : dayCache[activeCacheKey]
     }
 
     private var activeRateBands: [DayChartRateBand] {
@@ -75,11 +91,24 @@ struct DayEnergyView: View {
         DayEnergyPresentation.dateHeaderTitle(for: activeDayStart, now: coordinator.now(), timeZone: timeZone)
     }
 
+    private var forecastIntervals: [SolarForecastInterval] {
+        coordinator.solarForecastPublication?.intervals ?? []
+    }
+
     private var model: DayChartModel? {
-        activeDay.map {
+        if isViewingFuture {
+            return DayChartModel(
+                futureDayStart: activeDayStart,
+                forecast: forecastIntervals,
+                usualUse: coordinator.householdPattern,
+                usualDailyUseKwh: coordinator.usualDailyUseKwh,
+                timeZone: timeZone
+            )
+        }
+        return activeDay.map {
             DayChartModel(
                 day: $0,
-                forecast: isViewingToday ? (coordinator.solarForecastPublication?.intervals ?? []) : [],
+                forecast: isViewingToday ? forecastIntervals : [],
                 now: coordinator.now(),
                 timeZone: timeZone
             )
@@ -88,6 +117,31 @@ struct DayEnergyView: View {
 
     private var swipeCallbacks: DaySwipeCallbacks {
         DaySwipeCallbacks(onChanged: handleSwipeChanged, onEnded: handleSwipeEnded)
+    }
+
+    /// Whether there is something to draw: readings, or for a future day a forecast.
+    private func showsChart(_ model: DayChartModel?) -> Bool {
+        guard let model else { return false }
+        if model.isFuture { return model.expectedTotals != nil && !model.forecast.isEmpty }
+        return model.hasReadings
+    }
+
+    private var emptyCard: some View {
+        if isViewingFuture {
+            EmptyCard(
+                symbol: "sun.max",
+                title: "No forecast yet",
+                message: "The solar forecast for this day appears here once it is available."
+            )
+        } else {
+            EmptyCard(
+                symbol: "chart.xyaxis.line",
+                title: isViewingToday ? "No energy data yet" : "No energy data",
+                message: isViewingToday
+                    ? "Today's readings appear here once your Powerwall reports them."
+                    : "No readings were recorded for \(dateHeaderTitle)."
+            )
+        }
     }
 
     private var landscapeReadout: DayEnergyPresentation.Readout? {
@@ -151,6 +205,12 @@ struct DayEnergyView: View {
             landscapeSelectedTime = nil
             landscapeVisibleRange = nil
         }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                minuteElapsed()
+            }
+        }
         .accessibilityIdentifier("day.screen")
     }
 
@@ -185,7 +245,7 @@ struct DayEnergyView: View {
         if !isViewingToday, activeDay == nil, isLoadingPastDay {
             ProgressView("Loading day…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let model, model.hasReadings {
+        } else if let model, showsChart(model) {
             DayEnergyChart(
                 model: model,
                 timeZone: timeZone,
@@ -203,15 +263,24 @@ struct DayEnergyView: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            EmptyCard(
-                symbol: "chart.xyaxis.line",
-                title: isViewingToday ? "No energy data yet" : "No energy data",
-                message: isViewingToday
-                    ? "Today's readings appear here once your Powerwall reports them."
-                    : "No readings were recorded for \(dateHeaderTitle)."
-            )
-            .simultaneousGesture(fallbackSwipeGesture)
+            emptyCard
+                .simultaneousGesture(fallbackSwipeGesture)
         }
+    }
+
+    /// Marks a future day as a forecast, lighter on the days Smart Shift trusts less, matching the week card.
+    private var futureBadge: some View {
+        let offset = DayEnergyNavigation.dayOffset(of: activeDayStart, now: coordinator.now(), timeZone: timeZone)
+        return Label(DayEnergyPresentation.futureBadge(dayOffset: offset), systemImage: "sun.haze")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(DayChartSeries.solar.color)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(
+                DayChartSeries.solar.color.opacity(0.15 * WeekSolarOutlook.forecastWeight(dayOffset: offset)),
+                in: Capsule()
+            )
+            .accessibilityIdentifier("day.futureBadge")
     }
 
     private var datePickerTitleButton: some View {
@@ -239,8 +308,9 @@ struct DayEnergyView: View {
                 ProgressView("Loading day…")
                     .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : 280)
             }
-        } else if let model, model.hasReadings {
+        } else if let model, showsChart(model) {
             VStack(alignment: .leading, spacing: 12) {
+                if model.isFuture { futureBadge }
                 StatusCard {
                     DayEnergyChart(
                         model: model,
@@ -256,18 +326,20 @@ struct DayEnergyView: View {
                     )
                 }
                 .frame(maxHeight: fillsHeight ? .infinity : nil)
-                DayMetricToggleGrid(totals: model.totals, filter: $chartFilter)
+                metricGrid(model)
                     .simultaneousGesture(fallbackSwipeGesture)
             }
         } else {
-            EmptyCard(
-                symbol: "chart.xyaxis.line",
-                title: isViewingToday ? "No energy data yet" : "No energy data",
-                message: isViewingToday
-                    ? "Today's readings appear here once your Powerwall reports them."
-                    : "No readings were recorded for \(dateHeaderTitle)."
-            )
-            .simultaneousGesture(fallbackSwipeGesture)
+            emptyCard
+                .simultaneousGesture(fallbackSwipeGesture)
+        }
+    }
+
+    @ViewBuilder private func metricGrid(_ model: DayChartModel) -> some View {
+        if let expected = model.expectedTotals {
+            DayMetricToggleGrid(expected: expected, filter: $chartFilter)
+        } else {
+            DayMetricToggleGrid(totals: model.totals, filter: $chartFilter)
         }
     }
 
@@ -276,7 +348,7 @@ struct DayEnergyView: View {
             DatePicker(
                 "Select Day",
                 selection: datePickerBinding,
-                in: ...todayStart,
+                in: ...DayEnergyNavigation.latestDay(now: coordinator.now(), timeZone: timeZone),
                 displayedComponents: .date
             )
             .datePickerStyle(.graphical)

@@ -103,6 +103,17 @@ struct DemoFixturesTests {
         #expect((20 ... 80).contains(onPeak.first ?? 0))
     }
 
+    @Test("The demo forecast covers every day of the Next 7 days card")
+    func forecastCoversTheWeek() async throws {
+        let asOf = Date.now
+        let forecast = await DemoForecastStore(now: { asOf }).intervals()
+        let outlook = try #require(WeekSolarOutlook(
+            intervals: forecast, usualDailyUseKwh: 9, timeZone: DemoFixtures.timeZone, now: asOf
+        ))
+        #expect(outlook.days.count == 7)
+        #expect(outlook.days.map(\.isComplete) == Array(repeating: true, count: 7))
+    }
+
     @Test("Rate plans show the demo's two rate periods across effective history")
     func tariffsMatchTimeline() throws {
         let timeline = DemoFixtures.tariffs(asOf: .now)

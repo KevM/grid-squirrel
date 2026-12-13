@@ -149,6 +149,42 @@ struct SolarHistoryStoreFlowsTests {
         #expect(try await history.oldestDayMissingFlows(scope: scope) == "2026-03-01")
     }
 
+    @Test("flowDaysSkippingIncomplete returns only the complete days in a mixed range")
+    func flowDaysSkippingIncompleteKeepsCompleteDays() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("flows-skipping-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let soloDay = try date("2026-03-01T00:00:00Z")
+        let completeOne = try date("2026-03-02T00:00:00Z")
+        let completeTwo = try date("2026-03-03T00:00:00Z")
+
+        try writeLegacyStore(folder: folder, dayStarts: [soloDay])
+        let history = store(in: folder)
+        try await history.merge(
+            SiteDaysFill(
+                timeZone: utc, status: .complete, historyStart: "2026-01-01",
+                days: [completeOne, completeTwo].map { start in
+                    SiteDayRecord(
+                        day: SolarHistoryStore.dayString(start, timeZone: utc), dayStart: start,
+                        status: .complete, fetchedAt: start,
+                        solarWh: Array(repeating: 1, count: 288),
+                        loadWh: Array(repeating: 2, count: 288),
+                        gridWh: Array(repeating: 3, count: 288),
+                        batteryWh: Array(repeating: 4, count: 288),
+                        batterySoc: Array(repeating: 50, count: 288)
+                    )
+                }
+            ),
+            scope: scope
+        )
+
+        let days = try await history.flowDaysSkippingIncomplete(
+            scope: scope, from: soloDay, to: completeTwo
+        )
+        #expect(days.map(\.day) == ["2026-03-02", "2026-03-03"])
+        #expect(try await history.flowDays(scope: scope, from: soloDay, to: completeTwo) == nil)
+    }
+
     @Test("Days whose batterySoc is all null are still ready")
     func daysWithStateOfChargeGapsAreReady() async throws {
         let history = store()
@@ -321,30 +357,6 @@ struct SolarHistoryStoreFlowsTests {
     }
 
     private func writeLegacyStore(folder: URL, dayStarts: [Date]) throws {
-        let fileManager = FileManager.default
-        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-        let daysFolder = folder.appendingPathComponent("\(scope.storageHash)-days", isDirectory: true)
-        try fileManager.createDirectory(at: daysFolder, withIntermediateDirectories: true)
-
-        var stateData = Data()
-        for _ in 0 ..< (dayStarts.count * 288) {
-            var bits = Float(10).bitPattern.littleEndian
-            withUnsafeBytes(of: &bits) { stateData.append(contentsOf: $0) }
-        }
-        let yearPayload: [String: Any] = [
-            "year": 2026,
-            "dayStarts": dayStarts.map(\.timeIntervalSinceReferenceDate),
-            "counts": Array(repeating: 288, count: dayStarts.count),
-            "slots": stateData.base64EncodedString()
-        ]
-        try JSONSerialization.data(withJSONObject: yearPayload)
-            .write(to: daysFolder.appendingPathComponent("2026.json"))
-
-        let sitePayload: [String: Any] = [
-            "timeZone": "UTC",
-            "isEnabled": true
-        ]
-        try JSONSerialization.data(withJSONObject: sitePayload)
-            .write(to: folder.appendingPathComponent("\(scope.storageHash).json"))
+        try SolarHistoryLegacyFixture.writeSolarOnlyDays(folder: folder, scope: scope, dayStarts: dayStarts)
     }
 }

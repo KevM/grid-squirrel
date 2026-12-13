@@ -150,6 +150,40 @@ struct SolarForecastCorrectionTests {
         )[1].powerKw == 1)
     }
 
+    @Test("Later-day factors apply from lead two; longer leads use them too")
+    func laterDaysAppliesFromLeadTwo() {
+        let cohorts = SolarForecastCohortCorrection(
+            sameDay: Self.scaled(0.9),
+            dayAhead: Self.scaled(0.8),
+            laterDays: Self.scaled(1.2)
+        )
+        let fetchedAt = Fixture.date("2026-10-29 05:00:00")
+        let starts = ["2026-10-29 10:00:00", "2026-10-30 10:00:00", "2026-10-31 10:00:00", "2026-11-03 10:00:00"]
+        let intervals = starts.map { text -> SolarForecastInterval in
+            let start = Fixture.date(text)
+            return SolarForecastInterval(periodStart: start, periodEnd: start.addingTimeInterval(3600), powerKw: 1)
+        }
+        let applied = cohorts.apply(to: intervals, fetchedAt: fetchedAt, siteTimeZone: Self.chicago, acClipKw: nil)
+        #expect(abs(applied[0].powerKw - 0.9) < 1e-9)
+        #expect(abs(applied[1].powerKw - 0.8) < 1e-9)
+        #expect(abs(applied[2].powerKw - 1.2) < 1e-9)
+        #expect(abs(applied[3].powerKw - 1.2) < 1e-9)
+    }
+
+    @Test("Lead three without later-day samples stays raw, never day-ahead")
+    func laterDaysWithoutSamplesStaysRaw() {
+        let cohorts = SolarForecastCohortCorrection(sameDay: .identity, dayAhead: Self.scaled(0.8))
+        let fetchedAt = Fixture.date("2026-10-29 05:00:00")
+        let start = Fixture.date("2026-11-01 10:00:00")
+        let interval = SolarForecastInterval(periodStart: start, periodEnd: start.addingTimeInterval(3600), powerKw: 1)
+        let applied = cohorts.apply(to: [interval], fetchedAt: fetchedAt, siteTimeZone: Self.chicago, acClipKw: nil)
+        #expect(applied[0].powerKw == 1)
+    }
+
+    private static func scaled(_ factor: Double) -> SolarForecastCorrection {
+        SolarForecastCorrection(hourFactors: [:], fallbackFactor: factor, samples: 1)
+    }
+
     @Test("Half-hour local offsets train against UTC-hour buckets")
     func kolkataBuckets() async {
         let kolkata = TimeZone(identifier: "Asia/Kolkata") ?? .gmt

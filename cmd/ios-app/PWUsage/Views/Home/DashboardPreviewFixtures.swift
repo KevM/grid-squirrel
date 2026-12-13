@@ -251,4 +251,24 @@ import PWUsageCore
                 + #""Shoulder":"tomorrow at 10:00 PM"}}"#
         }
     }
+
+    /// The demo forecast, nine days of it, published the way the coordinator holds one, so Home previews show
+    /// the Next 7 days card and the day screen's future days.
+    enum DashboardPreviewForecast {
+        static func publication(now: Date = .now) async -> SolarForecastPublication {
+            let store = DemoForecastStore(now: { now })
+            let intervals = await store.intervals()
+            return SolarForecastPublication(
+                descriptor: store.descriptor, intervals: intervals, fetchedAt: now.addingTimeInterval(-25 * 60),
+                coverage: DateInterval(
+                    start: intervals.first?.periodStart ?? now, end: intervals.last?.periodEnd ?? now
+                ),
+                fingerprint: "preview-fingerprint", configurationRevision: "preview-revision",
+                outcome: .refreshed, diagnostic: nil
+            )
+        }
+
+        /// Roughly a small household's day, so some forecast days read over and some under.
+        static let usualDailyUseKwh = 22.0
+    }
 #endif

@@ -132,6 +132,11 @@ extension DashboardCoordinator {
     }
 
     func configureHistorySync() {
+        // Whichever path ran the sync (forecast actuals, layout lookup), the week card's usual use follows it.
+        historySync?.onSynced = { [weak self] scope in
+            guard let self, scope == solarScope else { return }
+            Task { [weak self] in await self?.refreshUsualDailyUse() }
+        }
         historySync?.onHistoryDisabled = { [weak self] scope in
             guard let self, scope == solarScope else { return }
             let needsReload = !isPerformingSolarLayoutLookup
