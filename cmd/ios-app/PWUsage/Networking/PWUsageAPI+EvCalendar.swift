@@ -1,15 +1,9 @@
 import Foundation
 import PWUsageCore
 
+/// What Settings › EV Calendars needs: the linked calendars and the ignored places.
 @MainActor
-protocol EvCalendarAPI: AnyObject {
-    func fetchEvCalendarForecast(siteID: String, syncIfStale: Bool) async throws -> EvCalendarForecast
-    func syncEvCalendar(siteID: String, force: Bool) async throws -> EvCalendarForecast
-    func fetchEvCalendarTrips(siteID: String) async throws -> EvCalendarTripsResponse
-    func fetchEvTransientMapStops(siteID: String, date: String?) async throws -> EvTransientMapStopsResponse
-    func setEvTripExcluded(siteID: String, tripID: Int, excluded: Bool) async throws -> EvTripMutationResponse
-    func setEvTripChained(siteID: String, tripID: Int, chained: Bool) async throws -> EvTripMutationResponse
-    func ignoreEvTripLocation(siteID: String, tripID: Int, label: String?) async throws -> EvTripMutationResponse
+protocol EvCalendarSettingsAPI: AnyObject {
     func addEvIgnoredLocation(siteID: String, location: String, label: String?) async throws -> EvTripMutationResponse
     func removeEvIgnoredLocation(siteID: String, ignoredID: Int) async throws -> EvTripMutationResponse
     func fetchEvCalendarSubscriptions(siteID: String) async throws -> EvCalendarSubscriptionsResponse
@@ -28,6 +22,17 @@ protocol EvCalendarAPI: AnyObject {
         maxRoundTripMiles: Double
     ) async throws -> EvSubscriptionMutationResponse
     func deleteEvCalendarSubscription(siteID: String, subscriptionID: String) async throws -> [EvCalendarSubscription]
+}
+
+@MainActor
+protocol EvCalendarAPI: EvCalendarSettingsAPI {
+    func fetchEvCalendarForecast(siteID: String, syncIfStale: Bool) async throws -> EvCalendarForecast
+    func syncEvCalendar(siteID: String, force: Bool) async throws -> EvCalendarForecast
+    func fetchEvCalendarTrips(siteID: String) async throws -> EvCalendarTripsResponse
+    func fetchEvTransientMapStops(siteID: String, date: String?) async throws -> EvTransientMapStopsResponse
+    func setEvTripExcluded(siteID: String, tripID: Int, excluded: Bool) async throws -> EvTripMutationResponse
+    func setEvTripChained(siteID: String, tripID: Int, chained: Bool) async throws -> EvTripMutationResponse
+    func ignoreEvTripLocation(siteID: String, tripID: Int, label: String?) async throws -> EvTripMutationResponse
     func confirmDetectedEvCharge(
         siteID: String,
         vehicleJobID: String,

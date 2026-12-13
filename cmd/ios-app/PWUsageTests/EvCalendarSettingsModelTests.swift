@@ -1,0 +1,158 @@
+import Foundation
+@testable import PWUsage
+import PWUsageCore
+import Testing
+
+@MainActor
+@Suite("EV calendar settings model")
+struct EvCalendarSettingsModelTests {
+    private final class Counters {
+        var refreshes = 0
+        var syncs = 0
+        var applied: [EvCalendarForecast] = []
+    }
+
+    private let api = EvCalendarSettingsAPIStub()
+    private let counters = Counters()
+
+    private func makeModel(api: (any EvCalendarSettingsAPI)? = nil) -> EvCalendarSettingsModel {
+        let counters = counters
+        return EvCalendarSettingsModel(
+            siteID: "site-1", api: api ?? self.api,
+            refreshForecast: { counters.refreshes += 1 },
+            syncForecast: { counters.syncs += 1 },
+            applyForecast: { counters.applied.append($0) }
+        )
+    }
+
+    private func loadedModel(with subs: [EvCalendarSubscription]) async -> EvCalendarSettingsModel {
+        api.subscriptions = subs
+        let model = makeModel()
+        await model.load()
+        return model
+    }
+
+    @Test("Loading lists the calendars and ignored places")
+    func loadsListAndPlaces() async {
+        api.ignored = [EvIgnoredLocation(id: 1, label: "Office", createdAt: "2026-12-01T00:00:00Z")]
+        let model = await loadedModel(with: [EvCalendarSettingsAPIStub.subscription()])
+        #expect(model.phase == .loaded)
+        #expect(model.subscriptions == api.subscriptions)
+        #expect(model.ignoredLocations == api.ignored)
+    }
+
+    @Test("A failed load shows the error, not the empty state")
+    func loadFailureShowsErrorNotEmptyState() async {
+        api.failure = URLError(.notConnectedToInternet)
+        let model = makeModel()
+        await model.load()
+        guard case .failed = model.phase else {
+            Issue.record("expected failed, got \(model.phase)")
+            return
+        }
+        #expect(!model.showsEmptyState)
+    }
+
+    @Test("The empty state shows only once loaded with no calendars")
+    func emptyStateOnlyWhenLoadedEmpty() async {
+        let model = makeModel()
+        #expect(model.phase == .loading)
+        #expect(!model.showsEmptyState)
+        await model.load()
+        #expect(model.showsEmptyState)
+    }
+
+    @Test("Adding trims the link and label, lists the answer and refreshes once")
+    func addSucceedsAndRefreshes() async {
+        let model = await loadedModel(with: [])
+        let error = await model.add(url: " https://x/a.ics ", fields: EvCalendarFields(label: " Work "))
+        #expect(error == nil)
+        #expect(api.calls.last == .create(
+            url: "https://x/a.ics", .init(label: "Work", taggedOnly: false, maxRoundTripMiles: 400)))
+        #expect(model.subscriptions == api.subscriptions)
+        #expect(counters.refreshes == 1)
+    }
+
+    @Test("A rejected add returns the message and changes nothing")
+    func addFailureReturnsMessage() async {
+        let model = await loadedModel(with: [])
+        api.failure = PWUsageAPIError.requestRejected(statusCode: 400, message: "Calendar link must use https")
+        let error = await model.add(url: "https://x/a.ics", fields: EvCalendarFields())
+        #expect(error != nil)
+        #expect(model.subscriptions.isEmpty)
+        #expect(counters.refreshes == 0)
+    }
+
+    @Test("An unchanged update sends nothing and leaving refreshes nothing")
+    func updateSkipsUnchanged() async {
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        let model = await loadedModel(with: [sub])
+        await model.update(sub.id, to: EvCalendarFields(sub))
+        await model.update(sub.id, to: EvCalendarFields(label: " Personal ", taggedOnly: false, maxRoundTripMiles: 400))
+        await model.endEditing()
+        #expect(api.calls == [.fetch])
+        #expect(counters.refreshes == 0)
+    }
+
+    @Test("Each change saves all fields; the forecast refreshes once on leaving")
+    func updatesThenRefreshesOnceOnLeave() async {
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        let model = await loadedModel(with: [sub])
+        await model.update(sub.id, to: EvCalendarFields(label: "Personal", taggedOnly: true, maxRoundTripMiles: 400))
+        await model.update(sub.id, to: EvCalendarFields(label: "Personal", taggedOnly: true, maxRoundTripMiles: 300))
+        #expect(api.calls.dropFirst() == [
+            .update(id: sub.id, .init(label: "Personal", taggedOnly: true, maxRoundTripMiles: 400)),
+            .update(id: sub.id, .init(label: "Personal", taggedOnly: true, maxRoundTripMiles: 300))
+        ])
+        #expect(model.subscriptions.first?.maxRoundTripMiles == 300)
+        #expect(counters.refreshes == 0)
+        await model.endEditing()
+        #expect(counters.refreshes == 1)
+        await model.endEditing()
+        #expect(counters.refreshes == 1)
+    }
+
+    @Test("A failed update keeps the server's values and says so")
+    func failedUpdateKeepsServerValues() async {
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        let model = await loadedModel(with: [sub])
+        api.failure = URLError(.timedOut)
+        await model.update(sub.id, to: EvCalendarFields(label: "Work", taggedOnly: false, maxRoundTripMiles: 400))
+        #expect(model.subscriptions == [sub])
+        #expect(model.errorMessage != nil)
+        await model.endEditing()
+        #expect(counters.refreshes == 0)
+    }
+
+    @Test("Deleting removes the calendar and refreshes")
+    func deleteRemovesAndRefreshes() async {
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        let model = await loadedModel(with: [sub])
+        await model.delete(sub.id)
+        #expect(model.subscriptions.isEmpty)
+        #expect(counters.refreshes == 1)
+    }
+
+    @Test("Adding an ignored place trims it and applies the returned forecast")
+    func ignoredPlaceAddAppliesForecast() async {
+        api.forecastOnPlaceChange = EvPlanFixtures.forecast()
+        let model = await loadedModel(with: [])
+        #expect(await model.addIgnoredPlace("   ") == false)
+        #expect(await model.addIgnoredPlace("  Office ") == true)
+        #expect(api.calls.last == .addPlace("Office"))
+        #expect(model.ignoredLocations.map(\.label) == ["Office"])
+        #expect(counters.applied.count == 1)
+        await model.removeIgnoredPlace(1)
+        #expect(model.ignoredLocations.isEmpty)
+        #expect(counters.applied.count == 2)
+    }
+
+    @Test("Sync now forces a sync and reloads")
+    func syncNowSyncsAndReloads() async {
+        let model = await loadedModel(with: [])
+        await model.syncNow()
+        #expect(counters.syncs == 1)
+        #expect(api.calls == [.fetch, .fetch])
+        #expect(!model.isSyncing)
+    }
+}
