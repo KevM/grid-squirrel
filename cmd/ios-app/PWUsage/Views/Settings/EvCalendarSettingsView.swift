@@ -51,6 +51,14 @@ enum EvCalendarSyncStatusPresentation {
         Summary(label: label, detail: detail, systemImage: "xmark.circle.fill", color: .red, isProblem: true)
     }
 
+    /// A server timestamp as "Dec 12, 2026 at 3:30 PM", or nil when it doesn't parse.
+    static func lastChecked(_ iso: String, locale: Locale) -> String? {
+        let withFrac = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        let plain = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+        guard let date = (try? withFrac.parse(iso)) ?? (try? plain.parse(iso)) else { return nil }
+        return date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale))
+    }
+
     static func formatError(_ error: Error, fallback: String) -> String {
         if case PWUsageAPIError.requestRejected(statusCode: 404, _) = error {
             return "EV Calendar API (404) is not available on this server yet."
@@ -60,6 +68,12 @@ enum EvCalendarSyncStatusPresentation {
 }
 
 struct EvCalendarSettingsView: View {
+    static let removeMessage = "Smart Shift will stop planning around its drives."
+
+    static func displayName(_ subscription: EvCalendarSubscription) -> String {
+        subscription.label.isEmpty ? subscription.urlHost : subscription.label
+    }
+
     @Environment(\.locale) private var locale
     @ObservedObject var coordinator: DashboardCoordinator
     let siteID: String
