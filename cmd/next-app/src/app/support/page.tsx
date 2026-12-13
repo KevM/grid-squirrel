@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
-import { BRAND_NAME } from '@/lib/brand';
+import { RedirectBanner } from '@/components/brand/RedirectBanner';
+import { BRAND_NAME, TRANSITION_COPY } from '@/lib/brand';
 
 export const metadata: Metadata = {
     title: `Support | ${BRAND_NAME}`,
@@ -13,6 +14,8 @@ export const metadata: Metadata = {
 
 export default function SupportPage() {
     return (
+        <>
+        <RedirectBanner />
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
             <PageHeader title="Grid Squirrel Support" description="Help with the iOS app and Grid Squirrel website." className="mb-8" />
             <div className="space-y-6 text-gray-700 dark:text-gray-300">
@@ -46,11 +49,15 @@ export default function SupportPage() {
                     <p>To delete your account, go to <Link tabIndex={0} href="/account-delete" prefetch={false} className="text-primary underline">Delete Account</Link>. For other account-data requests, or if you cannot sign in, email <a tabIndex={0} href="mailto:support@fm.rodeo" className="text-primary underline">support@fm.rodeo</a>. We may need to verify account ownership before acting on your request. Signing out or uninstalling does not delete your server account. Revoking access in Tesla stops future authorized requests.</p>
                     <p>Read our <Link tabIndex={0} href="/privacy" className="text-primary underline">privacy policy</Link> for details about account information, energy history, and local app data.</p>
                 </SectionCard>
+                <SectionCard title={TRANSITION_COPY.supportQuestion} bodyClassName="space-y-4">
+                    <p>{TRANSITION_COPY.supportAnswer}</p>
+                </SectionCard>
                 <SectionCard title="Displays, AI apps, and integrations" bodyClassName="space-y-4">
                     <p>See the <Link tabIndex={0} href="/trmnl" className="text-primary underline">TRMNL guide</Link> to set up your display or the <Link tabIndex={0} href="/mcp" className="text-primary underline">AI app guide</Link> to connect an assistant.</p>
                     <p>To manage connections on the web, open Site Settings, then Connections. Open Connection FAQ there for help reading your bill from another app with an integration token.</p>
                 </SectionCard>
             </div>
         </PageShell>
+        </>
     );
 }

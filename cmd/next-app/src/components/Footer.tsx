@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { BRAND_NAME } from '@/lib/brand';
+import { BRAND_NAME, TRANSITION_COPY } from '@/lib/brand';
 
 export function Footer() {
     return (
@@ -40,6 +40,7 @@ export function Footer() {
                 </div>
 
                 <div className="border-t border-gray-800 mt-8 pt-8 text-center text-sm" style={{ color: '#9ca3af' }}>
+                    <p className="mb-2">{TRANSITION_COPY.footer}</p>
                     &copy; {new Date().getFullYear()} {BRAND_NAME}. All rights reserved.
                     {process.env.VERCEL_GIT_COMMIT_SHA && (
                         <span className="ml-4 font-mono text-xs">

@@ -2,6 +2,7 @@ import Link from 'next/link';
 
 import { BatterySection } from '@/components/brand/battery-section';
 import { BrandHero } from '@/components/brand/brand-hero';
+import { RedirectBanner } from '@/components/brand/RedirectBanner';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { BRAND_NAME } from '@/lib/brand';
@@ -17,6 +18,8 @@ export const revalidate = 3600;
 export default function AboutPage() {
     const sampleBill = buildSampleBillModel(new Date());
     return (
+        <>
+        <RedirectBanner />
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
             <div className="space-y-8">
                 <BrandHero subline="Time your heavy energy use for when grid power is cheapest, and save your battery for when rates spike." />
@@ -78,5 +81,6 @@ export default function AboutPage() {
                 </section>
             </div>
         </PageShell>
+        </>
     );
 }

@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
-import { BRAND_NAME } from '@/lib/brand';
+import { BRAND_NAME, TRANSITION_COPY } from '@/lib/brand';
 
 export const metadata: Metadata = {
     title: `Privacy Policy | ${BRAND_NAME}`,
@@ -48,7 +48,7 @@ export default function PrivacyPage() {
                 </SectionCard>
                 <SectionCard title="Retention and your choices" bodyClassName="space-y-4">
                     <p>Server data can remain after you sign out or uninstall the app. Energy history is subject to service retention settings; account records, rate plan history, and backups have separate lifecycles. Signing out is not a request to delete your account.</p>
-                    <p>You can revoke Grid Squirrel’s access in your Tesla account&apos;s third-party app settings. Revoking Tesla access prevents future authorized API requests but does not automatically erase previously stored data.</p>
+                    <p>You can revoke Grid Squirrel’s access in your Tesla account&apos;s third-party app settings. Revoking Tesla access prevents future authorized API requests but does not automatically erase previously stored data. {TRANSITION_COPY.teslaAppListing}</p>
                     <p>You can permanently delete your Grid Squirrel account, your TRMNL records, and any sites where you are the only member (with their energy history, including archived history, rate plans, and settings) at any time from <Link tabIndex={0} href="/account-delete" prefetch={false} className="text-primary underline">Delete Account</Link>. For a site shared with other members, you choose per site whether to remove only yourself (it stays available to them, including its history) or delete it for everyone. Deleting your account does not remove Grid Squirrel from your Tesla account&apos;s approved apps. We offer a link to do that after deletion. If an older version of the iOS app saved a solar layout in your private iCloud, you can remove it in your iPhone&apos;s iCloud settings. Backups may retain removed data until their normal expiration, and operational logs until they expire.</p>
                     <p>To request access or correction of your data, or if you cannot sign in to delete your account, email <a tabIndex={0} href="mailto:support@fm.rodeo" className="text-primary underline">support@fm.rodeo</a>. We may need to verify account ownership.</p>
                 </SectionCard>

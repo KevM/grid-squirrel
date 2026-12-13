@@ -21,6 +21,7 @@ import {
     validateRedirectUri,
 } from '@/lib/oauth/validation';
 import { getAppBaseUrl } from '@/lib/url-utils';
+import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
 import { BRAND_NAME } from '@/lib/brand';
 
 export const metadata: Metadata = { title: `Connect an App | ${BRAND_NAME}` };
@@ -148,6 +149,7 @@ export default async function OAuthAuthorizePage({
                         >
                             Continue with Tesla
                         </Link>
+                        <TeslaConsentNote />
                     </CardContent>
                 </Card>
             </PageShell>

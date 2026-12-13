@@ -13,6 +13,7 @@ const ALLOWED = new Set<string>([
   'lib/brand.ts:Grid Squirrel used to be called PWUsage. We’re keeping pwusage.fm.rodeo for now so your sign-in, TRMNL display and connected apps keep working. When we move to gridsquirrel.app, the old links will still work.',
   'lib/brand.ts:Grid Squirrel was called PWUsage. Same app, same account, and the same address for now.',
   'lib/brand.ts:You’re in the right place. Grid Squirrel lives at pwusage.fm.rodeo while we finish the move.',
+  'lib/brand.ts:Tesla lists us as “pwusage”.',
   'lib/brand.ts:PWUsage',
   // MCP server `name` is a client-visible identifier kept on purpose (its `title` is the brand).
   'lib/mcp/server.ts:pwusage',

@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { getAppBaseUrl } from '@/lib/url-utils';
-import { BRAND_NAME } from '@/lib/brand';
+import { BRAND_NAME, TRANSITION_COPY } from '@/lib/brand';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,7 +37,7 @@ export default function AccountDeleteDonePage() {
             />
             <div className="space-y-6">
                 <SectionCard title="Optional: remove Grid Squirrel from your Tesla account" bodyClassName="space-y-4 text-sm">
-                    <p>Grid Squirrel no longer has your Tesla sign-in details, but your Tesla account may still list Grid Squirrel as an app you approved. You can remove it at any time.</p>
+                    <p>Grid Squirrel no longer has your Tesla sign-in details, but your Tesla account may still list Grid Squirrel as an app you approved. {TRANSITION_COPY.teslaAppListing} You can remove it at any time.</p>
                     {revokeUrl ? (
                         <a tabIndex={0} href={revokeUrl}>
                             <Button renderAs="span" variant="outline">Remove Grid Squirrel from Tesla</Button>

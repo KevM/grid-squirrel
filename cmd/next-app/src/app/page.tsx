@@ -12,6 +12,8 @@ import { LoginAnnouncement } from '@/components/LoginAnnouncement';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { BatterySection } from '@/components/brand/battery-section';
+import { RedirectBanner } from '@/components/brand/RedirectBanner';
+import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
 import { BrandHero } from '@/components/brand/brand-hero';
 import { SmartShiftSample } from '@/components/brand/smart-shift-sample';
 import { BRAND_NAME } from '@/lib/brand';
@@ -35,6 +37,7 @@ export default observePage('/', async function Home() {
     const latestAnnouncement = await new AnnouncementRepo().getLatest();
     return (
       <div className="bg-bg-muted/30">
+        <RedirectBanner />
         <PageShell
           maxWidth="4xl"
           padding="relaxed"
@@ -52,6 +55,7 @@ export default observePage('/', async function Home() {
                   Learn More
                 </Button>
               </Link>
+              <TeslaConsentNote className="w-full" />
             </BrandHero>
 
             <div className="flex justify-center">

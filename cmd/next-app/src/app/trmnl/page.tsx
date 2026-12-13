@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { TrmnlLivePreview } from '@/components/trmnl/TrmnlLivePreview';
 import { Button } from '@/components/ui/Button';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { RedirectBanner } from '@/components/brand/RedirectBanner';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { socialMetadata } from '@/lib/social-metadata';
@@ -57,6 +58,8 @@ export default function TrmnlPage() {
     const demoMarkup = renderTrmnlDemoMarkup(new Date());
 
     return (
+        <>
+        <RedirectBanner />
         <PageShell maxWidth="lg" padding="relaxed" fullHeight={false}>
             <PageHeader
                 className="mb-12"
@@ -144,5 +147,6 @@ export default function TrmnlPage() {
                 </div>
             </SectionCard>
         </PageShell>
+        </>
     );
 }

@@ -1,4 +1,5 @@
 import type { JSX } from 'react';
+import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
@@ -38,6 +39,7 @@ export function SignInRequired({ reason, callbackPath }: SignInRequiredProps): J
                 <a tabIndex={0} href={loginHref} className="block">
                     <Button renderAs="span">Sign in with Tesla</Button>
                 </a>
+                <TeslaConsentNote />
                 <form method="post" action="/logout">
                     <Button type="submit" variant="outline">Sign out</Button>
                 </form>

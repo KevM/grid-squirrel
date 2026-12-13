@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 
 import { PhoneFrame } from '@/components/phone-frame';
 import { Button } from '@/components/ui/Button';
+import { RedirectBanner } from '@/components/brand/RedirectBanner';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { TESTFLIGHT_APP_STORE_URL, TESTFLIGHT_JOIN_URL } from '@/lib/ios-beta';
@@ -94,6 +95,8 @@ export default async function IosPage() {
     const qrSvg = await makeJoinQrSvg();
 
     return (
+        <>
+        <RedirectBanner />
         <PageShell maxWidth="xl" padding="relaxed" fullHeight={false}>
             <div className="space-y-16">
                 <section className="grid items-center gap-10 lg:grid-cols-[3fr_2fr]">
@@ -228,5 +231,6 @@ export default async function IosPage() {
                 </div>
             </div>
         </PageShell>
+        </>
     );
 }

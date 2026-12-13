@@ -4,6 +4,7 @@ import { cleanup, render as renderInBrowser, screen } from '@testing-library/rea
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ReauthReason } from '@/lib/reauth-reason';
+import { TRANSITION_COPY } from '@/lib/brand';
 import { SignInRequired } from './SignInRequired';
 
 const messages: Record<ReauthReason, { title: string; body: string }> = {
@@ -51,5 +52,9 @@ describe('SignInRequired', () => {
         expect(signOut.getAttribute('tabindex')).toBe('0');
         expect(signOut.closest('form')?.getAttribute('action')).toBe('/logout');
         expect(signOut.closest('form')?.getAttribute('method')).toBe('post');
+    });
+
+    it('shows the Tesla consent note under the sign-in action', () => {
+        expect(render('signed-out')).toContain(TRANSITION_COPY.signInNote);
     });
 });
