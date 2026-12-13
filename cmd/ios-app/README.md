@@ -133,6 +133,7 @@ after a user asks for it. Demo analysis continues to use bundled fixtures.
 
 ## First-release behavior
 
+- EV charging reminders use the bundled Tap sound (`PWUsage/Resources/ChargeTap.wav`) when notification sounds are enabled.
 - The native dashboard shows live solar, home, battery, and grid power; today’s energy totals; the active tariff; and the current bill estimate.
 - Home, Bill, and Smart Shift share the bill response. Bill and Smart Shift can revalidate it on appearance after the five-minute floor.
 - The app restores a prior `site_auth` cookie by requesting `/api/sites` once at launch. It opens the secure pwusage sign-in flow only when that cookie is rejected or missing. Selected site is remembered on this device.
