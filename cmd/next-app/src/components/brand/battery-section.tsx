@@ -1,4 +1,6 @@
 import { getImageProps } from 'next/image';
+import heroMidday from '../../../public/home/hero-midday.jpg';
+import heroEvening from '../../../public/home/hero-evening.jpg';
 
 import { SectionCard } from '@/components/ui/SectionCard';
 
@@ -12,10 +14,10 @@ export function BatterySection() {
     };
     const {
         props: { srcSet: eveningSrcSet },
-    } = getImageProps({ ...common, src: '/home/hero-evening.jpg' });
+    } = getImageProps({ ...common, src: heroEvening });
     const {
         props: { srcSet: middaySrcSet, alt, ...middayRest },
-    } = getImageProps({ ...common, src: '/home/hero-midday.jpg' });
+    } = getImageProps({ ...common, src: heroMidday });
     return (
         <SectionCard bodyClassName="grid items-center gap-6 sm:grid-cols-2">
             <div className="space-y-3">
