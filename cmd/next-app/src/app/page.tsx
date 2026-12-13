@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { observePage } from '@/lib/observability';
 import { APP_TITLE, DEFAULT_DESCRIPTION, socialMetadata } from '@/lib/social-metadata';
 import { cookies } from 'next/headers';
+import Image from 'next/image';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getAuthorizedSites } from '@/lib/auth-checks';
@@ -10,13 +11,8 @@ import { SignInRequired } from '@/components/auth/SignInRequired';
 import { AnnouncementRepo } from '@/lib/announcement-repo';
 import { LoginAnnouncement } from '@/components/LoginAnnouncement';
 import { Button } from '@/components/ui/Button';
-import { PageShell } from '@/components/ui/PageShell';
-import { BatterySection } from '@/components/brand/battery-section';
 import { RedirectBanner } from '@/components/brand/RedirectBanner';
 import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
-import { BrandHero } from '@/components/brand/brand-hero';
-import { SmartShiftSample } from '@/components/brand/smart-shift-sample';
-import { BRAND_NAME } from '@/lib/brand';
 
 // Force dynamic rendering to always fetch fresh data
 export const dynamic = 'force-dynamic';
@@ -36,43 +32,29 @@ export default observePage('/', async function Home() {
     // Only the login screen shows the announcement.
     const latestAnnouncement = await new AnnouncementRepo().getLatest();
     return (
-      <div className="bg-bg-muted/30">
+      <div data-sign-in className="flex min-h-[calc(100svh-4.5rem)] flex-col bg-linear-to-b from-[#e4f5ff] to-[#f5f2ff] dark:from-[#091433] dark:to-slate-950">
         <RedirectBanner />
-        <PageShell
-          maxWidth="4xl"
-          padding="relaxed"
-          className="flex items-center justify-center"
-        >
-          <div className="w-full space-y-6">
-            <BrandHero subline="Time your heavy energy use for when grid power is cheapest, and save your battery for when rates spike.">
-              <a tabIndex={0} href="/login" aria-describedby="tesla-consent-note">
-                <Button renderAs="span" size="lg">
-                  Login with Tesla
-                </Button>
-              </a>
-              <Link tabIndex={0} href="/about">
-                <Button renderAs="span" size="lg" variant="outline">
-                  Learn More
-                </Button>
-              </Link>
-              <TeslaConsentNote id="tesla-consent-note" className="w-full" />
-            </BrandHero>
-
-            <div className="flex justify-center">
-              <Link tabIndex={0} href="/ios" className="text-sm font-medium text-primary underline-offset-4 hover:underline">
-                New: the {BRAND_NAME} iPhone app is in beta. Join on TestFlight →
-              </Link>
-            </div>
-
-            <SmartShiftSample />
-
-            <BatterySection />
-
-            <div className="flex justify-center">
-              <LoginAnnouncement announcement={latestAnnouncement} />
-            </div>
-          </div>
-        </PageShell>
+        <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center px-4 py-10">
+          <section className="w-full rounded-3xl bg-white px-6 pb-6 pt-4 text-center text-slate-950 shadow-sm ring-1 ring-black/5 sm:px-9 dark:bg-slate-900 dark:text-white dark:ring-white/10">
+            <Image unoptimized src="/brand/solar-acorn.svg" alt="" width={72} height={72} className="mx-auto mb-2" />
+            <h1 className="text-3xl font-semibold tracking-tight">Welcome</h1>
+            <p className="mt-2 text-balance text-slate-700 dark:text-slate-300">
+              Sign in to see your energy use and what it costs.
+            </p>
+            <a tabIndex={0} href="/login" aria-describedby="tesla-consent-note" className="mt-6 block rounded-md">
+              <Button renderAs="span" size="lg" className="w-full dark:bg-cyan-200 dark:text-slate-950">
+                Sign in with Tesla
+              </Button>
+            </a>
+            <TeslaConsentNote id="tesla-consent-note" className="mt-3 text-balance" />
+          </section>
+          <nav aria-label="Sign-in links" className="mt-4 flex flex-wrap justify-center gap-x-6 text-sm font-medium text-slate-700 dark:text-slate-300">
+            <Link tabIndex={0} href="/privacy" className="py-3 hover:underline">Privacy</Link>
+            <Link tabIndex={0} href="/ios" className="py-3 hover:underline">iPhone app</Link>
+            <Link tabIndex={0} href="/support" className="py-3 hover:underline">Support</Link>
+          </nav>
+          <LoginAnnouncement announcement={latestAnnouncement} />
+        </div>
       </div>
     );
   }
