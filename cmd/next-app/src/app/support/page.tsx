@@ -17,11 +17,11 @@ export default function SupportPage() {
         <>
         <RedirectBanner />
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
-            <PageHeader title="Grid Squirrel Support" description="Help with the iOS app and Grid Squirrel website." className="mb-8" />
+            <PageHeader title="Support" description="Get help with the iOS app and website." className="mb-8" />
             <div className="space-y-6 text-gray-700 dark:text-gray-300">
                 <SectionCard title="Contact and report a problem" bodyClassName="space-y-4">
-                    <p>Email <a tabIndex={0} href="mailto:support@fm.rodeo" className="text-primary underline">support@fm.rodeo</a> for help with Grid Squirrel.</p>
-                    <p>Join the <a tabIndex={0} href="https://discord.gg/KCweVtVNAB" className="text-primary underline" target="_blank" rel="noopener noreferrer">Grid Squirrel Discord community</a> for help from the maintainer and other users. You can also <a tabIndex={0} href="https://github.com/KevM/pwusage/issues" className="text-primary underline" target="_blank" rel="noopener noreferrer">report a bug on GitHub</a>.</p>
+                    <p>Email <a tabIndex={0} href="mailto:support@fm.rodeo" className="text-primary underline">support@fm.rodeo</a> for help.</p>
+                    <p>Join the <a tabIndex={0} href="https://discord.gg/KCweVtVNAB" className="text-primary underline" target="_blank" rel="noopener noreferrer">Discord community</a> for help from the maintainer and other users. You can also <a tabIndex={0} href="https://github.com/KevM/pwusage/issues" className="text-primary underline" target="_blank" rel="noopener noreferrer">report a bug on GitHub</a>.</p>
                     <p>Include what happened, what you expected, and how to reproduce it. On iPhone or iPad, open Settings, then About, and include the Version shown there along with your iOS or iPadOS version. For the website, include your browser and the page where it happened.</p>
                     <p>Discord and GitHub are public channels. Do not post passwords, authorization tokens, home addresses, or private account information. Redact screenshots before sharing them.</p>
                 </SectionCard>

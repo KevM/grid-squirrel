@@ -21,7 +21,7 @@ export function MobileAppCallout() {
                         className="h-12 w-12 shrink-0 rounded-xl shadow-sm"
                     />
                     <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
-                        Grid Squirrel for iPhone and iPad
+                        App for iPhone and iPad
                     </h2>
                 </div>
                 <p className="text-gray-700 dark:text-gray-300">

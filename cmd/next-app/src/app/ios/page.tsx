@@ -105,7 +105,7 @@ export default async function IosPage() {
                             Now in beta
                         </div>
                         <h1 className="text-4xl font-bold tracking-tight text-primary sm:text-5xl">
-                            Grid Squirrel for iPhone and iPad
+                            App for iPhone and iPad
                         </h1>
                         <p className="max-w-xl text-lg text-gray-700 dark:text-gray-300">
                             Time your heavy energy use for when grid power is cheapest, and save your battery for when
