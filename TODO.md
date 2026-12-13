@@ -67,6 +67,11 @@ Phases 1–4 (server ingestion/pruning, Next-2-Charges planner, Smart Shift + Bi
 - [ ] **Smart Shift calendar setup cue (iOS, 2026-12-12):** a dismissible tab bottom accessory on Smart
   Shift (`AppTabView.swift` `tabViewBottomAccessory`) when the site has no calendar linked and no other
   accessory is showing, opening EV Calendar settings. Dismissal persists.
+- [ ] **Share a calendar link into the app (iOS, 2026-12-13):** a share extension that accepts web links,
+  so iPhone Calendar's Public Calendar › Share Link (`webcal://`) can go straight to Add Calendar. Turn
+  away shared `.ics` files (a one-time copy, not a subscription). A share extension can't open the
+  app, so it either adds the calendar itself (shared sign-in, link check, label) or hands the link to
+  the app to finish. Helps iCloud mostly; Google and Outlook links come from their websites.
 
 ## Settled-year day files follow-ups (2026-11-30, branch `feat/ios-bulk-history`)
 

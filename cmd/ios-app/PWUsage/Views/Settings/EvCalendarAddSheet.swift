@@ -74,8 +74,23 @@ struct EvCalendarAddSheet: View {
                     errorMessage = nil
                     checker.linkChanged(text)
                 }
-            linkStatusIcon
+            if link.isEmpty {
+                pasteButton
+            } else {
+                linkStatusIcon
+            }
         }
+    }
+
+    /// The system Paste button: one tap, no clipboard permission prompt. Shown until there's a link.
+    private var pasteButton: some View {
+        PasteButton(payloadType: String.self) { strings in
+            guard let pasted = strings.first else { return }
+            Task { @MainActor in link = pasted }
+        }
+        .labelStyle(.iconOnly)
+        .buttonBorderShape(.capsule)
+        .buttonStyle(.borderless)
     }
 
     @ViewBuilder private var linkStatusIcon: some View {
