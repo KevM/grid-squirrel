@@ -33,7 +33,7 @@ targets:
     info:
       path: PWUsage/Info.plist
       properties:
-        CFBundleDisplayName: pwusage
+        CFBundleDisplayName: Grid Squirrel
         PWUSAGE_APP_GROUP: "$(PWUSAGE_APP_GROUP)"
         PWUSAGE_API_ORIGIN: "$(PWUSAGE_API_ORIGIN)"
         # Read at runtime so each Live Activity registration reports the APNs

@@ -21,7 +21,7 @@ The app targets iOS 18 and uses `fm.rodeo.pwusage` as its bundle identifier. The
 
 ### App icon
 
-The icon is an Icon Composer document at [`PWUsage/AppIcon.icon`](./PWUsage/AppIcon.icon): seven SVG layers, back to front — the sun body disc, the eight long rays, the eight shorter rays on the 22.5° centres, the core the rays spring from, the Powerwall body, its bolt, and the bezel — plus `icon.json`. The artwork reproduces the original mark layer for layer; only the Powerwall takes the Liquid Glass material, so the sun keeps the flat two-tone drawing it has always had. It is the single source for every size. Xcode compiles it for iOS 26 and later and flattens it for earlier releases. Open it with Xcode > Open Developer Tool > Icon Composer.
+The icon is an Icon Composer document at [`PWUsage/AppIcon.icon`](./PWUsage/AppIcon.icon): the Grid Squirrel mark, one SVG per part (sun, tail, squirrel, ear, tufts, eye, leg, cable, charge) plus `icon.json`. It is a copy of the brand kit's `docs/grid-squirrel/Grid Squirrel.icon`; edit it there and copy it over, keeping the folder name `AppIcon.icon`. It is the single source for every size. Xcode compiles it for iOS 26 and later and flattens it for earlier releases. Open it with Xcode > Open Developer Tool > Icon Composer.
 
 Groups and layers render front to back in the order they appear in `icon.json`. Render a rendition without the GUI:
 
@@ -32,7 +32,7 @@ ictool PWUsage/AppIcon.icon --export-image --output-file icon.png \
 
 `--rendition` takes `Default`, `Dark`, `TintedLight`, `TintedDark`, `ClearLight` or `ClearDark`, and `--design-generation 26` previews the earlier treatment. Per-appearance colour overrides live in each layer's `fill-specializations`; the tinted entries are a deliberate luminance ramp that keeps the bolt readable against the body. The artwork is vector, so the layers scale without the raster artefacts the old PNG picked up at small sizes.
 
-[`PWUsage/Assets.xcassets/AppIcon.appiconset`](./PWUsage/Assets.xcassets/AppIcon.appiconset) predates the Icon Composer file. It survives as the raster record of the original mark, but Xcode ignores it for the primary icon: the `.icon` supersedes it, and iOS 18–25 receives the flattened Icon Composer design rather than the old PNG.
+[`PWUsage/Assets.xcassets/AppIcon.appiconset`](./PWUsage/Assets.xcassets/AppIcon.appiconset) holds a flat 1024 render of the light icon (`docs/grid-squirrel/assets/default.png`, alpha removed). Xcode ignores it for the primary icon, because the `.icon` supersedes it; it is the raster record of the mark.
 
 To build for a device from the command line:
 
