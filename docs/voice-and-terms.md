@@ -20,7 +20,7 @@ The product in one sentence, in the owner's words:
   estimates; never promise a saving.
 - **Playful, not silly.** A little warmth and wit in brand moments (welcome,
   empty states, the landing page). Alerts, battery controls and money figures
-  stay plain.
+  stay plain: no exclamation marks, interjections, "please" or "sorry".
 - **Name.** Grid Squirrel, two words. GridSquirrel only in domains and
   handles. The code name PWUsage stays in identifiers.
 
