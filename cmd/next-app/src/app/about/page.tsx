@@ -1,8 +1,10 @@
 import Link from 'next/link';
 
-import { PageHeader } from '@/components/ui/PageHeader';
+import { BatterySection } from '@/components/brand/battery-section';
+import { BrandHero } from '@/components/brand/brand-hero';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { BRAND_NAME } from '@/lib/brand';
 
 import { ArbitrageScenarios } from './arbitrage-scenarios';
 import { FeatureGrid } from './feature-grid';
@@ -16,14 +18,15 @@ export default function AboutPage() {
     const sampleBill = buildSampleBillModel(new Date());
     return (
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
-            <PageHeader title="About Powerwall Usage" className="mb-8" />
-
             <div className="space-y-8">
+                <BrandHero subline="Time your heavy energy use for when grid power is cheapest, and save your battery for when rates spike." />
+
                 <p className="text-xl text-gray-700 dark:text-gray-200">
-                    Powerwall Usage helps you save money with a Powerwall on a Time of Use rate plan. Time your heavy energy
-                    use for when grid power is cheapest, and save your battery for when rates spike. If you have solar, the
-                    savings get even better.
+                    {BRAND_NAME} helps you save money with a Powerwall on a Time of Use rate plan. If you have solar,
+                    the savings get even better.
                 </p>
+
+                <BatterySection />
 
                 <SectionCard title="Time of Use rate plans">
                     <div className="space-y-6 text-gray-700 dark:text-gray-300">

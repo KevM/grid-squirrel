@@ -113,13 +113,41 @@ describe('Home', () => {
         expect(h.redirect).not.toHaveBeenCalled();
     });
 
-    it('shows the midday hero in light mode and the evening hero in dark mode', async () => {
+    it('shows the Grid Squirrel hero with Horizon in light mode and Voltage in dark mode', async () => {
         h.cookie = undefined;
         const html = renderToStaticMarkup(await Home());
+        expect(html).toContain('>Grid Squirrel</');
+        expect(html).toContain('Use power when it costs less.');
+        expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="\/brand\/voltage-skyline\.svg"/);
+        expect(html).toMatch(/<img[^>]*src="\/brand\/horizon-artwork\.svg"/);
+        expect(html).toContain('Time your heavy energy use for when grid power is cheapest');
+        expect(html).not.toContain('Powerwall Usage');
+        expect(html).not.toContain('login-summary');
+    });
+
+    it('keeps the Tesla sign-in and the TestFlight line', async () => {
+        h.cookie = undefined;
+        const html = renderToStaticMarkup(await Home());
+        expect(html).toMatch(/href="\/login"[\s\S]*?Login with Tesla/);
+        expect(html).toContain('New: the Grid Squirrel iPhone app is in beta. Join on TestFlight →');
+        expect(html).not.toContain('pwusage iPhone app');
+    });
+
+    it('shows the Smart Shift sample with EV charging selected', async () => {
+        h.cookie = undefined;
+        const html = renderToStaticMarkup(await Home());
+        expect(html).toContain('Now or later?');
+        expect(html).toContain('Plug in at 10 PM');
+        expect(html).toContain('Save about $4.80');
+        expect(html).toMatch(/aria-pressed="true"[^>]*>EV charging</);
+    });
+
+    it('shows the battery section with the midday photo in light mode and the evening one in dark mode', async () => {
+        h.cookie = undefined;
+        const html = renderToStaticMarkup(await Home());
+        expect(html).toContain('Save your battery for peak rates.');
         expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="[^"]*hero-evening[^"]*"/);
         expect(html).toMatch(/<img[^>]*hero-midday/);
-        expect(html).toContain('Time your heavy energy use for when grid power is cheapest');
-        expect(html).not.toContain('login-summary');
     });
 
     it('unfurls as a large card with the hero', () => {
