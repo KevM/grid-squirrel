@@ -13,6 +13,7 @@ interface BrandHeroProps {
  * The Grid Squirrel hero: wordmark, headline and sub-line over the town artwork. Horizon (day)
  * shows in light mode and Voltage (night) in dark mode, switched by `prefers-color-scheme` like
  * the rest of the app. Wide layouts set the text over the open sky; narrow ones stack it below.
+ * The wordmark is text only: the header already carries the app icon and the artwork the squirrel.
  */
 export function BrandHero({ subline, children }: BrandHeroProps) {
     return (
@@ -33,11 +34,7 @@ export function BrandHero({ subline, children }: BrandHeroProps) {
                 />
             </picture>
             <div className="relative px-6 pt-4 pb-6 text-left @3xl:absolute @3xl:top-[9%] @3xl:left-[5.5%] @3xl:w-1/2 @3xl:p-0">
-                <p className="flex items-center gap-2 text-2xl font-semibold tracking-tight whitespace-nowrap @3xl:text-[clamp(22px,3.3cqw,34px)]">
-                    <picture className="shrink-0">
-                        <source media="(prefers-color-scheme: dark)" srcSet="/brand/voltage-mark.svg" />
-                        <img src="/brand/horizon-mark.svg" alt="" width={45} height={43} className="h-[1.3em] w-auto" />
-                    </picture>
+                <p className="text-2xl font-semibold tracking-tight whitespace-nowrap @3xl:text-[clamp(22px,3.3cqw,34px)]">
                     {BRAND_NAME}
                 </p>
                 <h1 className="mt-3 text-4xl leading-[1.05] font-bold tracking-tight text-balance @3xl:text-[5.4cqw]">
