@@ -169,6 +169,11 @@ app; nothing opens the Calendars list directly.
 The Add sheet's link field shows the system Paste button while empty (one tap, no clipboard
 permission prompt; it's greyed out when the clipboard has no text).
 
+Every provider's steps page ends with a large Paste button: someone back from Calendar (or with a
+link copied on a computer, through Universal Clipboard) pastes there, and the sheet fills the link
+field and pops back to the form. The Add sheet owns the help navigation (`CalendarHelpRoute`) so it
+can pop.
+
 ### Edit Calendar screen (new view, pushed)
 
 A `Form` with:

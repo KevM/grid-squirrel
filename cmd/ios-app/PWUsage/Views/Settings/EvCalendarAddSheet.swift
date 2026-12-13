@@ -10,6 +10,7 @@ struct EvCalendarAddSheet: View {
     @State private var fields = EvCalendarFields()
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var helpPath: [CalendarHelpRoute] = []
 
     private var canAdd: Bool {
         if case .valid = checker.state { return !isSaving }
@@ -17,7 +18,7 @@ struct EvCalendarAddSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $helpPath) {
             Form {
                 Section {
                     TextField("Label (e.g. Personal, Family)", text: $fields.label)
@@ -35,7 +36,7 @@ struct EvCalendarAddSheet: View {
                     )
                 }
                 Section {
-                    NavigationLink("Where Do I Find This Link?") { CalendarProvidersView() }
+                    NavigationLink("Where Do I Find This Link?", value: CalendarHelpRoute.providers)
                 }
                 if let errorMessage {
                     Section {
@@ -61,6 +62,21 @@ struct EvCalendarAddSheet: View {
                 }
             }
             .interactiveDismissDisabled(isSaving)
+            .navigationDestination(for: CalendarHelpRoute.self, destination: helpPage)
+        }
+    }
+
+    @ViewBuilder private func helpPage(_ route: CalendarHelpRoute) -> some View {
+        switch route {
+        case .providers:
+            CalendarProvidersView()
+        case .steps(let providerID):
+            if let guide = CalendarProviderGuide.all.first(where: { $0.id == providerID }) {
+                CalendarProviderStepsView(guide: guide) { pasted in
+                    link = pasted
+                    helpPath.removeAll()
+                }
+            }
         }
     }
 
@@ -120,7 +136,7 @@ struct EvCalendarAddSheet: View {
                 Button("Retry") { checker.retry() }
                     .font(.footnote.weight(.medium))
             } else if problem == .webPage {
-                NavigationLink("See where to find the iCal link") { CalendarProvidersView() }
+                NavigationLink("See where to find the iCal link", value: CalendarHelpRoute.providers)
                     .font(.footnote.weight(.medium))
             }
         }
