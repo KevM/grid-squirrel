@@ -29,39 +29,33 @@ extension LoadTimingView {
         }
     }
 
-    /// One page for every job. Until the first answer is known it shows the page's own shape, never an
-    /// estimate that is then swapped for a plan. Jobs that haven't loaded skip the evaluation.
-    @ViewBuilder
+    /// One page for every job. Until the first answer is known it shows the loading page, never an estimate
+    /// that is then swapped for a plan. Jobs that haven't loaded skip the evaluation. Every job's answer reaches
+    /// the title menu whichever page shows, so the menu keeps its lines while the open job loads.
     var screenContent: some View {
         let pass = response.flatMap { smartShiftPass(now: Date(), response: $0) }
-        switch SmartShiftScreenRoute.resolve(
+        let content = pass.map {
+            SmartShiftPageContent.resolve(
+                $0.priced, refreshSettled: coordinator.refreshSettled, billUnavailable: coordinator.bill.isUnavailable)
+        }
+        let route = SmartShiftScreenRoute.resolve(
             jobsUnavailable: SmartShiftJobsNotice.from(profileStore.loadState) == .unavailable,
             jobsLoading: profileStore.loadState == .loading, hasJob: selectedProfile != nil,
-            hasPass: pass != nil, billUnavailable: coordinator.bill.isUnavailable) {
-        case .jobsUnavailable: scrolling { jobsUnavailableView }
-        case .loading: loadingPage
-        case .noJobs: scrolling { noJobsCard }
-        case .page: pass.map { passContent($0) }
-        case .noResponse: noResponsePage
-        }
-    }
-
-    /// Loading, the answer or the blocked explanation. Every job's answer reaches the title menu whichever
-    /// shows, so the menu keeps its lines while the open job loads.
-    private func passContent(_ pass: SmartShiftPass) -> some View {
-        let content = SmartShiftPageContent.resolve(
-            pass.priced, refreshSettled: coordinator.refreshSettled, billUnavailable: coordinator.bill.isUnavailable)
+            pass: content.map { $0 == .loading ? .waiting : .answered } ?? .missing,
+            billUnavailable: coordinator.bill.isUnavailable)
         return Group {
-            switch content {
-            case .loading: loadingPage
-            case let .answer(answer), let .blocked(answer): page(pass, answer: answer)
+            switch route {
+            case .jobsUnavailable: scrolling { jobsUnavailableView }
+            // One place for every wait, so the page's clock runs from the first wait to the answer.
+            case .loading: SmartShiftPageLoading(showsBattery: selectedProfile?.kind == .car)
+            case .noJobs: scrolling { noJobsCard }
+            case .page: if let pass, let answer = content?.answer { page(pass, answer: answer) }
+            case .noResponse: noResponsePage
             }
         }
-        .onChange(of: pass.answers, initial: true) { _, answers in menuAnswers = answers }
-    }
-
-    private var loadingPage: some View {
-        SmartShiftPageLoading(showsBattery: selectedProfile?.kind == .car)
+        .onChange(of: pass?.answers, initial: true) { _, answers in
+            if let answers { menuAnswers = answers }
+        }
     }
 
     private func scrolling(@ViewBuilder _ content: () -> some View) -> some View {

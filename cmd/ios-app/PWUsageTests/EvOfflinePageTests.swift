@@ -128,7 +128,8 @@ extension EvForecastExpiryTests {
     func route(_ coordinator: DashboardCoordinator) -> SmartShiftScreenRoute {
         SmartShiftScreenRoute.resolve(
             jobsUnavailable: false, jobsLoading: false, hasJob: true,
-            hasPass: coordinator.bill.response != nil, billUnavailable: coordinator.bill.isUnavailable)
+            pass: coordinator.bill.response != nil ? .answered : .missing,
+            billUnavailable: coordinator.bill.isUnavailable)
     }
 
     @Test("Offline with no saved bill, the screen shows the no-response page, not gray blocks")

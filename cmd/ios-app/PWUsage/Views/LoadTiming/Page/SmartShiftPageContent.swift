@@ -8,6 +8,14 @@ enum SmartShiftPageContent: Equatable {
     case answer(SmartShiftAnswer)
     case blocked(SmartShiftAnswer)
 
+    /// The answer to show, nil while it is loading.
+    var answer: SmartShiftAnswer? {
+        switch self {
+        case .loading: nil
+        case let .answer(answer), let .blocked(answer): answer
+        }
+    }
+
     /// An answer that isn't known yet (a car still waiting for its plan) is loading, whatever the estimate says.
     /// Only an estimate holds back for stale observations; a server plan is shown at once.
     static func resolve(_ priced: SmartShiftPricedJob, refreshSettled: Bool, billUnavailable: Bool) -> Self {
