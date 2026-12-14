@@ -245,6 +245,8 @@ production dataset with `environment == 'production'`):
 
 Only `category` is a top-level column for email events; `resendId`, `bounceType` and `bounceSubType` live in the `data` map (query `['data']['resendId']`, `['data']['bounceType']`). The conditions above use the short names.
 
+The near-cap monitor counts only production sends that reach Axiom. Resend's 100/day cap is per Resend account and also counts beta (Preview) and script sends, which do not reach Axiom. Treat 80 as an early warning, not an exact count.
+
 Cron coverage today: **pwusage - Cron job failures** alerts on any failed cron
 request, 5xx or 401 (a `CRON_SECRET` mismatch). **pwusage - Cron heartbeat
 missing** alerts when `heal-gaps` (5 h), `archive-history` (26 h) or `check-users`

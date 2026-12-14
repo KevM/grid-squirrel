@@ -51,3 +51,5 @@ Subscribe the webhook to these six events (`LOGGED_DELIVERY_TYPES`): `email.deli
 ## Logging
 
 Everything goes through `logEvent`. Logs carry `category` and outcome only. Addresses, subjects and bodies are never logged.
+
+Never set `RESEND_DEBUG` on Vercel or in shared environments: the SDK then logs request details, including the recipient and the message (sign-in codes).

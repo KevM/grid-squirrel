@@ -9,9 +9,7 @@ export const dynamic = 'force-dynamic';
 const VERIFY_ONLY_API_KEY = 're_verify_only';
 
 export const POST = observeRoute('/api/webhooks/resend', async (request: Request) => {
-    // Raw body first: parsing JSON before verifying breaks the signature.
-    const payload = await request.text();
-
+    // Cheap rejections first so unauthenticated probes never cost a body read.
     const webhookSecret = process.env.RESEND_WEBHOOK_SECRET?.trim();
     if (!webhookSecret) {
         // 503 so Resend retries once the secret is set.
@@ -26,6 +24,9 @@ export const POST = observeRoute('/api/webhooks/resend', async (request: Request
         logEvent('warn', 'email.webhook.rejected', { reason: 'headers' });
         return NextResponse.json({ error: 'Missing signature headers' }, { status: 400 });
     }
+
+    // Raw body only: parsing JSON before verifying breaks the signature.
+    const payload = await request.text();
 
     let event;
     try {
