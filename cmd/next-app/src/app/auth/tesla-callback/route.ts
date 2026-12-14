@@ -60,8 +60,10 @@ async function handleGET(request: NextRequest) {
         if (state && isMobileAttemptState(state)) return mobileCallbackResponse({ error });
         return undefined;
     };
+    // An attempt that predates multi-app support (or has no cookie at all) belongs to the original app.
+    const teslaApp = attempt?.teslaApp ?? LEGACY_TESLA_APP;
     logEvent('info', 'tesla.sign-in.callback', {
-        loginId: attempt?.loginId, attemptFormat: scoped ? 'v2' : 'legacy',
+        loginId: attempt?.loginId, attemptFormat: scoped ? 'v2' : 'legacy', teslaApp,
         ageMs: attempt ? Date.now() - (attempt.expiresAt - LOGIN_ATTEMPT_SECONDS * 1000) : undefined,
     });
     if (!savedState || savedState !== state) {
@@ -85,15 +87,13 @@ async function handleGET(request: NextRequest) {
     // present, letting it past this check to fail during verification as a confusing
     // `invalid-id-token` instead of the clean response below.
     //
-    // The credentials are the attempt's Tesla app's; an attempt that predates multi-app
-    // support (or has no cookie at all) belongs to the original app.
-    const teslaApp = attempt?.teslaApp ?? LEGACY_TESLA_APP;
+    // The credentials are the attempt's Tesla app's (see `teslaApp` above).
     const clientId = teslaAppClientId(teslaApp);
     const clientSecret = teslaAppSecret(teslaApp);
     if (!clientId || !clientSecret) {
-        console.error('[AuthCallback] Missing required Tesla OAuth environment variables', {
-            hasClientId: !!clientId,
-            hasClientSecret: !!clientSecret
+        logEvent('error', 'tesla.sign-in.misconfigured', {
+            reason: 'missing_credentials', teslaApp,
+            missing: !clientId && !clientSecret ? 'both' : !clientId ? 'client_id' : 'client_secret',
         });
         if (hasMobileCookies) clearAttempt();
         return mobileFailure('login_unavailable') ?? NextResponse.json({ error: 'Server misconfigured' }, { status: 500 });
@@ -131,6 +131,7 @@ async function handleGET(request: NextRequest) {
 
     if (result.status === 'success') setLogContext({ siteIds: result.siteIds });
     logEvent(result.status === 'success' ? 'info' : 'warn', 'tesla.sign-in.result', {
+        teslaApp,
         outcome: result.status,
         // Without these a failed sign-in only says "fleet-api-failed", not which step failed.
         ...(result.status === 'fleet-api-failed' ? { reason: result.reason } : {}),

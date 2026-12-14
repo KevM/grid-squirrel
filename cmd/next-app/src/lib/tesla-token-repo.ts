@@ -207,7 +207,9 @@ export class TeslaTokenRepo {
         fields: { accountId: string }, exchangeId: string,
     ): Promise<RefreshedTokens> {
         const generation = current.tesla_credential_generation;
-        const exchangeFields = { ...fields, exchangeId, generationId: credentialId(`${userId}:${generation}`) };
+        const exchangeFields = {
+            ...fields, exchangeId, generationId: credentialId(`${userId}:${generation}`), teslaApp: current.connection_client,
+        };
         const startedAt = Date.now();
         let stage: 'exchange' | 'persistence' = 'exchange';
         try {

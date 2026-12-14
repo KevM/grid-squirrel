@@ -102,6 +102,25 @@ describe('GET /login', () => {
         expect(new URL(mobile.headers.get('location') ?? '').searchParams.get('error')).toBe('login_unavailable');
         expect(mocks.cookieSet).not.toHaveBeenCalled();
     });
+    it('names the consent app on the started event', async () => {
+        const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+        vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
+        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
+        await startLogin(new NextRequest('http://localhost:5173/login'));
+        expect(info.mock.calls.find(call => call[0] === 'tesla.sign-in.started')?.[1]).toMatchObject({ teslaApp: 'tesla:gridsquirrel' });
+        info.mockRestore();
+    });
+    it.each([
+        ['missing_credentials', { TESLA_CONSENT_APP: 'tesla:gridsquirrel', TESLA_GRIDSQUIRREL_CLIENT_ID: '' }, { teslaApp: 'tesla:gridsquirrel' }],
+        ['unknown_consent_app', { TESLA_CONSENT_APP: 'tesla:nope' }, {}],
+    ])('logs tesla.sign-in.misconfigured (%s)', async (reason, env, extra) => {
+        const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+        await GET(new NextRequest('http://localhost:5173/login'));
+        expect(error.mock.calls.find(call => call[0] === 'tesla.sign-in.misconfigured')?.[1])
+            .toMatchObject({ reason, loginKind: 'web', ...extra });
+        error.mockRestore();
+    });
     it('login fails cleanly when TESLA_CONSENT_APP is unknown', async () => {
         vi.stubEnv('TESLA_CONSENT_APP', 'tesla:nope');
         const response = await GET(new NextRequest('http://localhost:5173/login'));
