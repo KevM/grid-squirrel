@@ -22,6 +22,8 @@ export interface RefreshExchangeContext {
     exchangeId: string;
     siteId?: string;
     accountId?: string;
+    /** The issuing Tesla app as stored (`User.connection_client`), raw so an unknown value is still visible. */
+    teslaApp?: string;
 }
 
 export class TeslaTokenEndpointError extends Error {

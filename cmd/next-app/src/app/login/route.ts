@@ -49,14 +49,16 @@ async function handleGET(request: NextRequest) {
   let teslaApp: TeslaAppId | undefined;
   try {
     teslaApp = consentTeslaApp();
-  } catch (error) {
-    console.error('[Login] Invalid Tesla consent app', { error: error instanceof Error ? error.message : String(error), isMobileLogin });
+  } catch {
+    // The message names the bad value of TESLA_CONSENT_APP; the reason is enough to find it.
   }
   const clientId = teslaApp ? teslaAppClientId(teslaApp) : undefined;
   if (!teslaApp || !clientId) {
-    if (teslaApp) {
-      console.error('[Login] Missing required Tesla OAuth environment variables', { teslaApp, isMobileLogin });
-    }
+    logEvent('error', 'tesla.sign-in.misconfigured', {
+      reason: teslaApp ? 'missing_credentials' : 'unknown_consent_app',
+      ...(teslaApp ? { teslaApp } : {}),
+      loginKind: isMobileLogin ? 'mobile' : 'web',
+    });
     if (mobileState && isValidAppState(mobileState)) {
       return mobileCallbackResponse({ error: 'login_unavailable', state: mobileState });
     }
@@ -91,7 +93,7 @@ async function handleGET(request: NextRequest) {
     httpOnly: true, secure: isSecureRequest(request), sameSite: 'lax', path: '/', maxAge: LOGIN_ATTEMPT_SECONDS,
   });
   logEvent('info', 'tesla.sign-in.started', {
-    loginId: attempt.loginId, loginKind: isMobileLogin ? 'mobile' : 'web', pendingCount,
+    loginId: attempt.loginId, loginKind: isMobileLogin ? 'mobile' : 'web', pendingCount, teslaApp,
     loginHost: request.nextUrl.host, callbackHost: new URL(teslaLoginBaseUrl(getAppBaseUrl(request))).host,
   });
 
