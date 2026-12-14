@@ -262,6 +262,11 @@ naming it; nothing defaults to a placeholder.
   `connection_client`, never the current consent app, because a refresh token only
   works with the client that issued it. A `TeslaClient` without a refresh lease
   handler does not refresh at all.
+- **Production flip.** Production `TESLA_CONSENT_APP=tesla:gridsquirrel` ships
+  together with the canonical-origin move to `gridsquirrel.app` (launch plan), never
+  alone: `teslaLoginBaseUrl()` always sends production callbacks to the old origin,
+  which is not a registered redirect URI on the new app. Until then production stays
+  on `tesla:pwusage`.
 - **Migration is lazy.** Changing `TESLA_CONSENT_APP` moves nobody. A user switches
   apps only by signing in again, which replaces the connection and the stamp together.
 - **Public key by host.** `/.well-known/appspecific/com.tesla.3p.public-key.pem`
@@ -269,9 +274,16 @@ naming it; nothing defaults to a placeholder.
   serves the Grid Squirrel key once it exists, and any other host or a missing key
   is a 404. Keys live as string modules in `src/lib/tesla-public-keys/` and are
   mapped in `teslaPublicKeyPem` (`src/lib/tesla-public-keys.ts`).
-- **Identity comparison.** `npx tsx scripts/compare-tesla-identity.ts <old-id-token-file> <new-id-token-file>`
-  decodes two ID tokens from fresh logins of the same account and prints only
-  `sub equal` and `email equal`, never the values. See `DesignDecisions.md`
+- **Identity check (step 0).** If the apps give the same account different `sub`
+  values, `mayAdoptAccountByEmail` / `reconcileAccount` (`src/lib/tesla-auth-service.ts`)
+  refuse the new-app login of any existing account as an identity conflict, so this
+  gates every consent-app flip for existing users, beta on the Dev copy included. The
+  app never logs ID tokens; the simplest check is to sign in on beta with
+  `TESLA_CONSENT_APP=tesla:gridsquirrel` as a test Tesla account that already has an
+  account there. Success means `sub` matched; a 409 or a `tesla.sign-in.identity-conflict`
+  event means it differs. Alternative, if you hold both ID tokens from a manual OAuth
+  run: `npx tsx scripts/compare-tesla-identity.ts <old-id-token-file> <new-id-token-file>`
+  prints only `sub equal` and `email equal`, never the values. See `DesignDecisions.md`
   "Two Tesla apps, lazy migration".
 
 Refresh classification uses HTTP status and allowlisted OAuth codes, never
