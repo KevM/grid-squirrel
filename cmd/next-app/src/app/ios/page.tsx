@@ -9,7 +9,7 @@ import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { TESTFLIGHT_APP_STORE_URL, TESTFLIGHT_JOIN_URL } from '@/lib/ios-beta';
 import { socialMetadata } from '@/lib/social-metadata';
-import { BRAND_NAME } from '@/lib/brand';
+import { BRAND_NAME, SUPPORT_EMAIL } from '@/lib/brand';
 
 const DESCRIPTION =
     'Join the Grid Squirrel beta for iPhone and iPad on TestFlight. See live power, track your bill and find the cheapest time to start a job.';
@@ -218,8 +218,8 @@ export default async function IosPage() {
                             Discord
                         </a>
                         , or by email at{' '}
-                        <a tabIndex={0} href="mailto:support@fm.rodeo" className="text-primary underline">
-                            support@fm.rodeo
+                        <a tabIndex={0} href={`mailto:${SUPPORT_EMAIL}`} className="text-primary underline">
+                            {SUPPORT_EMAIL}
                         </a>
                         . The <Link tabIndex={0} href="/support" className="text-primary underline">support page</Link> lists what to
                         include in a report.

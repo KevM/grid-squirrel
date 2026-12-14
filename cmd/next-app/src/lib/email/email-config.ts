@@ -7,8 +7,10 @@
  * Env is read on every call, never memoized, matching `requireEnv` in `src/lib/env.ts`.
  */
 
+import { SUPPORT_EMAIL } from '@/lib/brand';
+
 export const EMAIL_FROM = 'Grid Squirrel <hello@mail.gridsquirrel.app>';
-export const EMAIL_REPLY_TO = 'support@gridsquirrel.app';
+export const EMAIL_REPLY_TO = SUPPORT_EMAIL;
 
 export function normalizeEmailAddress(address: string): string {
     return address.trim().toLowerCase();

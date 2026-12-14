@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { TRANSITION_COPY } from '@/lib/brand';
+import { SUPPORT_EMAIL, TRANSITION_COPY } from '@/lib/brand';
 import PrivacyPage from './page';
 
 describe('/privacy', () => {
@@ -13,5 +13,12 @@ describe('/privacy', () => {
         const html = renderToStaticMarkup(<PrivacyPage />);
         expect(html).toContain('Resend');
         expect(html).toContain('unsubscribe');
+    });
+
+    it('gives the Grid Squirrel support address', () => {
+        const html = renderToStaticMarkup(<PrivacyPage />);
+        expect(SUPPORT_EMAIL).toBe('support@gridsquirrel.app');
+        expect(html).toContain(`mailto:${SUPPORT_EMAIL}`);
+        expect(html).not.toContain('@fm.rodeo');
     });
 });
