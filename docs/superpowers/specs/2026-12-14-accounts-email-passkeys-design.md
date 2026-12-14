@@ -169,8 +169,8 @@ arrives signed out. We match them in this order:
    accepted recovery proof, and requiring Tesla would send healthy users to Tesla). Confirming the address proves they own the inbox
    Tesla verified for that account.
 3. **Tesla match.** Anyone else connects Tesla; the Tesla identity links them to an existing
-   account per the rules in `Authentication.md` "Email uniqueness". Whether the Tesla `sub` is
-   the same across the old and new Tesla apps is not known yet: see "Step 0".
+   account per the rules in `Authentication.md` "Email uniqueness". The Tesla `sub` is the
+   same across the old and new Tesla apps (step 0, 2026-12-14).
 
 If none matches, it's a new account. An identity conflict (two accounts claiming one Tesla
 identity) fails closed and is resolved by an admin, as today.
@@ -297,7 +297,8 @@ TRMNL screen working. Sent as a single broadcast with an unsubscribe link on lau
 
 ## Step 0: Tesla identity test (before any account work depends on it)
 
-Once the new Tesla app exists, sign in to both apps with the same test account and compare:
+Once the new Tesla app exists, sign in to both apps with the same test account and compare
+(**result, 2026-12-14: `sub` matches and no new site appeared**; see `DesignDecisions.md`):
 
 - the ID-token `sub`;
 - the energy site IDs returned by the products call.

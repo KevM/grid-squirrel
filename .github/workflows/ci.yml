@@ -506,7 +506,8 @@ jobs:
           vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
           vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
           vercel-version: '65.17.0'
-          vercel-args: '--env DATABASE_URL=${{ secrets.DEV_DATABASE_URL }} --build-env DATABASE_URL=${{ secrets.DEV_DATABASE_URL }} --env NEXT_PUBLIC_APP_URL=https://pwusagebeta.fm.rodeo --build-env NEXT_PUBLIC_APP_URL=https://pwusagebeta.fm.rodeo'
+      # DATABASE_URL (Dev DB) and NEXT_PUBLIC_APP_URL (beta origin) come from Vercel's
+      # Preview environment variables, so manual preview deploys get the same config.
       # Keep preview-url as the deployment URL; the action swallows alias errors.
       - name: Assign beta hostname
         env:
