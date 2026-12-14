@@ -8,4 +8,10 @@ describe('/privacy', () => {
         const html = renderToStaticMarkup(<PrivacyPage />);
         expect(html).toContain(TRANSITION_COPY.teslaAppListing);
     });
+
+    it('names Resend and the unsubscribe terms', () => {
+        const html = renderToStaticMarkup(<PrivacyPage />);
+        expect(html).toContain('Resend');
+        expect(html).toContain('unsubscribe');
+    });
 });

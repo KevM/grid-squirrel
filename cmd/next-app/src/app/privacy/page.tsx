@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
     return (
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
-            <PageHeader title="Privacy Policy" description="For the Grid Squirrel website and iOS app. Updated December 11, 2026." className="mb-8" />
+            <PageHeader title="Privacy Policy" description="For the Grid Squirrel website and iOS app. Updated December 14, 2026." className="mb-8" />
             <div className="space-y-6 text-gray-700 dark:text-gray-300">
                 <p>This policy explains how Grid Squirrel handles your information when you use the website, iOS app, or optional integrations.</p>
                 <SectionCard title="Tesla account and energy information" bodyClassName="space-y-4">
@@ -36,6 +36,7 @@ export default function PrivacyPage() {
                 <SectionCard title="How information is used and shared" bodyClassName="space-y-4">
                     <p>We use account and energy information to provide the features you request, keep your connection working, and investigate service problems. We do not sell your personal data or use it for advertising tracking.</p>
                     <p>The service runs on Vercel and uses a hosted PostgreSQL database on Supabase. Older energy history is stored with Cloudflare R2. Those providers process information needed to host and operate Grid Squirrel. Requests may produce operational logs containing technical details such as request paths, identifiers, IP addresses, and errors.</p>
+                    <p>We send email through Resend: sign-in codes and account messages, and occasional announcements. Resend processes your email address and the message so it can be delivered. Every announcement has an unsubscribe link. Account messages, such as sign-in codes, are sent while you have an account.</p>
                     <p>Tesla processes your sign-in and API requests under its own privacy policy. Open-Meteo processes forecast and historical weather requests from the app. Support services receive information you choose to submit.</p>
                 </SectionCard>
                 <SectionCard title="AI apps and integration tokens" bodyClassName="space-y-4">

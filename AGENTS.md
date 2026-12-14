@@ -64,6 +64,7 @@ There is deliberately no `CLAUDE.md`: Claude Code reads `AGENTS.md` directly, an
 - [`Authentication.md`](./Authentication.md) — auth flows, JWT, TRMNL integration
 - [`GOALS.md`](./GOALS.md) — energy optimization strategy and success metrics
 - [`TODO.md`](./TODO.md) — cross-session deferred work
+- [`docs/operations/email.md`](./docs/operations/email.md) — outbound email: sender, env vars, non-production allowlist, quotas, test send
 - [`ASC.md`](./ASC.md) — `asc` (App Store Connect) CLI reference; read it before App Store / TestFlight work
 - [Tesla Fleet API docs](https://developer.tesla.com/docs/fleet-api)
 - [TRMNL Framework v2 docs](https://trmnl.com/framework/docs/)
