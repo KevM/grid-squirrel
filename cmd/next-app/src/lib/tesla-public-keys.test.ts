@@ -20,7 +20,7 @@ describe('teslaAppForHost', () => {
 });
 
 describe('teslaPublicKeyPem', () => {
-    it('pwusage.pem is unchanged', () => {
+    it('pwusage key is unchanged', () => {
         expect(createHash('sha256').update(PWUSAGE_TESLA_PUBLIC_KEY).digest('hex')).toBe(
             'e116adb4ae02b794d1851c7001c4a9d2451d1ef16b8630357c52ea762fcecc91',
         );

@@ -220,7 +220,8 @@ path, not a local invariant. It is tracked for narrowing in `TODO.md`.
 
 Tesla's documented server token host is
 `https://fleet-auth.prd.vn.cloud.tesla.com`. Authorization-code exchange retains
-fallback to `auth.tesla.com` on transport failure or 5xx. Refresh exchange does
+fallback to `auth.tesla.com` on transport failure or 5xx. Both apps use the same
+hosts; only the client credentials differ. Refresh exchange does
 **not** fall back or replay after invoking fetch: a lost response, 5xx, redirect,
 or malformed/truncated success may conceal a consumed grant. Redirects remain
 manual so secrets cannot be forwarded to a response-selected origin.
@@ -236,6 +237,42 @@ where it isn't answers 412 "Unregistered account" to every account in that regio
 uses a client-credentials partner token for that host and needs the app's public key
 at `/.well-known/appspecific/com.tesla.3p.public-key.pem`. The EU host was
 registered on 2026-12-12.
+
+Each Tesla app is registered separately, on its own domain. `--app
+tesla:pwusage|tesla:gridsquirrel` (default `tesla:pwusage`) picks the app and reads
+its credentials from the registry (`src/lib/tesla-apps.ts`), not from the old
+`TESLA_CLIENT_ID`/`TESLA_CLIENT_SECRET`. Launch step for Grid Squirrel, once
+`gridsquirrel.app` serves its key: run
+`npx tsx scripts/register-tesla-partner.ts --app tesla:gridsquirrel --region na --domain gridsquirrel.app`,
+then the same with `--region eu`. Not yet run.
+
+### Two Tesla apps
+
+The server holds connections from two Tesla developer apps, `tesla:pwusage` and
+`tesla:gridsquirrel` (`src/lib/tesla-apps.ts`). Each has its own client id and
+secret: `PUBLIC_TESLA_OAUTH_CLIENT_ID`/`TESLA_OAUTH_SECRET` and
+`TESLA_GRIDSQUIRREL_CLIENT_ID`/`TESLA_GRIDSQUIRREL_SECRET`. A missing variable throws
+naming it; nothing defaults to a placeholder.
+
+- **Consent app.** `TESLA_CONSENT_APP` chooses the app new logins consent through;
+  unset means `tesla:pwusage`. An unknown value is a misconfiguration error.
+- **`"User".connection_client`.** Every Tesla login stamps the user's row with the
+  app of that login attempt. Rows from before the column belong to `tesla:pwusage`.
+- **Refresh.** A refresh uses the credentials of the app in the row's
+  `connection_client`, never the current consent app, because a refresh token only
+  works with the client that issued it. A `TeslaClient` without a refresh lease
+  handler does not refresh at all.
+- **Migration is lazy.** Changing `TESLA_CONSENT_APP` moves nobody. A user switches
+  apps only by signing in again, which replaces the connection and the stamp together.
+- **Public key by host.** `/.well-known/appspecific/com.tesla.3p.public-key.pem`
+  answers by `Host`: `pwusage.fm.rodeo` serves the pwusage key, `gridsquirrel.app`
+  serves the Grid Squirrel key once it exists, and any other host or a missing key
+  is a 404. Keys live as string modules in `src/lib/tesla-public-keys/` and are
+  mapped in `teslaPublicKeyPem` (`src/lib/tesla-public-keys.ts`).
+- **Identity comparison.** `npx tsx scripts/compare-tesla-identity.ts <old-id-token-file> <new-id-token-file>`
+  decodes two ID tokens from fresh logins of the same account and prints only
+  `sub equal` and `email equal`, never the values. See `DesignDecisions.md`
+  "Two Tesla apps, lazy migration".
 
 Refresh classification uses HTTP status and allowlisted OAuth codes, never
 message substrings or arbitrary response text. Only 400/401 `invalid_grant` or

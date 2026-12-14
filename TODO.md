@@ -6,6 +6,17 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## Second Tesla app (Grid Squirrel) setup and old app retirement (2026-12-14)
+
+Code is in place (`Authentication.md` "Two Tesla apps"); these manual steps remain:
+
+- [ ] Create the Grid Squirrel app on developer.tesla.com: scopes `openid email offline_access user_data energy_device_data energy_cmds`, allowed origin `https://gridsquirrel.app` plus a beta origin for testing, redirect URIs `<origin>/auth/tesla-callback`.
+- [ ] Generate an EC P-256 key pair (`openssl ecparam -name prime256v1 -genkey -noout -out private.pem && openssl ec -in private.pem -pubout`), keep the private key in the password manager, and commit the public half as a string module `cmd/next-app/src/lib/tesla-public-keys/gridsquirrel.ts`, mapped in `teslaPublicKeyPem` (`src/lib/tesla-public-keys.ts`).
+- [ ] Set `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` on Vercel (all environments) and `TESLA_CONSENT_APP=tesla:gridsquirrel` on beta only.
+- [ ] Run the step 0 comparison on beta (`scripts/compare-tesla-identity.ts`, plus imported site ids) and record the result in `DesignDecisions.md` "Two Tesla apps, lazy migration". If `sub` differs, the accounts plan must match by email plus sites.
+- [ ] At launch, once `gridsquirrel.app` serves the key: register the app for `na` then `eu` (`Authentication.md` "Regional partner registration"), then flip production `TESLA_CONSENT_APP`.
+- [ ] Retire the old app once no `connection_client = 'tesla:pwusage'` users remain (or the rest are told to reconnect); remove its env vars and key afterwards.
+
 ## EV planner forecast lookup (2026-12-12, week-ahead solar)
 
 EV planner forecast lookup misses :30 slots (`charge-planner.ts:211`). It looks up forecast power by
