@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     '*': ['wasm/**', 'public/wasm/**'],
   },
+  // The Tesla public keys are read from disk at request time, so tracing must ship them.
+  outputFileTracingIncludes: {
+    '/.well-known/appspecific/com.tesla.3p.public-key.pem': ['./src/lib/tesla-public-keys/*.pem'],
+  },
   allowedDevOrigins: devPublicOrigin ? [new URL(devPublicOrigin).hostname] : [],
 
   experimental: {
