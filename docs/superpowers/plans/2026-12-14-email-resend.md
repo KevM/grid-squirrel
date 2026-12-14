@@ -4,7 +4,7 @@
 
 **Goal:** A server-side email module that sends transactional mail through Resend, never emails real users outside production, turns Resend's quota errors into a "try again after" time, and keeps Resend contacts in step with accounts. It ships switched off: nothing in the product sends mail until piece 3 calls it.
 
-**Architecture:** New folder `cmd/next-app/src/lib/email/`. `email-config.ts` decides whether an address may be emailed (production: yes; everywhere else: only an allowlist) and holds the sender identity. `send-email.ts` wraps `resend.emails.send` and returns a typed result instead of throwing. `contacts.ts` adds and removes Resend contacts in the broadcast segment with a separate full-access key, and is a logged no-op when that key is unset. Account deletion removes the deleted account's contact. A script sends a test email to check delivery end to end.
+**Architecture:** New folder `cmd/next-app/src/lib/email/`. `email-config.ts` decides whether an address may be emailed (production: yes; everywhere else: only an allowlist) and holds the sender identity. `send-email.ts` wraps `resend.emails.send` and returns a typed result instead of throwing. `contacts.ts` adds and removes Resend contacts in the broadcast segment with a separate full-access key, and is a logged no-op when that key is unset. Account deletion removes the deleted account's contact. A script sends a test email to check delivery end to end. A signed Resend webhook logs what happened to each message after it was accepted (delivered, bounced, complained…), and Axiom monitors alert on failures, quota and bounces.
 
 **Tech Stack:** Next.js 16 (App Router) in `cmd/next-app`, TypeScript, Vitest, `pg`, Resend Node SDK (`resend`, latest 6.x).
 
@@ -253,9 +253,78 @@ Piece 3 calls `addContact` when an email is confirmed. On an email change it cal
 
 - [ ] **Step 7: Commit** `docs(email): runbook, privacy terms and test-send script`.
 
+### Task 6: Delivery observability (Resend webhook and Axiom monitors)
+
+`email.send.*` (Task 2) only says Resend accepted a message. This task records what happened after that: delivered, delayed, bounced, complained, failed, suppressed. "I never got the code" can then be diagnosed in Axiom, and problems alert before users report them.
+
+**Files:**
+- Create: `cmd/next-app/src/lib/email/delivery-events.ts`
+- Create: `cmd/next-app/src/app/api/webhooks/resend/route.ts`
+- Test: `cmd/next-app/src/lib/email/delivery-events.test.ts`, `cmd/next-app/src/app/api/webhooks/resend/route.test.ts`
+- Modify: `cmd/next-app/src/lib/observability.ts` (`TOP_LEVEL_FIELDS`: add `category`)
+- Modify: `docs/operations/observability.md` (Coverage plus the monitors section near line 224), `docs/operations/email.md` (Task 5), `cmd/next-app/README.md`, `TODO.md`
+
+**Interfaces:**
+- Consumes: `EmailCategory` (Task 2); `logEvent`, `observeRoute` (`src/lib/observability.ts`).
+- Produces:
+
+```ts
+export const LOGGED_DELIVERY_TYPES = ['email.delivered', 'email.delivery_delayed', 'email.bounced',
+    'email.complained', 'email.failed', 'email.suppressed'] as const;
+/** Logs one verified Resend event. Returns false for types it ignores (opened, clicked, sent, received…). */
+export function logDeliveryEvent(event: { type: string; created_at?: string; data?: Record<string, unknown> }): boolean;
+```
+
+- [ ] **Step 1: Write the failing tests.**
+  - `delivery-events.test.ts` (mock `../observability`):
+    - `logs a bounce as warn with category, Resend id and bounce type`: `{ type: 'email.bounced', data: { email_id: 'em_1', tags: { category: 'sign_in' }, bounce: { type: 'Permanent', subType: 'General' }, to: ['tester@example.com'], subject: 'Your code is 123456' } }` gives `logEvent('warn', 'email.delivery.bounced', { category: 'sign_in', resendId: 'em_1', bounceType: 'Permanent', bounceSubType: 'General' })`. Assert the exact field object, so `to`, `subject` and `from` can never be logged.
+    - `delivered is info, complained / failed / suppressed are warn, delayed is info`: each maps `email.<x>` to `email.delivery.<x>` (`delivery_delayed` becomes `email.delivery.delayed`).
+    - `broadcast events carry broadcastId and category 'broadcast'` when `data.broadcast_id` is set and no category tag is present.
+    - `an unknown category tag is logged as 'unknown'`: only `EmailCategory` values and `'broadcast'` pass through, so tag text never becomes a free-form log field.
+    - `ignored types return false and log nothing`: `email.opened`, `email.clicked`, `email.sent`, `contact.created`.
+  - `route.test.ts` (mock `resend` so `webhooks.verify` is `mocks.verify`; stub `RESEND_WEBHOOK_SECRET=whsec_test`):
+    - `verifies the raw body with the svix headers and logs the event`: POST a body string with `svix-id`, `svix-timestamp` and `svix-signature` headers. `mocks.verify` is called with `{ payload: <the exact body string>, headers: { id, timestamp, signature }, webhookSecret: 'whsec_test' }`, and the response is 200.
+    - `missing svix headers is 400 and never calls verify`.
+    - `a bad signature (verify throws) is 400` and logs `warn` `email.webhook.rejected` with `{ reason: 'signature' }`.
+    - `missing RESEND_WEBHOOK_SECRET is 503` and logs `error` `email.webhook.unconfigured`, so Resend retries once the secret is set.
+    - `an ignored event type is still 200`, so Resend doesn't retry it.
+
+- [ ] **Step 2: Run** `npx vitest run src/lib/email/delivery-events.test.ts src/app/api/webhooks/resend`. Expected: FAIL.
+
+- [ ] **Step 3: Implement.**
+  - `delivery-events.ts` builds the field object from an allowlist: `category`, `resendId`, `broadcastId`, `bounceType`, `bounceSubType`. It never spreads `data`.
+  - `route.ts` exports `POST = observeRoute('/api/webhooks/resend', …)`. It reads `await request.text()` before anything else; parsing JSON first breaks the signature. It verifies with `new Resend().webhooks.verify(...)`; check the exact signature in the installed `resend` types. Then it calls `logDeliveryEvent`.
+  - `src/proxy.ts` handles `/api/*` without a session check, so the route needs no auth change. Confirm with a request to the dev server (`curl -X POST localhost:3000/api/webhooks/resend` gives 400, not a redirect).
+  - Add `category` to `TOP_LEVEL_FIELDS`: the monitors below filter on it.
+
+- [ ] **Step 4: Run** the tests, then `tsc` and `eslint`. Expected: PASS and clean.
+
+- [ ] **Step 5: Docs and monitors.**
+  - `docs/operations/observability.md`: list the `email.send.*`, `email.contact.*`, `email.delivery.*` and `email.webhook.*` events under Coverage. Add these monitors to the monitor section. Each is an Axiom monitor on the production dataset, `environment == 'production'`:
+
+| Monitor | Condition | Why |
+| --- | --- | --- |
+| Email send failures | any `email.send.failed` or `email.send.unconfigured` in 15 min | key, domain or Resend outage |
+| Email quota | any `email.send.quota-exceeded` | sign-in codes have stopped |
+| Email near daily cap | ≥ 80 `email.send.sent` in the current UTC day | warning before the 100/day cap |
+| Bounces and complaints | any `email.delivery.bounced` (Permanent) or `email.delivery.complained` in 1 h | dead address or spam flagging; protects the sending reputation |
+| Silent non-delivery | `email.send.sent` with no matching `email.delivery.delivered` (same `resendId`) after 30 min | sent but lost or held; also catches a dead webhook |
+| Webhook rejected | any `email.webhook.rejected` or `email.webhook.unconfigured` | secret mismatch, or an endpoint under probing |
+
+  - `docs/operations/email.md`: the webhook URL (`https://<production origin>/api/webhooks/resend`), the events to subscribe to (the six `LOGGED_DELIVERY_TYPES`), and `RESEND_WEBHOOK_SECRET` (Production only; beta sends too little to need it).
+  - README env list: add `RESEND_WEBHOOK_SECRET`.
+  - `TODO.md` manual steps:
+    - create the Resend webhook on the production origin for those six events, and set `RESEND_WEBHOOK_SECRET`;
+    - create the six Axiom monitors after the first week of real volume.
+
+- [ ] **Step 6: Run** the whole-branch verification from Task 5 Step 6 again. Expected: all pass.
+
+- [ ] **Step 7: Commit** `feat(email): log Resend delivery events and document email monitors`.
+
 ## Left for later pieces
 
 - The sign-in code email (subject and body with the code, the `@gridsquirrel.app #123456` line) and the "try again after" screen: piece 3, using `SendEmailResult`.
 - Calling `addContact` on confirmation and on email change, and carrying an unsubscribe across an email change: piece 3.
 - Adding `tesla_email` to `contactEmails`: piece 3, with the column.
+- Acting on a bounce or complaint for a confirmed address (ask the user to confirm it again): piece 3.
 - The move announcement broadcast and loading contacts for it: piece 6.
