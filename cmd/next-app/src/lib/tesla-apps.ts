@@ -45,6 +45,11 @@ export function teslaAppClientId(app: TeslaAppId): string | undefined {
     return process.env[APPS[app].clientIdEnv]?.trim() || undefined;
 }
 
+/** Trimmed client secret, or undefined when unset. Never throws, for pre-flight guards. */
+export function teslaAppSecret(app: TeslaAppId): string | undefined {
+    return process.env[APPS[app].secretEnv]?.trim() || undefined;
+}
+
 /** The app new Tesla consents are made against: `TESLA_CONSENT_APP`, defaulting to the legacy app. */
 export function consentTeslaApp(): TeslaAppId {
     const raw = process.env.TESLA_CONSENT_APP?.trim();

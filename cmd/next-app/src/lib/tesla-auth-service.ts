@@ -75,19 +75,6 @@ const DISCOVERY_TIMEOUT_MS = 5000;
 
 const discoveryCache = new Map<string, { uri: string; fetchedAt: number }>();
 
-/**
- * The OAuth client id as issued, normalized the same way `requireEnv` normalizes it
- * before the exchange sends it. Every audience comparison must use this: a raw
- * `process.env` read disagrees with Tesla's token the moment the configured value has
- * surrounding whitespace, which fails every login as `invalid-id-token`.
- *
- * Returns undefined when unset, because `undefined` is what tells `jsonwebtoken` to skip
- * the audience check - `requireEnv` would make an optional check mandatory.
- */
-function expectedTokenAudience(app: TeslaAppId): string | undefined {
-    return teslaAppClientId(app);
-}
-
 // Discover the correct JWKS endpoint from OpenID Connect discovery, cached per
 // issuer so steady-state logins avoid a network round-trip before the JWKS
 // fetch. Cold-path timeouts live here and on the jwks client, not wrapped
@@ -327,7 +314,7 @@ function getTeslaSigningKeyWithIssuer(
         .catch((err: unknown) => callback(err instanceof Error ? err : new Error(String(err))));
 }
 
-export async function verifyTeslaIdToken(token: string, app: TeslaAppId = LEGACY_TESLA_APP): Promise<jwt.JwtPayload> {
+export async function verifyTeslaIdToken(token: string, app: TeslaAppId): Promise<jwt.JwtPayload> {
     return new Promise((resolve, reject) => {
         const decoded = jwt.decode(token, { complete: true }) as jwt.Jwt | null;
         if (decoded) {
@@ -347,7 +334,7 @@ export async function verifyTeslaIdToken(token: string, app: TeslaAppId = LEGACY
                 return;
             }
         }
-        console.log('[TeslaAuthService] Expected audience (client_id):', expectedTokenAudience(app));
+        console.log('[TeslaAuthService] Expected audience (client_id):', teslaAppClientId(app));
 
         const tokenIssuer = (decoded?.payload as Record<string, unknown>)?.iss as string | undefined;
 
@@ -366,7 +353,9 @@ export async function verifyTeslaIdToken(token: string, app: TeslaAppId = LEGACY
             }),
             {
                 algorithms: ['RS256'],
-                audience: expectedTokenAudience(app),
+                // undefined (client id unset) makes jsonwebtoken skip the audience check;
+                // requireEnv would make an optional check mandatory.
+                audience: teslaAppClientId(app),
                 clockTolerance: 10,
                 issuer: ALLOWED_TESLA_ISSUERS
             },
@@ -620,7 +609,7 @@ export class TeslaAuthService {
             }
 
             // Check audience if configured
-            const expectedAud = expectedTokenAudience(teslaApp);
+            const expectedAud = teslaAppClientId(teslaApp);
             if (expectedAud) {
                 const tokenAud = decodedUnsafe.aud;
                 const audMatch = Array.isArray(tokenAud) ? tokenAud.includes(expectedAud) : tokenAud === expectedAud;

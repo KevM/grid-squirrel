@@ -3,6 +3,7 @@ import {
     consentTeslaApp,
     parseTeslaAppId,
     teslaAppCredentials,
+    teslaAppSecret,
 } from './tesla-apps';
 
 afterEach(() => {
@@ -68,5 +69,14 @@ describe('consentTeslaApp', () => {
         vi.stubEnv('TESLA_CONSENT_APP', 'gridsquirrel');
 
         expect(() => consentTeslaApp()).toThrow(/Unknown TESLA_CONSENT_APP/);
+    });
+});
+
+describe('teslaAppSecret', () => {
+    it('returns the trimmed secret, or undefined when unset or blank, without throwing', () => {
+        vi.stubEnv('TESLA_OAUTH_SECRET', ' old-secret ');
+        expect(teslaAppSecret('tesla:pwusage')).toBe('old-secret');
+        vi.stubEnv('TESLA_GRIDSQUIRREL_SECRET', '  ');
+        expect(teslaAppSecret('tesla:gridsquirrel')).toBeUndefined();
     });
 });

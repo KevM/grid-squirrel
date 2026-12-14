@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { NextRequest, NextResponse } from 'next/server';
 import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
-import { LEGACY_TESLA_APP, teslaAppClientId, teslaAppCredentials } from '@/lib/tesla-apps';
+import { LEGACY_TESLA_APP, teslaAppClientId, teslaAppSecret } from '@/lib/tesla-apps';
 import { TeslaAuthService } from '@/lib/tesla-auth-service';
 import { getAppBaseUrl } from '@/lib/url-utils';
 import { createMobileLoginHandoff } from '@/lib/mobile-login-handoff';
@@ -89,7 +89,7 @@ async function handleGET(request: NextRequest) {
     // support (or has no cookie at all) belongs to the original app.
     const teslaApp = attempt?.teslaApp ?? LEGACY_TESLA_APP;
     const clientId = teslaAppClientId(teslaApp);
-    const clientSecret = hasTeslaAppSecret(teslaApp);
+    const clientSecret = teslaAppSecret(teslaApp);
     if (!clientId || !clientSecret) {
         console.error('[AuthCallback] Missing required Tesla OAuth environment variables', {
             hasClientId: !!clientId,
@@ -242,14 +242,6 @@ async function handleGET(request: NextRequest) {
         redirect(savedCallback);
     } else {
         redirect('/');
-    }
-}
-
-function hasTeslaAppSecret(app: Parameters<typeof teslaAppCredentials>[0]): boolean {
-    try {
-        return !!teslaAppCredentials(app).clientSecret;
-    } catch {
-        return false;
     }
 }
 

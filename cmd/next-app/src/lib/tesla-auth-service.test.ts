@@ -2486,7 +2486,7 @@ describe('verifyTeslaIdToken', () => {
             Buffer.from('not-a-real-signature').toString('base64url')
         ].join('.');
 
-        await expect(verifyTeslaIdToken(token)).rejects.toSatisfy(
+        await expect(verifyTeslaIdToken(token, 'tesla:pwusage')).rejects.toSatisfy(
             (err: unknown) => err instanceof Error && err.name === 'KidNotFoundError'
         );
 
@@ -2545,12 +2545,12 @@ describe('JWKS client lifecycle', () => {
             ? Promise.resolve(discovery(nts + '/keys'))
             : baseDiscovery.promise));
 
-        await verifyTeslaIdToken(token(nts));
-        const baseVerification = verifyTeslaIdToken(token(base));
-        await verifyTeslaIdToken(token(nts));
+        await verifyTeslaIdToken(token(nts), 'tesla:pwusage');
+        const baseVerification = verifyTeslaIdToken(token(base), 'tesla:pwusage');
+        await verifyTeslaIdToken(token(nts), 'tesla:pwusage');
         baseDiscovery.resolve(discovery(base + '/keys'));
         await baseVerification;
-        await verifyTeslaIdToken(token(nts));
+        await verifyTeslaIdToken(token(nts), 'tesla:pwusage');
         expect(lookup.mock.calls).toEqual([
             [nts + '/keys', nts], [nts + '/keys', nts], [base + '/keys', base], [nts + '/keys', nts],
         ]);
@@ -2569,15 +2569,15 @@ describe('JWKS client lifecycle', () => {
             .mockResolvedValueOnce(discovery(nts + '/rotated-keys'));
         vi.stubGlobal('fetch', fetchDiscovery);
 
-        await verifyTeslaIdToken(token(nts));
+        await verifyTeslaIdToken(token(nts), 'tesla:pwusage');
         now += 60 * 60 * 1000;
-        await Promise.all([verifyTeslaIdToken(token(nts)), verifyTeslaIdToken(token(nts))]);
+        await Promise.all([verifyTeslaIdToken(token(nts), 'tesla:pwusage'), verifyTeslaIdToken(token(nts), 'tesla:pwusage')]);
         expect(fetchDiscovery).toHaveBeenCalledTimes(2);
         expect(factory).toHaveBeenCalledTimes(1);
-        await verifyTeslaIdToken(token(nts));
+        await verifyTeslaIdToken(token(nts), 'tesla:pwusage');
         expect(factory).toHaveBeenCalledTimes(1);
         now += 60 * 60 * 1000;
-        await verifyTeslaIdToken(token(nts));
+        await verifyTeslaIdToken(token(nts), 'tesla:pwusage');
         expect(fetchDiscovery).toHaveBeenCalledTimes(4);
         expect(factory).toHaveBeenCalledTimes(2);
         expect(lookup).toHaveBeenLastCalledWith(nts + '/rotated-keys', nts);
@@ -2629,7 +2629,7 @@ describe('JWKS key lookup error mapping', () => {
         ].join('.');
 
         try {
-            await verifyTeslaIdToken(token);
+            await verifyTeslaIdToken(token, 'tesla:pwusage');
             throw new Error('expected verifyTeslaIdToken to reject');
         } catch (err) {
             return err as Error;
@@ -2719,7 +2719,7 @@ describe('jwks client configuration', () => {
             }),
             Buffer.from('sig').toString('base64url'),
         ].join('.');
-        await verifyTeslaIdToken(token).catch(() => undefined);
+        await verifyTeslaIdToken(token, 'tesla:pwusage').catch(() => undefined);
 
         // Read the options through jwks-rsa's own `Options` type rather than an
         // untyped cast: a misnamed option would not typecheck here, so this
