@@ -68,7 +68,7 @@ export default async function RootLayout({
       >
         <ToastProvider>
           <GlobalHeader showStyleGuide={showStyleGuide} />
-          <main id="main-content" tabIndex={-1} className="flex-grow min-h-screen focus:outline-none">
+          <main id="main-content" tabIndex={-1} className="flex-grow min-h-screen has-[>[data-sign-in]]:min-h-0 focus:outline-none">
             <AuthRequiredProvider>
               {children}
             </AuthRequiredProvider>

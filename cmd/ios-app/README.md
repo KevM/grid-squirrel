@@ -1,4 +1,6 @@
-# pwusage for iOS
+# Grid Squirrel for iOS
+
+Grid Squirrel (code name PWUsage).
 
 This directory contains the SwiftUI app source and the XcodeGen specification. The generated `PWUsage.xcodeproj` and target `Info.plist` files are local build inputs and are ignored by git.
 

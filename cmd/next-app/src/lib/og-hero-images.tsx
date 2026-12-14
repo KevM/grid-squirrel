@@ -16,14 +16,14 @@ function publicPng(path: string): string {
     return `data:image/${type};base64,${data.toString('base64')}`;
 }
 
-/** The sign-in page's midday hero (2100×900), filling the card's height and cropped at the sides. */
+/** The brand Horizon hero (2400×1260, 1.905:1), filling the card's height and cropped at the sides. */
 export function homeHeroImage(): ImageResponse {
     const height = HERO_IMAGE_SIZE.height;
-    const width = Math.round((height * 2100) / 900);
+    const width = Math.round((height * 2400) / 1260);
     return new ImageResponse(
         (
             <div style={{ display: 'flex', width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-                <img src={publicPng('home/hero-midday.jpg')} width={width} height={height} alt="" />
+                <img src={publicPng('brand/horizon-hero.png')} width={width} height={height} alt="" />
             </div>
         ),
         HERO_IMAGE_SIZE

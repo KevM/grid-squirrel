@@ -1,4 +1,5 @@
 import type { JSX } from 'react';
+import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
@@ -20,7 +21,7 @@ const messages: Record<ReauthReason, { title: string; body: string }> = {
     },
     'tesla-reconnect': {
         title: 'Reconnect Tesla',
-        body: 'PWUsage lost access to your Tesla account. Sign in with Tesla to reconnect and continue.',
+        body: 'Grid Squirrel lost access to your Tesla account. Sign in with Tesla to reconnect and continue.',
     },
 };
 
@@ -35,9 +36,12 @@ export function SignInRequired({ reason, callbackPath }: SignInRequiredProps): J
                     <h1 className="text-xl font-semibold leading-tight tracking-tight text-foreground">{message.title}</h1>
                     <p className="text-sm text-foreground">{message.body}</p>
                 </div>
-                <a tabIndex={0} href={loginHref} className="block">
-                    <Button renderAs="span">Sign in with Tesla</Button>
-                </a>
+                <div className="space-y-2">
+                    <a tabIndex={0} href={loginHref} className="block" aria-describedby="tesla-consent-note">
+                        <Button renderAs="span">Sign in with Tesla</Button>
+                    </a>
+                    <TeslaConsentNote id="tesla-consent-note" />
+                </div>
                 <form method="post" action="/logout">
                     <Button type="submit" variant="outline">Sign out</Button>
                 </form>

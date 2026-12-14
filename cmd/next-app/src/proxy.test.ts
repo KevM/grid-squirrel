@@ -102,7 +102,7 @@ describe('proxy middleware', () => {
             expect(res.headers.get('cache-control')).toBe('private, no-store');
             expect(mocks.checkRefreshNeeded).not.toHaveBeenCalled();
             await expect(res.json()).resolves.toEqual({
-                error: 'Update PWUsage to continue.',
+                error: 'Update Grid Squirrel to continue.',
                 code: 'APP_UPDATE_REQUIRED',
                 minVersion: '1.2.0+5',
                 storeUrl: 'https://testflight.apple.com',
@@ -120,7 +120,7 @@ describe('proxy middleware', () => {
 
             expect(res.status).toBe(426);
             await expect(res.json()).resolves.toEqual({
-                error: 'Update PWUsage to continue.',
+                error: 'Update Grid Squirrel to continue.',
                 code: 'APP_UPDATE_REQUIRED',
                 minVersion: '2.0.0',
                 storeUrl: 'https://apps.apple.com/app/id123456789',
@@ -167,6 +167,34 @@ describe('proxy middleware', () => {
             const res = await proxy(req);
 
             expect(res.status).toBe(200);
+        });
+    });
+
+    describe('?via=gridsquirrel on non-marketing routes', () => {
+        const compare = async (path: string) => {
+            const plain = await proxy(new NextRequest(`https://pwusage.test${path}`));
+            const sep = path.includes('?') ? '&' : '?';
+            const via = await proxy(new NextRequest(`https://pwusage.test${path}${sep}via=gridsquirrel`));
+            expect(via.status).toBe(plain.status);
+            expect([...via.headers.entries()]).toEqual([...plain.headers.entries()]);
+        };
+
+        it('treats /login?via=gridsquirrel like /login', async () => {
+            await compare('/login');
+        });
+
+        it('treats an /oauth/authorize request with via like one without', async () => {
+            await compare('/oauth/authorize?client_id=abc&redirect_uri=https%3A%2F%2Fx.test%2Fcb&state=s');
+        });
+
+        it('does not leak via into a refreshed-cookie response', async () => {
+            mocks.checkRefreshNeeded.mockResolvedValue('refreshed');
+            const res = await proxy(new NextRequest('https://pwusage.test/login?via=gridsquirrel', {
+                headers: { cookie: 'site_auth=t' },
+            }));
+            expect(res.status).toBe(200);
+            expect(res.headers.get('location')).toBeNull();
+            expect(res.cookies.get('site_auth')?.value).toBe('refreshed');
         });
     });
 });

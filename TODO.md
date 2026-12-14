@@ -6,6 +6,16 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## Grid Squirrel rename, step 2 (2026-12-13)
+
+Spec: [docs/superpowers/specs/2026-12-13-grid-squirrel-rename-design.md](docs/superpowers/specs/2026-12-13-grid-squirrel-rename-design.md).
+Do before the public App Store launch.
+
+- [ ] **Own accounts and the domain move:** set up our own accounts and move the app to `gridsquirrel.app`.
+- [ ] **Remove the transition copy:** delete web `TRANSITION_COPY` and iOS `Brand.Transition` once the domain move lands.
+- [ ] **Reverse the Cloudflare redirect:** the 302 from `gridsquirrel.app` / `getgridsquirrel.com` to `pwusage.fm.rodeo`
+  flips so the old address redirects to the new one.
+
 ## EV planner forecast lookup (2026-12-12, week-ahead solar)
 
 EV planner forecast lookup misses :30 slots (`charge-planner.ts:211`). It looks up forecast power by

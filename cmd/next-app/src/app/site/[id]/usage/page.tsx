@@ -18,8 +18,9 @@ import { PageBreadcrumbs } from '@/components/PageBreadcrumbs';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { BRAND_NAME } from '@/lib/brand';
 
-export const metadata: Metadata = { title: 'Estimated Monthly Bill | Powerwall Usage' };
+export const metadata: Metadata = { title: `Estimated Monthly Bill | ${BRAND_NAME}` };
 
 export const dynamic = 'force-dynamic';
 

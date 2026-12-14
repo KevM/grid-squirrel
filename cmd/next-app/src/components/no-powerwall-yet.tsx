@@ -2,6 +2,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
+import batteryEvening from '../../public/about/battery-evening.webp';
 
 export function NoPowerwallYet() {
     return (
@@ -11,12 +12,12 @@ export function NoPowerwallYet() {
             bodyClassName="space-y-4"
         >
             <p className="text-sm text-blue-900/90 dark:text-blue-100/90">
-                You are logged in, but your account has no Powerwall or other Tesla Energy site yet. Powerwall Usage is built to help you see your home energy use and save money by using your battery when rates are high on a Time of Use rate plan.
+                You are logged in, but your account has no Powerwall or other Tesla Energy site yet. Grid Squirrel is built to help you see your home energy use and save money by using your battery when rates are high on a Time of Use rate plan.
             </p>
 
             <div className="mx-auto w-full max-w-md overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
                 <Image
-                    src="/about/battery-evening.webp"
+                    src={batteryEvening}
                     alt="Evening: a Powerwall on the wall of the house powers the home while the grid sits idle."
                     width={1280}
                     height={960}
@@ -31,7 +32,7 @@ export function NoPowerwallYet() {
             <div className="flex justify-center">
                 <Link tabIndex={0} href="/about">
                     <Button renderAs="span" variant="primary">
-                        Learn how pwusage saves money
+                        Learn how Grid Squirrel saves money
                     </Button>
                 </Link>
             </div>

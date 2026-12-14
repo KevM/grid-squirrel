@@ -47,7 +47,7 @@ async function handleDELETE(request: NextRequest): Promise<NextResponse> {
 
     if (result.status === 'needs_reconnect') {
         return jsonError(
-            'Reconnect Tesla so pwusage can restore your Powerwall backup reserve, then try again. Your account was not deleted.',
+            'Reconnect Tesla so Grid Squirrel can restore your Powerwall backup reserve, then try again. Your account was not deleted.',
             409,
             'TESLA_CONNECTION_REQUIRED',
         );

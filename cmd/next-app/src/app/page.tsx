@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import { observePage } from '@/lib/observability';
 import { APP_TITLE, DEFAULT_DESCRIPTION, socialMetadata } from '@/lib/social-metadata';
 import { cookies } from 'next/headers';
+import Image from 'next/image';
 import Link from 'next/link';
-import { getImageProps } from 'next/image';
 import { redirect } from 'next/navigation';
 import { getAuthorizedSites } from '@/lib/auth-checks';
 import { resolveReauthReason } from '@/lib/reauth';
@@ -11,8 +11,8 @@ import { SignInRequired } from '@/components/auth/SignInRequired';
 import { AnnouncementRepo } from '@/lib/announcement-repo';
 import { LoginAnnouncement } from '@/components/LoginAnnouncement';
 import { Button } from '@/components/ui/Button';
-import { PageShell } from '@/components/ui/PageShell';
-import { SectionCard } from '@/components/ui/SectionCard';
+import { RedirectBanner } from '@/components/brand/RedirectBanner';
+import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
 
 // Force dynamic rendering to always fetch fresh data
 export const dynamic = 'force-dynamic';
@@ -31,66 +31,32 @@ export default observePage('/', async function Home() {
   if (!siteAuthToken) {
     // Only the login screen shows the announcement.
     const latestAnnouncement = await new AnnouncementRepo().getLatest();
-    const heroCommon = {
-      alt: 'A home with rooftop solar and a Powerwall',
-      width: 2100,
-      height: 900,
-      sizes: '(max-width: 896px) 100vw, 896px',
-    };
-    const {
-      props: { srcSet: darkHeroSrcSet },
-    } = getImageProps({ ...heroCommon, src: '/home/hero-evening.jpg' });
-    const {
-      props: { srcSet: lightHeroSrcSet, alt: heroAlt, ...lightHeroRest },
-    } = getImageProps({ ...heroCommon, src: '/home/hero-midday.jpg' });
     return (
-      <div className="bg-bg-muted/30">
-        <PageShell
-          maxWidth="4xl"
-          padding="relaxed"
-          className="flex items-center justify-center"
-        >
-          <div className="w-full space-y-6">
-            <SectionCard bodyClassName="flex flex-col items-center gap-6 text-center">
-              <h1 className="text-3xl font-bold tracking-tight text-primary sm:text-4xl">
-                Powerwall Usage
-              </h1>
-              <picture className="block w-full">
-                <source media="(prefers-color-scheme: dark)" srcSet={darkHeroSrcSet} />
-                <img
-                  {...lightHeroRest}
-                  srcSet={lightHeroSrcSet}
-                  alt={heroAlt}
-                  loading="eager"
-                  fetchPriority="high"
-                  className="block w-full h-auto rounded-md"
-                />
-              </picture>
-              <p className="max-w-xl text-lg text-gray-700 dark:text-gray-300">
-                Time your heavy energy use for when grid power is cheapest, and save your battery for when rates spike.
+      <div data-sign-in className="flex min-h-[calc(100svh-4.5rem)] flex-col bg-linear-to-b from-[#e4f5ff] to-[#f5f2ff] dark:from-[#091433] dark:to-slate-950">
+        <RedirectBanner />
+        <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center px-4 py-10">
+          <section className="w-full overflow-hidden rounded-3xl bg-white text-center text-slate-950 shadow-sm ring-1 ring-black/5 dark:bg-slate-900 dark:text-white dark:ring-white/10">
+            <Image unoptimized src="/brand/solar-home.svg" alt="" width={480} height={176} loading="eager" className="h-auto w-full" />
+            <div className="px-6 py-6 sm:px-9">
+              <h1 className="text-3xl font-semibold tracking-tight">Welcome</h1>
+              <p className="mt-2 text-balance text-slate-700 dark:text-slate-300">
+                Sign in to see your energy use and what it costs.
               </p>
-              <div className="flex flex-col items-center gap-3 sm:flex-row">
-                <a tabIndex={0} href="/login">
-                  <Button renderAs="span" size="lg">
-                    Login with Tesla
-                  </Button>
-                </a>
-                <Link tabIndex={0} href="/about">
-                  <Button renderAs="span" size="lg" variant="outline">
-                    Learn More
-                  </Button>
-                </Link>
-              </div>
-              <Link tabIndex={0} href="/ios" className="text-sm font-medium text-primary underline-offset-4 hover:underline">
-                New: the pwusage iPhone app is in beta. Join on TestFlight →
-              </Link>
-            </SectionCard>
-
-            <div className="flex justify-center">
-              <LoginAnnouncement announcement={latestAnnouncement} />
+              <a tabIndex={0} href="/login" aria-describedby="tesla-consent-note" className="mt-6 block rounded-md">
+                <Button renderAs="span" size="lg" className="w-full dark:bg-cyan-200 dark:text-slate-950">
+                  Sign in with Tesla
+                </Button>
+              </a>
+              <TeslaConsentNote id="tesla-consent-note" className="mt-3 text-balance" />
             </div>
-          </div>
-        </PageShell>
+          </section>
+          <nav aria-label="Sign-in links" className="mt-4 flex flex-wrap justify-center gap-x-6 text-sm font-medium text-slate-700 dark:text-slate-300">
+            <Link tabIndex={0} href="/privacy" className="py-3 hover:underline">Privacy</Link>
+            <Link tabIndex={0} href="/ios" className="py-3 hover:underline">iPhone app</Link>
+            <Link tabIndex={0} href="/support" className="py-3 hover:underline">Support</Link>
+          </nav>
+          <LoginAnnouncement announcement={latestAnnouncement} />
+        </div>
       </div>
     );
   }

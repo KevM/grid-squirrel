@@ -71,7 +71,7 @@ export function SiteSetup({ siteId }: SiteSetupProps) {
         <Dialog onClose={() => {}} dismissible={false} labelledBy={`${id}-title`} className="max-w-lg p-8">
             <div className="space-y-6">
                 <div>
-                    <h2 id={`${id}-title`} className="text-2xl font-bold mb-2">Welcome to Powerwall Usage</h2>
+                    <h2 id={`${id}-title`} className="text-2xl font-bold mb-2">Welcome to Grid Squirrel</h2>
                     <p className="text-sm text-gray-600 dark:text-gray-400">
                         Confirm your billing cycle to open your dashboard. History loads in the background.
                     </p>

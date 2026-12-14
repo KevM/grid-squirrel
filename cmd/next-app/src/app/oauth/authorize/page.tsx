@@ -21,8 +21,10 @@ import {
     validateRedirectUri,
 } from '@/lib/oauth/validation';
 import { getAppBaseUrl } from '@/lib/url-utils';
+import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
+import { BRAND_NAME } from '@/lib/brand';
 
-export const metadata: Metadata = { title: 'Connect an App | Powerwall Usage' };
+export const metadata: Metadata = { title: `Connect an App | ${BRAND_NAME}` };
 
 const SCOPE_DESCRIPTIONS: Record<OAuthScope, string> = {
     'billing:read': 'Read your current bill, rate plan, export cushion, and Smart Shift outlook',
@@ -130,7 +132,7 @@ export default async function OAuthAuthorizePage({
     if (!user) {
         return (
             <PageShell maxWidth="md">
-                <PageHeader title="Connect to PWUsage" titleTag="h1" />
+                <PageHeader title="Connect to Grid Squirrel" titleTag="h1" />
                 <Card>
                     <CardHeader>
                         <CardTitle>Sign in with your Tesla account to connect your Powerwall to {client.clientName}</CardTitle>
@@ -138,15 +140,17 @@ export default async function OAuthAuthorizePage({
                     <CardContent className="space-y-4">
                         <ClientIdentityNotice identity={identity} />
                         <P>
-                            PWUsage uses your Tesla account to read your Powerwall energy data and rate plan, then lets you choose which home to share.
+                            Grid Squirrel uses your Tesla account to read your Powerwall energy data and rate plan, then lets you choose which home to share.
                         </P>
                         <Link
                             tabIndex={0}
                             href={`/login?callback=${encodeURIComponent(authorizePath)}`}
                             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+                            aria-describedby="tesla-consent-note"
                         >
                             Continue with Tesla
                         </Link>
+                        <TeslaConsentNote id="tesla-consent-note" />
                     </CardContent>
                 </Card>
             </PageShell>

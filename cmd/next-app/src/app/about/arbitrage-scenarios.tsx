@@ -1,9 +1,13 @@
-import Image from 'next/image';
+import Image, { type StaticImageData } from 'next/image';
+import gridMidday from '../../../public/about/grid-midday.webp';
+import gridEvening from '../../../public/about/grid-evening.webp';
+import batteryMidday from '../../../public/about/battery-midday.webp';
+import batteryEvening from '../../../public/about/battery-evening.webp';
 
 import { Card, CardBody } from '@/components/ui/Card';
 
 interface Frame {
-    src: string;
+    src: StaticImageData;
     alt: string;
 }
 
@@ -17,8 +21,8 @@ const SCENARIOS: Scenario[] = [
     {
         title: 'Without a battery',
         frames: [
-            { src: '/about/grid-midday.webp', alt: 'Midday: extra solar flows from the house out to the grid.' },
-            { src: '/about/grid-evening.webp', alt: 'Evening: the house draws power back from the grid.' },
+            { src: gridMidday, alt: 'Midday: extra solar flows from the house out to the grid.' },
+            { src: gridEvening, alt: 'Evening: the house draws power back from the grid.' },
         ],
         body: (
             <>
@@ -30,8 +34,8 @@ const SCENARIOS: Scenario[] = [
     {
         title: 'With a Powerwall',
         frames: [
-            { src: '/about/battery-midday.webp', alt: 'Midday: extra solar fills a battery on the wall of the house.' },
-            { src: '/about/battery-evening.webp', alt: 'Evening: the battery powers the house while the grid sits idle.' },
+            { src: batteryMidday, alt: 'Midday: extra solar fills a battery on the wall of the house.' },
+            { src: batteryEvening, alt: 'Evening: the battery powers the house while the grid sits idle.' },
         ],
         body: (
             <>
@@ -52,7 +56,7 @@ export function ArbitrageScenarios() {
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         {scenario.frames.map((frame) => (
                             <Image
-                                key={frame.src}
+                                key={frame.alt}
                                 src={frame.src}
                                 alt={frame.alt}
                                 width={1280}

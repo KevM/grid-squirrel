@@ -21,7 +21,7 @@ export function MobileAppCallout() {
                         className="h-12 w-12 shrink-0 rounded-xl shadow-sm"
                     />
                     <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
-                        Powerwall Usage for iPhone and iPad
+                        App for iPhone and iPad
                     </h2>
                 </div>
                 <p className="text-gray-700 dark:text-gray-300">
@@ -39,7 +39,7 @@ export function MobileAppCallout() {
             <div className="relative h-[19.25rem] w-56 shrink-0 self-center overflow-hidden sm:self-end">
                 <PhoneFrame
                     src="/ios/home.png"
-                    alt="The Powerwall Usage Home screen showing live solar, Home, grid and Powerwall power"
+                    alt="The Grid Squirrel Home screen showing live solar, Home, grid and Powerwall power"
                     sizes="14rem"
                     className="absolute inset-x-0 top-0 w-56"
                 />

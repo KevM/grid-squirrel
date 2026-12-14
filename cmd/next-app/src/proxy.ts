@@ -23,7 +23,7 @@ export async function proxy(request: NextRequest) {
         if (versionCheck.required) {
             return NextResponse.json(
                 {
-                    error: 'Update PWUsage to continue.',
+                    error: 'Update Grid Squirrel to continue.',
                     code: 'APP_UPDATE_REQUIRED',
                     minVersion: versionCheck.minVersion,
                     storeUrl: resolveIosAppStoreUrl(process.env.IOS_APP_STORE_URL),

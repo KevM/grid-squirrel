@@ -18,7 +18,7 @@ const setupNotice = z.object({
     missingTariff: z.boolean(),
     missingBillingStartDay: z.boolean(),
     message: z.string(),
-    settingsUrl: z.string().describe('Where the owner finishes setup in PWUsage.'),
+    settingsUrl: z.string().describe('Where the owner finishes setup in Grid Squirrel.'),
 }).describe('Present only when the rate plan or billing start day is not set up; costs are unreliable until it is.');
 
 const loadTimingPeriod = z.object({

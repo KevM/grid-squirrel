@@ -7,11 +7,19 @@ vi.mock('@/lib/oauth/client-resolver', () => ({
     resolveOAuthClient: (...args: unknown[]) => mockResolveOAuthClient(...args),
 }));
 
+import { TRANSITION_COPY } from '@/lib/brand';
 import NoSitesPage from './page';
 
 describe('NoSitesPage', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+    });
+
+    it.each(['no-products', 'no-access'])('shows the Tesla consent note under the plain sign-in link (%s)', async (reason) => {
+        const element = await NoSitesPage({ searchParams: Promise.resolve({ reason }) });
+        const html = renderToStaticMarkup(element);
+        expect(html).toContain(TRANSITION_COPY.signInNote);
+        expect(html).toContain('aria-describedby="tesla-consent-note"');
     });
 
     it('renders switch_account=1 and validated cancel link for /oauth/authorize callback', async () => {

@@ -1,6 +1,9 @@
 import Link from 'next/link';
 
-import { PageHeader } from '@/components/ui/PageHeader';
+import { SmartShiftSample } from '@/components/brand/smart-shift-sample';
+import { BatterySection } from '@/components/brand/battery-section';
+import { BrandHero } from '@/components/brand/brand-hero';
+import { RedirectBanner } from '@/components/brand/RedirectBanner';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 
@@ -15,15 +18,18 @@ export const revalidate = 3600;
 export default function AboutPage() {
     const sampleBill = buildSampleBillModel(new Date());
     return (
+        <>
+        <RedirectBanner />
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
-            <PageHeader title="About Powerwall Usage" className="mb-8" />
-
             <div className="space-y-8">
+                <BrandHero subline="Time your heavy energy use for when grid power is cheapest, and save your battery for when rates spike." />
+
                 <p className="text-xl text-gray-700 dark:text-gray-200">
-                    Powerwall Usage helps you save money with a Powerwall on a Time of Use rate plan. Time your heavy energy
-                    use for when grid power is cheapest, and save your battery for when rates spike. If you have solar, the
-                    savings get even better.
+                    On a Time of Use plan, your battery can store cheaper power for peak hours.
+                    If you have solar, you can also save midday sunshine for the evening.
                 </p>
+
+                <BatterySection />
 
                 <SectionCard title="Time of Use rate plans">
                     <div className="space-y-6 text-gray-700 dark:text-gray-300">
@@ -36,19 +42,20 @@ export default function AboutPage() {
                         <p>
                             A Powerwall turns that difference into savings. It stores energy when grid power is cheap, or
                             from your solar panels, and powers your home during Peak instead of the grid. That is{' '}
-                            <strong>energy arbitrage</strong>, and it is where Powerwall Usage helps the most.
+                            <strong>energy arbitrage</strong>.
                         </p>
 
                         <ArbitrageScenarios />
 
                         <p>
-                            The trick is knowing when to store, when to use the battery and when to run heavy jobs.{' '}
-                            <strong>Powerwall Usage helps you work that out.</strong>
+                            Smart Shift uses your rates to find a cheaper time to run the dishwasher or charge your car.
                         </p>
                     </div>
                 </SectionCard>
 
-                <SectionCard title="How Powerwall Usage helps">
+                <SmartShiftSample />
+
+                <SectionCard title="How it works">
                     <FeatureGrid bill={sampleBill} />
                 </SectionCard>
 
@@ -75,5 +82,6 @@ export default function AboutPage() {
                 </section>
             </div>
         </PageShell>
+        </>
     );
 }

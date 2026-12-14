@@ -7,8 +7,10 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { Button } from '@/components/ui/Button';
 import { safeInternalPath, isIOSUserAgent } from './continue-logic';
 import { CameraScanInfographic } from './CameraScanInfographic';
+import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
+import { BRAND_NAME } from '@/lib/brand';
 
-export const metadata: Metadata = { title: 'Sign In to Continue | Powerwall Usage' };
+export const metadata: Metadata = { title: `Sign In to Continue | ${BRAND_NAME}` };
 
 export const dynamic = 'force-dynamic';
 
@@ -49,9 +51,12 @@ export default async function ContinuePage({
       <SectionCard className="w-full" title="Sign in to continue" description="We couldn't find your session on this device.">
         <div className="space-y-6">
           {/* Primary path: just sign in. */}
-          <a tabIndex={0} href={signInHref} className="block">
-            <Button renderAs="span" className="w-full sm:w-auto">Sign in</Button>
-          </a>
+          <div className="space-y-2">
+            <a tabIndex={0} href={signInHref} className="block" aria-describedby="tesla-consent-note">
+              <Button renderAs="span" className="w-full sm:w-auto">Sign in</Button>
+            </a>
+            <TeslaConsentNote id="tesla-consent-note" />
+          </div>
 
           {/* Secondary: for folks who expected to already be signed in. */}
           <div className="space-y-3 border-t border-gray-100 pt-5 dark:border-slate-800">

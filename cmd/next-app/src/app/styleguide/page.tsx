@@ -40,7 +40,7 @@ export default function StyleGuidePage() {
                     Design System & Style Guide
                 </H1>
                 <P>
-                    A living documentation of the core atomic components and theme configurations across the Pwusage app.
+                    A living documentation of the core atomic components and theme configurations across the Grid Squirrel app.
                 </P>
             </div>
 

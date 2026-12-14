@@ -23,7 +23,7 @@ export function ClientIdentityNotice({ identity }: { identity: ClientIdentity })
             ) : (
                 <p>
                     <span className="font-semibold">Unverified app.</span>{' '}
-                    PWUsage can’t confirm who made “{identity.name}”. Only continue if you started this connection.
+                    Grid Squirrel can’t confirm who made “{identity.name}”. Only continue if you started this connection.
                 </p>
             )}
             <p>
