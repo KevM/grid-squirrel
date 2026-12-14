@@ -167,6 +167,34 @@ describe('TeslaTokenRepo refresh persistence', () => {
         tokenRepo = new TeslaTokenRepo();
     });
 
+    it('names the issuing Tesla app on refresh events and the token exchange', async () => {
+        const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+        queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: 'old-token', refresh_token: 'old-refresh', connection_client: 'tesla:gridsquirrel' }] });
+        queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
+        refreshAccessTokenMock.mockResolvedValueOnce({ access_token: 'new-access', refresh_token: 'new-refresh' });
+
+        await tokenRepo.getLockedUserRefreshHandler('user-1').refreshHandler('old-refresh');
+
+        const event = (name: string) => info.mock.calls.find(call => call[0] === name)?.[1];
+        expect(event('tesla.refresh.started')).toMatchObject({ teslaApp: 'tesla:gridsquirrel' });
+        expect(event('tesla.refresh.succeeded')).toMatchObject({ teslaApp: 'tesla:gridsquirrel' });
+        expect(refreshAccessTokenMock.mock.calls.at(-1)?.[2]).toMatchObject({ teslaApp: 'tesla:gridsquirrel' });
+        info.mockRestore();
+    });
+
+    it('names an unknown connection client on the failed event', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        vi.spyOn(console, 'info').mockImplementation(() => undefined);
+        queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: 'old-token', refresh_token: 'old-refresh', connection_client: 'tesla:retired' }] });
+        queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
+
+        await expect(tokenRepo.getLockedUserRefreshHandler('user-1').refreshHandler('old-refresh')).rejects.toThrow();
+
+        const failed = warn.mock.calls.find(call => call[0] === 'tesla.refresh.failed')?.[1];
+        expect(failed).toMatchObject({ teslaApp: 'tesla:retired', outcome: 'not_dispatched' });
+        vi.restoreAllMocks();
+    });
+
     it('refresh persists new tokens with credential and lease guards', async () => {
         queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: 'old-token', refresh_token: 'old-refresh', connection_client: 'tesla:pwusage' }] });
         queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
