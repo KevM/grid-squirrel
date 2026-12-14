@@ -136,6 +136,30 @@ export class SmartShiftJobsRepo {
      * Deleting all jobs later returns `[]` without re-seeding.
      */
     async listOrSeed(siteId: string): Promise<SiteLoadProfile[]> {
+        // Fast read path: avoid checking out a dedicated client and taking a Site FOR UPDATE
+        // write lock on the common case where starter jobs were already seeded.
+        const fastRes = await this.db.query<
+            { load_profiles_seeded_at: Date | string | null } & Partial<RawSiteLoadProfileRow>
+        >(
+            `SELECT s.load_profiles_seeded_at,
+                    p.id, p.site_id, p.name, p.kind, p.energy_kwh, p.duration_hours,
+                    p.car_settings, p.size, p.action_verb, p.symbol, p.sort_order,
+                    p.is_selected, p.is_last_ev, p.created_at, p.updated_at
+             FROM "Site" s
+             LEFT JOIN "SiteLoadProfile" p ON p.site_id = s.id
+             WHERE s.id = $1
+             ORDER BY p.sort_order ASC, p.created_at ASC`,
+            [siteId],
+        );
+        if (fastRes.rows.length === 0) {
+            return [];
+        }
+        if (fastRes.rows[0].load_profiles_seeded_at !== null) {
+            return fastRes.rows
+                .filter((row): row is RawSiteLoadProfileRow & { load_profiles_seeded_at: Date | string } => row.id != null)
+                .map(mapRow);
+        }
+
         const client = await this.db.connect();
         try {
             await client.query('BEGIN');

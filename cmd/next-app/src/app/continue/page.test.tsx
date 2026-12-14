@@ -10,6 +10,8 @@ vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: getUserMock }));
 vi.mock('next/navigation', () => ({ redirect: redirectMock }));
 vi.mock('next/headers', () => ({ headers: headersMock }));
 
+import { renderToStaticMarkup } from 'react-dom/server';
+import { TRANSITION_COPY } from '@/lib/brand';
 import ContinuePage from './page';
 
 const props = (to?: string) => ({ searchParams: Promise.resolve({ to }) }) as never;
@@ -37,5 +39,12 @@ describe('ContinuePage', () => {
     const el = await ContinuePage(props('/site/1/live?action=park'));
     expect(el).toBeTruthy();
     expect(redirectMock).not.toHaveBeenCalled();
+  });
+
+  it('shows the Tesla consent note linked to the sign-in action', async () => {
+    getUserMock.mockResolvedValue(null);
+    const html = renderToStaticMarkup(await ContinuePage(props('/site/1')));
+    expect(html).toContain(TRANSITION_COPY.signInNote);
+    expect(html).toContain('aria-describedby="tesla-consent-note"');
   });
 });

@@ -14,6 +14,7 @@ import { readProjectionSchedule, readProjectionTariffIds } from '@/lib/projectio
 import { Schedule } from '@/lib/schedule';
 import { buildLoadTimingTimeline } from '@/lib/load-timing-timeline';
 import { matchesMobileBillConfiguration, readCurrentMobileSite, readMobileBillConfiguration, readMobileBillRevision } from '@/lib/mobile-bill-revision';
+import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
 import { getSiteReattributionStatus } from '@/lib/tariff-reattribution';
 import { refreshTodayData } from '@/lib/today-refresh';
 import { logEvent } from '@/lib/observability';
@@ -90,16 +91,19 @@ async function readCurrentBillingInternal(siteId: string, {
     const cycleEnd = getNextCycleStart(billingDay, cycleStart, site.timezone);
     // Every caller's load timing walks days ahead, so each needs the plans in effect then, and
     // its revision must change when a future plan is edited.
-    const projection = await readProjectionSchedule(
-        site,
-        new Date(Math.min(includeOutlook ? +cycleStart : +now, +now - TIMELINE_LOOKBACK_MS)),
-        loadTimingHorizonEnd(now, cycleEnd, Boolean(currentConfig), loadTimingHorizonDays),
-    );
+    const [projection, beforeReattribution, beforeHistory] = await Promise.all([
+        readProjectionSchedule(
+            site,
+            new Date(Math.min(includeOutlook ? +cycleStart : +now, +now - TIMELINE_LOOKBACK_MS)),
+            loadTimingHorizonEnd(now, cycleEnd, Boolean(currentConfig), loadTimingHorizonDays),
+        ),
+        currentConfig ? getSiteReattributionStatus(siteId) : Promise.resolve(undefined),
+        currentConfig ? readMobileHistoryRevision(siteId, cycleStart, cycleEnd) : Promise.resolve(undefined),
+    ]);
     const schedule = projection.schedule;
-    const beforeReattribution = currentConfig ? await getSiteReattributionStatus(siteId) : undefined;
     const before = currentConfig
         ? await readMobileBillRevision(site, currentConfig, schedule, cycleStart, cycleEnd, now, includeOutlook,
-            beforeReattribution, projection.selections)
+            beforeReattribution, projection.selections, beforeHistory)
         : null;
     if (before && acceptRevision?.(before, energyDataThrough)) {
         return { status: 'unchanged', revision: before, energyDataThrough: energyDataThrough ?? null };
@@ -117,15 +121,16 @@ async function readCurrentBillingInternal(siteId: string, {
     let revision: string | undefined;
     if (before && billing.status === 'complete') {
         try {
-            const [afterConfig, afterReattribution, afterSelections] = await Promise.all([
+            const [afterConfig, afterReattribution, afterSelections, afterHistory] = await Promise.all([
                 readMobileBillConfiguration(siteId),
                 getSiteReattributionStatus(siteId),
                 readProjectionTariffIds(site, projection.dates),
+                readMobileHistoryRevision(siteId, cycleStart, cycleEnd),
             ]);
             tariffReattribution = afterReattribution;
             const after = afterConfig && matchesMobileBillConfiguration(site, afterConfig)
                 ? await readMobileBillRevision(site, afterConfig, schedule, cycleStart, cycleEnd, now, includeOutlook,
-                    afterReattribution, afterSelections)
+                    afterReattribution, afterSelections, afterHistory)
                 : null;
             // A writer may commit between the validator read and billing.
             // In that case the response must not authorize later reuse.

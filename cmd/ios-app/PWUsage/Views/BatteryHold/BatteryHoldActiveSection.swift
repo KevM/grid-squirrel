@@ -37,7 +37,8 @@ struct BatteryHoldActiveSection: View {
                 case .available:
                     Button("Show on Lock Screen", action: onShowLiveActivity).disabled(!canShowLiveActivity)
                 case .disabled:
-                    Text("Turn on Live Activities for pwusage in Settings to follow Battery Saver on your Lock Screen.")
+                    Text("Turn on Live Activities for \(Brand.name) in Settings "
+                        + "to follow Battery Saver on your Lock Screen.")
                         .foregroundStyle(.secondary)
                 }
                 if liveActivity != .disabled, let limit = BatteryHoldPresentation.liveActivityLimitText(hold, at: now) {

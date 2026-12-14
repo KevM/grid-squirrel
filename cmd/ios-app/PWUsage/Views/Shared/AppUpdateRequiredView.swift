@@ -12,7 +12,7 @@ struct AppUpdateRequiredView: View {
         if let message = requirement.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty {
             return message
         }
-        return "A newer version of PWUsage is required to continue."
+        return "A newer version of \(Brand.name) is required to continue."
     }
 
     private var updateURL: URL? {
@@ -26,7 +26,7 @@ struct AppUpdateRequiredView: View {
                 .foregroundStyle(Color.emphasis)
                 .accessibilityHidden(true)
 
-            Text("Update PWUsage")
+            Text("Update \(Brand.name)")
                 .font(.title2.bold())
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
@@ -84,7 +84,7 @@ struct AppUpdateRequiredView: View {
         requirement: AppUpdateRequirement(
             minVersion: "1.2.0+5",
             storeURL: URL(string: "https://testflight.apple.com"),
-            message: "Update PWUsage to continue."
+            message: "Update \(Brand.name) to continue."
         ),
         onCheckAgain: {}
     )

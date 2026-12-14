@@ -63,7 +63,7 @@ enum RatePlanReviewPresentation {
     static let restoreActionTitle = "Restore Original Tesla Rate Plan"
     static let acknowledgementLabel = "I reviewed these changes"
     static let verificationLabel = "I checked these details against my utility bill"
-    static let powerwallWarning = "This changes the rates PWUsage uses for bills and savings estimates. "
+    static let powerwallWarning = "This changes the rates \(Brand.name) uses for bills and savings estimates. "
         + "Your Powerwall will continue using the plan saved in Tesla. Check the prices, time periods, "
         + "export rates, and effective date against your utility bill."
     static let referenceNote = "This changes only the fixed comparison plan used for savings. "

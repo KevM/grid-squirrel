@@ -295,7 +295,7 @@ private struct RatePlanAiHandoffReviewSheet: View {
         Section {
             if !preview.actualPreviews.isEmpty {
                 Text(
-                    "This changes the rates PWUsage uses for bills and savings estimates. " +
+                    "This changes the rates \(Brand.name) uses for bills and savings estimates. " +
                         "Your Powerwall will continue using the plan saved in Tesla."
                 )
                 .font(.subheadline)

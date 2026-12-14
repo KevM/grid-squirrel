@@ -254,13 +254,13 @@ export function buildRatePlanAiHandoffMarkdown(
   };
 
   const lines: string[] = [
-    '# PWUsage Rate Plan Cross-Check for Your AI Assistant',
+    '# Grid Squirrel Rate Plan Cross-Check for Your AI Assistant',
     '',
     '## Instructions for the AI Assistant',
     '',
-    'You are helping a homeowner verify and update their electric utility rate plans in **PWUsage** (a Tesla Powerwall energy monitoring and savings app).',
+    'You are helping a homeowner verify and update their electric utility rate plans in **Grid Squirrel** (a Tesla Powerwall energy monitoring and savings app).',
     '',
-    'PWUsage tracks two rate plan timelines for this site:',
+    'Grid Squirrel tracks two rate plan timelines for this site:',
     '1. **Your rate plan (`actualPeriods`)**: The utility rate plans actually used to bill the home from the system installation date (`historyStart`) to the present.',
     '2. **Fixed comparison plan (`referencePeriods`)**: The utility’s standard flat/fixed residential rate plan over the same dates, used as a baseline to calculate Time of Use and solar/battery savings.',
     '',
@@ -273,7 +273,7 @@ export function buildRatePlanAiHandoffMarkdown(
       ? '4. **Include the Fixed comparison plan (`referencePeriods`)**: Because the homeowner has a Time of Use rate plan, verify or populate `referencePeriods` with the utility’s standard fixed/flat residential rate plan covering the same dates (use a single all-day `OFF_PEAK` window `0:00`–`24:00` per season; if the flat plan is tiered, blend the baseline tiers for a typical household and note the assumption in `notes`).'
       : '4. **Fixed comparison plan (`referencePeriods`)**: If the homeowner is on or switches to a Time of Use plan, also populate `referencePeriods` with the utility’s standard fixed/flat residential rate plan for savings analysis.',
     '5. **Record sources and notes**: List official tariff sheet URLs or `"User-provided utility bill (YYYY-MM)"` in `sources`, and explain any rider inclusions or tier blending in `notes`.',
-    '6. **Return the updated JSON**: Output a single fenced ```json code block matching the exact `pwusage-rate-plan-handoff/v1` schema below so the user can paste your reply back into PWUsage.',
+    '6. **Return the updated JSON**: Output a single fenced ```json code block matching the exact `pwusage-rate-plan-handoff/v1` schema below so the user can paste your reply back into Grid Squirrel.',
     '',
     '---',
     '',
@@ -294,7 +294,7 @@ export function buildRatePlanAiHandoffMarkdown(
       : 'unknown date';
     lines.push(
       `- **Latest Plan Read from Tesla**: "${timeline.teslaSync.latestTariffName}" (last synced ${syncDate}${
-        timeline.teslaSync.differsFromActiveManual ? ' · differs from the active plan in PWUsage' : ''
+        timeline.teslaSync.differsFromActiveManual ? ' · differs from the active plan in Grid Squirrel' : ''
       })`
     );
   }
@@ -326,7 +326,7 @@ export function buildRatePlanAiHandoffMarkdown(
   lines.push('', '---', '', '## 1. Your Rate Plan (`actualPeriods`)', '');
 
   if (actualSortedDesc.length === 0) {
-    lines.push('No rate plans are currently saved in PWUsage.', '');
+    lines.push('No rate plans are currently saved in Grid Squirrel.', '');
   } else {
     for (const period of actualSortedDesc) {
       lines.push(renderPeriodMarkdown(period, currency));
@@ -346,7 +346,7 @@ export function buildRatePlanAiHandoffMarkdown(
   if (referenceSortedDesc.length === 0) {
     lines.push(
       hasTouActual
-        ? 'No Fixed comparison plan is currently configured. Because Your rate plan uses Time of Use rates, populate `referencePeriods` with the utility’s standard fixed/flat residential rate plan so PWUsage can calculate Time of Use savings.'
+        ? 'No Fixed comparison plan is currently configured. Because Your rate plan uses Time of Use rates, populate `referencePeriods` with the utility’s standard fixed/flat residential rate plan so Grid Squirrel can calculate Time of Use savings.'
         : 'No Fixed comparison plan is currently configured.',
       ''
     );

@@ -259,7 +259,7 @@ export function RatePlanReviewPanel({ review, request, dispatch, onApply, onEdit
       <p className="text-xs text-gray-700 dark:text-gray-300">
         {isRestoration && !preview.restoration.canApplyRestoration
           ? 'There’s no saved Tesla plan to restore for these dates.'
-          : 'Applying saves this change in PWUsage only.'}
+          : 'Applying saves this change in Grid Squirrel only.'}
       </p>
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button variant="outline" onClick={onEdit} disabled={applying}>

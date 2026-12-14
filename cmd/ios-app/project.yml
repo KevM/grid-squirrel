@@ -33,7 +33,7 @@ targets:
     info:
       path: PWUsage/Info.plist
       properties:
-        CFBundleDisplayName: pwusage
+        CFBundleDisplayName: Grid Squirrel
         PWUSAGE_APP_GROUP: "$(PWUSAGE_APP_GROUP)"
         PWUSAGE_API_ORIGIN: "$(PWUSAGE_API_ORIGIN)"
         # Read at runtime so each Live Activity registration reports the APNs
@@ -45,7 +45,7 @@ targets:
         UIBackgroundModes:
           - fetch
           - remote-notification
-        NSLocationWhenInUseUsageDescription: "PWUsage uses your home's approximate location once to work out which way your solar panels face."
+        NSLocationWhenInUseUsageDescription: "Grid Squirrel uses your home’s approximate location once to work out which way your solar panels face."
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false

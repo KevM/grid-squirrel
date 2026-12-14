@@ -46,7 +46,7 @@ struct HomeLocationSheet: View {
                 } header: {
                     Text("I’m at home now")
                 } footer: {
-                    Text("pwusage reads your location once. Choose Allow Once if you prefer.")
+                    Text("\(Brand.name) reads your location once. Choose Allow Once if you prefer.")
                 }
                 Section {
                     TextField("Address or ZIP code", text: $search.query)

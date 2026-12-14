@@ -5,8 +5,10 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { P } from '@/components/ui/Typography';
 import { resolveOAuthClient } from '@/lib/oauth/client-resolver';
 import { isRegisteredRedirectUri, validateRedirectUri } from '@/lib/oauth/validation';
+import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
+import { BRAND_NAME } from '@/lib/brand';
 
-export const metadata: Metadata = { title: 'No Powerwall Access | Powerwall Usage' };
+export const metadata: Metadata = { title: `No Powerwall Access | ${BRAND_NAME}` };
 
 async function resolveOAuthCancelUrl(callback: string | undefined): Promise<{
     retryHref: string;
@@ -69,7 +71,10 @@ export default async function NoSitesPage({
                         )}
                     </div>
                 ) : (
-                    <Link tabIndex={0} href="/login" className="underline">Sign in with another Tesla account</Link>
+                    <div className="space-y-1">
+                        <Link tabIndex={0} href="/login" className="underline" aria-describedby="tesla-consent-note">Sign in with another Tesla account</Link>
+                        <TeslaConsentNote id="tesla-consent-note" />
+                    </div>
                 )}
             </PageShell>
         );
@@ -78,7 +83,7 @@ export default async function NoSitesPage({
         <PageShell maxWidth="lg">
             <PageHeader title="No Powerwall access" titleTag="h1" />
             <P>Tesla sign-in succeeded, but this account no longer has access to a Powerwall site.</P>
-            <P>If someone removed your access in Tesla, ask them to add you again. Then sign in to pwusage.</P>
+            <P>If someone removed your access in Tesla, ask them to add you again. Then sign in to Grid Squirrel.</P>
             {oauthActions ? (
                 <div className="flex flex-wrap items-center gap-4 pt-2">
                     <Link tabIndex={0} href={oauthActions.retryHref} className="underline">Try a different Tesla account</Link>
@@ -89,10 +94,13 @@ export default async function NoSitesPage({
                     )}
                 </div>
             ) : (
-                <Link tabIndex={0} href="/login" className="underline">Sign in with another Tesla account</Link>
+                <div className="space-y-1">
+                    <Link tabIndex={0} href="/login" className="underline" aria-describedby="tesla-consent-note">Sign in with another Tesla account</Link>
+                    <TeslaConsentNote id="tesla-consent-note" />
+                </div>
             )}
             <P className="text-sm text-muted-foreground">
-                Not planning to use pwusage? <Link tabIndex={0} href="/login?callback=/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>.
+                Not planning to use Grid Squirrel? <Link tabIndex={0} href="/login?callback=/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>.
             </P>
         </PageShell>
     );

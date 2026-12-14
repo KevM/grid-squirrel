@@ -10,6 +10,7 @@ Pure-Foundation domain for the calendar-driven EV charging forecast:
 - `EvTripSummary`: the next three planned trips and the planned / location-not-found counts.
 - `EvMapFit`: the map region that holds home and the trips' stops (35% around them, at least 0.02 degrees, the short way across the 180 degree meridian). Pure; points are never stored.
 - `EvTripForecast.stableKey`: the one trip-identity rule, shared by saved trips and the app's rows.
+- `CalendarLinkRules`: the phone's check of a pasted calendar link, mirroring the server's `normalizeCalendarUrl` (webcal → https, no username or password, not a provider's web page), and `isCalendar` for the start of a feed. The fetch (`CalendarLinkChecker`) and the problem lines (`CalendarLinkRules+Messages.swift`) stay in `PWUsage/State/EvCalendar/`.
 
 **App side**
 

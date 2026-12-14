@@ -69,7 +69,7 @@ function intro(intent: RatePlanEditorIntent): string {
   }
   const scope = intent.kind === 'change' || intent.kind === 'fill_gap' ? intent.scope : 'actual';
   return scope === 'actual'
-    ? 'Choose when the plan applies, then pick it. You’ll review every change before it’s saved. This changes PWUsage bills and savings, not your Powerwall.'
+    ? 'Choose when the plan applies, then pick it. You’ll review every change before it’s saved. This changes Grid Squirrel’s bills and savings, not your Powerwall.'
     : 'Choose when the fixed comparison plan applies, then pick it. You’ll review every change before it’s saved. It never changes the plan for your energy.';
 }
 

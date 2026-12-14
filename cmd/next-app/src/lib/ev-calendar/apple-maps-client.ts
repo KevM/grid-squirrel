@@ -260,5 +260,30 @@ export function createAppleMapsTripRouter(client: AppleMapsClient, home: LatLng)
             }
             return pending;
         },
+        async legsFrom(from, destinations) {
+            const fromCoord = coordinate(from);
+            const missing: { dest: LatLng; key: string }[] = [];
+            const seenMissing = new Set<string>();
+            for (const dest of destinations) {
+                const toCoord = coordinate(dest);
+                if (fromCoord === toCoord) continue;
+                const key = `${fromCoord}>${toCoord}`;
+                if (!legs.has(key) && !seenMissing.has(key)) {
+                    seenMissing.add(key);
+                    missing.push({ dest, key });
+                }
+            }
+            if (missing.length > 0) {
+                const batchPromise = client.etas(from, missing.map(m => m.dest));
+                missing.forEach((m, index) => {
+                    legs.set(m.key, batchPromise.then(results => results[index] ?? null));
+                });
+            }
+            return Promise.all(destinations.map(dest => {
+                const toCoord = coordinate(dest);
+                if (fromCoord === toCoord) return Promise.resolve({ distanceMeters: 0, durationSeconds: 0 });
+                return legs.get(`${fromCoord}>${toCoord}`)!;
+            }));
+        },
     };
 }

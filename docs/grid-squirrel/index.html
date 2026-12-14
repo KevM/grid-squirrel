@@ -1,0 +1,1263 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Grid Squirrel · Identity proposal</title>
+    <style>
+      @font-face {
+        font-family: G;
+        src: url(../../cmd/next-app/src/app/fonts/geist-latin.woff2);
+        font-weight: 100 900;
+      }
+      @font-face {
+        font-family: M;
+        src: url(../../cmd/next-app/src/app/fonts/geist-mono-latin.woff2);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #e9eaf3;
+        font:
+          16px/1.5 G,
+          Arial,
+          sans-serif;
+        color: #101835;
+      }
+      main {
+        max-width: 1060px;
+        margin: auto;
+        padding: 22px 16px;
+      }
+      img {
+        display: block;
+        max-width: 100%;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+        text-wrap: pretty;
+      }
+      h1,
+      h2,
+      h3,
+      .word {
+        letter-spacing: -0.05em;
+        line-height: 1.07;
+        font-weight: 665;
+      }
+      h1 {
+        font-size: clamp(2.5rem, 7.4vw, 5.1rem);
+      }
+      h2 {
+        font-size: clamp(1.65rem, 4.2vw, 2.8rem);
+      }
+      h3 {
+        font-size: 1.27rem;
+      }
+      p {
+        margin-top: 10px;
+      }
+      button {
+        cursor: pointer;
+        color: inherit;
+        background: transparent;
+        border: 0;
+        border-radius: 22px;
+        font: 600 14px G;
+        padding: 11px 14px;
+      }
+      button:focus-visible {
+        outline: 3px solid #2595fc;
+        outline-offset: 2px;
+      }
+      nav,
+      .row,
+      .space,
+      .word,
+      .modes,
+      .swatches {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      nav,
+      .space {
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      nav {
+        margin-bottom: 16px;
+        gap: 6px;
+      }
+      nav button[aria-pressed="true"] {
+        background: #232045;
+        color: white;
+      }
+      .theme {
+        border: 1px solid #9394a6;
+        font-weight: 500;
+      }
+      .sheet {
+        --bg: #fff;
+        --soft: #f1f2fb;
+        --ink: #101735;
+        --accent: #5944b6;
+        --sub: #4e5573;
+        --line: #dcddee;
+        --hot: #ffd876;
+        background: var(--bg);
+        color: var(--ink);
+        border-radius: 20px;
+        overflow: clip;
+        container-type: inline-size;
+      }
+      .dark {
+        --bg: #0b1029;
+        --soft: #1b1c40;
+        --ink: #f4f3ff;
+        --accent: #80edff;
+        --sub: #c2c4e0;
+        --line: #353759;
+        --hot: #ffacdc;
+      }
+      .day,
+      .dark .night {
+        display: block;
+      }
+      .night,
+      .dark .day {
+        display: none;
+      }
+      small,
+      .tag,
+      .foot {
+        font:
+          500 11px/1.5 M,
+          monospace;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .tag {
+        color: var(--accent);
+        margin-bottom: 12px;
+      }
+      .sub,
+      .foot {
+        color: var(--sub);
+      }
+      .sub {
+        font-size: 14px;
+      }
+      .foot {
+        padding: 17px 5%;
+        border-top: 1px solid var(--line);
+      }
+      .pad {
+        padding: clamp(20px, 4.5cqw, 48px);
+      }
+      .pair,
+      .trio,
+      .phones {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: clamp(18px, 4cqw, 42px);
+        align-items: center;
+      }
+      .trio,
+      .phones {
+        grid-template-columns: repeat(3, 1fr);
+        align-items: start;
+      }
+      .word {
+        font-size: clamp(22px, 3.3cqw, 34px);
+        white-space: nowrap;
+        gap: 7px;
+      }
+      .word img {
+        width: 1.52em;
+      }
+      .sky {
+        position: relative;
+        color: white;
+        background: #091433;
+      }
+      .sky > img {
+        width: 100%;
+      }
+      .sky article {
+        position: absolute;
+        left: 5.5%;
+        top: 16%;
+        width: 48%;
+      }
+      .sky h1 {
+        font-size: 7.6cqw;
+        letter-spacing: -0.06em;
+      }
+      .sky small {
+        display: block;
+        margin-bottom: 2.3cqw;
+        font-size: clamp(10px, 1.5cqw, 15px);
+        color: #c2eaff;
+      }
+      .sky p {
+        font-size: clamp(15px, 2.55cqw, 26px);
+        line-height: 1.3;
+        margin-top: 2.3cqw;
+        font-weight: 500;
+        letter-spacing: -0.025em;
+      }
+      .sky b {
+        color: var(--hot);
+        font-weight: 600;
+      }
+      .compare {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        text-align: center;
+      }
+      .tile {
+        background: #eef0f9;
+        color: #141932;
+        border-radius: 17px;
+        padding: 16px 8px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .tile + div {
+        background: #12112c;
+        color: #fff;
+      }
+      .tile img {
+        width: 85%;
+        max-width: 158px;
+        margin: auto auto 12px;
+      }
+      .box {
+        padding: clamp(16px, 3cqw, 32px);
+        border-radius: 17px;
+        background: var(--soft);
+      }
+      .rule {
+        border-top: 1px solid var(--line);
+        padding-top: 24px;
+        margin-top: 26px;
+      }
+      .go,
+      .choose button[aria-pressed="true"] {
+        background: var(--ink);
+        color: var(--bg);
+      }
+      .go {
+        padding: 12px 18px;
+      }
+      .action {
+        background: var(--hot);
+        color: #11172f;
+        padding: 12px 20px;
+        margin-top: 3cqw;
+      }
+      .sitehead {
+        padding: 16px 5%;
+      }
+      .sitehero h1 {
+        font-size: 5.6cqw;
+      }
+      .sitehero article {
+        top: 12%;
+      }
+      .sitehero p {
+        font-size: clamp(14px, 2cqw, 21px);
+        max-width: 34ch;
+      }
+      .choose {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 16px;
+        flex-wrap: wrap;
+      }
+      .choose button {
+        font-size: 13px;
+      }
+      .result strong {
+        color: var(--accent);
+        display: block;
+        font-size: 18px;
+        margin-top: 6px;
+      }
+      .house {
+        width: 100%;
+        border-radius: 12px;
+        margin-top: 18px;
+      }
+      .mini {
+        width: 54px;
+      }
+      .phones {
+        gap: 3%;
+        margin: 26px 0;
+        align-items: center;
+      }
+      .device {
+        width: 100%;
+        border: 5px solid #06091c;
+        border-radius: 15%/7%;
+        box-shadow: 0 12px 22px #080e3326;
+        overflow: clip;
+      }
+      .signin {
+        aspect-ratio: 0.46;
+        background: linear-gradient(#122760, #684594);
+        color: white;
+        text-align: center;
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        container-type: inline-size;
+      }
+      .dark .signin {
+        background: linear-gradient(#030b2a, #311364);
+      }
+      .signin img {
+        width: 63%;
+      }
+      .signin b {
+        display: block;
+        font-size: 12cqw;
+        letter-spacing: -0.05em;
+        margin: 6% 0 2%;
+      }
+      .signin span {
+        font-size: 5.8cqw;
+        max-width: 84%;
+      }
+      .signin strong {
+        background: white;
+        color: #121634;
+        border-radius: 40px;
+        font-size: 6cqw;
+        width: 83%;
+        padding: 5%;
+        margin-top: 24%;
+      }
+      .alert {
+        display: flex;
+        align-items: center;
+        gap: 13px;
+        background: var(--soft);
+        padding: 16px;
+        border-radius: 16px;
+        margin-top: 18px;
+        font-size: 14px;
+      }
+      .alert img {
+        width: 46px;
+      }
+      .widget {
+        border-radius: 24px;
+        padding: 20px;
+        background: linear-gradient(130deg, #101638, #493279);
+        color: white;
+      }
+      .dark .widget {
+        background: linear-gradient(120deg, #131232, #481557);
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        margin-top: 15px;
+      }
+      .stats div {
+        font-size: 13px;
+      }
+      .stats b {
+        display: block;
+        font: 500 clamp(16px, 2.9cqw, 27px) M;
+        letter-spacing: -0.06em;
+      }
+      .activity {
+        background: linear-gradient(90deg, #153e34, #22634b 86%, #151b2c 86%);
+        border-radius: 16px;
+        border: 1px solid #bcead6;
+        padding: 14px;
+        color: white;
+        position: relative;
+      }
+      .activity:after {
+        content: "";
+        position: absolute;
+        left: 80%;
+        top: 8%;
+        height: 84%;
+        border-left: 2px dashed #8be9ff;
+      }
+      .paper {
+        border: 7px solid #23232d;
+        border-radius: 14px;
+        background: #fff;
+        color: #111;
+        padding: 20px;
+        font-size: 14px;
+      }
+      .paper .row {
+        border-bottom: 2px solid black;
+        padding-bottom: 10px;
+      }
+      .paper img {
+        width: 40px;
+      }
+      .paper .stats {
+        grid-template-columns: repeat(4, 1fr);
+      }
+      .paper .stats b {
+        font-size: clamp(17px, 3.5cqw, 36px);
+      }
+      .modes {
+        gap: 3%;
+        margin: 22px 0;
+      }
+      .modes img {
+        width: 14%;
+      }
+      .swatches {
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 18px;
+      }
+      .swatches span {
+        font: 11px M;
+        flex: 1 1 76px;
+      }
+      .swatches i {
+        display: block;
+        border-radius: 8px;
+        height: 50px;
+        margin-bottom: 6px;
+        border: 1px solid #9992;
+      }
+      .poster {
+        border-radius: 14px;
+        width: 100%;
+        margin-block: 18px;
+      }
+      .biglogo {
+        padding: 32px 16px;
+        display: grid;
+        place-items: center;
+        background: var(--soft);
+        border-radius: 16px;
+      }
+      .biglogo .word {
+        font-size: clamp(26px, 4cqw, 44px);
+      }
+      .inline {
+        color: var(--accent);
+        padding: 8px 0;
+      }
+      .sample {
+        margin-top: 16px;
+        font-size: 14px;
+        color: var(--sub);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @container (max-width:570px) {
+        .pair,
+        .trio {
+          grid-template-columns: 1fr;
+        }
+        .sky article {
+          position: relative;
+          top: auto;
+          left: auto;
+          padding: 22px 6% 24px;
+          width: 100%;
+        }
+        .sky h1,
+        .sitehero h1 {
+          font-size: 10cqw;
+        }
+        .sky > img {
+          height: 66cqw;
+          object-fit: cover;
+          object-position: right;
+          mask-image: linear-gradient(transparent, #000 17%);
+        }
+        .sky p {
+          font-size: 16px;
+          max-width: 28ch;
+        }
+        .sky small {
+          margin-bottom: 12px;
+        }
+        .sky p br {
+          display: none;
+        }
+        .phones {
+          grid-template-columns: 1fr 1fr;
+          gap: 12px;
+        }
+        .phones img:last-child {
+          grid-column: 1/-1;
+          width: 48%;
+          margin: auto;
+        }
+        .device {
+          border-width: 3px;
+        }
+        .paper .stats {
+          grid-template-columns: 1fr 1fr;
+        }
+        .paper {
+          padding: 13px;
+        }
+        .sitehead button {
+          font-size: 12px;
+          padding: 9px;
+        }
+        .word {
+          font-size: 20px;
+        }
+        .sitehead {
+          padding: 12px 4%;
+        }
+        .biglogo .word {
+          font-size: 7cqw;
+        }
+        .action {
+          margin-top: 15px;
+        }
+        .tile img {
+          max-width: 120px;
+        }
+        .foot {
+          font-size: 10px;
+        }
+      }
+      @media (max-width: 780px) {
+        nav {
+          justify-content: center;
+        }
+        nav button {
+          font-size: 13px;
+          padding: 10px;
+        }
+        nav div {
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: center;
+        }
+      }
+      @media (max-width: 545px) {
+        nav div {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          width: 100%;
+        }
+      }
+      @media print {
+        nav,
+        .foot {
+          display: none;
+        }
+        section[hidden] {
+          display: block !important;
+        }
+        section {
+          break-after: page;
+        }
+        * {
+          print-color-adjust: exact;
+        }
+      }
+      .sheet:not(.dark) .sky,
+      .sheet:not(.dark) .signin {
+        background: linear-gradient(#92d9ff, #e7d8ff);
+        color: #10193b;
+      }
+      .sheet:not(.dark) .sky small,
+      .sheet:not(.dark) .sky b {
+        color: #392680;
+      }
+      .sheet:not(.dark) .action,
+      .sheet:not(.dark) .signin strong {
+        background: #10193b;
+        color: white;
+      }
+      .sheet:not(.dark) .widget {
+        background: linear-gradient(130deg, #92d9ff, #e7d8ff);
+        color: #10193b;
+      }
+      .sheet:not(.dark) .sky > img {
+        mask-image: none;
+      }
+      .gallery {
+        margin: 24px auto 32px;
+        text-align: center;
+      }
+      .gallery .choose {
+        justify-content: center;
+        gap: 4px;
+      }
+      .gallery .choose button {
+        padding: 10px 14px;
+      }
+      .gallery .duet {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      .gallery .zoom {
+        padding: 0;
+        border: 0;
+        background: none;
+        cursor: zoom-in;
+        width: 100%;
+        display: block;
+      }
+      .gallery .expanded {
+        grid-template-columns: 1fr;
+      }
+      .gallery .expanded img {
+        max-width: 480px;
+      }
+      .gallery .expanded .zoom {
+        cursor: zoom-out;
+      }
+      .gallery figure {
+        margin: 0;
+        border-radius: 18px;
+        background: #edf0f8;
+        color: #151732;
+        padding: 20px 10px;
+      }
+      .gallery figure + figure {
+        background: #101224;
+        color: #fff;
+      }
+      .gallery img {
+        width: 88%;
+        max-width: 288px;
+        margin: 0 auto 16px;
+      }
+      .gallery figcaption {
+        font-weight: 600;
+        font-size: 15px;
+      }
+      .gallery p {
+        margin: 14px auto 0;
+        max-width: 54ch;
+      }
+      .gallery [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 520px) {
+        .gallery .duet {
+          gap: 7px;
+        }
+        .gallery figure {
+          padding: 14px 4px;
+        }
+        .gallery .choose button {
+          padding: 10px 9px;
+        }
+        .gallery figcaption {
+          font-size: 13px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav aria-label="Proposal">
+        <div>
+          <button>Overview</button><button>Website</button
+          ><button>iPhone</button><button>Widgets</button
+          ><button>Identity</button><button>Launch</button>
+        </div>
+        <button class="theme">☾ Voltage</button>
+      </nav>
+      <div class="sheet">
+        <section>
+          <div class="sky">
+            <img class="day" src="assets/horizon-artwork.svg" alt="" /><img
+              class="night"
+              src="assets/voltage-skyline.svg"
+              alt=""
+            />
+            <article>
+              <small>Use power when it costs less</small>
+              <h1>Grid Squirrel</h1>
+              <p>
+                Store sunshine.<br />
+                <b>Spend wisely.</b>
+              </p>
+            </article>
+          </div>
+          <div class="pad">
+            <div class="pair">
+              <div>
+                <div class="tag">The idea</div>
+                <h2>Timing is the trick.</h2>
+                <p>
+                  A squirrel saves what it gathers for later. Grid Squirrel
+                  helps you track your bill, use more of your solar power and
+                  save your battery for the evening peak.
+                </p>
+                <button class="inline" data-go="1">
+                  Try the website concept →
+                </button>
+              </div>
+              <div class="compare">
+                <div class="tile">
+                  <img src="assets/default.png" alt="Light icon" />Horizon
+                </div>
+                <div class="tile">
+                  <img src="assets/dark.png" alt="Dark icon" />Voltage
+                </div>
+              </div>
+            </div>
+            <div class="trio rule">
+              <div>
+                <h3>The wire</h3>
+                <p class="sub">
+                  A rising line ties the squirrel to the grid and carries the
+                  eye across the skyline.
+                </p>
+              </div>
+              <div>
+                <h3>The tail</h3>
+                <p class="sub">
+                  A flash of cyan makes the silhouette easy to spot on a crowded
+                  Home Screen.
+                </p>
+              </div>
+              <div>
+                <h3>The acorn</h3>
+                <p class="sub">
+                  The solar acorn marks a chance to save. Keep it out of battery
+                  controls and alerts.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section hidden>
+          <div class="space sitehead">
+            <div class="word">
+              <img class="day" src="assets/horizon-mark.svg" alt="" /><img
+                class="night"
+                src="assets/voltage-mark.svg"
+                alt=""
+              />Grid Squirrel
+            </div>
+            <button class="go" data-go="2">iPhone app ↗</button>
+          </div>
+          <div class="sky sitehero">
+            <img class="day" src="assets/horizon-artwork.svg" alt="" /><img
+              class="night"
+              src="assets/voltage-skyline.svg"
+              alt=""
+            />
+            <article>
+              <h1>Use power<br />when it costs less.</h1>
+              <p>
+                Track your bill, solar production and battery charge in one
+                place.
+              </p>
+              <button class="action" id="demo">Find a better time ↓</button>
+            </article>
+          </div>
+          <div class="pad">
+            <div class="pair">
+              <div>
+                <div class="tag">Smart Shift · Sample day</div>
+                <h2>Now or later?</h2>
+                <p>
+                  Compare starting now at 30¢ per kWh with waiting until 10 PM,
+                  when the rate drops to 10¢.
+                </p>
+              </div>
+              <div class="box">
+                <div class="choose">
+                  <button>Dishwasher</button><button>EV charging</button>
+                </div>
+                <div class="row">
+                  <img class="mini" src="assets/solar-acorn.svg" alt="" />
+                  <div class="result" aria-live="polite"></div>
+                </div>
+                <p class="sample" id="math"></p>
+              </div>
+            </div>
+            <div class="rule pair">
+              <div>
+                <h3>Save your battery for peak rates.</h3>
+                <p>
+                  See how much power your home is using and what comes from
+                  solar, your battery and the grid.
+                </p>
+              </div>
+              <div>
+                <img
+                  class="house day"
+                  src="../../cmd/next-app/public/home/hero-midday.jpg"
+                  alt="Rooftop solar charging a home battery"
+                /><img
+                  class="house night"
+                  src="../../cmd/next-app/public/home/hero-evening.jpg"
+                  alt="A battery powering the home at dusk"
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+        <section hidden>
+          <div class="pad">
+            <div class="row">
+              <img class="day mini" src="assets/default.png" alt="" /><img
+                class="night mini"
+                src="assets/dark.png"
+                alt=""
+              />
+              <div>
+                <h2>Grid Squirrel</h2>
+                Use power when it costs less
+              </div>
+            </div>
+            <div class="phones">
+              <div class="device signin">
+                <img class="day" src="assets/horizon-mark.svg" alt="" /><img
+                  class="night"
+                  src="assets/voltage-mark.svg"
+                  alt=""
+                /><b>Grid Squirrel</b><span>Use power when it costs less.</span
+                ><strong>Log in with Tesla</strong>
+              </div>
+              <img
+                class="device"
+                src="../../cmd/next-app/public/ios/home.png"
+                alt="Cedar House live power screen"
+              /><img
+                class="device"
+                src="../../cmd/next-app/public/ios/bill.png"
+                alt="Current bill and estimated cost at the end of the billing cycle"
+              />
+            </div>
+            <h3>Your home takes the lead.</h3>
+            <p>
+              The welcome screen shows the current sign-in option. Keep it
+              separate from the brand so it can change as more connections
+              become available. The live power and bill screens come from the
+              current app.
+            </p>
+            <div class="alert">
+              <img class="day mini" src="assets/default.png" alt="" /><img
+                class="night mini"
+                src="assets/dark.png"
+                alt=""
+              />
+              <div>
+                <b>Grid Squirrel</b><br />Start the dishwasher at 10 PM to save
+                about $0.30.
+              </div>
+            </div>
+          </div>
+        </section>
+        <section hidden>
+          <div class="pad">
+            <div class="tag">Everyday use · Sample readings</div>
+            <h2>One glance before you start.</h2>
+            <div class="pair rule">
+              <div>
+                <h3>Home Screen</h3>
+                <p class="sub">
+                  Keep daily energy totals readable. Use the brand colors behind
+                  the numbers.
+                </p>
+              </div>
+              <div class="widget">
+                <div class="space"><b>Cedar House</b><small>Today</small></div>
+                <div class="stats">
+                  <div>Solar<b>10.4 kWh</b></div>
+                  <div>Home<b>9.7 kWh</b></div>
+                  <div>Grid import<b>1.7 kWh</b></div>
+                  <div>Battery charged<b>2.4 kWh</b></div>
+                </div>
+              </div>
+            </div>
+            <div class="pair rule">
+              <div>
+                <h3>Lock Screen</h3>
+                <p class="sub">
+                  Battery Saver keeps a big job from running down your battery.
+                  This example shows the reserve on a connected Tesla system.
+                </p>
+              </div>
+              <div class="activity">
+                <b>Battery Saver is on</b><br />Powerwall at 86%<br />Backup
+                reserve 80%
+              </div>
+            </div>
+            <div class="rule">
+              <div class="paper">
+                <div class="row">
+                  <img src="assets/ink.svg" alt="" /><b>Grid Squirrel</b> /
+                  Cedar House
+                </div>
+                <div class="stats">
+                  <div>Solar<b>3.9 kW</b></div>
+                  <div>Home<b>1.4 kW</b></div>
+                  <div>Exporting<b>0.7 kW</b></div>
+                  <div>Charging<b>1.8 kW</b></div>
+                </div>
+              </div>
+              <p class="sub">
+                TRMNL · The one-color squirrel keeps the lightning cutout on an
+                e-ink display.
+              </p>
+            </div>
+          </div>
+        </section>
+        <section hidden>
+          <div class="pad">
+            <div class="biglogo">
+              <div class="word">
+                <img class="day" src="assets/horizon-mark.svg" alt="" /><img
+                  class="night"
+                  src="assets/voltage-mark.svg"
+                  alt=""
+                />Grid Squirrel
+              </div>
+            </div>
+            <div class="gallery">
+              <div class="choose" role="group" aria-label="Icon appearance">
+                <button>Original</button><button>Teal tint</button
+                ><button>Purple tint</button><button>Clear</button>
+              </div>
+              <div class="duet">
+                <figure>
+                  <button
+                    class="zoom"
+                    aria-label="Enlarge or reduce Light icon"
+                  >
+                    <img
+                      src="assets/default.png"
+                      alt="Grid Squirrel · Default"
+                    />
+                  </button>
+                  <figcaption>Light</figcaption>
+                </figure>
+                <figure>
+                  <button class="zoom" aria-label="Enlarge or reduce Dark icon">
+                    <img src="assets/dark.png" alt="Grid Squirrel · Dark" />
+                  </button>
+                  <figcaption>Dark</figcaption>
+                </figure>
+              </div>
+              <div class="duet" hidden>
+                <figure>
+                  <button
+                    class="zoom"
+                    aria-label="Enlarge or reduce Light icon"
+                  >
+                    <img
+                      src="assets/tinted-light-teal.png"
+                      alt="Grid Squirrel · TintedLight Teal"
+                    />
+                  </button>
+                  <figcaption>Light</figcaption>
+                </figure>
+                <figure>
+                  <button class="zoom" aria-label="Enlarge or reduce Dark icon">
+                    <img
+                      src="assets/tinted-dark-teal.png"
+                      alt="Grid Squirrel · TintedDark Teal"
+                    />
+                  </button>
+                  <figcaption>Dark</figcaption>
+                </figure>
+              </div>
+              <div class="duet" hidden>
+                <figure>
+                  <button
+                    class="zoom"
+                    aria-label="Enlarge or reduce Light icon"
+                  >
+                    <img
+                      src="assets/tinted-light.png"
+                      alt="Grid Squirrel · TintedLight"
+                    />
+                  </button>
+                  <figcaption>Light</figcaption>
+                </figure>
+                <figure>
+                  <button class="zoom" aria-label="Enlarge or reduce Dark icon">
+                    <img
+                      src="assets/tinted-dark.png"
+                      alt="Grid Squirrel · TintedDark"
+                    />
+                  </button>
+                  <figcaption>Dark</figcaption>
+                </figure>
+              </div>
+              <div class="duet" hidden>
+                <figure>
+                  <button
+                    class="zoom"
+                    aria-label="Enlarge or reduce Light icon"
+                  >
+                    <img
+                      src="assets/clear-light.png"
+                      alt="Grid Squirrel · ClearLight"
+                    />
+                  </button>
+                  <figcaption>Light</figcaption>
+                </figure>
+                <figure>
+                  <button class="zoom" aria-label="Enlarge or reduce Dark icon">
+                    <img
+                      src="assets/clear-dark.png"
+                      alt="Grid Squirrel · ClearDark"
+                    />
+                  </button>
+                  <figcaption>Dark</figcaption>
+                </figure>
+              </div>
+              <p class="sub">
+                Select an icon to enlarge it. Select it again to compare both
+                appearances.
+              </p>
+            </div>
+            <div class="rule">
+              <h3 id="palette">Horizon</h3>
+              <div class="swatches"></div>
+              <p>
+                Use daylight and sunset gradients for the brand. Keep orange for
+                solar, blue for home use, green for the battery and gray for the
+                grid on measurement screens.
+              </p>
+            </div>
+            <div class="pair rule">
+              <div>
+                <h2>Geist Sans</h2>
+                <p style="font: 500 23px M">3.9 kW &nbsp; $6.12</p>
+                <p class="sub">
+                  Keep Geist on the web and use Geist Mono for aligned readings.
+                  Keep native type on iPhone.
+                </p>
+              </div>
+              <div class="row">
+                <img
+                  width="84"
+                  src="assets/solar-acorn.svg"
+                  alt="Solar acorn"
+                />
+                <div>
+                  <h3>Solar acorn</h3>
+                  <p class="sub">
+                    Use beside an estimated saving in Smart Shift. Always
+                    include the dollar amount in text.
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div class="rule row">
+              <img
+                style="width: 20%; border-radius: 12px"
+                src="assets/horizon-wallpaper.png"
+                alt="Horizon wallpaper"
+              /><img
+                style="width: 20%; border-radius: 12px"
+                src="assets/voltage-wallpaper.png"
+                alt="Voltage wallpaper"
+              />
+              <div style="padding-left: 2%; flex: 1">
+                <h3>Lock Screen pair</h3>
+                <p class="sub">
+                  Open sky leaves room for the clock. Both wallpapers are
+                  included in the brand kit.
+                </p>
+              </div>
+            </div>
+            <div class="rule">
+              <h3>Voice</h3>
+              <p>
+                Use “battery” in brand copy. Use “Powerwall” on screens specific
+                to Tesla. Keep sign-in options out of the brand message.
+              </p>
+              <p>
+                Lead with the action. Say “Start at 10 PM to save about $4.80.”
+                For a setting change, say exactly what happened. “Battery Saver
+                restored your backup reserve to 20%.”
+              </p>
+            </div>
+          </div>
+        </section>
+        <section hidden>
+          <div class="pad">
+            <div class="tag">Release concept · 1.0</div>
+            <h2>PWUsage is becoming Grid Squirrel.</h2>
+            <p>
+              Look for the squirrel on the wire. You’ll still find your bill,
+              solar production and battery status in the app. Smart Shift and
+              Battery Saver keep their names.
+            </p>
+            <img
+              class="poster day"
+              src="assets/horizon-hero.png"
+              alt="Grid Squirrel. Use power when it costs less."
+            /><img
+              class="poster night"
+              src="assets/voltage-social.png"
+              alt="Grid Squirrel. Use power when it costs less."
+            />
+            <div class="pair">
+              <div>
+                <div class="tag">App Store</div>
+                <div class="row">
+                  <img class="day mini" src="assets/default.png" alt="" /><img
+                    class="night mini"
+                    src="assets/dark.png"
+                    alt=""
+                  />
+                  <div>
+                    <h3>Grid Squirrel</h3>
+                    Use power when it costs less
+                  </div>
+                </div>
+                <p class="sub">
+                  Track your bill, see how much solar power you produce and
+                  check your battery. Find cheaper times for everyday tasks,
+                  from laundry to charging your car.
+                </p>
+              </div>
+              <div>
+                <div class="tag">First three screenshots</div>
+                <h3>See where your bill is headed.</h3>
+                <p>See what’s powering your home.</p>
+                <p>Save your battery for peak rates.</p>
+              </div>
+            </div>
+            <div class="rule">
+              <h3>Before announcing the name</h3>
+              <p class="sub">
+                Check trademark, domain and App Store availability. Check that
+                existing sign-ins and saved settings still work. Coordinate the
+                name across TestFlight, web, support, privacy pages and widgets.
+                Keep PWUsage links working for existing customers.
+              </p>
+            </div>
+          </div>
+        </section>
+        <div class="foot space">
+          <span>PWUsage &nbsp; / &nbsp; Brand proposal</span
+          ><span id="active">Horizon</span>
+        </div>
+      </div>
+    </main>
+    <script>
+      const q = (x) => document.querySelector(x),
+        all = (x) => [...document.querySelectorAll(x)],
+        tabs = all("nav div button"),
+        jobs = all(".box .choose button");
+      function select(list, n) {
+        list.forEach((b, i) => b.setAttribute("aria-pressed", i === n));
+      }
+      function show(n) {
+        select(tabs, n);
+        all("section").forEach((s, i) => (s.hidden = i !== n));
+      }
+      function theme(dark) {
+        q(".sheet").classList.toggle("dark", dark);
+        q(".theme").textContent = dark ? "☀ Horizon" : "☾ Voltage";
+        q("#active").textContent = q("#palette").textContent = dark
+          ? "Voltage"
+          : "Horizon";
+        q(".swatches").innerHTML = (
+          dark
+            ? "030B2A 311364 43DFFF F02BD4 FF4D92 FFBD47"
+            : "92D9FF E7D8FF 108BD9 842BD8 FFF174 FF883D"
+        )
+          .split(" ")
+          .map(
+            (c) =>
+              '<span><i style="background:#' + c + '"></i>#' + c + "</span>",
+          )
+          .join("");
+      }
+      function job(index) {
+        select(jobs, index);
+        const i = index === 0;
+        q(".result").innerHTML = i
+          ? "<h3>Start at 10 PM</h3><strong>Save about $0.30</strong>"
+          : "<h3>Plug in at 10 PM</h3><strong>Save about $4.80</strong>";
+        q("#math").textContent = i
+          ? "1.5 kWh costs 45¢ now or 15¢ later."
+          : "24 kWh costs $7.20 now or $2.40 later.";
+      }
+      tabs.forEach((b, i) => (b.onclick = () => show(i)));
+      jobs.forEach((b, i) => (b.onclick = () => job(i)));
+      q(".theme").onclick = () =>
+        theme(!q(".sheet").classList.contains("dark"));
+      all("[data-go]").forEach(
+        (b) =>
+          (b.onclick = () => {
+            show(+b.dataset.go);
+            tabs[+b.dataset.go].focus();
+          }),
+      );
+      q("#demo").onclick = () => {
+        jobs[0].focus();
+        q(".choose").scrollIntoView({ block: "center" });
+      };
+      show(0);
+      theme(false);
+      job(0);
+      const choices = Array.from(
+          document.querySelectorAll(".gallery .choose button"),
+        ),
+        duets = Array.from(document.querySelectorAll(".duet"));
+      function resetZoom() {
+        duets.forEach((d) => {
+          d.classList.remove("expanded");
+          d.querySelectorAll("figure").forEach((f) => (f.hidden = false));
+        });
+        document
+          .querySelectorAll(".zoom")
+          .forEach((b) => b.setAttribute("aria-expanded", "false"));
+      }
+      document.querySelectorAll(".zoom").forEach(
+        (b) =>
+          (b.onclick = () => {
+            const open = b.getAttribute("aria-expanded") === "true";
+            resetZoom();
+            if (!open) {
+              const d = b.closest(".duet");
+              d.classList.add("expanded");
+              d.querySelectorAll("figure").forEach(
+                (f) => (f.hidden = !f.contains(b)),
+              );
+              b.setAttribute("aria-expanded", "true");
+            }
+          }),
+      );
+      function displayPair(n) {
+        resetZoom();
+        choices.forEach((b, i) =>
+          b.setAttribute("aria-pressed", String(i === n)),
+        );
+        duets.forEach((d, i) => (d.hidden = i !== n));
+      }
+      choices.forEach((b, i) => (b.onclick = () => displayPair(i)));
+      displayPair(0);
+    </script>
+  </body>
+</html>

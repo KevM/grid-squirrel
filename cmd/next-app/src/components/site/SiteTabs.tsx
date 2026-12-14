@@ -1,14 +1,14 @@
 'use client';
 
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
-import { ReactNode, useEffect, useRef } from 'react';
+import { ReactNode, useEffect, useRef, useState, useTransition } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
-import { isSiteTabId, type SiteTabId } from '@/lib/site-tabs';
+import { isSiteTabId, LAST_SITE_TAB_COOKIE, rememberSiteTabCookie, type SiteTabId } from '@/lib/site-tabs';
 
-const LAST_TAB_KEY = 'pwusage_last_site_tab';
+const LAST_TAB_KEY = LAST_SITE_TAB_COOKIE;
 
 interface SiteTabsProps {
-    /** The tab the server rendered (from `?view=`). Only its content is passed in. */
+    /** The tab the server rendered (from `?view=` or the remembered tab cookie). Only its content is passed in. */
     activeTab: SiteTabId;
     /** The active tab's content. */
     children: ReactNode;
@@ -25,10 +25,11 @@ function readLastTab(): SiteTabId | null {
 }
 
 function rememberTab(tab: SiteTabId) {
+    rememberSiteTabCookie(tab);
     try {
         localStorage.setItem(LAST_TAB_KEY, tab);
     } catch {
-        // Private windows can refuse storage; the tab still opens.
+        // Private windows can refuse storage; the cookie still persists.
     }
 }
 
@@ -37,34 +38,54 @@ export function SiteTabs({ activeTab, children, breadcrumbs }: SiteTabsProps) {
     const pathname = usePathname();
     const searchParams = useSearchParams();
     const initialized = useRef(false);
+    const [isPending, startTabTransition] = useTransition();
+    const [pendingTab, setPendingTab] = useState<SiteTabId | null>(null);
 
     useEffect(() => {
         // Only run once on mount
         if (initialized.current) return;
         initialized.current = true;
 
-        // With no view in the URL, reopen the last tab the person chose.
-        if (!searchParams.has('view')) {
-            const lastTab = readLastTab();
-            if (lastTab && lastTab !== activeTab) {
+        if (searchParams.has('view')) {
+            // Seed the cookie when entering via an explicit ?view= URL so future visits render
+            // the right tab on the first SSR pass without a client redirect.
+            rememberTab(activeTab);
+            return;
+        }
+
+        // One-time migration for browsers that only had localStorage before the tab cookie existed.
+        const lastTab = readLastTab();
+        if (lastTab) {
+            rememberSiteTabCookie(lastTab);
+            if (lastTab !== activeTab) {
                 const params = new URLSearchParams(searchParams);
                 params.set('view', lastTab);
-                router.replace(`${pathname}?${params.toString()}`);
+                startTabTransition(() => {
+                    router.replace(`${pathname}?${params.toString()}`);
+                });
             }
         }
     }, [activeTab, pathname, router, searchParams]);
 
     // Each tab is its own server render, so the URL (and back/forward) decides what loads.
+    // Highlight the chosen tab immediately inside a transition so clicks feel responsive
+    // while the server renders the new panel.
     const setTab = (tab: SiteTabId) => {
+        if (tab === activeTab && !isPending) return;
         rememberTab(tab);
+        setPendingTab(tab);
         const params = new URLSearchParams(searchParams);
         params.set('view', tab);
-        router.push(`${pathname}?${params.toString()}`);
+        startTabTransition(() => {
+            router.push(`${pathname}?${params.toString()}`);
+        });
     };
+
+    const displayedTab = isPending && pendingTab ? pendingTab : activeTab;
 
     return (
         <Tabs
-            value={activeTab}
+            value={displayedTab}
             onValueChange={(value) => { if (isSiteTabId(value)) setTab(value); }}
             className="w-full"
         >
@@ -108,7 +129,11 @@ export function SiteTabs({ activeTab, children, breadcrumbs }: SiteTabsProps) {
                 </div>
             </div>
 
-            <TabsContent value={activeTab} className="mt-4">
+            <TabsContent
+                value={displayedTab}
+                aria-busy={isPending}
+                className={`mt-4 transition-opacity duration-150 motion-reduce:transition-none ${isPending ? 'opacity-65' : 'opacity-100'}`}
+            >
                 {children}
             </TabsContent>
         </Tabs>

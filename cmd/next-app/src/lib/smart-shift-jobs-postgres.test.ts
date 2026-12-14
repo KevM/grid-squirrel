@@ -78,6 +78,23 @@ describe.skipIf(!safeSocket)('SiteLoadProfile (isolated PostgreSQL)', () => {
         expect(afterDelete).toEqual([]);
     });
 
+    it('reads already-seeded jobs without waiting on a Site row lock', async () => {
+        const seeded = await repo.listOrSeed('s1');
+        const locker = await pool.connect();
+        try {
+            await locker.query('BEGIN');
+            await locker.query(`SELECT 1 FROM "Site" WHERE id = 's1' FOR UPDATE`);
+            const read = await Promise.race([
+                repo.listOrSeed('s1'),
+                new Promise<'blocked'>(resolve => setTimeout(() => resolve('blocked'), 2_000)),
+            ]);
+            expect(read).toEqual(seeded);
+        } finally {
+            await locker.query('ROLLBACK');
+            locker.release();
+        }
+    });
+
     it('enforces unique partial indexes and CHECK constraints', async () => {
         await repo.listOrSeed('s1');
 

@@ -41,15 +41,15 @@ enum BatteryHoldPresentation {
             return nil
         }
         return "iOS shows a Live Activity for up to eight hours. Battery Saver runs longer, "
-            + "so open pwusage or the Battery Saver control to check it after that."
+            + "so open \(Brand.name) or the Battery Saver control to check it after that."
     }
 
     static func noticeText(_ notice: BatteryHold) -> String {
         if let reserve = notice.cancelledObservedReserve {
-            return "Battery Saver stopped. Your reserve was changed outside pwusage to \(reserve)%, "
+            return "Battery Saver stopped. Your reserve was changed outside \(Brand.name) to \(reserve)%, "
                 + "so we left it as-is."
         }
-        return "Battery Saver stopped. Your reserve was changed outside pwusage, so we left it as-is."
+        return "Battery Saver stopped. Your reserve was changed outside \(Brand.name), so we left it as-is."
     }
 
     static func restoreConfirmationText(originalReserve: Int) -> String {

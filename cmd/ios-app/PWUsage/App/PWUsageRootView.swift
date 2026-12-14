@@ -61,7 +61,7 @@ struct PWUsageRootView: View {
         case .bootstrapping:
             VStack(spacing: 14) {
                 ProgressView()
-                Text("Connecting to pwusage…").foregroundStyle(.secondary)
+                Text("Connecting to \(Brand.name)…").foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(SectionTheme.groupedBackground)

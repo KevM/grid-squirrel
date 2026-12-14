@@ -179,15 +179,47 @@ async function fetchCalendar(
     }
 }
 
+const globalForSync = globalThis as unknown as {
+    __evCalendarInFlightSyncs?: Map<string, Promise<SiteCalendarSyncResult>>;
+    __evCalendarInFlightMapStops?: Map<string, Promise<{ home: LatLng | null; stops: TransientMapStop[] }>>;
+};
+const inFlightCalendarSyncs = globalForSync.__evCalendarInFlightSyncs ?? new Map<string, Promise<SiteCalendarSyncResult>>();
+globalForSync.__evCalendarInFlightSyncs = inFlightCalendarSyncs;
+const inFlightMapStops = globalForSync.__evCalendarInFlightMapStops
+    ?? new Map<string, Promise<{ home: LatLng | null; stops: TransientMapStop[] }>>();
+globalForSync.__evCalendarInFlightMapStops = inFlightMapStops;
+
 /**
  * Syncs every calendar on a site. Every stored trip comes from one route calculation: when a
  * calendar read earlier today fails, the previous forecast is kept and retried; when one not read
  * today fails, the rest are planned without it and its stale trips are cleared.
+ *
+ * Concurrent default-dependency non-forced syncs for the same site coalesce onto one in-flight
+ * promise so an SSR `after()` refresh and a follow-up client refetch never duplicate ICS/Maps work.
  */
-export async function syncSiteCalendars(
+export function syncSiteCalendars(
     siteId: string,
-    deps: CalendarSyncDeps = defaultCalendarSyncDeps(),
+    deps?: CalendarSyncDeps,
     options: CalendarSyncOptions = {},
+): Promise<SiteCalendarSyncResult> {
+    if (deps !== undefined || options.force) {
+        return runSyncSiteCalendars(siteId, deps ?? defaultCalendarSyncDeps(), options);
+    }
+    const existing = inFlightCalendarSyncs.get(siteId);
+    if (existing) return existing;
+    const promise = runSyncSiteCalendars(siteId, defaultCalendarSyncDeps(), options).finally(() => {
+        if (inFlightCalendarSyncs.get(siteId) === promise) {
+            inFlightCalendarSyncs.delete(siteId);
+        }
+    });
+    inFlightCalendarSyncs.set(siteId, promise);
+    return promise;
+}
+
+async function runSyncSiteCalendars(
+    siteId: string,
+    deps: CalendarSyncDeps,
+    options: CalendarSyncOptions,
 ): Promise<SiteCalendarSyncResult> {
     // The calendars' settings revision is read before the settings themselves, so it can only be older
     // than the snapshot planned with: an edit in between makes the plan look stale, never current.
@@ -201,9 +233,12 @@ export async function syncSiteCalendars(
         return { status, subscriptions: subscriptions.map(s => ({ subscriptionId: s.id, status })) };
     };
 
-    const context = await deps.repo.getSiteContext(siteId);
+    const [context, jobs] = await Promise.all([
+        deps.repo.getSiteContext(siteId),
+        deps.listJobs(siteId),
+    ]);
     if (!context?.home) return recordAll('no_home_location');
-    const { cars, drivingByJob, pruneCars } = calendarCars(await deps.listJobs(siteId));
+    const { cars, drivingByJob, pruneCars } = calendarCars(jobs);
     if (cars.length === 0) return recordAll('no_cars');
     const pruneCachedFinished = () => deps.repo.pruneFinishedTrips?.(siteId, fetchedAt, pruneCars);
     const router = deps.createRouter(context.home);
@@ -221,6 +256,7 @@ export async function syncSiteCalendars(
             return point;
         },
         leg: (from, to) => router.leg(from, to),
+        ...(router.legsFrom ? { legsFrom: (from: LatLng, destinations: readonly LatLng[]) => router.legsFrom!(from, destinations) } : {}),
     };
 
     // The window moves every site-local day, so the first sync of a day re-reads each calendar even
@@ -429,9 +465,10 @@ function haversineMiles(a: LatLng, b: LatLng): number {
 export async function getTransientMapStops(
     siteId: string,
     date: string | null,
-    deps: CalendarSyncDeps = defaultCalendarSyncDeps(),
+    deps?: CalendarSyncDeps,
 ): Promise<{ home: LatLng | null; stops: TransientMapStop[] }> {
-    const nowMs = deps.now().epochMilliseconds;
+    const resolvedDeps = deps ?? defaultCalendarSyncDeps();
+    const nowMs = resolvedDeps.now().epochMilliseconds;
     const cached = transientMapStopsBySite.get(siteId);
     if (cached && cached.expiresAtMs > nowMs) {
         return {
@@ -440,26 +477,62 @@ export async function getTransientMapStops(
         };
     }
 
-    const context = await deps.repo.getSiteContext(siteId);
+    const filterResult = (result: { home: LatLng | null; stops: TransientMapStop[] }) => ({
+        home: result.home,
+        stops: date ? result.stops.filter(s => s.date === date) : result.stops,
+    });
+
+    if (deps !== undefined) {
+        return filterResult(await loadTransientMapStops(siteId, resolvedDeps, nowMs));
+    }
+    let pending = inFlightMapStops.get(siteId);
+    if (!pending) {
+        pending = loadTransientMapStops(siteId, resolvedDeps, nowMs).finally(() => {
+            if (inFlightMapStops.get(siteId) === pending) {
+                inFlightMapStops.delete(siteId);
+            }
+        });
+        inFlightMapStops.set(siteId, pending);
+    }
+    return filterResult(await pending);
+}
+
+async function loadTransientMapStops(
+    siteId: string,
+    deps: CalendarSyncDeps,
+    nowMs: number,
+): Promise<{ home: LatLng | null; stops: TransientMapStop[] }> {
+    const [context, subscriptions, jobs, basis, persisted] = await Promise.all([
+        deps.repo.getSiteContext(siteId),
+        deps.repo.listSubscriptionsForSync(siteId),
+        deps.listJobs(siteId),
+        deps.repo.forecastBasis(siteId),
+        deps.repo.listTripForecasts ? deps.repo.listTripForecasts(siteId) : Promise.resolve([]),
+    ]);
     if (!context?.home) return { home: null, stops: [] };
-    const subscriptions = await deps.repo.listSubscriptionsForSync(siteId);
     if (subscriptions.length === 0) return { home: context.home, stops: [] };
-    const { cars } = calendarCars(await deps.listJobs(siteId));
+    const { cars } = calendarCars(jobs);
     if (cars.length === 0) return { home: context.home, stops: [] };
     const router = deps.createRouter(context.home);
     if (!router) return { home: context.home, stops: [] };
 
-    const basis = await deps.repo.forecastBasis(siteId);
-    const persisted = deps.repo.listTripForecasts ? await deps.repo.listTripForecasts(siteId) : [];
     const skippedKeys = new Set(
         persisted
             .filter(t => t.excluded || t.skipReason !== null)
             .map(t => tripKey(t)),
     );
     const window = forecastWindow(deps.now(), context.timeZone);
-    const stops: TransientMapStop[] = [];
-    for (const subscription of subscriptions) {
-        const fetched = await fetchCalendar(deps, subscription, false);
+    const fetchedCalendars = await Promise.all(
+        subscriptions.map(async subscription => ({
+            subscription,
+            fetched: await fetchCalendar(deps, subscription, false),
+        })),
+    );
+    const candidateTrips: Array<{
+        subscription: CalendarSubscriptionForSync;
+        trip: ReturnType<typeof attributeTrips>['trips'][number];
+    }> = [];
+    for (const { subscription, fetched } of fetchedCalendars) {
         if (fetched.kind !== 'body') continue;
         const parsed = parseIcs(fetched.body, { windowStart: window.start });
         const expansion = expandEvents(parsed.events, window);
@@ -478,22 +551,39 @@ export async function getTransientMapStops(
             const key = tripKey(trip);
             if (basis.excludedKeys.has(key) || skippedKeys.has(key)) continue;
             if (trip.end.epochMilliseconds <= nowMs) continue;
-            const coords = await router.locate(trip.location).catch(() => null);
-            if (!coords) continue;
-            if (2 * haversineMiles(context.home, coords) > subscription.maxRoundTripMiles) continue;
-            stops.push({
-                eventUidHash: trip.eventUidHash,
-                vehicleJobId: trip.vehicleJobId,
-                date: trip.localDate,
-                title: trip.displayTitle,
-                latitude: coords.latitude,
-                longitude: coords.longitude,
-            });
+            candidateTrips.push({ subscription, trip });
         }
     }
+
+    const uniqueLocations = [...new Set(candidateTrips.map(item => item.trip.location))];
+    const coordsByLocation = new Map<string, LatLng | null>();
+    const MAP_GEOCODE_CONCURRENCY = 6;
+    let locCursor = 0;
+    await Promise.all(
+        Array.from({ length: Math.min(MAP_GEOCODE_CONCURRENCY, uniqueLocations.length) }, async () => {
+            while (locCursor < uniqueLocations.length) {
+                const index = locCursor;
+                locCursor += 1;
+                const location = uniqueLocations[index];
+                coordsByLocation.set(location, await router.locate(location).catch(() => null));
+            }
+        }),
+    );
+
+    const stops: TransientMapStop[] = [];
+    for (const { subscription, trip } of candidateTrips) {
+        const coords = coordsByLocation.get(trip.location);
+        if (!coords) continue;
+        if (2 * haversineMiles(context.home, coords) > subscription.maxRoundTripMiles) continue;
+        stops.push({
+            eventUidHash: trip.eventUidHash,
+            vehicleJobId: trip.vehicleJobId,
+            date: trip.localDate,
+            title: trip.displayTitle,
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+        });
+    }
     storeTransientMapStops(siteId, context.home, stops, nowMs);
-    return {
-        home: context.home,
-        stops: date ? stops.filter(s => s.date === date) : stops,
-    };
+    return { home: context.home, stops };
 }

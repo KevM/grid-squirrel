@@ -65,7 +65,7 @@ const UNAVAILABLE_COPY: Record<TeslaSyncUnavailableReason, string> = {
 };
 
 const CONFIRMED_COPY = 'Tesla now has this plan.';
-const UNCONFIRMED_COPY = "Sent to Tesla. It hasn't confirmed yet; PWUsage will check again.";
+const UNCONFIRMED_COPY = "Sent to Tesla. It hasn't confirmed yet; Grid Squirrel will check again.";
 const CONFLICT_COPY = 'Tesla or your rate plan changed since you reviewed it. Review the plan again before syncing.';
 const IN_FLIGHT_COPY = 'A sync to Tesla is already in progress for this site.';
 const REJECTED_FALLBACK_COPY = 'Tesla did not accept this plan.';

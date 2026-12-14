@@ -33,6 +33,7 @@ vi.mock('./site-repo', () => ({
     }
 }));
 
+import { withRequestContext } from './request-context';
 import { getCurrentSession, getCurrentUser, verifySiteAccess, getAuthorizedSiteIds, getAuthorizedSites, isUserAdmin, hasValidSession } from './auth-checks';
 
 describe('getAuthorizedSites', () => {
@@ -284,5 +285,26 @@ describe('auth-checks.ts', () => {
 
         expect(await hasValidSession()).toBe(true);
         expect(await getAuthorizedSiteIds()).toEqual([]);
+    });
+});
+
+describe('auth resolution inside a route request', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.cookies.mockResolvedValue({
+            get: vi.fn((name: string) => name === 'site_auth' ? { value: 'test-jwt-token' } : undefined)
+        });
+        mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 0, roles: ['user'] });
+        mocks.verifySiteToken.mockReturnValue({ sub: 'user-1', sites: ['a'], roles: ['user'] });
+        mocks.getSiteSummariesForUser.mockResolvedValue([{ id: 'a', name: 'Home' }]);
+    });
+
+    it('reads auth state once per request even where React.cache does not memoize', async () => {
+        await withRequestContext(async () => {
+            expect(await getCurrentUser()).toMatchObject({ id: 'user-1' });
+            expect(await verifySiteAccess('a')).toBe(true);
+        });
+        expect(mocks.getAuthState).toHaveBeenCalledTimes(1);
+        expect(mocks.getSiteSummariesForUser).toHaveBeenCalledTimes(1);
     });
 });

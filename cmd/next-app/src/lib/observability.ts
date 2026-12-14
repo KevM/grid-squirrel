@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { AxiomWithoutBatching } from '@axiomhq/js';
 import { after } from 'next/server';
+import { ensureRequestContext } from './request-context';
 
 type Level = 'info' | 'warn' | 'error';
 type Fields = Record<string, unknown>;
@@ -254,7 +255,7 @@ export function observeRoute<T extends Request, R extends Response>(
         return scopes.run(scope, async () => {
             const start = Date.now();
             try {
-                const response = await handler(request);
+                const response = await ensureRequestContext(() => handler(request));
                 logEvent(response.status >= 500 ? 'error' : response.status >= 400 ? 'warn' : 'info',
                     'request.completed', { ...scope.metrics, ...droppedFields(scope), status: response.status, durationMs: Date.now() - start });
                 return response;

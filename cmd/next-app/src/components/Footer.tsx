@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { BRAND_NAME, TRANSITION_COPY } from '@/lib/brand';
 
 export function Footer() {
     return (
@@ -7,10 +8,10 @@ export function Footer() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                     {/* SEO Text Section */}
                     <div>
-                        <h3 className="text-white text-lg font-bold mb-4">About Powerwall Usage</h3>
+                        <h3 className="text-white text-lg font-bold mb-4">About {BRAND_NAME}</h3>
                         <p className="leading-relaxed text-sm">
-                            We use the data from your Tesla Powerwall gateway to assist in monitoring your electricity consumption.
-                            This helps you make smart decisions about when best to use energy in your home to save money using energy arbitrage.
+                            See what drives your electricity bill, find cheaper times to run appliances
+                            and save stored solar energy for the evening.
                         </p>
                     </div>
 
@@ -39,7 +40,8 @@ export function Footer() {
                 </div>
 
                 <div className="border-t border-gray-800 mt-8 pt-8 text-center text-sm" style={{ color: '#9ca3af' }}>
-                    &copy; {new Date().getFullYear()} Powerwall Usage. All rights reserved.
+                    <p className="mb-2">{TRANSITION_COPY.footer}</p>
+                    &copy; {new Date().getFullYear()} {BRAND_NAME}. All rights reserved.
                     {process.env.VERCEL_GIT_COMMIT_SHA && (
                         <span className="ml-4 font-mono text-xs">
                             v:{process.env.VERCEL_GIT_COMMIT_SHA.substring(0, 7)}

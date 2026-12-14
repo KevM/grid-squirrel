@@ -29,7 +29,7 @@ struct OpenBatteryHoldIntent: OpenIntent {
 enum BatteryHoldLink {
     static func url(siteID: String) -> URL {
         var parts = URLComponents()
-        parts.scheme = "pwusage"
+        parts.scheme = Brand.legacyURLScheme
         parts.host = "battery-hold"
         parts.queryItems = [URLQueryItem(name: "site", value: siteID)]
         // The scheme and host are literals and URLComponents encodes the query
@@ -41,7 +41,7 @@ enum BatteryHoldLink {
     }
 
     static func siteID(from url: URL) -> String? {
-        guard url.scheme == "pwusage", url.host == "battery-hold",
+        guard url.scheme == Brand.legacyURLScheme, url.host == "battery-hold",
               url.path.isEmpty, url.fragment == nil,
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let items = parts.queryItems, items.count == 1,

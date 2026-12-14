@@ -102,7 +102,7 @@ describe('MCP output contract', () => {
         const client = await connectClient();
         expect(client.getServerVersion()).toEqual({
             name: 'pwusage',
-            title: 'PWUsage',
+            title: 'Grid Squirrel',
             version: '1.0.0',
             websiteUrl: 'https://pwusage.fm.rodeo',
             icons: [

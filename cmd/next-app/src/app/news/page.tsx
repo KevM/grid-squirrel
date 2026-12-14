@@ -11,11 +11,12 @@ import { SiteRepo } from '@/lib/site-repo';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { socialMetadata } from '@/lib/social-metadata';
+import { BRAND_NAME } from '@/lib/brand';
 
 export const dynamic = 'force-dynamic';
 
 const DEFAULT_NEWS_DESCRIPTION = 'Latest updates and announcements from the developers.';
-const NEWS_TITLE = 'News & Announcements | Powerwall Usage';
+const NEWS_TITLE = `News & Announcements | ${BRAND_NAME}`;
 
 function getFirstParagraph(markdown: string): string {
     const paragraphs = markdown

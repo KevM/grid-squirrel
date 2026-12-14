@@ -27,7 +27,7 @@ export const RESTORE_ACTION_TITLE = 'Restore Original Tesla Rate Plan';
 export const ACKNOWLEDGEMENT_LABEL = 'I reviewed these changes';
 export const VERIFICATION_LABEL = 'I checked these details against my utility bill';
 export const POWERWALL_WARNING =
-  'This changes the rates PWUsage uses for bills and savings estimates. ' +
+  'This changes the rates Grid Squirrel uses for bills and savings estimates. ' +
   'Your Powerwall will continue using the plan saved in Tesla. Check the prices, time periods, ' +
   'export rates, and effective date against your utility bill.';
 export const REFERENCE_NOTE =
@@ -242,10 +242,10 @@ export const TESLA_SYNC_PUBLIC_PLANS =
   'These rates are estimated from public utility rates. Tesla will use them as shown.';
 export const TESLA_SYNC_POST_APPLY_PROMPT = 'Also update your Powerwall?';
 export const TESLA_SYNC_SEPARATE_NOTE =
-  'Saving a plan here changes PWUsage bills and savings only. Sync to Tesla sends it to your Powerwall separately.';
+  'Saving a plan here changes Grid Squirrel’s bills and savings only. Sync to Tesla sends it to your Powerwall separately.';
 
 const TESLA_SYNC_CONFIRMED = 'Tesla now has this plan.';
-const TESLA_SYNC_UNCONFIRMED = "Sent to Tesla. It hasn't confirmed yet; PWUsage will check again.";
+const TESLA_SYNC_UNCONFIRMED = "Sent to Tesla. It hasn't confirmed yet; Grid Squirrel will check again.";
 const TESLA_SYNC_IN_FLIGHT = 'Already sending this plan to Tesla.';
 const TESLA_SYNC_NOT_ALLOWED = "Tesla didn't allow this account to change the Powerwall's rate plan. Nothing changed.";
 const TESLA_SYNC_RECONNECT = 'Reconnect Tesla to sync this plan.';

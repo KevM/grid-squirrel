@@ -4,22 +4,24 @@ import QRCode from 'qrcode';
 
 import { PhoneFrame } from '@/components/phone-frame';
 import { Button } from '@/components/ui/Button';
+import { RedirectBanner } from '@/components/brand/RedirectBanner';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { TESTFLIGHT_APP_STORE_URL, TESTFLIGHT_JOIN_URL } from '@/lib/ios-beta';
 import { socialMetadata } from '@/lib/social-metadata';
+import { BRAND_NAME } from '@/lib/brand';
 
 const DESCRIPTION =
-    'Join the pwusage beta for iPhone and iPad on TestFlight. See live power, track your bill and find the cheapest time to start a job.';
+    'Join the Grid Squirrel beta for iPhone and iPad on TestFlight. See live power, track your bill and find the cheapest time to start a job.';
 
 export const metadata: Metadata = {
-    title: 'iPhone App Beta | Powerwall Usage',
+    title: `iPhone App Beta | ${BRAND_NAME}`,
     description: DESCRIPTION,
     alternates: { canonical: '/ios' },
     ...socialMetadata({
         title: 'iPhone app beta',
         description: DESCRIPTION,
-        hero: { url: '/og/ios', alt: 'The pwusage iPhone app: live power, the bill so far and Smart Shift' },
+        hero: { url: '/og/ios', alt: 'The Grid Squirrel iPhone app: live power, the bill so far and Smart Shift' },
     }),
 };
 
@@ -33,13 +35,13 @@ interface Screenshot {
 const SCREENSHOTS: Screenshot[] = [
     {
         src: '/ios/home.png',
-        alt: 'The pwusage Home screen showing live solar, Home, grid and Powerwall power, and today’s energy totals',
+        alt: 'The Grid Squirrel Home screen showing live solar, Home, grid and Powerwall power, and today’s energy totals',
         title: 'Live power',
         caption: 'See what your solar, Home, grid and Powerwall are doing right now, and how today adds up.',
     },
     {
         src: '/ios/bill.png',
-        alt: 'The pwusage Current Bill screen showing the bill so far, an estimate for the end of the billing cycle and an outlook by rate period',
+        alt: 'The Grid Squirrel Current Bill screen showing the bill so far, an estimate for the end of the billing cycle and an outlook by rate period',
         title: 'Your bill, so far',
         caption: 'Follow your bill through the billing cycle, with an estimate for the end of it by rate period.',
     },
@@ -93,6 +95,8 @@ export default async function IosPage() {
     const qrSvg = await makeJoinQrSvg();
 
     return (
+        <>
+        <RedirectBanner />
         <PageShell maxWidth="xl" padding="relaxed" fullHeight={false}>
             <div className="space-y-16">
                 <section className="grid items-center gap-10 lg:grid-cols-[3fr_2fr]">
@@ -101,7 +105,7 @@ export default async function IosPage() {
                             Now in beta
                         </div>
                         <h1 className="text-4xl font-bold tracking-tight text-primary sm:text-5xl">
-                            pwusage for iPhone and iPad
+                            App for iPhone and iPad
                         </h1>
                         <p className="max-w-xl text-lg text-gray-700 dark:text-gray-300">
                             Time your heavy energy use for when grid power is cheapest, and save your battery for when
@@ -116,7 +120,7 @@ export default async function IosPage() {
                     </div>
                     <PhoneFrame
                         src="/ios/home.png"
-                        alt="The pwusage Home screen showing live solar, Home, grid and Powerwall power, and today’s energy totals"
+                        alt="The Grid Squirrel Home screen showing live solar, Home, grid and Powerwall power, and today’s energy totals"
                         priority
                     />
                 </section>
@@ -178,13 +182,13 @@ export default async function IosPage() {
                                 </a>{' '}
                                 on that device, then tap Accept and Install.
                             </li>
-                            <li>Open pwusage and sign in with the same Tesla account you use on this site.</li>
+                            <li>Open Grid Squirrel and sign in with the same Tesla account you use on this site.</li>
                         </ol>
                         <div className="hidden flex-col items-center gap-2 md:flex">
                             <div
                                 className="w-36 rounded-lg bg-white p-2 shadow-sm"
                                 role="img"
-                                aria-label="QR code for the pwusage TestFlight invite"
+                                aria-label="QR code for the Grid Squirrel TestFlight invite"
                                 dangerouslySetInnerHTML={{ __html: qrSvg }}
                             />
                             <span className="text-xs text-gray-500 dark:text-gray-400">
@@ -227,5 +231,6 @@ export default async function IosPage() {
                 </div>
             </div>
         </PageShell>
+        </>
     );
 }

@@ -115,7 +115,7 @@ struct BatteryHoldActivityPresentationTests {
         var restored = state(status: .restored)
         restored.restoreReason = .manual
         #expect(Presentation.headline(restored) == "Backup reserve restored to 20%")
-        #expect(status(restored)?.text == "Stopped in pwusage")
+        #expect(status(restored)?.text == "Stopped in Grid Squirrel")
         restored.restoreReason = .loadEnded
         #expect(status(restored)?.text == "Home use dropped")
         restored.restoreReason = .noLoadDetected
@@ -127,12 +127,12 @@ struct BatteryHoldActivityPresentationTests {
         var cancelled = state(status: .cancelled)
         #expect(Presentation.headline(cancelled) == "Battery Saver stopped")
         cancelled.cancelledObservedReserve = 45
-        #expect(status(cancelled)?.text == "Backup reserve set to 45% outside pwusage")
+        #expect(status(cancelled)?.text == "Backup reserve set to 45% outside Grid Squirrel")
         cancelled.cancelledObservedReserve = nil
-        #expect(status(cancelled)?.text == "Backup reserve changed outside pwusage")
+        #expect(status(cancelled)?.text == "Backup reserve changed outside Grid Squirrel")
         let ended = state(status: .ended)
         #expect(Presentation.headline(ended) == "Battery Saver ended")
-        #expect(status(ended) == .init(text: "Open pwusage for details", isWarning: false))
+        #expect(status(ended) == .init(text: "Open Grid Squirrel for details", isWarning: false))
     }
 
     @Test("Copy follows the voice guide: Powerwall named first, backup reserve in full, no bare job")

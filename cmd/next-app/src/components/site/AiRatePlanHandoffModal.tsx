@@ -371,7 +371,7 @@ export function AiRatePlanHandoffModal({
 
                     {preview.actualPreviews.length > 0 && (
                       <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-900/20 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-                        This changes the rates PWUsage uses for bills and savings estimates. Your Powerwall will continue using the plan saved in Tesla. Check the prices, time periods, export rates, and effective date against your utility bill.
+                        This changes the rates Grid Squirrel uses for bills and savings estimates. Your Powerwall will continue using the plan saved in Tesla. Check the prices, time periods, export rates, and effective date against your utility bill.
                       </div>
                     )}
 

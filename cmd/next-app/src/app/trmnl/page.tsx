@@ -4,10 +4,12 @@ import type { ReactNode } from 'react';
 import { TrmnlLivePreview } from '@/components/trmnl/TrmnlLivePreview';
 import { Button } from '@/components/ui/Button';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { RedirectBanner } from '@/components/brand/RedirectBanner';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { socialMetadata } from '@/lib/social-metadata';
 import { renderTrmnlDemoMarkup } from '@/lib/trmnl/demo-screen';
+import { BRAND_NAME } from '@/lib/brand';
 
 // The demo screen shows the current time and billing cycle; re-render it every few minutes.
 export const revalidate = 300;
@@ -16,7 +18,7 @@ const DESCRIPTION =
     'Today’s solar, home use and your bill so far by rate period, on an e-ink display that updates itself.';
 
 export const metadata: Metadata = {
-    title: 'TRMNL Display | Powerwall Usage',
+    title: `TRMNL Display | ${BRAND_NAME}`,
     description: DESCRIPTION,
     alternates: { canonical: '/trmnl' },
     ...socialMetadata({
@@ -56,6 +58,8 @@ export default function TrmnlPage() {
     const demoMarkup = renderTrmnlDemoMarkup(new Date());
 
     return (
+        <>
+        <RedirectBanner />
         <PageShell maxWidth="lg" padding="relaxed" fullHeight={false}>
             <PageHeader
                 className="mb-12"
@@ -117,7 +121,7 @@ export default function TrmnlPage() {
                 bodyClassName="pt-2"
             >
                 <p className="mx-auto mb-8 max-w-xl text-center text-lg text-gray-600 dark:text-gray-300">
-                    Add the Powerwall Usage plugin in TRMNL, then choose the home to show.
+                    Add the Grid Squirrel plugin in TRMNL, then choose the home to show.
                 </p>
                 <div className="flex flex-col justify-center gap-4 sm:flex-row">
                     <a
@@ -143,5 +147,6 @@ export default function TrmnlPage() {
                 </div>
             </SectionCard>
         </PageShell>
+        </>
     );
 }

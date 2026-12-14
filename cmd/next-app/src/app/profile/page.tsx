@@ -16,8 +16,9 @@ import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { BRAND_NAME } from '@/lib/brand';
 
-export const metadata: Metadata = { title: 'User Profile | Powerwall Usage' };
+export const metadata: Metadata = { title: `User Profile | ${BRAND_NAME}` };
 
 export const dynamic = 'force-dynamic';
 
@@ -163,7 +164,7 @@ export default observePage('/profile', async function ProfilePage() {
             <SectionCard
                 className="mt-6"
                 title="Delete Account"
-                description="Permanently delete your pwusage account and sole-member sites."
+                description="Permanently delete your Grid Squirrel account and sole-member sites."
             >
                 <Link tabIndex={0} href="/account-delete" prefetch={false}>
                     <Button renderAs="span" variant="danger">Delete Account</Button>

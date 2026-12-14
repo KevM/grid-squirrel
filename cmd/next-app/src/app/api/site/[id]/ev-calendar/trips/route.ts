@@ -16,14 +16,14 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
         if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
 
         const repo = new EvCalendarRepo();
-        const siteContext = await repo.getSiteContext(siteId);
+        const [siteContext, ignoredLocations] = await Promise.all([
+            repo.getSiteContext(siteId, { includeMemberEmails: false }),
+            repo.listIgnoredLocations(siteId),
+        ]);
         if (!siteContext) return json({ error: 'Site not found' }, 404);
 
         const today = Temporal.Now.instant().toZonedDateTimeISO(siteContext.timeZone).toPlainDate().toString();
-        const [trips, ignoredLocations] = await Promise.all([
-            repo.listTripForecasts(siteId, today),
-            repo.listIgnoredLocations(siteId),
-        ]);
+        const trips = await repo.listTripForecasts(siteId, today);
         return json({ trips, ignoredLocations, home: siteContext.home }, 200);
     })(req);
 }

@@ -163,7 +163,7 @@ async function handleGET(request: NextRequest) {
         clearAttempt();
         cookieStore.delete('site_auth');
         return mobileFailure('account_conflict')
-            ?? NextResponse.json({ error: 'This Tesla account cannot sign in to the existing PWUsage account for its email' }, { status: 409 });
+            ?? NextResponse.json({ error: 'This Tesla account cannot sign in to the existing Grid Squirrel account for its email' }, { status: 409 });
     }
     if (result.status === 'no-energy-products') {
         // Nothing was stored for this account, so there is no session to issue.

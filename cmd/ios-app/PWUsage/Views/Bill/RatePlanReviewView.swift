@@ -136,7 +136,7 @@ struct RatePlanReviewView: View {
         } else if model.isRestoration, !preview.restoration.canApplyRestoration {
             Text("There’s no saved Tesla plan to restore for these dates.")
         } else {
-            Text("Applying saves this change in PWUsage only.")
+            Text("Applying saves this change in \(Brand.name) only.")
         }
     }
 }

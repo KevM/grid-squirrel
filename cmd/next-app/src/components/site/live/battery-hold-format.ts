@@ -16,7 +16,7 @@ export function holdReserveText(target: number): string {
 
 /** Copy for the dismissible notice when the restore guard left a changed reserve as-is. */
 export function guardNoticeText(current: number): string {
-  return `Battery Saver stopped. Your reserve was changed outside pwusage to ${current}%, so we left it as-is.`;
+  return `Battery Saver stopped. Your reserve was changed outside Grid Squirrel to ${current}%, so we left it as-is.`;
 }
 
 /** Copy when Tesla accepts the account but refuses its backup-reserve command. */

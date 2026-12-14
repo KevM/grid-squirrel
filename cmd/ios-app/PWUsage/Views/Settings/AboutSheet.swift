@@ -14,7 +14,7 @@ struct AboutSheet: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("pwusage")
+                    Text(Brand.name)
                         .font(.title2.weight(.bold))
                     Text("Your home energy, Powerwall, and electricity costs at a glance.")
                         .foregroundStyle(.secondary)

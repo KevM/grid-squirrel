@@ -13,7 +13,7 @@ public enum PWUsageAPIError: Error, Equatable, Sendable, LocalizedError {
         case .signInRequired:
             "Please sign in again."
         case .updateRequired(let requirement):
-            requirement.message ?? "Update PWUsage to continue."
+            requirement.message ?? "Update Grid Squirrel to continue."
         case .recoverableServerError(let statusCode):
             "Server error (\(statusCode)). Please try again."
         case .requestRejected(let statusCode, let message):

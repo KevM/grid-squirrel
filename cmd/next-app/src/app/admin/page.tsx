@@ -7,8 +7,9 @@ import { SignInRequired } from '@/components/auth/SignInRequired';
 import { UserRepo } from '@/lib/user-repo';
 import { SiteRepo } from '@/lib/site-repo';
 import { AdminDashboard } from './AdminDashboard';
+import { BRAND_NAME } from '@/lib/brand';
 
-export const metadata: Metadata = { title: 'Admin Dashboard | Powerwall Usage' };
+export const metadata: Metadata = { title: `Admin Dashboard | ${BRAND_NAME}` };
 
 export const dynamic = 'force-dynamic';
 

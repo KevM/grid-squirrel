@@ -47,7 +47,7 @@ export function validateRedirectUri(raw: string): { ok: true; uri: string } | { 
         if (!parsed.hostname) return { ok: false, error: 'Missing host' };
         // A code sent to PWUsage itself has no client to receive it; at best it
         // makes the consent screen show PWUsage as the destination.
-        if (parsed.origin === appOrigin()) return { ok: false, error: 'redirect_uri must not be PWUsage itself' };
+        if (parsed.origin === appOrigin()) return { ok: false, error: 'redirect_uri must not be Grid Squirrel itself' };
         return { ok: true, uri: raw };
     }
     if (parsed.protocol === 'http:') {

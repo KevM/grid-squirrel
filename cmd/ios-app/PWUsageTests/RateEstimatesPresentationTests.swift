@@ -66,14 +66,14 @@ struct RateEstimatesPresentationTests {
         let dto = Self.estimates(teslaPlanOutOfDate: true, newerPlanStart: "2026-01-01")
         #expect(RateEstimatesPresentation.outOfDateNotice(dto)
             == "Your Tesla rate plan may be out of date: newer public rates took effect Jan 1, 2026. "
-            + "Check your bill, then change PWUsage’s plan, or update the plan in the Tesla app and sync.")
+            + "Check your bill, then change Grid Squirrel’s plan, or update the plan in the Tesla app and sync.")
     }
 
     @Test func outOfDateNoticeFallsBackWithoutADate() {
         let dto = Self.estimates(teslaPlanOutOfDate: true, newerPlanStart: nil)
         #expect(RateEstimatesPresentation.outOfDateNotice(dto)
             == "Your Tesla rate plan may be out of date. "
-            + "Check your bill, then change PWUsage’s plan, or update the plan in the Tesla app and sync.")
+            + "Check your bill, then change Grid Squirrel’s plan, or update the plan in the Tesla app and sync.")
     }
 
     @Test func outOfDateNoticeIsHiddenWhenThePlanIsCurrent() {

@@ -56,7 +56,7 @@ struct SavingsHistoryCoverageTests {
         #expect(ratePlan.note == "Add your rate plan to load your full history.")
         #expect(ratePlan.actionTitle == "Add Rate Plan")
         let locked = Self.coverage(Self.access(.locked, activeDays: 3))
-        #expect(locked.note == "Your full history loads once you’ve used PWUsage on 14 days. 3 so far.")
+        #expect(locked.note == "Your full history loads once you’ve used Grid Squirrel on 14 days. 3 so far.")
         #expect(locked.actionTitle == nil)
         #expect(Self.coverage(Self.access(.locked, blockedBy: .noData)).note == nil)
     }
@@ -80,7 +80,7 @@ struct SavingsHistoryCoverageTests {
         let locked = Self.coverage(Self.access(.locked, activeDays: 3))
         #expect(locked.holdsPayback(costs: costs, timeZone: Self.zone))
         #expect(locked.paybackNote == "Payback needs your history back to install. "
-            + "Your full history loads once you’ve used PWUsage on 14 days. 3 so far.")
+            + "Your full history loads once you’ve used Grid Squirrel on 14 days. 3 so far.")
         #expect(!SavingsHistoryCoverage.complete.holdsPayback(costs: costs, timeZone: Self.zone))
         let installedLater = SystemCostsDTO(
             siteInstalled: "2025-12-01",

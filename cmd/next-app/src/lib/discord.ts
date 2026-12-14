@@ -30,7 +30,7 @@ export async function sendDiscordAnnouncement(announcement: SystemAnnouncement):
         : cleanContent;
 
     const payload = {
-        username: "Powerwall Usage Announcements",
+        username: "Grid Squirrel Announcements",
         embeds: [{
             title: `📢 ${announcement.title}`,
             url: newsUrl,
@@ -38,7 +38,7 @@ export async function sendDiscordAnnouncement(announcement: SystemAnnouncement):
             color: 0x5865F2, // Discord Blurple
             image: imageUrl ? { url: imageUrl } : undefined,
             footer: {
-                text: "Powerwall Usage Admin"
+                text: "Grid Squirrel Admin"
             },
             timestamp: new Date().toISOString(),
             fields: [
@@ -94,7 +94,7 @@ export async function updateDiscordAnnouncement(messageId: string, announcement:
             color: 0x5865F2,
             image: imageUrl ? { url: imageUrl } : undefined,
             footer: {
-                text: "Powerwall Usage Admin"
+                text: "Grid Squirrel Admin"
             },
             timestamp: new Date().toISOString(),
             fields: [

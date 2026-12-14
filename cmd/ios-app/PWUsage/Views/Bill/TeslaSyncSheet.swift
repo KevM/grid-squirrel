@@ -84,7 +84,7 @@ struct TeslaSyncSheet: View {
                     detail: RatePlanSourcePresentation.sourceLabel(preview.proposed.source)
                 )
             } header: {
-                Text("PWUsage will send")
+                Text("\(Brand.name) will send")
             }
             TeslaSyncAdjustmentsSection(adjustments: preview.adjustments, currency: currency)
             if preview.estimated {

@@ -18,6 +18,17 @@ Code is in place (`Authentication.md` "Two Tesla apps"); these manual steps rema
 - [ ] `src/app/account-delete/done/page.tsx` still builds Tesla's revoke-consent link from `PUBLIC_TESLA_OAUTH_CLIENT_ID`; once users can be on `tesla:gridsquirrel` it must use the deleted account's `connection_client` app (follow-up, not in the two-app branch).
 - [ ] Retire the old app once no `connection_client = 'tesla:pwusage'` users remain (or the rest are told to reconnect); remove its env vars and key afterwards.
 
+## Grid Squirrel rename, step 2 (2026-12-13)
+
+Spec: [docs/superpowers/specs/2026-12-13-grid-squirrel-rename-design.md](docs/superpowers/specs/2026-12-13-grid-squirrel-rename-design.md).
+Do before the public App Store launch.
+
+- [ ] **Own accounts and the domain move:** set up our own accounts and move the app to `gridsquirrel.app`.
+  In flight (2026-12-14): design `docs/superpowers/specs/2026-12-14-accounts-email-passkeys-design.md`; piece 1 (two Tesla apps) is PR #622, branch `accounts-email-passkeys`.
+- [ ] **Remove the transition copy:** delete web `TRANSITION_COPY` and iOS `Brand.Transition` once the domain move lands.
+- [ ] **Reverse the Cloudflare redirect:** the 302 from `gridsquirrel.app` / `getgridsquirrel.com` to `pwusage.fm.rodeo`
+  flips so the old address redirects to the new one.
+
 ## EV planner forecast lookup (2026-12-12, week-ahead solar)
 
 EV planner forecast lookup misses :30 slots (`charge-planner.ts:211`). It looks up forecast power by
@@ -71,6 +82,25 @@ Phases 1–4 (server ingestion/pruning, Next-2-Charges planner, Smart Shift + Bi
   how far apart they get, and whether the plan should use the route people see.
 - [ ] **Phase 5 (future):** direct telemetry webhooks (WiCAN Pro / Tesla Vehicle OAuth writing `measured`
   `VehicleSocSnapshot` rows) and optional on-device EventKit ingestion for iOS calendars.
+- [ ] **Web calendar link check (2026-12-12, after `feat/ev-calendar-settings-crud`):** iOS checks a
+  pasted link on the phone; browsers can't fetch iCloud/Google feeds across origins, so the web needs a
+  server check endpoint (fetch with `fetchIcs`, confirm `BEGIN:VCALENDAR`, store nothing) used by
+  `EvCalendarSettings.tsx`, plus the same per-provider "where do I find this link" steps. Spec:
+  [2026-12-12-ev-calendar-settings-crud-design.md](docs/superpowers/specs/2026-12-12-ev-calendar-settings-crud-design.md).
+- [ ] **Smart Shift calendar setup cue (iOS, 2026-12-12):** a dismissible tab bottom accessory on Smart
+  Shift (`AppTabView.swift` `tabViewBottomAccessory`) when the site has no calendar linked and no other
+  accessory is showing, opening EV Calendar settings. Dismissal persists.
+- [ ] **Share a calendar link into the app (iOS, 2026-12-13):** a share extension that accepts web links,
+  so iPhone Calendar's Public Calendar › Share Link (`webcal://`) can go straight to Add Calendar. Turn
+  away shared `.ics` files (a one-time copy, not a subscription). A share extension can't open the
+  app, so it either adds the calendar itself (shared sign-in, link check, label) or hands the link to
+  the app to finish. Helps iCloud mostly; Google and Outlook links come from their websites.
+- [ ] **Use the iPhone's calendars (iOS, 2026-12-13):** a second way to add a calendar, through EventKit
+  full access ("Use This iPhone's Calendars" next to "Add Link"). It reads every calendar on the phone
+  (iCloud, Google, Exchange) with no public link. Needs its own design: the phone uploads only what
+  the planner needs (the next week's events with a location: times, place, title for `#tag`) to a new
+  endpoint; freshness depends on the app running or background refresh (`EKEventStoreChanged`); the
+  usage string must say exactly what leaves the phone.
 
 ## Settled-year day files follow-ups (2026-11-30, branch `feat/ios-bulk-history`)
 

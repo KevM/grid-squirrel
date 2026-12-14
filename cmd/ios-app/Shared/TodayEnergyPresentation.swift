@@ -144,7 +144,7 @@ struct TodayEnergyWidgetContent: View {
             } else {
                 Spacer(minLength: 0)
                 Label("No energy data yet", systemImage: "chart.bar").font(.subheadline.weight(.semibold))
-                Text("Open pwusage to refresh your selected site.").font(.caption).foregroundStyle(.secondary)
+                Text("Open \(Brand.name) to refresh your selected site.").font(.caption).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             }
         }

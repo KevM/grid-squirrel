@@ -36,7 +36,7 @@ vi.mock('@/lib/db', async importOriginal => {
             const ids = /ANY/.test(sql) ? (params as [string[]])[0] : null;
             return { rows: ids ? h.siteRows.filter(r => ids.includes(r.id)) : h.siteRows };
         }
-        if (sql.includes('"SystemAnnouncement"')) return { rows: [{ id: 'a1', message: 'Hello' }] };
+        if (sql.includes('"SystemAnnouncement"')) return { rows: [{ id: 'a1', title: 'Hello', content: 'Update', created_at: new Date() }] };
         throw new Error(`unexpected query: ${sql}`);
     });
     return { ...await importOriginal<typeof import('@/lib/db')>(), pool: { query }, getDb: () => ({ query }) };
@@ -113,13 +113,16 @@ describe('Home', () => {
         expect(h.redirect).not.toHaveBeenCalled();
     });
 
-    it('shows the midday hero in light mode and the evening hero in dark mode', async () => {
+    it('keeps sign-in focused on Tesla and leaves the marketing examples on About', async () => {
         h.cookie = undefined;
         const html = renderToStaticMarkup(await Home());
-        expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="[^"]*hero-evening[^"]*"/);
-        expect(html).toMatch(/<img[^>]*hero-midday/);
-        expect(html).toContain('Time your heavy energy use for when grid power is cheapest');
-        expect(html).not.toContain('login-summary');
+        expect(html).toMatch(/href="\/login" aria-describedby="tesla-consent-note"[^>]*><span[^>]*>Sign in with Tesla/);
+        expect(html).toContain('id="tesla-consent-note"');
+        expect(html).toContain('Latest update · Hello');
+        expect(html).not.toMatch(/<details[^>]* open/);
+        for (const path of ['/privacy', '/ios', '/support']) expect(html).toContain(`href="${path}"`);
+        expect(html).toContain('src="/brand/solar-home.svg"');
+        expect(html).not.toMatch(/solar-acorn|horizon-artwork|voltage-skyline|Now or later|Save your battery|Use power when/);
     });
 
     it('unfurls as a large card with the hero', () => {

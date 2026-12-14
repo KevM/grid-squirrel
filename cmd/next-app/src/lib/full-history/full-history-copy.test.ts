@@ -19,7 +19,7 @@ function access(overrides: Partial<HistoryAccess>): HistoryAccess {
   };
 }
 
-const REASON = 'PWUsage is free, and loading years of Tesla data has a real cost, so it loads once you’re settled in.';
+const REASON = 'Grid Squirrel is free, and loading years of Tesla data has a real cost, so it loads once you’re settled in.';
 
 describe('fullHistoryDoneText', () => {
   it('says the history is loaded back to the loaded-back month, else the history start', () => {
@@ -77,7 +77,7 @@ describe('fullHistoryCopy', () => {
 
   it('counts the days used while locked by the 7-day rule', () => {
     expect(fullHistoryCopy(access({ state: 'locked', activeDays: 3 }), INSTALLED)).toMatchObject({
-      line: 'Your full history loads once you’ve used PWUsage on 7 days. 3 so far.',
+      line: 'Your full history loads once you’ve used Grid Squirrel on 7 days. 3 so far.',
       action: null,
     });
   });

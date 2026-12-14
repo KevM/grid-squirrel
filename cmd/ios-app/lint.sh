@@ -75,6 +75,14 @@ if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
 fi
 swiftlint "${swiftlint_args[@]}" || status=1
 
+echo "==> user-visible plist strings"
+# The old name must not come back in a permission prompt or a display name. SwiftLint
+# only sees Swift string literals, so project.yml gets its own check.
+if grep -inE '^[[:space:]]*(NS[A-Za-z]*UsageDescription|CFBundleDisplayName):.*(pwusage|powerwall usage)' cmd/ios-app/project.yml; then
+    echo "error: user-visible plist text in project.yml uses the old name; use \"Grid Squirrel\"" >&2
+    status=1
+fi
+
 if ((status == 0)); then
     echo "iOS lint: clean"
 else

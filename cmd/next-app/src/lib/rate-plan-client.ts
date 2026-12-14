@@ -16,7 +16,7 @@ export type ClientError = { ok: false; status: number; message: string };
 export type ClientResult<T> = { ok: true; data: T } | ClientError;
 
 const UNAUTHORIZED = 'You no longer have access to this home. Sign in again to make changes.';
-const OFFLINE = "Couldn't reach PWUsage. Check your connection and try again.";
+const OFFLINE = "Couldn't reach Grid Squirrel. Check your connection and try again.";
 
 interface ErrorBody {
   error?: unknown;

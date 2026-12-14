@@ -32,10 +32,10 @@ struct TodayEnergySingleMetricContent: View {
                                                              compact: true, showsStateOfCharge: true)[metric.index]
                 MetricTile(title: identity.title, value: "—", symbol: identity.symbol, tint: identity.tint,
                            compact: true, prominentValue: true,
-                           spokenRole: "Energy unavailable. Open pwusage to refresh.", surface: .onFill)
+                           spokenRole: "Energy unavailable. Open \(Brand.name) to refresh.", surface: .onFill)
             }
             if availability == .missing {
-                Text("Open pwusage").font(.caption2).foregroundStyle(.white.opacity(secondaryOpacity))
+                Text("Open \(Brand.name)").font(.caption2).foregroundStyle(.white.opacity(secondaryOpacity))
             } else if let snapshot {
                 HStack(spacing: 4) {
                     Text(snapshot.siteName).lineLimit(1).truncationMode(.tail)

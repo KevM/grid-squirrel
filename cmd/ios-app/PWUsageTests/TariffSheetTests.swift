@@ -160,13 +160,13 @@ private final class TariffTestAPI: MobileDashboardDataAPI, MobileTariffDataAPI {
             )
         }
         let dated = copy(ours: "2026-11-12T15:00:00Z", theirs: "2026-10-29T12:00:00Z")
-        #expect(dated.title == "PWUsage’s rate plan differs from Tesla’s")
-        #expect(dated.detail.hasPrefix("PWUsage last saved \"We energies\" from Tesla on Oct 29, 2026."))
+        #expect(dated.title == "Grid Squirrel’s rate plan differs from Tesla’s")
+        #expect(dated.detail.hasPrefix("Grid Squirrel last saved \"We energies\" from Tesla on Oct 29, 2026."))
         #expect(dated.detail.contains("Your Powerwall uses the plan in Tesla"))
 
         let undated = copy(ours: nil, theirs: nil)
-        #expect(undated.title == "PWUsage’s rate plan differs from Tesla’s")
-        #expect(undated.detail.hasPrefix("\"We energies\" is the plan PWUsage last saved from Tesla."))
+        #expect(undated.title == "Grid Squirrel’s rate plan differs from Tesla’s")
+        #expect(undated.detail.hasPrefix("\"We energies\" is the plan Grid Squirrel last saved from Tesla."))
     }
 
     @Test("Sync reports what it found even when nothing changes on screen")

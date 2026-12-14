@@ -229,7 +229,8 @@ final class PWUsageAppModel: ObservableObject {
             } else if authService.isAuthenticated {
                 screenState = .unavailable
                 signInMessage =
-                    "You’re signed in, but pwusage could not load your sites. Check your connection and try again."
+                    "You’re signed in, but \(Brand.name) could not load your sites. "
+                        + "Check your connection and try again."
             } else {
                 screenState = .signedOut
                 signInMessage = "Could not complete sign-in. Try again."
@@ -239,7 +240,7 @@ final class PWUsageAppModel: ObservableObject {
             signInMessage = Self.signInMessage(for: error)
         } catch {
             screenState = .signedOut
-            signInMessage = "Could not connect to pwusage. Try again."
+            signInMessage = "Could not connect to \(Brand.name). Try again."
         }
     }
 

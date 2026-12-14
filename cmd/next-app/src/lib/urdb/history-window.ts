@@ -107,11 +107,12 @@ export async function loadHistoryWindow(client: Queryable, siteId: string, today
 
 export async function loadHistoryWindowInput(client: Queryable, siteId: string, today: string): Promise<HistoryWindowInput | null> {
   const fallbackHash = tariffContentHash(buildDefaultTariff('Default Rate'));
-  const start = (await client.query(
+  // Sequential on purpose: estimate jobs pass a transaction client, which must not run two queries at once.
+  const start = (await client.query<{ history_start: string | null }>(
     `SELECT COALESCE((SELECT min(day_start AT TIME ZONE tz)::date FROM "EnergyDayArchive" WHERE site_id = s.id), (s.installed AT TIME ZONE tz)::date)::text AS history_start
      FROM (SELECT id, installed, COALESCE(timezone, 'UTC') AS tz FROM "Site" WHERE id = $1) s`, [siteId])).rows[0];
   if (!start?.history_start) return null;
-  const tesla = (await client.query(
+  const tesla = (await client.query<{ first_seen: string; anchor_start: string | null; anchor_source: TariffStartSource | null }>(
     `SELECT (((t.updated AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(s.timezone, 'UTC'))::date)::text AS first_seen, u.start_date::text AS anchor_start, u.start_source AS anchor_source
      FROM "Tariff" t JOIN "Site" s ON s.id = t.site_id
      LEFT JOIN "TariffUrdbSource" u ON u.tariff_id = t.id AND u.role = 'tesla_anchor'
@@ -119,7 +120,7 @@ export async function loadHistoryWindowInput(client: Queryable, siteId: string, 
      ORDER BY t.updated, t.id LIMIT 1`, [siteId, fallbackHash])).rows[0];
   const ownerStart = tesla ? (await client.query<{ start: string | null }>(
     `SELECT min(effective_from)::text AS start FROM "TariffEffectivePeriod" WHERE site_id = $1 AND source = 'tesla' AND updated_by_user_id IS NOT NULL`, [siteId])).rows[0]?.start ?? null : null;
-  const manual = (await client.query(
+  const manual = (await client.query<{ from: string; to: string | null }>(
     `SELECT p.effective_from::text AS "from", p.effective_to::text AS "to"
      FROM "TariffEffectivePeriod" p
      LEFT JOIN "TariffSelection" s ON s.id = p.selection_id
