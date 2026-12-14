@@ -25,7 +25,8 @@
 # misc
 .DS_Store
 *.pem
-!public/.well-known/appspecific/com.tesla.3p.public-key.pem
+# The route folder's name ends in .pem, so the *.pem rule would ignore the route without this.
+!src/app/.well-known/appspecific/com.tesla.3p.public-key.pem/
 
 # debug
 npm-debug.log*

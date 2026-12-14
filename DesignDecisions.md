@@ -434,6 +434,38 @@ tests, `tesla-region.test.ts` `parseTesla421`, `tesla-client.test.ts`
 `TeslaRegionError` cases, and the callback route's explicit `db-error` /
 `fleet-api-failed` mappings.
 
+## Two Tesla apps, lazy migration
+
+**Decision:** two Tesla developer apps coexist (`tesla:pwusage`, `tesla:gridsquirrel`).
+`"User".connection_client` records which app issued each user's tokens; refresh uses
+that app's credentials; `TESLA_CONSENT_APP` picks the app only for new sign-ins.
+Nobody is migrated by a deploy or a flag flip.
+
+**Why it matters:**
+- *One-and-done reconnect.* Tesla ties a refresh token to the client that issued it,
+  and a consent cannot be moved between apps. Each user reconnects at most once, when
+  they next sign in after the consent app changes; users who never return keep working
+  on the old app until it is retired.
+- *Retiring one app never touches the other.* Credentials, the public key (served per
+  host) and partner registration are all per app, so removing the old app means only
+  that its remaining users must reconnect. The new app is unaffected, and the reverse
+  also holds.
+- *Refresh must follow the row, not the config.* Using the current consent app would
+  fail every refresh for users still on the other app and, on a rotating grant, risk
+  burning the token. That is also why a client with no lease handler no longer falls
+  back to a static refresh.
+
+**Step 0 result: pending.** This gates any consent-app flip for existing users, not
+only the accounts plan: if the apps issue different `sub` values, the current login
+code (`mayAdoptAccountByEmail` / `reconcileAccount`) refuses the new-app login of an
+existing account as an identity conflict. Check on beta with
+`TESLA_CONSENT_APP=tesla:gridsquirrel` by signing in as a test Tesla account that
+already has an account there (success = `sub` matched; 409 or a
+`tesla.sign-in.identity-conflict` event = differs), and compare the energy site ids
+the two logins import. `scripts/compare-tesla-identity.ts` is the alternative when
+both ID tokens are in hand. Record here: `sub` same yes/no; site ids same yes/no. If
+`sub` differs, login must first match by email plus sites.
+
 ## 6. Billing balances span seasonal rate changes
 
 **Decision:** A bill's energy bucket is keyed by tariff name and TOU period name

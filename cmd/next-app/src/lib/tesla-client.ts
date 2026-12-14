@@ -403,7 +403,7 @@ export class TeslaClient {
         let regionError: TeslaRegionError | undefined;
         let errorBody: string | undefined;
         while (true) {
-            if (response.status === 401 && sentRefreshToken && !refreshAttempted) {
+            if (response.status === 401 && sentRefreshToken && this.config.tokenRefreshHandler && !refreshAttempted) {
                 refreshAttempted = true;
                 if (this.config.accessToken !== sentAccessToken) {
                     // A parallel request on this client already refreshed:
@@ -413,12 +413,7 @@ export class TeslaClient {
                 }
                 console.log('Tesla API 401, attempting refresh...');
                 try {
-                    let newTokens: { access_token: string; refresh_token: string };
-                    if (this.config.tokenRefreshHandler) {
-                        newTokens = await abortable(this.config.tokenRefreshHandler(sentRefreshToken));
-                    } else {
-                        newTokens = await TeslaClient.refreshAccessToken(sentRefreshToken);
-                    }
+                    const newTokens = await abortable(this.config.tokenRefreshHandler(sentRefreshToken));
                     if (sentRefreshToken !== newTokens.refresh_token) this.retiredRefreshTokens.add(sentRefreshToken);
                     this.config.accessToken = newTokens.access_token;
                     this.config.refreshToken = newTokens.refresh_token;
@@ -582,12 +577,6 @@ export class TeslaClient {
         const result = await this.fetch<{ response: EnergySiteLiveStatus }>(this.sitePath(siteId, 'live_status'));
         console.log(`[TeslaClient] Live Status fetch duration: ${Date.now() - teslaStart}ms`);
         return result.response;
-    }
-
-    static async refreshAccessToken(refreshToken: string): Promise<{ access_token: string; refresh_token: string }> {
-        // Delegate to standalone auth module
-        const { refreshAccessToken } = await import('./tesla-auth');
-        return refreshAccessToken(refreshToken);
     }
 
     /**

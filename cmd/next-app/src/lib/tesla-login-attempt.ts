@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import type { NextRequest } from 'next/server';
+import { parseTeslaAppId, type TeslaAppId } from './tesla-apps';
 
 export const LOGIN_ATTEMPT_SECONDS = 10 * 60;
 export const MAX_LOGIN_ATTEMPTS = 8;
@@ -19,6 +20,8 @@ export interface TeslaLoginAttempt {
     mobileAttemptId?: string;
     mobileChallenge?: string;
     mobileState?: string;
+    /** The Tesla app this consent was sent through; absent on attempts that predate multi-app support. */
+    teslaApp?: TeslaAppId;
 }
 
 export function newLoginAttemptState(mobile: boolean): string {
@@ -52,7 +55,7 @@ export function readLoginAttempt(value: string | undefined): TeslaLoginAttempt |
         for (const key of ['callback', 'mobileAttemptId', 'mobileChallenge', 'mobileState']) {
             if (attempt[key] !== undefined && typeof attempt[key] !== 'string') return undefined;
         }
-        return attempt as unknown as TeslaLoginAttempt;
+        return { ...(attempt as unknown as TeslaLoginAttempt), teslaApp: parseTeslaAppId(attempt.teslaApp) };
     } catch {
         return undefined;
     }

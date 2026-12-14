@@ -18,6 +18,8 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 - `NEXT_PUBLIC_APP_URL`: The base URL of your application. Used for API calls and OAuth redirects. Example: `http://localhost:3000`
 - `PUBLIC_TESLA_OAUTH_CLIENT_ID`: Your Tesla Fleet API Client ID.
 - `TESLA_OAUTH_SECRET`: Your Tesla Fleet API Client Secret.
+- `TESLA_GRIDSQUIRREL_CLIENT_ID`, `TESLA_GRIDSQUIRREL_SECRET` (Optional): Client id and secret of the second Tesla app (`tesla:gridsquirrel`). Required only when `TESLA_CONSENT_APP=tesla:gridsquirrel` or users are connected through it.
+- `TESLA_CONSENT_APP` (Optional): The Tesla app new sign-ins consent through, `tesla:pwusage` (default when unset) or `tesla:gridsquirrel`. Existing connections keep refreshing through the app they were made with.
 - `AUTH_SECRET`: A strong, random string used to sign session tokens. **Crucial for security and session persistence across deployments.**
 
 ### Optional / Integrations

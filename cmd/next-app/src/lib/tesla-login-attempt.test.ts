@@ -35,4 +35,17 @@ describe('login attempt validation', () => {
         vi.advanceTimersByTime(600_001);
         expect(readLoginAttempt(JSON.stringify(valid))).toBeUndefined();
     });
+    it('keeps a known teslaApp and reads an unknown one as undefined', () => {
+        vi.useFakeTimers();
+        const valid = { nonce: 'a'.repeat(32), loginId: '9b47b05a-3f0b-498e-b604-9e43fa7df015', expiresAt: Date.now() + 600_000 };
+        expect(readLoginAttempt(JSON.stringify({ ...valid, teslaApp: 'tesla:gridsquirrel' }))?.teslaApp).toBe('tesla:gridsquirrel');
+        const unknown = readLoginAttempt(JSON.stringify({ ...valid, teslaApp: 'x' }));
+        expect(unknown).toMatchObject({ nonce: valid.nonce, loginId: valid.loginId });
+        expect(unknown?.teslaApp).toBeUndefined();
+    });
+    it('unknown teslaApp in the cookie reads as undefined', () => {
+        vi.useFakeTimers();
+        const valid = { nonce: 'a'.repeat(32), loginId: '9b47b05a-3f0b-498e-b604-9e43fa7df015', expiresAt: Date.now() + 600_000 };
+        expect(readLoginAttempt(JSON.stringify({ ...valid, teslaApp: 7 }))?.teslaApp).toBeUndefined();
+    });
 });

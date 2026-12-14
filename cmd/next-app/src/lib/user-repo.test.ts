@@ -250,6 +250,7 @@ describe('UserRepo new commands', () => {
             accessToken: 'at',
             refreshToken: 'rt',
             tokenExpiresAt: expiresAt,
+            connectionClient: 'tesla:pwusage',
         });
         expect(queryMock.mock.calls[0][0]).toContain('INSERT INTO "User"');
         expect(queryMock.mock.calls[0][0]).toContain('ON CONFLICT (id) DO UPDATE');
@@ -423,7 +424,7 @@ describe('UserRepo Fleet API base URL', () => {
 
     it('records the host on Tesla login, keeping the old one when unknown', async () => {
         const repo = new UserRepo();
-        const base = { userId: 'u', email: null, accessToken: 'a', refreshToken: 'r', tokenExpiresAt: 1 };
+        const base = { userId: 'u', email: null, accessToken: 'a', refreshToken: 'r', tokenExpiresAt: 1, connectionClient: 'tesla:pwusage' as const };
 
         await repo.upsertOnTeslaAuth({ ...base, fleetApiBaseUrl: EU });
         await repo.upsertOnTeslaAuth({ ...base, fleetApiBaseUrl: 'https://evil.example.com' });

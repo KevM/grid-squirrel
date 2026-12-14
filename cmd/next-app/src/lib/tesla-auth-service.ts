@@ -12,7 +12,6 @@ import {
 } from './tesla-client';
 import { Importer } from './importer';
 import { isUniqueViolation } from './db';
-import { requireEnv } from './env';
 import {
     TeslaTokenEndpointError,
     postToTeslaTokenEndpoint,
@@ -21,6 +20,7 @@ import { parseRefreshedTokens } from './tesla-auth';
 import { DEFAULT_FLEET_BASE_URL } from './tesla-region';
 import { siteMembershipEnabled } from './site-membership-flag';
 import { SiteMembershipService } from './site-membership-service';
+import { LEGACY_TESLA_APP, teslaAppClientId, teslaAppCredentials, type TeslaAppId } from './tesla-apps';
 import { accountFingerprint, errorFields, logEvent } from './observability';
 
 
@@ -74,20 +74,6 @@ const DISCOVERY_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 const DISCOVERY_TIMEOUT_MS = 5000;
 
 const discoveryCache = new Map<string, { uri: string; fetchedAt: number }>();
-
-/**
- * The OAuth client id as issued, normalized the same way `requireEnv` normalizes it
- * before the exchange sends it. Every audience comparison must use this: a raw
- * `process.env` read disagrees with Tesla's token the moment the configured value has
- * surrounding whitespace, which fails every login as `invalid-id-token`.
- *
- * Returns undefined when unset, because `undefined` is what tells `jsonwebtoken` to skip
- * the audience check - `requireEnv` would make an optional check mandatory.
- */
-function expectedTokenAudience(): string | undefined {
-    const value = process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID?.trim();
-    return value ? value : undefined;
-}
 
 // Discover the correct JWKS endpoint from OpenID Connect discovery, cached per
 // issuer so steady-state logins avoid a network round-trip before the JWKS
@@ -328,7 +314,7 @@ function getTeslaSigningKeyWithIssuer(
         .catch((err: unknown) => callback(err instanceof Error ? err : new Error(String(err))));
 }
 
-export async function verifyTeslaIdToken(token: string): Promise<jwt.JwtPayload> {
+export async function verifyTeslaIdToken(token: string, app: TeslaAppId): Promise<jwt.JwtPayload> {
     return new Promise((resolve, reject) => {
         const decoded = jwt.decode(token, { complete: true }) as jwt.Jwt | null;
         if (decoded) {
@@ -348,7 +334,7 @@ export async function verifyTeslaIdToken(token: string): Promise<jwt.JwtPayload>
                 return;
             }
         }
-        console.log('[TeslaAuthService] Expected audience (client_id):', expectedTokenAudience());
+        console.log('[TeslaAuthService] Expected audience (client_id):', teslaAppClientId(app));
 
         const tokenIssuer = (decoded?.payload as Record<string, unknown>)?.iss as string | undefined;
 
@@ -367,7 +353,9 @@ export async function verifyTeslaIdToken(token: string): Promise<jwt.JwtPayload>
             }),
             {
                 algorithms: ['RS256'],
-                audience: expectedTokenAudience(),
+                // undefined (client id unset) makes jsonwebtoken skip the audience check;
+                // requireEnv would make an optional check mandatory.
+                audience: teslaAppClientId(app),
                 clockTolerance: 10,
                 issuer: ALLOWED_TESLA_ISSUERS
             },
@@ -392,6 +380,8 @@ export interface TeslaCallbackParams {
     savedState: string;
     savedNonce: string;
     callbackUrl: string;
+    /** The Tesla app the login attempt consented through; absent means the original app. */
+    teslaApp?: TeslaAppId;
 }
 
 // The documented /token response. Declared once so the injected `tokenExchange`
@@ -512,6 +502,7 @@ export class TeslaAuthService {
 
     async handleTeslaCallback(params: TeslaCallbackParams): Promise<TeslaCallbackResult> {
         const { code, state, savedState, savedNonce, callbackUrl } = params;
+        const teslaApp = params.teslaApp ?? LEGACY_TESLA_APP;
 
         if (state !== savedState) {
             return { status: 'state-mismatch' };
@@ -527,9 +518,10 @@ export class TeslaAuthService {
                 // Tesla documents fleet-auth as the required host for
                 // server-to-server /token calls; see tesla-token-endpoint.ts
                 // for the fallback policy.
+                const { clientId, clientSecret } = teslaAppCredentials(teslaApp);
                 const exchange = await postToTeslaTokenEndpoint({
-                    client_id: requireEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID'),
-                    client_secret: requireEnv('TESLA_OAUTH_SECRET'),
+                    client_id: clientId,
+                    client_secret: clientSecret,
                     audience: DEFAULT_FLEET_BASE_URL,
                     redirect_uri: callbackUrl,
                     grant_type: 'authorization_code',
@@ -587,7 +579,7 @@ export class TeslaAuthService {
                 // unambiguous; the login itself still fails with
                 // `invalid-id-token` on a slow JWKS fetch, and still succeeds
                 // on a slow or failed discovery, via getTeslaJwksUri's fallback.
-                decoded = await verifyTeslaIdToken(authData.id_token);
+                decoded = await verifyTeslaIdToken(authData.id_token, teslaApp);
                 signatureVerified = true;
                 console.log('[TeslaAuthService] ID Token signature verified successfully');
             }
@@ -617,7 +609,7 @@ export class TeslaAuthService {
             }
 
             // Check audience if configured
-            const expectedAud = expectedTokenAudience();
+            const expectedAud = teslaAppClientId(teslaApp);
             if (expectedAud) {
                 const tokenAud = decodedUnsafe.aud;
                 const audMatch = Array.isArray(tokenAud) ? tokenAud.includes(expectedAud) : tokenAud === expectedAud;
@@ -833,6 +825,7 @@ export class TeslaAuthService {
             tokenExpiresAt: Date.now() + (authData.expires_in * 1000),
             fleetApiBaseUrl: client.getBaseUrl(),
             teslaSubject: trustedSubject ?? null,
+            connectionClient: teslaApp,
         });
 
         let products: FleetProduct[] = [];

@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { NextRequest, NextResponse } from 'next/server';
 import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
+import { LEGACY_TESLA_APP, teslaAppClientId, teslaAppSecret } from '@/lib/tesla-apps';
 import { TeslaAuthService } from '@/lib/tesla-auth-service';
 import { getAppBaseUrl } from '@/lib/url-utils';
 import { createMobileLoginHandoff } from '@/lib/mobile-login-handoff';
@@ -83,8 +84,12 @@ async function handleGET(request: NextRequest) {
     // what "missing" means. Raw truthiness would treat a whitespace-only value as
     // present, letting it past this check to fail during verification as a confusing
     // `invalid-id-token` instead of the clean response below.
-    const clientId = process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID?.trim();
-    const clientSecret = process.env.TESLA_OAUTH_SECRET?.trim();
+    //
+    // The credentials are the attempt's Tesla app's; an attempt that predates multi-app
+    // support (or has no cookie at all) belongs to the original app.
+    const teslaApp = attempt?.teslaApp ?? LEGACY_TESLA_APP;
+    const clientId = teslaAppClientId(teslaApp);
+    const clientSecret = teslaAppSecret(teslaApp);
     if (!clientId || !clientSecret) {
         console.error('[AuthCallback] Missing required Tesla OAuth environment variables', {
             hasClientId: !!clientId,
@@ -114,7 +119,8 @@ async function handleGET(request: NextRequest) {
             state,
             savedState: savedState || '',
             savedNonce: savedNonce || '',
-            callbackUrl
+            callbackUrl,
+            teslaApp,
         });
     } catch (error) {
         if (!hasMobileCookies) throw error;

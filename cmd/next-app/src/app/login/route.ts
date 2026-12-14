@@ -6,6 +6,7 @@ import { getAppBaseUrl } from '@/lib/url-utils';
 import { mobileCallbackResponse } from '@/lib/mobile-login-callback';
 import { isValidAppState, isValidMobileLoginParameters } from '@/lib/mobile-login-validation';
 import { isSecureRequest } from '@/lib/request-security';
+import { consentTeslaApp, teslaAppClientId, type TeslaAppId } from '@/lib/tesla-apps';
 import { buildTeslaAuthorizeUrl } from '@/lib/tesla-authorize-url';
 import { logEvent, observeRoute } from '@/lib/observability';
 import {
@@ -42,12 +43,20 @@ async function handleGET(request: NextRequest) {
   //
   // Deliberately positioned before the cookie writes so a misconfigured deploy
   // emits no Set-Cookie headers at all.
-  const clientId = process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID?.trim();
-  if (!clientId) {
-    console.error('[Login] Missing required Tesla OAuth environment variables', {
-      missing: 'PUBLIC_TESLA_OAUTH_CLIENT_ID',
-      isMobileLogin,
-    });
+  //
+  // The client id belongs to the consent app (`TESLA_CONSENT_APP`); an unknown app
+  // name is the same misconfiguration and takes the same clean response.
+  let teslaApp: TeslaAppId | undefined;
+  try {
+    teslaApp = consentTeslaApp();
+  } catch (error) {
+    console.error('[Login] Invalid Tesla consent app', { error: error instanceof Error ? error.message : String(error), isMobileLogin });
+  }
+  const clientId = teslaApp ? teslaAppClientId(teslaApp) : undefined;
+  if (!teslaApp || !clientId) {
+    if (teslaApp) {
+      console.error('[Login] Missing required Tesla OAuth environment variables', { teslaApp, isMobileLogin });
+    }
     if (mobileState && isValidAppState(mobileState)) {
       return mobileCallbackResponse({ error: 'login_unavailable', state: mobileState });
     }
@@ -71,6 +80,7 @@ async function handleGET(request: NextRequest) {
     loginId: crypto.randomUUID(),
     expiresAt: Date.now() + LOGIN_ATTEMPT_SECONDS * 1000,
     callback: safeLoginCallback(callback),
+    teslaApp,
     ...(isMobileLogin && mobileChallenge && mobileState ? {
       mobileAttemptId: crypto.randomUUID(), mobileChallenge, mobileState,
     } : {}),

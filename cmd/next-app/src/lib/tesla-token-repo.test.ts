@@ -94,7 +94,7 @@ describe('getLockedUserRefreshHandler', () => {
 
     it('atomically revokes and releases lock on terminal failure so waiters cannot observe the unlocked-without-revoked state', async () => {
         // acquireRefreshLock UPDATE → lock acquired
-        queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: 'old-token', refresh_token: 'old-refresh' }] });
+        queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: 'old-token', refresh_token: 'old-refresh', connection_client: 'tesla:pwusage' }] });
         // atomic revoke+release UPDATE
         queryMock.mockResolvedValueOnce({ rowCount: 1 });
         queryMock.mockResolvedValue({ rowCount: 0, rows: [] });
@@ -139,7 +139,7 @@ describe('getLockedUserRefreshHandler', () => {
     });
 
     it('releases lock normally on non-terminal (transient) failure', async () => {
-        queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: 'old-token', refresh_token: 'old-refresh' }] }); // claim snapshot
+        queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: 'old-token', refresh_token: 'old-refresh', connection_client: 'tesla:pwusage' }] }); // claim snapshot
         queryMock.mockResolvedValueOnce({ rowCount: 1 }); // releaseRefreshLock UPDATE
 
         refreshAccessTokenMock.mockRejectedValueOnce(new Error('Network timeout'));
@@ -168,7 +168,7 @@ describe('TeslaTokenRepo refresh persistence', () => {
     });
 
     it('refresh persists new tokens with credential and lease guards', async () => {
-        queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: 'old-token', refresh_token: 'old-refresh' }] });
+        queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: 'old-token', refresh_token: 'old-refresh', connection_client: 'tesla:pwusage' }] });
         queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
 
         refreshAccessTokenMock.mockResolvedValueOnce({ access_token: 'new-access', refresh_token: 'new-refresh' });
@@ -200,7 +200,7 @@ describe('TeslaTokenRepo refresh persistence', () => {
     });
 
     it('claims the grant by fingerprint, not by ciphertext', async () => {
-        queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: encryptToken('old-token', 'access_token', 'user-1'), refresh_token: encryptToken('old-refresh', 'refresh_token', 'user-1') }] });
+        queryMock.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: encryptToken('old-token', 'access_token', 'user-1'), refresh_token: encryptToken('old-refresh', 'refresh_token', 'user-1'), connection_client: 'tesla:pwusage' }] });
         queryMock.mockResolvedValue({ rowCount: 1, rows: [] });
         refreshAccessTokenMock.mockResolvedValueOnce({ access_token: 'new-access', refresh_token: 'new-refresh' });
 
@@ -210,7 +210,7 @@ describe('TeslaTokenRepo refresh persistence', () => {
         expect(claim?.[0]).toContain('(refresh_token_fp = $5 OR (refresh_token_fp IS NULL AND refresh_token = $6))');
         expect(claim?.[1].slice(4)).toEqual([tokenFingerprint('old-refresh'), 'old-refresh']);
         // The grant sent to Tesla is the decrypted one from the claimed row.
-        expect(refreshAccessTokenMock).toHaveBeenCalledWith('old-refresh', expect.anything());
+        expect(refreshAccessTokenMock).toHaveBeenCalledWith('old-refresh', 'tesla:pwusage', expect.anything());
     });
 
 });
