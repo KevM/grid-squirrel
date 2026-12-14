@@ -15,7 +15,7 @@ describe('refresh exchange diagnostics', () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
             access_token: 'private-access', refresh_token: 'private-replacement',
         }))));
-        await refreshAccessToken('private-old');
+        await refreshAccessToken('private-old', 'tesla:pwusage');
         const events = logEvent.mock.calls.filter(([, event]) => event.startsWith('tesla.refresh.'));
         expect(events.map(([, event]) => event)).toEqual([
             'tesla.refresh.request-started', 'tesla.refresh.response-received', 'tesla.refresh.credentials-parsed',
@@ -30,7 +30,7 @@ describe('refresh exchange diagnostics', () => {
         vi.stubGlobal('fetch', vi.fn().mockReturnValue(stage === 'request' ? new Promise<Response>(() => {}) : Promise.resolve({
             ok: true, status: 200, json: () => new Promise<unknown>(() => {}),
         })));
-        const result = withIoDeadline(50, () => refreshAccessToken('private-old')).catch(error => error);
+        const result = withIoDeadline(50, () => refreshAccessToken('private-old', 'tesla:pwusage')).catch(error => error);
         await vi.advanceTimersByTimeAsync(50);
         expect(await result).toMatchObject({ code: 'IO_DEADLINE_EXCEEDED' });
         expect(logEvent).toHaveBeenCalledWith('warn', 'tesla.refresh.exchange-failed', expect.objectContaining({
@@ -48,7 +48,7 @@ describe('refresh exchange diagnostics', () => {
             return Promise.reject(timeout.signal.reason);
         }).mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'private-access', refresh_token: 'private-new' })));
         vi.stubGlobal('fetch', fetchMock);
-        await expect(refreshAccessToken('private-old', { exchangeId: 'exchange-1', siteId: 'site-1', accountId: 'hashed-account' })).rejects.toMatchObject({ outcome: 'outcome_unknown' });
+        await expect(refreshAccessToken('private-old', 'tesla:pwusage', { exchangeId: 'exchange-1', siteId: 'site-1', accountId: 'hashed-account' })).rejects.toMatchObject({ outcome: 'outcome_unknown' });
         expect(logEvent).toHaveBeenCalledWith('warn', 'tesla.refresh.exchange-failed', expect.objectContaining({
             stage: 'request', cancellationSource: 'endpoint', failureCode: 'REQUEST_TIMEOUT', outcomeUnknown: true,
             exchangeId: 'exchange-1', siteId: 'site-1', accountId: 'hashed-account',
@@ -69,7 +69,7 @@ describe('refresh exchange diagnostics', () => {
                 throw new TypeError('private-body-error');
             },
         }));
-        await expect(refreshAccessToken('private-old')).rejects.toMatchObject({ outcome: 'outcome_unknown' });
+        await expect(refreshAccessToken('private-old', 'tesla:pwusage')).rejects.toMatchObject({ outcome: 'outcome_unknown' });
         expect(logEvent).toHaveBeenCalledWith('warn', 'tesla.refresh.exchange-failed', expect.objectContaining({
             stage: 'response-body', cancellationSource: 'endpoint', failureCode: 'REQUEST_TIMEOUT', outcomeUnknown: true,
         }));

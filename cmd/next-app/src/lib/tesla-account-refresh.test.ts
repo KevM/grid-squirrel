@@ -26,7 +26,7 @@ import { TeslaTokenRepo } from './tesla-token-repo';
 import { isTeslaAuthError } from './tesla-client';
 import { checkIoDeadline, withIoDeadline, IoDeadlineError, ioSignal } from './io-deadline';
 
-const original = { access_token: 'access-A', refresh_token: 'refresh-A' };
+const original = { access_token: 'access-A', refresh_token: 'refresh-A', connection_client: 'tesla:pwusage' };
 const rotated = { access_token: 'access-B', refresh_token: 'refresh-B' };
 
 function setup() {
@@ -60,17 +60,17 @@ describe('account refresh coordination', () => {
     });
 
     it.each([null, ''])('recovers with a stored refresh grant when access is %s', async access => {
-        query.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: access, refresh_token: 'refresh-A' }] });
+        query.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: access, refresh_token: 'refresh-A', connection_client: 'tesla:pwusage' }] });
         query.mockResolvedValue({ rowCount: 1, rows: [] });
         expect(await setup().getLockedUserRefreshHandler('owner').refreshHandler('refresh-A')).toEqual(rotated);
-        expect(exchange).toHaveBeenCalledWith('refresh-A', expect.objectContaining({ exchangeId: expect.any(String), accountId: expect.any(String) }));
+        expect(exchange).toHaveBeenCalledWith('refresh-A', 'tesla:pwusage', expect.objectContaining({ exchangeId: expect.any(String), accountId: expect.any(String) }));
     });
 
     it('uses the latest stored refresh grant if a stale caller finds no usable access credential', async () => {
-        query.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: null, refresh_token: 'refresh-current' }] });
+        query.mockResolvedValueOnce({ rowCount: 1, rows: [{ access_token: null, refresh_token: 'refresh-current', connection_client: 'tesla:pwusage' }] });
         query.mockResolvedValue({ rowCount: 1, rows: [] });
         expect(await setup().getLockedUserRefreshHandler('owner').refreshHandler('refresh-stale')).toEqual(rotated);
-        expect(exchange).toHaveBeenCalledWith('refresh-current', expect.objectContaining({ exchangeId: expect.any(String), accountId: expect.any(String) }));
+        expect(exchange).toHaveBeenCalledWith('refresh-current', 'tesla:pwusage', expect.objectContaining({ exchangeId: expect.any(String), accountId: expect.any(String) }));
     });
 
     it('persists a user refresh before returning to the browser', async () => {
@@ -78,7 +78,7 @@ describe('account refresh coordination', () => {
         query.mockResolvedValue({ rowCount: 1, rows: [] });
         const result = await setup().getLockedUserRefreshHandler('owner').refreshHandler(original.refresh_token);
         expect(result).toEqual(rotated);
-        expect(exchange).toHaveBeenCalledWith(original.refresh_token, expect.objectContaining({ exchangeId: expect.any(String), accountId: expect.any(String) }));
+        expect(exchange).toHaveBeenCalledWith(original.refresh_token, 'tesla:pwusage', expect.objectContaining({ exchangeId: expect.any(String), accountId: expect.any(String) }));
         const params = expectRotationSaved(query, 'owner');
         expect(params[2]).toBe('owner');
         expect(params[3]).toBe(tokenFingerprint(original.refresh_token));
@@ -117,7 +117,7 @@ describe('account refresh coordination', () => {
         const events = logEvent.mock.calls.filter(([, event]) => ['tesla.refresh.started', 'tesla.refresh.persistence-started', 'tesla.refresh.succeeded'].includes(event));
         expect(events.map(([, event]) => event)).toEqual(['tesla.refresh.started', 'tesla.refresh.persistence-started', 'tesla.refresh.succeeded']);
         expect(new Set(events.map(([, , fields]) => fields.exchangeId)).size).toBe(1);
-        expect(events[0][2].exchangeId).toBe(exchange.mock.calls[0][1].exchangeId);
+        expect(events[0][2].exchangeId).toBe(exchange.mock.calls[0][2].exchangeId);
     });
 
     it('records a persistence deadline separately from an exchange failure', async () => {
@@ -172,7 +172,7 @@ describe('account refresh coordination', () => {
         let finishExchange!: (value: typeof rotated) => void;
         exchange.mockImplementation(() => new Promise<typeof rotated>(resolve => { finishExchange = resolve; }));
         let held = false;
-        let saved = original;
+        let saved: typeof original | typeof rotated = original;
         query.mockImplementation(async (sql: string) => {
             if (sql.includes('SET is_refreshing = 1')) {
                 if (held) return { rowCount: 0, rows: [] };

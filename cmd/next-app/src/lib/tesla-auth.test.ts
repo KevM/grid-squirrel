@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { refreshAccessToken } from './tesla-auth';
 import * as observability from './observability';
+import { TeslaRefreshError } from './tesla-refresh-outcome';
 import { isTeslaAuthError, TeslaAuthError } from './tesla-client';
 
 const ORIGINAL_ENV = {
@@ -47,7 +48,7 @@ describe('refreshAccessToken', () => {
             return new Response(kind === 'truncated' ? '{' : '{}', { status: 200 });
         });
         vi.stubGlobal('fetch', fetchMock);
-        await expect(refreshAccessToken('consumed')).rejects.toMatchObject({ outcome: 'outcome_unknown' });
+        await expect(refreshAccessToken('consumed', 'tesla:pwusage')).rejects.toMatchObject({ outcome: 'outcome_unknown' });
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
@@ -55,13 +56,13 @@ describe('refreshAccessToken', () => {
         delete process.env.TESLA_OAUTH_SECRET;
         const fetchMock = vi.fn();
         vi.stubGlobal('fetch', fetchMock);
-        await expect(refreshAccessToken('unused')).rejects.toMatchObject({ outcome: 'not_dispatched' });
+        await expect(refreshAccessToken('unused', 'tesla:pwusage')).rejects.toMatchObject({ outcome: 'not_dispatched' });
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it.each(['invalid_client', 'unauthorized_client'])('does not revoke credentials on 401 %s', async error => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ error }, { status: 401 })));
-        const result = await refreshAccessToken('unused').catch((error: unknown) => error);
+        const result = await refreshAccessToken('unused', 'tesla:pwusage').catch((error: unknown) => error);
         expect(result).toMatchObject({ outcome: 'configuration_rejected', status: 401, errorCode: error });
         expect(isTeslaAuthError(result)).toBe(false);
     });
@@ -70,7 +71,7 @@ describe('refreshAccessToken', () => {
         const log = vi.spyOn(observability, 'logEvent');
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okResponse({ access_token: 'a', refresh_token: 'r', expires_in: 3600 })));
         const before = Date.now();
-        await refreshAccessToken('old-refresh');
+        await refreshAccessToken('old-refresh', 'tesla:pwusage');
         expect(log).toHaveBeenCalledWith('info', 'tesla.refresh.credentials-parsed', expect.objectContaining({
             accessExpiresInSeconds: 3600,
             accessExpiresAt: expect.any(String),
@@ -86,7 +87,7 @@ describe('refreshAccessToken', () => {
         );
         vi.stubGlobal('fetch', fetchMock);
 
-        const result = await refreshAccessToken('old-refresh');
+        const result = await refreshAccessToken('old-refresh', 'tesla:pwusage');
 
         // Reaching this assertion at all proves the response body was consumed
         // and returned; the body assertions below are what pin the request.
@@ -128,7 +129,7 @@ describe('refreshAccessToken', () => {
         // Presenting our client_secret to Tesla's first-party Owner API is the
         // security bug this guards: the previous `|| 'ownerapi'` default sent a
         // live request instead of failing.
-        await expect(refreshAccessToken('old-refresh')).rejects.toThrow(
+        await expect(refreshAccessToken('old-refresh', 'tesla:pwusage')).rejects.toThrow(
             /PUBLIC_TESLA_OAUTH_CLIENT_ID/
         );
         expect(fetchMock).not.toHaveBeenCalled();
@@ -146,7 +147,7 @@ describe('refreshAccessToken', () => {
         // `process.env.TESLA_OAUTH_SECRET` unguarded, so a misconfigured deploy
         // posted the literal string "undefined" as client_secret — and
         // not.toHaveBeenCalled() is the assertion that proves it does not.
-        await expect(refreshAccessToken('old-refresh')).rejects.toThrow(/TESLA_OAUTH_SECRET/);
+        await expect(refreshAccessToken('old-refresh', 'tesla:pwusage')).rejects.toThrow(/TESLA_OAUTH_SECRET/);
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
@@ -160,7 +161,7 @@ describe('refreshAccessToken', () => {
             text: async () => '{"error":"login_required"}',
         } as unknown as Response));
 
-        await expect(refreshAccessToken('old-refresh')).rejects.toMatchObject({ outcome: 'credential_rejected' });
+        await expect(refreshAccessToken('old-refresh', 'tesla:pwusage')).rejects.toMatchObject({ outcome: 'credential_rejected' });
     });
 
     // The 401 half of the decision table. Deleting `response.status === 401 ||`
@@ -179,7 +180,7 @@ describe('refreshAccessToken', () => {
             text: async () => 'Unauthorized',
         } as unknown as Response));
 
-        await expect(refreshAccessToken('old-refresh')).rejects.toMatchObject({ outcome: 'outcome_unknown' });
+        await expect(refreshAccessToken('old-refresh', 'tesla:pwusage')).rejects.toMatchObject({ outcome: 'outcome_unknown' });
     });
 
     // The mirror guard, and the inverse of the test above: a 400 whose body does
@@ -195,7 +196,7 @@ describe('refreshAccessToken', () => {
             text: async () => '{"error":"unauthorized_client"}',
         } as unknown as Response));
 
-        const thrown = await refreshAccessToken('old-refresh').catch((err: unknown) => err);
+        const thrown = await refreshAccessToken('old-refresh', 'tesla:pwusage').catch((err: unknown) => err);
 
         expect(thrown).toBeInstanceOf(Error);
         expect(thrown).not.toBeInstanceOf(TeslaAuthError);
@@ -220,7 +221,7 @@ describe('refreshAccessToken', () => {
                 text: async () => body,
             } as unknown as Response));
 
-            const thrown = await refreshAccessToken('old-refresh').catch((err: unknown) => err);
+            const thrown = await refreshAccessToken('old-refresh', 'tesla:pwusage').catch((err: unknown) => err);
 
             expect(thrown).toBeInstanceOf(Error);
             expect(thrown).not.toBeInstanceOf(TeslaAuthError);
@@ -240,7 +241,7 @@ describe('refreshAccessToken', () => {
             okResponse({ access_token: 'new-access', error: 'invalid_grant' })
         ));
 
-        const thrown = await refreshAccessToken('old-refresh').catch((err: unknown) => err);
+        const thrown = await refreshAccessToken('old-refresh', 'tesla:pwusage').catch((err: unknown) => err);
 
         // A malformed body is not proof the refresh token is revoked, and
         // isTeslaAuthError also matches some message substrings — so pin that
@@ -257,7 +258,7 @@ describe('refreshAccessToken', () => {
             okResponse({ access_token: '', refresh_token: '' })
         ));
 
-        const thrown = await refreshAccessToken('old-refresh').catch((err: unknown) => err);
+        const thrown = await refreshAccessToken('old-refresh', 'tesla:pwusage').catch((err: unknown) => err);
 
         // Empty strings satisfy a bare `typeof` check, so the previous guard
         // let them through and token persistence would have written '' as the
@@ -271,7 +272,39 @@ describe('refreshAccessToken', () => {
     it('does not retry an ambiguous 5xx refresh on another host', async () => {
         const fetchMock = vi.fn().mockResolvedValue(new Response('', { status: 503 }));
         vi.stubGlobal('fetch', fetchMock);
-        await expect(refreshAccessToken('old-refresh')).rejects.toMatchObject({ outcome: 'outcome_unknown', status: 503 });
+        await expect(refreshAccessToken('old-refresh', 'tesla:pwusage')).rejects.toMatchObject({ outcome: 'outcome_unknown', status: 503 });
         expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('refreshAccessToken per app', () => {
+    const NEW_ENV = ['TESLA_GRIDSQUIRREL_CLIENT_ID', 'TESLA_GRIDSQUIRREL_SECRET'];
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+    });
+
+    it('refresh posts the gridsquirrel client id and secret', async () => {
+        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'old-id');
+        vi.stubEnv('TESLA_OAUTH_SECRET', 'old-secret');
+        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
+        vi.stubEnv('TESLA_GRIDSQUIRREL_SECRET', 'new-secret');
+        const fetchMock = vi.fn().mockResolvedValue(okResponse({ access_token: 'a', refresh_token: 'r' }));
+        vi.stubGlobal('fetch', fetchMock);
+        await refreshAccessToken('rt', 'tesla:gridsquirrel');
+        const body = Object.fromEntries(new URLSearchParams(String((fetchMock.mock.calls[0][1] as RequestInit).body)));
+        expect(body).toMatchObject({ client_id: 'new-id', client_secret: 'new-secret' });
+    });
+
+    it('refresh for an app with no credentials is not dispatched', async () => {
+        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'old-id');
+        vi.stubEnv('TESLA_OAUTH_SECRET', 'old-secret');
+        for (const name of NEW_ENV) vi.stubEnv(name, '');
+        const fetchMock = vi.fn();
+        vi.stubGlobal('fetch', fetchMock);
+        const thrown = await refreshAccessToken('rt', 'tesla:gridsquirrel').catch((error: unknown) => error);
+        expect(thrown).toBeInstanceOf(TeslaRefreshError);
+        expect(thrown).toMatchObject({ outcome: 'not_dispatched' });
+        expect(fetchMock).not.toHaveBeenCalled();
     });
 });

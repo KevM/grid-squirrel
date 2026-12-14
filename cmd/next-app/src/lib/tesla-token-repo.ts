@@ -4,6 +4,7 @@ import { pool } from './db';
 import { TeslaConnectionRequiredError, TeslaRefreshBackoffError, TeslaRefreshError, TRANSIENT_BACKOFF_MS } from './tesla-refresh-outcome';
 import { createHash, randomUUID } from 'node:crypto';
 import { parseRefreshedTokens, type RefreshedTokens } from './tesla-auth';
+import { parseTeslaAppId } from './tesla-apps';
 import { after } from 'next/server';
 import { decryptToken, encryptToken, tokenFingerprint } from './token-crypto';
 
@@ -36,6 +37,7 @@ interface AccountCredentials {
     tesla_refresh_attempt_id: string;
     tesla_refresh_state: 'ready' | 'in_flight' | 'uncertain' | 'reconnect_required';
     tesla_refresh_retry_after: number | string;
+    connection_client: string;
 }
 
 const LEASE_MS = 60_000;
@@ -148,7 +150,7 @@ export class TeslaTokenRepo {
               AND auth_status IS DISTINCT FROM 'revoked' AND is_active = true
               AND tesla_refresh_state = 'ready' AND tesla_refresh_retry_after <= $3
               AND ${grantMatches('$5', '$6')}
-            RETURNING access_token, refresh_token, tesla_credential_generation, tesla_refresh_attempt_id
+            RETURNING access_token, refresh_token, tesla_credential_generation, tesla_refresh_attempt_id, connection_client
         `, [lease, userId, now, exchangeId, tokenFingerprint(suppliedRefresh), suppliedRefresh]);
         if (!claim.rowCount) {
             logEvent('info', 'tesla.refresh.not-claimed', fields);
@@ -213,8 +215,10 @@ export class TeslaTokenRepo {
             if (!previousRefresh) throw new TeslaRefreshError('credential_rejected');
             logEvent('info', 'tesla.refresh.started', { ...exchangeFields, fromState: 'ready', toState: 'in_flight', persisted: true, leaseExpiresAt: new Date(lease).toISOString() });
             flushLogEvents();
+            const app = parseTeslaAppId(current.connection_client);
+            if (!app) throw new TeslaRefreshError('not_dispatched', null, null, `Unknown connection client: ${current.connection_client}`);
             const { refreshAccessToken } = await import('./tesla-auth');
-            const next = await withIoDeadline(18000, () => refreshAccessToken(previousRefresh, exchangeFields), null);
+            const next = await withIoDeadline(18000, () => refreshAccessToken(previousRefresh, app, exchangeFields), null);
             stage = 'persistence';
             logEvent('info', 'tesla.refresh.persistence-started', {
                 ...exchangeFields, credentialId: credentialId(next.refresh_token),

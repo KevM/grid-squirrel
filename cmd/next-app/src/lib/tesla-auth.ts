@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { logEvent } from './observability';
 import { abortable, ioFailureDetails } from './io-deadline';
 import { TeslaRefreshError, type TeslaOAuthErrorCode } from './tesla-refresh-outcome';
-import { requireEnv } from './env';
+import { teslaAppCredentials, type TeslaAppId } from './tesla-apps';
 import { postToTeslaTokenEndpoint, type RefreshExchangeContext } from './tesla-token-endpoint';
 
 // Tesla requires form encoding for server-to-server token calls. The previous
@@ -73,12 +73,11 @@ export function parseRefreshedTokens(payload: unknown): RefreshedTokens {
     return { access_token, refresh_token };
 }
 
-export async function refreshAccessToken(refreshToken: string, context: RefreshExchangeContext = { exchangeId: randomUUID() }): Promise<RefreshedTokens> {
+export async function refreshAccessToken(refreshToken: string, app: TeslaAppId, context: RefreshExchangeContext = { exchangeId: randomUUID() }): Promise<RefreshedTokens> {
     let clientId: string;
     let clientSecret: string;
     try {
-        clientId = requireEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID');
-        clientSecret = requireEnv('TESLA_OAUTH_SECRET');
+        ({ clientId, clientSecret } = teslaAppCredentials(app));
     } catch (error) {
         throw new TeslaRefreshError('not_dispatched', null, null, error instanceof Error ? error.message : 'Missing Tesla configuration');
     }
