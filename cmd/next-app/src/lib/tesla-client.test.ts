@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TeslaClient, TeslaApiError, TeslaAuthError, TeslaRateLimitError, TeslaRegionError, isTeslaAuthError } from './tesla-client';
-import * as teslaAuth from './tesla-auth';
 import { errorFields } from './observability';
 
 function makeJsonResponse<T>(payload: T): Response {
@@ -706,7 +705,6 @@ describe('TeslaClient stored-credential adoption', () => {
     afterEach(() => vi.restoreAllMocks());
 
     it('never adopts a refresh grant into a client that cannot coordinate a refresh', async () => {
-        const direct = vi.spyOn(teslaAuth, 'refreshAccessToken');
         const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 401 }));
         const client = new TeslaClient({
             accessToken: 'access-A',
@@ -715,7 +713,7 @@ describe('TeslaClient stored-credential adoption', () => {
         await expect(client.getLiveStatus('site')).rejects.toThrow();
         // The newer access token is still used; the account's grant is not.
         expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ Authorization: 'Bearer access-B' });
-        expect(direct).not.toHaveBeenCalled();
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/oauth2/'))).toBe(false);
     });
 });
 
@@ -723,11 +721,10 @@ describe('TeslaClient without a refresh handler', () => {
     afterEach(() => vi.restoreAllMocks());
 
     it('a client without a refresh handler does not refresh on 401', async () => {
-        const direct = vi.spyOn(teslaAuth, 'refreshAccessToken');
         const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('', { status: 401 }));
         const client = new TeslaClient({ accessToken: 'access-A', refreshToken: 'refresh-A' });
         await expect(client.getProducts()).rejects.toBeInstanceOf(TeslaAuthError);
         expect(fetchMock).toHaveBeenCalledTimes(1);
-        expect(direct).not.toHaveBeenCalled();
+        expect(String(fetchMock.mock.calls[0][0])).not.toContain('/oauth2/');
     });
 });

@@ -322,16 +322,19 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
 
     it('refresh with an unknown connection_client is not dispatched', async () => {
         await pool.query('ALTER TABLE "User" DROP CONSTRAINT user_connection_client_check');
-        await pool.query(`UPDATE "User" SET connection_client = 'tesla:other' WHERE id = 'owner'`);
-        const thrown = await repo.getLockedUserRefreshHandler('owner').refreshHandler('refresh-A').catch((error: unknown) => error);
-        expect(thrown).toBeInstanceOf(TeslaRefreshError);
-        expect(thrown).toMatchObject({ outcome: 'not_dispatched' });
-        expect(exchange).not.toHaveBeenCalled();
-        const row = await storedUser();
-        expect(row).toMatchObject({ tesla_refresh_state: 'ready', is_active: true });
-        expect(Number(row.tesla_refresh_retry_after)).toBeGreaterThan(Date.now());
-        await pool.query(`UPDATE "User" SET connection_client = 'tesla:pwusage' WHERE id = 'owner'`);
-        await pool.query(`ALTER TABLE "User" ADD CONSTRAINT user_connection_client_check CHECK (connection_client IN ('tesla:pwusage', 'tesla:gridsquirrel'))`);
+        try {
+            await pool.query(`UPDATE "User" SET connection_client = 'tesla:other' WHERE id = 'owner'`);
+            const thrown = await repo.getLockedUserRefreshHandler('owner').refreshHandler('refresh-A').catch((error: unknown) => error);
+            expect(thrown).toBeInstanceOf(TeslaRefreshError);
+            expect(thrown).toMatchObject({ outcome: 'not_dispatched' });
+            expect(exchange).not.toHaveBeenCalled();
+            const row = await storedUser();
+            expect(row).toMatchObject({ tesla_refresh_state: 'ready', is_active: true });
+            expect(Number(row.tesla_refresh_retry_after)).toBeGreaterThan(Date.now());
+        } finally {
+            await pool.query(`UPDATE "User" SET connection_client = 'tesla:pwusage' WHERE id = 'owner'`);
+            await pool.query(`ALTER TABLE "User" ADD CONSTRAINT user_connection_client_check CHECK (connection_client IN ('tesla:pwusage', 'tesla:gridsquirrel'))`);
+        }
     });
 
     it('restores missing access credentials using the stored refresh grant', async () => {

@@ -7,7 +7,6 @@ import {
     getSiteConnectionTokens
 } from './tesla-client-factory';
 import { TeslaClient } from './tesla-client';
-import * as teslaAuth from './tesla-auth';
 
 const mockGetTokensForSite = vi.fn();
 const mockGetTokensForSiteMember = vi.fn();
@@ -266,13 +265,12 @@ describe('TeslaClientFactory', () => {
         it('refreshes an account-backed client through the account lease, never directly', async () => {
             mockGetTokens.mockResolvedValue({ access_token: 'old-access', refresh_token: 'account-refresh', is_active: true, tesla_refresh_state: 'ready' });
             mockUserRefresh.mockResolvedValue({ access_token: 'new-access', refresh_token: 'new-refresh' });
-            const direct = vi.spyOn(teslaAuth, 'refreshAccessToken');
             const fetchMock = vi.spyOn(globalThis, 'fetch')
                 .mockResolvedValueOnce(new Response('', { status: 401 }))
                 .mockResolvedValueOnce(Response.json({ response: [] }));
             const client = createTeslaClientForAccessToken('old-access', undefined, { userId: 'user-1' });
             await client.getProducts();
-            expect(direct).not.toHaveBeenCalled();
+            expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/oauth2/'))).toBe(false);
             expect(mockUserRefresh).toHaveBeenCalledWith('account-refresh');
             expect(fetchMock.mock.calls[1][1]?.headers).toMatchObject({ Authorization: 'Bearer new-access' });
         });
