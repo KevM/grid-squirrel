@@ -32,6 +32,15 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   `siteId` and `activeDays`) when the opt-in sets the column; a retry or a site not in the `available`
   state logs nothing.
 - `/auth/tesla-callback`: sign-in outcome, request completion/redirect/failure.
+- Two Tesla apps (`Authentication.md` "Two Tesla apps"): `teslaApp` is a top-level field on
+  `tesla.sign-in.started` (the consent app), `tesla.sign-in.callback` and `tesla.sign-in.result`
+  (the attempt's app; `tesla:pwusage` when the attempt predates it), and on every `tesla.refresh.*`
+  event from a claimed refresh, including the token-endpoint events (the row's raw
+  `connection_client`, so an unknown value is visible). `tesla.sign-in.misconfigured` (`error`)
+  replaces the old console messages when the consent app is unknown (`reason: unknown_consent_app`)
+  or its client id/secret is missing (`reason: missing_credentials`, `teslaApp`, and on the
+  callback `missing: client_id | client_secret | both`). Sign-in then fails with "Server
+  misconfigured" (web) or `login_unavailable` (iOS).
 - All `/api/cron/*` routes: request outcomes, job summaries and failures.
 - Email (`docs/operations/email.md`): `email.send.*` (Resend accepted, suppressed, quota exceeded,
   failed, unconfigured), `email.delivery.*` (delivered, delayed, bounced, complained, failed,
@@ -230,6 +239,26 @@ After measuring normal volume, configure Axiom monitors for an unusual increase
 in confirmed reconnect-required transitions, unknown refresh outcomes, guarded-save
 failures, failed cron requests and TRMNL errors. Monitor rules and
 notification destinations are account configuration, not installed by this code.
+
+Tesla app monitors (add in Axiom; production dataset):
+
+| Monitor | APL condition | Why |
+| --- | --- | --- |
+| Tesla sign-in misconfigured | any `event == "tesla.sign-in.misconfigured"` in 5 min | every sign-in is failing: a missing or wrong `TESLA_CONSENT_APP` / client id / secret |
+| Tesla refresh failures by app | `tesla.refresh.failed` where `outcome in ("configuration_rejected", "not_dispatched")`, `summarize count() by teslaApp`, alert on any in 1 h | one app's credentials are wrong (for example `TESLA_GRIDSQUIRREL_SECRET`), which otherwise looks like a general refresh problem |
+
+For a spike in ordinary refresh failures, group `tesla.refresh.failed` by `teslaApp` and
+`outcome` first: a failure confined to one app points at that app's credentials or Tesla's
+side of that app.
+
+Migration progress (who still refreshes with the old app) is a database question, not a log
+one. Run it on production with the read-only role:
+
+```sql
+SELECT connection_client, count(*) AS accounts,
+       count(*) FILTER (WHERE is_active AND tesla_refresh_state = 'ready') AS usable
+FROM "User" GROUP BY connection_client ORDER BY connection_client;
+```
 
 Email monitors (create after the first week of real volume; each is an Axiom monitor on the
 production dataset with `environment == 'production'`):

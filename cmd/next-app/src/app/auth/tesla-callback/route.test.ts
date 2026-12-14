@@ -89,12 +89,18 @@ describe('GET /auth/tesla-callback', () => {
     ])('returns 500 without reaching the auth service when %s is missing', async (variable) => {
         delete process.env[variable];
 
+        const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const req = new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz');
         const res = await GET(req);
 
         expect(res.status).toBe(500);
         expect(await res.json()).toEqual({ error: 'Server misconfigured' });
         expect(mocks.handleTeslaCallback).not.toHaveBeenCalled();
+        expect(error.mock.calls.find(call => call[0] === 'tesla.sign-in.misconfigured')?.[1]).toMatchObject({
+            reason: 'missing_credentials', teslaApp: 'tesla:pwusage',
+            missing: variable === 'PUBLIC_TESLA_OAUTH_CLIENT_ID' ? 'client_id' : 'client_secret',
+        });
+        error.mockRestore();
     });
 
     // A whitespace-only value is not a value: requireEnv trims and then rejects it,
@@ -155,6 +161,21 @@ describe('GET /auth/tesla-callback', () => {
 
         const entry = warn.mock.calls.find(call => call[0] === 'tesla.sign-in.result')?.[1];
         expect(entry).toMatchObject(expected);
+        warn.mockRestore();
+    });
+
+    it('names the attempt\'s Tesla app on the callback and result events', async () => {
+        const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        mocks.handleTeslaCallback.mockResolvedValue({ status: 'token-exchange-failed', statusCode: 502 });
+        mocks.getCookie.mockReturnValue(undefined);
+
+        await GET(new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz'));
+
+        // No attempt cookie: the legacy app.
+        expect(info.mock.calls.find(call => call[0] === 'tesla.sign-in.callback')?.[1]).toMatchObject({ teslaApp: 'tesla:pwusage' });
+        expect(warn.mock.calls.find(call => call[0] === 'tesla.sign-in.result')?.[1]).toMatchObject({ teslaApp: 'tesla:pwusage' });
+        info.mockRestore();
         warn.mockRestore();
     });
 
