@@ -47,7 +47,7 @@
       }
     },
     {
-      "name": "Leg",
+      "name": "Body",
       "layers": [
         {
           "name": "Leg",
@@ -79,22 +79,7 @@
               }
             }
           ]
-        }
-      ],
-      "blur-material": null,
-      "shadow": {
-        "kind": "layer-color",
-        "opacity": 0.24
-      },
-      "specular": false,
-      "translucency": {
-        "enabled": false,
-        "value": 0
-      }
-    },
-    {
-      "name": "Squirrel",
-      "layers": [
+        },
         {
           "name": "Squirrel",
           "image-name": "Squirrel.svg",
@@ -125,22 +110,7 @@
               }
             }
           ]
-        }
-      ],
-      "blur-material": null,
-      "shadow": {
-        "kind": "layer-color",
-        "opacity": 0.24
-      },
-      "specular": false,
-      "translucency": {
-        "enabled": false,
-        "value": 0
-      }
-    },
-    {
-      "name": "Ear",
-      "layers": [
+        },
         {
           "name": "Ear",
           "image-name": "Ear.svg",
@@ -171,22 +141,7 @@
               }
             }
           ]
-        }
-      ],
-      "blur-material": null,
-      "shadow": {
-        "kind": "layer-color",
-        "opacity": 0.24
-      },
-      "specular": false,
-      "translucency": {
-        "enabled": false,
-        "value": 0
-      }
-    },
-    {
-      "name": "Fine tufts",
-      "layers": [
+        },
         {
           "name": "Fine tufts",
           "image-name": "Tufts.svg",
@@ -217,22 +172,7 @@
               }
             }
           ]
-        }
-      ],
-      "blur-material": null,
-      "shadow": {
-        "kind": "none",
-        "opacity": 0
-      },
-      "specular": false,
-      "translucency": {
-        "enabled": false,
-        "value": 0
-      }
-    },
-    {
-      "name": "Cable",
-      "layers": [
+        },
         {
           "name": "Cable",
           "image-name": "Cable.svg",
@@ -277,7 +217,7 @@
       }
     },
     {
-      "name": "Charge",
+      "name": "Glow",
       "layers": [
         {
           "name": "Charge",
@@ -309,22 +249,7 @@
               }
             }
           ]
-        }
-      ],
-      "blur-material": null,
-      "shadow": {
-        "kind": "layer-color",
-        "opacity": 0.24
-      },
-      "specular": true,
-      "translucency": {
-        "enabled": false,
-        "value": 0
-      }
-    },
-    {
-      "name": "Tail",
-      "layers": [
+        },
         {
           "name": "Tail",
           "image-name": "Tail.svg",
@@ -374,22 +299,7 @@
               }
             }
           ]
-        }
-      ],
-      "blur-material": null,
-      "shadow": {
-        "kind": "layer-color",
-        "opacity": 0.24
-      },
-      "specular": true,
-      "translucency": {
-        "enabled": false,
-        "value": 0
-      }
-    },
-    {
-      "name": "Sun",
-      "layers": [
+        },
         {
           "name": "Sun",
           "image-name": "Sun.svg",

@@ -29,7 +29,7 @@ struct FullHistoryPresentation: Equatable {
 
     static let title = "Full History"
     static let reason =
-        "PWUsage is free, and loading years of Tesla data has a real cost, so it loads once you’re settled in."
+        "\(Brand.name) is free, and loading years of Tesla data has a real cost, so it loads once you’re settled in."
     private static let teslaLine = "Your full history loads after you reconnect Tesla."
 
     /// One quiet line with the offer, the progress or the fix; empty when there is nothing to say.
@@ -90,7 +90,7 @@ struct FullHistoryPresentation: Equatable {
     private static func lockedLine(_ access: HistoryAccess) -> (String, Action?) {
         if access.activeDays < access.daysNeeded {
             return (
-                "Your full history loads once you’ve used PWUsage on \(access.daysNeeded) days. "
+                "Your full history loads once you’ve used \(Brand.name) on \(access.daysNeeded) days. "
                     + "\(access.activeDays) so far.",
                 nil
             )

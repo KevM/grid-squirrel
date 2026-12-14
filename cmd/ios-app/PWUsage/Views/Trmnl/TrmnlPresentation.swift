@@ -8,7 +8,7 @@ enum TrmnlPresentation {
     static let previewUnavailable = "The preview is not available right now."
     static let devicesFailure = "Your Trmnl devices could not be loaded."
     static let emptyTitle = "Show your energy on a Trmnl"
-    static let emptyMessage = "Add the pwusage plugin on trmnl.com. Your device appears here once it connects."
+    static let emptyMessage = "Add the \(Brand.name) plugin on trmnl.com. Your device appears here once it connects."
     static let addTitle = "Add Trmnl"
     static let addAnotherTitle = "Add another device"
     static let savedTitle = "Saved"

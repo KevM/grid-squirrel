@@ -8,7 +8,7 @@ struct AppUpdateRequirementTests {
     func decodesServerPayload() throws {
         let json = """
         {
-          "error": "Update PWUsage to continue.",
+          "error": "Update Grid Squirrel to continue.",
           "code": "APP_UPDATE_REQUIRED",
           "minVersion": "1.3.0+10",
           "storeUrl": "https://testflight.apple.com"
@@ -17,7 +17,7 @@ struct AppUpdateRequirementTests {
         let decoded = try JSONDecoder().decode(AppUpdateRequirement.self, from: Data(json.utf8))
         #expect(decoded.minVersion == "1.3.0+10")
         #expect(decoded.storeURL == URL(string: "https://testflight.apple.com"))
-        #expect(decoded.message == "Update PWUsage to continue.")
+        #expect(decoded.message == "Update Grid Squirrel to continue.")
     }
 
     @Test("PWUsageAPIError.updateRequired exposes concise errorDescription")
@@ -30,6 +30,6 @@ struct AppUpdateRequirementTests {
         let withoutMessage = PWUsageAPIError.updateRequired(
             AppUpdateRequirement(minVersion: "1.2.0", storeURL: nil, message: nil)
         )
-        #expect(withoutMessage.errorDescription == "Update PWUsage to continue.")
+        #expect(withoutMessage.errorDescription == "Update Grid Squirrel to continue.")
     }
 }

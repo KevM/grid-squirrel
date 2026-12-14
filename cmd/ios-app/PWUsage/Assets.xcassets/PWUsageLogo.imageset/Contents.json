@@ -4,6 +4,17 @@
       "filename" : "PWUsageLogo.png",
       "idiom" : "universal",
       "scale" : "1x"
+    },
+    {
+      "appearances" : [
+        {
+          "appearance" : "luminosity",
+          "value" : "dark"
+        }
+      ],
+      "filename" : "PWUsageLogo-dark.png",
+      "idiom" : "universal",
+      "scale" : "1x"
     }
   ],
   "info" : {

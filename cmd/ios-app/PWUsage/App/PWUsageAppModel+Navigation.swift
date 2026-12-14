@@ -77,7 +77,7 @@ extension PWUsageAppModel {
             await openSmartShift(target)
             return
         }
-        guard url.scheme == "pwusage", url.host == "battery-hold" else { return }
+        guard url.scheme == Brand.legacyURLScheme, url.host == "battery-hold" else { return }
         guard let siteID = BatteryHoldLink.siteID(from: url) else {
             pendingBatteryHoldSiteID = nil
             dismissCompetingPresentations()
@@ -163,7 +163,7 @@ struct SmartShiftLinkTarget: Equatable, Sendable {
 
 enum SmartShiftLink {
     static func target(from url: URL) -> SmartShiftLinkTarget? {
-        guard url.scheme == "pwusage", url.host == "smart-shift" else { return nil }
+        guard url.scheme == Brand.legacyURLScheme, url.host == "smart-shift" else { return nil }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let siteID = items.first(where: { $0.name == "siteId" })?.value?
             .trimmingCharacters(in: .whitespacesAndNewlines)

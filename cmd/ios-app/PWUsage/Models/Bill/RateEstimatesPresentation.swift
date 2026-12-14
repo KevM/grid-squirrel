@@ -11,7 +11,7 @@ enum RateEstimatesPrompt: Equatable, Sendable {
 
 /// Copy for rate plan start-date sources, estimated days and setup prompts.
 enum RateEstimatesPresentation {
-    private static let updateTail = "Check your bill, then change PWUsage’s plan, "
+    private static let updateTail = "Check your bill, then change \(Brand.name)’s plan, "
         + "or update the plan in the Tesla app and sync."
 
     static func startSourceLabel(_ source: TariffStartSource?) -> String? {

@@ -134,7 +134,7 @@ struct ConnectionsSettingsView: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("This signs you out of PWUsage on every device, including this one, disconnects every "
+                    Text("This signs you out of \(Brand.name) on every device, including this one, disconnects every "
                         + "connected app and revokes every integration token. You’ll sign in again, then "
                         + "reconnect the apps and create new tokens for the scripts you still use.")
                 }

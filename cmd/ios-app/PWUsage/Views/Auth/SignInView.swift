@@ -5,9 +5,7 @@ struct SignInView: View {
     var workingTitle: String = "Connecting…"
     let message: String?
     let onSignIn: () -> Void
-    var title: String = "Your energy, at a glance"
-    var subtitle: String = "Sign in to view live home power and your current bill."
-    var buttonTitle: String = "Sign in"
+    var presentation: SignInPresentation = .signIn
     /// Offered only on the signed-out screen, for anyone without a Tesla
     /// account to look around (App Review among them).
     var onTryDemo: (() -> Void)?
@@ -19,55 +17,71 @@ struct SignInView: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(spacing: 24) {
-                    brandMark
                     heading
-                    if let message {
-                        errorCard(message)
-                    }
-                    signInButton
-                    if let onTryDemo, !isWorking {
-                        tryDemoButton(onTryDemo)
-                    }
-                    legalLinks
-                    trustNote
+                    Spacer(minLength: dynamicTypeSize.isAccessibilitySize ? 24 : 160)
+                    actionPanel
                 }
                 .frame(maxWidth: 460)
-                .padding(.horizontal, 28)
-                .padding(.vertical, 32)
-                .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .center)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.hidden)
         }
-        .background { screenBackground }
+        .background { artwork }
     }
 
-    private var brandMark: some View {
-        Image("PWUsageLogo")
-            .resizable()
-            .scaledToFit()
-            .frame(width: 96, height: 96)
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(.primary.opacity(colorScheme == .dark ? 0.10 : 0.08), lineWidth: 1)
-            }
-            .shadow(color: .black.opacity(0.16), radius: 12, y: 6)
-            .accessibilityHidden(true)
-    }
-
-    private var heading: some View {
-        VStack(spacing: 10) {
-            Text(title)
+    /// The wordmark sits on open sky. At accessibility sizes it can grow over the
+    /// squirrel, so it gets the same material as the panel.
+    @ViewBuilder private var heading: some View {
+        let content = VStack(spacing: 8) {
+            Text(presentation.title)
                 .font(.largeTitle.weight(.bold))
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
-            Text(subtitle)
-                .font(.body)
-                .foregroundStyle(.secondary)
+            Text(presentation.subtitle)
+                .font(.title3.weight(.medium))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .foregroundStyle(.primary)
+        .padding(.top, 24)
+        if dynamicTypeSize.isAccessibilitySize {
+            content
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        } else {
+            content
+        }
+    }
+
+    /// The actions sit on a material panel so they read over the city in both
+    /// appearances, whatever the screen's shape crops the artwork to. It stays
+    /// compact so the button sits within thumb reach.
+    private var actionPanel: some View {
+        VStack(spacing: 12) {
+            if let message {
+                errorCard(message)
+            }
+            signInButton
+            consentNote
+            footerLinks
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 4)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+    }
+
+    private var consentNote: some View {
+        Text(presentation.consentNote)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func errorCard(_ message: String) -> some View {
@@ -117,7 +131,7 @@ struct SignInView: View {
                         .controlSize(.small)
                         .tint(buttonForeground)
                 }
-                Text(isWorking ? workingTitle : buttonTitle)
+                Text(isWorking ? workingTitle : presentation.buttonTitle)
                     .font(.headline)
             }
             .frame(maxWidth: .infinity, minHeight: 54)
@@ -129,14 +143,15 @@ struct SignInView: View {
         .shadow(color: buttonBackground.opacity(0.18), radius: 12, y: 6)
         .disabled(isWorking)
         .hoverEffect()
-        .accessibilityHint("Opens the pwusage secure sign-in page")
+        .accessibilityHint("Opens the \(Brand.name) secure sign-in page")
     }
 
     private func tryDemoButton(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text("Try the demo")
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .fontWeight(.semibold)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
         .foregroundStyle(accent)
@@ -144,16 +159,18 @@ struct SignInView: View {
         .accessibilityHint("Shows the app with a sample home. No account needed.")
     }
 
-    private var legalLinks: some View {
+    /// Privacy, the demo and Support on one line; stacked when the text is too large to fit.
+    private var footerLinks: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
+            HStack(spacing: 0) {
                 privacyLink
-                Text("·")
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
+                Spacer(minLength: 4)
+                demoButtonIfOffered
+                Spacer(minLength: 4)
                 supportLink
             }
-            VStack(spacing: 4) {
+            VStack(spacing: 0) {
+                demoButtonIfOffered
                 privacyLink
                 supportLink
             }
@@ -161,9 +178,15 @@ struct SignInView: View {
         .font(.footnote)
     }
 
+    @ViewBuilder private var demoButtonIfOffered: some View {
+        if let onTryDemo, !isWorking {
+            tryDemoButton(onTryDemo)
+        }
+    }
+
     private var privacyLink: some View {
         Link(destination: AppConfiguration.defaultAPIOrigin.appendingPathComponent("privacy")) {
-            Text("Privacy Policy")
+            Text("Privacy")
                 .padding(.horizontal, 10)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -179,24 +202,53 @@ struct SignInView: View {
         }
     }
 
-    private var trustNote: some View {
-        Text("Your Tesla password stays with Tesla. This app uses a secure sign-in session.")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
+    /// Horizon in light mode, Voltage in dark (one imageset with both appearances).
+    /// The artwork is pinned to the top and lifted so the squirrel sits between the
+    /// wordmark and the panel; the ground color fills below it. A wash of the sky's
+    /// top color keeps the wordmark off the squirrel when a wide screen crops it.
+    private var artwork: some View {
+        GeometryReader { proxy in
+            Image("BrandSky")
+                .resizable()
+                .scaledToFill()
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+                .offset(y: -Self.artworkLift(in: proxy.size))
+        }
+        .background {
+            VStack(spacing: 0) {
+                skyTop
+                ground
+            }
+        }
+        .overlay {
+            LinearGradient(stops: [.init(color: skyTop, location: 0),
+                                   .init(color: skyTop.opacity(0), location: 0.3)],
+                           startPoint: .top, endPoint: .bottom)
+        }
+        .clipped()
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
     }
 
-    private var screenBackground: some View {
-        SectionTheme.groupedBackground
-            .overlay(alignment: .topLeading) {
-                Circle()
-                    .fill(accent.opacity(colorScheme == .dark ? 0.14 : 0.08))
-                    .frame(width: 340, height: 340)
-                    .blur(radius: 50)
-                    .offset(x: -110, y: -130)
-            }
-            .ignoresSafeArea()
+    /// How far to raise the artwork so the top of the sun, 40% down the
+    /// portrait artwork (696 × 1512), lands 22% down the screen.
+    private static func artworkLift(in size: CGSize) -> CGFloat {
+        let artworkHeight = max(size.height, size.width * 1512 / 696)
+        return max(0, artworkHeight * 0.40 - size.height * 0.22)
+    }
+
+    /// The artwork's own top and bottom colors (#92D9FF / #151E49 Horizon,
+    /// #090F33 / #101938 Voltage).
+    private var skyTop: Color {
+        colorScheme == .dark
+            ? Color(red: 0.035, green: 0.059, blue: 0.2)
+            : Color(red: 0.573, green: 0.851, blue: 1.0)
+    }
+
+    private var ground: Color {
+        colorScheme == .dark
+            ? Color(red: 0.063, green: 0.098, blue: 0.22)
+            : Color(red: 0.082, green: 0.118, blue: 0.286)
     }
 
     private var accent: Color {
@@ -272,4 +324,8 @@ private struct SignInButtonStyle: ButtonStyle {
         onSignIn: {}
     )
     .frame(width: 320, height: 568)
+}
+
+#Preview("Sign in · Reconnect") {
+    SignInView(isWorking: false, message: nil, onSignIn: {}, presentation: .reconnect)
 }

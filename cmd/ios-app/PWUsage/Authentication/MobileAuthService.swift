@@ -99,7 +99,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
 
     static func parseCallback(_ url: URL, expectedState: String) throws -> Callback {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              components.scheme?.lowercased() == "pwusage",
+              components.scheme?.lowercased() == Brand.legacyURLScheme,
               components.host?.lowercased() == "auth",
               components.path == "/callback",
               components.user == nil,
@@ -148,7 +148,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
                 }
                 pendingSignIn = PendingSignIn(generation: generation, continuation: continuation)
                 activeAttempt = material
-                let session = sessionFactory(loginURL, "pwusage") { [weak self] callbackURL, error in
+                let session = sessionFactory(loginURL, Brand.legacyURLScheme) { [weak self] callbackURL, error in
                     guard let self else {
                         // Bypasses `completeSignIn` on purpose: it is an instance method and
                         // `self` is already deallocated, so there is no pending sign-in

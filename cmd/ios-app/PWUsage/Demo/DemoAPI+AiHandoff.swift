@@ -46,17 +46,17 @@ extension DemoAPI {
 
     private static func demoHandoffHeader(exportedAt: String) -> String {
         """
-        # PWUsage Rate Plan Cross-Check for Your AI Assistant (Demo Sample)
+        # \(Brand.name) Rate Plan Cross-Check for Your AI Assistant (Demo Sample)
 
         > **Demo Mode Sample:** This prompt uses fictional **\(DemoFixtures.demoUtilityName)** data \
-        so you can see exactly what PWUsage shares with your AI assistant. Only your utility name, \
+        so you can see exactly what \(Brand.name) shares with your AI assistant. Only your utility name, \
         timezone, currency, and rate schedules are included — never your name, address, account \
         number, or meter ID.
 
         ## Instructions for the AI Assistant
 
         You are helping a homeowner verify and update their electric utility rate plans in \
-        **PWUsage** (a Tesla Powerwall energy monitoring and savings app).
+        **\(Brand.name)** (a Tesla Powerwall energy monitoring and savings app).
 
         - **Demo notice:** The data below is a Demo Mode sample for a fictional utility \
         (`\(DemoFixtures.demoUtilityName)`). If the user is trying out the workflow, explain how \

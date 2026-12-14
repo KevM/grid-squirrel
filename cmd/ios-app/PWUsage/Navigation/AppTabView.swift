@@ -25,9 +25,7 @@ struct AppTabView: View {
                     isWorking: model.isSigningIn,
                     message: model.signInMessage,
                     onSignIn: { Task { await model.reconnectTesla() } },
-                    title: "Reconnect Tesla",
-                    subtitle: "Reconnect your Tesla account to update your energy data.",
-                    buttonTitle: "Reconnect Tesla"
+                    presentation: .reconnect
                 )
             } else if model.isDemo {
                 // Stacked rather than a safe-area inset: the floating tab bar ignores
