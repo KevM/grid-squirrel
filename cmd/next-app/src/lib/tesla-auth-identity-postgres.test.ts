@@ -67,6 +67,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         const bindingMigration = readFileSync('db-migrations/20261118193518_user_tesla_subject_binding.sql', 'utf8');
         await pool.query(bindingMigration);
         await pool.query(bindingMigration);
+        await pool.query(readFileSync('db-migrations/20261214081054_user_connection_client.sql', 'utf8'));
         await pool.query('CREATE TEMP TABLE "SiteMember" (site_id text, user_id text, role text, PRIMARY KEY (site_id, user_id))');
         query.mockImplementation((sql: string, values?: unknown[]) => pool.query(sql, values));
     });
@@ -229,6 +230,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
             expect(await new UserRepo().upsertOnTeslaAuth({
                 userId: legacyId, email: legacyId, accessToken: 'access-intruder',
                 refreshToken: 'refresh-intruder', tokenExpiresAt: Date.now(), teslaSubject: null,
+                connectionClient: 'tesla:pwusage',
             })).toBe('subject-conflict');
             await expectLegacyIntact();
         });

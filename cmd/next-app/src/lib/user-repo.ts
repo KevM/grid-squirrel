@@ -1,3 +1,4 @@
+import type { TeslaAppId } from './tesla-apps';
 import { type TeslaConnectionState, isRefreshLeaseActive, requiresTeslaReconnect, TRANSIENT_BACKOFF_MS } from './tesla-refresh-outcome';
 
 const DEAD_LEASE = `tesla_refresh_state = 'in_flight' AND refresh_lock_expires <= $6`;
@@ -270,6 +271,8 @@ export class UserRepo {
          * Fleet user info), or null when it has none.
          */
         teslaSubject?: string | null;
+        /** The Tesla developer app this login went through; the row moves to it. */
+        connectionClient: TeslaAppId;
     }): Promise<'saved' | 'subject-conflict'> {
         // The subject binding is checked and written in this one statement: an
         // unbound row takes the login's subject, a bound row accepts only that
@@ -277,8 +280,8 @@ export class UserRepo {
         // row, never update an existing one (bound or not). A refused update
         // returns no row and changes nothing.
         const saved = await pool.query<{ tesla_credential_generation: number; is_active: boolean }>(`
-            INSERT INTO "User" (id, email, access_token, refresh_token, token_expires_at, auth_status, is_active, fleet_api_base_url, refresh_token_fp, tesla_subject)
-            VALUES ($1, $2, $3, $4, $5, 'active', true, $6, $7, $8)
+            INSERT INTO "User" (id, email, access_token, refresh_token, token_expires_at, auth_status, is_active, fleet_api_base_url, refresh_token_fp, tesla_subject, connection_client)
+            VALUES ($1, $2, $3, $4, $5, 'active', true, $6, $7, $8, $9)
             ON CONFLICT (id) DO UPDATE SET
                 access_token = EXCLUDED.access_token,
                 refresh_token = EXCLUDED.refresh_token,
@@ -286,6 +289,7 @@ export class UserRepo {
                 email = COALESCE(EXCLUDED.email, "User".email),
                 fleet_api_base_url = COALESCE(EXCLUDED.fleet_api_base_url, "User".fleet_api_base_url),
                 tesla_subject = COALESCE("User".tesla_subject, EXCLUDED.tesla_subject),
+                connection_client = EXCLUDED.connection_client,
                 auth_status = 'active',
                 tesla_credential_generation = "User".tesla_credential_generation + 1,
                 tesla_refresh_state = 'ready', tesla_refresh_attempt_id = NULL,
@@ -297,7 +301,7 @@ export class UserRepo {
             encryptToken(params.accessToken, 'access_token', params.userId),
             encryptToken(params.refreshToken, 'refresh_token', params.userId),
             params.tokenExpiresAt, normalizeFleetBaseUrl(params.fleetApiBaseUrl),
-            tokenFingerprint(params.refreshToken), params.teslaSubject ?? null]);
+            tokenFingerprint(params.refreshToken), params.teslaSubject ?? null, params.connectionClient]);
         const row = saved?.rows[0];
         if (!row) return 'subject-conflict';
         logEvent('info', 'tesla.connection.credentials-restored', {

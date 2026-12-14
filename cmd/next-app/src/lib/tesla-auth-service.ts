@@ -21,6 +21,7 @@ import { parseRefreshedTokens } from './tesla-auth';
 import { DEFAULT_FLEET_BASE_URL } from './tesla-region';
 import { siteMembershipEnabled } from './site-membership-flag';
 import { SiteMembershipService } from './site-membership-service';
+import { LEGACY_TESLA_APP } from './tesla-apps';
 import { accountFingerprint, errorFields, logEvent } from './observability';
 
 
@@ -833,6 +834,7 @@ export class TeslaAuthService {
             tokenExpiresAt: Date.now() + (authData.expires_in * 1000),
             fleetApiBaseUrl: client.getBaseUrl(),
             teslaSubject: trustedSubject ?? null,
+            connectionClient: LEGACY_TESLA_APP,
         });
 
         let products: FleetProduct[] = [];

@@ -150,6 +150,7 @@ describe('TeslaAuthService', () => {
             refreshToken: 'refresh_123',
             tokenExpiresAt: expect.any(Number),
             teslaSubject: 'tesla-user-sub',
+            connectionClient: 'tesla:pwusage',
         });
 
         expect(mockImporter.ensureSite).toHaveBeenCalledWith('98765');
