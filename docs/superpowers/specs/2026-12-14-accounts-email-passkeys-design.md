@@ -266,8 +266,9 @@ when the gate launches.
 
 ### Email (Resend)
 
-- **Sending domain** gridsquirrel.app, with SPF, DKIM and DMARC records in Cloudflare DNS.
-  Sender address is the builder's call (e.g. `hello@gridsquirrel.app`).
+- **Sending domain** `mail.gridsquirrel.app` (subdomain, set up in Resend by the user,
+  2026-12-14), with SPF, DKIM and DMARC records in Cloudflare DNS. Sender address is the
+  builder's call (e.g. `hello@mail.gridsquirrel.app`).
 - **Transactional** (link/code, email-change confirmation) through the Resend API from Next.js
   routes.
 - **Announcements** as Resend broadcasts to an audience, which adds the unsubscribe link. The
