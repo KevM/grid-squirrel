@@ -131,7 +131,7 @@ const TOP_LEVEL_FIELDS = new Set([
     'status', 'durationMs', 'outcome', 'reason', 'error', 'errorName', 'errorCode', 'errorStatus',
     'fromState', 'toState', 'terminal', 'retryAfter', 'waitedMs', 'verificationId', 'loginId',
     'authStatus', 'selectedAuthStatus', 'selectedIsActive', 'currentAuthStatus', 'currentIsActive',
-    'credentialId', 'previousCredentialId',
+    'credentialId', 'previousCredentialId', 'category',
     'recovering', 'authLostAt', 'authRestoredAt', 'processedWindows', 'totalWindows',
 ]);
 

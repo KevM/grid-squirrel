@@ -33,6 +33,11 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   state logs nothing.
 - `/auth/tesla-callback`: sign-in outcome, request completion/redirect/failure.
 - All `/api/cron/*` routes: request outcomes, job summaries and failures.
+- Email (`docs/operations/email.md`): `email.send.*` (Resend accepted, suppressed, quota exceeded,
+  failed, unconfigured), `email.delivery.*` (delivered, delayed, bounced, complained, failed,
+  suppressed, from the verified `/api/webhooks/resend` webhook) and `email.webhook.*` (rejected,
+  unconfigured). Fields are `category`, `resendId` and bounce type only; never an address,
+  subject or body.
 - Tesla refreshes inside those routes: start/success/failure, lock contention,
   token endpoint rejection (host, HTTP status, allowlisted OAuth error code),
   credential persistence and committed auth revocation.
@@ -225,6 +230,18 @@ After measuring normal volume, configure Axiom monitors for an unusual increase
 in confirmed reconnect-required transitions, unknown refresh outcomes, guarded-save
 failures, failed cron requests and TRMNL errors. Monitor rules and
 notification destinations are account configuration, not installed by this code.
+
+Email monitors (create after the first week of real volume; each is an Axiom monitor on the
+production dataset with `environment == 'production'`):
+
+| Monitor | Condition | Why |
+| --- | --- | --- |
+| Email send failures | any `email.send.failed` or `email.send.unconfigured` in 15 min | key, domain or Resend outage |
+| Email quota | any `email.send.quota-exceeded` | sign-in codes have stopped |
+| Email near daily cap | >= 80 `email.send.sent` in the current UTC day | warning before the 100/day cap |
+| Bounces and complaints | any `email.delivery.bounced` (Permanent) or `email.delivery.complained` in 1 h | dead address or spam flagging; protects the sending reputation |
+| Silent non-delivery | `email.send.sent` with no matching `email.delivery.delivered` (same `resendId`) after 30 min | sent but lost or held; also catches a dead webhook |
+| Webhook rejected | any `email.webhook.rejected` or `email.webhook.unconfigured` | secret mismatch, or an endpoint under probing |
 
 Cron coverage today: **pwusage - Cron job failures** alerts on any failed cron
 request, 5xx or 401 (a `CRON_SECRET` mismatch). **pwusage - Cron heartbeat

@@ -12,6 +12,7 @@ Outbound email for sign-in codes, email change confirmations, and occasional ann
 | Variable | Set in | Notes |
 | --- | --- | --- |
 | `RESEND_API_KEY` | Vercel Production and Preview | Sending-only, domain-restricted key. The only Resend key on Vercel. A full-access key never goes on Vercel. |
+| `RESEND_WEBHOOK_SECRET` | Vercel Production only | Signing secret of the Resend webhook below. Beta sends too little to need one. Unset means the endpoint answers 503, so Resend retries. |
 | `EMAIL_ALLOWLIST` | Vercel Preview, local `.env` | Comma-separated addresses. Non-production only. |
 
 Production is `VERCEL_ENV === 'production'`. Beta runs as `preview`. Local and CI have no `VERCEL_ENV`, so they count as non-production.
@@ -40,6 +41,12 @@ npx tsx scripts/send-test-email.ts tester@example.com
 Prints the result status (`sent`, `suppressed`, `quota_exceeded` with `retryAfter`, or `failed`). Exits 0 only on `sent`.
 
 Locally it prints `suppressed` and exits 1, because local has no `RESEND_API_KEY` and no allowlist. That is expected. To send from beta, run it with beta's env and the address in `EMAIL_ALLOWLIST`.
+
+## Delivery webhook
+
+`email.send.sent` only means Resend accepted a message. Delivery outcomes arrive at `https://<production origin>/api/webhooks/resend`, which verifies the Resend (Svix) signature and logs `email.delivery.*`.
+
+Subscribe the webhook to these six events (`LOGGED_DELIVERY_TYPES`): `email.delivered`, `email.delivery_delayed`, `email.bounced`, `email.complained`, `email.failed`, `email.suppressed`. Other events are accepted and ignored. Bad signatures are 400 (`email.webhook.rejected`); a missing secret is 503 (`email.webhook.unconfigured`). Monitors: `docs/operations/observability.md`.
 
 ## Logging
 
