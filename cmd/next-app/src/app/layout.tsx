@@ -6,6 +6,7 @@ import { GlobalHeader } from "@/components/GlobalHeader";
 import { Footer } from "@/components/Footer";
 import { getAppBaseUrl } from "@/lib/url-utils";
 import { APP_TITLE, DEFAULT_DESCRIPTION, socialMetadata } from "@/lib/social-metadata";
+import { APP_ICONS } from "@/lib/app-icons";
 import { ToastProvider } from "@/components/ui/Toast";
 import { AuthRequiredProvider } from "@/components/auth/AuthRequiredProvider";
 
@@ -31,6 +32,7 @@ export const metadata: Metadata = {
   description: DEFAULT_DESCRIPTION,
   metadataBase: new URL(getAppBaseUrl()),
   ...socialMetadata({ title: APP_TITLE, description: DEFAULT_DESCRIPTION }),
+  icons: APP_ICONS,
   alternates: {
     types: {
       'application/rss+xml': '/feed.xml',
