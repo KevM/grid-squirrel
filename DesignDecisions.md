@@ -455,16 +455,14 @@ Nobody is migrated by a deploy or a flag flip.
   burning the token. That is also why a client with no lease handler no longer falls
   back to a static refresh.
 
-**Step 0 result: pending.** This gates any consent-app flip for existing users, not
-only the accounts plan: if the apps issue different `sub` values, the current login
-code (`mayAdoptAccountByEmail` / `reconcileAccount`) refuses the new-app login of an
-existing account as an identity conflict. Check on beta with
-`TESLA_CONSENT_APP=tesla:gridsquirrel` by signing in as a test Tesla account that
-already has an account there (success = `sub` matched; 409 or a
-`tesla.sign-in.identity-conflict` event = differs), and compare the energy site ids
-the two logins import. `scripts/compare-tesla-identity.ts` is the alternative when
-both ID tokens are in hand. Record here: `sub` same yes/no; site ids same yes/no. If
-`sub` differs, login must first match by email plus sites.
+**Step 0 result (2026-12-14): `sub` is the same across both apps.** On beta, with
+`TESLA_CONSENT_APP=tesla:gridsquirrel`, a Tesla account that already had an account there
+signed in to the Grid Squirrel app and landed in that existing account (no identity
+conflict, no new account). Its row now carries `connection_client = 'tesla:gridsquirrel'`,
+and it still has its one site, with no second site imported. So a consent-app flip does not
+strand existing users, and Tesla matching keeps linking accounts by `sub`. Had `sub`
+differed, `mayAdoptAccountByEmail` / `reconcileAccount` would have refused the login as an
+identity conflict and login would first need to match by email plus sites.
 
 ## 6. Billing balances span seasonal rate changes
 

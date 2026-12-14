@@ -1,4 +1,5 @@
 import type { TeslaAppId } from './tesla-apps';
+import { GRIDSQUIRREL_TESLA_PUBLIC_KEY } from './tesla-public-keys/gridsquirrel';
 import { PWUSAGE_TESLA_PUBLIC_KEY } from './tesla-public-keys/pwusage';
 
 // Tesla reads each app's public key from the app's own domain, so the key served
@@ -21,6 +22,6 @@ export function teslaPublicKeyPem(app: TeslaAppId): string | undefined {
         case 'tesla:pwusage':
             return PWUSAGE_TESLA_PUBLIC_KEY;
         case 'tesla:gridsquirrel':
-            return undefined;
+            return GRIDSQUIRREL_TESLA_PUBLIC_KEY;
     }
 }
