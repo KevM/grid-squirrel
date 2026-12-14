@@ -273,16 +273,11 @@ naming it; nothing defaults to a placeholder.
   answers by `Host`: `pwusage.fm.rodeo` serves the pwusage key, `gridsquirrel.app`
   serves the Grid Squirrel key, and any other host is a 404. Keys live as string modules in `src/lib/tesla-public-keys/` and are
   mapped in `teslaPublicKeyPem` (`src/lib/tesla-public-keys.ts`).
-- **Identity check (step 0).** If the apps give the same account different `sub`
-  values, `mayAdoptAccountByEmail` / `reconcileAccount` (`src/lib/tesla-auth-service.ts`)
-  refuse the new-app login of any existing account as an identity conflict, so this
-  gates every consent-app flip for existing users, beta on the Dev copy included. The
-  app never logs ID tokens; the simplest check is to sign in on beta with
-  `TESLA_CONSENT_APP=tesla:gridsquirrel` as a test Tesla account that already has an
-  account there. Success means `sub` matched; a 409 or a `tesla.sign-in.identity-conflict`
-  event means it differs. Alternative, if you hold both ID tokens from a manual OAuth
-  run: `npx tsx scripts/compare-tesla-identity.ts <old-id-token-file> <new-id-token-file>`
-  prints only `sub equal` and `email equal`, never the values. See `DesignDecisions.md`
+- **Identity check (step 0).** Done on beta on 2026-12-14: Tesla gives an account the same
+  `sub` in both apps, so a new-app login lands in the existing account. Had it differed,
+  `mayAdoptAccountByEmail` / `reconcileAccount` (`src/lib/tesla-auth-service.ts`) would
+  refuse it as an identity conflict. `scripts/compare-tesla-identity.ts` still compares two
+  ID tokens (`sub equal`, `email equal`, never the values) if this needs rechecking. See `DesignDecisions.md`
   "Two Tesla apps, lazy migration".
 
 Refresh classification uses HTTP status and allowlisted OAuth codes, never
