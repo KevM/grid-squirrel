@@ -3,6 +3,9 @@ export const BRAND_NAME = 'Grid Squirrel';
 export const BRAND_TAGLINE = 'Use power when it costs less.';
 export const FORMER_NAME = 'PWUsage';
 
+/** Where people write for help; also the reply-to on every email we send. */
+export const SUPPORT_EMAIL = 'support@gridsquirrel.app';
+
 /** Query parameter marking links shared under the new name. */
 export const VIA_PARAM = 'via';
 export const VIA_VALUE = 'gridsquirrel';

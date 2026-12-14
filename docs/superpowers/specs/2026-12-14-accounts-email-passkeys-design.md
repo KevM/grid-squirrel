@@ -271,9 +271,11 @@ when the gate launches.
   builder's call (e.g. `hello@mail.gridsquirrel.app`).
 - **Transactional** (link/code, email-change confirmation) through the Resend API from Next.js
   routes.
-- **Announcements** as Resend broadcasts to an audience, which adds the unsubscribe link. The
-  app adds a contact when an email is confirmed, updates it on email change, and removes it on
-  account deletion. Resend keeps the unsubscribe state.
+- **Announcements** as Resend broadcasts to an audience, which adds the unsubscribe link. A
+  daily GitHub Actions job (also run before each broadcast) syncs Resend's contacts to the
+  confirmed emails in the database: it adds new ones and removes those whose account is gone.
+  The full-access Resend key it needs lives only in GitHub, never on Vercel (*user decision,
+  2026-12-14*); the app holds only the sending-only key. Resend keeps the unsubscribe state.
 - **Non-production never emails real users.** Dev, beta, preview and local send only to an
   allowlist of addresses from an environment variable and log the rest.
 - **Launch-day volume.** The move announcement is one broadcast at launch (broadcasts don't
@@ -312,9 +314,10 @@ Order is a suggestion; 1 and 2 can run in parallel.
 
 1. **Tesla:** apply for the new app (user action), step 0 test, per-connection issuing-app
    field and dual credentials, public-key route by host, partner registration.
-2. **Email:** Resend setup and DNS, sending module with non-production allowlist, contact sync.
+2. **Email:** Resend setup and DNS, sending module with non-production allowlist, delivery
+   observability. (Contact sync moved to piece 3, where confirmed emails first exist.)
 3. **Accounts:** `email_verified_at`, emailed link/code sign-in, passkeys, email change,
-   90-day sessions, rate limits.
+   90-day sessions, rate limits, daily contact sync.
 4. **Gate:** new reauth reasons, gate screens, matching order (including the old-domain
    carry-over), TRMNL QR, `/oauth/authorize` sign-in switched to the account sign-in.
 5. **iOS:** new sign-in, associated domains, Tesla connect via new app.
