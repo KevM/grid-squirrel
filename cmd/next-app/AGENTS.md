@@ -82,6 +82,14 @@ npm run build
   queries read them as `['data']['name']`. Add to `TOP_LEVEL_FIELDS` only when a monitor or
   dashboard needs the column. Never change the Axiom dataset's schema without asking. See
   [Top-level fields and the `data` map](../../docs/operations/observability.md#top-level-fields-and-the-data-map).
+- **Observability in feature design**: when brainstorming or planning a web feature, give the
+  spec an "Observability" section before it is approved, and give the plan the tasks and tests
+  that build it. Answer four questions: which `logEvent` events mark success and each failure;
+  which fields they carry (never addresses, tokens or message content); how we would notice it
+  breaking without a user reporting it (an Axiom monitor, listed in
+  [`observability.md`](../../docs/operations/observability.md)); and what an operator checks
+  first when it does. Work done outside our servers (email delivery, Tesla, TRMNL) counts: log
+  what came back, not just that we asked.
 - **User-facing copy**: follow [`docs/voice-and-terms.md`](../../docs/voice-and-terms.md).
 - **Accessibility**: every control is reachable and operable with the keyboard and has a name.
   - Use `ui/Button` (its `disabled` keeps the button focusable via `aria-disabled`) and pass
