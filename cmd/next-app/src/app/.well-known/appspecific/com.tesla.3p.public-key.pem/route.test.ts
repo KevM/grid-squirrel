@@ -1,0 +1,36 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { GET } from './route';
+
+const PWUSAGE_PEM = readFileSync(new URL('../../../../lib/tesla-public-keys/pwusage.pem', import.meta.url), 'utf8');
+
+function request(host?: string): Request {
+    return new Request('http://localhost/.well-known/appspecific/com.tesla.3p.public-key.pem', {
+        headers: host ? { host } : {},
+    });
+}
+
+describe('GET /.well-known/appspecific/com.tesla.3p.public-key.pem', () => {
+    it('pwusage host gets the pwusage key', async () => {
+        const res = await GET(request('pwusage.fm.rodeo'));
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-type')).toBe('application/x-pem-file');
+        expect(res.headers.get('cache-control')).toBe('public, max-age=3600');
+        expect(await res.text()).toBe(PWUSAGE_PEM);
+    });
+
+    it('host matching ignores case and port', async () => {
+        const res = await GET(request('PWUSAGE.FM.RODEO:443'));
+        expect(res.status).toBe(200);
+        expect(await res.text()).toBe(PWUSAGE_PEM);
+    });
+
+    it('gridsquirrel host without a committed key gets 404', async () => {
+        expect((await GET(request('gridsquirrel.app'))).status).toBe(404);
+    });
+
+    it('unknown host gets 404', async () => {
+        expect((await GET(request('example.vercel.app'))).status).toBe(404);
+        expect((await GET(request())).status).toBe(404);
+    });
+});
