@@ -80,6 +80,34 @@ describe('GET /login', () => {
         expect(mocks.cookieSet).not.toHaveBeenCalled();
         expect(mocks.cookieDelete).not.toHaveBeenCalled();
     });
+    it("authorize URL uses the consent app's client id", async () => {
+        vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
+        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
+        await startLogin(new NextRequest('http://localhost:5173/login'));
+        const { authorize, attempt } = issuedAttempt();
+        expect(authorize.searchParams.get('client_id')).toBe('new-id');
+        expect(attempt.teslaApp).toBe('tesla:gridsquirrel');
+    });
+    it('records the legacy app on attempts when no consent app is configured', async () => {
+        await startLogin(new NextRequest('http://localhost:5173/login'));
+        expect(issuedAttempt().attempt.teslaApp).toBe('tesla:pwusage');
+    });
+    it('login fails cleanly when the consent app has no credentials', async () => {
+        vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
+        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', '');
+        const web = await GET(new NextRequest('http://localhost:5173/login'));
+        expect(web.status).toBe(500);
+        expect(await web.json()).toEqual({ error: 'Server misconfigured' });
+        const mobile = await GET(new NextRequest(`http://localhost:5173/login?mobile_challenge=${'A'.repeat(43)}&mobile_state=${'B'.repeat(32)}`));
+        expect(new URL(mobile.headers.get('location') ?? '').searchParams.get('error')).toBe('login_unavailable');
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
+    });
+    it('login fails cleanly when TESLA_CONSENT_APP is unknown', async () => {
+        vi.stubEnv('TESLA_CONSENT_APP', 'tesla:nope');
+        const response = await GET(new NextRequest('http://localhost:5173/login'));
+        expect(response.status).toBe(500);
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
+    });
     it('returns a mobile configuration error to the fixed app callback', async () => {
         vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', '');
         const response = await GET(new NextRequest(`http://localhost:5173/login?mobile_challenge=${'A'.repeat(43)}&mobile_state=${'B'.repeat(32)}`));

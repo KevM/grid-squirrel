@@ -58,7 +58,11 @@ Route: `GET /login`
 - Generates a `v2.<random>` OAuth state and a random nonce. Stores each attempt in
   its own host-only, HttpOnly, SameSite=Lax cookie (`auth_attempt_<random>`), with
   Secure on HTTPS and a 10-minute lifetime. The cookie contains the nonce,
-  optional return destination, and that attempt's mobile PKCE/handoff metadata.
+  optional return destination, that attempt's mobile PKCE/handoff metadata, and the
+  Tesla app it consents through (`teslaApp`, from `TESLA_CONSENT_APP`; unset means
+  `tesla:pwusage`). The authorize URL uses that app's client id. A missing client
+  id or an unknown app name answers "Server misconfigured" (`login_unavailable` for
+  mobile) before any cookie is written.
 - Multiple tabs can start and finish independent attempts in either order. New
   attempts never overwrite or clear an existing attempt. Eight pending cookies
   prevent further starts until one finishes or expires (a browser-local bound,
@@ -96,7 +100,9 @@ Route: `GET /auth/tesla-callback`
 - Retains the old `auth_state`/`auth_nonce`/mobile-cookie reader for legacy logins
   already in flight during deployment. New logins never write those shared cookies.
 - Verifies `state` against the saved attempt and then checks the ID-token nonce.
-- Exchanges authorization code for Tesla tokens.
+- Exchanges authorization code for Tesla tokens, using the credentials and ID-token
+  audience of the attempt's Tesla app (an attempt without `teslaApp` is the original
+  `tesla:pwusage` app); the connection is stored with that app as `connection_client`.
   The exchange `audience` is the documented Fleet host
   (`DEFAULT_FLEET_BASE_URL`), not an environment variable. Refresh grants omit
   `audience`; they send `client_id`, `client_secret`, `refresh_token`, and scope.

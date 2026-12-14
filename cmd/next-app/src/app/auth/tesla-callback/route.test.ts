@@ -509,6 +509,23 @@ describe('overlapping login attempts', () => {
         expect([...jar.keys()].filter(name => name.startsWith('auth_attempt_'))).toEqual([]);
     });
 
+    it("hands the attempt's Tesla app to the auth service and guards its credentials", async () => {
+        vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
+        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
+        vi.stubEnv('TESLA_GRIDSQUIRREL_SECRET', 'new-secret');
+        const attempt = await start('?callback=/one');
+        await expect(callback(attempt)).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(mocks.handleTeslaCallback).toHaveBeenCalledWith(expect.objectContaining({ teslaApp: 'tesla:gridsquirrel' }));
+
+        // The old app's variables do not satisfy a gridsquirrel attempt.
+        const second = await start('?callback=/two');
+        vi.stubEnv('TESLA_GRIDSQUIRREL_SECRET', '');
+        mocks.handleTeslaCallback.mockClear();
+        const res = await callback(second);
+        expect(res.status).toBe(500);
+        expect(mocks.handleTeslaCallback).not.toHaveBeenCalled();
+    });
+
     it('keeps mobile PKCE metadata when a web login starts and completes in the same browser', async () => {
         const mobile = await start(`?mobile_challenge=${'A'.repeat(43)}&mobile_state=${'B'.repeat(32)}`);
         const web = await start('?callback=/web');

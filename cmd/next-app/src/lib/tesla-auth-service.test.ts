@@ -2928,3 +2928,103 @@ describe('TeslaAuthService regional Fleet host', () => {
         expect(importer.ensureSite).toHaveBeenCalledWith('4242');
     });
 });
+
+describe('Tesla app of the login attempt', () => {
+    const NTS_ISSUER = 'https://auth.tesla.com/oauth2/v3/nts';
+    const mockUserRepo = {
+        upsertOnTeslaAuth: vi.fn(),
+        getById: vi.fn(),
+        getByEmail: vi.fn(),
+        getByTeslaSubject: vi.fn(),
+        setFleetApiBaseUrl: vi.fn(),
+    };
+    const mockSiteRepo = { assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn().mockResolvedValue([]) };
+    const mockTeslaTokenRepo = { getLockedUserRefreshHandler: vi.fn() };
+    const mockTeslaClient = { resolveRegion: vi.fn(), getBaseUrl: vi.fn(), getUserInfo: vi.fn(), getProducts: vi.fn() };
+    let keypair!: { privateKey: string; publicKey: string };
+
+    beforeAll(() => {
+        keypair = generateKeyPairSync('rsa', {
+            modulusLength: 2048,
+            privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+            publicKeyEncoding: { type: 'spki', format: 'pem' },
+        });
+    });
+
+    beforeEach(() => {
+        vi.resetAllMocks();
+        mockSiteRepo.removeSitesMissingFromTesla.mockResolvedValue([]);
+        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'old-id');
+        vi.stubEnv('TESLA_OAUTH_SECRET', 'old-secret');
+        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
+        vi.stubEnv('TESLA_GRIDSQUIRREL_SECRET', 'new-secret');
+    });
+
+    afterEach(async () => {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+        const { __resetJwksClientForTests } = await import('./tesla-auth-service');
+        __resetJwksClientForTests();
+    });
+
+    async function run(aud: string, teslaApp?: 'tesla:pwusage' | 'tesla:gridsquirrel') {
+        const idToken = jwt.sign(
+            { iss: NTS_ISSUER, aud, sub: 'sub-123', nonce: 'good-nonce', exp: Math.floor(Date.now() / 1000) + 3600 },
+            keypair.privateKey,
+            { algorithm: 'RS256', keyid: 'test-kid' },
+        );
+        const fetchMock = vi.fn(async (url: RequestInfo | URL, ...rest: [RequestInit?]) => {
+            void rest;
+            if (String(url).includes('/token')) {
+                return {
+                    ok: true, status: 200,
+                    json: async () => ({ id_token: idToken, access_token: 'a', refresh_token: 'r', expires_in: 3600 }),
+                } as unknown as Response;
+            }
+            return {
+                ok: true, status: 200,
+                json: async () => ({ issuer: NTS_ISSUER, jwks_uri: 'https://auth.tesla.com/oauth2/v3/discovery/thirdparty/keys' }),
+            } as unknown as Response;
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        const jwksClient = (await import('jwks-rsa')).default;
+        vi.mocked(jwksClient).mockReturnValue({
+            getSigningKey: (_kid: string | null | undefined, cb: (err: Error | null, key?: unknown) => void) =>
+                cb(null, { getPublicKey: () => keypair.publicKey }),
+        } as unknown as ReturnType<typeof jwksClient>);
+        mockTeslaClient.getUserInfo.mockResolvedValue({ email: 'user@example.com' });
+        mockTeslaClient.getProducts.mockResolvedValue([]);
+        mockUserRepo.getByEmail.mockResolvedValue(null);
+        mockUserRepo.getById.mockResolvedValue({ id: 'sub-123', roles: [] });
+        const service = new TeslaAuthService({
+            userRepo: mockUserRepo as unknown as UserRepo,
+            siteRepo: mockSiteRepo as unknown as SiteRepo,
+            teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
+            teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
+        });
+        const result = await service.handleTeslaCallback({
+            code: 'code', state: 's', savedState: 's', savedNonce: 'good-nonce',
+            callbackUrl: 'http://localhost/callback', ...(teslaApp ? { teslaApp } : {}),
+        });
+        const tokenCall = fetchMock.mock.calls.find(call => String(call[0]).includes('/token'));
+        const posted = Object.fromEntries(new URLSearchParams(String(tokenCall?.[1]?.body)));
+        return { result, posted };
+    }
+
+    it("exchange and audience use the attempt's app", async () => {
+        const ok = await run('new-id', 'tesla:gridsquirrel');
+        expect(ok.result.status).toBe('success');
+        expect(ok.posted).toMatchObject({ client_id: 'new-id', client_secret: 'new-secret' });
+        expect(mockUserRepo.upsertOnTeslaAuth).toHaveBeenCalledWith(expect.objectContaining({ connectionClient: 'tesla:gridsquirrel' }));
+
+        const bad = await run('old-id', 'tesla:gridsquirrel');
+        expect(bad.result.status).toBe('invalid-id-token');
+    });
+
+    it('legacy attempt without teslaApp exchanges with the pwusage app', async () => {
+        const { result, posted } = await run('old-id');
+        expect(result.status).toBe('success');
+        expect(posted).toMatchObject({ client_id: 'old-id', client_secret: 'old-secret' });
+        expect(mockUserRepo.upsertOnTeslaAuth).toHaveBeenCalledWith(expect.objectContaining({ connectionClient: 'tesla:pwusage' }));
+    });
+});
