@@ -272,7 +272,7 @@ production dataset with `environment == 'production'`):
 | Silent non-delivery | `email.send.sent` with no matching `email.delivery.delivered` (same `resendId`) after 30 min | sent but lost or held; also catches a dead webhook |
 | Webhook rejected | any `email.webhook.rejected` or `email.webhook.unconfigured` | secret mismatch, or an endpoint under probing |
 
-Only `category` is a top-level column for email events; `resendId`, `bounceType` and `bounceSubType` live in the `data` map (query `['data']['resendId']`, `['data']['bounceType']`). The conditions above use the short names.
+Email event fields (`category`, `resendId`, `bounceType`, `bounceSubType`) live in the `data` map, so query them as `['data']['resendId']`, `['data']['bounceType']` and so on. None is a top-level column, because no monitor filters on them as one. The conditions above use the short names.
 
 The near-cap monitor counts only production sends that reach Axiom. Resend's 100/day cap is per Resend account and also counts beta (Preview) and script sends, which do not reach Axiom. Treat 80 as an early warning, not an exact count.
 
