@@ -2,7 +2,8 @@ import { Resend } from 'resend';
 import { errorFields, logEvent } from '../observability';
 import { EMAIL_FROM, EMAIL_REPLY_TO, mayEmail, normalizeEmailAddress } from './email-config';
 
-export type EmailCategory = 'sign_in' | 'email_change' | 'test';
+export const EMAIL_CATEGORIES = ['sign_in', 'email_change', 'test'] as const;
+export type EmailCategory = (typeof EMAIL_CATEGORIES)[number];
 
 export interface OutgoingEmail {
     to: string;

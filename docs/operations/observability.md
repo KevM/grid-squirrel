@@ -243,6 +243,8 @@ production dataset with `environment == 'production'`):
 | Silent non-delivery | `email.send.sent` with no matching `email.delivery.delivered` (same `resendId`) after 30 min | sent but lost or held; also catches a dead webhook |
 | Webhook rejected | any `email.webhook.rejected` or `email.webhook.unconfigured` | secret mismatch, or an endpoint under probing |
 
+Only `category` is a top-level column for email events; `resendId`, `bounceType` and `bounceSubType` live in the `data` map (query `['data']['resendId']`, `['data']['bounceType']`). The conditions above use the short names.
+
 Cron coverage today: **pwusage - Cron job failures** alerts on any failed cron
 request, 5xx or 401 (a `CRON_SECRET` mismatch). **pwusage - Cron heartbeat
 missing** alerts when `heal-gaps` (5 h), `archive-history` (26 h) or `check-users`

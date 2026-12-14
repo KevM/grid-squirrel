@@ -1,5 +1,5 @@
 import { logEvent } from '../observability';
-import type { EmailCategory } from './send-email';
+import { EMAIL_CATEGORIES } from './send-email';
 
 export const LOGGED_DELIVERY_TYPES = [
     'email.delivered',
@@ -21,7 +21,7 @@ const EVENT_LEVELS: Record<LoggedType, { level: 'info' | 'warn'; name: string }>
     'email.suppressed': { level: 'warn', name: 'email.delivery.suppressed' },
 };
 
-const KNOWN_CATEGORIES: readonly (EmailCategory | 'broadcast')[] = ['sign_in', 'email_change', 'test', 'broadcast'];
+const KNOWN_CATEGORIES: readonly string[] = [...EMAIL_CATEGORIES, 'broadcast'];
 
 function str(value: unknown): string | undefined {
     return typeof value === 'string' && value ? value : undefined;
@@ -44,7 +44,7 @@ export function logDeliveryEvent(event: { type: string; created_at?: string; dat
     const broadcastId = str(data.broadcast_id);
     const tag = str(record(data.tags)?.category);
     const category = tag
-        ? (KNOWN_CATEGORIES as readonly string[]).includes(tag) ? tag : 'unknown'
+        ? KNOWN_CATEGORIES.includes(tag) ? tag : 'unknown'
         : broadcastId ? 'broadcast' : 'unknown';
 
     const fields: Record<string, string> = { category };

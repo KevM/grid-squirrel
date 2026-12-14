@@ -43,9 +43,10 @@ describe('POST /api/webhooks/resend', () => {
         expect(mocks.logDeliveryEvent).toHaveBeenCalledWith(event);
     });
 
-    it('missing svix headers is 400 and never calls verify', async () => {
+    it('missing svix headers is 400, logs a rejection and never calls verify', async () => {
         const res = await post({});
         expect(res.status).toBe(400);
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'email.webhook.rejected', { reason: 'headers' });
         expect(mocks.verify).not.toHaveBeenCalled();
     });
 

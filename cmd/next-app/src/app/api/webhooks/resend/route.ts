@@ -23,6 +23,7 @@ export const POST = observeRoute('/api/webhooks/resend', async (request: Request
     const timestamp = request.headers.get('svix-timestamp');
     const signature = request.headers.get('svix-signature');
     if (!id || !timestamp || !signature) {
+        logEvent('warn', 'email.webhook.rejected', { reason: 'headers' });
         return NextResponse.json({ error: 'Missing signature headers' }, { status: 400 });
     }
 
