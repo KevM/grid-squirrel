@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { PWUSAGE_TESLA_PUBLIC_KEY } from '@/lib/tesla-public-keys/pwusage';
 import { describe, expect, it } from 'vitest';
 import { GET } from './route';
 
-const PWUSAGE_PEM = readFileSync(new URL('../../../../lib/tesla-public-keys/pwusage.pem', import.meta.url), 'utf8');
+const PWUSAGE_PEM = PWUSAGE_TESLA_PUBLIC_KEY;
 
 function request(host?: string): Request {
     return new Request('http://localhost/.well-known/appspecific/com.tesla.3p.public-key.pem', {

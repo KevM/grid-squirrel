@@ -25,7 +25,6 @@
 # misc
 .DS_Store
 *.pem
-!src/lib/tesla-public-keys/*.pem
 !src/app/.well-known/appspecific/com.tesla.3p.public-key.pem/
 
 # debug

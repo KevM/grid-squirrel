@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { PWUSAGE_TESLA_PUBLIC_KEY } from './tesla-public-keys/pwusage';
 import { teslaAppForHost, teslaPublicKeyPem } from './tesla-public-keys';
 
 describe('teslaAppForHost', () => {
@@ -21,11 +21,10 @@ describe('teslaAppForHost', () => {
 
 describe('teslaPublicKeyPem', () => {
     it('pwusage.pem is unchanged', () => {
-        const bytes = readFileSync(new URL('./tesla-public-keys/pwusage.pem', import.meta.url));
-        expect(createHash('sha256').update(bytes).digest('hex')).toBe(
+        expect(createHash('sha256').update(PWUSAGE_TESLA_PUBLIC_KEY).digest('hex')).toBe(
             'e116adb4ae02b794d1851c7001c4a9d2451d1ef16b8630357c52ea762fcecc91',
         );
-        expect(teslaPublicKeyPem('tesla:pwusage')).toBe(bytes.toString('utf8'));
+        expect(teslaPublicKeyPem('tesla:pwusage')).toBe(PWUSAGE_TESLA_PUBLIC_KEY);
     });
 
     it('has no key for gridsquirrel until one is committed', () => {
