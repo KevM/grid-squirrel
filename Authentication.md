@@ -271,8 +271,7 @@ naming it; nothing defaults to a placeholder.
   apps only by signing in again, which replaces the connection and the stamp together.
 - **Public key by host.** `/.well-known/appspecific/com.tesla.3p.public-key.pem`
   answers by `Host`: `pwusage.fm.rodeo` serves the pwusage key, `gridsquirrel.app`
-  serves the Grid Squirrel key once it exists, and any other host or a missing key
-  is a 404. Keys live as string modules in `src/lib/tesla-public-keys/` and are
+  serves the Grid Squirrel key, and any other host is a 404. Keys live as string modules in `src/lib/tesla-public-keys/` and are
   mapped in `teslaPublicKeyPem` (`src/lib/tesla-public-keys.ts`).
 - **Identity check (step 0).** If the apps give the same account different `sub`
   values, `mayAdoptAccountByEmail` / `reconcileAccount` (`src/lib/tesla-auth-service.ts`)

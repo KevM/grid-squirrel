@@ -1,3 +1,4 @@
+import { GRIDSQUIRREL_TESLA_PUBLIC_KEY } from '@/lib/tesla-public-keys/gridsquirrel';
 import { PWUSAGE_TESLA_PUBLIC_KEY } from '@/lib/tesla-public-keys/pwusage';
 import { describe, expect, it } from 'vitest';
 import { GET } from './route';
@@ -25,8 +26,10 @@ describe('GET /.well-known/appspecific/com.tesla.3p.public-key.pem', () => {
         expect(await res.text()).toBe(PWUSAGE_PEM);
     });
 
-    it('gridsquirrel host without a committed key gets 404', async () => {
-        expect((await GET(request('gridsquirrel.app'))).status).toBe(404);
+    it('gridsquirrel host gets the gridsquirrel key', async () => {
+        const res = await GET(request('gridsquirrel.app'));
+        expect(res.status).toBe(200);
+        expect(await res.text()).toBe(GRIDSQUIRREL_TESLA_PUBLIC_KEY);
     });
 
     it('unknown host gets 404', async () => {
