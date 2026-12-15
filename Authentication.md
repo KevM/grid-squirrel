@@ -537,10 +537,10 @@ Account verification (`UserRepo.verifyUserStatus`):
 ### 5. Logout
 Local logout — Route: `POST /logout`
 - Signing out takes an intentional POST: the web header's form, or the iOS app's
-  URLSession request. The same origin/`sec-fetch-site` check as
-  sign-out-everywhere (`isCrossOriginRequest`) runs first; a cross-origin POST
-  gets 403 and the cookie is left alone. A request without `Origin` is allowed,
-  because URLSession may omit it.
+  URLSession request. A cross-origin POST gets 403 and leaves the cookie alone.
+  URLSession may omit `Origin`. For logout only, forms on `no-referrer` pages
+  can send `Origin: null` when the browser also sends `Sec-Fetch-Site: same-origin`
+  and `Sec-Fetch-Mode: navigate`. All other requests use `isCrossOriginRequest`.
 - Records the session identifier as revoked until its 90-day absolute expiry.
   Legacy cookies derive an identifier from the signed token; refresh retains it,
   so a concurrent refresh cannot restore a logged-out session. Copies of legacy

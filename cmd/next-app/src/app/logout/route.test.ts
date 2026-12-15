@@ -36,11 +36,27 @@ describe('/logout', () => {
     it.each([
         ['another Origin', { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' }],
         ['a cross-site fetch without Origin', { 'sec-fetch-site': 'cross-site' }],
-        ['a malformed Origin', { origin: 'null' }],
+        ['an opaque origin without fetch metadata', { origin: 'null' }],
+        ['an opaque cross-site form', { origin: 'null', 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' }],
+        ['an opaque sibling-site form', { origin: 'null', 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate' }],
+        ['an opaque fetch', { origin: 'null', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors' }],
+        ['a mismatched origin', { origin: 'https://evil.example', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate' }],
     ])('refuses a POST from %s and leaves the session intact', async (_label, headers) => {
         const response = await POST(logoutRequest('POST', headers));
         expect(response.status).toBe(403);
         expect(sessionCookieHeader(response)).toBeUndefined();
+    });
+
+    it('signs out a same-origin form from a no-referrer account page', async () => {
+        const response = await POST(logoutRequest('POST', {
+            origin: 'null',
+            'sec-fetch-site': 'same-origin',
+            'sec-fetch-mode': 'navigate',
+            'content-type': 'application/x-www-form-urlencoded',
+        }));
+        expect(response.status).toBe(303);
+        expect(response.headers.get('location')).toBe(`${ORIGIN}/`);
+        expectSessionCleared(response);
     });
 
     it('signs out a same-origin web form and sends the browser home with a GET', async () => {
