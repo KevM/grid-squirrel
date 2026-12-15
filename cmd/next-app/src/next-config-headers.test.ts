@@ -10,4 +10,12 @@ describe('next.config security headers', () => {
             { key: 'X-Frame-Options', value: 'DENY' },
         ]));
     });
+
+    it('lets browsers cache /brand assets instead of revalidating every load', async () => {
+        const rules = (await nextConfig.headers?.()) ?? [];
+        const brand = rules.find(rule => rule.source === '/brand/:path*');
+        expect(brand?.headers).toEqual([
+            { key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' },
+        ]);
+    });
 });

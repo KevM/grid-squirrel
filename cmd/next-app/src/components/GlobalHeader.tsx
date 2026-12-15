@@ -2,11 +2,20 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { getImageProps } from 'next/image';
 import { useParams, usePathname } from 'next/navigation';
 import { HeaderLiveStats } from './HeaderLiveStats';
 import { NewsNotificationIcon } from './NewsNotificationIcon';
 import { Button } from '@/components/ui/Button';
 import { BRAND_NAME } from '@/lib/brand';
+import iconLight from '../../public/brand/icon-light.png';
+import iconDark from '../../public/brand/icon-dark.png';
+
+// Static imports go through the image optimizer (sized WebP/AVIF, immutable caching).
+// The logo is above the fold, so it loads eagerly.
+const LOGO = { alt: '', width: 40, height: 40, loading: 'eager' } as const;
+const { props: { srcSet: logoDarkSrcSet } } = getImageProps({ ...LOGO, src: iconDark });
+const { props: logoLightProps } = getImageProps({ ...LOGO, src: iconLight });
 
 interface GlobalHeaderProps {
     showStyleGuide?: boolean;
@@ -64,13 +73,11 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                         <Link tabIndex={0} href="/" aria-label={`${BRAND_NAME} home`} className="flex items-center gap-3 group shrink-0">
                             <div className="w-10 h-10 flex-shrink-0 relative overflow-hidden" style={{ width: '40px', height: '40px', minWidth: '40px', maxWidth: '40px' }}>
                                 <picture>
-                                    <source media="(prefers-color-scheme: dark)" srcSet="/brand/icon-dark.png" />
+                                    <source media="(prefers-color-scheme: dark)" srcSet={logoDarkSrcSet} />
                                     <img
-                                        src="/brand/icon-light.png"
+                                        {...logoLightProps}
                                         alt=""
                                         className="w-full h-full block object-cover group-hover:opacity-90 transition-opacity"
-                                        width={40}
-                                        height={40}
                                     />
                                 </picture>
                             </div>

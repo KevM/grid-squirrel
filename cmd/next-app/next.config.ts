@@ -28,6 +28,14 @@ const nextConfig: NextConfig = {
           { key: 'X-Frame-Options', value: 'DENY' },
         ],
       },
+      // Brand art and favicons are not content-hashed, so not immutable: a day fresh, then
+      // revalidated in the background, keeps repeat page loads off the network.
+      {
+        source: '/brand/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' },
+        ],
+      },
       {
         source: '/wasm/:path*',
         headers: [

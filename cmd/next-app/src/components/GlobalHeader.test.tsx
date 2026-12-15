@@ -18,9 +18,11 @@ describe('GlobalHeader', () => {
         expect(html).not.toMatch(/\/profile|\/logout|mobile-menu/);
     });
 
-    it('shows the dark app icon in dark mode and the light one otherwise', () => {
+    // Through the image optimizer: sized WebP/AVIF, immutable caching, no proxy hop.
+    it('shows the optimized dark app icon in dark mode and the light one otherwise', () => {
         const html = renderToStaticMarkup(<GlobalHeader />);
-        expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="\/brand\/icon-dark\.png"/);
-        expect(html).toContain('src="/brand/icon-light.png"');
+        expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="\/_next\/image\?url=[^"]*icon-dark\.png[^"]*"/);
+        expect(html).toMatch(/<img[^>]*src="\/_next\/image\?url=[^"]*icon-light\.png[^"]*"/);
+        expect(html).not.toMatch(/src="\/brand\/icon-light\.png"/);
     });
 });
