@@ -11,7 +11,8 @@ import {
 
 // Run with npm run test:compact -- src/lib/accounts/passkey-repo.postgres.test.ts.
 // The runner creates a private local cluster; no .env or production DB is used.
-const migration = readFileSync(new URL('../../../db-migrations/20261214194121_passkeys.sql', import.meta.url), 'utf8');
+const migration = ['20261214194121_passkeys.sql', '20261214194653_passkey_challenge_expiry_index.sql']
+    .map(name => readFileSync(new URL(`../../../db-migrations/${name}`, import.meta.url), 'utf8')).join('\n');
 
 const SCHEMA = 'passkey_repo_test';
 
@@ -90,6 +91,34 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Passkey tables agains
         expect((await pool.query(`SELECT 1 FROM "WebAuthnChallenge"`)).rowCount).toBe(0);
     });
 
+    it('only moves the counter forward but still records the use', async () => {
+        await insertPasskey({ ...passkey('cred-a'), counter: 10 });
+
+        await recordPasskeyUse('cred-a', 4);
+        expect((await getPasskey('cred-a'))?.counter).toBe(10);
+        expect((await listPasskeySummaries('u1'))[0].lastUsedAt).toBeInstanceOf(Date);
+
+        await recordPasskeyUse('cred-a', 11);
+        expect((await getPasskey('cred-a'))?.counter).toBe(11);
+    });
+
+    it('records a use for a synced passkey whose counter stays at 0', async () => {
+        await insertPasskey({ ...passkey('cred-a'), counter: 0 });
+
+        await recordPasskeyUse('cred-a', 0);
+
+        expect((await listPasskeySummaries('u1'))[0].lastUsedAt).toBeInstanceOf(Date);
+    });
+
+    it('does not rewrite the User row when a handle exists', async () => {
+        const handle = await ensureUserHandle('u1');
+        const before = (await pool.query(`SELECT xmin::text AS x FROM "User" WHERE id = 'u1'`)).rows[0].x;
+
+        expect(await ensureUserHandle('u1')).toBe(handle);
+
+        expect((await pool.query(`SELECT xmin::text AS x FROM "User" WHERE id = 'u1'`)).rows[0].x).toBe(before);
+    });
+
     it('draws a 32-byte user handle once and keeps it', async () => {
         const handle = await ensureUserHandle('u1');
 
@@ -130,6 +159,25 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Passkey tables agains
             await pool.query(`UPDATE "WebAuthnChallenge" SET expires_at = now() - interval '1 second' WHERE id = $1`, [id]);
 
             expect(await consumeWebAuthnChallenge(id, 'authenticate', null)).toBeNull();
+        });
+
+        it('prunes only challenges that expired more than an hour ago', async () => {
+            const old = await createWebAuthnChallenge({ purpose: 'authenticate', userId: null, challenge: 'old' });
+            const recent = await createWebAuthnChallenge({ purpose: 'authenticate', userId: null, challenge: 'recent' });
+            await pool.query(`UPDATE "WebAuthnChallenge" SET expires_at = now() - interval '61 minutes' WHERE id = $1`, [old]);
+            await pool.query(`UPDATE "WebAuthnChallenge" SET expires_at = now() - interval '30 minutes' WHERE id = $1`, [recent]);
+
+            await createWebAuthnChallenge({ purpose: 'authenticate', userId: null, challenge: 'new' });
+
+            const ids = (await pool.query(`SELECT id FROM "WebAuthnChallenge"`)).rows.map(row => row.id);
+            expect(ids).toContain(recent);
+            expect(ids).not.toContain(old);
+        });
+
+        it('has an index on expires_at', async () => {
+            const { rows } = await pool.query(
+                `SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND tablename = 'WebAuthnChallenge' AND indexdef LIKE '%(expires_at)%'`, [SCHEMA]);
+            expect(rows).toHaveLength(1);
         });
 
         it('reads a malformed id as unknown without querying', async () => {

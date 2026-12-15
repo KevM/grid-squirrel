@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const mocks = vi.hoisted(() => ({ beginAuthentication: vi.fn() }));
+const mocks = vi.hoisted(() => ({ beginAuthentication: vi.fn(), checkAuthRateLimit: vi.fn() }));
+vi.mock('@/lib/auth-rate-limit', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/lib/auth-rate-limit')>()),
+    checkAuthRateLimit: mocks.checkAuthRateLimit,
+}));
 vi.mock('@/lib/accounts/passkey-service', () => ({ beginAuthentication: mocks.beginAuthentication }));
 
 import { POST } from './route';
@@ -15,6 +19,7 @@ describe('POST /api/auth/passkey/options', () => {
         vi.clearAllMocks();
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
+        mocks.checkAuthRateLimit.mockResolvedValue({ allowed: true });
         mocks.beginAuthentication.mockResolvedValue({ options: { challenge: 'abc' }, challengeId: 'c1' });
     });
     afterEach(() => vi.unstubAllEnvs());
@@ -44,5 +49,31 @@ describe('POST /api/auth/passkey/options', () => {
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ challenge: 'abc' });
         expect(response.cookies.get('webauthn_challenge')).toMatchObject({ value: 'c1', httpOnly: true, maxAge: 300 });
+    });
+
+    it('counts the request against the per-IP limit before creating a challenge', async () => {
+        await POST(post({ 'x-real-ip': '203.0.113.9' }));
+
+        expect(mocks.checkAuthRateLimit).toHaveBeenCalledWith('passkey_options_per_ip', '203.0.113.9');
+    });
+
+    it('the 61st request in an hour answers 429 and creates no challenge', async () => {
+        mocks.checkAuthRateLimit.mockResolvedValue({ allowed: false, reason: 'rate_limited', retryAfterSeconds: 120 });
+
+        const response = await POST(post());
+
+        expect(response.status).toBe(429);
+        expect(await response.json()).toMatchObject({ error: 'retry_later', retryAfter: expect.any(String) });
+        expect(mocks.beginAuthentication).not.toHaveBeenCalled();
+    });
+
+    it('fails closed with 503 when the counter is unavailable', async () => {
+        mocks.checkAuthRateLimit.mockResolvedValue({ allowed: false, reason: 'unavailable', retryAfterSeconds: 5 });
+
+        const response = await POST(post());
+
+        expect(response.status).toBe(503);
+        expect(await response.json()).toEqual({ error: 'temporarily_unavailable' });
+        expect(mocks.beginAuthentication).not.toHaveBeenCalled();
     });
 });

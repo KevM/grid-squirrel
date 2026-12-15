@@ -9,6 +9,7 @@ const AUTH_LIMITS = {
     send_per_address: { max: 5 },
     send_per_ip: { max: 20 },
     verify_per_ip: { max: 30 },
+    passkey_options_per_ip: { max: 60 },
 } as const;
 
 export type AuthLimit = keyof typeof AUTH_LIMITS;

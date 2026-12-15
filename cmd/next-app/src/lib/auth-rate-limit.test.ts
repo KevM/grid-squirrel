@@ -51,6 +51,16 @@ describe('checkAuthRateLimit', () => {
         expect(JSON.stringify(mocks.query.mock.calls)).not.toContain(address);
     });
 
+    it('the 61st passkey options request from one IP in an hour is refused; the 60th is allowed', async () => {
+        mocks.query.mockResolvedValueOnce(counterRow(60, new Date(+now - 15_000)));
+        await expect(checkAuthRateLimit('passkey_options_per_ip', '203.0.113.7', now)).resolves.toEqual({ allowed: true });
+
+        mocks.query.mockResolvedValueOnce(counterRow(61, new Date(+now - 15_000)));
+        await expect(checkAuthRateLimit('passkey_options_per_ip', '203.0.113.7', now)).resolves.toMatchObject({
+            allowed: false, reason: 'rate_limited',
+        });
+    });
+
     it('a missing AuthRateLimit table lets the request through', async () => {
         mocks.query.mockRejectedValueOnce(Object.assign(new Error('relation "AuthRateLimit" does not exist'), { code: '42P01' }));
 

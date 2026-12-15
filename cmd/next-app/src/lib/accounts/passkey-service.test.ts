@@ -83,7 +83,7 @@ describe('passkey service', () => {
                 rpID: 'app.example.com',
                 userName: 'rider@example.com',
                 excludeCredentials: [{ id: 'cred-1', transports: ['internal'] }],
-                authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' },
+                authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
             });
             expect(options.userID).toEqual(new Uint8Array(32).fill(7));
             expect(mocks.repo.createWebAuthnChallenge).toHaveBeenCalledWith({ purpose: 'register', userId: 'u1', challenge: 'the-challenge' });
@@ -106,6 +106,7 @@ describe('passkey service', () => {
             expect(mocks.repo.consumeWebAuthnChallenge).toHaveBeenCalledWith('c1', 'register', 'u1');
             expect(mocks.verifyRegistrationResponse.mock.calls[0][0]).toMatchObject({
                 expectedChallenge: 'the-challenge', expectedOrigin: 'https://app.example.com', expectedRPID: 'app.example.com',
+                requireUserVerification: true,
             });
             expect(mocks.repo.insertPasskey).toHaveBeenCalledWith({
                 id: 'cred-2', userId: 'u1', publicKey: new Uint8Array([9]), counter: 0, transports: ['usb'], backedUp: true,
@@ -143,6 +144,7 @@ describe('passkey service', () => {
 
             const options = mocks.generateAuthenticationOptions.mock.calls[0][0];
             expect(options.rpID).toBe('app.example.com');
+            expect(options.userVerification).toBe('required');
             expect(options).not.toHaveProperty('allowCredentials');
             expect(mocks.repo.createWebAuthnChallenge).toHaveBeenCalledWith({ purpose: 'authenticate', userId: null, challenge: 'the-challenge' });
         });
@@ -155,6 +157,7 @@ describe('passkey service', () => {
                 expectedChallenge: 'the-challenge',
                 expectedOrigin: 'https://app.example.com',
                 expectedRPID: 'app.example.com',
+                requireUserVerification: true,
                 credential: { id: 'cred-1', publicKey: new Uint8Array([1, 2, 3]), counter: 4, transports: ['internal'] },
             });
             expect(mocks.repo.consumeWebAuthnChallenge).toHaveBeenCalledWith('c1', 'authenticate', null);

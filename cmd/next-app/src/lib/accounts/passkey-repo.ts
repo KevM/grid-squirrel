@@ -92,17 +92,29 @@ export async function deletePasskey(userId: string, id: string): Promise<boolean
 }
 
 export async function recordPasskeyUse(id: string, counter: number): Promise<void> {
-    await pool.query(`UPDATE "Passkey" SET counter = $2, last_used_at = now() WHERE id = $1`, [id, counter]);
+    // The counter only moves forward (GREATEST); a synced passkey that stays at 0 still gets its last use stamped.
+    await pool.query(`UPDATE "Passkey" SET counter = GREATEST(counter, $2), last_used_at = now() WHERE id = $1`, [id, counter]);
 }
 
 /** The account's WebAuthn user handle, drawn and stored on first use. Never the user id. */
 export async function ensureUserHandle(userId: string): Promise<string> {
+    const read = async (): Promise<string | null> => {
+        const { rows } = await pool.query<{ webauthn_user_handle: string | null }>(
+            `SELECT webauthn_user_handle FROM "User" WHERE id = $1`, [userId]);
+        if (!rows[0]) throw new Error('Cannot create a passkey user handle for an unknown account');
+        return rows[0].webauthn_user_handle;
+    };
+    const existing = await read();
+    if (existing) return existing;
+    // Only a row with no handle is written; a concurrent first registration that wins is re-read.
     const { rows } = await pool.query<{ webauthn_user_handle: string }>(
-        `UPDATE "User" SET webauthn_user_handle = COALESCE(webauthn_user_handle, $2)
-         WHERE id = $1 RETURNING webauthn_user_handle`,
+        `UPDATE "User" SET webauthn_user_handle = $2 WHERE id = $1 AND webauthn_user_handle IS NULL
+         RETURNING webauthn_user_handle`,
         [userId, randomBytes(32).toString('base64url')]);
-    if (!rows[0]) throw new Error('Cannot create a passkey user handle for an unknown account');
-    return rows[0].webauthn_user_handle;
+    if (rows[0]) return rows[0].webauthn_user_handle;
+    const raced = await read();
+    if (!raced) throw new Error('Passkey user handle missing after a concurrent write');
+    return raced;
 }
 
 export async function getPasskeyAccountState(userId: string): Promise<PasskeyAccountState | null> {
@@ -119,7 +131,7 @@ export async function getPasskeyAccountState(userId: string): Promise<PasskeyAcc
 
 /** Stores a ceremony's challenge for five minutes and returns the id to hand to the browser. Also drops old rows. */
 export async function createWebAuthnChallenge(input: { purpose: ChallengePurpose; userId: string | null; challenge: string }): Promise<string> {
-    await pool.query(`DELETE FROM "WebAuthnChallenge" WHERE expires_at < now() - interval '1 day'`);
+    await pool.query(`DELETE FROM "WebAuthnChallenge" WHERE expires_at < now() - interval '1 hour'`);
     const { rows } = await pool.query<{ id: string }>(
         `INSERT INTO "WebAuthnChallenge" (id, purpose, user_id, challenge, expires_at)
          VALUES (gen_random_uuid(), $1, $2, $3, now() + interval '5 minutes')

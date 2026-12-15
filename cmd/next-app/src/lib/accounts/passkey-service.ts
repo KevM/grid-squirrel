@@ -54,7 +54,7 @@ export async function beginRegistration(userId: string): Promise<BeginRegistrati
         userName: account.email,
         userID: new Uint8Array(Buffer.from(handle, 'base64url')),
         excludeCredentials: existing.map(passkey => ({ id: passkey.id, transports: passkey.transports })),
-        authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' },
+        authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
     });
     const challengeId = await createWebAuthnChallenge({ purpose: 'register', userId, challenge: options.challenge });
     return { status: 'ok', options, challengeId };
@@ -89,6 +89,7 @@ export async function finishRegistration(input: {
             expectedChallenge: challenge,
             expectedOrigin: rp.origin,
             expectedRPID: rp.rpId,
+            requireUserVerification: true,
         });
     } catch {
         logFailure('register', 'verification', userId);
@@ -118,7 +119,7 @@ export async function finishRegistration(input: {
 
 /** Options for signing in. No allowCredentials: the passkeys are discoverable, so the browser can autofill. */
 export async function beginAuthentication(): Promise<{ options: PublicKeyCredentialRequestOptionsJSON; challengeId: string }> {
-    const options = await generateAuthenticationOptions({ rpID: relyingParty().rpId, userVerification: 'preferred' });
+    const options = await generateAuthenticationOptions({ rpID: relyingParty().rpId, userVerification: 'required' });
     const challengeId = await createWebAuthnChallenge({ purpose: 'authenticate', userId: null, challenge: options.challenge });
     return { options, challengeId };
 }
@@ -153,6 +154,7 @@ export async function finishAuthentication(input: {
             expectedChallenge: challenge,
             expectedOrigin: rp.origin,
             expectedRPID: rp.rpId,
+            requireUserVerification: true,
             credential: { id: passkey.id, publicKey: passkey.publicKey, counter: passkey.counter, transports: passkey.transports },
         });
     } catch {
