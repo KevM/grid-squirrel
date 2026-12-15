@@ -23,6 +23,7 @@ vi.mock('@/lib/observability', async (importOriginal) => ({
     logEvent: mocks.logEvent,
 }));
 
+import { SUPPORT_EMAIL } from '@/lib/brand';
 import { POST } from './route';
 
 const NEW_ADDRESS = 'new@example.com';
@@ -56,6 +57,16 @@ describe('POST /api/account/email/verify', () => {
         expect(mocks.consumeEmailChallenge).not.toHaveBeenCalled();
     });
 
+    it('refuses a cross-origin request before consuming anything', async () => {
+        const request = new NextRequest('https://app.example.com/api/account/email/verify', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', origin: 'https://evil.example.net' },
+            body: JSON.stringify({ challengeId: ID, code: '123456' }),
+        });
+        expect((await POST(request)).status).toBe(403);
+        expect(mocks.consumeEmailChallenge).not.toHaveBeenCalled();
+    });
+
     it('needs a session and consumes nothing without one', async () => {
         mocks.getCurrentUser.mockResolvedValue(null);
         expect((await POST(post({ challengeId: ID, code: '123456' }))).status).toBe(401);
@@ -78,7 +89,11 @@ describe('POST /api/account/email/verify', () => {
         const message = mocks.sendEmail.mock.calls[0][0];
         expect(message.to).toBe(OLD_ADDRESS);
         expect(message.category).toBe('email_change');
-        expect(message.text).not.toContain(NEW_ADDRESS);
+        for (const body of [message.text, message.html]) {
+            expect(body).not.toContain(NEW_ADDRESS);
+            const addresses = (body as string).match(/[\w.+-]+@[\w-]+\.[\w.-]+/g) ?? [];
+            expect(addresses.every(address => address === SUPPORT_EMAIL)).toBe(true);
+        }
     });
 
     it('a first confirmation sends no notice', async () => {
@@ -108,7 +123,9 @@ describe('POST /api/account/email/verify', () => {
         expect(response.status).toBe(400);
         expect(await response.json()).toEqual({ error: 'expired' });
         expect(mocks.confirmEmailForAccount).not.toHaveBeenCalled();
-        expect(JSON.stringify(mocks.logEvent.mock.calls)).toContain('wrong_account');
+        const logged = JSON.stringify(mocks.logEvent.mock.calls);
+        expect(logged).toContain('wrong_account');
+        for (const secret of [NEW_ADDRESS, OLD_ADDRESS, 'example.com', '123456']) expect(logged).not.toContain(secret);
     });
 
     it('an address confirmed on another account returns email_in_use', async () => {
@@ -118,6 +135,15 @@ describe('POST /api/account/email/verify', () => {
         expect(await response.json()).toEqual({ error: 'email_in_use' });
         expect(mocks.sendEmail).not.toHaveBeenCalled();
         expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'auth.email.change-failed', expect.objectContaining({ reason: 'email_in_use' }));
+        const logged = JSON.stringify(mocks.logEvent.mock.calls);
+        for (const secret of [NEW_ADDRESS, OLD_ADDRESS, 'example.com', '123456']) expect(logged).not.toContain(secret);
+    });
+
+    it('a deleted account reads as expired, not a 500', async () => {
+        mocks.confirmEmailForAccount.mockRejectedValue(new Error('account not found'));
+        const response = await POST(post({ challengeId: ID, code: '123456' }));
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'expired' });
     });
 
     it('maps unknown to expired and a wrong code to bad_secret', async () => {

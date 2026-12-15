@@ -36,12 +36,17 @@ export default async function SignInLinkPage({
         );
     }
 
+    const changing = purpose === 'change';
     return (
         <PageShell maxWidth="md">
             <SectionCard bodyClassName="space-y-6">
                 <div className="space-y-2">
-                    <h1 className="text-xl font-semibold leading-tight tracking-tight text-foreground">Confirm sign-in</h1>
-                    <p className="text-sm text-foreground">Press the button to finish signing in on this device.</p>
+                    <h1 className="text-xl font-semibold leading-tight tracking-tight text-foreground">
+                        {changing ? 'Confirm your new email' : 'Confirm sign-in'}
+                    </h1>
+                    <p className="text-sm text-foreground">
+                        {changing ? 'Press the button to make this your sign-in email.' : 'Press the button to finish signing in on this device.'}
+                    </p>
                 </div>
                 <EmailLinkConfirm challengeId={challengeId} token={token} purpose={purpose} />
             </SectionCard>

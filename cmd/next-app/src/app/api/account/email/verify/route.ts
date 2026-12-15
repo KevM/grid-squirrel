@@ -73,7 +73,17 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
         return json({ error: 'expired' }, 400);
     }
 
-    const confirmed = await confirmEmailForAccount(user.id, consumed.email);
+    let confirmed;
+    try {
+        confirmed = await confirmEmailForAccount(user.id, consumed.email);
+    } catch (error) {
+        // The account was deleted between the session check and the write.
+        if (error instanceof Error && error.message === 'account not found') {
+            logEvent('warn', 'auth.email.change-failed', { proof: proof.kind, reason: 'account_missing', account });
+            return json({ error: 'expired' }, 400);
+        }
+        throw error;
+    }
     if (!confirmed.ok) {
         logEvent('warn', 'auth.email.change-failed', { proof: proof.kind, reason: confirmed.reason, account });
         return json({ error: confirmed.reason }, 400);

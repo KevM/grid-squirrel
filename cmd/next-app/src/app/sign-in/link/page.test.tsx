@@ -41,7 +41,9 @@ describe('/sign-in/link', () => {
 
     it('posts to the account change route when p is change', async () => {
         render(await LinkPage({ searchParams: Promise.resolve({ c: 'chal-2', t: 'token-2', p: 'change' }) }));
-        fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+        expect(screen.getByRole('heading', { name: 'Confirm your new email' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Confirm email' }));
         await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
         expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('/api/account/email/verify');
     });

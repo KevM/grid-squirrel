@@ -50,7 +50,7 @@ export function EmailLinkConfirm({ challengeId, token, purpose }: EmailLinkConfi
         <div className="space-y-4">
             {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
             <Button type="button" disabled={busy} className="w-full" onClick={() => { void confirm(); }}>
-                Sign in
+                {purpose === 'change' ? 'Confirm email' : 'Sign in'}
             </Button>
         </div>
     );

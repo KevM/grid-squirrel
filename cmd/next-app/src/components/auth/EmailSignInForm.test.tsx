@@ -3,9 +3,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ push: vi.fn() }));
+const mocks = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({
-    useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: vi.fn() }),
+    useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: mocks.refresh }),
 }));
 
 import { EmailSignInForm } from './EmailSignInForm';
@@ -33,6 +33,7 @@ function typeCode(code: string) {
 beforeEach(() => {
     fetchMock.mockReset();
     mocks.push.mockReset();
+    mocks.refresh.mockReset();
     vi.stubGlobal('fetch', fetchMock);
 });
 
@@ -112,5 +113,29 @@ describe('EmailSignInForm verify', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Resend code' }));
         const time = new Date(retryAfter).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
         expect((await screen.findByRole('alert')).textContent).toBe(`Too many codes. Try again after ${time}.`);
+    });
+});
+
+describe('EmailSignInForm purpose="email_change"', () => {
+    it('uses the account routes, confirmation copy, and refreshes on success', async () => {
+        fetchMock.mockImplementation(async (url) => (url === '/api/account/email' ? json({ challengeId: 'chal-2' }) : json({ next: '/account' })));
+        render(<EmailSignInForm purpose="email_change" callback="/somewhere" />);
+
+        fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@example.com' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Email me a confirmation code' }));
+        await screen.findByLabelText('Sign-in code');
+        expect(screen.getByText(/We sent a confirmation code to new@example.com/)).toBeTruthy();
+
+        const [startUrl, startInit] = fetchMock.mock.calls[0];
+        expect(startUrl).toBe('/api/account/email');
+        expect(startInit?.body).toBe(JSON.stringify({ email: 'new@example.com' }));
+
+        typeCode('123456');
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/account'));
+        const [verifyUrl, verifyInit] = fetchMock.mock.calls[1];
+        expect(verifyUrl).toBe('/api/account/email/verify');
+        expect(verifyInit?.body).toBe(JSON.stringify({ challengeId: 'chal-2', code: '123456' }));
+        expect(mocks.refresh).toHaveBeenCalled();
+        expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/auth/'))).toBe(false);
     });
 });

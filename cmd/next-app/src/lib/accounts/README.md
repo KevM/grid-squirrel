@@ -20,7 +20,8 @@ Server-side pieces of emailed sign-in and email change. The sign-in flow and its
 - `accounts-flag.ts`: `accountsSignInEnabled()`, true only when `ACCOUNTS_SIGN_IN` is `on`; read on every call.
   When off, `/api/auth/email/*` answer 404.
 - `email-sign-in-service.ts`: `startEmailChallenge` validates the address, checks the per-IP and then
-  per-address send limits (IP first, so one IP cannot spend a victim address's budget past its own quota), creates the challenge and sends the email. A suppressed or failed send still reports
+  per-address send limits (IP first, so one IP cannot spend a victim address's budget past its own
+  quota), creates the challenge and sends the email. A suppressed or failed send still reports
   `sent`. An email-change link carries `&p=change`.
 
 The table is defined in `cmd/next-app/db-migrations/20261214191107_email_sign_in_challenge.sql`

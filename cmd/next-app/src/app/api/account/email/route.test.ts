@@ -43,6 +43,16 @@ describe('POST /api/account/email', () => {
         expect(mocks.startEmailChallenge).not.toHaveBeenCalled();
     });
 
+    it('refuses a cross-origin request', async () => {
+        const request = new NextRequest('https://app.example.com/api/account/email', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', origin: 'https://evil.example.net' },
+            body: JSON.stringify({ email: 'new@example.com' }),
+        });
+        expect((await POST(request)).status).toBe(403);
+        expect(mocks.startEmailChallenge).not.toHaveBeenCalled();
+    });
+
     it('needs a session', async () => {
         mocks.getCurrentUser.mockResolvedValue(null);
         expect((await POST(post({ email: 'new@example.com' }))).status).toBe(401);
