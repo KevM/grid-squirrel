@@ -269,6 +269,14 @@ describe('oauth routes', () => {
             expect(mockRotateRefreshToken).toHaveBeenCalledWith(expect.objectContaining({ resources: [CANONICAL, LEGACY] }));
         });
 
+        it('refuses an unrelated resource even while the move is on', async () => {
+            process.env.LEGACY_APP_URL = 'https://pwusagebeta.fm.rodeo';
+            const res = await refresh({ resource: 'https://evil.example.com/api/mcp' });
+            expect(res.status).toBe(400);
+            expect((await res.json()).error).toBe('invalid_target');
+            expect(mockRotateRefreshToken).not.toHaveBeenCalled();
+        });
+
         it('refuses the legacy resource when the move is off', async () => {
             const res = await refresh({ resource: LEGACY });
             expect(res.status).toBe(400);
