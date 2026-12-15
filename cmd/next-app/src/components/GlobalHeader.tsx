@@ -17,6 +17,33 @@ const LOGO = { alt: '', width: 40, height: 40, loading: 'eager' } as const;
 const { props: { srcSet: logoDarkSrcSet } } = getImageProps({ ...LOGO, src: iconDark });
 const { props: logoLightProps } = getImageProps({ ...LOGO, src: iconLight });
 
+type SessionPresence = 'unknown' | 'signed-in' | 'signed-out';
+
+/**
+ * Whether this browser has a session, from /api/auth/status (site_auth is httpOnly, and
+ * reading cookies in the layout would make cached pages dynamic). Only a definite
+ * signed-out answer hides the account controls: an expired session still has a cookie
+ * for Sign out to clear, and a failed check fails open.
+ */
+function useSessionPresence(enabled: boolean): SessionPresence {
+    const [presence, setPresence] = useState<SessionPresence>('unknown');
+    useEffect(() => {
+        if (!enabled) return;
+        let live = true;
+        const settle = (value: SessionPresence) => { if (live) setPresence(value); };
+        fetch('/api/auth/status', { cache: 'no-store' })
+            .then(async response => {
+                if (response.status !== 401) return settle('signed-in');
+                const body: unknown = await response.json().catch(() => null);
+                const signedOut = typeof body === 'object' && body !== null && 'reason' in body && body.reason === 'signed-out';
+                settle(signedOut ? 'signed-out' : 'signed-in');
+            })
+            .catch(() => settle('signed-in'));
+        return () => { live = false; };
+    }, [enabled]);
+    return presence;
+}
+
 interface GlobalHeaderProps {
     showStyleGuide?: boolean;
 }
@@ -31,6 +58,8 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
     const showLiveStats = Boolean(currentSiteId && currentSiteId !== 'undefined' && !onLiveDetail);
 
     const [isMenuOpen, setIsMenuOpen] = useState(false);
+    const session = useSessionPresence(!onHome);
+    const showAccountControls = !onHome && session !== 'signed-out';
     const menuRef = useRef<HTMLDivElement>(null);
 
     const closeMenu = () => {
@@ -100,8 +129,9 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                         <Link tabIndex={0} href="/about" className="py-2 text-sm font-medium hover:underline">
                             About
                         </Link>
-                    ) : (
-                        <nav aria-label="Main" className="flex justify-end items-center shrink-0">
+                    ) : showAccountControls && (
+                        // Invisible (space kept, nothing shifts) until the server says who is here.
+                        <nav aria-label="Main" className={`flex justify-end items-center shrink-0 ${session === 'unknown' ? 'invisible' : ''}`}>
                             {/* Hamburger Menu Toggle Button (only when live chip is present) */}
                             <button
                                 tabIndex={0}
@@ -172,7 +202,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                 </div>
 
                 {/* Mobile Dropdown Menu (native top-layer popover, visible below md) */}
-                {!onHome && (
+                {showAccountControls && (
                     <div
                         id="mobile-menu"
                         ref={menuRef}

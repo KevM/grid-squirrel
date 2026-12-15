@@ -615,6 +615,9 @@ every route above answer 404. Production stays off until launch. Tesla sign-in i
 On, the signed-out home page (`/`) and every sign-in-required screen (except Reconnect Tesla) offer
 **Sign in with email** next to **Sign in with Tesla**; off, they offer only Tesla. Sign-in-required screens show
 **Sign out** only when a stale session cookie exists to clear (expired session, Tesla reconnect), never when signed out.
+The site header follows the same rule: it asks `/api/auth/status` once per page load and hides its profile and
+sign-out icons only on a definite signed-out answer (`site_auth` is httpOnly, and reading cookies in the root
+layout would make cached pages dynamic).
 
 **Challenge.** `POST /api/auth/email/start` emails one link and one six-digit code for the same challenge.
 Valid 15 minutes, single use (one conditional `UPDATE`). Both secrets are stored only as HMAC-SHA256
