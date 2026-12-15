@@ -614,6 +614,18 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
         expect(mocks.redirect).toHaveBeenCalledWith('/account');
     });
 
+    it('marks the notice cookie secure from the request (https behind a proxy), not from NODE_ENV', async () => {
+        signedInAs('full-h', { isEmpty: false });
+        mocks.handleTeslaCallback.mockResolvedValue({ status: 'no-account' });
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(noticeCookie()?.options).toMatchObject({ secure: false });
+
+        mocks.cookieSet.mockClear();
+        const proxied = new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz', { headers: { 'x-forwarded-proto': 'https' } });
+        await expect(GET(proxied)).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(noticeCookie()?.options).toMatchObject({ secure: true });
+    });
+
     it('switch on, signed in not empty: passes createAccount false; no-account sets the notice and keeps the cookie', async () => {
         signedInAs('full-h', { isEmpty: false });
         mocks.handleTeslaCallback.mockResolvedValue({ status: 'no-account' });

@@ -180,6 +180,7 @@ describe('EmailSignInForm purpose="email_change"', () => {
         await screen.findByLabelText('Confirmation code');
         typeCode('123456', 'Confirmation code');
         await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/site/abc'));
+        expect(fetchMock.mock.calls[0][1]?.body).toBe(JSON.stringify({ email: 'new@example.com', callback: '/site/abc' }));
         expect(fetchMock.mock.calls[1][1]?.body).toBe(JSON.stringify({ challengeId: 'chal-3', code: '123456', callback: '/site/abc' }));
     });
 });

@@ -21,10 +21,14 @@ interface CookieReader {
     get(name: string): { value: string } | undefined;
 }
 
-/** A one-shot message from the Tesla callback to /account, which reads it with `readConnectNotice`. */
-export function setConnectNotice(cookieStore: CookieWriter, notice: ConnectNotice): void {
+/**
+ * A message from the Tesla callback to /account, which reads it with `readConnectNotice` (reading does
+ * not clear it). It lasts up to 120 seconds, or until a later success, a sign-out or a new session
+ * clears it. Pass `secure` from `isSecureRequest(request)`.
+ */
+export function setConnectNotice(cookieStore: CookieWriter, notice: ConnectNotice, { secure }: { secure: boolean }): void {
     cookieStore.set(CONNECT_NOTICE_COOKIE, JSON.stringify(notice), {
-        httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: CONNECT_NOTICE_SECONDS,
+        httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: CONNECT_NOTICE_SECONDS,
     });
 }
 

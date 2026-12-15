@@ -64,7 +64,7 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
         setBusy(true);
         setError(null);
         try {
-            const { status, body } = await postJson(routes.start, changing ? { email } : { email, callback });
+            const { status, body } = await postJson(routes.start, { email, callback });
             if (status === 200 && body.challengeId) {
                 setChallengeId(body.challengeId);
                 setStep('code');

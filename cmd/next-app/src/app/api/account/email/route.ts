@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { accountEmailOrigin } from '@/lib/accounts/account-email-origin';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
+import { EMAIL_CHANGE_CALLBACK_COOKIE, setEmailCallbackCookie } from '@/lib/accounts/email-callback-cookie';
 import { MAX_EMAIL_LENGTH, startEmailChallenge } from '@/lib/accounts/email-sign-in-service';
 import { requestIp } from '@/lib/auth-rate-limit';
 import { getCurrentUser } from '@/lib/auth-checks';
@@ -16,9 +17,10 @@ function json(body: Record<string, unknown>, status = 200): NextResponse {
 }
 
 /**
- * POST /api/account/email  { email }
+ * POST /api/account/email  { email, callback? }
  * Emails a confirmation link and code to the address a signed-in account wants as its sign-in email.
- * The challenge is bound to the session's account, so another account cannot finish it.
+ * The challenge is bound to the session's account, so another account cannot finish it. A safe
+ * `callback` is saved in a cookie so the emailed link, which carries none, can return to it.
  */
 async function handlePOST(request: NextRequest): Promise<NextResponse> {
     if (!accountsSignInEnabled()) return new NextResponse(null, { status: 404 });
@@ -36,7 +38,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     } catch {
         return json({ error: 'invalid_email' }, 400);
     }
-    const { email } = (typeof body === 'object' && body !== null ? body : {}) as { email?: unknown };
+    const { email, callback } = (typeof body === 'object' && body !== null ? body : {}) as { email?: unknown; callback?: unknown };
     if (typeof email !== 'string' || email.length > MAX_EMAIL_LENGTH + 16) return json({ error: 'invalid_email' }, 400);
 
     const result = await startEmailChallenge({
@@ -50,7 +52,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
         case 'invalid_email': return json({ error: 'invalid_email' }, 400);
         case 'unavailable': return json({ error: 'temporarily_unavailable' }, 503);
         case 'retry_later': return json({ error: 'retry_later', reason: result.reason, retryAfter: result.retryAfter.toISOString() }, 429);
-        case 'sent': return json({ challengeId: result.challengeId });
+        case 'sent': return setEmailCallbackCookie(json({ challengeId: result.challengeId }), request, EMAIL_CHANGE_CALLBACK_COOKIE, callback);
     }
 }
 

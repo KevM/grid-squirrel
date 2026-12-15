@@ -87,6 +87,19 @@ describe('POST /api/account/email', () => {
         expect(await response.json()).toEqual(body);
     });
 
+    it('saves a safe callback in an httpOnly cookie so the emailed link can return to it', async () => {
+        const response = await POST(post({ email: 'new@example.com', callback: '/oauth/authorize?client_id=x&state=y' }));
+        expect(response.cookies.get('email_change_callback')).toMatchObject({
+            value: '/oauth/authorize?client_id=x&state=y', httpOnly: true, maxAge: 900, path: '/', sameSite: 'lax' });
+    });
+
+    it.each([undefined, '//evil.example.com'])('clears a saved callback when the new one is %s', async callback => {
+        const request = post({ email: 'new@example.com', callback });
+        request.cookies.set('email_change_callback', '/site/old');
+        const response = await POST(request);
+        expect(response.cookies.get('email_change_callback')).toMatchObject({ value: '', maxAge: 0 });
+    });
+
     it('maps retry_later to 429 with retryAfter', async () => {
         const retryAfter = new Date('2026-12-14T18:30:00.000Z');
         mocks.startEmailChallenge.mockResolvedValue({ status: 'retry_later', retryAfter, reason: 'quota' });

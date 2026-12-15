@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { confirmEmailForAccount } from '@/lib/accounts/account-for-email';
 import { accountEmailOrigin } from '@/lib/accounts/account-email-origin';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
+import { clearEmailCallbackCookie, EMAIL_CHANGE_CALLBACK_COOKIE, savedEmailCallback } from '@/lib/accounts/email-callback-cookie';
 import { consumeEmailChallenge } from '@/lib/accounts/email-challenge-repo';
 import { parseChallengeProof } from '@/lib/accounts/parse-challenge-proof';
 import { buildEmailChangedNotice } from '@/lib/accounts/sign-in-email';
@@ -101,7 +102,9 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
         await notifyPreviousAddress(confirmed.previousEmail, appUrl);
     }
     const callback = typeof body === 'object' && body !== null && 'callback' in body && typeof body.callback === 'string' ? body.callback : null;
-    return json({ next: safeCallbackPath(callback) ?? '/account' });
+    // The code form sends its callback; the emailed link has none, so fall back to the one saved at start.
+    const next = safeCallbackPath(callback) ?? savedEmailCallback(request, EMAIL_CHANGE_CALLBACK_COOKIE) ?? '/account';
+    return clearEmailCallbackCookie(json({ next }), request, EMAIL_CHANGE_CALLBACK_COOKIE);
 }
 
 export const POST = observeRoute('/api/account/email/verify', handlePOST);

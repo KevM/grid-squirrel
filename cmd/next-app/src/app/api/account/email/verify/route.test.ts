@@ -89,6 +89,24 @@ describe('POST /api/account/email/verify', () => {
         expect(await response.json()).toEqual({ next: '/account' });
     });
 
+    it('uses the saved callback cookie when the body has none (the emailed link), then clears it', async () => {
+        const request = post({ challengeId: ID, token: 'tok' });
+        request.cookies.set('email_change_callback', '/oauth/authorize?client_id=x');
+        const response = await POST(request);
+        expect(await response.json()).toEqual({ next: '/oauth/authorize?client_id=x' });
+        expect(response.cookies.get('email_change_callback')).toMatchObject({ value: '', maxAge: 0 });
+    });
+
+    it('prefers the body callback over the saved cookie and ignores an off-site cookie', async () => {
+        const withBoth = post({ challengeId: ID, code: '123456', callback: '/site/abc' });
+        withBoth.cookies.set('email_change_callback', '/site/old');
+        expect(await (await POST(withBoth)).json()).toEqual({ next: '/site/abc' });
+
+        const offSite = post({ challengeId: ID, code: '123456' });
+        offSite.cookies.set('email_change_callback', '//evil.example.com');
+        expect(await (await POST(offSite)).json()).toEqual({ next: '/account' });
+    });
+
     it('needs a session and consumes nothing without one', async () => {
         mocks.getCurrentSession.mockResolvedValue(null);
         expect((await POST(post({ challengeId: ID, code: '123456' }))).status).toBe(401);

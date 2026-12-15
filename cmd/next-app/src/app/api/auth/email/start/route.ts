@@ -1,17 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { accountEmailOrigin } from '@/lib/accounts/account-email-origin';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
+import { setEmailCallbackCookie, SIGN_IN_CALLBACK_COOKIE } from '@/lib/accounts/email-callback-cookie';
 import { MAX_EMAIL_LENGTH, startEmailChallenge } from '@/lib/accounts/email-sign-in-service';
 import { requestIp } from '@/lib/auth-rate-limit';
 import { observeRoute } from '@/lib/observability';
-import { isCrossOriginRequest, isSecureRequest } from '@/lib/request-security';
-import { safeCallbackPath } from '@/lib/web-session';
+import { isCrossOriginRequest } from '@/lib/request-security';
 
 export const dynamic = 'force-dynamic';
 
-const CALLBACK_COOKIE_SECONDS = 15 * 60;
-/** A callback path longer than this is not one we issued. */
-const MAX_CALLBACK_LENGTH = 512;
 const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
 
 function json(body: Record<string, unknown>, status = 200): NextResponse {
@@ -51,11 +48,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
         case 'retry_later': return json({ error: 'retry_later', reason: result.reason, retryAfter: result.retryAfter.toISOString() }, 429);
     }
 
-    const response = json({ challengeId: result.challengeId });
-    const cookie = { httpOnly: true, secure: isSecureRequest(request), maxAge: CALLBACK_COOKIE_SECONDS, path: '/', sameSite: 'lax' } as const;
-    const path = typeof callback === 'string' && callback.length <= MAX_CALLBACK_LENGTH ? safeCallbackPath(callback) : null;
-    response.cookies.set('email_callback', path ?? '', path ? cookie : { ...cookie, maxAge: 0 });
-    return response;
+    return setEmailCallbackCookie(json({ challengeId: result.challengeId }), request, SIGN_IN_CALLBACK_COOKIE, callback);
 }
 
 export const POST = observeRoute('/api/auth/email/start', handlePOST);

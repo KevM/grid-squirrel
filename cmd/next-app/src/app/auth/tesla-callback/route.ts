@@ -4,6 +4,7 @@ import { foldEmptyAccount, getConnectAccountSummary, type FoldRefusal } from '@/
 import { clearConnectNotice, setConnectNotice, type ConnectNotice } from '@/lib/accounts/connect-notice-cookie';
 import { decideProviderConnect } from '@/lib/accounts/provider-connect';
 import { getCurrentSession } from '@/lib/auth-checks';
+import { isSecureRequest } from '@/lib/request-security';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { NextRequest, NextResponse } from 'next/server';
@@ -126,7 +127,7 @@ async function handleGET(request: NextRequest) {
     // path never read the session, so they behave exactly as before.
     const connectingFrom = accountsSignInEnabled() && !hasMobileCookies ? await connectingAccount() : null;
     const refuseConnect = (notice: ConnectNotice, extra: { resolved?: string } = {}): never => {
-        setConnectNotice(cookieStore, notice);
+        setConnectNotice(cookieStore, notice, { secure: isSecureRequest(request) });
         logEvent('info', 'accounts.provider-connect.result', {
             provider: 'tesla', outcome: 'refused', reason: notice.reason,
             account: accountFingerprint(connectingFrom!.id),

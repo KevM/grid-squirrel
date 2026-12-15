@@ -675,12 +675,16 @@ With the switch on, a signed-in page needs a confirmed email and a working Tesla
 `resolveReauthReason()` (`cmd/next-app/src/lib/reauth.ts`) answers in this order: `signed-out` (no cookie),
 `session-expired` (cookie, no user), `email-unconfirmed`, `tesla-connect` (no token and no Tesla subject),
 `tesla-reconnect` (token missing or needing re-auth, from the database only, never a live Tesla call).
-Pages render `SignInRequired` for the reason. It logs `auth.gate.shown { reason }`; `/api/auth/status`
-probes call it too, so counts are approximate. Off, only `tesla-reconnect` (and signed-out/expired) exist.
+Pages render `SignInRequired` for the reason. `resolveReauthReason()` itself logs `auth.gate.shown { reason }`
+when the switch is on, never for `signed-out`; `/api/auth/status` passes `{ log: false }`, so its probes do not
+count. Off, only `tesla-reconnect` (and signed-out/expired) exist.
 
 **Email-first `/login`.** Signed-out web visitors go to `/sign-in`, except mobile handoffs and `/account-delete`.
 `/oauth/authorize` shows an email card (`/sign-in?callback=<authorize path>`) when signed out or expired, and
-`SignInRequired` for the other reasons; off, it keeps "Continue with Tesla".
+`SignInRequired` for the other reasons; off, it keeps "Continue with Tesla". The emailed link carries no
+callback, so both email flows remember it in a 15-minute httpOnly cookie (`email-callback-cookie.ts`):
+`email_callback` for sign-in and `email_change_callback` for the email-unconfirmed gate's change, where the
+code form's own callback wins. Verify clears the cookie.
 
 **Connect, fold, refuse.** A signed-in active web account H that completes the Tesla callback
 (`tesla-callback/route.ts`, `provider-connect.ts`, `account-fold.ts`) is "connecting". H is **empty** when it
@@ -692,8 +696,9 @@ has no Tesla subject or refresh token and owns or created no rows in `SiteMember
 - L is another active account with no confirmed email (unclaimed), and H is empty: **H folds into L**.
   H's email, `email_verified_at`, `webauthn_user_handle` and passkeys move to L, H is deleted, and the session is
   issued for L, so the account id changes. For an unowned login, an empty H makes a new subject-keyed L and folds into it.
-- Otherwise refused, and H keeps its session (and its id) on every refusal. A one-shot httpOnly notice cookie
-  (`connect-notice-cookie.ts`) carries the reason to `/account`: `owned_by_confirmed_account` (L has a confirmed
+- Otherwise refused, and H keeps its session (and its id) on every refusal. An httpOnly notice cookie
+  (`connect-notice-cookie.ts`) carries the reason to `/account`, which reads it without clearing it; it lasts up to
+  120 seconds, or until a later success, a sign-out or a new session clears it: `owned_by_confirmed_account` (L has a confirmed
   email; the notice carries its masked address, or none after a fold race lost to a claim),
   `signed_in_account_not_empty` (H not empty; also a non-empty H gets `createAccount: false`, so an unowned login
   resolves to `no-account`), `resolved_account_inactive`, `identity_conflict`, `no_energy_products`.
