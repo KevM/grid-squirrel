@@ -34,7 +34,7 @@ describe('PasskeyList', () => {
         expect(screen.getByText(date(FIRST.createdAt))).toBeTruthy();
         expect(screen.getByText(date(FIRST.lastUsedAt as string))).toBeTruthy();
         expect(screen.getByText('Never used')).toBeTruthy();
-        expect(screen.getAllByRole('button', { name: /^Remove passkey added/ })).toHaveLength(2);
+        expect(screen.getAllByRole('button', { name: /^Remove passkey \d/ })).toHaveLength(2);
         expect(screen.getByRole('button', { name: 'Add a passkey' })).toBeTruthy();
     });
 
@@ -44,7 +44,7 @@ describe('PasskeyList', () => {
             return json({ passkeys: [SECOND] });
         });
         render(<PasskeyList initialPasskeys={[FIRST, SECOND]} />);
-        fireEvent.click(screen.getByRole('button', { name: `Remove passkey added ${date(FIRST.createdAt)}` }));
+        fireEvent.click(screen.getByRole('button', { name: 'Remove passkey 1' }));
         const dialog = screen.getByRole('dialog', { hidden: true });
         expect(within(dialog).getByRole('heading', { name: 'Remove this passkey?', hidden: true })).toBeTruthy();
         expect(fetchMock).not.toHaveBeenCalled();
@@ -53,13 +53,13 @@ describe('PasskeyList', () => {
         fireEvent.click(within(dialog).getByRole('button', { name: 'Remove passkey', hidden: true }));
         await waitFor(() => expect(screen.queryByRole('dialog', { hidden: true })).toBeNull());
         expect(fetchMock).toHaveBeenCalledWith('/api/account/passkeys/p1', { method: 'DELETE' });
-        await waitFor(() => expect(screen.getAllByRole('button', { name: /^Remove passkey added/ })).toHaveLength(1));
+        await waitFor(() => expect(screen.getAllByRole('button', { name: /^Remove passkey \d/ })).toHaveLength(1));
         expect(screen.queryByText(date(FIRST.createdAt))).toBeNull();
     });
 
     it('cancelling leaves the passkey alone', () => {
         render(<PasskeyList initialPasskeys={[FIRST]} />);
-        fireEvent.click(screen.getByRole('button', { name: /^Remove passkey added/ }));
+        fireEvent.click(screen.getByRole('button', { name: /^Remove passkey \d/ }));
         fireEvent.click(screen.getByRole('button', { name: 'Cancel', hidden: true }));
         expect(screen.queryByRole('dialog', { hidden: true })).toBeNull();
         expect(fetchMock).not.toHaveBeenCalled();
@@ -67,7 +67,7 @@ describe('PasskeyList', () => {
 
     it('says sign-in falls back to email when the last passkey goes', () => {
         render(<PasskeyList initialPasskeys={[FIRST]} />);
-        fireEvent.click(screen.getByRole('button', { name: /^Remove passkey added/ }));
+        fireEvent.click(screen.getByRole('button', { name: /^Remove passkey \d/ }));
         expect(screen.getByRole('dialog', { hidden: true }).textContent).toContain("you'll sign in with an emailed code");
     });
 
@@ -80,7 +80,7 @@ describe('PasskeyList', () => {
         });
         render(<PasskeyList initialPasskeys={[FIRST]} />);
         fireEvent.click(screen.getByRole('button', { name: 'Add a passkey' }));
-        await waitFor(() => expect(screen.getAllByRole('button', { name: /^Remove passkey added/ })).toHaveLength(2));
+        await waitFor(() => expect(screen.getAllByRole('button', { name: /^Remove passkey \d/ })).toHaveLength(2));
         expect(mocks.startRegistration).toHaveBeenCalledWith({ optionsJSON: { challenge: 'c' } });
     });
 
@@ -106,5 +106,19 @@ describe('PasskeyList', () => {
     it('keeps every control in the tab order', () => {
         render(<PasskeyList initialPasskeys={[FIRST, SECOND]} />);
         for (const button of screen.getAllByRole('button')) expect(button.getAttribute('tabindex')).toBe('0');
+    });
+
+    it('labels Remove buttons by position, not by a locale-formatted date', () => {
+        render(<PasskeyList initialPasskeys={[FIRST, SECOND]} />);
+        expect(screen.getAllByRole('button', { name: /^Remove passkey \d$/ }).map(b => b.getAttribute('aria-label')))
+            .toEqual(['Remove passkey 1', 'Remove passkey 2']);
+    });
+
+    it('renders the same markup on the server, whatever the locale', async () => {
+        const { renderToStaticMarkup } = await import('react-dom/server');
+        const spy = vi.spyOn(Date.prototype, 'toLocaleDateString').mockReturnValue('LOCALE-DATE');
+        const markup = renderToStaticMarkup(<PasskeyList initialPasskeys={[FIRST]} />);
+        spy.mockRestore();
+        expect(markup).not.toContain('LOCALE-DATE');
     });
 });

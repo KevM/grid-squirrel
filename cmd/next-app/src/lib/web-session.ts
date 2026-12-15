@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { COOKIE_MAX_AGE_SECONDS, signSiteToken } from './auth-jwt';
 import { isSecureRequest } from './request-security';
+import { sameSitePath } from './safe-path';
 import { SiteRepo } from './site-repo';
 import { UserRepo } from './user-repo';
 import { accountFingerprint, logEvent } from './observability';
@@ -52,6 +53,5 @@ export async function issueWebSession(
  * them as off-site URLs.
  */
 export function safeCallbackPath(value: string | null | undefined): string | null {
-    if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return null;
-    return value;
+    return sameSitePath(value);
 }

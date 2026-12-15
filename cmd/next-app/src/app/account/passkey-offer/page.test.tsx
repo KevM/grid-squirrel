@@ -96,4 +96,10 @@ describe('/account/passkey-offer', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
         await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/account'));
     });
+
+    it('sends a backslash next to /account', async () => {
+        render(await PasskeyOfferPage({ searchParams: search('/\\evil.example.net') }));
+        fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/account'));
+    });
 });

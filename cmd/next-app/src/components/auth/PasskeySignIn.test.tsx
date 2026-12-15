@@ -175,4 +175,26 @@ describe('passkey sign-in', () => {
         unmount();
         expect(mocks.cancelCeremony).toHaveBeenCalled();
     });
+
+    it('never starts autofill after unmounting during the support check', async () => {
+        let release: (value: boolean) => void = () => undefined;
+        mocks.supportsAutofill.mockReturnValue(new Promise<boolean>(resolve => { release = resolve; }));
+        serverOk();
+        const { unmount } = render(<EmailSignInForm passkeysAvailable />);
+        unmount();
+        release(true);
+        await new Promise(resolve => setTimeout(resolve, 10));
+        expect(mocks.startAuthentication).not.toHaveBeenCalled();
+    });
+
+    it('never starts autofill after unmounting during the options fetch', async () => {
+        let release: (value: Response) => void = () => undefined;
+        fetchMock.mockImplementation(() => new Promise<Response>(resolve => { release = resolve; }));
+        const { unmount } = render(<EmailSignInForm passkeysAvailable />);
+        await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        unmount();
+        release(json(OPTIONS));
+        await new Promise(resolve => setTimeout(resolve, 10));
+        expect(mocks.startAuthentication).not.toHaveBeenCalled();
+    });
 });

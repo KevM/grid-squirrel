@@ -1,3 +1,5 @@
+import { sameSitePath } from '@/lib/safe-path';
+
 /** Sign-in copy for the emailed code and link screens. Plain words, per docs/voice-and-terms.md. */
 
 export const UNAVAILABLE_MESSAGE = "Sign-in isn't available right now. Try again in a minute.";
@@ -31,5 +33,5 @@ export function verifyErrorMessage(error: string | undefined, retryAfter?: strin
 
 /** The server's `next` or a callback is used only when it is a path on this site. Otherwise `fallback`. */
 export function safeNextPath(next: unknown, fallback = '/account'): string {
-    return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') ? next : fallback;
+    return (typeof next === 'string' ? sameSitePath(next) : null) ?? fallback;
 }

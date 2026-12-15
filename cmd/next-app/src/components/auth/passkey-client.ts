@@ -29,7 +29,7 @@ async function readJson<T>(response: Response): Promise<T> {
  * Signs in with a passkey: fetches options, asks the browser (`autofill` uses the email field's
  * conditional UI, which waits for the person to choose) and verifies the answer.
  */
-export async function signInWithPasskey(autofill: boolean): Promise<PasskeyResult<{ next: string | undefined }>> {
+export async function signInWithPasskey(autofill: boolean, shouldContinue: () => boolean = () => true): Promise<PasskeyResult<{ next: string | undefined }>> {
     let optionsJSON: PublicKeyCredentialRequestOptionsJSON;
     try {
         const response = await post('/api/auth/passkey/options');
@@ -43,6 +43,9 @@ export async function signInWithPasskey(autofill: boolean): Promise<PasskeyResul
     } catch {
         return { ok: false, message: autofill ? null : UNAVAILABLE_MESSAGE };
     }
+
+    // The page may have gone while options were loading.
+    if (!shouldContinue()) return { ok: false, message: null };
 
     let credential: Awaited<ReturnType<typeof startAuthentication>>;
     try {

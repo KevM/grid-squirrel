@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useId, useState } from 'react';
+import React, { useId, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { UNAVAILABLE_MESSAGE } from './copy';
@@ -16,8 +16,9 @@ interface PasskeyListProps {
     initialPasskeys: PasskeyRow[];
 }
 
-function formatDate(iso: string): string {
-    return new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+/** The viewer's locale and zone exist only in the browser; the server prints the UTC date until then. */
+function formatDate(iso: string, inBrowser: boolean): string {
+    return inBrowser ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : iso.slice(0, 10);
 }
 
 async function fetchPasskeys(): Promise<PasskeyRow[] | null> {
@@ -38,6 +39,8 @@ export function PasskeyList({ initialPasskeys }: PasskeyListProps) {
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const titleId = useId();
+    // False on the server and during hydration, so the first paint matches; true afterwards.
+    const inBrowser = useSyncExternalStore(() => () => undefined, () => true, () => false);
 
     const refresh = async () => {
         const next = await fetchPasskeys();
@@ -82,13 +85,13 @@ export function PasskeyList({ initialPasskeys }: PasskeyListProps) {
                 <p className="text-sm text-foreground">No passkeys yet.</p>
             ) : (
                 <ul className="divide-y divide-gray-200 dark:divide-gray-700">
-                    {passkeys.map(passkey => (
+                    {passkeys.map((passkey, index) => (
                         <li key={passkey.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                             <div className="text-sm text-foreground">
-                                <p>Added <time dateTime={passkey.createdAt} suppressHydrationWarning>{formatDate(passkey.createdAt)}</time></p>
+                                <p>Added <time dateTime={passkey.createdAt}>{formatDate(passkey.createdAt, inBrowser)}</time></p>
                                 <p>
                                     {passkey.lastUsedAt
-                                        ? <>Last used <time dateTime={passkey.lastUsedAt} suppressHydrationWarning>{formatDate(passkey.lastUsedAt)}</time></>
+                                        ? <>Last used <time dateTime={passkey.lastUsedAt}>{formatDate(passkey.lastUsedAt, inBrowser)}</time></>
                                         : 'Never used'}
                                 </p>
                             </div>
@@ -97,7 +100,7 @@ export function PasskeyList({ initialPasskeys }: PasskeyListProps) {
                                 variant="outline"
                                 size="sm"
                                 disabled={busy}
-                                aria-label={`Remove passkey added ${formatDate(passkey.createdAt)}`}
+                                aria-label={`Remove passkey ${index + 1}`}
                                 onClick={() => { setError(null); setRemoving(passkey); }}
                             >
                                 Remove

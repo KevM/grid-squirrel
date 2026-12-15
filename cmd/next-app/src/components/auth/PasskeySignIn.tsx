@@ -38,8 +38,8 @@ export function PasskeySignIn({ callback }: PasskeySignInProps) {
         if (!supported) return;
         let mounted = true;
         void (async () => {
-            if (!(await browserSupportsWebAuthnAutofill())) return;
-            const result = await signInWithPasskey(true);
+            if (!(await browserSupportsWebAuthnAutofill()) || !mounted) return;
+            const result = await signInWithPasskey(true, () => mounted);
             // A cancelled or ended autofill says nothing and must not wipe an error the button showed.
             if (mounted && (result.ok || result.message)) handle(result);
         })();
