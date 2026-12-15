@@ -5,7 +5,7 @@ import { logSessionRejection } from './observability';
 const AUTH_SECRET = process.env.AUTH_SECRET || 'default-dev-secret-do-not-use-in-prod';
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-function getAuthSecret(): string {
+export function getAuthSecret(): string {
     if (IS_PROD && (!process.env.AUTH_SECRET || process.env.AUTH_SECRET === 'default-dev-secret-do-not-use-in-prod')) {
         throw new Error('AUTH_SECRET environment variable is required in production');
     }
