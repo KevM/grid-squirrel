@@ -8,18 +8,34 @@ struct AboutSheet: View {
     /// its data appears.
     static let forecastSource = OpenMeteoProvider.sourceDescriptor
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var version = AppVersion()
+
+    private var brandLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 16))
+    }
 
     var body: some View {
         List {
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(Brand.name)
-                        .font(.title2.weight(.bold))
-                    Text("Your home energy, Powerwall, and electricity costs at a glance.")
-                        .foregroundStyle(.secondary)
+                brandLayout {
+                    Image("BrandSky")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 90, height: 120, alignment: .bottom)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(Brand.name)
+                            .font(.title2.weight(.bold))
+                        Text(Brand.tagline)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                .padding(.vertical, 8)
+                .padding(.vertical, 4)
                 if let displayVersion = version.displayString {
                     LabeledContent("Version", value: displayVersion)
                         .textSelection(.enabled)
