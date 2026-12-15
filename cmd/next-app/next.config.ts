@@ -17,7 +17,26 @@ const nextConfig: NextConfig = {
     },
   },
   async headers() {
+    const dayCache = [
+      { key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' },
+    ];
+    const svgSandbox = [
+      { key: 'Content-Security-Policy', value: "default-src 'none'; style-src 'unsafe-inline'; sandbox" },
+    ];
     return [
+      // Baseline for every response. First, so a later path-specific rule can override it.
+      // The referrer policy keeps query strings (?callback=, ?to=, OAuth params) off other sites.
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
+      // An SVG opened directly runs in the app origin: no scripts, no fetches, sandboxed.
+      // Inline styles stay allowed (solar-home.svg uses a <style> block).
+      { source: '/brand/:file(.*\\.svg)', headers: svgSandbox },
+      { source: '/_next/static/media/:file(.*\\.svg)', headers: svgSandbox },
       // OAuth consent: a signed-in user is one click from granting access, so no
       // other site may frame these pages (clickjacking). X-Frame-Options covers
       // browsers that predate CSP frame-ancestors.
@@ -30,11 +49,11 @@ const nextConfig: NextConfig = {
       },
       // Brand art and favicons are not content-hashed, so not immutable: a day fresh, then
       // revalidated in the background, keeps repeat page loads off the network.
+      { source: '/brand/:path*', headers: dayCache },
+      // The same for the root icons that other services link to by fixed URL.
       {
-        source: '/brand/:path*',
-        headers: [
-          { key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' },
-        ],
+        source: '/:icon(icon\\.png|mcp-icon\\.png|trmnl-icon(?:-\\d+)?\\.png|apple-touch-icon(?:-precomposed)?\\.png|favicon\\.ico)',
+        headers: dayCache,
       },
       {
         source: '/wasm/:path*',

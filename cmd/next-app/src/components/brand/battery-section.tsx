@@ -29,7 +29,7 @@ export function BatterySection() {
                 </p>
             </div>
             <picture className="block w-full">
-                <source media="(prefers-color-scheme: dark)" srcSet={eveningSrcSet} />
+                <source media="(prefers-color-scheme: dark)" srcSet={eveningSrcSet} sizes={common.sizes} />
                 <img {...middayRest} srcSet={middaySrcSet} alt={alt} className="block h-auto w-full rounded-xl" />
             </picture>
         </SectionCard>

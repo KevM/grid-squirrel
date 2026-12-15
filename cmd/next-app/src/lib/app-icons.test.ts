@@ -37,4 +37,12 @@ describe('APP_ICONS', () => {
     it('keeps /icon.png, which the MCP server and share cards link to', () => {
         expect(existsSync(path.join(publicDir, 'icon.png'))).toBe(true);
     });
+
+    // Social metadata declares 1024x1024; keep the size, but palette-compressed (was 507 KB).
+    it('keeps /icon.png at 1024 px and under 80 KB', () => {
+        const file = path.join(publicDir, 'icon.png');
+        const png = readFileSync(file);
+        expect(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`).toBe('1024x1024');
+        expect(statSync(file).size).toBeLessThan(80 * 1024);
+    });
 });

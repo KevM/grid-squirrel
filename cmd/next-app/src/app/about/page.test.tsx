@@ -20,8 +20,10 @@ describe('About page', () => {
     it('opens with the Grid Squirrel hero', () => {
         expect(html).not.toMatch(/<h[1-3][^>]*>[^<]*Grid Squirrel/);
         expect(html).toMatch(/<h1[^>]*>Use power when it costs less\.<\/h1>/);
-        expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="\/brand\/voltage-skyline\.svg"/);
-        expect(html).toMatch(/<img[^>]*src="\/brand\/horizon-artwork\.svg"/);
+        // Imported, so served from content-hashed URLs rather than /brand/.
+        expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="[^"]*voltage-skyline[^"]*\.svg"/);
+        expect(html).toMatch(/<img[^>]*src="[^"]*horizon-artwork[^"]*\.svg"/);
+        expect(html).not.toMatch(/"\/brand\/(?:voltage-skyline|horizon-artwork)\.svg/);
         expect(html).not.toContain('About Powerwall Usage');
         expect(html).not.toContain('Powerwall Usage helps you save money');
     });

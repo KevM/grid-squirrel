@@ -24,5 +24,8 @@ describe('GlobalHeader', () => {
         expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="\/_next\/image\?url=[^"]*icon-dark\.png[^"]*"/);
         expect(html).toMatch(/<img[^>]*src="\/_next\/image\?url=[^"]*icon-light\.png[^"]*"/);
         expect(html).not.toMatch(/src="\/brand\/icon-light\.png"/);
+        // Fixed 40 px: density descriptors (1x, 2x), so no sizes attribute is needed on either.
+        expect(html).toMatch(/<source[^>]*srcSet="[^"]* 1x, [^"]* 2x"/);
+        expect(html).toMatch(/<img[^>]*srcSet="[^"]* 1x, [^"]* 2x"/);
     });
 });

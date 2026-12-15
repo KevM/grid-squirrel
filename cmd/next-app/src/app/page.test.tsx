@@ -121,7 +121,9 @@ describe('Home', () => {
         expect(html).toContain('Latest update · Hello');
         expect(html).not.toMatch(/<details[^>]* open/);
         for (const path of ['/privacy', '/ios', '/support']) expect(html).toContain(`href="${path}"`);
-        expect(html).toContain('src="/brand/solar-home.svg"');
+        // Imported, so it is served from a content-hashed URL; the sign-in LCP image loads first.
+        expect(html).toMatch(/<img[^>]*fetchPriority="high"/);
+        expect(html).not.toContain('/brand/solar-home.svg');
         expect(html).not.toMatch(/solar-acorn|horizon-artwork|voltage-skyline|Now or later|Save your battery|Use power when/);
     });
 

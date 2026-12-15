@@ -18,4 +18,36 @@ describe('next.config security headers', () => {
             { key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' },
         ]);
     });
+
+    it('sends nosniff and a strict referrer policy on every path', async () => {
+        const rules = (await nextConfig.headers?.()) ?? [];
+        const all = rules.find(rule => rule.source === '/:path*');
+        expect(all?.headers).toEqual(expect.arrayContaining([
+            { key: 'X-Content-Type-Options', value: 'nosniff' },
+            { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ]));
+        // First, so a path-specific rule can still override it.
+        expect(rules[0]?.source).toBe('/:path*');
+    });
+
+    // An SVG opened directly runs in the app origin; sandbox it and allow only inline styles.
+    it.each(['/brand/:file(.*\\.svg)', '/_next/static/media/:file(.*\\.svg)'])('sandboxes SVGs served from %s', async (source) => {
+        const rules = (await nextConfig.headers?.()) ?? [];
+        expect(rules.find(rule => rule.source === source)?.headers).toEqual(expect.arrayContaining([
+            { key: 'Content-Security-Policy', value: "default-src 'none'; style-src 'unsafe-inline'; sandbox" },
+        ]));
+    });
+
+    it('lets browsers cache the root icons for a day too', async () => {
+        const rules = (await nextConfig.headers?.()) ?? [];
+        const icons = rules.find(rule => rule.source.startsWith('/:icon('));
+        expect(icons?.headers).toEqual([
+            { key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' },
+        ]);
+        const pattern = new RegExp(`^${icons?.source.slice('/:icon('.length, -1)}$`);
+        for (const name of ['icon.png', 'mcp-icon.png', 'trmnl-icon.png', 'trmnl-icon-500.png', 'apple-touch-icon.png', 'apple-touch-icon-precomposed.png', 'favicon.ico']) {
+            expect(name, name).toMatch(pattern);
+        }
+        expect('camera-scan-steps.png').not.toMatch(pattern);
+    });
 });
