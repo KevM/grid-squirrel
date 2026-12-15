@@ -145,12 +145,6 @@ describe('Home', () => {
         expect(html).not.toContain('Sign in with email');
     });
 
-    it.each([['on', true], ['off', false]])('passes offerEmail to the session-expired screen when the switch is %s', async (flag, offerEmail) => {
-        vi.stubEnv('ACCOUNTS_SIGN_IN', flag);
-        h.authState = { is_active: true, session_version: 2, roles: ['user'], created_at_seconds: null };
-        expect(await Home()).toMatchObject({ type: SignInRequired, props: { reason: 'session-expired', offerEmail } });
-    });
-
     it('unfurls as a large card with the hero', () => {
         expect(metadata.twitter).toMatchObject({ card: 'summary_large_image' });
         expect(metadata.openGraph).toMatchObject({ images: [{ url: '/og/home', width: 1200, height: 630 }] });

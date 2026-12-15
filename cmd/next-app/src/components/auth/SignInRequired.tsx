@@ -3,12 +3,12 @@ import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import type { ReauthReason } from '@/lib/reauth-reason';
 
 interface SignInRequiredProps {
     reason: ReauthReason;
     callbackPath: string;
-    offerEmail?: boolean;
 }
 
 const messages: Record<ReauthReason, { title: string; body: string }> = {
@@ -26,10 +26,13 @@ const messages: Record<ReauthReason, { title: string; body: string }> = {
     },
 };
 
-export function SignInRequired({ reason, callbackPath, offerEmail = false }: SignInRequiredProps): JSX.Element {
+export function SignInRequired({ reason, callbackPath }: SignInRequiredProps): JSX.Element {
     const message = messages[reason];
     const callback = encodeURIComponent(callbackPath);
-    const showEmail = offerEmail && reason !== 'tesla-reconnect';
+    // A Tesla reconnect needs Tesla; any other sign-in can use email when the switch is on.
+    const showEmail = accountsSignInEnabled() && reason !== 'tesla-reconnect';
+    // Only a stale session (expired, or Tesla disconnected) has a cookie for sign-out to clear.
+    const showSignOut = reason !== 'signed-out';
 
     return (
         <PageShell maxWidth="md" data-sign-in-required>
@@ -51,9 +54,11 @@ export function SignInRequired({ reason, callbackPath, offerEmail = false }: Sig
                     </a>
                     <TeslaConsentNote id="tesla-consent-note" />
                 </div>
-                <form method="post" action="/logout">
-                    <Button type="submit" variant="outline">Sign out</Button>
-                </form>
+                {showSignOut && (
+                    <form method="post" action="/logout">
+                        <Button type="submit" variant="outline">Sign out</Button>
+                    </form>
+                )}
             </SectionCard>
         </PageShell>
     );

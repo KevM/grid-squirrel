@@ -29,10 +29,9 @@ export default observePage('/', async function Home() {
   const cookieStore = await cookies();
   const siteAuthToken = cookieStore.get('site_auth')?.value;
 
-  const offerEmail = accountsSignInEnabled();
-
   // If no token at all, show login screen
   if (!siteAuthToken) {
+    const offerEmail = accountsSignInEnabled();
     // Only the login screen shows the announcement.
     const latestAnnouncement = await new AnnouncementRepo().getLatest();
     return (
@@ -75,7 +74,7 @@ export default observePage('/', async function Home() {
   // DB-backed: a revoked or Tesla-disconnected session shows the sign-in
   // screen; site membership comes from the DB, not the JWT claims.
   const reason = await resolveReauthReason();
-  if (reason) return <SignInRequired reason={reason} callbackPath="/" offerEmail={offerEmail} />;
+  if (reason) return <SignInRequired reason={reason} callbackPath="/" />;
 
   // id + name is all the redirect needs; legacy tokens' stale IDs are dropped.
   // One site opens its dashboard; none (car-only) or several go to Products.
