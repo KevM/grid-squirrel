@@ -25,6 +25,13 @@ describe('auth-required client', () => {
         expect(await classifyAuthResponse('/api/site/x/live', new Response(null, { status: 401 }))).toBe('session-expired');
     });
 
+    it('classifies the gate reasons on 409 and keeps the old Tesla shape', async () => {
+        const url = '/api/auth/status';
+        expect(await classifyAuthResponse(url, Response.json({ code: 'EMAIL_CONFIRMATION_REQUIRED', reason: 'email-unconfirmed' }, { status: 409 }))).toBe('email-unconfirmed');
+        expect(await classifyAuthResponse(url, Response.json({ code: 'TESLA_CONNECTION_REQUIRED', reason: 'tesla-connect' }, { status: 409 }))).toBe('tesla-connect');
+        expect(await classifyAuthResponse(url, Response.json({ code: 'TESLA_CONNECTION_REQUIRED' }, { status: 409 }))).toBe('tesla-reconnect');
+    });
+
     it('classifies Tesla connection failures', async () => {
         expect(await classifyAuthResponse('/api/site/x/live', Response.json({ code: 'TESLA_CONNECTION_REQUIRED' }, { status: 409 }))).toBe('tesla-reconnect');
         expect(await classifyAuthResponse('/api/site/x/live', Response.json({ error: 'needs_reauth' }, { status: 409 }))).toBe('tesla-reconnect');

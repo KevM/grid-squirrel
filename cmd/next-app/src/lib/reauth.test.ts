@@ -6,7 +6,9 @@ const mocks = vi.hoisted(() => ({
   getTeslaConnectionState: vi.fn(),
   getGateState: vi.fn(),
   accountsSignInEnabled: vi.fn(),
+  logEvent: vi.fn(),
 }));
+vi.mock('@/lib/observability', () => ({ logEvent: mocks.logEvent }));
 
 vi.mock('next/headers', () => ({ cookies: mocks.cookies }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
@@ -117,5 +119,21 @@ describe('resolveReauthReason', () => {
       });
       await expect(resolveReauthReason({ requireTesla: false })).resolves.toBeNull();
     });
+  });
+
+  it('logs auth.gate.shown with only the reason when the switch is on', async () => {
+    mocks.accountsSignInEnabled.mockReturnValue(true);
+    mocks.getGateState.mockResolvedValue({
+      is_active: true, auth_status: 'active', tesla_refresh_state: 'ready', has_refresh_token: false,
+      email_verified: true, has_tesla_subject: false,
+    });
+    await resolveReauthReason();
+    expect(mocks.logEvent).toHaveBeenCalledWith('info', 'auth.gate.shown', { reason: 'tesla-connect' });
+  });
+
+  it('does not log auth.gate.shown when the switch is off', async () => {
+    mocks.getTeslaConnectionState.mockResolvedValue({ has_refresh_token: false });
+    await expect(resolveReauthReason()).resolves.toBe('tesla-reconnect');
+    expect(mocks.logEvent).not.toHaveBeenCalled();
   });
 });

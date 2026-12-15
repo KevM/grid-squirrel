@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { getCurrentUser } from './auth-checks';
 import { accountsSignInEnabled } from './accounts/accounts-flag';
+import { logEvent } from './observability';
 import { UserRepo } from './user-repo';
 import { requiresTeslaReconnect } from './tesla-refresh-outcome';
 import type { ReauthReason } from './reauth-reason';
@@ -13,6 +14,13 @@ export interface ReauthOptions {
 }
 
 export async function resolveReauthReason(options: ReauthOptions = {}): Promise<ReauthReason | null> {
+    const reason = await resolveReason(options);
+    // Only with the switch on: the gate screens are the new behaviour being watched.
+    if (reason && accountsSignInEnabled()) logEvent('info', 'auth.gate.shown', { reason });
+    return reason;
+}
+
+async function resolveReason(options: ReauthOptions): Promise<ReauthReason | null> {
     const cookieStore = await cookies();
     if (!cookieStore.get('site_auth')?.value) return 'signed-out';
 

@@ -79,6 +79,16 @@ describe('POST /api/account/email/verify', () => {
         expect(mocks.consumeEmailChallenge).not.toHaveBeenCalled();
     });
 
+    it('answers with a safe callback as next', async () => {
+        const response = await POST(post({ challengeId: ID, code: '123456', callback: '/site/abc' }));
+        expect(await response.json()).toEqual({ next: '/site/abc' });
+    });
+
+    it('ignores an off-site callback', async () => {
+        const response = await POST(post({ challengeId: ID, code: '123456', callback: '//evil.example.com' }));
+        expect(await response.json()).toEqual({ next: '/account' });
+    });
+
     it('needs a session and consumes nothing without one', async () => {
         mocks.getCurrentSession.mockResolvedValue(null);
         expect((await POST(post({ challengeId: ID, code: '123456' }))).status).toBe(401);

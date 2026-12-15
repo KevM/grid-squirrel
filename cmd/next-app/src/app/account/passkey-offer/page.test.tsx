@@ -52,7 +52,10 @@ describe('/account/passkey-offer', () => {
         mocks.resolveReauthReason.mockResolvedValue(reason);
         render(await PasskeyOfferPage({ searchParams: search() }));
         expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount');
-        expect(screen.getByRole('link', { name: 'Sign in with Tesla' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
+        // Signed out, email is the way in; an expired session can still use Tesla.
+        const tesla = screen.queryByRole('link', { name: 'Sign in with Tesla' });
+        if (reason === 'signed-out') expect(tesla).toBeNull();
+        else expect(tesla?.getAttribute('href')).toBe('/login?callback=%2Faccount');
     });
 
     it('offers a passkey with both answers reachable by keyboard', async () => {

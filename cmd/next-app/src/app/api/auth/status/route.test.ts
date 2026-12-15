@@ -27,7 +27,21 @@ describe('GET /api/auth/status', () => {
     mocks.resolveReauthReason.mockResolvedValue('tesla-reconnect');
     const response = await GET(new Request('https://pwusage.test/api/auth/status'));
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: 'Reconnect Tesla to update your data.', code: 'TESLA_CONNECTION_REQUIRED' });
+    expect(await response.json()).toEqual({ error: 'Reconnect Tesla to update your data.', code: 'TESLA_CONNECTION_REQUIRED', reason: 'tesla-reconnect' });
     expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+  });
+
+  it('returns 409 EMAIL_CONFIRMATION_REQUIRED for an unconfirmed email', async () => {
+    mocks.resolveReauthReason.mockResolvedValue('email-unconfirmed');
+    const response = await GET(new Request('https://pwusage.test/api/auth/status'));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'EMAIL_CONFIRMATION_REQUIRED', reason: 'email-unconfirmed' });
+  });
+
+  it('returns 409 TESLA_CONNECTION_REQUIRED with reason tesla-connect', async () => {
+    mocks.resolveReauthReason.mockResolvedValue('tesla-connect');
+    const response = await GET(new Request('https://pwusage.test/api/auth/status'));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'TESLA_CONNECTION_REQUIRED', reason: 'tesla-connect' });
   });
 });

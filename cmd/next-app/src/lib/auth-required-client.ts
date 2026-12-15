@@ -94,7 +94,10 @@ export async function classifyAuthResponse(url: string, response: Response): Pro
         const body: unknown = await response.clone().json();
         if (typeof body === 'object' && body !== null) {
             if (response.status === 403 && 'error' in body && body.error === 'Unauthorized') return 'session-expired';
-            if (response.status === 409 && 'code' in body && body.code === 'TESLA_CONNECTION_REQUIRED') return 'tesla-reconnect';
+            if (response.status === 409 && 'code' in body && body.code === 'EMAIL_CONFIRMATION_REQUIRED') return 'email-unconfirmed';
+            if (response.status === 409 && 'code' in body && body.code === 'TESLA_CONNECTION_REQUIRED') {
+                return 'reason' in body && body.reason === 'tesla-connect' ? 'tesla-connect' : 'tesla-reconnect';
+            }
             if (response.status === 409 && 'error' in body && body.error === 'needs_reauth') return 'tesla-reconnect';
         }
     } catch {

@@ -51,12 +51,28 @@ describe('/account', () => {
         expect(mocks.resolveReauthReason).toHaveBeenCalledWith({ requireTesla: false, requireEmail: false });
     });
 
-    it.each(['signed-out', 'session-expired'])('offers both sign-in methods when %s', async reason => {
-        mocks.resolveReauthReason.mockResolvedValue(reason);
+    it('offers only email sign-in when signed out', async () => {
+        mocks.resolveReauthReason.mockResolvedValue('signed-out');
+        render(await AccountPage());
+        expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount');
+        expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
+    });
+
+    it('offers both sign-in methods when the session expired', async () => {
+        mocks.resolveReauthReason.mockResolvedValue('session-expired');
         render(await AccountPage());
         expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount');
         expect(screen.getByRole('link', { name: 'Sign in with Tesla' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
         expect(mocks.getById).not.toHaveBeenCalled();
+    });
+
+    it('keeps a safe callback for the email change and drops an off-site one', async () => {
+        mocks.getById.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
+        const { unmount } = render(await AccountPage({ searchParams: Promise.resolve({ callback: '/site/abc' }) }));
+        expect(screen.getByLabelText('Email')).toBeTruthy();
+        unmount();
+        render(await AccountPage({ searchParams: Promise.resolve({ callback: '//evil.example.com' }) }));
+        expect(screen.getByLabelText('Email')).toBeTruthy();
     });
 
     it('a signed-in Tesla account with no confirmed email sees the Tesla email pre-filled', async () => {

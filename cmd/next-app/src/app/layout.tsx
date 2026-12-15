@@ -8,6 +8,7 @@ import { getAppBaseUrl } from "@/lib/url-utils";
 import { APP_TITLE, DEFAULT_DESCRIPTION, socialMetadata } from "@/lib/social-metadata";
 import { APP_ICONS } from "@/lib/app-icons";
 import { ToastProvider } from "@/components/ui/Toast";
+import { accountsSignInEnabled } from "@/lib/accounts/accounts-flag";
 import { AuthRequiredProvider } from "@/components/auth/AuthRequiredProvider";
 
 
@@ -71,7 +72,7 @@ export default async function RootLayout({
         <ToastProvider>
           <GlobalHeader showStyleGuide={showStyleGuide} />
           <main id="main-content" tabIndex={-1} className="flex-grow min-h-screen has-[>[data-sign-in]]:min-h-0 focus:outline-none">
-            <AuthRequiredProvider>
+            <AuthRequiredProvider accountsOn={accountsSignInEnabled()}>
               {children}
             </AuthRequiredProvider>
           </main>

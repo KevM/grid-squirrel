@@ -11,6 +11,7 @@ import { normalizeEmailAddress } from '@/lib/email/email-config';
 import { sendEmail } from '@/lib/email/send-email';
 import { accountFingerprint, logEvent, observeRoute } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
+import { safeCallbackPath } from '@/lib/web-session';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,7 +34,7 @@ async function notifyPreviousAddress(previousEmail: string, appUrl: string): Pro
 }
 
 /**
- * POST /api/account/email/verify  { challengeId, code? | token? }
+ * POST /api/account/email/verify  { challengeId, code? | token?, callback? }
  * Finishes an email change for the signed-in account. The challenge must have been started by that
  * same account; anything else reads as `expired`.
  */
@@ -99,7 +100,8 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     if (confirmed.previousEmail && normalizeEmailAddress(confirmed.previousEmail) !== normalizeEmailAddress(consumed.email)) {
         await notifyPreviousAddress(confirmed.previousEmail, appUrl);
     }
-    return json({ next: '/account' });
+    const callback = typeof body === 'object' && body !== null && 'callback' in body && typeof body.callback === 'string' ? body.callback : null;
+    return json({ next: safeCallbackPath(callback) ?? '/account' });
 }
 
 export const POST = observeRoute('/api/account/email/verify', handlePOST);
