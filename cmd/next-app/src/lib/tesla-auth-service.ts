@@ -382,6 +382,8 @@ export interface TeslaCallbackParams {
     callbackUrl: string;
     /** The Tesla app the login attempt consented through; absent means the original app. */
     teslaApp?: TeslaAppId;
+    /** Defaults to true. When false, a login with no existing account returns `no-account` and writes nothing. */
+    createAccount?: boolean;
 }
 
 // The documented /token response. Declared once so the injected `tokenExchange`
@@ -465,6 +467,9 @@ export type TeslaCallbackResult =
     // A brand-new account whose Fleet product list loaded but holds no energy
     // product. Nothing was stored: no User row, no tokens, no session.
     | { status: 'no-energy-products' }
+    // `createAccount: false` and no account exists for this login. Nothing was
+    // written and no session may be issued.
+    | { status: 'no-account' }
     | {
         status: 'fleet-api-failed';
         reason: 'region' | 'upstream' | 'sites';
@@ -857,6 +862,7 @@ export class TeslaAuthService {
         // existing row with this id (one the email lookup did not reach) is
         // never written on its authority; the upsert enforces the same rule.
         if (accountExists && !trustedSubject) return identityConflict(userId, userId, 'lookup');
+        if (!accountExists && params.createAccount === false) return { status: 'no-account' };
         if (!accountExists) {
             await fetchProducts();
             if (productsFetched && !products.some(product => Boolean(product.energy_site_id))) {

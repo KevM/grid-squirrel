@@ -810,6 +810,47 @@ describe('TeslaAuthService', () => {
         });
     });
 
+    describe('createAccount false (sign-in that may not create an account)', () => {
+        const callback: TeslaCallbackParams = {
+            code: 'c', state: 's', savedState: 's', savedNonce: 'n', callbackUrl: 'http://localhost/callback',
+            createAccount: false,
+        };
+        const serviceFor = () => new TeslaAuthService({
+            userRepo: mockUserRepo as unknown as UserRepo,
+            siteRepo: mockSiteRepo as unknown as SiteRepo,
+            teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
+            teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
+            importerCreator: vi.fn().mockReturnValue(mockImporter),
+            tokenExchange: async () => ({ id_token: 'id', access_token: 'access_123', refresh_token: 'refresh_123', expires_in: 3600 }),
+            verifyIdToken: async () => ({ nonce: 'n', sub: 'new-sub', email: 'new@example.com' }),
+        });
+
+        beforeEach(() => {
+            mockTeslaClient.getUserInfo.mockResolvedValue({ email: 'new@example.com' });
+            mockTeslaClient.getBaseUrl.mockReturnValue(DEFAULT_FLEET_BASE_URL);
+            mockUserRepo.getByTeslaEmail.mockResolvedValue(null);
+        });
+
+        it('returns no-account without writing or calling Tesla when no account exists', async () => {
+            mockUserRepo.getById.mockResolvedValue(null);
+            mockTeslaClient.getProducts.mockResolvedValue([{ energy_site_id: 555, resource_type: 'battery' }]);
+            expect(await serviceFor().handleTeslaCallback(callback)).toEqual({ status: 'no-account' });
+            expect(mockUserRepo.upsertOnTeslaAuth).not.toHaveBeenCalled();
+            expect(mockTeslaClient.getProducts).not.toHaveBeenCalled();
+            expect(mockSiteRepo.assignSiteToUser).not.toHaveBeenCalled();
+            expect(mockImporter.ensureSite).not.toHaveBeenCalled();
+            expect(mockSharedSyncLogin).not.toHaveBeenCalled();
+        });
+
+        it('signs in an existing bound account exactly as the default does', async () => {
+            mockUserRepo.getById.mockResolvedValue({ id: 'new-sub', roles: ['user'] });
+            mockTeslaClient.getProducts.mockResolvedValue([]);
+            const result = await serviceFor().handleTeslaCallback(callback);
+            expect(result).toMatchObject({ status: 'success', userId: 'new-sub', siteIds: [], roles: ['user'] });
+            expect(mockUserRepo.upsertOnTeslaAuth).toHaveBeenCalledTimes(1);
+        });
+    });
+
     it('(a) unknown-kid -> userInfo ok (realistic TeslaUserInfo shape) -> authenticated (success)', async () => {
         const { KidNotFoundError } = await import('./tesla-auth-service');
         const tokenExchange = vi.fn().mockResolvedValue({

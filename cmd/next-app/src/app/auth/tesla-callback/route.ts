@@ -172,6 +172,14 @@ async function handleGET(request: NextRequest) {
         return mobileFailure('account_conflict')
             ?? NextResponse.json({ error: 'This Tesla account cannot sign in to the existing Grid Squirrel account for its email' }, { status: 409 });
     }
+    if (result.status === 'no-account') {
+        // Only reachable with `createAccount: false`, which no caller passes yet.
+        // Generic failure until the sign-in gate handles it (accounts-gate Task 6).
+        clearAttempt();
+        cookieStore.delete('site_auth');
+        return mobileFailure('login_unavailable')
+            ?? NextResponse.json({ error: 'Could not finish Tesla sign-in' }, { status: 500 });
+    }
     if (result.status === 'no-energy-products') {
         // Nothing was stored for this account, so there is no session to issue.
         clearAttempt();
