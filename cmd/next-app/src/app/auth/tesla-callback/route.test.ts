@@ -583,6 +583,21 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
         expect(mocks.foldEmptyAccount).toHaveBeenCalledWith({ from: 'empty-h', into: 'tesla-l' });
         expect(issueWebSession).toHaveBeenCalledWith('tesla-l', expect.anything(), 'tesla', { siteIds: ['site-1'], roles: ['user'] });
         expect(mocks.redirect).toHaveBeenCalledWith('/');
+        expect(mocks.cookieDelete).toHaveBeenCalledWith('connect_notice');
+    });
+
+    it('switch on, L = H: a successful connect clears an earlier notice', async () => {
+        signedInAs('user-123');
+        mocks.handleTeslaCallback.mockResolvedValue(success('user-123'));
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(mocks.cookieDelete).toHaveBeenCalledWith('connect_notice');
+    });
+
+    it('a refusal keeps its own notice (does not clear it)', async () => {
+        signedInAs('user-123', { isEmpty: false });
+        mocks.handleTeslaCallback.mockResolvedValue({ status: 'no-account' });
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(mocks.cookieDelete).not.toHaveBeenCalledWith('connect_notice');
     });
 
     it('switch on, signed in empty, Tesla login owned by a confirmed account: keeps the signed-in cookie, sets the notice with the masked email, redirects to /account', async () => {

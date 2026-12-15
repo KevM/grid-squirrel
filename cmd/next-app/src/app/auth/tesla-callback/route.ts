@@ -1,7 +1,7 @@
 import { accountFingerprint, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { foldEmptyAccount, getConnectAccountSummary } from '@/lib/accounts/account-fold';
-import { setConnectNotice, type ConnectNotice } from '@/lib/accounts/connect-notice-cookie';
+import { clearConnectNotice, setConnectNotice, type ConnectNotice } from '@/lib/accounts/connect-notice-cookie';
 import { decideProviderConnect } from '@/lib/accounts/provider-connect';
 import { getCurrentSession } from '@/lib/auth-checks';
 import { cookies } from 'next/headers';
@@ -252,6 +252,7 @@ async function handleGET(request: NextRequest) {
                 provider: 'tesla', outcome: decision.kind === 'fold' ? 'folded' : 'same',
                 account: accountFingerprint(connectingFrom.id), resolvedAccount: accountFingerprint(result.userId),
             });
+            clearConnectNotice(cookieStore);
         }
         await new HistoryOnboardingRepo().resumePausedForUser(sessionUserId).catch(() => 0);
         if (mobileAttemptId && mobileChallenge && mobileState) {

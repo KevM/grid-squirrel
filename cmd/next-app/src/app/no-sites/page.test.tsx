@@ -25,12 +25,14 @@ describe('NoSitesPage', () => {
         vi.unstubAllEnvs();
     });
 
-    it.each(['no-products', 'no-access'])('offers to connect a different Tesla account to a signed-in visitor when the switch is on (%s)', async (reason) => {
+    it.each(['no-products', 'no-access'])('explains and offers sign-out and delete to a signed-in visitor when the switch is on (%s)', async (reason) => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         mockGetCurrentUser.mockResolvedValue({ id: 'user-1' });
         const html = renderToStaticMarkup(await NoSitesPage({ searchParams: Promise.resolve({ reason }) }));
-        expect(html).toContain('>Connect a different Tesla account</a>');
-        expect(html).toContain('href="/login"');
+        expect(html).toContain('Your account is already connected to a Tesla account with no energy sites. Sign out to use a different account, or delete this one.');
+        expect(html).toContain('action="/logout"');
+        expect(html).toContain('href="/account-delete"');
+        expect(html).not.toContain('Connect a different Tesla account');
         expect(html).not.toContain('Sign in with another Tesla account');
     });
 
@@ -39,6 +41,7 @@ describe('NoSitesPage', () => {
         const html = renderToStaticMarkup(await NoSitesPage({ searchParams: Promise.resolve({ reason }) }));
         expect(html).toContain('Sign in with another Tesla account');
         expect(html).not.toContain('Connect a different Tesla account');
+        expect(html).not.toContain('already connected to a Tesla account');
     });
 
     it.each(['no-products', 'no-access'])('keeps the sign-in link when the switch is off, even when signed in (%s)', async (reason) => {

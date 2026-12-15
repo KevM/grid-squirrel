@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { CONNECT_NOTICE_COOKIE } from '@/lib/accounts/connect-notice-cookie';
 import { verifySiteToken } from '@/lib/auth-jwt';
 import { revokeSession } from '@/lib/session-revocation-repo';
 import { isCrossOriginRequest, isSecureRequest } from '@/lib/request-security';
@@ -44,6 +45,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         path: '/',
         sameSite: 'lax',
     });
+    response.cookies.delete(CONNECT_NOTICE_COOKIE);
     return response;
 }
 

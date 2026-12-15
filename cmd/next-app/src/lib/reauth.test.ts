@@ -131,6 +131,23 @@ describe('resolveReauthReason', () => {
     expect(mocks.logEvent).toHaveBeenCalledWith('info', 'auth.gate.shown', { reason: 'tesla-connect' });
   });
 
+  it('does not log when log is false', async () => {
+    mocks.accountsSignInEnabled.mockReturnValue(true);
+    mocks.getGateState.mockResolvedValue({
+      is_active: true, auth_status: 'active', tesla_refresh_state: 'ready', has_refresh_token: false,
+      email_verified: true, has_tesla_subject: false,
+    });
+    await expect(resolveReauthReason({ log: false })).resolves.toBe('tesla-connect');
+    expect(mocks.logEvent).not.toHaveBeenCalled();
+  });
+
+  it('never logs signed-out', async () => {
+    mocks.accountsSignInEnabled.mockReturnValue(true);
+    mocks.cookies.mockResolvedValue({ get: () => undefined });
+    await expect(resolveReauthReason()).resolves.toBe('signed-out');
+    expect(mocks.logEvent).not.toHaveBeenCalled();
+  });
+
   it('does not log auth.gate.shown when the switch is off', async () => {
     mocks.getTeslaConnectionState.mockResolvedValue({ has_refresh_token: false });
     await expect(resolveReauthReason()).resolves.toBe('tesla-reconnect');

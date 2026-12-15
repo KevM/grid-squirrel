@@ -698,7 +698,8 @@ has no Tesla subject or refresh token and owns or created no rows in `SiteMember
   `signed_in_account_not_empty` (H not empty; also a non-empty H gets `createAccount: false`, so an unowned login
   resolves to `no-account`), `resolved_account_inactive`, `identity_conflict`, `no_energy_products`.
   The fold rechecks under row locks: claimed maps to owned, inactive to resolved inactive, not-empty or missing
-  to signed-in not empty.
+  to signed-in not empty. If a fold loses a race after a brand-new Tesla login created its account, that unclaimed
+  account stays and a retry folds into it.
 Result events: `accounts.provider-connect.result` (fingerprints only).
 
 **Confirmation.** `confirmEmailForAccount` refuses `tesla_email_of_other_account` only when another active account

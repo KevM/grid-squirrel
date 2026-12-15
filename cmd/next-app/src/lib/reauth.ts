@@ -11,12 +11,15 @@ export type { ReauthReason } from './reauth-reason';
 export interface ReauthOptions {
     requireTesla?: boolean;
     requireEmail?: boolean;
+    /** Log `auth.gate.shown` for a gate screen (default true). Pollers such as `/api/auth/status` pass false. */
+    log?: boolean;
 }
 
 export async function resolveReauthReason(options: ReauthOptions = {}): Promise<ReauthReason | null> {
     const reason = await resolveReason(options);
     // Only with the switch on: the gate screens are the new behaviour being watched.
-    if (reason && accountsSignInEnabled()) logEvent('info', 'auth.gate.shown', { reason });
+    // `signed-out` is every anonymous visit, so it is never logged.
+    if (reason && reason !== 'signed-out' && options.log !== false && accountsSignInEnabled()) logEvent('info', 'auth.gate.shown', { reason });
     return reason;
 }
 

@@ -28,6 +28,11 @@ export function setConnectNotice(cookieStore: CookieWriter, notice: ConnectNotic
     });
 }
 
+/** Ends a notice early: a later success, a sign-out or a new session must not show a stale one. */
+export function clearConnectNotice(cookieStore: { delete(name: string): unknown }): void {
+    cookieStore.delete(CONNECT_NOTICE_COOKIE);
+}
+
 /** Invalid JSON, an unknown reason or a non-string address all read as no notice. */
 export function readConnectNotice(cookieStore: CookieReader): ConnectNotice | null {
     const raw = cookieStore.get(CONNECT_NOTICE_COOKIE)?.value;

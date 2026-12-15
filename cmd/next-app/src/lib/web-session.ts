@@ -4,6 +4,7 @@ import { isSecureRequest } from './request-security';
 import { sameSitePath } from './safe-path';
 import { SiteRepo } from './site-repo';
 import { UserRepo } from './user-repo';
+import { CONNECT_NOTICE_COOKIE } from './accounts/connect-notice-cookie';
 import { accountFingerprint, logEvent } from './observability';
 
 /** How the person proved who they are. Only used for the issuance log today. */
@@ -40,6 +41,8 @@ export async function issueWebSession(
         path: '/',
         sameSite: 'lax',
     });
+    // Every new session starts clean of an earlier connect refusal (and its masked address).
+    cookieStore.delete(CONNECT_NOTICE_COOKIE);
     logEvent('info', 'auth.session.issued', {
         method,
         account: accountFingerprint(userId),

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { Button } from '@/components/ui/Button';
 import { P } from '@/components/ui/Typography';
 import { resolveOAuthClient } from '@/lib/oauth/client-resolver';
 import { isRegisteredRedirectUri, validateRedirectUri } from '@/lib/oauth/validation';
@@ -56,7 +57,19 @@ export default async function NoSitesPage({
     const oauthActions = await resolveOAuthCancelUrl(callback);
     // A signed-in visitor with the accounts switch on is connecting another Tesla account, not signing in.
     const connectsDifferentAccount = accountsSignInEnabled() && (await getCurrentUser()) !== null;
-    const otherTeslaLinkText = connectsDifferentAccount ? 'Connect a different Tesla account' : 'Sign in with another Tesla account';
+    // That account is never empty, so a second Tesla connect could only end in a refusal: offer sign-out and delete.
+    const signedInNotice = connectsDifferentAccount ? (
+        <>
+            <P>Your account is already connected to a Tesla account with no energy sites. Sign out to use a different account, or delete this one.</P>
+            <div className="flex flex-wrap items-center gap-4">
+                <form method="post" action="/logout">
+                    <Button type="submit" variant="outline">Sign out</Button>
+                </form>
+                <Link tabIndex={0} href="/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>
+            </div>
+        </>
+    ) : null;
+    const otherTeslaLinkText = 'Sign in with another Tesla account';
 
     // A brand-new Tesla account with no energy products is never stored, so it
     // has no session; say so plainly instead of "no longer has access".
@@ -75,7 +88,7 @@ export default async function NoSitesPage({
                             </a>
                         )}
                     </div>
-                ) : (
+                ) : signedInNotice ?? (
                     <div className="space-y-1">
                         <Link tabIndex={0} href="/login" className="underline" aria-describedby="tesla-consent-note">{otherTeslaLinkText}</Link>
                         <TeslaConsentNote id="tesla-consent-note" />
@@ -98,15 +111,15 @@ export default async function NoSitesPage({
                         </a>
                     )}
                 </div>
-            ) : (
+            ) : signedInNotice ?? (
                 <div className="space-y-1">
                     <Link tabIndex={0} href="/login" className="underline" aria-describedby="tesla-consent-note">{otherTeslaLinkText}</Link>
                     <TeslaConsentNote id="tesla-consent-note" />
                 </div>
             )}
-            <P className="text-sm text-muted-foreground">
+            {!signedInNotice && <P className="text-sm text-muted-foreground">
                 Not planning to use Grid Squirrel? <Link tabIndex={0} href="/login?callback=/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>.
-            </P>
+            </P>}
         </PageShell>
     );
 }
