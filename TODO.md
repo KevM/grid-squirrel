@@ -14,6 +14,7 @@ Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after mer
 - [ ] Test beta on `pwusagebeta.fm.rodeo` with the Preview allowlist. The account switch and passkey host are configured for Preview.
 - [ ] Resend: create a segment "Grid Squirrel users". GitHub secrets: `RESEND_FULL_ACCESS_KEY` (a full-access key, GitHub only) and `RESEND_SEGMENT_ID`. Run the "Sync Resend contacts" workflow once by hand.
 - [ ] Production stays off: set nothing there until piece 6. At launch, also create the three account monitors in `docs/operations/observability.md`.
+- [ ] **Piece 4 (gate): Tesla stops being a sign-in.** While `ACCOUNTS_SIGN_IN` is on, the signed-out home page (`src/app/page.tsx`) and `SignInRequired` offer **Sign in with email** next to **Sign in with Tesla**. That is a stopgap: nothing yet sends an email-only account to connect Tesla. When the gate lands, those screens offer email and passkey only, and Tesla appears as **Connect Tesla** inside the gate (no or broken connection) and on the Reconnect Tesla screen (spec: "Tesla is a connection on the account", non-goal "no Sign in with Tesla").
 
 ## Combine `/profile` and `/account` (2026-12-15, after `feat-accounts`)
 
