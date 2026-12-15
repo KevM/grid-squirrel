@@ -77,14 +77,14 @@ describe('POST /api/account/email/verify', () => {
         const response = await POST(post({ challengeId: ID, code: '123 456' }));
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ next: '/account' });
-        expect(mocks.consumeEmailChallenge).toHaveBeenCalledWith(ID, { kind: 'code', secret: '123456' }, 'email_change');
+        expect(mocks.consumeEmailChallenge).toHaveBeenCalledWith(ID, { kind: 'code', secret: '123456' }, 'email_change', 'u1');
         expect(mocks.confirmEmailForAccount).toHaveBeenCalledWith('u1', NEW_ADDRESS);
         expect(mocks.logEvent).toHaveBeenCalledWith('info', 'auth.email.changed', expect.objectContaining({ hadPrevious: true }));
     });
 
     it('the old confirmed address gets the notice', async () => {
         await POST(post({ challengeId: ID, token: 'abc' }));
-        expect(mocks.consumeEmailChallenge).toHaveBeenCalledWith(ID, { kind: 'link', secret: 'abc' }, 'email_change');
+        expect(mocks.consumeEmailChallenge).toHaveBeenCalledWith(ID, { kind: 'link', secret: 'abc' }, 'email_change', 'u1');
         expect(mocks.sendEmail).toHaveBeenCalledTimes(1);
         const message = mocks.sendEmail.mock.calls[0][0];
         expect(message.to).toBe(OLD_ADDRESS);

@@ -8,6 +8,7 @@ import type { ReauthReason } from '@/lib/reauth-reason';
 interface SignInRequiredProps {
     reason: ReauthReason;
     callbackPath: string;
+    offerEmail?: boolean;
 }
 
 const messages: Record<ReauthReason, { title: string; body: string }> = {
@@ -25,19 +26,27 @@ const messages: Record<ReauthReason, { title: string; body: string }> = {
     },
 };
 
-export function SignInRequired({ reason, callbackPath }: SignInRequiredProps): JSX.Element {
+export function SignInRequired({ reason, callbackPath, offerEmail = false }: SignInRequiredProps): JSX.Element {
     const message = messages[reason];
-    const loginHref = `/login?callback=${encodeURIComponent(callbackPath)}`;
+    const callback = encodeURIComponent(callbackPath);
+    const showEmail = offerEmail && reason !== 'tesla-reconnect';
 
     return (
         <PageShell maxWidth="md" data-sign-in-required>
             <SectionCard bodyClassName="space-y-6">
                 <div className="space-y-2">
                     <h1 className="text-xl font-semibold leading-tight tracking-tight text-foreground">{message.title}</h1>
-                    <p className="text-sm text-foreground">{message.body}</p>
+                    <p className="text-sm text-foreground">
+                        {showEmail && reason === 'signed-out' ? 'Sign in to manage your account.' : message.body}
+                    </p>
                 </div>
                 <div className="space-y-2">
-                    <a tabIndex={0} href={loginHref} className="block" aria-describedby="tesla-consent-note">
+                    {showEmail && (
+                        <a tabIndex={0} href={`/sign-in?callback=${callback}`} className="block">
+                            <Button renderAs="span">Sign in with email</Button>
+                        </a>
+                    )}
+                    <a tabIndex={0} href={`/login?callback=${callback}`} className="block" aria-describedby="tesla-consent-note">
                         <Button renderAs="span">Sign in with Tesla</Button>
                     </a>
                     <TeslaConsentNote id="tesla-consent-note" />

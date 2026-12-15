@@ -618,8 +618,8 @@ Valid 15 minutes, single use (one conditional `UPDATE`). Both secrets are stored
 hashes keyed with `AUTH_SECRET`. Five wrong codes end the challenge; the count is taken atomically under
 the row lock. The link opens `/sign-in/link`, which waits for a button press before it consumes anything
 (why: `DesignDecisions.md` "Accounts: `tesla_email` apart from `User.email`, and sign-in links that need a button"). An `email_change` challenge carries
-`&p=change` in its link, and each verify route consumes only its own purpose; the other purpose reads as
-unknown and is left untouched.
+`&p=change` in its link. Both the update and the status lookup require the original purpose and account.
+A mismatch reads as unknown and leaves the challenge and its attempt count untouched.
 
 **Limits** (fixed one-hour windows, counted per hashed subject in `"AuthRateLimit"`; `src/lib/auth-rate-limit.ts`):
 5 sign-in or change emails per address, 20 per IP, 30 code checks per IP, 60 passkey sign-in option

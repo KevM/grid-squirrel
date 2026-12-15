@@ -79,6 +79,13 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
         expect(await accountForConfirmedEmail('ME@example.com')).toEqual({ userId: 'u1', match: 'confirmed_email' });
     });
 
+    it('reports an inactive confirmed owner before considering Tesla matches', async () => {
+        await pool.query(`INSERT INTO "User" (id, email, email_verified_at, is_active) VALUES ('u1', 'me@example.com', now(), false)`);
+        await pool.query(`INSERT INTO "User" (id, tesla_email) VALUES ('u2', 'me@example.com')`);
+        expect(await accountForConfirmedEmail('me@example.com')).toEqual({ userId: 'u1', match: 'inactive' });
+        expect((await accountOf('u2'))?.email).toBeNull();
+    });
+
     it('an address equal to an account\'s tesla_email signs in to that account and confirms it there', async () => {
         await pool.query(`INSERT INTO "User" (id, tesla_email) VALUES ('u1', 'tesla@example.com')`);
         expect(await accountForConfirmedEmail('Tesla@Example.com')).toEqual({ userId: 'u1', match: 'tesla_email' });

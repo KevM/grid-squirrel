@@ -9,7 +9,8 @@ import { hashChallengeSecret } from './email-challenge-secrets';
 
 // Run with npm run test:compact -- src/lib/accounts/email-challenge-repo.postgres.test.ts.
 // The runner creates a private local cluster; no .env or production DB is used.
-const migrations = ['20261214190822_auth_rate_limit.sql', '20261214191107_email_sign_in_challenge.sql']
+const migrations = ['20261214190822_auth_rate_limit.sql', '20261214191107_email_sign_in_challenge.sql',
+    '20261214220257_account_pruning_indexes.sql']
     .map(name => readFileSync(new URL(`../../../db-migrations/${name}`, import.meta.url), 'utf8'));
 
 const SCHEMA = 'email_challenge_test';
@@ -30,7 +31,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('EmailChallenge agains
         await pool.query(`INSERT INTO "User" (id) VALUES ('u1') ON CONFLICT DO NOTHING`);
         for (const migration of migrations) await pool.query(migration);
         // Idempotent: a re-run must not fail on the table, policy or grants.
-        await pool.query(migrations[1]);
+        for (const migration of migrations) await pool.query(migration);
         query.mockImplementation((sql: string, values?: unknown[]) => pool.query(sql, values));
     });
     afterAll(async () => {
@@ -68,6 +69,21 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('EmailChallenge agains
             .toEqual({ ok: false, reason: 'used' });
     });
 
+    it('another account cannot use a change link or spend any code attempts', async () => {
+        const { challengeId, code, linkToken } = await createEmailChallenge({ purpose: 'email_change', email, userId: 'u1' });
+        const wrong = code === '000000' ? '111111' : '000000';
+        for (const proof of [
+            { kind: 'code', secret: wrong }, { kind: 'code', secret: code }, { kind: 'link', secret: linkToken },
+        ] as const) {
+            expect(await consumeEmailChallenge(challengeId, proof, 'email_change', 'u2'))
+                .toEqual({ ok: false, reason: 'unknown' });
+        }
+        expect(await rowOf(challengeId)).toMatchObject({ consumed_at: null, failed_attempts: 0 });
+        const link = { kind: 'link', secret: linkToken } as const;
+        expect(await consumeEmailChallenge(challengeId, link, 'email_change', 'u1')).toMatchObject({ ok: true });
+        expect(await consumeEmailChallenge(challengeId, link, 'email_change', 'u2')).toEqual({ ok: false, reason: 'unknown' });
+    });
+
     it('a challenge of another purpose reads as unknown and is left untouched', async () => {
         const { challengeId, code, linkToken } = await createEmailChallenge({ purpose: 'email_change', email, userId: 'u1' });
 
@@ -81,7 +97,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('EmailChallenge agains
         expect(row.consumed_at).toBeNull();
         expect(row.failed_attempts).toBe(0);
 
-        expect(await consumeEmailChallenge(challengeId, { kind: 'code', secret: code }, 'email_change'))
+        expect(await consumeEmailChallenge(challengeId, { kind: 'code', secret: code }, 'email_change', 'u1'))
             .toEqual({ ok: true, purpose: 'email_change', email: 'rider@example.com', userId: 'u1' });
     });
 

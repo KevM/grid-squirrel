@@ -28,7 +28,7 @@ function isUniqueViolation(error: unknown): boolean {
  */
 async function matchExistingOnce(email: string): Promise<AccountForEmail | null> {
     const confirmed = await new UserRepo().getByConfirmedEmail(email);
-    if (confirmed) return { userId: confirmed.id, match: 'confirmed_email' };
+    if (confirmed) return { userId: confirmed.id, match: confirmed.is_active === true ? 'confirmed_email' : 'inactive' };
     const { rows } = await pool.query<{ id: string; match: 'inactive' | 'tesla_email' }>(`
         WITH candidate AS (
             SELECT id, is_active FROM "User"

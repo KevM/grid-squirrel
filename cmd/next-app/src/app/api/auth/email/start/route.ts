@@ -50,7 +50,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     const response = json({ challengeId: result.challengeId });
     const cookie = { httpOnly: true, secure: isSecureRequest(request), maxAge: CALLBACK_COOKIE_SECONDS, path: '/', sameSite: 'lax' } as const;
     const path = typeof callback === 'string' && callback.length <= MAX_CALLBACK_LENGTH ? safeCallbackPath(callback) : null;
-    if (path) response.cookies.set('email_callback', path, cookie);
+    response.cookies.set('email_callback', path ?? '', path ? cookie : { ...cookie, maxAge: 0 });
     return response;
 }
 

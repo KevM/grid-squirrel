@@ -12,8 +12,8 @@ Server-side pieces of emailed sign-in and email change. The sign-in flow and its
 - `email-challenge-repo.ts`: creates and consumes `"EmailChallenge"` rows. A consume is one conditional
   `UPDATE`, so a challenge can be used once even when two requests race. Five wrong codes end it.
   Creating a challenge also deletes challenges and `"AuthRateLimit"` rows older than a day.
-  An optional `expectedPurpose` is part of the `WHERE`: a challenge of the other purpose reads as
-  `unknown` and is left untouched, so the sign-in route cannot burn an email-change challenge or the reverse.
+  The update and status lookup both match purpose and account ID. A different account or purpose
+  reads as `unknown` and leaves the challenge and attempt count untouched.
 - `parse-challenge-proof.ts`: reads `{ challengeId, code? | token? }` from a verify request body; shared by
   `/api/auth/email/verify` and `/api/account/email/verify`.
 

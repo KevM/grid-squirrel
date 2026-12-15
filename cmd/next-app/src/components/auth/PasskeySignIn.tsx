@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { WebAuthnAbortService, browserSupportsWebAuthn, browserSupportsWebAuthnAutofill } from '@simplewebauthn/browser';
 import { Button } from '@/components/ui/Button';
 import { safeNextPath } from './copy';
-import { signInWithPasskey } from './passkey-client';
+import { requestSignInOptions, signInWithPasskey } from './passkey-client';
 
 interface PasskeySignInProps {
     /** The page the person was heading to; passkey sign-in lands there instead of /account. */
@@ -24,6 +24,8 @@ export function PasskeySignIn({ callback }: PasskeySignInProps) {
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const finishing = useRef(false);
+    const manualStarted = useRef(false);
+    const pendingOptions = useRef<ReturnType<typeof requestSignInOptions> | null>(null);
 
     const handle = (result: Awaited<ReturnType<typeof signInWithPasskey>>): void => {
         if (result.ok) {
@@ -38,10 +40,15 @@ export function PasskeySignIn({ callback }: PasskeySignInProps) {
         if (!supported) return;
         let mounted = true;
         void (async () => {
-            if (!(await browserSupportsWebAuthnAutofill()) || !mounted) return;
-            const result = await signInWithPasskey(true, () => mounted);
+            const canAutofill = () => mounted && !manualStarted.current;
+            if (!(await browserSupportsWebAuthnAutofill()) || !canAutofill()) return;
+            // Each response sets the same challenge cookie. Hand the button this request
+            // while it is in flight so a late response cannot overwrite its challenge.
+            const options = requestSignInOptions().finally(() => { pendingOptions.current = null; });
+            pendingOptions.current = options;
+            const result = await signInWithPasskey(true, options, canAutofill);
             // A cancelled or ended autofill says nothing and must not wipe an error the button showed.
-            if (mounted && (result.ok || result.message)) handle(result);
+            if (canAutofill() && (result.ok || result.message)) handle(result);
         })();
         return () => {
             mounted = false;
@@ -54,12 +61,13 @@ export function PasskeySignIn({ callback }: PasskeySignInProps) {
     if (!supported) return null;
 
     const press = async () => {
-        if (finishing.current) return;
+        if (finishing.current || busy) return;
+        manualStarted.current = true;
         // The waiting autofill ceremony must not collide with this one.
         WebAuthnAbortService.cancelCeremony();
         setBusy(true);
         setError(null);
-        const result = await signInWithPasskey(false);
+        const result = await signInWithPasskey(false, pendingOptions.current ?? requestSignInOptions());
         handle(result);
         if (!result.ok) setBusy(false);
     };

@@ -10,7 +10,8 @@ When starting fresh work in this repo, check this file. If a session begins some
 
 Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after merge:
 
-- [ ] Vercel Preview env: `ACCOUNTS_SIGN_IN=on`, `WEBAUTHN_RP_ID=pwusagebeta.fm.rodeo`, and `EMAIL_ALLOWLIST` with the testers' addresses. Then redeploy beta.
+- [ ] After the old production deployment stops serving requests, check `SELECT count(*) FROM "User" WHERE email IS NOT NULL AND email_verified_at IS NULL`. Both email migrations run before deployment. If the count is nonzero, inspect the rows and rerun [the idempotent cleanup](cmd/next-app/db-migrations/20261214214706_user_tesla_email_rerun.sql) before enabling email sign-in.
+- [ ] Test beta on `pwusagebeta.fm.rodeo` with the Preview allowlist. The account switch and passkey host are configured for Preview.
 - [ ] Resend: create a segment "Grid Squirrel users". GitHub secrets: `RESEND_FULL_ACCESS_KEY` (a full-access key, GitHub only) and `RESEND_SEGMENT_ID`. Run the "Sync Resend contacts" workflow once by hand.
 - [ ] Production stays off: set nothing there until piece 6. At launch, also create the three account monitors in `docs/operations/observability.md`.
 

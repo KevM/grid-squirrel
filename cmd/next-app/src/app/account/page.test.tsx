@@ -51,10 +51,11 @@ describe('/account', () => {
         expect(mocks.resolveReauthReason).toHaveBeenCalledWith({ requireTesla: false });
     });
 
-    it('asks a signed-out visitor to sign in', async () => {
-        mocks.resolveReauthReason.mockResolvedValue('signed-out');
+    it.each(['signed-out', 'session-expired'])('offers both sign-in methods when %s', async reason => {
+        mocks.resolveReauthReason.mockResolvedValue(reason);
         render(await AccountPage());
-        expect(screen.getByText('Sign in to continue')).toBeTruthy();
+        expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount');
+        expect(screen.getByRole('link', { name: 'Sign in with Tesla' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
         expect(mocks.getById).not.toHaveBeenCalled();
     });
 

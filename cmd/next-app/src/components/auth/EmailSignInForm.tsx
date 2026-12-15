@@ -91,16 +91,22 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
         let navigating = false;
         try {
             const { status, body } = await postJson(routes.verify, { challengeId, code });
-            if (status === 200) {
-                navigating = true;
+            if (status === 200 && changing) {
+                // Refresh keeps this form mounted on /account.
+                setStep('email');
+                setEmail('');
+                setChallengeId(null);
+                router.refresh();
+            } else if (status === 200) {
                 router.push(safeNextPath(body.next));
-                if (changing) router.refresh();
+                navigating = true;
             } else {
                 setError(verifyErrorMessage(body.error, body.retryAfter));
                 setCodeAttempt(attempt => attempt + 1);
             }
         } catch {
             setError(UNAVAILABLE_MESSAGE);
+            setCodeAttempt(attempt => attempt + 1);
         } finally {
             verifying.current = false;
             // On success the buttons stay disabled while the page changes.

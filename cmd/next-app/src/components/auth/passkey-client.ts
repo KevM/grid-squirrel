@@ -25,27 +25,29 @@ async function readJson<T>(response: Response): Promise<T> {
     return (await response.json().catch(() => ({}))) as T;
 }
 
-/**
- * Signs in with a passkey: fetches options, asks the browser (`autofill` uses the email field's
- * conditional UI, which waits for the person to choose) and verifies the answer.
- */
-export async function signInWithPasskey(autofill: boolean, shouldContinue: () => boolean = () => true): Promise<PasskeyResult<{ next: string | undefined }>> {
-    let optionsJSON: PublicKeyCredentialRequestOptionsJSON;
+export async function requestSignInOptions(): Promise<PasskeyResult<{ optionsJSON: PublicKeyCredentialRequestOptionsJSON }>> {
     try {
         const response = await post('/api/auth/passkey/options');
         if (!response.ok) {
-            // Autofill runs unasked, so it stays quiet; the button explains.
-            if (autofill) return { ok: false, message: null };
             const body = await readJson<{ retryAfter?: string }>(response);
             return { ok: false, message: response.status === 429 ? verifyErrorMessage('retry_later', body.retryAfter) : UNAVAILABLE_MESSAGE };
         }
-        optionsJSON = await readJson<PublicKeyCredentialRequestOptionsJSON>(response);
+        return { ok: true, optionsJSON: await readJson<PublicKeyCredentialRequestOptionsJSON>(response) };
     } catch {
-        return { ok: false, message: autofill ? null : UNAVAILABLE_MESSAGE };
+        return { ok: false, message: UNAVAILABLE_MESSAGE };
     }
+}
 
-    // The page may have gone while options were loading.
+/** Autofill and the button can share a pending request. Only the active ceremony may use it. */
+export async function signInWithPasskey(
+    autofill: boolean,
+    pending: ReturnType<typeof requestSignInOptions>,
+    shouldContinue: () => boolean = () => true,
+): Promise<PasskeyResult<{ next: string | undefined }>> {
+    const options = await pending;
     if (!shouldContinue()) return { ok: false, message: null };
+    if (!options.ok) return autofill ? { ok: false, message: null } : options;
+    const { optionsJSON } = options;
 
     let credential: Awaited<ReturnType<typeof startAuthentication>>;
     try {
@@ -54,6 +56,7 @@ export async function signInWithPasskey(autofill: boolean, shouldContinue: () =>
         return { ok: false, message: isCancelled(error) ? null : PASSKEY_FAILED_MESSAGE };
     }
 
+    if (!shouldContinue()) return { ok: false, message: null };
     try {
         const response = await post('/api/auth/passkey/verify', credential);
         const body = await readJson<{ next?: string; error?: string; retryAfter?: string }>(response);

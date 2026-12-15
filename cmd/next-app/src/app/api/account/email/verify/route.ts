@@ -63,7 +63,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     const { challengeId, proof } = parsed;
     const account = accountFingerprint(user.id);
 
-    const consumed = await consumeEmailChallenge(challengeId, proof, 'email_change');
+    const consumed = await consumeEmailChallenge(challengeId, proof, 'email_change', user.id);
     if (!consumed.ok) {
         logEvent('warn', 'auth.email.change-failed', { proof: proof.kind, reason: consumed.reason, account });
         return json({ error: consumed.reason === 'unknown' ? 'expired' : consumed.reason }, 400);

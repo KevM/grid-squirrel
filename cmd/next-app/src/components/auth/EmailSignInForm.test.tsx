@@ -81,6 +81,11 @@ describe('EmailSignInForm verify', () => {
         expect((await screen.findByRole('alert')).textContent).toBe(UNAVAILABLE);
         expect(screen.getByRole('button', { name: 'Resend code' }).getAttribute('aria-disabled')).toBeNull();
         expect(screen.getByRole('button', { name: 'Use a different email' }).getAttribute('aria-disabled')).toBeNull();
+        expect((screen.getByLabelText('Sign-in code') as HTMLInputElement).value).toBe('');
+        fetchMock.mockResolvedValueOnce(json({ next: '/account' }));
+        typeCode('123456');
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/account'));
+        expect(verifyCalls()).toHaveLength(2);
     });
 
     it('shows the unavailable message and re-enables the send button when the start request rejects', async () => {
@@ -150,7 +155,11 @@ describe('EmailSignInForm purpose="email_change"', () => {
         expect(startInit?.body).toBe(JSON.stringify({ email: 'new@example.com' }));
 
         typeCode('123456', 'Confirmation code');
-        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/account'));
+        const email = await screen.findByLabelText('Email') as HTMLInputElement;
+        expect(email.value).toBe('');
+        expect(screen.queryByLabelText('Confirmation code')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Email me a confirmation code' }).getAttribute('aria-disabled')).toBeNull();
+        expect(mocks.push).not.toHaveBeenCalled();
         const [verifyUrl, verifyInit] = fetchMock.mock.calls[1];
         expect(verifyUrl).toBe('/api/account/email/verify');
         expect(verifyInit?.body).toBe(JSON.stringify({ challengeId: 'chal-2', code: '123456' }));

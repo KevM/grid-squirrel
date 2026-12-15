@@ -96,6 +96,32 @@ describe('passkey sign-in', () => {
         expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
     });
 
+    it('hands pending autofill options to the button without racing challenge cookies', async () => {
+        let release!: (response: Response) => void;
+        serverOk();
+        fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve; }));
+        render(<EmailSignInForm passkeysAvailable />);
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
+        release(json(OPTIONS));
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/account'));
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/auth/passkey/options', '/api/auth/passkey/verify']);
+        expect(mocks.startAuthentication).toHaveBeenCalledTimes(1);
+        expect(mocks.startAuthentication).toHaveBeenCalledWith({ optionsJSON: OPTIONS, useBrowserAutofill: false });
+    });
+
+    it('skips late autofill support when a manual sign-in has started', async () => {
+        let release!: (supported: boolean) => void;
+        mocks.supportsAutofill.mockReturnValue(new Promise<boolean>(resolve => { release = resolve; }));
+        serverOk();
+        render(<EmailSignInForm passkeysAvailable />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }));
+        release(true);
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/account'));
+        expect(mocks.startAuthentication).toHaveBeenCalledTimes(1);
+        expect(mocks.startAuthentication).toHaveBeenCalledWith({ optionsJSON: OPTIONS, useBrowserAutofill: false });
+    });
+
     it('ends the waiting autofill ceremony when the button is pressed, then signs in', async () => {
         mocks.startAuthentication.mockImplementationOnce(() => new Promise(() => undefined));
         serverOk();

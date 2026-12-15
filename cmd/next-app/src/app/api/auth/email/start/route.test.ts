@@ -82,9 +82,11 @@ describe('POST /api/auth/email/start', () => {
         expect(response.cookies.get('email_callback')).toMatchObject({ value: '/dashboard', httpOnly: true, maxAge: 900 });
     });
 
-    it('drops an unsafe callback', async () => {
-        const response = await POST(post({ email: ADDRESS, callback: '//evil.example' }));
-        expect(response.cookies.get('email_callback')).toBeUndefined();
+    it.each([undefined, '//evil.example'])('clears an abandoned callback when the new callback is %s', async callback => {
+        const request = post({ email: ADDRESS, callback });
+        request.cookies.set('email_callback', '/dashboard');
+        const response = await POST(request);
+        expect(response.cookies.get('email_callback')).toMatchObject({ value: '', maxAge: 0 });
     });
 
     it("returns 429 with retryAfter when Resend's daily quota is exceeded", async () => {

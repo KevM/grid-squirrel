@@ -29,7 +29,7 @@ export default observePage('/account', async function AccountPage() {
     const reason = await resolveReauthReason({ requireTesla: false });
     if (reason) {
         if (reason === 'signed-out') logSessionRejection('missing-cookie');
-        return <SignInRequired reason={reason} callbackPath="/account" />;
+        return <SignInRequired reason={reason} callbackPath="/account" offerEmail />;
     }
 
     const currentUser = await getCurrentUser();
