@@ -160,6 +160,24 @@ describe('Resend contact requests', () => {
         status: 429, headers: { 'retry-after': String(seconds) },
     });
 
+    it('reports the provider code for a failed list without including the response message', async () => {
+        const { deps } = setup(Response.json({ name: 'invalid_api_key', message: 'private@example.com' }, { status: 403 }));
+        await expect(deps.listSegmentContacts()).rejects.toMatchObject({ name: 'invalid_api_key', message: 'invalid_api_key' });
+    });
+
+    it('reports only operation and safe error code for individual failures', async () => {
+        const { deps } = setup(
+            Response.json({ data: [{ id: 'gone', email: 'gone@example.com' }], has_more: false }),
+            Response.json({ name: 'validation_error', message: 'private@example.com' }, { status: 422 }),
+            Response.json({ name: 'unexpected@example.com' }, { status: 500 }),
+        );
+        const onFailure = vi.fn();
+        const result = syncResendContacts({ ...deps, listConfirmedEmails: async () => ['new@example.com'], onFailure });
+        await vi.runAllTimersAsync();
+        expect(await result).toMatchObject({ failed: 2 });
+        expect(onFailure.mock.calls).toEqual([['add', 'validation_error'], ['remove', 'unknown_error']]);
+    });
+
     it('paces all pages, lookups, links, creations and deletions without updating existing opt-outs', async () => {
         const { requests, deps } = setup(
             Response.json({ data: [{ email: 'gone@example.com', id: 'gone' }], has_more: true }),

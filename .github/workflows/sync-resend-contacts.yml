@@ -1,7 +1,7 @@
 name: Sync Resend contacts
 
 # Daily: keeps the Resend segment in step with confirmed, active accounts.
-# Logic lives in cmd/next-app/src/lib/email/contact-sync.ts; the script prints counts only.
+# Logic lives in cmd/next-app/src/lib/email/contact-sync.ts; the script prints counts and error codes.
 # A failed run notifies through GitHub's default failure email.
 on:
   schedule:

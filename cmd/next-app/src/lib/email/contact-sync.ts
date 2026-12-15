@@ -30,7 +30,16 @@ export class ContactRemovalsBlocked extends Error {
     }
 }
 
+// Never forward response messages or arbitrary exception names into Actions logs.
+class ContactRequestError extends Error {
+    constructor(code: string) {
+        super(/^[a-z][a-z_]{0,63}$/.test(code) ? code : 'unknown_error');
+        this.name = this.message;
+    }
+}
+
 export interface ContactSyncDeps {
+    onFailure?(operation: 'add' | 'remove', code: string): void;
     listConfirmedEmails(): Promise<string[]>;
     listSegmentContacts(): Promise<SegmentContact[]>;
     addContact(email: string): Promise<void>;
@@ -84,8 +93,9 @@ export async function syncResendContacts(deps: ContactSyncDeps): Promise<Contact
         try {
             await deps.addContact(email);
             result.added += 1;
-        } catch {
+        } catch (error) {
             result.failed += 1;
+            deps.onFailure?.('add', error instanceof ContactRequestError ? error.name : 'unknown_error');
         }
     }
 
@@ -93,8 +103,9 @@ export async function syncResendContacts(deps: ContactSyncDeps): Promise<Contact
         try {
             await deps.removeContact(id);
             result.removed += 1;
-        } catch {
+        } catch (error) {
             result.failed += 1;
+            deps.onFailure?.('remove', error instanceof ContactRequestError ? error.name : 'unknown_error');
         }
     }
 
@@ -128,10 +139,10 @@ export function resendContactDeps(resend: Resend, segmentId: string): Omit<Conta
                 const { data, error } = await request(() => contacts.list({
                     segmentId, limit: 100, ...(after ? { after } : {}),
                 }));
-                if (error) throw new Error(error.name);
+                if (error) throw new ContactRequestError(error.name);
                 for (const { email, id } of data.data) existing.push({ email, id });
                 if (!data.has_more) return existing;
-                if (data.data.length === 0) throw new Error('Incomplete contact page');
+                if (data.data.length === 0) throw new ContactRequestError('incomplete_contact_page');
                 after = data.data[data.data.length - 1].id;
             }
         },
@@ -139,15 +150,15 @@ export function resendContactDeps(resend: Resend, segmentId: string): Omit<Conta
             // Only create a new contact on an explicit miss. Linking by ID preserves opt-outs.
             // The SDK interpolates this value directly into the URL path.
             const found = await request(() => contacts.get({ email: encodeURIComponent(email) }));
-            if (found.error && found.error.name !== 'not_found') throw new Error(found.error.name);
+            if (found.error && found.error.name !== 'not_found') throw new ContactRequestError(found.error.name);
             const { error } = found.data
                 ? await request(() => contacts.segments.add({ contactId: found.data.id, segmentId }))
                 : await request(() => contacts.create({ email, segments: [{ id: segmentId }] }));
-            if (error) throw new Error(error.name);
+            if (error) throw new ContactRequestError(error.name);
         },
         async removeContact(id) {
             const { error } = await request(() => contacts.remove({ id }));
-            if (error) throw new Error(error.name);
+            if (error) throw new ContactRequestError(error.name);
         },
     };
 }

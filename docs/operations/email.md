@@ -34,8 +34,8 @@ A daily GitHub workflow (`.github/workflows/sync-resend-contacts.yml`, 10:17 UTC
 `scripts/sync-resend-contacts.ts`. It reads confirmed addresses of active accounts from the production
 database and makes the "Grid Squirrel users" segment match: new addresses are added, and a contact whose
 account is gone is deleted, even if it had unsubscribed (a deleted account leaves nothing behind). A contact
-that stays is never touched, so its unsubscribed state is kept. It prints counts only (`added`, `removed`,
-`kept`, `failed`). Needs the `RESEND_FULL_ACCESS_KEY`, `RESEND_SEGMENT_ID` and `DATABASE_URL` secrets. Logic and
+that stays is never touched, so its unsubscribed state is kept. It prints counts (`added`, `removed`,
+`kept`, `failed`) and reports the operation and error code for failed contacts. Addresses and provider messages stay out of the log. Needs the `RESEND_FULL_ACCESS_KEY`, `RESEND_SEGMENT_ID` and `DATABASE_URL` secrets. Logic and
 tests: `src/lib/email/contact-sync.ts`.
 
 The sync spaces Resend calls at least 550 ms apart to leave capacity for sign-in emails. On

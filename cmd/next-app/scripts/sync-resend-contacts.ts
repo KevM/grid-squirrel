@@ -6,7 +6,7 @@
  * Needs RESEND_FULL_ACCESS_KEY, RESEND_SEGMENT_ID and DATABASE_URL. RESEND_API_KEY
  * (sending-only) is never read here: contact deletion needs a full-access key.
  *
- * Prints counts only, never an address. Exits 1 when any call failed.
+ * Prints counts and error codes, never an address. Exits 1 when any call failed.
  */
 import './bootstrap-env';
 import { Resend } from 'resend';
@@ -43,6 +43,7 @@ async function main(): Promise<number> {
     const result = await syncResendContacts({
         listConfirmedEmails,
         ...resendContactDeps(resend, segmentId),
+        onFailure: (operation, code) => console.error(`sync-resend-contacts: ${operation} failed (${code})`),
     });
 
     console.log(
