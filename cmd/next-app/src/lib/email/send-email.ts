@@ -25,7 +25,7 @@ export type SendEmailResult =
  * The SDK sets no fetch timeout. Sign-in waits on this call, so a stalled connection must
  * become `failed` long before Vercel's 60 s function cap.
  */
-export const SEND_TIMEOUT_MS = 10_000;
+export const SEND_TIMEOUT_MS = 8_000;
 
 /** Resend's free-plan quotas reset at fixed UTC boundaries. Other error names are not quota errors. */
 export function quotaRetryAfter(errorName: string, now: Date): Date | undefined {
@@ -41,6 +41,14 @@ export function quotaRetryAfter(errorName: string, now: Date): Date | undefined 
 export async function sendEmail(message: OutgoingEmail, now: Date = new Date()): Promise<SendEmailResult> {
     const { category } = message;
     const to = normalizeEmailAddress(message.to);
+
+    // Defense in depth: no header field ever carries a line break.
+    for (const [field, value] of [['to', to], ['subject', message.subject]] as const) {
+        if (/[\r\n]/.test(value)) {
+            logEvent('error', 'email.send.failed', { category, errorName: 'invalid_header', field });
+            return { status: 'failed' };
+        }
+    }
 
     if (!mayEmail(to)) {
         logEvent('info', 'email.send.suppressed', { category });

@@ -72,6 +72,20 @@ describe('oauth validation', () => {
         expect(validateRedirectUri('data:text/html,hi').ok).toBe(false);
     });
 
+    // Both domains serve the app during the move (and the old one redirects after it), so a
+    // client must not register either as its destination, whichever NEXT_PUBLIC_APP_URL names.
+    it.each(['https://pwusage.fm.rodeo', 'https://gridsquirrel.app'])('rejects both production origins when the app is %s', (appUrl) => {
+        vi.stubEnv('NEXT_PUBLIC_APP_URL', appUrl);
+        try {
+            for (const uri of ['https://pwusage.fm.rodeo/oauth/cb', 'https://gridsquirrel.app/oauth/cb', 'https://GridSquirrel.app/cb', 'https://www.gridsquirrel.app/cb']) {
+                expect(validateRedirectUri(uri).ok, uri).toBe(false);
+            }
+            expect(validateRedirectUri('https://claude.ai/api/mcp/auth_callback').ok).toBe(true);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
     it("rejects PWUsage's own origin and app scheme, network and opaque schemes", () => {
         vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://pwusage.fm.rodeo');
         try {

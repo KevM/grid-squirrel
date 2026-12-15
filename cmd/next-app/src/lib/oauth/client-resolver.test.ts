@@ -22,6 +22,18 @@ describe('client-resolver', () => {
         }
     });
 
+    it.each(['https://pwusage.fm.rodeo', 'https://gridsquirrel.app'])('refuses both production hosts as a CIMD client_id when the app is %s', (appUrl) => {
+        vi.stubEnv('NEXT_PUBLIC_APP_URL', appUrl);
+        try {
+            for (const id of ['https://pwusage.fm.rodeo/client.json', 'https://gridsquirrel.app/client.json', 'https://www.gridsquirrel.app/client.json']) {
+                expect(isCimdClientId(id), id).toBe(false);
+            }
+            expect(isCimdClientId('https://agent.example.com/client.json')).toBe(true);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
     it('blocks IPv6 Teredo, IETF/benchmarking and discard ranges, in any spelling', () => {
         for (const ip of ['2001:0:4136:e378:8000:63bf:3fff:fdd2', '2001:2::1', '2001:1ff::1', '100::1', '0:0:0:0:0:0:0:1', '0:0:0:0:0:ffff:127.0.0.1', '::FFFF:10.0.0.1']) {
             expect(isBlockedIpAddress(ip), ip).toBe(true);

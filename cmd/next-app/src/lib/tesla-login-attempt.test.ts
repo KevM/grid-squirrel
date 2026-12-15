@@ -35,17 +35,18 @@ describe('login attempt validation', () => {
         vi.advanceTimersByTime(600_001);
         expect(readLoginAttempt(JSON.stringify(valid))).toBeUndefined();
     });
-    it('keeps a known teslaApp and reads an unknown one as undefined', () => {
+    it('keeps a known teslaApp and an absent one (attempts from before multi-app support)', () => {
         vi.useFakeTimers();
         const valid = { nonce: 'a'.repeat(32), loginId: '9b47b05a-3f0b-498e-b604-9e43fa7df015', expiresAt: Date.now() + 600_000 };
         expect(readLoginAttempt(JSON.stringify({ ...valid, teslaApp: 'tesla:gridsquirrel' }))?.teslaApp).toBe('tesla:gridsquirrel');
-        const unknown = readLoginAttempt(JSON.stringify({ ...valid, teslaApp: 'x' }));
-        expect(unknown).toMatchObject({ nonce: valid.nonce, loginId: valid.loginId });
-        expect(unknown?.teslaApp).toBeUndefined();
+        const legacy = readLoginAttempt(JSON.stringify(valid));
+        expect(legacy).toMatchObject({ nonce: valid.nonce, loginId: valid.loginId });
+        expect(legacy?.teslaApp).toBeUndefined();
     });
-    it('unknown teslaApp in the cookie reads as undefined', () => {
+    // Every other bad field rejects the cookie; an unknown app must not silently become the legacy app.
+    it.each(['x', 'tesla:other', '', 7, null])('rejects an attempt whose teslaApp is %j', (teslaApp) => {
         vi.useFakeTimers();
         const valid = { nonce: 'a'.repeat(32), loginId: '9b47b05a-3f0b-498e-b604-9e43fa7df015', expiresAt: Date.now() + 600_000 };
-        expect(readLoginAttempt(JSON.stringify({ ...valid, teslaApp: 7 }))?.teslaApp).toBeUndefined();
+        expect(readLoginAttempt(JSON.stringify({ ...valid, teslaApp }))).toBeUndefined();
     });
 });

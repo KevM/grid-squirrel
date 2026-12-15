@@ -55,7 +55,10 @@ export function readLoginAttempt(value: string | undefined): TeslaLoginAttempt |
         for (const key of ['callback', 'mobileAttemptId', 'mobileChallenge', 'mobileState']) {
             if (attempt[key] !== undefined && typeof attempt[key] !== 'string') return undefined;
         }
-        return { ...(attempt as unknown as TeslaLoginAttempt), teslaApp: parseTeslaAppId(attempt.teslaApp) };
+        // Absent means an attempt from before multi-app support; anything else must be a known app.
+        const teslaApp = parseTeslaAppId(attempt.teslaApp);
+        if (attempt.teslaApp !== undefined && !teslaApp) return undefined;
+        return { ...(attempt as unknown as TeslaLoginAttempt), teslaApp };
     } catch {
         return undefined;
     }

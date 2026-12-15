@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { getAppBaseUrl } from '../url-utils';
+import { isOwnHostname } from '../own-hosts';
 import { mcpServerUrl } from '../mcp/server-url';
 import { OAUTH_SCOPES, type OAuthScope } from './types';
 
@@ -45,9 +45,9 @@ export function validateRedirectUri(raw: string): { ok: true; uri: string } | { 
     if (FORBIDDEN_SCHEMES.has(parsed.protocol)) return { ok: false, error: 'Forbidden redirect_uri scheme' };
     if (parsed.protocol === 'https:') {
         if (!parsed.hostname) return { ok: false, error: 'Missing host' };
-        // A code sent to PWUsage itself has no client to receive it; at best it
-        // makes the consent screen show PWUsage as the destination.
-        if (parsed.origin === appOrigin()) return { ok: false, error: 'redirect_uri must not be Grid Squirrel itself' };
+        // A code sent to Grid Squirrel itself has no client to receive it; at best it
+        // makes the consent screen show Grid Squirrel as the destination. Either domain.
+        if (isOwnHostname(parsed.hostname)) return { ok: false, error: 'redirect_uri must not be Grid Squirrel itself' };
         return { ok: true, uri: raw };
     }
     if (parsed.protocol === 'http:') {
@@ -76,14 +76,6 @@ const LOOPBACK_PORT_RE = /^(http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])):\d+(?=[
 export function isRegisteredRedirectUri(registered: readonly string[], requested: string): boolean {
     const withoutPort = (uri: string) => uri.replace(LOOPBACK_PORT_RE, '$1');
     return registered.some(uri => withoutPort(uri) === withoutPort(requested));
-}
-
-function appOrigin(): string | null {
-    try {
-        return new URL(getAppBaseUrl()).origin;
-    } catch {
-        return null;
-    }
 }
 
 export function parseRequestedScopes(

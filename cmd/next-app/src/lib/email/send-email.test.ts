@@ -151,6 +151,18 @@ describe('sendEmail', () => {
         await expect(sendEmail(message, now)).resolves.toEqual({ status: 'failed' });
     });
 
+    // Defense in depth: the SDK sends JSON, but no header field should ever carry a line break.
+    it.each([
+        ['to', { to: 'tester@example.com\r\nBcc: x@example.com' }],
+        ['subject', { subject: 'Hi\nBcc: x@example.com' }],
+    ])('refuses a line break in %s without calling Resend', async (field, override) => {
+        const result = await sendEmail({ ...message, ...override }, now);
+
+        expect(result).toEqual({ status: 'failed' });
+        expect(mocks.send).not.toHaveBeenCalled();
+        expect(mocks.logEvent).toHaveBeenCalledWith('error', 'email.send.failed', { category: 'sign_in', errorName: 'invalid_header', field });
+    });
+
     it('treats a missing RESEND_API_KEY as failed without calling Resend', async () => {
         vi.stubEnv('RESEND_API_KEY', '');
 
