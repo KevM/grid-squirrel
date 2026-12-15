@@ -65,6 +65,11 @@ describe('text color classes', () => {
         expect(linesMatching(/hover:bg-primary\//)).toEqual([]);
     });
 
+    it('give the muted tint a dark-mode surface unless its text stays dark', () => {
+        // The muted tint stays light in dark mode, but the inherited text color turns light there.
+        expect(linesMatching(/(?<![:\w-])bg-bg-muted(?![\w-])/, /dark:bg-|text-gray-900/)).toEqual([]);
+    });
+
     it('do not put primary text on the muted tint', () => {
         expect(linesMatching(/(?<![:\w-])bg-bg-muted [^"'`]*(?<![:\w-])text-primary|hover:text-primary [^"'`]*hover:bg-bg-muted/)).toEqual([]);
     });

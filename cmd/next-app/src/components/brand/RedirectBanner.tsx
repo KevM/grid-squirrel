@@ -43,7 +43,7 @@ export function RedirectBanner() {
     };
 
     return (
-        <div role="status" className="border-b border-secondary bg-bg-muted text-foreground">
+        <div role="status" className="border-b border-secondary bg-bg-muted text-foreground dark:border-slate-700 dark:bg-slate-800">
             <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-3 text-sm">
                 <p>{TRANSITION_COPY.redirectBanner}</p>
                 <Button variant="outline" size="sm" onClick={close}>

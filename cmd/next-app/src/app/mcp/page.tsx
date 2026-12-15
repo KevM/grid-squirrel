@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 
 function ConfigSnippet({ children }: { children: string }) {
     return (
-        <pre className="overflow-x-auto rounded-md border border-border bg-bg-muted p-3 text-xs"><code>{children}</code></pre>
+        <pre className="overflow-x-auto rounded-md border border-border bg-bg-muted p-3 text-xs dark:bg-slate-800"><code>{children}</code></pre>
     );
 }
 

@@ -120,7 +120,7 @@ export default async function NewsPage() {
         };
 
     return (
-        <div className="bg-bg-muted/30">
+        <div className="bg-bg-muted/30 dark:bg-transparent">
             <PageShell maxWidth="lg" padding="relaxed">
                 <PageBreadcrumbs items={[
                     firstBreadcrumb,
