@@ -8,7 +8,7 @@ import { CONNECT_NOTICE_COOKIE } from './accounts/connect-notice-cookie';
 import { accountFingerprint, logEvent } from './observability';
 
 /** How the person proved who they are. Only used for the issuance log today. */
-export type SessionMethod = 'tesla' | 'email' | 'passkey';
+export type SessionMethod = 'tesla' | 'email' | 'passkey' | 'carry-over';
 
 /**
  * The one place that issues the `site_auth` cookie. It never refuses an account

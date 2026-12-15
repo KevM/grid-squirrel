@@ -1,0 +1,46 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getCurrentSession } from '@/lib/auth-checks';
+import {
+    CARRYOVER_NONCE_COOKIE, CARRYOVER_NONCE_MAX_AGE_SECONDS, CARRYOVER_NONCE_PATH,
+    carryoverNext, carryoverRedirect,
+} from '@/lib/accounts/carry-over';
+import { hashCarryoverSecret, newCarryoverSecret } from '@/lib/accounts/session-carryover-repo';
+import {
+    canonicalAppOrigin, CARRY_OVER_ISSUE_PATH, CARRY_OVER_START_PATH, isLegacyHostRequest, legacyAppOrigin,
+} from '@/lib/domain-move';
+import { observeRoute } from '@/lib/observability';
+import { isSecureRequest } from '@/lib/request-security';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * GET /carry-over/start?next=  (new host)
+ * Remembers this browser with a nonce cookie, then asks the old host to vouch for its session.
+ */
+async function handleGET(request: NextRequest): Promise<NextResponse> {
+    const next = carryoverNext(request.nextUrl.searchParams.get('next'));
+    const canonical = canonicalAppOrigin();
+    const legacy = legacyAppOrigin();
+    if (!canonical || !legacy) return carryoverRedirect(new URL(next, request.url));
+
+    if (isLegacyHostRequest(request)) {
+        return carryoverRedirect(new URL(`${CARRY_OVER_START_PATH}?next=${encodeURIComponent(next)}`, canonical));
+    }
+    if (await getCurrentSession()) return carryoverRedirect(new URL(next, canonical));
+
+    const nonce = newCarryoverSecret();
+    const issue = new URL(CARRY_OVER_ISSUE_PATH, legacy);
+    issue.searchParams.set('nonce', hashCarryoverSecret(nonce));
+    issue.searchParams.set('next', next);
+    const response = carryoverRedirect(issue);
+    response.cookies.set(CARRYOVER_NONCE_COOKIE, nonce, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: isSecureRequest(request),
+        path: CARRYOVER_NONCE_PATH,
+        maxAge: CARRYOVER_NONCE_MAX_AGE_SECONDS,
+    });
+    return response;
+}
+
+export const GET = observeRoute('/carry-over/start', handleGET);

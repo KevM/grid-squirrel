@@ -1,0 +1,133 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+
+const mocks = vi.hoisted(() => ({
+    claimCarryover: vi.fn(),
+    issueWebSession: vi.fn(async () => true),
+    logEvent: vi.fn(),
+}));
+
+vi.mock('@/lib/accounts/session-carryover-repo', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/lib/accounts/session-carryover-repo')>();
+    return { ...actual, claimCarryover: mocks.claimCarryover };
+});
+vi.mock('@/lib/web-session', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/lib/web-session')>();
+    return { ...actual, issueWebSession: mocks.issueWebSession };
+});
+vi.mock('@/lib/observability', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/lib/observability')>();
+    return { ...actual, logEvent: mocks.logEvent };
+});
+
+import { hashCarryoverSecret } from '@/lib/accounts/session-carryover-repo';
+import { GET } from './route';
+
+const NEW_HOST = 'https://beta.gridsquirrel.app';
+const OLD_HOST = 'https://pwusagebeta.fm.rodeo';
+const RAW_NONCE = 'raw-nonce-value';
+
+function claimed(overrides: Record<string, unknown> = {}) {
+    return {
+        ok: true, userId: 'user-1', sessionVersion: 7, nonceHash: hashCarryoverSecret(RAW_NONCE), nextPath: '/x', ...overrides,
+    };
+}
+
+function get(cookie: string | null = RAW_NONCE, base = NEW_HOST): Promise<Response> {
+    const headers: Record<string, string> = cookie === null ? {} : { cookie: `carryover_nonce=${cookie}` };
+    return GET(new NextRequest(`${base}/carry-over/finish?code=the-code`, { headers })) as Promise<Response>;
+}
+
+function loggedText(): string {
+    return JSON.stringify(mocks.logEvent.mock.calls);
+}
+
+describe('GET /carry-over/finish', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.issueWebSession.mockResolvedValue(true);
+        vi.stubEnv('NEXT_PUBLIC_APP_URL', NEW_HOST);
+        vi.stubEnv('LEGACY_APP_URL', OLD_HOST);
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('does nothing when the move is off', async () => {
+        vi.stubEnv('LEGACY_APP_URL', '');
+        const response = await get();
+        expect(response.status).toBe(307);
+        expect(mocks.claimCarryover).not.toHaveBeenCalled();
+        expect(mocks.issueWebSession).not.toHaveBeenCalled();
+    });
+
+    it('starts a session when the cookie matches the code', async () => {
+        mocks.claimCarryover.mockResolvedValue(claimed());
+        const response = await get();
+        expect(mocks.claimCarryover).toHaveBeenCalledWith('the-code');
+        expect(mocks.issueWebSession).toHaveBeenCalledWith(
+            'user-1', expect.anything(), 'carry-over', undefined, { continuingSessionVersion: 7 },
+        );
+        expect(response.status).toBe(307);
+        expect(response.headers.get('location')).toBe(`${NEW_HOST}/x`);
+        expect(response.headers.get('set-cookie')).toMatch(/carryover_nonce=;/);
+        expect(response.headers.get('set-cookie')).toMatch(/Max-Age=0/i);
+        expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+        expect(response.headers.get('cache-control')).toBe('no-store');
+        expect(mocks.logEvent).toHaveBeenCalledWith('info', 'accounts.carryover.redeemed', expect.any(Object));
+    });
+
+    it.each([
+        ['missing', null],
+        ['different', 'some-other-nonce'],
+    ])('refuses a %s nonce cookie', async (_label, cookie) => {
+        mocks.claimCarryover.mockResolvedValue(claimed());
+        const response = await get(cookie);
+        expect(mocks.issueWebSession).not.toHaveBeenCalled();
+        expect(response.status).toBe(307);
+        expect(response.headers.get('location')).toBe(`${NEW_HOST}/x`);
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'accounts.carryover.rejected', { reason: 'nonce_mismatch' });
+    });
+
+    it.each(['used', 'expired', 'unknown'])('redirects home without a session when the code is %s', async (reason) => {
+        mocks.claimCarryover.mockResolvedValue({ ok: false, reason });
+        const response = await get();
+        expect(mocks.issueWebSession).not.toHaveBeenCalled();
+        expect(response.status).toBe(307);
+        expect(response.headers.get('location')).toBe(`${NEW_HOST}/`);
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'accounts.carryover.rejected', { reason });
+    });
+
+    it('issues no session cookie when the continued session was revoked', async () => {
+        mocks.claimCarryover.mockResolvedValue(claimed());
+        mocks.issueWebSession.mockResolvedValue(false);
+        const response = await get();
+        expect(response.status).toBe(307);
+        expect(response.headers.get('location')).toBe(`${NEW_HOST}/x`);
+        expect(response.headers.get('set-cookie')).not.toMatch(/site_auth/);
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'accounts.carryover.rejected', { reason: 'stale_session' });
+        expect(mocks.logEvent).not.toHaveBeenCalledWith('info', 'accounts.carryover.redeemed', expect.anything());
+    });
+
+    it('does not claim anything on the old host', async () => {
+        const response = await get(RAW_NONCE, OLD_HOST);
+        expect(mocks.claimCarryover).not.toHaveBeenCalled();
+        expect(response.headers.get('location')).toBe(`${NEW_HOST}/`);
+    });
+
+    it('re-validates the stored next path', async () => {
+        mocks.claimCarryover.mockResolvedValue(claimed({ nextPath: '//evil.example.com' }));
+        const response = await get();
+        expect(response.headers.get('location')).toBe(`${NEW_HOST}/`);
+    });
+
+    it('never logs the code, nonce or path', async () => {
+        mocks.claimCarryover.mockResolvedValue(claimed({ nextPath: '/secret-path' }));
+        await get();
+        await get('wrong');
+        mocks.claimCarryover.mockResolvedValue({ ok: false, reason: 'used' });
+        await get();
+        const text = loggedText();
+        for (const secret of ['the-code', RAW_NONCE, hashCarryoverSecret(RAW_NONCE), '/secret-path']) {
+            expect(text).not.toContain(secret);
+        }
+    });
+});
