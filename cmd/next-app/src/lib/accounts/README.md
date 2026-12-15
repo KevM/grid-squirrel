@@ -26,6 +26,10 @@ Server-side pieces of emailed sign-in and email change. The sign-in flow and its
   A claim is one conditional `UPDATE`; when it matches nothing, a second read returns `used`, `expired` or `unknown`.
   Creating a code also drops rows that expired more than a day ago. The table is in
   `db-migrations/20261215134634_session_carryover.sql` (RLS on, no policy, `service_role` only).
+- `carry-over.ts`: shared pieces of the old-host to new-host session carry-over: the `carryover_nonce` cookie
+  (name, `/carry-over` path, 120 seconds), `carryoverNext` (a `safeCallbackPath` capped at 3072 characters,
+  else `/`) and `carryoverRedirect` (a redirect with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`).
+  The routes are `src/app/carry-over/{start,issue,finish}`; the flow is in `Authentication.md` "Domain move and carry-over".
 
 - `account-email-origin.ts` requires an HTTPS `NEXT_PUBLIC_APP_URL` for deployed account links.
   Local development can use the request origin.
