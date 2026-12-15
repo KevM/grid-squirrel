@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Pool } from 'pg';
 
-const { query } = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock('@/lib/db', () => ({ pool: { query } }));
+const { connect, query } = vi.hoisted(() => ({ connect: vi.fn(), query: vi.fn() }));
+vi.mock('@/lib/db', () => ({ pool: { connect, query } }));
 import {
     consumeWebAuthnChallenge, createWebAuthnChallenge, deletePasskey, ensureUserHandle, getPasskey,
     getPasskeyAccountState, insertPasskey, listPasskeySummaries, recordPasskeyUse,
@@ -30,6 +30,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Passkey tables agains
         await pool.query(migration);
         // Idempotent: a re-run must not fail on tables, indexes or grants.
         await pool.query(migration);
+        connect.mockImplementation(() => pool.connect());
         query.mockImplementation((sql: string, values?: unknown[]) => pool.query(sql, values));
     });
     afterAll(async () => {
@@ -55,6 +56,32 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Passkey tables agains
         expect(await getPasskey('nope')).toBeNull();
     });
 
+    it('concurrent registrations cannot exceed 20 credentials on one account', async () => {
+        for (let i = 0; i < 19; i++) await insertPasskey(passkey(`existing-${i}`));
+        const results = await Promise.all([insertPasskey(passkey('a')), insertPasskey(passkey('b'))]);
+        expect(results.filter(result => result === 'passkey_limit')).toHaveLength(1);
+        expect(await listPasskeySummaries('u1')).toHaveLength(20);
+        expect(await insertPasskey(passkey('other', 'u2'))).toMatchObject({ id: 'other' });
+        await deletePasskey('u1', 'existing-0');
+        expect(await insertPasskey(passkey('new'))).toMatchObject({ id: 'new' });
+    });
+
+    it('rejects a use after deletion and cannot update a replacement owned by another account', async () => {
+        const key = passkey('removed');
+        await insertPasskey(key);
+        await deletePasskey('u1', key.id);
+        expect(await recordPasskeyUse(key, 10)).toBe(false);
+        await insertPasskey(passkey(key.id, 'u2'));
+        expect(await recordPasskeyUse(key, 10)).toBe(false);
+        expect((await getPasskey(key.id))?.counter).toBe(7);
+    });
+
+    it('rechecks the account under lock before inserting a credential', async () => {
+        await pool.query(`UPDATE "User" SET is_active = false WHERE id = 'u1'`);
+        expect(await insertPasskey(passkey('inactive'))).toBeNull();
+        expect(await insertPasskey(passkey('unconfirmed', 'u3'))).toBeNull();
+    });
+
     it('holds counters past 2^31 and refuses a duplicate credential id', async () => {
         await insertPasskey({ ...passkey('cred-a'), counter: 3_000_000_000 });
 
@@ -66,7 +93,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Passkey tables agains
         await insertPasskey(passkey('cred-a'));
         expect((await listPasskeySummaries('u1'))[0].lastUsedAt).toBeNull();
 
-        await recordPasskeyUse('cred-a', 8);
+        expect(await recordPasskeyUse(passkey('cred-a'), 8)).toBe(true);
 
         expect((await getPasskey('cred-a'))?.counter).toBe(8);
         expect((await listPasskeySummaries('u1'))[0].lastUsedAt).toBeInstanceOf(Date);
@@ -94,18 +121,18 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Passkey tables agains
     it('only moves the counter forward but still records the use', async () => {
         await insertPasskey({ ...passkey('cred-a'), counter: 10 });
 
-        await recordPasskeyUse('cred-a', 4);
+        await recordPasskeyUse(passkey('cred-a'), 4);
         expect((await getPasskey('cred-a'))?.counter).toBe(10);
         expect((await listPasskeySummaries('u1'))[0].lastUsedAt).toBeInstanceOf(Date);
 
-        await recordPasskeyUse('cred-a', 11);
+        await recordPasskeyUse(passkey('cred-a'), 11);
         expect((await getPasskey('cred-a'))?.counter).toBe(11);
     });
 
     it('records a use for a synced passkey whose counter stays at 0', async () => {
         await insertPasskey({ ...passkey('cred-a'), counter: 0 });
 
-        await recordPasskeyUse('cred-a', 0);
+        await recordPasskeyUse(passkey('cred-a'), 0);
 
         expect((await listPasskeySummaries('u1'))[0].lastUsedAt).toBeInstanceOf(Date);
     });

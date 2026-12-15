@@ -110,6 +110,32 @@ describe('passkey sign-in', () => {
         expect(mocks.startAuthentication).toHaveBeenCalledWith({ optionsJSON: OPTIONS, useBrowserAutofill: false });
     });
 
+    it('keeps the autofill redirect and prevents another ceremony while verification is pending', async () => {
+        let release!: (response: Response) => void;
+        fetchMock.mockResolvedValueOnce(json(OPTIONS))
+            .mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve; }));
+        render(<EmailSignInForm passkeysAvailable callback="/site/1" />);
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+        const button = screen.getByRole('button', { name: 'Sign in with a passkey' });
+        fireEvent.click(button);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(button.getAttribute('aria-disabled')).toBe('true');
+        release(json({ next: '/account' }));
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/site/1'));
+        expect(mocks.startAuthentication).toHaveBeenCalledTimes(1);
+        expect(mocks.push).toHaveBeenCalledTimes(1);
+    });
+
+    it('allows a manual retry when autofill verification fails', async () => {
+        serverOk();
+        fetchMock.mockResolvedValueOnce(json(OPTIONS)).mockResolvedValueOnce(json({}, 400));
+        render(<EmailSignInForm passkeysAvailable />);
+        expect((await screen.findByRole('alert')).textContent).toBe(FAILED);
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/account'));
+        expect(mocks.startAuthentication).toHaveBeenCalledTimes(2);
+    });
+
     it('skips late autofill support when a manual sign-in has started', async () => {
         let release!: (supported: boolean) => void;
         mocks.supportsAutofill.mockReturnValue(new Promise<boolean>(resolve => { release = resolve; }));

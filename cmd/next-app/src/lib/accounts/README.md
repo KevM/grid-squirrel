@@ -10,7 +10,9 @@ Server-side pieces of emailed sign-in and email change. The sign-in flow and its
   code, and computes the keyed hash (HMAC-SHA256 of `<challengeId>:<secret>`, keyed with `AUTH_SECRET`)
   that is stored in place of either secret.
 - `email-challenge-repo.ts`: creates and consumes `"EmailChallenge"` rows. A consume is one conditional
-  `UPDATE`, so a challenge can be used once even when two requests race. Five wrong codes end it.
+  `UPDATE`, so a challenge can be used once even when two requests race. The fifth wrong code
+  returns `too_many_attempts`. Email changes lock the account during creation so only the latest
+  pending change remains valid. Sign-in requests are independent.
   Creating a challenge also deletes challenges and `"AuthRateLimit"` rows older than a day.
   The update and status lookup both match purpose and account ID. A different account or purpose
   reads as `unknown` and leaves the challenge and attempt count untouched.
@@ -35,10 +37,12 @@ Passkeys (WebAuthn, via `@simplewebauthn/server`):
 - `passkey-repo.ts`: `"Passkey"` and `"WebAuthnChallenge"` rows. Public keys are bytea and counters bigint in
   the table, `Uint8Array` and `number` at this boundary. A challenge is consumed by one conditional `UPDATE`
   (single use, five minutes) and is bound to its purpose and, for registration, the account.
+  Registration locks the account before counting credentials. Sign-in updates the last use only
+  when the credential ID, account and public key still match.
   `"User".webauthn_user_handle` is 32 random bytes drawn on first registration, never the user id.
 - `passkey-service.ts`: registration and sign-in ceremonies. Sign-in failures (unknown credential, bad
-  challenge, bad signature, unusable account) all return `failed`; the true reason is only in the
-  `auth.passkey.failed` event. An account that is inactive or has no confirmed email gets no session.
+  challenge, bad signature, unusable account) all return `failed`. The reason stays in server logs.
+  An account that is inactive or has no confirmed email gets no session.
 - `passkey-http.ts`: the `webauthn_challenge` cookie (challenge id, httpOnly, five minutes) and the shared
   JSON answers for the passkey routes under `/api/account/passkeys` and `/api/auth/passkey`.
 

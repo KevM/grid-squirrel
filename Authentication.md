@@ -615,15 +615,16 @@ every route above answer 404. Production stays off until launch. Tesla sign-in i
 
 **Challenge.** `POST /api/auth/email/start` emails one link and one six-digit code for the same challenge.
 Valid 15 minutes, single use (one conditional `UPDATE`). Both secrets are stored only as HMAC-SHA256
-hashes keyed with `AUTH_SECRET`. Five wrong codes end the challenge; the count is taken atomically under
-the row lock. The link opens `/sign-in/link`, which waits for a button press before it consumes anything
+hashes keyed with `AUTH_SECRET`. The fifth wrong code immediately returns `too_many_attempts` and ends the challenge.
+The database counts guesses under a row lock. The link opens `/sign-in/link`, which waits for a button press before it consumes anything
 (why: `DesignDecisions.md` "Accounts: `tesla_email` apart from `User.email`, and sign-in links that need a button"). An `email_change` challenge carries
 `&p=change` in its link. Both the update and the status lookup require the original purpose and account.
 A mismatch reads as unknown and leaves the challenge and its attempt count untouched.
 
 **Limits** (fixed one-hour windows, counted per hashed subject in `"AuthRateLimit"`; `src/lib/auth-rate-limit.ts`):
 5 sign-in or change emails per address, 20 per IP, 30 code checks per IP, 60 passkey sign-in option
-requests per IP. Over a limit answers 429 with a retry time. A database error fails closed (503); a
+requests per IP and 30 passkey verification requests per IP. Registration options and registration
+completion share a budget of 40 requests per account. Over a limit answers 429 with a retry time. A database error fails closed (503); a
 missing table (deploy before migration) is allowed. Send results never reveal whether an address can
 receive mail: a suppressed or failed send still reports `sent`.
 
@@ -646,12 +647,14 @@ post-sign-in `next` path must pass `sameSitePath` (`src/lib/safe-path.ts`).
 `ACCOUNTS_SIGN_IN=on`, `WEBAUTHN_RP_ID` is set and the request host equals it. On other hosts the passkey
 routes answer 404 and the UI is absent. Credentials are
 bound to the RP ID (beta: its own host; production: the launch host). Only an account with a confirmed email
-can register one. We store the public key, counter and dates, never a secret. Sign-in failures (unknown
-credential, bad challenge, bad signature, unusable account) look identical to the client; the cause is only
-in the `auth.passkey.failed` event. Passkeys can be removed on `/account`; email sign-in keeps working.
+can register one. Each account can store up to 20 passkeys. We store the public key, counter and dates.
+Sign-in failures (unknown credential, bad challenge, bad signature, unusable account) look identical to
+the client. A credential removed before the last-use update cannot start a session. Passkeys can be
+removed on `/account` and email sign-in keeps working.
 
-**Email change.** A signed-in account requests a change; the code goes to the new address, and on success the
-old address gets a notice that does not name the new one.
+**Email change.** Starting a new change expires the same account’s earlier pending changes, including
+their links. Sign-in challenges stay valid. The code goes to the new address. Only an active account
+can complete a change. A previously confirmed address gets a notice that omits the new address.
 
 Events and monitors: [`docs/operations/observability.md`](docs/operations/observability.md).
 

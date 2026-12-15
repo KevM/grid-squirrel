@@ -43,6 +43,7 @@ export async function signInWithPasskey(
     autofill: boolean,
     pending: ReturnType<typeof requestSignInOptions>,
     shouldContinue: () => boolean = () => true,
+    onVerifying?: () => void,
 ): Promise<PasskeyResult<{ next: string | undefined }>> {
     const options = await pending;
     if (!shouldContinue()) return { ok: false, message: null };
@@ -57,6 +58,7 @@ export async function signInWithPasskey(
     }
 
     if (!shouldContinue()) return { ok: false, message: null };
+    onVerifying?.();
     try {
         const response = await post('/api/auth/passkey/verify', credential);
         const body = await readJson<{ next?: string; error?: string; retryAfter?: string }>(response);
@@ -67,15 +69,20 @@ export async function signInWithPasskey(
     }
 }
 
+async function registrationError(response: Response, fallback: string): Promise<PasskeyResult> {
+    const body = await readJson<{ error?: string; retryAfter?: string }>(response);
+    if (response.status === 429) return { ok: false, message: verifyErrorMessage('retry_later', body.retryAfter) };
+    if (body.error === 'no_confirmed_email') return { ok: false, message: NO_CONFIRMED_EMAIL_MESSAGE };
+    if (body.error === 'passkey_limit') return { ok: false, message: 'You have 20 passkeys. Remove one to add another.' };
+    return { ok: false, message: fallback };
+}
+
 /** Registers a passkey for the signed-in account. */
 export async function registerPasskey(): Promise<PasskeyResult> {
     let optionsJSON: PublicKeyCredentialCreationOptionsJSON;
     try {
         const response = await post('/api/account/passkeys/registration-options');
-        if (!response.ok) {
-            const body = await readJson<{ error?: string }>(response);
-            return { ok: false, message: body.error === 'no_confirmed_email' ? NO_CONFIRMED_EMAIL_MESSAGE : UNAVAILABLE_MESSAGE };
-        }
+        if (!response.ok) return registrationError(response, UNAVAILABLE_MESSAGE);
         optionsJSON = await readJson<PublicKeyCredentialCreationOptionsJSON>(response);
     } catch {
         return { ok: false, message: UNAVAILABLE_MESSAGE };
@@ -90,7 +97,7 @@ export async function registerPasskey(): Promise<PasskeyResult> {
 
     try {
         const response = await post('/api/account/passkeys/registration', credential);
-        return response.ok ? { ok: true } : { ok: false, message: PASSKEY_FAILED_MESSAGE };
+        return response.ok ? { ok: true } : registrationError(response, PASSKEY_FAILED_MESSAGE);
     } catch {
         return { ok: false, message: UNAVAILABLE_MESSAGE };
     }

@@ -154,6 +154,8 @@ describe('EmailSignInForm purpose="email_change"', () => {
         expect(startUrl).toBe('/api/account/email');
         expect(startInit?.body).toBe(JSON.stringify({ email: 'new@example.com' }));
 
+        const status = screen.getByRole('status');
+        expect(status.textContent).toBe('');
         typeCode('123456', 'Confirmation code');
         const email = await screen.findByLabelText('Email') as HTMLInputElement;
         expect(email.value).toBe('');
@@ -164,6 +166,9 @@ describe('EmailSignInForm purpose="email_change"', () => {
         expect(verifyUrl).toBe('/api/account/email/verify');
         expect(verifyInit?.body).toBe(JSON.stringify({ challengeId: 'chal-2', code: '123456' }));
         expect(mocks.refresh).toHaveBeenCalled();
+        expect(status.textContent).toBe('Sign-in email updated.');
+        fireEvent.change(email, { target: { value: 'different@example.com' } });
+        expect(status.textContent).toBe('');
         expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/auth/'))).toBe(false);
     });
 });

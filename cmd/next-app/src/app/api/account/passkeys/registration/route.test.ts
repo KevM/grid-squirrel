@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const mocks = vi.hoisted(() => ({ getCurrentUser: vi.fn(), finishRegistration: vi.fn() }));
+const mocks = vi.hoisted(() => ({ checkAuthRateLimit: vi.fn(), getCurrentUser: vi.fn(), finishRegistration: vi.fn() }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
+vi.mock('@/lib/auth-rate-limit', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/lib/auth-rate-limit')>()),
+    checkAuthRateLimit: mocks.checkAuthRateLimit,
+}));
 vi.mock('@/lib/accounts/passkey-service', () => ({ finishRegistration: mocks.finishRegistration }));
 
 import { POST } from './route';
@@ -18,12 +22,28 @@ function post(body: unknown = { id: 'cred-1' }, headers: Record<string, string> 
 describe('POST /api/account/passkeys/registration', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.checkAuthRateLimit.mockResolvedValue({ allowed: true });
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
         mocks.getCurrentUser.mockResolvedValue({ id: 'u1' });
         mocks.finishRegistration.mockResolvedValue({ status: 'ok', passkey: { id: 'cred-1', createdAt: new Date('2026-12-01T00:00:00Z') } });
     });
     afterEach(() => vi.unstubAllEnvs());
+
+    it.each([['rate_limited', 429], ['unavailable', 503]] as const)('blocks %s before processing the ceremony', async (reason, status) => {
+        mocks.checkAuthRateLimit.mockResolvedValue({ allowed: false, reason, retryAfterSeconds: 120 });
+        const response = await POST(post());
+        expect(mocks.checkAuthRateLimit).toHaveBeenCalledWith('passkey_registration_per_account', 'u1');
+        expect(response.status).toBe(status);
+        expect(mocks.finishRegistration).not.toHaveBeenCalled();
+    });
+
+    it('returns the account cap without issuing a new challenge', async () => {
+        mocks.finishRegistration.mockResolvedValue({ status: 'passkey_limit' });
+        const response = await POST(post());
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual({ error: 'passkey_limit' });
+    });
 
     it('returns 404 on a host other than WEBAUTHN_RP_ID', async () => {
         expect((await POST(post(undefined, {}, 'beta.example.com'))).status).toBe(404);

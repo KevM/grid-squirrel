@@ -84,6 +84,28 @@ describe('PasskeyList', () => {
         expect(mocks.startRegistration).toHaveBeenCalledWith({ optionsJSON: { challenge: 'c' } });
     });
 
+    it.each(['registration-options', 'registration'])('explains the passkey cap at %s', async stage => {
+        mocks.startRegistration.mockResolvedValue({ id: 'new' });
+        fetchMock.mockImplementation(async url => url.endsWith(stage)
+            ? json({ error: 'passkey_limit' }, 409)
+            : json({ challenge: 'c' }));
+        render(<PasskeyList initialPasskeys={[FIRST]} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add a passkey' }));
+        expect((await screen.findByRole('alert')).textContent).toBe('You have 20 passkeys. Remove one to add another.');
+    });
+
+    it.each(['registration-options', 'registration'])('shows the retry time when %s is rate limited', async stage => {
+        const retryAfter = '2026-12-15T03:00:00.000Z';
+        const time = new Date(retryAfter).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        mocks.startRegistration.mockResolvedValue({ id: 'new' });
+        fetchMock.mockImplementation(async url => url.endsWith(stage)
+            ? json({ error: 'retry_later', retryAfter }, 429)
+            : json({ challenge: 'c' }));
+        render(<PasskeyList initialPasskeys={[FIRST]} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add a passkey' }));
+        expect((await screen.findByRole('alert')).textContent).toBe(`Too many tries. Try again after ${time}.`);
+    });
+
     it('asks for a confirmed email first when the server says there is none', async () => {
         fetchMock.mockImplementation(async () => json({ error: 'no_confirmed_email' }, 400));
         render(<PasskeyList initialPasskeys={[]} />);

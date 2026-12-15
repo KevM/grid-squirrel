@@ -28,11 +28,25 @@ describe('startEmailChallenge', () => {
         mocks.sendEmail.mockResolvedValue({ status: 'sent', id: 'e1' });
     });
 
-    it.each(['nope', 'a@b', 'a@@b.com', 'a@.', '', `${'a'.repeat(250)}@b.com`])('rejects %s as invalid_email before any call', async (email) => {
+    it.each([
+        'nope', 'a@b', 'a@@b.com', 'a@.', '', 'a b@example.com', 'a@ex ample.com',
+        'a\nb@example.com', 'a\u0000b@example.com', 'a <a@b.com>', 'a,b@b.com',
+        'a@b..com', 'a..b@example.com', '.a@example.com', 'a.@example.com',
+        'a@-bad.com', 'a@bad-.com', 'a@bad_domain.com', 'é@example.com', 'a@é.com',
+        `${'a'.repeat(65)}@b.com`, `a@${'b'.repeat(64)}.com`,
+        `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(62)}`,
+    ])('rejects %s as invalid_email before any call', async (email) => {
         expect(await startEmailChallenge({ ...base, email })).toEqual({ status: 'invalid_email' });
         expect(mocks.checkAuthRateLimit).not.toHaveBeenCalled();
         expect(mocks.createEmailChallenge).not.toHaveBeenCalled();
+        expect(mocks.sendEmail).not.toHaveBeenCalled();
     });
+
+    it.each(["o'hara+test@sub-domain.example.com", 'a#b@x.co', `${'a'.repeat(64)}@${'b'.repeat(63)}.com`])(
+        'accepts a valid mailbox %s', async email => {
+            expect(await startEmailChallenge({ ...base, email })).toMatchObject({ status: 'sent' });
+        },
+    );
 
     it('sends the link and code and reports sent', async () => {
         const result = await startEmailChallenge(base);

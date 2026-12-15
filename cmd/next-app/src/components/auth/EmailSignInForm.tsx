@@ -49,7 +49,7 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
     const changing = purpose === 'email_change';
     const withPasskeys = passkeysAvailable && !changing;
     const emailId = useId();
-    const [step, setStep] = useState<'email' | 'code'>('email');
+    const [step, setStep] = useState<'email' | 'code' | 'updated'>('email');
     const [email, setEmail] = useState(prefillEmail);
     const [challengeId, setChallengeId] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -93,7 +93,7 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
             const { status, body } = await postJson(routes.verify, { challengeId, code });
             if (status === 200 && changing) {
                 // Refresh keeps this form mounted on /account.
-                setStep('email');
+                setStep('updated');
                 setEmail('');
                 setChallengeId(null);
                 router.refresh();
@@ -114,30 +114,26 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
         }
     };
 
-    if (step === 'code') {
-        return (
-            <div className="space-y-6">
-                <div className="space-y-2">
-                    <h2 className="text-lg font-semibold text-foreground">Check your inbox</h2>
-                    <p className="text-sm text-foreground">
-                        We sent a {changing ? 'confirmation' : 'sign-in'} code to {email}. It expires in 15 minutes.
-                    </p>
-                </div>
-                {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
-                <CodeField key={codeAttempt} label={changing ? 'Confirmation code' : 'Sign-in code'} autoFocus onComplete={(code) => { void verify(code); }} />
-                <div className="flex flex-wrap gap-2">
-                    <Button type="button" variant="outline" disabled={busy} onClick={() => { void send(); }}>
-                        Resend code
-                    </Button>
-                    <Button type="button" variant="outline" disabled={busy} onClick={() => { setStep('email'); setError(null); }}>
-                        Use a different email
-                    </Button>
-                </div>
+    const form = step === 'code' ? (
+        <div className="space-y-6">
+            <div className="space-y-2">
+                <h2 className="text-lg font-semibold text-foreground">Check your inbox</h2>
+                <p className="text-sm text-foreground">
+                    We sent a {changing ? 'confirmation' : 'sign-in'} code to {email}. It expires in 15 minutes.
+                </p>
             </div>
-        );
-    }
-
-    const form = (
+            {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
+            <CodeField key={codeAttempt} label={changing ? 'Confirmation code' : 'Sign-in code'} autoFocus onComplete={(code) => { void verify(code); }} />
+            <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" disabled={busy} onClick={() => { void send(); }}>
+                    Resend code
+                </Button>
+                <Button type="button" variant="outline" disabled={busy} onClick={() => { setStep('email'); setError(null); }}>
+                    Use a different email
+                </Button>
+            </div>
+        </div>
+    ) : (
         <form
             className="space-y-4"
             onSubmit={(event) => {
@@ -155,7 +151,10 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
                     inputMode="email"
                     required
                     value={email}
-                    onChange={(event) => setEmail(event.target.value)}
+                    onChange={(event) => {
+                        if (step === 'updated') setStep('email');
+                        setEmail(event.target.value);
+                    }}
                 />
             </div>
             {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
@@ -163,7 +162,17 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
         </form>
     );
 
-    if (!withPasskeys) return form;
+    if (changing) {
+        return (
+            <>
+                <p role="status" className="text-sm text-foreground empty:sr-only">
+                    {step === 'updated' ? 'Sign-in email updated.' : ''}
+                </p>
+                {form}
+            </>
+        );
+    }
+    if (!withPasskeys || step === 'code') return form;
     return (
         <div className="space-y-4">
             {form}

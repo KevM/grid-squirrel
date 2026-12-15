@@ -1,7 +1,7 @@
 import type { RegistrationResponseJSON } from '@simplewebauthn/server';
 import { NextRequest, NextResponse } from 'next/server';
 import {
-    CHALLENGE_COOKIE, clearChallengeCookie, json, notFound, passkeyFailed, readWebAuthnBody,
+    CHALLENGE_COOKIE, clearChallengeCookie, json, notFound, passkeyLimitResponse, passkeyFailed, readWebAuthnBody,
 } from '@/lib/accounts/passkey-http';
 import { finishRegistration } from '@/lib/accounts/passkey-service';
 import { passkeysAvailable } from '@/lib/accounts/webauthn-config';
@@ -20,6 +20,8 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     if (isCrossOriginRequest(request)) return json({ error: 'forbidden' }, 403);
     const user = await getCurrentUser();
     if (!user) return json({ error: 'unauthorized' }, 401);
+    const limited = await passkeyLimitResponse('passkey_registration_per_account', user.id);
+    if (limited) return limited;
 
     const body = await readWebAuthnBody<RegistrationResponseJSON>(request);
     if (!body) return passkeyFailed();
@@ -29,6 +31,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
         challengeId: request.cookies.get(CHALLENGE_COOKIE)?.value ?? '',
         response: body,
     });
+    if (result.status === 'passkey_limit') return json({ error: 'passkey_limit' }, 409);
     if (result.status === 'no_confirmed_email') return json({ error: 'no_confirmed_email' }, 400);
     const response = result.status === 'ok' ? json(result.passkey) : passkeyFailed();
     clearChallengeCookie(response, request);

@@ -32,6 +32,8 @@ export function PasskeySignIn({ callback }: PasskeySignInProps) {
             finishing.current = true;
             router.push(safeNextPath(callback ?? result.next));
         } else {
+            finishing.current = false;
+            setBusy(false);
             setError(result.message);
         }
     };
@@ -46,9 +48,13 @@ export function PasskeySignIn({ callback }: PasskeySignInProps) {
             // while it is in flight so a late response cannot overwrite its challenge.
             const options = requestSignInOptions().finally(() => { pendingOptions.current = null; });
             pendingOptions.current = options;
-            const result = await signInWithPasskey(true, options, canAutofill);
+            const result = await signInWithPasskey(true, options, canAutofill, () => {
+                // Once verification starts it can set the session cookie. Let that sign-in finish.
+                finishing.current = true;
+                setBusy(true);
+            });
             // A cancelled or ended autofill says nothing and must not wipe an error the button showed.
-            if (canAutofill() && (result.ok || result.message)) handle(result);
+            if (mounted && (result.ok || (!manualStarted.current && result.message))) handle(result);
         })();
         return () => {
             mounted = false;
@@ -69,7 +75,6 @@ export function PasskeySignIn({ callback }: PasskeySignInProps) {
         setError(null);
         const result = await signInWithPasskey(false, pendingOptions.current ?? requestSignInOptions());
         handle(result);
-        if (!result.ok) setBusy(false);
     };
 
     return (

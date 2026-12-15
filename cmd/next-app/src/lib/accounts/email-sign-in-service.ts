@@ -14,13 +14,17 @@ export type StartEmailChallengeResult =
 /** Longest address SMTP allows. */
 export const MAX_EMAIL_LENGTH = 254;
 
-/** One `@`, something before it, and a dot inside the domain. Deliverability is the email's job. */
+// Accept one ASCII mailbox, with dot-separated local atoms and DNS labels.
+const LOCAL_ATOM = /^[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+$/;
+const DOMAIN_LABEL = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
+
 function looksLikeEmail(address: string): boolean {
-    if (address.length === 0 || address.length > MAX_EMAIL_LENGTH) return false;
-    const parts = address.split('@');
-    if (parts.length !== 2 || !parts[0]) return false;
-    const domain = parts[1];
-    return domain.includes('.') && !domain.startsWith('.') && !domain.endsWith('.');
+    if (address.length > MAX_EMAIL_LENGTH) return false;
+    const [local, domain, extra] = address.split('@');
+    if (extra !== undefined || !domain || local.length > 64) return false;
+    const labels = domain.split('.');
+    return local.split('.').every(atom => LOCAL_ATOM.test(atom))
+        && labels.length > 1 && labels.every(label => DOMAIN_LABEL.test(label));
 }
 
 type Outcome = 'sent' | 'suppressed' | 'failed' | 'quota_exceeded' | 'rate_limited' | 'invalid';

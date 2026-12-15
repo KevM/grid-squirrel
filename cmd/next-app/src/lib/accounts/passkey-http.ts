@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { checkAuthRateLimit, type AuthLimit } from '@/lib/auth-rate-limit';
 import { isSecureRequest } from '@/lib/request-security';
 
 /** The cookie carrying the id of the ceremony's challenge between the options and the answer. */
@@ -9,6 +10,13 @@ const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
 
 export function json(body: unknown, status = 200): NextResponse {
     return NextResponse.json(body, { status, headers: NO_STORE });
+}
+
+export async function passkeyLimitResponse(limit: Extract<AuthLimit, `passkey_${string}`>, subject: string): Promise<NextResponse | null> {
+    const result = await checkAuthRateLimit(limit, subject);
+    if (result.allowed) return null;
+    if (result.reason === 'unavailable') return json({ error: 'temporarily_unavailable' }, 503);
+    return json({ error: 'retry_later', retryAfter: new Date(Date.now() + result.retryAfterSeconds * 1000).toISOString() }, 429);
 }
 
 export function notFound(): NextResponse {

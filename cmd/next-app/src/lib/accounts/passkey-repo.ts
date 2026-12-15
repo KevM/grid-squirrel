@@ -1,6 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import type { AuthenticatorTransportFuture } from '@simplewebauthn/server';
 import { pool } from '@/lib/db';
+import { beginTransaction } from '@/lib/pg-transaction';
+
+export const MAX_PASSKEYS_PER_ACCOUNT = 20;
 
 /** A stored passkey in the library's shape: bytea as bytes, bigint as number. */
 export interface StoredPasskey {
@@ -67,7 +70,7 @@ export async function getPasskey(id: string): Promise<StoredPasskey | null> {
     return rows[0] ? toStored(rows[0]) : null;
 }
 
-/** Returns null when the credential ID is already stored (by anyone). */
+/** Returns null for an unavailable account or a credential ID already stored by anyone. */
 export async function insertPasskey(input: {
     id: string;
     userId: string;
@@ -75,14 +78,40 @@ export async function insertPasskey(input: {
     counter: number;
     transports: readonly string[] | undefined;
     backedUp: boolean;
-}): Promise<{ id: string; createdAt: Date } | null> {
-    const { rows } = await pool.query<{ id: string; created_at: Date }>(
-        `INSERT INTO "Passkey" (id, user_id, public_key, counter, transports, backed_up)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (id) DO NOTHING
-         RETURNING id, created_at`,
-        [input.id, input.userId, Buffer.from(input.publicKey), input.counter, input.transports ? [...input.transports] : null, input.backedUp]);
-    return rows[0] ? { id: rows[0].id, createdAt: rows[0].created_at } : null;
+}): Promise<{ id: string; createdAt: Date } | 'passkey_limit' | null> {
+    const client = await pool.connect();
+    try {
+        await beginTransaction(client, 'ISOLATION LEVEL READ COMMITTED');
+        // Count in a fresh statement after the lock. A concurrent registration may
+        // have filled the last slot while this transaction waited for the account.
+        const account = await client.query(
+            `SELECT id FROM "User" WHERE id = $1 AND is_active AND email IS NOT NULL
+               AND email_verified_at IS NOT NULL FOR UPDATE`, [input.userId]);
+        if (!account.rowCount) {
+            await client.query('ROLLBACK');
+            return null;
+        }
+        const count = await client.query<{ total: number }>(
+            'SELECT count(*)::int AS total FROM "Passkey" WHERE user_id = $1', [input.userId]);
+        if (count.rows[0].total >= MAX_PASSKEYS_PER_ACCOUNT) {
+            await client.query('ROLLBACK');
+            return 'passkey_limit';
+        }
+        const { rows } = await client.query<{ id: string; created_at: Date }>(
+            `INSERT INTO "Passkey" (id, user_id, public_key, counter, transports, backed_up)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             ON CONFLICT (id) DO NOTHING
+             RETURNING id, created_at`,
+            [input.id, input.userId, Buffer.from(input.publicKey), input.counter,
+                input.transports ? [...input.transports] : null, input.backedUp]);
+        await client.query('COMMIT');
+        return rows[0] ? { id: rows[0].id, createdAt: rows[0].created_at } : null;
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
 }
 
 /** True when a passkey owned by this user was removed. */
@@ -91,9 +120,13 @@ export async function deletePasskey(userId: string, id: string): Promise<boolean
     return (result.rowCount ?? 0) > 0;
 }
 
-export async function recordPasskeyUse(id: string, counter: number): Promise<void> {
+export async function recordPasskeyUse(key: Pick<StoredPasskey, 'id' | 'userId' | 'publicKey'>, counter: number): Promise<boolean> {
     // The counter only moves forward (GREATEST); a synced passkey that stays at 0 still gets its last use stamped.
-    await pool.query(`UPDATE "Passkey" SET counter = GREATEST(counter, $2), last_used_at = now() WHERE id = $1`, [id, counter]);
+    const result = await pool.query(
+        `UPDATE "Passkey" SET counter = GREATEST(counter, $2), last_used_at = now()
+         WHERE id = $1 AND user_id = $3 AND public_key = $4`,
+        [key.id, counter, key.userId, Buffer.from(key.publicKey)]);
+    return (result.rowCount ?? 0) > 0;
 }
 
 /** The account's WebAuthn user handle, drawn and stored on first use. Never the user id. */

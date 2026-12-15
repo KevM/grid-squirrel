@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { pool } from '@/lib/db';
+import { beginTransaction } from '@/lib/pg-transaction';
 import { normalizeEmailAddress } from '@/lib/email/email-config';
 import { generateChallengeSecrets, hashChallengeSecret } from './email-challenge-secrets';
 
@@ -30,20 +31,39 @@ export async function createEmailChallenge(input: { purpose: ChallengePurpose; e
     // The id is chosen here, not by the database, because the hashes are keyed by it.
     const challengeId = randomUUID();
     const { linkToken, code } = generateChallengeSecrets();
-    const result = await pool.query<{ expires_at: Date }>(
-        `INSERT INTO "EmailChallenge" (id, purpose, email, user_id, link_hash, code_hash, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, now() + interval '15 minutes')
-         RETURNING expires_at`,
-        [
-            challengeId,
-            input.purpose,
-            normalizeEmailAddress(input.email),
-            input.userId ?? null,
-            hashChallengeSecret(challengeId, linkToken),
-            hashChallengeSecret(challengeId, code),
-        ],
-    );
-    return { challengeId, linkToken, code, expiresAt: result.rows[0].expires_at };
+    if (input.purpose === 'email_change' && !input.userId) throw new Error('An email change requires an account');
+    const client = input.purpose === 'email_change' ? await pool.connect() : null;
+    try {
+        if (client) {
+            await beginTransaction(client, 'ISOLATION LEVEL READ COMMITTED');
+            // Serialize replacements per account. The separate expiry statement sees any
+            // challenge committed by a concurrent request while this one waited for the lock.
+            await client.query('SELECT id FROM "User" WHERE id = $1 FOR UPDATE', [input.userId]);
+            await client.query(`UPDATE "EmailChallenge" SET expires_at = now()
+                WHERE purpose = 'email_change' AND user_id = $1 AND consumed_at IS NULL AND expires_at > now()`,
+                [input.userId]);
+        }
+        const result = await (client ?? pool).query<{ expires_at: Date }>(
+            `INSERT INTO "EmailChallenge" (id, purpose, email, user_id, link_hash, code_hash, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, now() + interval '15 minutes')
+             RETURNING expires_at`,
+            [
+                challengeId,
+                input.purpose,
+                normalizeEmailAddress(input.email),
+                input.userId ?? null,
+                hashChallengeSecret(challengeId, linkToken),
+                hashChallengeSecret(challengeId, code),
+            ],
+        );
+        if (client) await client.query('COMMIT');
+        return { challengeId, linkToken, code, expiresAt: result.rows[0].expires_at };
+    } catch (error) {
+        if (client) await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client?.release();
+    }
 }
 
 /**
@@ -55,13 +75,13 @@ const CONSUME_SQL = {
     link: `UPDATE "EmailChallenge" SET consumed_at = CASE WHEN link_hash = $2 THEN now() ELSE NULL END
            WHERE id = $1 AND consumed_at IS NULL AND expires_at > now() AND failed_attempts < $3
              AND purpose = $4 AND user_id IS NOT DISTINCT FROM $5
-           RETURNING (consumed_at IS NOT NULL) AS matched, purpose, email, user_id`,
+           RETURNING (consumed_at IS NOT NULL) AS matched, purpose, email, user_id, failed_attempts`,
     code: `UPDATE "EmailChallenge"
            SET consumed_at = CASE WHEN code_hash = $2 THEN now() ELSE NULL END,
                failed_attempts = failed_attempts + CASE WHEN code_hash = $2 THEN 0 ELSE 1 END
            WHERE id = $1 AND consumed_at IS NULL AND expires_at > now() AND failed_attempts < $3
              AND purpose = $4 AND user_id IS NOT DISTINCT FROM $5
-           RETURNING (consumed_at IS NOT NULL) AS matched, purpose, email, user_id`,
+           RETURNING (consumed_at IS NOT NULL) AS matched, purpose, email, user_id, failed_attempts`,
 } as const;
 
 /** Longest secret we will hash. A link token is 43 characters; anything longer is not one. */
@@ -70,6 +90,7 @@ const CODE_PATTERN = /^\d{6}$/;
 
 interface ConsumeRow {
     matched: boolean;
+    failed_attempts: number;
     purpose: ChallengePurpose;
     email: string;
     user_id: string | null;
@@ -99,7 +120,7 @@ export async function consumeEmailChallenge(
     const row = result.rows[0];
     if (row) {
         if (row.matched) return { ok: true, purpose: row.purpose, email: row.email, userId: row.user_id };
-        return { ok: false, reason: 'bad_secret' };
+        return { ok: false, reason: row.failed_attempts >= MAX_FAILED_CODE_ATTEMPTS ? 'too_many_attempts' : 'bad_secret' };
     }
 
     const state = await pool.query<{ consumed_at: Date | null; live: boolean; failed_attempts: number }>(

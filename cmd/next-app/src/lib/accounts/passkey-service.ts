@@ -18,12 +18,13 @@ import {
     getPasskeyAccountState,
     insertPasskey,
     listPasskeys,
+    MAX_PASSKEYS_PER_ACCOUNT,
     recordPasskeyUse,
 } from './passkey-repo';
 import { webauthnRelyingParty } from './webauthn-config';
 
 type Stage = 'register' | 'authenticate';
-type FailureReason = 'unknown_credential' | 'challenge' | 'verification' | 'no_confirmed_email';
+type FailureReason = 'unknown_credential' | 'verification' | 'no_confirmed_email';
 
 function relyingParty() {
     const rp = webauthnRelyingParty();
@@ -37,6 +38,7 @@ function logFailure(stage: Stage, reason: FailureReason, userId?: string): void 
 
 export type BeginRegistrationResult =
     | { status: 'ok'; options: PublicKeyCredentialCreationOptionsJSON; challengeId: string }
+    | { status: 'passkey_limit' }
     | { status: 'no_confirmed_email' };
 
 /** Options for adding a passkey. The account needs a confirmed email, which becomes the credential's user name. */
@@ -48,6 +50,7 @@ export async function beginRegistration(userId: string): Promise<BeginRegistrati
     }
     const rp = relyingParty();
     const [existing, handle] = await Promise.all([listPasskeys(userId), ensureUserHandle(userId)]);
+    if (existing.length >= MAX_PASSKEYS_PER_ACCOUNT) return { status: 'passkey_limit' };
     const options = await generateRegistrationOptions({
         rpName: rp.rpName,
         rpID: rp.rpId,
@@ -62,6 +65,7 @@ export async function beginRegistration(userId: string): Promise<BeginRegistrati
 
 export type FinishRegistrationResult =
     | { status: 'ok'; passkey: { id: string; createdAt: Date } }
+    | { status: 'passkey_limit' }
     | { status: 'no_confirmed_email' }
     | { status: 'failed' };
 
@@ -78,7 +82,7 @@ export async function finishRegistration(input: {
     }
     const challenge = await consumeWebAuthnChallenge(input.challengeId, 'register', userId);
     if (!challenge) {
-        logFailure('register', 'challenge', userId);
+        logEvent('info', 'auth.passkey.challenge-rejected', { stage: 'register' });
         return { status: 'failed' };
     }
     const rp = relyingParty();
@@ -108,8 +112,9 @@ export async function finishRegistration(input: {
         transports: credential.transports,
         backedUp: credentialBackedUp,
     });
+    if (stored === 'passkey_limit') return { status: 'passkey_limit' };
     if (!stored) {
-        // The credential id already belongs to a passkey; the browser should have honoured excludeCredentials.
+        // The credential already exists or the account became unavailable during verification.
         logFailure('register', 'verification', userId);
         return { status: 'failed' };
     }
@@ -138,7 +143,7 @@ export async function finishAuthentication(input: {
 }): Promise<FinishAuthenticationResult> {
     const challenge = await consumeWebAuthnChallenge(input.challengeId, 'authenticate', null);
     if (!challenge) {
-        logFailure('authenticate', 'challenge');
+        logEvent('info', 'auth.passkey.challenge-rejected', { stage: 'authenticate' });
         return { status: 'failed' };
     }
     const passkey = await getPasskey(input.response.id);
@@ -170,7 +175,10 @@ export async function finishAuthentication(input: {
         logFailure('authenticate', 'no_confirmed_email', passkey.userId);
         return { status: 'failed' };
     }
-    await recordPasskeyUse(passkey.id, verified.authenticationInfo.newCounter);
+    if (!await recordPasskeyUse(passkey, verified.authenticationInfo.newCounter)) {
+        logFailure('authenticate', 'unknown_credential');
+        return { status: 'failed' };
+    }
     await issueWebSession(passkey.userId, input.request, 'passkey');
     logEvent('info', 'auth.passkey.signed-in', { account: accountFingerprint(passkey.userId) });
     return { status: 'ok', userId: passkey.userId };

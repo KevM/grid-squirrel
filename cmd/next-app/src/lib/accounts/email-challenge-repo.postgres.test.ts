@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Pool } from 'pg';
 
-const { query } = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock('@/lib/db', () => ({ pool: { query } }));
+const { query, connect } = vi.hoisted(() => ({ query: vi.fn(), connect: vi.fn() }));
+vi.mock('@/lib/db', () => ({ pool: { query, connect } }));
 import { consumeEmailChallenge, createEmailChallenge } from './email-challenge-repo';
 import { hashChallengeSecret } from './email-challenge-secrets';
 
@@ -28,10 +28,11 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('EmailChallenge agains
             await pool.query(`DO $$ BEGIN CREATE ROLE ${role} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
         }
         await pool.query(`CREATE TABLE IF NOT EXISTS "User" (id text PRIMARY KEY)`);
-        await pool.query(`INSERT INTO "User" (id) VALUES ('u1') ON CONFLICT DO NOTHING`);
+        await pool.query(`INSERT INTO "User" (id) VALUES ('u1'), ('u2') ON CONFLICT DO NOTHING`);
         for (const migration of migrations) await pool.query(migration);
         // Idempotent: a re-run must not fail on the table, policy or grants.
         for (const migration of migrations) await pool.query(migration);
+        connect.mockImplementation(() => pool.connect());
         query.mockImplementation((sql: string, values?: unknown[]) => pool.query(sql, values));
     });
     afterAll(async () => {
@@ -67,6 +68,30 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('EmailChallenge agains
             .toEqual({ ok: true, purpose: 'sign_in', email: 'rider@example.com', userId: null });
         expect(await consumeEmailChallenge(challengeId, { kind: 'code', secret: code }))
             .toEqual({ ok: false, reason: 'used' });
+    });
+
+    it('a new change expires prior links and codes only for that account, leaving sign-in independent', async () => {
+        const first = await createEmailChallenge({ purpose: 'email_change', email, userId: 'u1' });
+        const other = await createEmailChallenge({ purpose: 'email_change', email, userId: 'u2' });
+        const signIn = await createEmailChallenge({ purpose: 'sign_in', email });
+        const latest = await createEmailChallenge({ purpose: 'email_change', email: 'new@example.com', userId: 'u1' });
+
+        for (const proof of [{ kind: 'link', secret: first.linkToken }, { kind: 'code', secret: first.code }] as const) {
+            expect(await consumeEmailChallenge(first.challengeId, proof, 'email_change', 'u1')).toEqual({ ok: false, reason: 'expired' });
+        }
+        expect(await consumeEmailChallenge(other.challengeId, { kind: 'code', secret: other.code }, 'email_change', 'u2')).toMatchObject({ ok: true });
+        expect(await consumeEmailChallenge(signIn.challengeId, { kind: 'code', secret: signIn.code })).toMatchObject({ ok: true });
+        expect(await consumeEmailChallenge(latest.challengeId, { kind: 'code', secret: latest.code }, 'email_change', 'u1'))
+            .toMatchObject({ ok: true, email: 'new@example.com' });
+    });
+
+    it('concurrent change requests leave only one usable code', async () => {
+        const changes = await Promise.all(['one@example.com', 'two@example.com'].map(address =>
+            createEmailChallenge({ purpose: 'email_change', email: address, userId: 'u1' })));
+        const results = await Promise.all(changes.map(({ challengeId, code }) =>
+            consumeEmailChallenge(challengeId, { kind: 'code', secret: code }, 'email_change', 'u1')));
+        expect(results.filter(result => result.ok)).toHaveLength(1);
+        expect(results).toContainEqual({ ok: false, reason: 'expired' });
     });
 
     it('another account cannot use a change link or spend any code attempts', async () => {
@@ -120,9 +145,10 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('EmailChallenge agains
         const { challengeId, code } = await createEmailChallenge({ purpose: 'sign_in', email });
         const wrong = code === '000000' ? '111111' : '000000';
 
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < 4; i++) {
             expect(await consumeEmailChallenge(challengeId, { kind: 'code', secret: wrong })).toEqual({ ok: false, reason: 'bad_secret' });
         }
+        expect(await consumeEmailChallenge(challengeId, { kind: 'code', secret: wrong })).toEqual({ ok: false, reason: 'too_many_attempts' });
         expect(await consumeEmailChallenge(challengeId, { kind: 'code', secret: code })).toEqual({ ok: false, reason: 'too_many_attempts' });
         expect((await rowOf(challengeId)).consumed_at).toBeNull();
     });
@@ -147,8 +173,8 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('EmailChallenge agains
         const results = await Promise.all(Array.from({ length: 20 }, () =>
             consumeEmailChallenge(challengeId, { kind: 'code', secret: wrong })));
 
-        expect(results.filter(result => !result.ok && result.reason === 'bad_secret')).toHaveLength(5);
-        expect(results.filter(result => !result.ok && result.reason === 'too_many_attempts')).toHaveLength(15);
+        expect(results.filter(result => !result.ok && result.reason === 'bad_secret')).toHaveLength(4);
+        expect(results.filter(result => !result.ok && result.reason === 'too_many_attempts')).toHaveLength(16);
         expect((await rowOf(challengeId)).failed_attempts).toBe(5);
         expect(await consumeEmailChallenge(challengeId, { kind: 'code', secret: code })).toEqual({ ok: false, reason: 'too_many_attempts' });
     });

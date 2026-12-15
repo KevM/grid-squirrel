@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { json, notFound, setChallengeCookie } from '@/lib/accounts/passkey-http';
+import { json, notFound, passkeyLimitResponse, setChallengeCookie } from '@/lib/accounts/passkey-http';
 import { beginAuthentication } from '@/lib/accounts/passkey-service';
 import { passkeysAvailable } from '@/lib/accounts/webauthn-config';
-import { checkAuthRateLimit, requestIp } from '@/lib/auth-rate-limit';
+import { requestIp } from '@/lib/auth-rate-limit';
 import { observeRoute } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 
@@ -17,11 +17,8 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     if (!passkeysAvailable(request)) return notFound();
     if (isCrossOriginRequest(request)) return json({ error: 'forbidden' }, 403);
 
-    const limit = await checkAuthRateLimit('passkey_options_per_ip', requestIp(request));
-    if (!limit.allowed) {
-        if (limit.reason === 'unavailable') return json({ error: 'temporarily_unavailable' }, 503);
-        return json({ error: 'retry_later', retryAfter: new Date(Date.now() + limit.retryAfterSeconds * 1000).toISOString() }, 429);
-    }
+    const limited = await passkeyLimitResponse('passkey_options_per_ip', requestIp(request));
+    if (limited) return limited;
 
     const { options, challengeId } = await beginAuthentication();
     const response = json(options);

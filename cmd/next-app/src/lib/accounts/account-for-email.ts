@@ -83,10 +83,13 @@ export async function confirmEmailForAccount(userId: string, address: string): P
     const email = normalizeEmailAddress(address);
     try {
         const { rows } = await pool.query<{ previous_email: string | null }>(`
-            WITH previous AS (SELECT email FROM "User" WHERE id = $1)
+            WITH previous AS (
+                SELECT id, CASE WHEN email_verified_at IS NOT NULL THEN email END AS previous_email
+                FROM "User" WHERE id = $1 AND is_active FOR UPDATE
+            )
             UPDATE "User" SET email = $2, email_verified_at = now()
-            WHERE id = $1
-            RETURNING (SELECT email FROM previous) AS previous_email`, [userId, email]);
+            FROM previous WHERE "User".id = previous.id
+            RETURNING previous.previous_email`, [userId, email]);
         if (rows.length === 0) throw new Error('account not found');
         return { ok: true, previousEmail: rows[0].previous_email };
     } catch (error) {

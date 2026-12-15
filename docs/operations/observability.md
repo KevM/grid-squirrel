@@ -56,8 +56,9 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   `auth.email.change-notice-failed` (`outcome` is `failed`, `quota_exceeded` or `error`), `auth.session.issued` (`method`, `siteCount`),
   `auth.passkey.registered`, `auth.passkey.signed-in`, `auth.passkey.removed` and
   `auth.passkey.failed` (`stage`: `register` or `authenticate`; `reason`: `unknown_credential`,
-  `challenge`, `verification`, `no_confirmed_email`), plus `auth_rate_limit.error` when the counter
-  cannot be read. Fields are enums and the hashed `account` fingerprint; never an address, IP, code,
+  `verification`, `no_confirmed_email`). Missing cookies are rejected without a challenge lookup.
+  Invalid, expired or reused challenges emit `auth.passkey.challenge-rejected` (`stage`) at info level
+  and do not trigger the failure monitor. `auth_rate_limit.error` indicates a counter read failure. Fields are enums and the hashed `account` fingerprint; never an address, IP, code,
   token or credential id. All live in the `data` map except top-level `event`.
 - Tesla refreshes inside those routes: start/success/failure, lock contention,
   token endpoint rejection (host, HTTP status, allowlisted OAuth error code),
@@ -295,12 +296,21 @@ Account monitors (create at launch, when `ACCOUNTS_SIGN_IN` goes on in productio
 | Sign-in emails rate-limited | `auth.email.requested` with `['data']['outcome'] == 'rate_limited'`, 20 or more in 1 h | send abuse or a client retry loop |
 | Passkey failures | `auth.passkey.failed`, 10 or more in 1 h, `summarize count() by ['data']['stage']` | a broken ceremony, wrong `WEBAUTHN_RP_ID`, or probing |
 
+The fifth wrong code emits `too_many_attempts` immediately. Further tries against that locked challenge
+also count toward the event threshold. Malformed addresses are rejected before
+sending. Investigate provider `validation_error` responses too, since they can reflect sender configuration.
+
 The rate-limit monitor counts only `auth.email.requested` events. It excludes code verification and passkey limits.
 
 Operator first check for any of these: group the same event by `['data']['reason']` (or `['data']['outcome']`
-for `auth.email.requested`) over the window. A spike in `unknown_credential` or `challenge` is probing;
-`verification` for real users points at the RP ID or origin; `quota_exceeded` is the Resend cap
+for `auth.email.requested`) over the window. A spike in `unknown_credential` can indicate probing or deleted passkeys.
+For `verification` failures, check the RP ID and origin. `quota_exceeded` is the Resend cap
 (see the email monitors). Look at the `account` fingerprint to see whether one account is involved.
+
+If a new account gets `auth.session.rejected` with reason `revoked-session` immediately after
+`auth.session.issued`, check the session version and compare the application and database clocks.
+A second boundary between the two readings can put the session origin before account creation.
+Keep the creation check in place to reject old sessions after account deletion and recreation.
 
 The near-cap monitor counts only production sends that reach Axiom. Resend's 100/day cap is per Resend account and also counts beta (Preview) and script sends, which do not reach Axiom. Treat 80 as an early warning, not an exact count.
 

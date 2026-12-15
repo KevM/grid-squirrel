@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
     generateAuthenticationOptions: vi.fn(),
     verifyAuthenticationResponse: vi.fn(),
     repo: {
+        MAX_PASSKEYS_PER_ACCOUNT: 20,
         listPasskeys: vi.fn(),
         getPasskey: vi.fn(),
         insertPasskey: vi.fn(),
@@ -60,6 +61,7 @@ describe('passkey service', () => {
         mocks.generateRegistrationOptions.mockResolvedValue({ challenge: 'the-challenge' });
         mocks.generateAuthenticationOptions.mockResolvedValue({ challenge: 'the-challenge' });
         mocks.repo.getPasskey.mockResolvedValue(stored);
+        mocks.repo.recordPasskeyUse.mockResolvedValue(true);
         mocks.verifyAuthenticationResponse.mockResolvedValue({ verified: true, authenticationInfo: { newCounter: 5 } });
     });
 
@@ -71,6 +73,13 @@ describe('passkey service', () => {
             expect(mocks.generateRegistrationOptions).not.toHaveBeenCalled();
             expect(mocks.repo.createWebAuthnChallenge).not.toHaveBeenCalled();
             expect(failedReasons()).toEqual(['no_confirmed_email']);
+        });
+
+        it('stops before generating registration options at the account cap', async () => {
+            mocks.repo.listPasskeys.mockResolvedValue(Array(20).fill(stored));
+            expect(await beginRegistration('u1')).toEqual({ status: 'passkey_limit' });
+            expect(mocks.generateRegistrationOptions).not.toHaveBeenCalled();
+            expect(mocks.repo.createWebAuthnChallenge).not.toHaveBeenCalled();
         });
 
         it('asks for a discoverable credential and excludes the existing ones', async () => {
@@ -114,12 +123,23 @@ describe('passkey service', () => {
             expect(mocks.logEvent).toHaveBeenCalledWith('info', 'auth.passkey.registered', expect.any(Object));
         });
 
+        it('reports the cap if another registration took the last slot', async () => {
+            mocks.verifyRegistrationResponse.mockResolvedValue({
+                verified: true, registrationInfo: { credential: stored, credentialBackedUp: true },
+            });
+            mocks.repo.insertPasskey.mockResolvedValue('passkey_limit');
+            expect(await finishRegistration({ userId: 'u1', challengeId: 'c1', response }))
+                .toEqual({ status: 'passkey_limit' });
+            expect(mocks.logEvent).not.toHaveBeenCalled();
+        });
+
         it('a reused challenge is refused', async () => {
             mocks.repo.consumeWebAuthnChallenge.mockResolvedValue(null);
 
             expect(await finishRegistration({ userId: 'u1', challengeId: 'c1', response })).toEqual({ status: 'failed' });
             expect(mocks.verifyRegistrationResponse).not.toHaveBeenCalled();
-            expect(failedReasons()).toEqual(['challenge']);
+            expect(failedReasons()).toEqual([]);
+            expect(mocks.logEvent).toHaveBeenCalledWith('info', 'auth.passkey.challenge-rejected', { stage: 'register' });
         });
 
         it('a failed verification stores nothing', async () => {
@@ -163,11 +183,18 @@ describe('passkey service', () => {
             expect(mocks.repo.consumeWebAuthnChallenge).toHaveBeenCalledWith('c1', 'authenticate', null);
         });
 
+        it('never issues a session when the verified passkey was removed during verification', async () => {
+            mocks.repo.recordPasskeyUse.mockResolvedValue(false);
+            expect(await finishAuthentication({ challengeId: 'c1', response, request })).toEqual({ status: 'failed' });
+            expect(mocks.issueWebSession).not.toHaveBeenCalled();
+            expect(failedReasons()).toEqual(['unknown_credential']);
+        });
+
         it('a successful sign-in updates counter and last_used_at, then issues a passkey session', async () => {
             const result = await finishAuthentication({ challengeId: 'c1', response, request });
 
             expect(result).toEqual({ status: 'ok', userId: 'u1' });
-            expect(mocks.repo.recordPasskeyUse).toHaveBeenCalledWith('cred-1', 5);
+            expect(mocks.repo.recordPasskeyUse).toHaveBeenCalledWith(stored, 5);
             expect(mocks.issueWebSession).toHaveBeenCalledWith('u1', request, 'passkey');
             expect(mocks.logEvent).toHaveBeenCalledWith('info', 'auth.passkey.signed-in', expect.any(Object));
         });
@@ -178,7 +205,8 @@ describe('passkey service', () => {
             expect(await finishAuthentication({ challengeId: 'c1', response, request })).toEqual({ status: 'failed' });
             expect(mocks.verifyAuthenticationResponse).not.toHaveBeenCalled();
             expect(mocks.issueWebSession).not.toHaveBeenCalled();
-            expect(failedReasons()).toEqual(['challenge']);
+            expect(failedReasons()).toEqual([]);
+            expect(mocks.logEvent).toHaveBeenCalledWith('info', 'auth.passkey.challenge-rejected', { stage: 'authenticate' });
         });
 
         it('an unknown credential id fails with unknown_credential and issues no session', async () => {
