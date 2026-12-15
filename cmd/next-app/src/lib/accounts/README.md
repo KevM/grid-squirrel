@@ -24,6 +24,9 @@ Server-side pieces of emailed sign-in and email change. The sign-in flow and its
 - `sign-in-email.ts`: builds the sign-in or confirmation email (subject, plain text with the code
   sentence first and the `@<host> #<code>` autofill line last, and matching HTML) and the notice sent to
   the old address on an email change. The notice never names the new address.
+- `provider-connect.ts`: pure decision for connecting a Tesla login to the signed-in account
+  (`decideProviderConnect`: same, fold, or refuse with a reason), `maskEmail` (`j•••@example.com`) and the
+  refusal copy (`connectRefusalMessage`). No DB or framework imports. A signed-in inactive account throws.
 - `accounts-flag.ts`: `accountsSignInEnabled()`, true only when `ACCOUNTS_SIGN_IN` is `on`; read on every call.
   When off, `/api/auth/email/*` answer 404.
 - `email-sign-in-service.ts`: `startEmailChallenge` validates the address, checks the per-IP and then
