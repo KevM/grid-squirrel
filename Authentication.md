@@ -703,7 +703,9 @@ has no Tesla subject or refresh token, is not an admin, and owns or created no r
 `OAuthGrant` (integration tokens included), `TrmnlInstallation.installed_by_user_id`,
 `SiteCalendarSubscription.created_by_user_id` or `BatteryHoldActivity` (`getConnectAccountSummary`).
 `handleTeslaCallback` gets `createAccount: H.isEmpty`, then resolves the login to account L:
-- L is H: connected (`same`).
+- L is H: connected (`same`). The session is continued at H's own session version (`issueWebSession`'s
+  `continuingSessionVersion`), so a sign out everywhere during the Tesla exchange issues nothing and sends the
+  person to `/account`; a revoked session is never upgraded.
 - L is another active account with no confirmed email (unclaimed), and H is empty: **H folds into L**.
   H's email, `email_verified_at`, `webauthn_user_handle` and passkeys move to L, H is deleted, and the session is
   issued for L, so the account id changes. For an unowned login, an empty H makes a new subject-keyed L and folds into it.

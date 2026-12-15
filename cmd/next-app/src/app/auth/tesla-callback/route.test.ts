@@ -565,6 +565,8 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         withAttempt({ connectUserId: id });
         mocks.getCurrentSession.mockResolvedValue({ id, sessionVersion: 4 });
+        // The account's stored version matches the signed-in session's until a test revokes it.
+        mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 4, roles: ['user'] });
         mocks.getConnectAccountSummary.mockImplementation(async (userId: string) => userId === id ? summary(id, over) : null);
     };
 
@@ -658,7 +660,8 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
         signedInAs('user-123');
         mocks.handleTeslaCallback.mockResolvedValue(success('user-123', []));
         await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
-        expect(issueWebSession).toHaveBeenCalledWith('user-123', expect.anything(), 'tesla', { siteIds: [], roles: ['user'] });
+        expect(issueWebSession).toHaveBeenCalledWith('user-123', expect.anything(), 'tesla', { siteIds: [], roles: ['user'] },
+            { continuingSessionVersion: 4 });
         expect(mocks.cookieDelete).not.toHaveBeenCalledWith('site_auth');
         expect(mocks.redirect).toHaveBeenCalledWith('/');
     });
@@ -679,6 +682,24 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
         mocks.handleTeslaCallback.mockResolvedValue(success('tesla-l'));
         await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
         expect(noticeCookie()?.value).toEqual({ reason: 'resolved_account_inactive' });
+    });
+
+    it('switch on, L = H: the reconnect continues the signed-in session at its own version', async () => {
+        signedInAs('user-123');
+        mocks.handleTeslaCallback.mockResolvedValue(success('user-123'));
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(issueWebSession).toHaveBeenCalledWith('user-123', expect.anything(), 'tesla',
+            { siteIds: ['site-1'], roles: ['user'] }, { continuingSessionVersion: 4 });
+    });
+
+    it('switch on, L = H and a sign out everywhere during the Tesla exchange: no replacement session, back to /account', async () => {
+        signedInAs('user-123');
+        mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 5, roles: ['user'] });
+        mocks.handleTeslaCallback.mockResolvedValue(success('user-123'));
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(mocks.cookieSet).not.toHaveBeenCalledWith('site_auth', expect.any(String), expect.any(Object));
+        expect(mocks.redirect).toHaveBeenCalledWith('/account');
+        expect(mocks.redirect).not.toHaveBeenCalledWith('/');
     });
 
     it('switch on, a sign out everywhere during the Tesla exchange stops the fold: no session, back to /account', async () => {

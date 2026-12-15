@@ -326,7 +326,15 @@ async function handleGET(request: NextRequest) {
         }
 
         if (result.siteIds.length > 0 || result.roles.includes('admin') || allowZeroSitesForDeletion) {
-            await issueWebSession(sessionUserId, request, 'tesla', { siteIds: result.siteIds, roles: result.roles });
+            // Reconnecting the signed-in account continues its session; a fold starts one for another account.
+            const continuing = connectingFrom && sessionUserId === connectingFrom.id
+                ? { continuingSessionVersion: connectingFrom.sessionVersion } : undefined;
+            const claims = { siteIds: result.siteIds, roles: result.roles };
+            const issued = continuing
+                ? await issueWebSession(sessionUserId, request, 'tesla', claims, continuing)
+                : await issueWebSession(sessionUserId, request, 'tesla', claims);
+            // A sign out everywhere landed during the Tesla exchange: never hand back a replacement session.
+            if (!issued) return rejectWebAttempt('session_changed', '/account');
         }
     }
 

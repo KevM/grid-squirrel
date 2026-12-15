@@ -93,6 +93,20 @@ describe('issueWebSession', () => {
         });
     });
 
+    it('continuing a session at the current version stamps that version', async () => {
+        const issued = await issueWebSession('user-1', new NextRequest('https://pwusage.test/login'), 'tesla',
+            { siteIds: ['s1'], roles: ['user'] }, { continuingSessionVersion: 3 });
+        expect(issued).toBe(true);
+        expect(verifySiteToken(issuedToken())).toMatchObject({ sub: 'user-1', sv: 3 });
+    });
+
+    it('never upgrades a revoked session: a version that moved on issues nothing', async () => {
+        const issued = await issueWebSession('user-1', new NextRequest('https://pwusage.test/login'), 'tesla',
+            { siteIds: ['s1'], roles: ['user'] }, { continuingSessionVersion: 2 });
+        expect(issued).toBe(false);
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
+    });
+
     it('logs the method, the account fingerprint and the site count without the raw user id', async () => {
         await issueWebSession('user-1', new NextRequest('https://pwusage.test/login'), 'passkey');
 

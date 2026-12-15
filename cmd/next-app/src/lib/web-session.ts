@@ -15,12 +15,14 @@ export type SessionMethod = 'tesla' | 'email' | 'passkey';
  * for having zero sites: email and passkey accounts can have none. Callers decide
  * their own redirect rules (the Tesla callback still sends zero-site users to /no-sites).
  */
+/** Sets the site_auth cookie; false only when a continued session was revoked (nothing is set). */
 export async function issueWebSession(
     userId: string,
     request: Request,
     method: SessionMethod,
     claims?: { siteIds: string[]; roles: string[] },
-): Promise<void> {
+    options: { continuingSessionVersion?: number } = {},
+): Promise<boolean> {
     // `claims` is what this sign-in just resolved (the Tesla callback passes its result).
     // Without it, sites and roles are read from the DB.
     const [sites, authState] = await Promise.all([
@@ -29,9 +31,14 @@ export async function issueWebSession(
     ]);
     const siteIds = claims ? claims.siteIds : (sites ?? []).map(site => site.id);
     const roles = claims ? claims.roles : (authState?.roles ?? []);
-    // Stamp the current session_version so a fresh sign-in after a sign-out-everywhere
-    // bump is not immediately treated as revoked.
-    const token = signSiteToken(siteIds, roles, userId, undefined, authState?.sessionVersion ?? 0);
+    // A fresh sign-in stamps the current session_version, so it is not treated as revoked after a
+    // sign-out-everywhere bump. Continuing an existing session (a Tesla reconnect by the signed-in
+    // account) must never upgrade it: if the version moved on, that session was revoked and nothing
+    // is issued; otherwise the token keeps that version, so a bump right after this read still ends it.
+    const currentVersion = authState?.sessionVersion ?? 0;
+    const { continuingSessionVersion } = options;
+    if (continuingSessionVersion !== undefined && continuingSessionVersion !== currentVersion) return false;
+    const token = signSiteToken(siteIds, roles, userId, undefined, continuingSessionVersion ?? currentVersion);
 
     const cookieStore = await cookies();
     cookieStore.set('site_auth', token, {
@@ -48,6 +55,7 @@ export async function issueWebSession(
         account: accountFingerprint(userId),
         siteCount: siteIds.length,
     });
+    return true;
 }
 
 /**
