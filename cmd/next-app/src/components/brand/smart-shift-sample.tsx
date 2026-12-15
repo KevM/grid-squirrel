@@ -5,6 +5,7 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
+import solarAcorn from '@/assets/brand/solar-acorn.svg';
 
 interface SampleJob {
     label: string;
@@ -62,7 +63,7 @@ export function SmartShiftSample() {
                     ))}
                 </div>
                 <div className="flex items-center gap-4">
-                    <Image src="/brand/solar-acorn.svg" alt="" width={54} height={55} unoptimized className="h-auto w-14 shrink-0" />
+                    <Image src={solarAcorn} alt="" width={54} height={55} unoptimized className="h-auto w-14 shrink-0" />
                     <div aria-live="polite">
                         <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{job.start}</h3>
                         <strong className="mt-1 block text-lg text-violet-800 dark:text-cyan-300">{job.saving}</strong>

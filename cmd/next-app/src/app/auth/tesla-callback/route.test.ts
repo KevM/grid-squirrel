@@ -71,8 +71,15 @@ describe('GET /auth/tesla-callback', () => {
         mocks.getCookie.mockReset();
     });
 
+    // The credential guard runs only for a callback that matches a login attempt.
+    const withLegacyState = (extra: Record<string, string> = {}) => {
+        const values: Record<string, string> = { auth_state: 'xyz', ...extra };
+        mocks.getCookie.mockImplementation((name: string) => name in values ? { value: values[name] } : undefined);
+    };
+
     it('returns 500 when environment variables are missing', async () => {
         delete process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID;
+        withLegacyState();
 
         const req = new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz');
         const res = await GET(req);
@@ -88,6 +95,7 @@ describe('GET /auth/tesla-callback', () => {
         'TESLA_OAUTH_SECRET',
     ])('returns 500 without reaching the auth service when %s is missing', async (variable) => {
         delete process.env[variable];
+        withLegacyState();
 
         const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const req = new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz');
@@ -113,6 +121,7 @@ describe('GET /auth/tesla-callback', () => {
         'TESLA_OAUTH_SECRET',
     ])('treats a whitespace-only %s as missing', async (variable) => {
         process.env[variable] = '   ';
+        withLegacyState();
 
         const req = new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz');
         const res = await GET(req);
@@ -135,9 +144,7 @@ describe('GET /auth/tesla-callback', () => {
 
     it('returns mobile login to the app when the client id is whitespace-only', async () => {
         process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID = '   ';
-        mocks.getCookie.mockImplementation((name: string) => name === 'auth_mobile_state'
-            ? { value: 'B'.repeat(32) }
-            : undefined);
+        withLegacyState({ auth_mobile_state: 'B'.repeat(32) });
 
         const response = await GET(new NextRequest('https://pwusage.test/auth/tesla-callback?code=tesla-code&state=xyz'));
         const location = response.headers.get('location') || '';
@@ -176,6 +183,28 @@ describe('GET /auth/tesla-callback', () => {
         expect(info.mock.calls.find(call => call[0] === 'tesla.sign-in.callback')?.[1]).toMatchObject({ teslaApp: 'tesla:pwusage' });
         expect(warn.mock.calls.find(call => call[0] === 'tesla.sign-in.result')?.[1]).toMatchObject({ teslaApp: 'tesla:pwusage' });
         info.mockRestore();
+        warn.mockRestore();
+    });
+
+    // Once the legacy app's credentials are retired, cookieless probes must not page the
+    // misconfiguration monitor: they fail on their own parameters or continuity first.
+    it.each([
+        ['no parameters', '', 400],
+        ['code only', '?code=abc', 400],
+        ['an unmatched code and state', '?code=abc&state=xyz', 401],
+    ])('rejects a cookieless probe with %s without a misconfigured event', async (_label, query, status) => {
+        delete process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID;
+        delete process.env.TESLA_OAUTH_SECRET;
+        // The real service rejects an unmatched state before reading any credential.
+        mocks.handleTeslaCallback.mockResolvedValue({ status: 'state-mismatch' });
+        const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        const res = await GET(new NextRequest(`http://localhost:5173/auth/tesla-callback${query}`));
+
+        expect(res.status).toBe(status);
+        expect(error.mock.calls.find(call => call[0] === 'tesla.sign-in.misconfigured')).toBeUndefined();
+        error.mockRestore();
         warn.mockRestore();
     });
 

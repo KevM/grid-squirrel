@@ -2,7 +2,7 @@ import dns from 'node:dns';
 import https from 'node:https';
 import net, { type LookupFunction } from 'node:net';
 import { Readable } from 'node:stream';
-import { getAppBaseUrl } from '../url-utils';
+import { isOwnHostname } from '../own-hosts';
 import type { OAuthClientMetadata } from './types';
 import { validateRedirectUri } from './validation';
 
@@ -39,17 +39,10 @@ export function isCimdClientId(clientId: string): boolean {
     // Default port only: a client_id must not turn /oauth/authorize into a port prober.
     if (parsed.port !== '') return false;
     if (parsed.username || parsed.password || parsed.hash) return false;
-    if (parsed.hostname === appHostname()) return false;
+    // Either production domain (or the configured one): never fetch our own metadata.
+    if (isOwnHostname(parsed.hostname)) return false;
     if (!parsed.pathname || parsed.pathname === '/') return false;
     return true;
-}
-
-function appHostname(): string | null {
-    try {
-        return new URL(getAppBaseUrl()).hostname;
-    } catch {
-        return null;
-    }
 }
 
 function parseIpv4ToInt(ip: string): number | null {

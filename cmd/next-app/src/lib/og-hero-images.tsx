@@ -10,10 +10,23 @@ import { HERO_IMAGE_SIZE } from './social-metadata';
  * title and description sit right beside them.
  */
 
-function publicPng(path: string): string {
-    const data = readFileSync(join(process.cwd(), 'public', path));
-    const type = path.endsWith('.jpg') ? 'jpeg' : 'png';
+function dataUrl(file: string): string {
+    const data = readFileSync(file);
+    const type = file.endsWith('.jpg') ? 'jpeg' : 'png';
     return `data:image/${type};base64,${data.toString('base64')}`;
+}
+
+/** An image the pages also show. */
+function publicPng(path: string): string {
+    return dataUrl(join(process.cwd(), 'public', path));
+}
+
+/**
+ * A source image only these build-time (force-static) cards read. Kept out of public/ so the
+ * large original is never served from the CDN.
+ */
+function ogSourcePng(name: string): string {
+    return dataUrl(join(process.cwd(), 'src', 'assets', 'og', name));
 }
 
 /** The brand Horizon hero (2400×1260, 1.905:1), filling the card's height and cropped at the sides. */
@@ -23,7 +36,7 @@ export function homeHeroImage(): ImageResponse {
     return new ImageResponse(
         (
             <div style={{ display: 'flex', width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-                <img src={publicPng('brand/horizon-hero.png')} width={width} height={height} alt="" />
+                <img src={ogSourcePng('horizon-hero.png')} width={width} height={height} alt="" />
             </div>
         ),
         HERO_IMAGE_SIZE

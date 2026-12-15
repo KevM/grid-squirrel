@@ -18,7 +18,7 @@ vi.mock('../observability', () => ({
 }));
 
 import { EMAIL_FROM, EMAIL_REPLY_TO } from './email-config';
-import { quotaRetryAfter, sendEmail, type OutgoingEmail } from './send-email';
+import { quotaRetryAfter, SEND_TIMEOUT_MS, sendEmail, type OutgoingEmail } from './send-email';
 
 const message: OutgoingEmail = {
     to: 'tester@example.com',
@@ -55,26 +55,77 @@ describe('sendEmail', () => {
             text: 'Code 123456',
             html: '<p>Code 123456</p>',
             tags: [{ name: 'category', value: 'sign_in' }],
-        }));
+        }), expect.anything());
         expect(result).toEqual({ status: 'sent', id: 'em_1' });
     });
 
     it('trims and lowercases the recipient', async () => {
         await sendEmail({ ...message, to: ' Tester@Example.com ' }, now);
 
-        expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'tester@example.com' }));
+        expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ to: 'tester@example.com' }), expect.anything());
     });
 
-    it('passes idempotencyKey as the second argument', async () => {
+    it('passes idempotencyKey and a timeout signal as the second argument', async () => {
         await sendEmail({ ...message, idempotencyKey: 'k1' }, now);
 
-        expect(mocks.send.mock.calls[0][1]).toEqual({ idempotencyKey: 'k1' });
+        const options = mocks.send.mock.calls[0][1];
+        expect(options.idempotencyKey).toBe('k1');
+        expect(options.signal).toBeInstanceOf(AbortSignal);
     });
 
-    it('passes no second argument when idempotencyKey is absent', async () => {
+    it('passes a timeout signal and no idempotencyKey when it is absent', async () => {
         await sendEmail(message, now);
 
-        expect(mocks.send.mock.calls[0]).toHaveLength(1);
+        const options = mocks.send.mock.calls[0][1];
+        expect(options).not.toHaveProperty('idempotencyKey');
+        expect(options.signal).toBeInstanceOf(AbortSignal);
+    });
+
+    it('aborts a stalled Resend call after SEND_TIMEOUT_MS and reports failed', async () => {
+        vi.useFakeTimers();
+        try {
+            mocks.send.mockImplementation((_payload: unknown, options: { signal: AbortSignal }) =>
+                new Promise((_resolve, reject) => {
+                    options.signal.addEventListener('abort', () => reject(options.signal.reason));
+                }));
+
+            const pending = sendEmail(message, now);
+            await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS);
+
+            await expect(pending).resolves.toEqual({ status: 'failed' });
+            expect(mocks.logEvent).toHaveBeenCalledWith('error', 'email.send.failed', { category: 'sign_in', errorName: 'timeout' });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    // The real SDK catches the aborted fetch and returns it as an ordinary `application_error`.
+    it('logs timeout when the SDK reports the abort as an application_error', async () => {
+        vi.useFakeTimers();
+        try {
+            mocks.send.mockImplementation((_payload: unknown, options: { signal: AbortSignal }) =>
+                new Promise((resolve) => {
+                    options.signal.addEventListener('abort', () =>
+                        resolve({ data: null, error: { name: 'application_error', message: 'aborted' } }));
+                }));
+
+            const pending = sendEmail(message, now);
+            await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS);
+
+            await expect(pending).resolves.toEqual({ status: 'failed' });
+            expect(mocks.logEvent).toHaveBeenCalledWith('error', 'email.send.failed', { category: 'sign_in', errorName: 'timeout' });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('treats a success response without an id as failed', async () => {
+        mocks.send.mockResolvedValue({ data: null, error: null });
+
+        const result = await sendEmail(message, now);
+
+        expect(result).toEqual({ status: 'failed' });
+        expect(mocks.logEvent).toHaveBeenCalledWith('error', 'email.send.failed', { category: 'sign_in', errorName: 'missing_id' });
     });
 
     it('suppresses a non-allowlisted address outside production', async () => {
@@ -118,6 +169,18 @@ describe('sendEmail', () => {
         mocks.send.mockRejectedValue(new Error('ECONNRESET'));
 
         await expect(sendEmail(message, now)).resolves.toEqual({ status: 'failed' });
+    });
+
+    // Defense in depth: the SDK sends JSON, but no header field should ever carry a line break.
+    it.each([
+        ['to', { to: 'tester@example.com\r\nBcc: x@example.com' }],
+        ['subject', { subject: 'Hi\nBcc: x@example.com' }],
+    ])('refuses a line break in %s without calling Resend', async (field, override) => {
+        const result = await sendEmail({ ...message, ...override }, now);
+
+        expect(result).toEqual({ status: 'failed' });
+        expect(mocks.send).not.toHaveBeenCalled();
+        expect(mocks.logEvent).toHaveBeenCalledWith('error', 'email.send.failed', { category: 'sign_in', errorName: 'invalid_header', field });
     });
 
     it('treats a missing RESEND_API_KEY as failed without calling Resend', async () => {

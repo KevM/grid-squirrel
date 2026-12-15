@@ -58,7 +58,7 @@ describe('logDeliveryEvent', () => {
         });
     });
 
-    it.each(['email.opened', 'email.clicked', 'email.sent', 'contact.created'])(
+    it.each(['email.opened', 'email.clicked', 'email.sent', 'contact.created', 'toString', 'constructor', '__proto__', 'hasOwnProperty'])(
         'ignored type %s returns false and logs nothing',
         type => {
             expect(logDeliveryEvent({ type, data: { email_id: 'em_5' } })).toBe(false);

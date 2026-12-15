@@ -7,7 +7,7 @@
  */
 export const APP_ICONS = {
     icon: [
-        { url: '/brand/favicon-light.png', type: 'image/png', sizes: '512x512', media: '(prefers-color-scheme: light)' },
-        { url: '/brand/favicon-dark.png', type: 'image/png', sizes: '512x512', media: '(prefers-color-scheme: dark)' },
+        { url: '/brand/favicon-light.png', type: 'image/png', sizes: '64x64', media: '(prefers-color-scheme: light)' },
+        { url: '/brand/favicon-dark.png', type: 'image/png', sizes: '64x64', media: '(prefers-color-scheme: dark)' },
     ],
 };

@@ -22,6 +22,18 @@ describe('RedirectBanner', () => {
         expect(screen.getByText(TRANSITION_COPY.redirectBanner)).toBeTruthy();
     });
 
+    // It mounts after hydration; in the page flow it would push everything down (CLS).
+    it('floats over the page instead of taking layout space', () => {
+        render(<RedirectBanner />);
+        expect(screen.getByRole('status').className).toMatch(/\bfixed\b/);
+    });
+
+    // Clears the iPhone home indicator when the page draws edge to edge (viewport-fit=cover).
+    it('keeps at least the safe-area inset below the toast', () => {
+        render(<RedirectBanner />);
+        expect(screen.getByRole('status').className).toContain('pb-[max(1rem,env(safe-area-inset-bottom))]');
+    });
+
     it('strips via but keeps other params and the hash', () => {
         window.history.replaceState(null, '', '/?via=gridsquirrel&utm=x#faq');
         render(<RedirectBanner />);

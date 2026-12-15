@@ -76,6 +76,12 @@ async function handleGET(request: NextRequest) {
         });
     }
 
+    if (!code || !state) {
+        if (hasMobileCookies) clearAttempt();
+        return mobileFailure(searchParams.get('error') === 'access_denied' ? 'access_denied' : 'missing_code_or_state')
+            ?? NextResponse.json({ error: 'Missing code or state' }, { status: 400 });
+    }
+
     // Validate required environment variables. Both are read by
     // handleTeslaCallback via requireEnv: it throws on a missing one (deliberately,
     // so a misconfiguration can never be posted to Tesla as the literal string
@@ -88,21 +94,21 @@ async function handleGET(request: NextRequest) {
     // `invalid-id-token` instead of the clean response below.
     //
     // The credentials are the attempt's Tesla app's (see `teslaApp` above).
+    //
+    // Checked only for a callback that matches a login attempt. One that does not never reads
+    // them: handleTeslaCallback rejects it as `state-mismatch` before anything else. Without
+    // this, a cookieless probe (which defaults to the legacy app) would page the
+    // misconfiguration monitor once that app's credentials are retired.
+    const continuityHolds = !!savedState && savedState === state;
     const clientId = teslaAppClientId(teslaApp);
     const clientSecret = teslaAppSecret(teslaApp);
-    if (!clientId || !clientSecret) {
+    if (continuityHolds && (!clientId || !clientSecret)) {
         logEvent('error', 'tesla.sign-in.misconfigured', {
             reason: 'missing_credentials', teslaApp,
             missing: !clientId && !clientSecret ? 'both' : !clientId ? 'client_id' : 'client_secret',
         });
         if (hasMobileCookies) clearAttempt();
         return mobileFailure('login_unavailable') ?? NextResponse.json({ error: 'Server misconfigured' }, { status: 500 });
-    }
-
-    if (!code || !state) {
-        if (hasMobileCookies) clearAttempt();
-        return mobileFailure(searchParams.get('error') === 'access_denied' ? 'access_denied' : 'missing_code_or_state')
-            ?? NextResponse.json({ error: 'Missing code or state' }, { status: 400 });
     }
 
     if (hasMobileCookies && (!mobileAttemptId || !mobileChallenge || !mobileState

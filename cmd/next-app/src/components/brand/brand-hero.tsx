@@ -1,4 +1,13 @@
+import { getImageProps } from 'next/image';
+import horizonArtwork from '@/assets/brand/horizon-artwork.svg';
+import voltageSkyline from '@/assets/brand/voltage-skyline.svg';
 import { BRAND_NAME, BRAND_TAGLINE } from '@/lib/brand';
+
+// Imported, so served from content-hashed /_next/static/media URLs (immutable, no proxy hop).
+// SVGs are not run through the optimizer.
+const ART = { alt: '', width: 1440, height: 756, unoptimized: true } as const;
+const nightSrc = getImageProps({ ...ART, src: voltageSkyline }).props.src;
+const daySrc = getImageProps({ ...ART, src: horizonArtwork }).props.src;
 
 interface BrandHeroProps {
     /** The line under the headline. */
@@ -17,9 +26,9 @@ export function BrandHero({ subline }: BrandHeroProps) {
             className="@container relative overflow-hidden rounded-xl bg-linear-to-b from-[#92d9ff] to-[#e7d8ff] text-[#10193b] dark:bg-none dark:bg-[#091433] dark:text-white"
         >
             <picture className="block">
-                <source media="(prefers-color-scheme: dark)" srcSet="/brand/voltage-skyline.svg" />
+                <source media="(prefers-color-scheme: dark)" srcSet={nightSrc} />
                 <img
-                    src="/brand/horizon-artwork.svg"
+                    src={daySrc}
                     alt=""
                     width={1440}
                     height={756}

@@ -12,6 +12,7 @@ import { AnnouncementRepo } from '@/lib/announcement-repo';
 import { LoginAnnouncement } from '@/components/LoginAnnouncement';
 import { Button } from '@/components/ui/Button';
 import { RedirectBanner } from '@/components/brand/RedirectBanner';
+import solarHome from '@/assets/brand/solar-home.svg';
 import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
 
 // Force dynamic rendering to always fetch fresh data
@@ -36,7 +37,7 @@ export default observePage('/', async function Home() {
         <RedirectBanner />
         <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center px-4 py-10">
           <section className="w-full overflow-hidden rounded-3xl bg-white text-center text-slate-950 shadow-sm ring-1 ring-black/5 dark:bg-slate-900 dark:text-white dark:ring-white/10">
-            <Image unoptimized src="/brand/solar-home.svg" alt="" width={480} height={176} loading="eager" className="h-auto w-full" />
+            <Image unoptimized src={solarHome} alt="" width={480} height={176} preload fetchPriority="high" className="h-auto w-full" />
             <div className="px-6 py-6 sm:px-9">
               <h1 className="text-3xl font-semibold tracking-tight">Welcome</h1>
               <p className="mt-2 text-balance text-slate-700 dark:text-slate-300">

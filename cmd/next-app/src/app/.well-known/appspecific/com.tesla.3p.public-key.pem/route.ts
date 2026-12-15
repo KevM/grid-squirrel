@@ -7,6 +7,6 @@ export async function GET(request: Request): Promise<Response> {
     if (!pem) return new Response('Not found', { status: 404 });
     return new Response(pem, {
         status: 200,
-        headers: { 'Content-Type': 'application/x-pem-file', 'Cache-Control': 'public, max-age=3600' },
+        headers: { 'Content-Type': 'application/x-pem-file', 'Cache-Control': 'public, max-age=3600', Vary: 'Host' },
     });
 }

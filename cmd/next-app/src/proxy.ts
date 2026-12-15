@@ -72,9 +72,11 @@ export const config = {
          * Match all request paths except for the ones starting with:
          * - _next/static (static files)
          * - _next/image (image optimization files)
-         * - favicon.ico (favicon file)
          * - .well-known (public discovery files, e.g. the Tesla partner key)
+         * - static images by extension (favicons, /brand/*, /icon.png, apple-touch-icon...):
+         *   they never need the session refresh, and one would put a Set-Cookie on a
+         *   cacheable image response
          */
-        '/((?!_next/static|_next/image|favicon.ico|\\.well-known/).*)',
+        '/((?!_next/static|_next/image|\\.well-known/|.*\\.(?:png|svg|ico|jpg|jpeg|gif|webp|avif)$).*)',
     ],
 };

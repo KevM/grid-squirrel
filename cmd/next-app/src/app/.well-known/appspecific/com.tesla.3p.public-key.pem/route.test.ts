@@ -17,6 +17,8 @@ describe('GET /.well-known/appspecific/com.tesla.3p.public-key.pem', () => {
         expect(res.status).toBe(200);
         expect(res.headers.get('content-type')).toBe('application/x-pem-file');
         expect(res.headers.get('cache-control')).toBe('public, max-age=3600');
+        // One URL, a different key per host: shared caches must key on Host.
+        expect(res.headers.get('vary')).toBe('Host');
         expect(await res.text()).toBe(PWUSAGE_PEM);
     });
 
