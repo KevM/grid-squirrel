@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { EmailSignInForm } from '@/components/auth/EmailSignInForm';
 import { PasskeyList } from '@/components/auth/PasskeyList';
@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { readConnectNotice } from '@/lib/accounts/connect-notice-cookie';
+import { connectRefusalMessage } from '@/lib/accounts/provider-connect';
 import { listPasskeySummaries } from '@/lib/accounts/passkey-repo';
 import { passkeysAvailableForHost } from '@/lib/accounts/webauthn-config';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
@@ -59,9 +61,22 @@ export default observePage('/account', async function AccountPage({ searchParams
         }))
         : null;
 
+    const notice = readConnectNotice(await cookies());
+    const noticeMessage = !notice ? null
+        : notice.reason === 'no_energy_products'
+            ? 'Tesla sign-in succeeded, but this account has no Powerwall or other Tesla Energy site yet. We have not saved anything about this account.'
+            : connectRefusalMessage({ kind: 'refuse', reason: notice.reason, maskedEmail: notice.maskedEmail });
+
     return (
         <PageShell maxWidth="md">
             <PageHeader title="Sign-in and email" density="compact" className="mb-6" />
+
+            {noticeMessage ? (
+                <Alert variant="danger" role="alert" className="mb-6">
+                    <AlertTitle>Tesla account not connected</AlertTitle>
+                    <AlertDescription>{noticeMessage}</AlertDescription>
+                </Alert>
+            ) : null}
 
             <SectionCard
                 title={confirmedEmail ? 'Change email' : 'Confirm your email'}

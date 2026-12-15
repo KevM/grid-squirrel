@@ -10,12 +10,16 @@ const mocks = vi.hoisted(() => ({
     getById: vi.fn(),
     host: vi.fn(),
     listPasskeySummaries: vi.fn(),
+    getCookie: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({
     notFound: mocks.notFound,
     useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
-vi.mock('next/headers', () => ({ headers: async () => ({ get: () => mocks.host() }) }));
+vi.mock('next/headers', () => ({
+    headers: async () => ({ get: () => mocks.host() }),
+    cookies: async () => ({ get: mocks.getCookie }),
+}));
 vi.mock('@/lib/accounts/passkey-repo', () => ({ listPasskeySummaries: mocks.listPasskeySummaries }));
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: mocks.resolveReauthReason }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
@@ -37,6 +41,28 @@ describe('/account', () => {
         mocks.getCurrentUser.mockResolvedValue({ id: 'u1' });
         mocks.host.mockReturnValue('app.example.com');
         mocks.listPasskeySummaries.mockResolvedValue([]);
+    });
+
+    it('shows the refusal message from the notice cookie', async () => {
+        mocks.getById.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
+        mocks.getCookie.mockImplementation((name: string) => name === 'connect_notice'
+            ? { value: JSON.stringify({ reason: 'owned_by_confirmed_account', maskedEmail: 'j•••@example.com' }) }
+            : undefined);
+        render(await AccountPage());
+        expect(screen.getByRole('alert').textContent).toContain(
+            'This Tesla account is already connected to j•••@example.com. Sign in with that email, or have the owner invite you in the Tesla app.',
+        );
+    });
+
+    it('shows the no-products wording and ignores an unreadable notice', async () => {
+        mocks.getById.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
+        mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'no_energy_products' }) });
+        const { unmount } = render(await AccountPage());
+        expect(screen.getByRole('alert').textContent).toContain('has no Powerwall or other Tesla Energy site yet');
+        unmount();
+        mocks.getCookie.mockReturnValue({ value: 'not json' });
+        render(await AccountPage());
+        expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('returns notFound when the switch is off', async () => {
