@@ -161,6 +161,20 @@ describe('POST /api/account/email/verify', () => {
         for (const secret of [NEW_ADDRESS, OLD_ADDRESS, 'example.com', '123456']) expect(logged).not.toContain(secret);
     });
 
+    it("another account's Tesla email returns tesla_email_of_other_account", async () => {
+        mocks.confirmEmailForAccount.mockResolvedValue({ ok: false, reason: 'tesla_email_of_other_account' });
+        const response = await POST(post({ challengeId: ID, code: '123456' }));
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'tesla_email_of_other_account' });
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'auth.email.change-failed', expect.objectContaining({ reason: 'tesla_email_of_other_account' }));
+    });
+
+    it('a fold is logged on the change event', async () => {
+        mocks.confirmEmailForAccount.mockResolvedValue({ ok: true, previousEmail: null, folded: true });
+        expect((await POST(post({ challengeId: ID, code: '123456' }))).status).toBe(200);
+        expect(mocks.logEvent).toHaveBeenCalledWith('info', 'auth.email.changed', expect.objectContaining({ folded: true }));
+    });
+
     it('a deleted account reads as expired, not a 500', async () => {
         mocks.confirmEmailForAccount.mockRejectedValue(new Error('account not found'));
         const response = await POST(post({ challengeId: ID, code: '123456' }));

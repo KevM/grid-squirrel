@@ -95,7 +95,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     }
 
     const hadPrevious = confirmed.previousEmail !== null;
-    logEvent('info', 'auth.email.changed', { hadPrevious, proof: proof.kind, account });
+    logEvent('info', 'auth.email.changed', { hadPrevious, proof: proof.kind, account, ...(confirmed.folded ? { folded: true } : {}) });
     // Re-confirming the same address changes nothing, so there is nobody to warn.
     if (confirmed.previousEmail && normalizeEmailAddress(confirmed.previousEmail) !== normalizeEmailAddress(consumed.email)) {
         await notifyPreviousAddress(confirmed.previousEmail, appUrl);

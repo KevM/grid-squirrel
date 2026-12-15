@@ -9,6 +9,7 @@ describe('verifyErrorMessage', () => {
 
     it('explains an address that another account already uses', () => {
         expect(verifyErrorMessage('email_in_use')).toBe('That email is already used by another Grid Squirrel account.');
+        expect(verifyErrorMessage('tesla_email_of_other_account')).toBe('That email belongs to another Grid Squirrel account. Use a different email, or sign in with this one to use that account.');
     });
 });
 

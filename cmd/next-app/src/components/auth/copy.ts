@@ -26,6 +26,7 @@ export function verifyErrorMessage(error: string | undefined, retryAfter?: strin
         case 'too_many_attempts': return 'Too many tries. Send a new code.';
         case 'unauthorized': return 'Sign in on this device first, then open the link again.';
         case 'email_in_use': return 'That email is already used by another Grid Squirrel account.';
+        case 'tesla_email_of_other_account': return 'That email belongs to another Grid Squirrel account. Use a different email, or sign in with this one to use that account.';
         case 'retry_later': return `Too many tries. Try again after ${formatRetryTime(retryAfter ?? '')}.`;
         default: return UNAVAILABLE_MESSAGE;
     }

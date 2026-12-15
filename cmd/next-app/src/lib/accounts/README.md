@@ -5,7 +5,10 @@ Server-side pieces of emailed sign-in and email change. The sign-in flow and its
 
 - `account-for-email.ts`: resolves a confirmed address to its owner, a matching Tesla account
   or a new account. It locks a Tesla match before checking activity and confirming the address.
-  An inactive match blocks creation of another account.
+  An inactive match blocks creation of another account. `confirmEmailForAccount` (email change and the
+  gate's confirm step) refuses another unclaimed account's Tesla email (`tesla_email_of_other_account`)
+  and, with the switch on, folds an empty account that holds the address into the signed-in one
+  (only when that has no confirmed email); otherwise `email_in_use`.
 - `email-challenge-secrets.ts`: draws the link token (32 random bytes, base64url) and the six-digit
   code, and computes the keyed hash (HMAC-SHA256 of `email-challenge:<challengeId>:<secret>`, keyed with `AUTH_SECRET`)
   that is stored in place of either secret.
