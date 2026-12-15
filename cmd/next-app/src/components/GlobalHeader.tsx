@@ -24,13 +24,22 @@ type SessionPresence = 'unknown' | 'signed-in' | 'signed-out';
  * reading cookies in the layout would make cached pages dynamic). Only a definite
  * signed-out answer hides the account controls: an expired session still has a cookie
  * for Sign out to clear, and a failed check fails open.
+ *
+ * Email and passkey sign-in finish with a client-side navigation, so the header (mounted
+ * once in the root layout) asks again on each navigation until it learns there is a
+ * session. Signing out is a full page load, so a signed-in header never asks again.
  */
-function useSessionPresence(enabled: boolean): SessionPresence {
+function useSessionPresence(enabled: boolean, pathname: string | null): SessionPresence {
     const [presence, setPresence] = useState<SessionPresence>('unknown');
+    const known = useRef<SessionPresence>('unknown');
     useEffect(() => {
-        if (!enabled) return;
+        if (!enabled || known.current === 'signed-in') return;
         let live = true;
-        const settle = (value: SessionPresence) => { if (live) setPresence(value); };
+        const settle = (value: SessionPresence) => {
+            if (!live) return;
+            known.current = value;
+            setPresence(value);
+        };
         fetch('/api/auth/status', { cache: 'no-store' })
             .then(async response => {
                 if (response.status !== 401) return settle('signed-in');
@@ -40,7 +49,7 @@ function useSessionPresence(enabled: boolean): SessionPresence {
             })
             .catch(() => settle('signed-in'));
         return () => { live = false; };
-    }, [enabled]);
+    }, [enabled, pathname]);
     return presence;
 }
 
@@ -58,7 +67,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
     const showLiveStats = Boolean(currentSiteId && currentSiteId !== 'undefined' && !onLiveDetail);
 
     const [isMenuOpen, setIsMenuOpen] = useState(false);
-    const session = useSessionPresence(!onHome);
+    const session = useSessionPresence(!onHome, pathname);
     const showAccountControls = !onHome && session !== 'signed-out';
     const menuRef = useRef<HTMLDivElement>(null);
 

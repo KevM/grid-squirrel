@@ -3,9 +3,10 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const nav = vi.hoisted(() => ({ pathname: '/about' }));
 vi.mock('next/navigation', () => ({
     useParams: () => ({}),
-    usePathname: () => '/about',
+    usePathname: () => nav.pathname,
     useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
     useSearchParams: () => new URLSearchParams(),
 }));
@@ -20,7 +21,7 @@ const stubStatus = (response: () => Response | Promise<Response>) => {
 };
 
 describe('GlobalHeader account controls', () => {
-    afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+    afterEach(() => { cleanup(); vi.unstubAllGlobals(); nav.pathname = '/about'; });
 
     it('asks the server once whether there is a session', async () => {
         const fetch = stubStatus(() => new Response(null, { status: 204 }));
@@ -56,6 +57,32 @@ describe('GlobalHeader account controls', () => {
         const { container } = render(<GlobalHeader />);
         await waitFor(() => expect(container.querySelector('nav[aria-label="Main"]')?.className).not.toContain('invisible'));
         expect(container.querySelector('form[action="/logout"]')).not.toBeNull();
+    });
+
+    it('checks again after a client-side navigation that follows sign-in', async () => {
+        let signedIn = false;
+        const fetch = stubStatus(() => signedIn
+            ? new Response(null, { status: 204 })
+            : Response.json({ error: 'Unauthorized', reason: 'signed-out' }, { status: 401 }));
+        nav.pathname = '/sign-in';
+        const { container, rerender } = render(<GlobalHeader />);
+        await waitFor(() => expect(container.querySelector('nav[aria-label="Main"]')).toBeNull());
+
+        signedIn = true;
+        nav.pathname = '/account';
+        rerender(<GlobalHeader />);
+        await waitFor(() => expect(container.querySelector('a[href="/profile"]')).not.toBeNull());
+        expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not check again on navigation once signed in', async () => {
+        const fetch = stubStatus(() => new Response(null, { status: 204 }));
+        const { container, rerender } = render(<GlobalHeader />);
+        await waitFor(() => expect(container.querySelector('nav[aria-label="Main"]')?.className).not.toContain('invisible'));
+        nav.pathname = '/products';
+        rerender(<GlobalHeader />);
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(fetch).toHaveBeenCalledTimes(1);
     });
 
     it('shows the controls if the status check fails', async () => {
