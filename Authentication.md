@@ -700,7 +700,7 @@ code form's own callback wins. Verify clears the cookie.
 **Connect, fold, refuse.** A signed-in active web account H that completes the Tesla callback
 (`tesla-callback/route.ts`, `provider-connect.ts`, `account-fold.ts`) is "connecting". H is **empty** when it
 has no Tesla subject or refresh token, is not an admin, and owns or created no rows in `SiteMember`, `Site.user_id`,
-`IntegrationCredential`, `OAuthGrant`, `TrmnlInstallation.installed_by_user_id`,
+`OAuthGrant` (integration tokens included), `TrmnlInstallation.installed_by_user_id`,
 `SiteCalendarSubscription.created_by_user_id` or `BatteryHoldActivity` (`getConnectAccountSummary`).
 `handleTeslaCallback` gets `createAccount: H.isEmpty`, then resolves the login to account L:
 - L is H: connected (`same`).

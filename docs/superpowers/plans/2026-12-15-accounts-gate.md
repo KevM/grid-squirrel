@@ -142,7 +142,7 @@
 - Produces:
   - `getConnectAccountSummary(userId: string): Promise<ConnectAccountSummary | null>`
   - `foldEmptyAccount(input: { from: string; into: string }): Promise<{ ok: true } | { ok: false; reason: 'not_empty' | 'claimed' | 'inactive' | 'missing' }>`
-- **Empty** (SQL, one query): `tesla_subject IS NULL AND (refresh_token IS NULL OR refresh_token = '')` and no row referencing the account in `SiteMember`, `Site.user_id`, `IntegrationCredential`, `OAuthGrant`, `TrmnlInstallation.installed_by_user_id`, `SiteCalendarSubscription.created_by_user_id`, `BatteryHoldActivity`.
+- **Empty** (SQL, one query): `tesla_subject IS NULL AND (refresh_token IS NULL OR refresh_token = '')` and no row referencing the account in `SiteMember`, `Site.user_id`, `OAuthGrant`, `TrmnlInstallation.installed_by_user_id`, `SiteCalendarSubscription.created_by_user_id`, `BatteryHoldActivity`.
 
 - [ ] **Step 1: Write failing Postgres tests** (follow `passkey-repo.postgres.test.ts` setup):
   - `summary reports empty for an email-only account and not empty once it has a SiteMember row`

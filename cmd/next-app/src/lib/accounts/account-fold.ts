@@ -8,19 +8,24 @@ export type FoldRefusal = 'not_empty' | 'claimed' | 'inactive' | 'missing' | 'st
 export type FoldResult = { ok: true } | { ok: false; reason: FoldRefusal };
 
 /**
- * SQL boolean over `"User" u`: no Tesla login and nothing the account owns or created.
- * The tables are the ones whose rows carry an account id without cascading it away on a merge.
+ * The table and column of every row that carries an account id without cascading it away on a
+ * merge. An account owning or having created any such row is not empty. Exported so a test can
+ * check each one against the migrations (the PostgreSQL tests build their own tables).
  */
+export const ACCOUNT_OWNERSHIP_COLUMNS: readonly (readonly [table: string, column: string])[] = [
+    ['SiteMember', 'user_id'],
+    ['Site', 'user_id'],
+    ['OAuthGrant', 'user_id'],
+    ['TrmnlInstallation', 'installed_by_user_id'],
+    ['SiteCalendarSubscription', 'created_by_user_id'],
+    ['BatteryHoldActivity', 'user_id'],
+];
+
+/** SQL boolean over `"User" u`: no Tesla login, not an admin, and nothing the account owns or created. */
 const IS_EMPTY_SQL = `(
     u.tesla_subject IS NULL AND (u.refresh_token IS NULL OR u.refresh_token = '')
     AND NOT ('admin' = ANY(COALESCE(u.roles, '{}'::text[])))
-    AND NOT EXISTS (SELECT 1 FROM "SiteMember" x WHERE x.user_id = u.id)
-    AND NOT EXISTS (SELECT 1 FROM "Site" x WHERE x.user_id = u.id)
-    AND NOT EXISTS (SELECT 1 FROM "IntegrationCredential" x WHERE x.user_id = u.id)
-    AND NOT EXISTS (SELECT 1 FROM "OAuthGrant" x WHERE x.user_id = u.id)
-    AND NOT EXISTS (SELECT 1 FROM "TrmnlInstallation" x WHERE x.installed_by_user_id = u.id)
-    AND NOT EXISTS (SELECT 1 FROM "SiteCalendarSubscription" x WHERE x.created_by_user_id = u.id)
-    AND NOT EXISTS (SELECT 1 FROM "BatteryHoldActivity" x WHERE x.user_id = u.id)
+${ACCOUNT_OWNERSHIP_COLUMNS.map(([table, column]) => `    AND NOT EXISTS (SELECT 1 FROM "${table}" x WHERE x.${column} = u.id)`).join('\n')}
 )`;
 
 interface SummaryRow {

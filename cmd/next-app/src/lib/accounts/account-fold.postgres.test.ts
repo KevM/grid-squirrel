@@ -26,7 +26,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account fold against 
             is_active boolean DEFAULT true, tesla_subject text, refresh_token text, session_version integer NOT NULL DEFAULT 0, roles text[])`);
         await pool.query('CREATE UNIQUE INDEX idx_user_email_lower ON "User" (LOWER(email)) WHERE email IS NOT NULL');
         await pool.query(`CREATE TABLE "Site" (id text PRIMARY KEY, user_id text REFERENCES "User"(id))`);
-        for (const [table, column] of [['SiteMember', 'user_id'], ['IntegrationCredential', 'user_id'], ['OAuthGrant', 'user_id'],
+        for (const [table, column] of [['SiteMember', 'user_id'], ['OAuthGrant', 'user_id'],
             ['TrmnlInstallation', 'installed_by_user_id'], ['SiteCalendarSubscription', 'created_by_user_id'],
             ['BatteryHoldActivity', 'user_id']]) {
             await pool.query(`CREATE TABLE "${table}" (id serial PRIMARY KEY, ${column} text REFERENCES "User"(id))`);
