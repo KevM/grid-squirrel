@@ -1,5 +1,6 @@
+import { NextRequest } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isMobileAttemptState, loginAttemptCookieName, newLoginAttemptState, readLoginAttempt } from './tesla-login-attempt';
+import { isMobileAttemptState, loginAttemptCookieName, newLoginAttemptState, productionLoginRedirect, readLoginAttempt, teslaLoginBaseUrl } from './tesla-login-attempt';
 afterEach(() => vi.useRealTimers());
 describe('login attempt state', () => {
     it('marks mobile attempts so a callback without the cookie can still return to the app', () => {
@@ -54,5 +55,46 @@ describe('login attempt validation', () => {
         const valid = { nonce: 'a'.repeat(32), loginId: '9b47b05a-3f0b-498e-b604-9e43fa7df015', expiresAt: Date.now() + 600_000 };
         expect(readLoginAttempt(JSON.stringify({ ...valid, connectUserId: 'user-1' }))?.connectUserId).toBe('user-1');
         expect(readLoginAttempt(JSON.stringify({ ...valid, connectUserId: 7 }))).toBeUndefined();
+    });
+});
+
+describe('Tesla login origin by consent app', () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('uses the production origin for the default app when production and no consent app is set', () => {
+        vi.stubEnv('VERCEL_ENV', 'production');
+        vi.stubEnv('TESLA_CONSENT_APP', '');
+        expect(teslaLoginBaseUrl('https://anything.example.com')).toBe('https://pwusage.fm.rodeo');
+    });
+
+    it('uses the Grid Squirrel origin when the consent app is gridsquirrel in production', () => {
+        vi.stubEnv('VERCEL_ENV', 'production');
+        vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
+        expect(teslaLoginBaseUrl('https://anything.example.com')).toBe('https://gridsquirrel.app');
+    });
+
+    it('returns the configured URL outside production', () => {
+        vi.stubEnv('VERCEL_ENV', 'preview');
+        vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
+        expect(teslaLoginBaseUrl('https://anything.example.com')).toBe('https://anything.example.com');
+    });
+
+    it('redirects a production login on another origin to the Grid Squirrel login page', () => {
+        vi.stubEnv('VERCEL_ENV', 'production');
+        vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
+        const url = productionLoginRedirect(new NextRequest('https://pwusage.fm.rodeo/login?x=1'));
+        expect(url?.toString()).toBe('https://gridsquirrel.app/login?x=1');
+    });
+
+    it('does not redirect or throw for an unknown consent app, so the route reports the misconfiguration', () => {
+        vi.stubEnv('VERCEL_ENV', 'production');
+        vi.stubEnv('TESLA_CONSENT_APP', 'tesla:nope');
+        expect(productionLoginRedirect(new NextRequest('https://pwusage.fm.rodeo/login'))).toBeUndefined();
+    });
+
+    it('does not redirect for the default app on its own origin', () => {
+        vi.stubEnv('VERCEL_ENV', 'production');
+        vi.stubEnv('TESLA_CONSENT_APP', '');
+        expect(productionLoginRedirect(new NextRequest('https://pwusage.fm.rodeo/login?x=1'))).toBeUndefined();
     });
 });
