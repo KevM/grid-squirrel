@@ -13,6 +13,7 @@ export type FoldResult = { ok: true } | { ok: false; reason: FoldRefusal };
  */
 const IS_EMPTY_SQL = `(
     u.tesla_subject IS NULL AND (u.refresh_token IS NULL OR u.refresh_token = '')
+    AND NOT ('admin' = ANY(COALESCE(u.roles, '{}'::text[])))
     AND NOT EXISTS (SELECT 1 FROM "SiteMember" x WHERE x.user_id = u.id)
     AND NOT EXISTS (SELECT 1 FROM "Site" x WHERE x.user_id = u.id)
     AND NOT EXISTS (SELECT 1 FROM "IntegrationCredential" x WHERE x.user_id = u.id)
@@ -41,7 +42,8 @@ function toSummary(row: SummaryRow): ConnectAccountSummary {
 
 /**
  * What the connect decision needs to know about an account. "Empty" means no Tesla login (subject or
- * refresh token) and no row owned or created by the account in the tables listed in `IS_EMPTY_SQL`.
+ * refresh token), no admin role and no row owned or created by the account in the tables listed in
+ * `IS_EMPTY_SQL`.
  */
 export async function getConnectAccountSummary(userId: string): Promise<ConnectAccountSummary | null> {
     const { rows } = await pool.query<SummaryRow>(

@@ -568,7 +568,8 @@ Sign out everywhere — Route: `POST /api/auth/sign-out-everywhere`
 ### 6. Account deletion
 Page: `/account-delete` (signed-out visitors go through `/login?callback=/account-delete`;
 `/auth/tesla-callback` issues a `site_auth` cookie for that callback even when the
-account has 0 Powerwall sites).
+account has 0 Powerwall sites; with `ACCOUNTS_SIGN_IN=on` only for an account with no confirmed
+email, and a confirmed account is sent to `/sign-in?callback=/account-delete` instead).
 Route: `DELETE /api/user`
 - Requires an authenticated user and `{ "confirm": "DELETE", "deleteSiteIds": [...] }`
   (`deleteSiteIds` is optional: shared sites to delete for every member instead of just leaving; default is leave), with the same
@@ -680,6 +681,12 @@ when the switch is on, never for `signed-out`; `/api/auth/status` passes `{ log:
 count. Off, only `tesla-reconnect` (and signed-out/expired) exist.
 
 **Email-first `/login`.** Signed-out web visitors go to `/sign-in`, except mobile handoffs and `/account-delete`.
+Tesla is never a way to sign in on the web: `/login` records the signed-in account in the attempt cookie
+(`connectUserId`), and `/auth/tesla-callback` connects only if that same account is still signed in (signed out
+or swapped mid-flow: back to `/account`, nothing exchanged). An attempt with no bound account (or a legacy
+attempt) goes to `/sign-in` before the code is exchanged, unless it is a signed-out `/account-delete`, which
+signs in only an account with no confirmed email. Rejections log
+`tesla.sign-in.web-rejected { loginId, reason: session_changed | not_a_connect | confirmed_account }`.
 `/oauth/authorize` shows an email card (`/sign-in?callback=<authorize path>`) when signed out or expired, and
 `SignInRequired` for the other reasons; off, it keeps "Continue with Tesla". The emailed link carries no
 callback, so both email flows remember it in a 15-minute httpOnly cookie (`email-callback-cookie.ts`):
@@ -688,7 +695,7 @@ code form's own callback wins. Verify clears the cookie.
 
 **Connect, fold, refuse.** A signed-in active web account H that completes the Tesla callback
 (`tesla-callback/route.ts`, `provider-connect.ts`, `account-fold.ts`) is "connecting". H is **empty** when it
-has no Tesla subject or refresh token and owns or created no rows in `SiteMember`, `Site.user_id`,
+has no Tesla subject or refresh token, is not an admin, and owns or created no rows in `SiteMember`, `Site.user_id`,
 `IntegrationCredential`, `OAuthGrant`, `TrmnlInstallation.installed_by_user_id`,
 `SiteCalendarSubscription.created_by_user_id` or `BatteryHoldActivity` (`getConnectAccountSummary`).
 `handleTeslaCallback` gets `createAccount: H.isEmpty`, then resolves the login to account L:
@@ -697,7 +704,8 @@ has no Tesla subject or refresh token and owns or created no rows in `SiteMember
   H's email, `email_verified_at`, `webauthn_user_handle` and passkeys move to L, H is deleted, and the session is
   issued for L, so the account id changes. For an unowned login, an empty H makes a new subject-keyed L and folds into it.
 - Otherwise refused, and H keeps its session (and its id) on every refusal. An httpOnly notice cookie
-  (`connect-notice-cookie.ts`) carries the reason to `/account`, which reads it without clearing it; it lasts up to
+  (`connect-notice-cookie.ts`) carries the reason to `/account`, which reads it without clearing it (the cookie is
+  unsigned, so a masked address is shown only in `maskEmail`'s shape and only for `owned_by_confirmed_account`); it lasts up to
   120 seconds, or until a later success, a sign-out or a new session clears it: `owned_by_confirmed_account` (L has a confirmed
   email; the notice carries its masked address, or none after a fold race lost to a claim),
   `signed_in_account_not_empty` (H not empty; also a non-empty H gets `createAccount: false`, so an unowned login

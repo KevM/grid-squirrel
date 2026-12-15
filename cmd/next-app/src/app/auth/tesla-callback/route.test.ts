@@ -548,7 +548,14 @@ import { loginAttemptCookieName } from '@/lib/tesla-login-attempt';
 
 describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
     const summary = (id: string, over: Record<string, unknown> = {}) => ({ id, isActive: true, confirmedEmail: null, isEmpty: true, ...over });
-    const request = () => new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz');
+    // A v2 web attempt; `connectUserId` is the account that started it from /login.
+    const STATE = `v2.${'a'.repeat(32)}`;
+    const request = () => new NextRequest(`http://localhost:5173/auth/tesla-callback?code=abc&state=${STATE}`);
+    const withAttempt = (fields: { connectUserId?: string; callback?: string } = {}) => {
+        const value = JSON.stringify({ nonce: 'b'.repeat(32), loginId: '00000000-0000-4000-8000-000000000000',
+            expiresAt: Date.now() + 60_000, ...fields });
+        mocks.getCookie.mockImplementation((name: string) => name === loginAttemptCookieName(STATE) ? { value } : undefined);
+    };
     const success = (userId: string, siteIds: string[] = ['site-1']) => ({ status: 'success', siteIds, roles: ['user'], userId });
     const noticeCookie = () => {
         const call = mocks.cookieSet.mock.calls.find(([name]) => name === 'connect_notice');
@@ -556,6 +563,7 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
     };
     const signedInAs = (id: string, over: Record<string, unknown> = {}) => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        withAttempt({ connectUserId: id });
         mocks.getCurrentSession.mockResolvedValue({ id, sessionVersion: 0 });
         mocks.getConnectAccountSummary.mockImplementation(async (userId: string) => userId === id ? summary(id, over) : null);
     };
@@ -621,7 +629,7 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
         expect(noticeCookie()?.options).toMatchObject({ secure: false });
 
         mocks.cookieSet.mockClear();
-        const proxied = new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz', { headers: { 'x-forwarded-proto': 'https' } });
+        const proxied = new NextRequest(request().url, { headers: { 'x-forwarded-proto': 'https' } });
         await expect(GET(proxied)).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
         expect(noticeCookie()?.options).toMatchObject({ secure: true });
     });
@@ -682,12 +690,58 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
         expect(issueWebSession).not.toHaveBeenCalled();
     });
 
-    it('switch on without a session behaves like today', async () => {
+    it('switch on, a plain web attempt (no bound account) never signs in: no code exchange, off to /sign-in', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
-        mocks.handleTeslaCallback.mockResolvedValue(success('user-123'));
+        withAttempt({ callback: '/site/abc' });
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(mocks.handleTeslaCallback).not.toHaveBeenCalled();
+        expect(issueWebSession).not.toHaveBeenCalled();
+        expect(mocks.redirect).toHaveBeenCalledWith('/sign-in?callback=%2Fsite%2Fabc');
+    });
+
+    it('switch on, a legacy attempt (no v2 state) never signs in either', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        mocks.getCookie.mockImplementation((name: string) => name === 'auth_state' ? { value: 'xyz' } : undefined);
+        await expect(GET(new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz')))
+            .rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(mocks.handleTeslaCallback).not.toHaveBeenCalled();
+        expect(issueWebSession).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['signed out (cookie cleared mid-flow)', null],
+        ['another account signed in (session swapped)', { id: 'other-h', sessionVersion: 0 }],
+    ])('switch on, a connect attempt with %s: no code exchange, no fold, no session', async (_label, session) => {
+        signedInAs('empty-h');
+        mocks.getCurrentSession.mockResolvedValue(session);
+        mocks.getConnectAccountSummary.mockImplementation(async (id: string) => summary(id));
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(mocks.handleTeslaCallback).not.toHaveBeenCalled();
+        expect(mocks.foldEmptyAccount).not.toHaveBeenCalled();
+        expect(issueWebSession).not.toHaveBeenCalled();
+        expect(mocks.redirect).toHaveBeenCalledWith('/account');
+    });
+
+    it('switch on, signed-out account deletion signs in an unclaimed Tesla account (even with zero sites)', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        withAttempt({ callback: '/account-delete' });
+        mocks.getConnectAccountSummary.mockImplementation(async (id: string) => summary(id, { isEmpty: false }));
+        mocks.handleTeslaCallback.mockResolvedValue(success('tesla-l', []));
         await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
         expect(mocks.handleTeslaCallback.mock.calls[0][0]).not.toHaveProperty('createAccount');
-        expect(issueWebSession).toHaveBeenCalledWith('user-123', expect.anything(), 'tesla', expect.anything());
+        expect(issueWebSession).toHaveBeenCalledWith('tesla-l', expect.anything(), 'tesla', { siteIds: [], roles: ['user'] });
+        expect(mocks.redirect).toHaveBeenCalledWith('/account-delete');
+    });
+
+    it('switch on, signed-out account deletion for a confirmed account issues nothing: sign in with email instead', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        withAttempt({ callback: '/account-delete' });
+        mocks.getConnectAccountSummary.mockImplementation(async (id: string) =>
+            summary(id, { confirmedEmail: 'jane@example.com', isEmpty: false }));
+        mocks.handleTeslaCallback.mockResolvedValue(success('owner-l'));
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(issueWebSession).not.toHaveBeenCalled();
+        expect(mocks.redirect).toHaveBeenCalledWith('/sign-in?callback=%2Faccount-delete');
     });
 
     it('switch off: no createAccount, no session read, and zero sites still deletes the cookie', async () => {

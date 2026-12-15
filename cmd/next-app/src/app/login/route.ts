@@ -36,8 +36,11 @@ async function handleGET(request: NextRequest) {
   // With the accounts switch on, Tesla is not a way to sign in on the web: a signed-out
   // visitor goes to /sign-in instead. Mobile logins and account deletion still go to Tesla,
   // and a signed-in visitor goes to Tesla to connect or reconnect. Checked before any cookie write.
+  // The signed-in account is recorded in the attempt, so the callback connects only that account.
   const safeCallback = safeLoginCallback(callback);
-  if (accountsSignInEnabled() && !isMobileLogin && safeCallback !== '/account-delete' && !(await getCurrentUser())) {
+  const webAccounts = accountsSignInEnabled() && !isMobileLogin;
+  const connectingUser = webAccounts ? await getCurrentUser() : null;
+  if (webAccounts && safeCallback !== '/account-delete' && !connectingUser) {
     redirect(`/sign-in${safeCallback ? `?callback=${encodeURIComponent(safeCallback)}` : ''}`);
   }
 
@@ -93,6 +96,7 @@ async function handleGET(request: NextRequest) {
     expiresAt: Date.now() + LOGIN_ATTEMPT_SECONDS * 1000,
     callback: safeCallback,
     teslaApp,
+    ...(connectingUser ? { connectUserId: connectingUser.id } : {}),
     ...(isMobileLogin && mobileChallenge && mobileState ? {
       mobileAttemptId: crypto.randomUUID(), mobileChallenge, mobileState,
     } : {}),

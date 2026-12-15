@@ -23,7 +23,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account fold against 
             await pool.query(`DO $$ BEGIN CREATE ROLE ${role} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
         }
         await pool.query(`CREATE TABLE "User" (id text PRIMARY KEY, email text, email_verified_at timestamptz,
-            is_active boolean DEFAULT true, tesla_subject text, refresh_token text, session_version integer NOT NULL DEFAULT 0)`);
+            is_active boolean DEFAULT true, tesla_subject text, refresh_token text, session_version integer NOT NULL DEFAULT 0, roles text[])`);
         await pool.query('CREATE UNIQUE INDEX idx_user_email_lower ON "User" (LOWER(email)) WHERE email IS NOT NULL');
         await pool.query(`CREATE TABLE "Site" (id text PRIMARY KEY, user_id text REFERENCES "User"(id))`);
         for (const [table, column] of [['SiteMember', 'user_id'], ['IntegrationCredential', 'user_id'], ['OAuthGrant', 'user_id'],
@@ -78,6 +78,14 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account fold against 
         await pool.query(`INSERT INTO "SiteMember" (user_id) VALUES ('h')`);
         const before = await snapshot();
 
+        expect(await foldEmptyAccount({ from: 'h', into: 'l' })).toEqual({ ok: false, reason: 'not_empty' });
+        expect(await snapshot()).toEqual(before);
+    });
+
+    it("an admin account is never empty, so it is never folded away", async () => {
+        await pool.query(`UPDATE "User" SET roles = ARRAY['admin'] WHERE id = 'h'`);
+        expect(await getConnectAccountSummary('h')).toMatchObject({ isEmpty: false });
+        const before = await snapshot();
         expect(await foldEmptyAccount({ from: 'h', into: 'l' })).toEqual({ ok: false, reason: 'not_empty' });
         expect(await snapshot()).toEqual(before);
     });

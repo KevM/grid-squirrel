@@ -206,11 +206,18 @@ describe('GET /login with the accounts sign-in switch on', () => {
         mocks.getCurrentUser.mockResolvedValue({ id: 'user-1' });
         await startLogin(new NextRequest('http://localhost:5173/login?callback=/settings'));
         expect(issuedAttempt().attempt.callback).toBe('/settings');
+        // The callback connects only if this same account is still signed in when Tesla returns.
+        expect(issuedAttempt().attempt.connectUserId).toBe('user-1');
+    });
+    it('binds no account to a signed-out account-delete or mobile attempt', async () => {
+        await startLogin(new NextRequest('http://localhost:5173/login?callback=/account-delete'));
+        expect(issuedAttempt().attempt).not.toHaveProperty('connectUserId');
     });
     it('keeps the Tesla redirect unchanged when the switch is off', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
         await startLogin(new NextRequest('http://localhost:5173/login?callback=/settings'));
         expect(issuedAttempt().authorize.origin).toBe('https://auth.tesla.com');
         expect(mocks.getCurrentUser).not.toHaveBeenCalled();
+        expect(issuedAttempt().attempt).not.toHaveProperty('connectUserId');
     });
 });

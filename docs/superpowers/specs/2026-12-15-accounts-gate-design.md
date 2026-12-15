@@ -207,6 +207,9 @@ the callback brings them back with the authorize parameters. Switch off: unchang
 - `accounts.provider-connect.result { provider: 'tesla', outcome: 'same' | 'folded' |
   'refused', reason?, account, resolvedAccount }`: fingerprints only.
 - `accounts.fold.failed { stage, account, resolvedAccount }` on an aborted fold.
+- `tesla.sign-in.web-rejected { loginId, reason }` (switch on): a web Tesla callback that was not a
+  connect for the still-signed-in account that started it, or a signed-out deletion for a confirmed
+  account. Nothing is exchanged or issued.
 - No new Axiom monitor before launch; operator first check: count of `outcome:'refused'`
   and any `accounts.fold.failed` on beta after testing. Add a launch-day monitor in piece 6.
 

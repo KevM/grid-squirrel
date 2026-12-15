@@ -123,9 +123,27 @@ async function handleGET(request: NextRequest) {
         return mobileFailure('invalid_login_attempt') ?? NextResponse.json({ error: 'Invalid mobile login attempt' }, { status: 401 });
     }
 
-    // A signed-in web account connecting Tesla (switch on). Mobile logins and the switch-off
-    // path never read the session, so they behave exactly as before.
-    const connectingFrom = accountsSignInEnabled() && !hasMobileCookies ? await connectingAccount() : null;
+    // Switch on, Tesla is never a way to sign in on the web. A web attempt is either a connect, bound
+    // at /login to the account that started it (which must still be the signed-in account), or a
+    // signed-out account deletion, which may only reach an account with no confirmed email (checked
+    // after the callback). Anything else stops here, before the code is exchanged. Mobile logins and
+    // the switch-off path never read the session, so they behave exactly as before.
+    const webAccounts = accountsSignInEnabled() && !hasMobileCookies;
+    const connectUserId = scoped ? attempt?.connectUserId : undefined;
+    const rejectWebAttempt = (reason: 'session_changed' | 'not_a_connect' | 'confirmed_account', to: string): never => {
+        logEvent('warn', 'tesla.sign-in.web-rejected', { loginId: attempt?.loginId, reason });
+        clearAttempt();
+        redirect(to);
+    };
+    const signInFor = (callback: string | undefined) =>
+        `/sign-in${callback ? `?callback=${encodeURIComponent(callback)}` : ''}`;
+    let connectingFrom: Awaited<ReturnType<typeof connectingAccount>> = null;
+    if (webAccounts && connectUserId) {
+        connectingFrom = await connectingAccount();
+        if (connectingFrom?.id !== connectUserId) return rejectWebAttempt('session_changed', '/account');
+    } else if (webAccounts && savedCallback !== '/account-delete') {
+        return rejectWebAttempt('not_a_connect', signInFor(safeCallbackPath(savedCallback) ?? undefined));
+    }
     const refuseConnect = (notice: ConnectNotice, extra: { resolved?: string } = {}): never => {
         setConnectNotice(cookieStore, notice, { secure: isSecureRequest(request) });
         logEvent('info', 'accounts.provider-connect.result', {
@@ -254,6 +272,11 @@ async function handleGET(request: NextRequest) {
                 account: accountFingerprint(connectingFrom.id), resolvedAccount: accountFingerprint(result.userId),
             });
             clearConnectNotice(cookieStore);
+        }
+        if (webAccounts && !connectingFrom) {
+            // Signed-out account deletion: a confirmed account deletes itself after signing in by email.
+            const resolved = await getConnectAccountSummary(result.userId);
+            if (!resolved || resolved.confirmedEmail) return rejectWebAttempt('confirmed_account', signInFor('/account-delete'));
         }
         await new HistoryOnboardingRepo().resumePausedForUser(sessionUserId).catch(() => 0);
         if (mobileAttemptId && mobileChallenge && mobileState) {

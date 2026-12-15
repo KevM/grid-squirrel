@@ -14,6 +14,9 @@ const REASONS: readonly ConnectNotice['reason'][] = [
     'identity_conflict',
 ];
 
+/** `maskEmail` output: one character, the mask, then the domain (no spaces, at most 253 characters). */
+const MASKED_EMAIL = /^[^\s@]•••@[^\s@]{1,253}$/u;
+
 interface CookieWriter {
     set(name: string, value: string, options: { httpOnly: boolean; sameSite: 'lax'; secure: boolean; path: string; maxAge: number }): unknown;
 }
@@ -37,7 +40,7 @@ export function clearConnectNotice(cookieStore: { delete(name: string): unknown 
     cookieStore.delete(CONNECT_NOTICE_COOKIE);
 }
 
-/** Invalid JSON, an unknown reason or a non-string address all read as no notice. */
+/** Invalid JSON or an unknown reason reads as no notice; an address that is not a masked one is dropped. */
 export function readConnectNotice(cookieStore: CookieReader): ConnectNotice | null {
     const raw = cookieStore.get(CONNECT_NOTICE_COOKIE)?.value;
     if (!raw) return null;
@@ -47,7 +50,11 @@ export function readConnectNotice(cookieStore: CookieReader): ConnectNotice | nu
         const { reason, maskedEmail } = parsed as { reason?: unknown; maskedEmail?: unknown };
         const known = REASONS.find(candidate => candidate === reason);
         if (!known) return null;
-        return typeof maskedEmail === 'string' ? { reason: known, maskedEmail } : { reason: known };
+        // The cookie is unsigned (a sibling subdomain could plant one), so only a string shaped like
+        // `maskEmail`'s output, on the one reason that shows it, reaches the page.
+        return known === 'owned_by_confirmed_account' && typeof maskedEmail === 'string' && MASKED_EMAIL.test(maskedEmail)
+            ? { reason: known, maskedEmail }
+            : { reason: known };
     } catch {
         return null;
     }
