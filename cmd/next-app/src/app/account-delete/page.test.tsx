@@ -37,7 +37,7 @@ describe('/account-delete', () => {
 
     it('opens for a signed-in user whose Tesla connection needs reconnecting, checking only the session', async () => {
         const html = await render();
-        expect(mocks.reauth).toHaveBeenCalledWith({ requireTesla: false });
+        expect(mocks.reauth).toHaveBeenCalledWith({ requireTesla: false, requireEmail: false });
         expect(html).toContain('Delete Account');
         expect(html).not.toContain('data-sign-in-required');
     });

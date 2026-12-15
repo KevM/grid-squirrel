@@ -48,7 +48,7 @@ describe('/account', () => {
     it('does not require a Tesla connection', async () => {
         mocks.getById.mockResolvedValue({ id: 'u1', email: null, tesla_email: null });
         render(await AccountPage());
-        expect(mocks.resolveReauthReason).toHaveBeenCalledWith({ requireTesla: false });
+        expect(mocks.resolveReauthReason).toHaveBeenCalledWith({ requireTesla: false, requireEmail: false });
     });
 
     it.each(['signed-out', 'session-expired'])('offers both sign-in methods when %s', async reason => {

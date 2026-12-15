@@ -29,7 +29,7 @@ export default observePage('/account', async function AccountPage() {
     if (!accountsSignInEnabled()) notFound();
 
     // A session is enough here: an account with no Tesla connection can still manage how it signs in.
-    const reason = await resolveReauthReason({ requireTesla: false });
+    const reason = await resolveReauthReason({ requireTesla: false, requireEmail: false });
     if (reason) {
         if (reason === 'signed-out') logSessionRejection('missing-cookie');
         return <SignInRequired reason={reason} callbackPath="/account" />;

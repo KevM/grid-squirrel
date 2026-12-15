@@ -98,6 +98,27 @@ export class UserRepo {
         return res.rows.length ? res.rows[0] as TeslaConnectionState & { has_refresh_token: boolean } : null;
     }
 
+    /** The accounts gate's view of a user: Tesla connection metadata plus email and Tesla-login bindings. */
+    async getGateState(userId: string): Promise<(TeslaConnectionState & {
+        has_refresh_token: boolean;
+        email_verified: boolean;
+        has_tesla_subject: boolean;
+    }) | null> {
+        const res = await pool.query(`
+            SELECT is_active, auth_status, tesla_refresh_state, refresh_lock_expires,
+                   tesla_refresh_retry_after,
+                   (refresh_token IS NOT NULL AND refresh_token <> '') AS has_refresh_token,
+                   email_verified_at IS NOT NULL AS email_verified,
+                   tesla_subject IS NOT NULL AS has_tesla_subject
+            FROM "User" WHERE id = $1
+        `, [userId]);
+        return res.rows.length ? res.rows[0] as TeslaConnectionState & {
+            has_refresh_token: boolean;
+            email_verified: boolean;
+            has_tesla_subject: boolean;
+        } : null;
+    }
+
     /**
      * Single-query auth state for per-request authorization. The DB is the
      * source of truth for active status, session_version (sign-out-everywhere),

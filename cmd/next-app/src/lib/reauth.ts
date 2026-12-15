@@ -1,20 +1,37 @@
 import { cookies } from 'next/headers';
 import { getCurrentUser } from './auth-checks';
+import { accountsSignInEnabled } from './accounts/accounts-flag';
 import { UserRepo } from './user-repo';
 import { requiresTeslaReconnect } from './tesla-refresh-outcome';
 import type { ReauthReason } from './reauth-reason';
 
 export type { ReauthReason } from './reauth-reason';
 
-export async function resolveReauthReason(options: { requireTesla?: boolean } = {}): Promise<ReauthReason | null> {
+export interface ReauthOptions {
+    requireTesla?: boolean;
+    requireEmail?: boolean;
+}
+
+export async function resolveReauthReason(options: ReauthOptions = {}): Promise<ReauthReason | null> {
     const cookieStore = await cookies();
     if (!cookieStore.get('site_auth')?.value) return 'signed-out';
 
     const user = await getCurrentUser();
     if (!user) return 'session-expired';
-    if (options.requireTesla === false) return null;
 
-    const state = await new UserRepo().getTeslaConnectionState(user.id);
-    if (!state || !state.has_refresh_token || requiresTeslaReconnect(state)) return 'tesla-reconnect';
+    const repo = new UserRepo();
+    if (!accountsSignInEnabled()) {
+        if (options.requireTesla === false) return null;
+        const state = await repo.getTeslaConnectionState(user.id);
+        if (!state || !state.has_refresh_token || requiresTeslaReconnect(state)) return 'tesla-reconnect';
+        return null;
+    }
+
+    const state = await repo.getGateState(user.id);
+    if (options.requireEmail !== false && !state?.email_verified) return 'email-unconfirmed';
+    if (options.requireTesla === false) return null;
+    if (!state) return 'tesla-reconnect';
+    if (!state.has_refresh_token && !state.has_tesla_subject) return 'tesla-connect';
+    if (!state.has_refresh_token || requiresTeslaReconnect(state)) return 'tesla-reconnect';
     return null;
 }

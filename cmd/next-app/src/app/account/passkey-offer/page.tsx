@@ -27,7 +27,7 @@ export default async function PasskeyOfferPage({
     const raw = await searchParams;
     const next = safeNextPath(Array.isArray(raw.next) ? raw.next[0] : raw.next);
 
-    const reason = await resolveReauthReason({ requireTesla: false });
+    const reason = await resolveReauthReason({ requireTesla: false, requireEmail: false });
     if (reason) return <SignInRequired reason={reason} callbackPath="/account" />;
 
     return (

@@ -24,6 +24,15 @@ const messages: Record<ReauthReason, { title: string; body: string }> = {
         title: 'Reconnect Tesla',
         body: 'Grid Squirrel lost access to your Tesla account. Sign in with Tesla to reconnect and continue.',
     },
+    // Placeholder copy; Task 2 replaces these with the gate screens.
+    'email-unconfirmed': {
+        title: 'Reconnect Tesla',
+        body: 'Grid Squirrel lost access to your Tesla account. Sign in with Tesla to reconnect and continue.',
+    },
+    'tesla-connect': {
+        title: 'Reconnect Tesla',
+        body: 'Grid Squirrel lost access to your Tesla account. Sign in with Tesla to reconnect and continue.',
+    },
 };
 
 export function SignInRequired({ reason, callbackPath }: SignInRequiredProps): JSX.Element {
