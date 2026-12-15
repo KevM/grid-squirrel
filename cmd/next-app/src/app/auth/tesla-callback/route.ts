@@ -266,7 +266,11 @@ async function handleGET(request: NextRequest) {
                 );
             }
             if (decision.kind === 'fold') {
-                const folded = await foldEmptyAccount({ from: decision.from, into: decision.into });
+                const folded = await foldEmptyAccount({
+                    from: decision.from, into: decision.into, expectedFromSessionVersion: connectingFrom.sessionVersion,
+                });
+                // A sign out everywhere landed during the Tesla exchange: that session is gone, so no notice.
+                if (!folded.ok && folded.reason === 'stale_session') return rejectWebAttempt('session_changed', '/account');
                 if (!folded.ok) {
                     return refuseConnect(
                         { reason: foldRefusalReason(folded.reason) },
@@ -338,12 +342,12 @@ function foldRefusalReason(reason: FoldRefusal): ConnectNotice['reason'] {
     return 'signed_in_account_not_empty';
 }
 
-/** The signed-in, active web account and whether it is empty, or null when there is none to connect to. */
+/** The signed-in, active web account, whether it is empty and its session version, or null when there is none to connect to. */
 async function connectingAccount() {
     const session = await getCurrentSession();
     if (!session) return null;
     const summary = await getConnectAccountSummary(session.id);
-    return summary?.isActive ? summary : null;
+    return summary?.isActive ? { ...summary, sessionVersion: session.sessionVersion } : null;
 }
 
 function clearAuthAttemptCookies(cookieStore: Awaited<ReturnType<typeof cookies>>): void {

@@ -715,14 +715,16 @@ has no Tesla subject or refresh token, is not an admin, and owns or created no r
   `signed_in_account_not_empty` (H not empty; also a non-empty H gets `createAccount: false`, so an unowned login
   resolves to `no-account`), `resolved_account_inactive`, `identity_conflict`, `no_energy_products`.
   The fold rechecks under row locks: claimed maps to owned, inactive to resolved inactive, not-empty or missing
-  to signed-in not empty. If a fold loses a race after a brand-new Tesla login created its account, that unclaimed
+  to signed-in not empty. It also rechecks H's session version, so a sign out everywhere during the Tesla
+  exchange stops it (no notice, back to `/account`). If a fold loses a race after a brand-new Tesla login created its account, that unclaimed
   account stays and a retry folds into it.
 Result events: `accounts.provider-connect.result` (fingerprints only).
 
 **Confirmation.** `confirmEmailForAccount` refuses `tesla_email_of_other_account` only when another active account
 with no confirmed email has that address as its `tesla_email`. Separately, with the switch on, an empty active
 account that holds the address confirmed folds into the signed-in account when that account has no confirmed
-email; otherwise a confirmed holder gives `email_in_use`. Rationale: `DesignDecisions.md` "One account per Tesla
+email; otherwise a confirmed holder gives `email_in_use`. The fold rechecks, under its row locks, that the
+signed-in session is current and that the holder still holds the proved address. Rationale: `DesignDecisions.md` "One account per Tesla
 login (temporary)".
 
 ## Workflow 2: Trmnl Install and Configuration

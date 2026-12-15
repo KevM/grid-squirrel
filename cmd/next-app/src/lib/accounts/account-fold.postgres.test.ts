@@ -118,6 +118,23 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account fold against 
         expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedIntoSessionVersion: 2 })).toEqual({ ok: true });
     });
 
+    it("refuses 'stale_session' when the source's session_version moved on (sign out everywhere mid-connect)", async () => {
+        await pool.query(`UPDATE "User" SET session_version = 3 WHERE id = 'h'`);
+        const before = await snapshot();
+        expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedFromSessionVersion: 2 })).toEqual({ ok: false, reason: 'stale_session' });
+        expect(await snapshot()).toEqual(before);
+        expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedFromSessionVersion: 3 })).toEqual({ ok: true });
+    });
+
+    it("refuses 'email_changed' when the source no longer holds the expected address, and changes nothing", async () => {
+        await pool.query(`UPDATE "User" SET email = 'moved@example.com' WHERE id = 'h'`);
+        const before = await snapshot();
+        expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedFromEmail: 'h@example.com' })).toEqual({ ok: false, reason: 'email_changed' });
+        expect(await snapshot()).toEqual(before);
+        // Case and surrounding spaces do not count as a change.
+        expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedFromEmail: ' MOVED@example.com ' })).toEqual({ ok: true });
+    });
+
     it("refuses 'missing' when either account does not exist", async () => {
         expect(await foldEmptyAccount({ from: 'gone', into: 'l' })).toEqual({ ok: false, reason: 'missing' });
         expect(await foldEmptyAccount({ from: 'h', into: 'gone' })).toEqual({ ok: false, reason: 'missing' });

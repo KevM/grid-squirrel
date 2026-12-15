@@ -102,8 +102,13 @@ async function foldEmptyHolder(userId: string, email: string, sessionVersion: nu
     if (!accountsSignInEnabled()) return null;
     const [holder, own] = await Promise.all([getConnectAccountSummary(rows[0].id), getConnectAccountSummary(userId)]);
     if (!holder?.isEmpty || !holder.isActive || !own || own.confirmedEmail) return null;
-    const folded = await foldEmptyAccount({ from: holder.id, into: userId, expectedIntoSessionVersion: sessionVersion });
+    const folded = await foldEmptyAccount({
+        from: holder.id, into: userId, expectedIntoSessionVersion: sessionVersion, expectedFromEmail: email,
+    });
     if (!folded.ok && folded.reason === 'stale_session') throw new Error('account not found');
+    // The holder moved to another address before the lock: it no longer holds this one, so there is
+    // nothing to fold and the update below (and its unique index) decides.
+    if (!folded.ok && folded.reason === 'email_changed') return false;
     return folded.ok ? true : null;
 }
 

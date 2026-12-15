@@ -564,7 +564,7 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
     const signedInAs = (id: string, over: Record<string, unknown> = {}) => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         withAttempt({ connectUserId: id });
-        mocks.getCurrentSession.mockResolvedValue({ id, sessionVersion: 0 });
+        mocks.getCurrentSession.mockResolvedValue({ id, sessionVersion: 4 });
         mocks.getConnectAccountSummary.mockImplementation(async (userId: string) => userId === id ? summary(id, over) : null);
     };
 
@@ -588,7 +588,8 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
         mocks.handleTeslaCallback.mockResolvedValue(success('tesla-l'));
         await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
         expect(mocks.handleTeslaCallback).toHaveBeenCalledWith(expect.objectContaining({ createAccount: true }));
-        expect(mocks.foldEmptyAccount).toHaveBeenCalledWith({ from: 'empty-h', into: 'tesla-l' });
+        // The signed-in account's session version is rechecked under the fold's row lock.
+        expect(mocks.foldEmptyAccount).toHaveBeenCalledWith({ from: 'empty-h', into: 'tesla-l', expectedFromSessionVersion: 4 });
         expect(issueWebSession).toHaveBeenCalledWith('tesla-l', expect.anything(), 'tesla', { siteIds: ['site-1'], roles: ['user'] });
         expect(mocks.redirect).toHaveBeenCalledWith('/');
         expect(mocks.cookieDelete).toHaveBeenCalledWith('connect_notice');
@@ -678,6 +679,17 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
         mocks.handleTeslaCallback.mockResolvedValue(success('tesla-l'));
         await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
         expect(noticeCookie()?.value).toEqual({ reason: 'resolved_account_inactive' });
+    });
+
+    it('switch on, a sign out everywhere during the Tesla exchange stops the fold: no session, back to /account', async () => {
+        signedInAs('empty-h');
+        mocks.getConnectAccountSummary.mockImplementation(async (id: string) => summary(id));
+        mocks.foldEmptyAccount.mockResolvedValue({ ok: false, reason: 'stale_session' });
+        mocks.handleTeslaCallback.mockResolvedValue(success('tesla-l'));
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(issueWebSession).not.toHaveBeenCalled();
+        expect(noticeCookie()).toBeUndefined();
+        expect(mocks.redirect).toHaveBeenCalledWith('/account');
     });
 
     it('switch on, a lost fold race refuses without an address', async () => {
