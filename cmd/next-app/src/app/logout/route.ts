@@ -3,6 +3,8 @@ import { CONNECT_NOTICE_COOKIE } from '@/lib/accounts/connect-notice-cookie';
 import { verifySiteToken } from '@/lib/auth-jwt';
 import { revokeSession } from '@/lib/session-revocation-repo';
 import { isCrossOriginRequest, isSecureRequest } from '@/lib/request-security';
+import { safeCallbackPath } from '@/lib/web-session';
+import { MAX_LOGIN_CALLBACK_LENGTH } from '@/lib/tesla-login-attempt';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,7 +39,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         }
     }
 
-    const response = NextResponse.redirect(new URL('/', request.nextUrl), { status: 303, headers: NO_STORE });
+    const destination = await requestedNextPath(request) ?? '/';
+    const response = NextResponse.redirect(new URL(destination, request.nextUrl), { status: 303, headers: NO_STORE });
     response.cookies.set('site_auth', '', {
         httpOnly: true,
         secure: isSecureRequest(request),
@@ -47,6 +50,23 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     });
     response.cookies.delete(CONNECT_NOTICE_COOKIE);
     return response;
+}
+
+/**
+ * An optional form field `next` names where to go after sign-out (the no-sites
+ * OAuth branch sends the account to sign in again). Anything unsafe, oversized or
+ * absent falls back to `/`; a body that is not a form (the iOS app sends none) is
+ * simply no `next`.
+ */
+async function requestedNextPath(request: NextRequest): Promise<string | null> {
+    let next: FormDataEntryValue | null;
+    try {
+        next = (await request.formData()).get('next');
+    } catch {
+        return null;
+    }
+    if (typeof next !== 'string' || next.length > MAX_LOGIN_CALLBACK_LENGTH) return null;
+    return safeCallbackPath(next);
 }
 
 /**

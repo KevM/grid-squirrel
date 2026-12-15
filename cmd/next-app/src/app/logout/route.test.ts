@@ -4,13 +4,19 @@ import { GET, POST } from './route';
 
 const ORIGIN = 'https://pwusage.test';
 
-function logoutRequest(method: 'GET' | 'POST', headers: Record<string, string> = {}): NextRequest {
+function logoutRequest(method: 'GET' | 'POST', headers: Record<string, string> = {}, body = ''): NextRequest {
     return new NextRequest(`${ORIGIN}/logout`, {
         method,
         headers: { cookie: 'site_auth=session-token', ...headers },
-        ...(method === 'POST' ? { body: '' } : {}),
+        ...(method === 'POST' ? { body } : {}),
     });
 }
+
+const FORM_HEADERS = {
+    origin: ORIGIN,
+    'sec-fetch-site': 'same-origin',
+    'content-type': 'application/x-www-form-urlencoded',
+};
 
 /** The Set-Cookie header that would clear the session, if the response sent one. */
 function sessionCookieHeader(response: Response): string | undefined {
@@ -73,6 +79,34 @@ describe('/logout', () => {
             'content-type': 'application/x-www-form-urlencoded',
         }));
         // 303, not 307/308: the browser must follow with GET /, not re-POST to the home page.
+        expect(response.status).toBe(303);
+        expect(response.headers.get('location')).toBe(`${ORIGIN}/`);
+        expectSessionCleared(response);
+    });
+
+    it('sends a signed-out-from-OAuth form on to its sign-in callback', async () => {
+        const next = '/sign-in?callback=%2Foauth%2Fauthorize%3Fx%3D1';
+        const response = await POST(logoutRequest('POST', FORM_HEADERS, new URLSearchParams({ next }).toString()));
+        expect(response.status).toBe(303);
+        expect(response.headers.get('location')).toBe(`${ORIGIN}${next}`);
+        expectSessionCleared(response);
+    });
+
+    it('falls back to / when the form next is off-site', async () => {
+        const response = await POST(logoutRequest('POST', FORM_HEADERS, new URLSearchParams({ next: '//evil.example.com' }).toString()));
+        expect(response.status).toBe(303);
+        expect(response.headers.get('location')).toBe(`${ORIGIN}/`);
+        expectSessionCleared(response);
+    });
+
+    it('falls back to / when the form next is longer than the login callback limit', async () => {
+        const next = `/sign-in?callback=${'a'.repeat(3100)}`;
+        const response = await POST(logoutRequest('POST', FORM_HEADERS, new URLSearchParams({ next }).toString()));
+        expect(response.headers.get('location')).toBe(`${ORIGIN}/`);
+    });
+
+    it('ignores an unparseable form body and signs out to /', async () => {
+        const response = await POST(logoutRequest('POST', { ...FORM_HEADERS, 'content-type': 'application/json' }, '{not json'));
         expect(response.status).toBe(303);
         expect(response.headers.get('location')).toBe(`${ORIGIN}/`);
         expectSessionCleared(response);
