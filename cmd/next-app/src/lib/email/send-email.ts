@@ -21,6 +21,12 @@ export type SendEmailResult =
     | { status: 'quota_exceeded'; retryAfter: Date }
     | { status: 'failed' };
 
+/**
+ * The SDK sets no fetch timeout. Sign-in waits on this call, so a stalled connection must
+ * become `failed` long before Vercel's 60 s function cap.
+ */
+export const SEND_TIMEOUT_MS = 10_000;
+
 /** Resend's free-plan quotas reset at fixed UTC boundaries. Other error names are not quota errors. */
 export function quotaRetryAfter(errorName: string, now: Date): Date | undefined {
     if (errorName === 'daily_quota_exceeded') {
@@ -58,10 +64,14 @@ export async function sendEmail(message: OutgoingEmail, now: Date = new Date()):
         tags: [{ name: 'category', value: category }],
     };
 
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('Resend send timed out')), SEND_TIMEOUT_MS);
+    const { signal } = controller;
     try {
-        const { data, error } = message.idempotencyKey
-            ? await resend.emails.send(payload, { idempotencyKey: message.idempotencyKey })
-            : await resend.emails.send(payload);
+        const { data, error } = await resend.emails.send(
+            payload,
+            message.idempotencyKey ? { idempotencyKey: message.idempotencyKey, signal } : { signal },
+        );
 
         if (error) {
             const retryAfter = quotaRetryAfter(error.name, now);
@@ -73,10 +83,17 @@ export async function sendEmail(message: OutgoingEmail, now: Date = new Date()):
             return { status: 'failed' };
         }
 
+        if (!data?.id) {
+            logEvent('error', 'email.send.failed', { category, errorName: 'missing_id' });
+            return { status: 'failed' };
+        }
+
         logEvent('info', 'email.send.sent', { category, resendId: data.id });
         return { status: 'sent', id: data.id };
     } catch (error) {
         logEvent('error', 'email.send.failed', { category, ...errorFields(error) });
         return { status: 'failed' };
+    } finally {
+        clearTimeout(timer);
     }
 }
