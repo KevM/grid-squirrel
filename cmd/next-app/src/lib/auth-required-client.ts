@@ -26,7 +26,18 @@ export function reportAuthRequired(reason: ReauthReason): void {
     reportForPath(reason, typeof window === 'undefined' ? '/' : window.location.pathname);
 }
 
+/**
+ * Account deletion needs only a session (the page passes `requireTesla: false, requireEmail: false`),
+ * so an email or Tesla gate must never replace its form; only a lost session takes it over.
+ */
+const SESSION_ONLY_PATHS = new Set(['/account-delete']);
+
+function reasonAppliesToPath(reason: ReauthReason, path: string): boolean {
+    return !SESSION_ONLY_PATHS.has(path) || reason === 'signed-out' || reason === 'session-expired';
+}
+
 function reportForPath(reason: ReauthReason, path: string): void {
+    if (!reasonAppliesToPath(reason, path)) return;
     if (requiredSnapshot?.path === path) return;
     requiredSnapshot = { reason, path };
     listeners.forEach(listener => listener());

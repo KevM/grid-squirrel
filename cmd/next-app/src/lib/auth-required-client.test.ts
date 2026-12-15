@@ -138,6 +138,30 @@ describe('auth-required client', () => {
         uninstall();
     });
 
+    it('on /account-delete only a lost session takes over: email and Tesla gates never hide the deletion form', async () => {
+        for (const body of [
+            { code: 'EMAIL_CONFIRMATION_REQUIRED', reason: 'email-unconfirmed' },
+            { code: 'TESLA_CONNECTION_REQUIRED', reason: 'tesla-connect' },
+            { code: 'TESLA_CONNECTION_REQUIRED' },
+        ]) {
+            __resetAuthRequiredForTests();
+            const fetch = vi.fn().mockResolvedValueOnce(Response.json(body, { status: 409 }));
+            const win = { location: { origin: 'https://app.test', pathname: '/account-delete' }, fetch } as unknown as Window;
+            installAuthFetchInterceptor(win);
+            await win.fetch('/api/auth/status');
+            await Promise.resolve();
+            await Promise.resolve();
+            expect(getAuthRequired()).toBeNull();
+        }
+
+        __resetAuthRequiredForTests();
+        const expired = vi.fn().mockResolvedValueOnce(Response.json({ reason: 'session-expired' }, { status: 401 }));
+        const win = { location: { origin: 'https://app.test', pathname: '/account-delete' }, fetch: expired } as unknown as Window;
+        installAuthFetchInterceptor(win);
+        await win.fetch('/api/auth/status');
+        await vi.waitFor(() => expect(getAuthRequired()).toBe('session-expired'));
+    });
+
     it('gates only signed-in page paths', () => {
         for (const path of ['/', '/site/abc', '/site/abc/live', '/products', '/profile', '/admin', '/admin/users', '/account-delete']) {
             expect(isAuthGatedPath(path), path).toBe(true);
