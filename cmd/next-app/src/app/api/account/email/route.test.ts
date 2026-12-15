@@ -1,0 +1,84 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+
+const mocks = vi.hoisted(() => ({
+    getCurrentUser: vi.fn(),
+    startEmailChallenge: vi.fn(),
+    logEvent: vi.fn(),
+}));
+
+vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
+vi.mock('@/lib/accounts/email-sign-in-service', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/lib/accounts/email-sign-in-service')>()),
+    startEmailChallenge: mocks.startEmailChallenge,
+}));
+vi.mock('@/lib/observability', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/lib/observability')>()),
+    logEvent: mocks.logEvent,
+}));
+
+import { POST } from './route';
+
+function post(body: unknown): NextRequest {
+    return new NextRequest('https://app.example.com/api/account/email', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-real-ip': '203.0.113.9' },
+        body: JSON.stringify(body),
+    });
+}
+
+describe('POST /api/account/email', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://app.example.com');
+        mocks.getCurrentUser.mockResolvedValue({ id: 'u1' });
+        mocks.startEmailChallenge.mockResolvedValue({ status: 'sent', challengeId: 'c1' });
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('returns 404 when the switch is off', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', '');
+        expect((await POST(post({ email: 'new@example.com' }))).status).toBe(404);
+        expect(mocks.startEmailChallenge).not.toHaveBeenCalled();
+    });
+
+    it('needs a session', async () => {
+        mocks.getCurrentUser.mockResolvedValue(null);
+        expect((await POST(post({ email: 'new@example.com' }))).status).toBe(401);
+        expect(mocks.startEmailChallenge).not.toHaveBeenCalled();
+    });
+
+    it('starts an email_change challenge for the session account', async () => {
+        const response = await POST(post({ email: 'new@example.com' }));
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ challengeId: 'c1' });
+        expect(mocks.startEmailChallenge).toHaveBeenCalledWith({
+            purpose: 'email_change', email: 'new@example.com', userId: 'u1', ip: '203.0.113.9', appUrl: 'https://app.example.com',
+        });
+    });
+
+    it.each([
+        [{ status: 'invalid_email' }, 400, { error: 'invalid_email' }],
+        [{ status: 'unavailable' }, 503, { error: 'temporarily_unavailable' }],
+    ])('maps %j to %i', async (result, status, body) => {
+        mocks.startEmailChallenge.mockResolvedValue(result);
+        const response = await POST(post({ email: 'new@example.com' }));
+        expect(response.status).toBe(status);
+        expect(await response.json()).toEqual(body);
+    });
+
+    it('maps retry_later to 429 with retryAfter', async () => {
+        const retryAfter = new Date('2026-12-14T18:30:00.000Z');
+        mocks.startEmailChallenge.mockResolvedValue({ status: 'retry_later', retryAfter });
+        const response = await POST(post({ email: 'new@example.com' }));
+        expect(response.status).toBe(429);
+        expect(await response.json()).toEqual({ error: 'retry_later', retryAfter: retryAfter.toISOString() });
+    });
+
+    it('rejects a body without a string email before starting anything', async () => {
+        const response = await POST(post({ email: 5 }));
+        expect(response.status).toBe(400);
+        expect(mocks.startEmailChallenge).not.toHaveBeenCalled();
+    });
+});

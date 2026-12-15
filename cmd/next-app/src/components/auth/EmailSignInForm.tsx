@@ -10,7 +10,14 @@ import { UNAVAILABLE_MESSAGE, quotaMessage, safeNextPath, tooManyCodesMessage, v
 interface EmailSignInFormProps {
     callback?: string;
     prefillEmail?: string;
+    /** `email_change` drives the signed-in account routes and lands back on /account. */
+    purpose?: 'sign_in' | 'email_change';
 }
+
+const ROUTES = {
+    sign_in: { start: '/api/auth/email/start', verify: '/api/auth/email/verify' },
+    email_change: { start: '/api/account/email', verify: '/api/account/email/verify' },
+} as const;
 
 interface ApiBody {
     error?: string;
@@ -30,8 +37,10 @@ async function postJson(url: string, body: unknown): Promise<{ status: number; b
 }
 
 /** Email step, then the code step on the same page. Verifying a code sends the browser on to `next`. */
-export function EmailSignInForm({ callback, prefillEmail = '' }: EmailSignInFormProps) {
+export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_in' }: EmailSignInFormProps) {
     const router = useRouter();
+    const routes = ROUTES[purpose];
+    const changing = purpose === 'email_change';
     const emailId = useId();
     const [step, setStep] = useState<'email' | 'code'>('email');
     const [email, setEmail] = useState(prefillEmail);
@@ -46,7 +55,7 @@ export function EmailSignInForm({ callback, prefillEmail = '' }: EmailSignInForm
         setBusy(true);
         setError(null);
         try {
-            const { status, body } = await postJson('/api/auth/email/start', { email, callback });
+            const { status, body } = await postJson(routes.start, changing ? { email } : { email, callback });
             if (status === 200 && body.challengeId) {
                 setChallengeId(body.challengeId);
                 setStep('code');
@@ -72,10 +81,11 @@ export function EmailSignInForm({ callback, prefillEmail = '' }: EmailSignInForm
         setError(null);
         let navigating = false;
         try {
-            const { status, body } = await postJson('/api/auth/email/verify', { challengeId, code });
+            const { status, body } = await postJson(routes.verify, { challengeId, code });
             if (status === 200) {
                 navigating = true;
                 router.push(safeNextPath(body.next));
+                if (changing) router.refresh();
             } else {
                 setError(verifyErrorMessage(body.error, body.retryAfter));
                 setCodeAttempt(attempt => attempt + 1);
@@ -95,7 +105,7 @@ export function EmailSignInForm({ callback, prefillEmail = '' }: EmailSignInForm
                 <div className="space-y-2">
                     <h2 className="text-lg font-semibold text-foreground">Check your inbox</h2>
                     <p className="text-sm text-foreground">
-                        We sent a sign-in code to {email}. It expires in 15 minutes.
+                        We sent a {changing ? 'confirmation' : 'sign-in'} code to {email}. It expires in 15 minutes.
                     </p>
                 </div>
                 {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
@@ -134,7 +144,7 @@ export function EmailSignInForm({ callback, prefillEmail = '' }: EmailSignInForm
                 />
             </div>
             {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
-            <Button type="submit" disabled={busy} className="w-full">Email me a sign-in code</Button>
+            <Button type="submit" disabled={busy} className="w-full">{changing ? 'Email me a confirmation code' : 'Email me a sign-in code'}</Button>
         </form>
     );
 }

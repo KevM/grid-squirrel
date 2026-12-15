@@ -54,11 +54,13 @@ export async function createEmailChallenge(input: { purpose: ChallengePurpose; e
 const CONSUME_SQL = {
     link: `UPDATE "EmailChallenge" SET consumed_at = CASE WHEN link_hash = $2 THEN now() ELSE NULL END
            WHERE id = $1 AND consumed_at IS NULL AND expires_at > now() AND failed_attempts < $3
+             AND ($4::text IS NULL OR purpose = $4)
            RETURNING (consumed_at IS NOT NULL) AS matched, purpose, email, user_id`,
     code: `UPDATE "EmailChallenge"
            SET consumed_at = CASE WHEN code_hash = $2 THEN now() ELSE NULL END,
                failed_attempts = failed_attempts + CASE WHEN code_hash = $2 THEN 0 ELSE 1 END
            WHERE id = $1 AND consumed_at IS NULL AND expires_at > now() AND failed_attempts < $3
+             AND ($4::text IS NULL OR purpose = $4)
            RETURNING (consumed_at IS NOT NULL) AS matched, purpose, email, user_id`,
 } as const;
 
@@ -77,15 +79,22 @@ interface ConsumeRow {
  * Consumes a challenge with either its link or its code. The conditional UPDATE does the work,
  * so two racing callers cannot both win and parallel wrong codes cannot exceed the attempt cap.
  * When it matches no row, a second read says why.
+ *
+ * `expectedPurpose` is part of the WHERE: a challenge of another purpose reads as `unknown` and is
+ * left untouched (no attempt counted, not consumed), so the wrong route cannot burn it.
  */
-export async function consumeEmailChallenge(challengeId: string, proof: ChallengeProof): Promise<ConsumeResult> {
+export async function consumeEmailChallenge(
+    challengeId: string,
+    proof: ChallengeProof,
+    expectedPurpose?: ChallengePurpose,
+): Promise<ConsumeResult> {
     if (!UUID_PATTERN.test(challengeId)) return { ok: false, reason: 'unknown' };
     // Malformed input is refused before hashing and does not count as a guess.
     if (proof.secret.length > MAX_SECRET_LENGTH) return { ok: false, reason: 'bad_secret' };
     if (proof.kind === 'code' && !CODE_PATTERN.test(proof.secret)) return { ok: false, reason: 'bad_secret' };
 
     const hash = hashChallengeSecret(challengeId, proof.secret);
-    const result = await pool.query<ConsumeRow>(CONSUME_SQL[proof.kind], [challengeId, hash, MAX_FAILED_CODE_ATTEMPTS]);
+    const result = await pool.query<ConsumeRow>(CONSUME_SQL[proof.kind], [challengeId, hash, MAX_FAILED_CODE_ATTEMPTS, expectedPurpose ?? null]);
     const row = result.rows[0];
     if (row) {
         if (row.matched) return { ok: true, purpose: row.purpose, email: row.email, userId: row.user_id };
@@ -94,8 +103,8 @@ export async function consumeEmailChallenge(challengeId: string, proof: Challeng
 
     const state = await pool.query<{ consumed_at: Date | null; live: boolean; failed_attempts: number }>(
         `SELECT consumed_at, expires_at > now() AS live, failed_attempts
-         FROM "EmailChallenge" WHERE id = $1`,
-        [challengeId],
+         FROM "EmailChallenge" WHERE id = $1 AND ($2::text IS NULL OR purpose = $2)`,
+        [challengeId, expectedPurpose ?? null],
     );
     const current = state.rows[0];
     if (!current) return { ok: false, reason: 'unknown' };

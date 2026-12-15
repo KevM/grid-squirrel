@@ -62,7 +62,7 @@ describe('POST /api/auth/email/verify', () => {
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ next: '/dashboard' });
         expect(mocks.checkAuthRateLimit).toHaveBeenCalledWith('verify_per_ip', '203.0.113.9');
-        expect(mocks.consumeEmailChallenge).toHaveBeenCalledWith(ID, { kind: 'code', secret: '123456' });
+        expect(mocks.consumeEmailChallenge).toHaveBeenCalledWith(ID, { kind: 'code', secret: '123456' }, 'sign_in');
         expect(mocks.accountForConfirmedEmail).toHaveBeenCalledWith(ADDRESS);
         expect(mocks.issueWebSession).toHaveBeenCalledWith('u1', expect.any(Request), 'email');
         expect(response.cookies.get('email_challenge')?.maxAge).toBe(0);
@@ -72,7 +72,7 @@ describe('POST /api/auth/email/verify', () => {
     it('defaults next to /account and verifies a link token', async () => {
         const response = await POST(post({ challengeId: ID, token: 'abc' }));
         expect(await response.json()).toEqual({ next: '/account' });
-        expect(mocks.consumeEmailChallenge).toHaveBeenCalledWith(ID, { kind: 'link', secret: 'abc' });
+        expect(mocks.consumeEmailChallenge).toHaveBeenCalledWith(ID, { kind: 'link', secret: 'abc' }, 'sign_in');
     });
 
     it('ignores an unsafe callback cookie', async () => {

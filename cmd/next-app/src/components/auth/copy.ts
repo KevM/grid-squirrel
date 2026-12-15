@@ -22,6 +22,7 @@ export function verifyErrorMessage(error: string | undefined, retryAfter?: strin
         case 'expired':
         case 'used': return 'This code has expired. Send a new one.';
         case 'too_many_attempts': return 'Too many tries. Send a new code.';
+        case 'email_in_use': return 'That email is already used by another Grid Squirrel account.';
         case 'retry_later': return `Too many tries. Try again after ${formatRetryTime(retryAfter ?? '')}.`;
         default: return UNAVAILABLE_MESSAGE;
     }

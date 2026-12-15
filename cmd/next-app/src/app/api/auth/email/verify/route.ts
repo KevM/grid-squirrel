@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { accountForConfirmedEmail } from '@/lib/accounts/account-for-email';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { consumeEmailChallenge } from '@/lib/accounts/email-challenge-repo';
+import { parseChallengeProof } from '@/lib/accounts/parse-challenge-proof';
 import { checkAuthRateLimit, requestIp } from '@/lib/auth-rate-limit';
 import { accountFingerprint, logEvent, observeRoute } from '@/lib/observability';
 import { isSecureRequest } from '@/lib/request-security';
@@ -10,26 +11,10 @@ import { issueWebSession, safeCallbackPath } from '@/lib/web-session';
 
 export const dynamic = 'force-dynamic';
 
-const MAX_RAW_CODE_LENGTH = 16;
-const MAX_TOKEN_LENGTH = 64;
 const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
 
 function json(body: Record<string, unknown>, status = 200): NextResponse {
     return NextResponse.json(body, { status, headers: NO_STORE });
-}
-
-function parseProof(body: unknown): { challengeId: string; proof: { kind: 'link' | 'code'; secret: string } } | null {
-    if (typeof body !== 'object' || body === null) return null;
-    const { challengeId, code, token } = body as { challengeId?: unknown; code?: unknown; token?: unknown };
-    if (typeof challengeId !== 'string' || challengeId.length > 64) return null;
-    if (typeof token === 'string' && token.length > 0 && token.length <= MAX_TOKEN_LENGTH) {
-        return { challengeId, proof: { kind: 'link', secret: token } };
-    }
-    if (typeof code === 'string' && code.length > 0 && code.length <= MAX_RAW_CODE_LENGTH) {
-        // The repo does not normalise: spaces and dashes pasted with a code are dropped here.
-        return { challengeId, proof: { kind: 'code', secret: code.replace(/\D/g, '') } };
-    }
-    return null;
 }
 
 /**
@@ -52,14 +37,14 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     } catch {
         body = null;
     }
-    const parsed = parseProof(body);
+    const parsed = parseChallengeProof(body);
     if (!parsed) {
         logEvent('warn', 'auth.email.verify-failed', { proof: 'unknown', reason: 'invalid' });
         return json({ error: 'invalid' }, 400);
     }
     const { challengeId, proof } = parsed;
 
-    const consumed = await consumeEmailChallenge(challengeId, proof);
+    const consumed = await consumeEmailChallenge(challengeId, proof, 'sign_in');
     if (!consumed.ok) {
         logEvent('warn', 'auth.email.verify-failed', { proof: proof.kind, reason: consumed.reason });
         return json({ error: consumed.reason === 'unknown' ? 'expired' : consumed.reason }, 400);

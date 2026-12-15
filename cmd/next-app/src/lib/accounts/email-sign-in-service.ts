@@ -48,7 +48,7 @@ export async function startEmailChallenge(input: {
     }
     const address = normalizeEmailAddress(input.email);
 
-    const checks: [AuthLimit, string][] = [['send_per_address', address], ['send_per_ip', input.ip]];
+    const checks: [AuthLimit, string][] = [['send_per_ip', input.ip], ['send_per_address', address]];
     for (const [limit, subject] of checks) {
         const verdict = await checkAuthRateLimit(limit, subject);
         if (verdict.allowed) continue;

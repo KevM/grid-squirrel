@@ -46,6 +46,18 @@ describe('startEmailChallenge', () => {
         expect(message.text).toContain('@app.example.com #123456');
     });
 
+    it('checks the per-IP limit before the per-address limit', async () => {
+        await startEmailChallenge(base);
+        expect(mocks.checkAuthRateLimit.mock.calls.map(call => call[0])).toEqual(['send_per_ip', 'send_per_address']);
+    });
+
+    it('does not spend the address budget when the IP is over its limit', async () => {
+        mocks.checkAuthRateLimit.mockResolvedValueOnce({ allowed: false, reason: 'rate_limited', retryAfterSeconds: 60 });
+        expect(await startEmailChallenge(base)).toMatchObject({ status: 'retry_later' });
+        expect(mocks.checkAuthRateLimit).toHaveBeenCalledTimes(1);
+        expect(mocks.checkAuthRateLimit).toHaveBeenCalledWith('send_per_ip', '203.0.113.9');
+    });
+
     it('appends &p=change to the link for an email change', async () => {
         await startEmailChallenge({ ...base, purpose: 'email_change', userId: 'u1' });
         expect(mocks.createEmailChallenge).toHaveBeenCalledWith({ purpose: 'email_change', email: ADDRESS, userId: 'u1' });

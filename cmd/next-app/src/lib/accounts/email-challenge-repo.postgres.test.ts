@@ -68,6 +68,23 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('EmailChallenge agains
             .toEqual({ ok: false, reason: 'used' });
     });
 
+    it('a challenge of another purpose reads as unknown and is left untouched', async () => {
+        const { challengeId, code, linkToken } = await createEmailChallenge({ purpose: 'email_change', email, userId: 'u1' });
+
+        expect(await consumeEmailChallenge(challengeId, { kind: 'code', secret: code }, 'sign_in'))
+            .toEqual({ ok: false, reason: 'unknown' });
+        expect(await consumeEmailChallenge(challengeId, { kind: 'code', secret: '000000' }, 'sign_in'))
+            .toEqual({ ok: false, reason: 'unknown' });
+        expect(await consumeEmailChallenge(challengeId, { kind: 'link', secret: linkToken }, 'sign_in'))
+            .toEqual({ ok: false, reason: 'unknown' });
+        const row = await rowOf(challengeId);
+        expect(row.consumed_at).toBeNull();
+        expect(row.failed_attempts).toBe(0);
+
+        expect(await consumeEmailChallenge(challengeId, { kind: 'code', secret: code }, 'email_change'))
+            .toEqual({ ok: true, purpose: 'email_change', email: 'rider@example.com', userId: 'u1' });
+    });
+
     it('the link consumes the same challenge; the code then reports \'used\'', async () => {
         const { challengeId, linkToken, code } = await createEmailChallenge({ purpose: 'sign_in', email });
 
