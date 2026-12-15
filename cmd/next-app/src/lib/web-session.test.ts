@@ -1,0 +1,109 @@
+import { NextRequest } from 'next/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { verifySiteToken } from './auth-jwt';
+import { issueWebSession, safeCallbackPath } from './web-session';
+
+const mocks = vi.hoisted(() => ({
+    cookieSet: vi.fn(),
+    cookies: vi.fn(),
+    getAuthState: vi.fn(),
+    getSitesForUser: vi.fn(),
+    logEvent: vi.fn(),
+}));
+
+vi.mock('next/headers', () => ({ cookies: mocks.cookies }));
+
+vi.mock('./user-repo', () => ({
+    UserRepo: class {
+        getAuthState = mocks.getAuthState;
+    },
+}));
+
+vi.mock('./site-repo', () => ({
+    SiteRepo: class {
+        getSitesForUser = mocks.getSitesForUser;
+    },
+}));
+
+vi.mock('./observability', () => ({
+    accountFingerprint: (userId: string) => `fp-${userId}`,
+    logEvent: mocks.logEvent,
+    logSessionRejection: vi.fn(),
+}));
+
+function issuedToken(): string {
+    const call = mocks.cookieSet.mock.calls.find(([name]) => name === 'site_auth');
+    if (!call) throw new Error('site_auth was not set');
+    return call[1] as string;
+}
+
+describe('issueWebSession', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.cookies.mockResolvedValue({ set: mocks.cookieSet });
+        mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 3, roles: ['user'] });
+        mocks.getSitesForUser.mockResolvedValue([{ id: 's1' }, { id: 's2' }]);
+    });
+
+    it('sets site_auth with the account\'s current session_version and sites', async () => {
+        await issueWebSession('user-1', new NextRequest('https://pwusage.test/login'), 'tesla');
+
+        expect(mocks.cookieSet).toHaveBeenCalledWith('site_auth', expect.any(String), expect.objectContaining({
+            httpOnly: true,
+            path: '/',
+            sameSite: 'lax',
+            maxAge: 7 * 24 * 60 * 60,
+            secure: true,
+        }));
+        expect(verifySiteToken(issuedToken())).toMatchObject({
+            sites: ['s1', 's2'],
+            roles: ['user'],
+            sub: 'user-1',
+            sv: 3,
+        });
+    });
+
+    it('issues a session for an account with no sites', async () => {
+        mocks.getSitesForUser.mockResolvedValue([]);
+
+        await issueWebSession('email-only-user', new NextRequest('https://pwusage.test/login'), 'email');
+
+        expect(verifySiteToken(issuedToken())).toMatchObject({ sites: [], sub: 'email-only-user' });
+    });
+
+    it('logs the method, the account fingerprint and the site count without the raw user id', async () => {
+        await issueWebSession('user-1', new NextRequest('https://pwusage.test/login'), 'passkey');
+
+        expect(mocks.logEvent).toHaveBeenCalledWith('info', 'auth.session.issued', {
+            method: 'passkey',
+            account: 'fp-user-1',
+            siteCount: 2,
+        });
+    });
+
+    it('sets site_auth without the Secure flag on plain-HTTP local requests outside production', async () => {
+        await issueWebSession('user-1', new NextRequest('http://localhost:3000/login'), 'email');
+
+        expect(mocks.cookieSet).toHaveBeenCalledWith('site_auth', expect.any(String), expect.objectContaining({ secure: false }));
+    });
+});
+
+describe('safeCallbackPath', () => {
+    it('keeps same-site absolute paths', () => {
+        expect(safeCallbackPath('/account')).toBe('/account');
+        expect(safeCallbackPath('/sites/s1?tab=2')).toBe('/sites/s1?tab=2');
+    });
+
+    it('rejects protocol-relative and backslash paths', () => {
+        expect(safeCallbackPath('//evil.example')).toBeNull();
+        expect(safeCallbackPath('/\\evil.example')).toBeNull();
+    });
+
+    it('rejects absolute URLs, relative paths and empty values', () => {
+        expect(safeCallbackPath('https://evil.example')).toBeNull();
+        expect(safeCallbackPath('account')).toBeNull();
+        expect(safeCallbackPath('')).toBeNull();
+        expect(safeCallbackPath(null)).toBeNull();
+        expect(safeCallbackPath(undefined)).toBeNull();
+    });
+});

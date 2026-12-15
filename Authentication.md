@@ -388,7 +388,7 @@ an auth signal leaves the page and its error message in place.
 Middleware/proxy (`src/proxy.ts`):
 - On each request with `site_auth`, checks token expiry window.
 - If near expiry, re-signs and resets `site_auth` cookie (sliding session,
-  7-day expiry with a 30-day absolute cap from `orig_iat`).
+  7-day expiry with a 90-day absolute cap from `orig_iat`).
 - Verification enforces the cap on every request, and refreshed JWTs expire no
   later than the cap. Older tokens without `orig_iat` use their `iat`; tokens
   without a usable issuance time are rejected.
@@ -541,7 +541,7 @@ Local logout — Route: `POST /logout`
   sign-out-everywhere (`isCrossOriginRequest`) runs first; a cross-origin POST
   gets 403 and the cookie is left alone. A request without `Origin` is allowed,
   because URLSession may omit it.
-- Records the session identifier as revoked until its 30-day absolute expiry.
+- Records the session identifier as revoked until its 90-day absolute expiry.
   Legacy cookies derive an identifier from the signed token; refresh retains it,
   so a concurrent refresh cannot restore a logged-out session. Copies of legacy
   tokens refreshed before this change have independent identifiers. Database

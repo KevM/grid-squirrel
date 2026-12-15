@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     cookieSet: vi.fn(),
     getCookie: vi.fn(),
     getAuthState: vi.fn(async () => ({ isActive: true, sessionVersion: 0, roles: ['user'] })),
+    getSitesForUser: vi.fn(async () => [{ id: 'site-1' }]),
     createMobileLoginHandoff: vi.fn(async () => ({ code: 'opaque-handoff-code', attemptId: '9b47b05a-3f0b-498e-b604-9e43fa7df015' })),
 }));
 
@@ -39,6 +40,12 @@ vi.mock('@/lib/mobile-login-handoff', () => ({
 vi.mock('@/lib/user-repo', () => ({
     UserRepo: class {
         getAuthState = mocks.getAuthState;
+    }
+}));
+
+vi.mock('@/lib/site-repo', () => ({
+    SiteRepo: class {
+        getSitesForUser = mocks.getSitesForUser;
     }
 }));
 
