@@ -15,6 +15,13 @@ Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after mer
 - [ ] Resend: create a segment "Grid Squirrel users". GitHub secrets: `RESEND_FULL_ACCESS_KEY` (a full-access key, GitHub only) and `RESEND_SEGMENT_ID`. Run the "Sync Resend contacts" workflow once by hand.
 - [ ] Production stays off: set nothing there until piece 6. At launch, also create the three account monitors in `docs/operations/observability.md`.
 
+## Combine `/profile` and `/account` (2026-12-15, after `feat-accounts`)
+
+Two account pages today: the header's profile icon opens `/profile` (account details, a "Sign-in and email"
+card linking to `/account`, delete account); `/account` (behind `ACCOUNTS_SIGN_IN`) manages the confirmed
+email and passkeys, and `/account/passkey-offer` returns to it. Merge them into one page the header links to,
+redirect the retired path, and keep the email and passkey parts hidden while the switch is off.
+
 ## Second Tesla app (Grid Squirrel) setup and old app retirement (2026-12-14)
 
 Code is in place (`Authentication.md` "Two Tesla apps"); these manual steps remain:
