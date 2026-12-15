@@ -10,5 +10,9 @@ Server-side pieces of emailed sign-in and email change. The sign-in flow and its
   `UPDATE`, so a challenge can be used once even when two requests race. Five wrong codes end it.
   Creating a challenge also deletes challenges and `"AuthRateLimit"` rows older than a day.
 
+- `sign-in-email.ts`: builds the sign-in or confirmation email (subject, plain text with the code
+  sentence first and the `@<host> #<code>` autofill line last, and matching HTML) and the notice sent to
+  the old address on an email change. The notice never names the new address.
+
 The table is defined in `cmd/next-app/db-migrations/20261214191107_email_sign_in_challenge.sql`
 and has RLS enabled with no policy, so only `service_role` can reach it.

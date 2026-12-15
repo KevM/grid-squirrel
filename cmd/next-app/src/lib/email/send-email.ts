@@ -38,7 +38,18 @@ export function quotaRetryAfter(errorName: string, now: Date): Date | undefined 
     return undefined;
 }
 
-export async function sendEmail(message: OutgoingEmail, now: Date = new Date()): Promise<SendEmailResult> {
+/** Resend allows two sends a second; one retry after this wait clears a burst. */
+const RATE_LIMIT_RETRY_MS = 1_100;
+
+function wait(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function sendEmail(
+    message: OutgoingEmail,
+    now: Date = new Date(),
+    sleep: (ms: number) => Promise<void> = wait,
+): Promise<SendEmailResult> {
     const { category } = message;
     const to = normalizeEmailAddress(message.to);
 
@@ -76,10 +87,16 @@ export async function sendEmail(message: OutgoingEmail, now: Date = new Date()):
     const timer = setTimeout(() => controller.abort(new Error('Resend send timed out')), SEND_TIMEOUT_MS);
     const { signal } = controller;
     try {
-        const { data, error } = await resend.emails.send(
-            payload,
-            message.idempotencyKey ? { idempotencyKey: message.idempotencyKey, signal } : { signal },
-        );
+        // One timeout covers the first try, the wait and the retry.
+        const options = message.idempotencyKey ? { idempotencyKey: message.idempotencyKey, signal } : { signal };
+        const dispatch = () => resend.emails.send(payload, options);
+
+        let response = await dispatch();
+        if (response.error?.name === 'rate_limit_exceeded') {
+            await sleep(RATE_LIMIT_RETRY_MS);
+            response = await dispatch();
+        }
+        const { data, error } = response;
 
         if (error) {
             // The SDK reports its own aborted fetch as a plain `application_error`.

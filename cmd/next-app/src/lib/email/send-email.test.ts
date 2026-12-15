@@ -194,6 +194,56 @@ describe('sendEmail', () => {
     });
 });
 
+describe('sendEmail rate limit retry', () => {
+    const rateLimited = { data: null, error: { name: 'rate_limit_exceeded', message: 'x' } };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.stubEnv('RESEND_API_KEY', 're_test');
+        vi.stubEnv('VERCEL_ENV', 'production');
+        vi.stubEnv('EMAIL_ALLOWLIST', '');
+    });
+
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
+
+    it('retries once on rate_limit_exceeded after the injected wait and returns sent when the retry succeeds', async () => {
+        const sleep = vi.fn(async () => {});
+        mocks.send
+            .mockResolvedValueOnce(rateLimited)
+            .mockResolvedValueOnce({ data: { id: 'em_2' }, error: null });
+
+        const result = await sendEmail(message, now, sleep);
+
+        expect(mocks.send).toHaveBeenCalledTimes(2);
+        expect(sleep).toHaveBeenCalledTimes(1);
+        expect(sleep).toHaveBeenCalledWith(1100);
+        expect(result).toEqual({ status: 'sent', id: 'em_2' });
+    });
+
+    it('returns failed after one retry when the retry is also rate limited', async () => {
+        const sleep = vi.fn(async () => {});
+        mocks.send.mockResolvedValue(rateLimited);
+
+        const result = await sendEmail(message, now, sleep);
+
+        expect(mocks.send).toHaveBeenCalledTimes(2);
+        expect(result).toEqual({ status: 'failed' });
+        expect(mocks.logEvent).toHaveBeenCalledWith('error', 'email.send.failed', { category: 'sign_in', errorName: 'rate_limit_exceeded' });
+    });
+
+    it('does not wait or retry for other errors', async () => {
+        const sleep = vi.fn(async () => {});
+        mocks.send.mockResolvedValue({ data: null, error: { name: 'validation_error', message: 'x' } });
+
+        await sendEmail(message, now, sleep);
+
+        expect(mocks.send).toHaveBeenCalledTimes(1);
+        expect(sleep).not.toHaveBeenCalled();
+    });
+});
+
 describe('quotaRetryAfter', () => {
     it('returns undefined for other errors', () => {
         expect(quotaRetryAfter('rate_limit_exceeded', now)).toBeUndefined();
