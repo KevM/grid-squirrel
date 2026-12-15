@@ -88,7 +88,7 @@ html[data-embedded] [data-site-chrome] {
   display: none;
 }
 
-html:has([data-sign-in-required]) [data-site-chrome] {
+html:has([data-sign-in-required], [data-not-found]) [data-site-chrome] {
   display: none;
 }
 
