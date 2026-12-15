@@ -85,6 +85,7 @@ describe('GET /carry-over/issue', () => {
 
     it.each([
         ['a HEAD request', {}, 'HEAD'],
+        ['a subresource (sec-fetch-mode: no-cors)', { 'sec-fetch-mode': 'no-cors' }, 'GET'],
         ['a prefetch', { 'sec-purpose': 'prefetch' }, 'GET'],
     ])('stores no code for %s', async (_label, headers, method) => {
         mocks.getCurrentSession.mockResolvedValue({ id: 'user-1', sessionVersion: 7 });

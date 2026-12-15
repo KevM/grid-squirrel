@@ -152,6 +152,23 @@ describe('issueWebSession', () => {
         expect(mocks.cookieSet).not.toHaveBeenCalled();
     });
 
+    it('does not continue a session without a sid (legacy carry-over row) for a deactivated account', async () => {
+        mocks.getAuthState.mockResolvedValue({ isActive: false, sessionVersion: 3, roles: ['user'] });
+        const issued = await issueWebSession('user-1', new NextRequest('https://pwusage.test/x'), 'carry-over',
+            undefined, { continuingSessionVersion: 3 });
+        expect(issued).toBe(false);
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
+    });
+
+    it('does not continue a session for a deleted account', async () => {
+        mocks.getAuthState.mockResolvedValue(null);
+        mocks.getSitesForUser.mockResolvedValue([]);
+        const issued = await issueWebSession('user-1', new NextRequest('https://pwusage.test/x'), 'carry-over',
+            undefined, { continuingSessionVersion: 0 });
+        expect(issued).toBe(false);
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
+    });
+
     it('does not carry over a session past its 90-day absolute cap (returns false, does not throw)', async () => {
         const originalIat = Math.floor(Date.now() / 1000) - 91 * 24 * 60 * 60;
         const issued = await issueWebSession('user-1', new NextRequest('https://pwusage.test/x'), 'carry-over',

@@ -14,7 +14,7 @@ export function carryoverNonceCookieName(nonceHash: string): string {
 export const CARRYOVER_NONCE_PATH = '/carry-over';
 export const CARRYOVER_NONCE_MAX_AGE_SECONDS = 120;
 const CARRYOVER_NONCE_PREFIX = 'carryover_nonce_';
-/** More pending flows than any real tab restore; past it, start clears them instead of adding one (no 431s). */
+/** More pending flows than any real tab restore; past it, start adds no cookie (in-flight ones still finish). */
 export const MAX_PENDING_CARRYOVER_NONCES = 5;
 
 /** Names of this browser's pending carry-over nonce cookies. */
@@ -27,9 +27,13 @@ export function clearCarryoverNonce(response: NextResponse, name: string, secure
     response.cookies.set(name, '', { httpOnly: true, sameSite: 'lax', secure, path: CARRYOVER_NONCE_PATH, maxAge: 0 });
 }
 
-/** A HEAD or speculative prefetch: it must not plant cookies, store codes or claim them. */
+/**
+ * Anything but a top-level page load (HEAD, prefetch, or a subresource or fetch, which sends a non-navigate
+ * Sec-Fetch-Mode): it must not plant cookies, store codes or claim them. Every real hop is a redirect-followed navigation.
+ */
 export function isSpeculativeCarryover(request: NextRequest): boolean {
-    return request.method === 'HEAD' || isLoginPrefetch(request);
+    const mode = request.headers.get('sec-fetch-mode');
+    return request.method === 'HEAD' || isLoginPrefetch(request) || (mode !== null && mode !== 'navigate');
 }
 
 /** A same-site path no longer than the login callback cap, or `/`. Applied at every hop. */

@@ -49,7 +49,8 @@ export async function issueWebSession(
     const originalIat = options.originalIat ?? current?.originalIat;
     // A carried-over or continued session must still be live: same checks every request makes, so the log
     // never records a session that the next request would reject.
-    if (sessionId !== undefined && (!authState?.isActive || await isSessionRevoked(sessionId))) return false;
+    if (continuingSessionVersion !== undefined && !authState?.isActive) return false;
+    if (sessionId !== undefined && await isSessionRevoked(sessionId)) return false;
     if (originalIat !== undefined && originalIat + MAX_SESSION_SECONDS <= Math.floor(Date.now() / 1000)) return false;
     const token = signSiteToken(siteIds, roles, userId, originalIat, continuingSessionVersion ?? currentVersion, sessionId);
 

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth-checks';
 import {
     CARRYOVER_NONCE_MAX_AGE_SECONDS, CARRYOVER_NONCE_PATH,
-    carryoverNext, carryoverNonceCookieName, carryoverRedirect, clearCarryoverNonce, isSpeculativeCarryover,
+    carryoverNext, carryoverNonceCookieName, carryoverRedirect, isSpeculativeCarryover,
     logCarryoverError, MAX_PENDING_CARRYOVER_NONCES, pendingCarryoverNonceNames,
 } from '@/lib/accounts/carry-over';
 import { hashCarryoverSecret, newCarryoverSecret } from '@/lib/accounts/session-carryover-repo';
@@ -28,11 +28,9 @@ async function handleGET(request: NextRequest): Promise<NextResponse> {
         return carryoverRedirect(new URL(`${CARRY_OVER_START_PATH}?next=${encodeURIComponent(next)}`, canonical));
     }
     if (isSpeculativeCarryover(request)) return carryoverRedirect(new URL(next, canonical));
-    const pending = pendingCarryoverNonceNames(request);
-    if (pending.length >= MAX_PENDING_CARRYOVER_NONCES) {
-        const response = carryoverRedirect(new URL(next, canonical));
-        for (const name of pending) clearCarryoverNonce(response, name, isSecureRequest(request));
-        return response;
+    // Never clear the pending ones: they belong to tabs still in flight, which would all fail nonce_mismatch.
+    if (pendingCarryoverNonceNames(request).length >= MAX_PENDING_CARRYOVER_NONCES) {
+        return carryoverRedirect(new URL(next, canonical));
     }
     try {
         if (await getCurrentSession()) return carryoverRedirect(new URL(next, canonical));

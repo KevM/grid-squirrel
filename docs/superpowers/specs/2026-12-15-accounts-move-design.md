@@ -147,10 +147,12 @@ Details:
 - **A live old-host cookie stays; a dead one is cleared.** A valid old-host session keeps working, so every later
   page visit repeats the carry-over (cheap, and old bookmarks keep working). When `/carry-over/issue` finds no valid
   session it clears the old `site_auth` cookie, so a signed-out browser stops making the round trip.
-- **Pending nonce cap.** With 5 `carryover_nonce_*` cookies pending, start clears them and goes on signed out instead
-  of planting a sixth. `HEAD` and speculative prefetches to any carry-over route have no side effects.
-- **Carried-over session checks.** `issueWebSession` refuses (`stale_session`) a carried-over session whose account was
-  deactivated, whose `sid` was signed out, or that passed the 90-day cap during the code's lifetime.
+- **Pending nonce cap.** With 5 `carryover_nonce_*` cookies pending, start plants no sixth and goes on signed out; the
+  in-flight ones are left to finish. Anything but a top-level navigation (`HEAD`, prefetch, non-navigate
+  `Sec-Fetch-Mode`) to any carry-over route has no side effects.
+- **Carried-over session checks.** `issueWebSession` refuses (`stale_session`) a continued session whose account was
+  deactivated or deleted (with or without a `sid`), whose `sid` was signed out, or that passed the 90-day cap during the
+  code's lifetime.
 - **Rate.** One row per old-host page visit with a cookie; a visitor following a bookmark makes one. No new limit
   needed *(my call)*; `checkAuthRateLimit` is there if beta shows abuse.
 - Session method `'carry-over'` is added to `SessionMethod` so `auth.session.issued` says how the session began.

@@ -116,6 +116,7 @@ describe('GET /carry-over/finish', () => {
 
     it.each([
         ['a HEAD request', {}, 'HEAD'],
+        ['a subresource (sec-fetch-mode: no-cors)', { 'sec-fetch-mode': 'no-cors' }, 'GET'],
         ['a prefetch', { 'sec-purpose': 'prefetch' }, 'GET'],
     ])('claims nothing for %s', async (_label, headers, method) => {
         mocks.claimCarryover.mockResolvedValue(claimed());

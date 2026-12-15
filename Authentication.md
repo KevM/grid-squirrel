@@ -758,8 +758,8 @@ Redirect origins come only from these two settings, never from the request host
 2. `/carry-over/start` (new host) sets a `carryover_nonce_<first 8 hex of the nonce hash>` cookie (random value, httpOnly,
    `SameSite=Lax`, `Secure`, `path=/carry-over`, 120 seconds; named per flow so several tabs restored at once do not
    overwrite each other) and redirects to `<old>/carry-over/issue?nonce=<hash>&next=`. A browser that already
-   has a session on the new host skips to `next`. With 5 nonce cookies already pending it clears them and skips to
-   `next` signed out instead of adding a sixth, so planted cookies cannot grow the header.
+   has a session on the new host skips to `next`. With 5 nonce cookies already pending it skips to `next` without adding
+   a sixth, leaving the in-flight ones to finish (they expire in 120 seconds), so the header cannot grow.
 3. `/carry-over/issue` (old host route handler) checks the session with `getCurrentSession` (active account, current
    `session_version`), stores a `SessionCarryover` row (hashed single-use code, 60 seconds, plus the old session's
    `sid` and original sign-in time) and redirects to
@@ -770,11 +770,11 @@ Redirect origins come only from these two settings, never from the request host
    `session_version` as `continuingSessionVersion`, so a session ended by "Sign out everywhere" issues nothing. It also
    signs the new cookie with the row's `sid` and original sign-in time, so both hosts share one session: signing out on
    either host revokes both cookies, and the absolute session cap does not restart. A legacy token without them gets a
-   fresh session instead. `issueWebSession` refuses (`stale_session`) a carried-over session whose account was deactivated,
-   whose `sid` was signed out, or that passed the 90-day cap during the code's 60 seconds.
+   fresh session instead. `issueWebSession` refuses (`stale_session`) a continued session whose account was deactivated or
+   deleted (with or without a `sid`), whose `sid` was signed out, or that passed the 90-day cap during the code's 60 seconds.
 
-A `HEAD` request or a speculative prefetch to any of the three routes redirects without side effects: no cookie, no
-row, no claim.
+Anything but a top-level page load to any of the three routes (`HEAD`, a speculative prefetch, or a non-navigate
+`Sec-Fetch-Mode` such as a cross-site `<img>`) redirects without side effects: no cookie, no row, no claim.
 
 Every failure (`no_session`, `unknown`, `used`, `expired`, `nonce_mismatch`, `stale_session`, `error`) leaves the person
 signed out on the new host, never on an error page. Where it lands: `/` for a missing code and for an `unknown`, `used`

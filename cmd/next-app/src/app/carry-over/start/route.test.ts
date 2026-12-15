@@ -59,6 +59,8 @@ describe('GET /carry-over/start', () => {
         ['a HEAD request', {}, 'HEAD'],
         ['a prefetch', { 'sec-purpose': 'prefetch' }, 'GET'],
         ['a router prefetch', { 'next-router-prefetch': '1' }, 'GET'],
+        ['a cross-site <img> (sec-fetch-mode: no-cors)', { 'sec-fetch-mode': 'no-cors' }, 'GET'],
+        ['a fetch (sec-fetch-mode: cors)', { 'sec-fetch-mode': 'cors' }, 'GET'],
     ])('plants no nonce cookie for %s', async (_label, headers, method) => {
         const response = await get(`${NEW_HOST}/carry-over/start?next=%2Fx`, headers, method);
         expect(response.headers.get('location')).toBe(`${NEW_HOST}/x`);
@@ -66,17 +68,13 @@ describe('GET /carry-over/start', () => {
         expect(mocks.getCurrentSession).not.toHaveBeenCalled();
     });
 
-    it('stops planting nonce cookies once 5 are pending, and clears them', async () => {
+    it('stops planting nonce cookies once 5 are pending, leaving the in-flight ones to finish', async () => {
         const pending = ['a1a1a1a1', 'b2b2b2b2', 'c3c3c3c3', 'd4d4d4d4', 'e5e5e5e5'];
         const response = await get(`${NEW_HOST}/carry-over/start?next=%2Fx`, {
             cookie: pending.map(suffix => `carryover_nonce_${suffix}=v`).join('; '),
         });
         expect(response.headers.get('location')).toBe(`${NEW_HOST}/x`);
-        const setCookies = response.headers.getSetCookie();
-        expect(setCookies).toHaveLength(5);
-        for (const suffix of pending) {
-            expect(setCookies.some(c => c.startsWith(`carryover_nonce_${suffix}=;`) && /Max-Age=0/i.test(c))).toBe(true);
-        }
+        expect(response.headers.get('set-cookie')).toBeNull();
     });
 
     it('still starts a flow with 4 pending nonce cookies', async () => {
