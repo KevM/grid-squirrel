@@ -106,6 +106,7 @@ export function expectedMcpResource(origin: string): string {
 export function acceptedMcpResources(origin: string): string[] {
     const legacy = legacyAppOrigin();
     const canonical = expectedMcpResource(origin);
+    // The canonical resource is always first: resolveMcpResource returns accepted[0] for a missing value.
     return legacy ? [canonical, mcpServerUrl(legacy)] : [canonical];
 }
 

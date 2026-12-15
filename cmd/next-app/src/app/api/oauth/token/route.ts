@@ -83,12 +83,12 @@ export const POST = observeRoute('/api/oauth/token', async (request: Request): P
             return tokenError('invalid_request', 'refresh_token is required');
         }
 
-        // A refresh that names no resource matches whichever accepted one the grant holds.
-        const named = (form.get('resource')?.trim() ?? '') !== '';
+        // Any resolvable resource, sent or omitted, matches whichever accepted one the grant holds:
+        // old-host discovery advertises the canonical resource to clients whose grants hold the legacy one.
         const result = await rotateRefreshToken({
             refreshToken,
             clientId,
-            resources: named ? [resource] : acceptedMcpResources(origin),
+            resources: acceptedMcpResources(origin),
         });
         if (!result.ok) {
             logEvent('warn', 'oauth.token', { grantType, clientId, outcome: result.error });

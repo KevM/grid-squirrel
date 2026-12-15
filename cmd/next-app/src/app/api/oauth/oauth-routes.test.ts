@@ -257,10 +257,16 @@ describe('oauth routes', () => {
             expect(mockRotateRefreshToken).toHaveBeenCalledWith(expect.objectContaining({ resources: [CANONICAL, LEGACY] }));
         });
 
-        it('matches only the named legacy resource when the client sends it', async () => {
+        it('matches either resource when the client names the legacy one', async () => {
             process.env.LEGACY_APP_URL = 'https://pwusagebeta.fm.rodeo';
             await refresh({ resource: LEGACY });
-            expect(mockRotateRefreshToken).toHaveBeenCalledWith(expect.objectContaining({ resources: [LEGACY] }));
+            expect(mockRotateRefreshToken).toHaveBeenCalledWith(expect.objectContaining({ resources: [CANONICAL, LEGACY] }));
+        });
+
+        it('matches either resource when the client re-sends the canonical one', async () => {
+            process.env.LEGACY_APP_URL = 'https://pwusagebeta.fm.rodeo';
+            await refresh({ resource: CANONICAL });
+            expect(mockRotateRefreshToken).toHaveBeenCalledWith(expect.objectContaining({ resources: [CANONICAL, LEGACY] }));
         });
 
         it('refuses the legacy resource when the move is off', async () => {

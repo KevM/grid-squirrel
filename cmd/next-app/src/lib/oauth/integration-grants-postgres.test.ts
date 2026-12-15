@@ -28,7 +28,7 @@ vi.mock('../db', async importOriginal => ({
     pool: localPool,
 }));
 
-import { authenticateGrantToken, createIntegrationToken, MAX_ACTIVE_INTEGRATION_TOKENS_PER_SITE } from './oauth-repo';
+import { authenticateGrantToken, createIntegrationToken, rotateRefreshToken, MAX_ACTIVE_INTEGRATION_TOKENS_PER_SITE } from './oauth-repo';
 import { INTEGRATION_RESOURCE } from './types';
 import { UserRepo } from '@/lib/user-repo';
 
@@ -199,6 +199,30 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('integration tokens as
         expect(await authenticateGrantToken(`Bearer ${raw}`, expected)).toMatchObject({ grantId });
         await local.client.query(`UPDATE "OAuthGrant" SET kind = 'app' WHERE id = $1`, [grantId]);
         expect(await authenticateGrantToken(`Bearer ${raw}`, expected)).toBeNull();
+    });
+
+    it('refreshes a grant stored with the legacy resource only when resources include it', async () => {
+        const legacy = 'https://pwusagebeta.fm.rodeo/api/mcp';
+        const canonical = 'https://beta.gridsquirrel.app/api/mcp';
+        await local.client.query(`INSERT INTO "User" (id, session_version) VALUES ('user-7', 0)`);
+        const grant = await local.client.query(`INSERT INTO "OAuthGrant"
+            (id, user_id, client_id, client_name, resource, scopes, max_expires_at, session_version, kind)
+            VALUES (gen_random_uuid(), 'user-7', 'https://claude.ai/oauth/client.json', 'Claude', $1,
+                    ARRAY['billing:read'], now() + interval '90 days', 0, 'app') RETURNING id`, [legacy]);
+        const grantId = grant.rows[0].id;
+        const refresh = async (raw: string, resources: string[]) => {
+            return rotateRefreshToken({ refreshToken: raw, clientId: 'https://claude.ai/oauth/client.json', resources });
+        };
+        const insertRefresh = (raw: string) => local.client.query(`INSERT INTO "OAuthToken" (token_hash, grant_id, kind, expires_at)
+            VALUES ($1, $2, 'refresh', now() + interval '30 days')`, [createHash('sha256').update(raw).digest(), grantId]);
+
+        const refused = 'pwu_ort_' + 'd'.repeat(43);
+        await insertRefresh(refused);
+        expect((await refresh(refused, [canonical])).ok).toBe(false);
+
+        const accepted = 'pwu_ort_' + 'e'.repeat(43);
+        await insertRefresh(accepted);
+        expect((await refresh(accepted, [canonical, legacy])).ok).toBe(true);
     });
 
     it('sign out everywhere revokes the token', async () => {
