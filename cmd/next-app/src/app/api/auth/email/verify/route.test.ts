@@ -1,0 +1,151 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+
+const mocks = vi.hoisted(() => ({
+    checkAuthRateLimit: vi.fn(),
+    consumeEmailChallenge: vi.fn(),
+    accountForConfirmedEmail: vi.fn(),
+    issueWebSession: vi.fn(),
+    isActive: vi.fn(),
+    logEvent: vi.fn(),
+}));
+
+vi.mock('@/lib/auth-rate-limit', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/lib/auth-rate-limit')>()),
+    checkAuthRateLimit: mocks.checkAuthRateLimit,
+}));
+vi.mock('@/lib/accounts/email-challenge-repo', () => ({ consumeEmailChallenge: mocks.consumeEmailChallenge }));
+vi.mock('@/lib/accounts/account-for-email', () => ({ accountForConfirmedEmail: mocks.accountForConfirmedEmail }));
+vi.mock('@/lib/web-session', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/lib/web-session')>()),
+    issueWebSession: mocks.issueWebSession,
+}));
+vi.mock('@/lib/user-repo', () => ({ UserRepo: class { isActive = mocks.isActive; } }));
+vi.mock('@/lib/observability', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/lib/observability')>()),
+    logEvent: mocks.logEvent,
+}));
+
+import { POST } from './route';
+
+const ADDRESS = 'person@example.com';
+const ID = '11111111-2222-4333-8444-555555555555';
+
+function post(body: unknown, cookie?: string): NextRequest {
+    return new NextRequest('https://app.example.com/api/auth/email/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-real-ip': '203.0.113.9', ...(cookie ? { cookie } : {}) },
+        body: JSON.stringify(body),
+    });
+}
+
+describe('POST /api/auth/email/verify', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        mocks.checkAuthRateLimit.mockResolvedValue({ allowed: true });
+        mocks.consumeEmailChallenge.mockResolvedValue({ ok: true, purpose: 'sign_in', email: ADDRESS, userId: null });
+        mocks.accountForConfirmedEmail.mockResolvedValue({ userId: 'u1', match: 'confirmed_email' });
+        mocks.issueWebSession.mockResolvedValue(undefined);
+        mocks.isActive.mockResolvedValue(true);
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('returns 404 when the switch is off', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', '');
+        expect((await POST(post({ challengeId: ID, code: '123456' }))).status).toBe(404);
+        expect(mocks.checkAuthRateLimit).not.toHaveBeenCalled();
+    });
+
+    it('verify with the right code sets site_auth and returns the saved callback', async () => {
+        const response = await POST(post({ challengeId: ID, code: '123 456' }, 'email_callback=%2Fdashboard; email_challenge=x'));
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ next: '/dashboard' });
+        expect(mocks.checkAuthRateLimit).toHaveBeenCalledWith('verify_per_ip', '203.0.113.9');
+        expect(mocks.consumeEmailChallenge).toHaveBeenCalledWith(ID, { kind: 'code', secret: '123456' });
+        expect(mocks.accountForConfirmedEmail).toHaveBeenCalledWith(ADDRESS);
+        expect(mocks.issueWebSession).toHaveBeenCalledWith('u1', expect.any(Request), 'email');
+        expect(response.cookies.get('email_challenge')?.maxAge).toBe(0);
+        expect(response.cookies.get('email_callback')?.maxAge).toBe(0);
+    });
+
+    it('defaults next to /account and verifies a link token', async () => {
+        const response = await POST(post({ challengeId: ID, token: 'abc' }));
+        expect(await response.json()).toEqual({ next: '/account' });
+        expect(mocks.consumeEmailChallenge).toHaveBeenCalledWith(ID, { kind: 'link', secret: 'abc' });
+    });
+
+    it('ignores an unsafe callback cookie', async () => {
+        const response = await POST(post({ challengeId: ID, code: '123456' }, 'email_callback=%2F%2Fevil.example'));
+        expect(await response.json()).toEqual({ next: '/account' });
+    });
+
+    it('verify with a wrong code returns bad_secret and sets no cookie', async () => {
+        mocks.consumeEmailChallenge.mockResolvedValue({ ok: false, reason: 'bad_secret' });
+        const response = await POST(post({ challengeId: ID, code: '000000' }));
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'bad_secret' });
+        expect(mocks.issueWebSession).not.toHaveBeenCalled();
+        expect(response.headers.get('set-cookie')).toBeNull();
+    });
+
+    it('maps unknown to expired', async () => {
+        mocks.consumeEmailChallenge.mockResolvedValue({ ok: false, reason: 'unknown' });
+        const response = await POST(post({ challengeId: ID, code: '123456' }));
+        expect(await response.json()).toEqual({ error: 'expired' });
+        expect(JSON.stringify(mocks.logEvent.mock.calls)).toContain('unknown');
+    });
+
+    it('verify refuses an email_change challenge', async () => {
+        mocks.consumeEmailChallenge.mockResolvedValue({ ok: true, purpose: 'email_change', email: ADDRESS, userId: 'u1' });
+        const response = await POST(post({ challengeId: ID, code: '123456' }));
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'expired' });
+        expect(mocks.issueWebSession).not.toHaveBeenCalled();
+    });
+
+    it('refuses an inactive or missing account', async () => {
+        mocks.isActive.mockResolvedValue(false);
+        const response = await POST(post({ challengeId: ID, code: '123456' }));
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'expired' });
+        expect(mocks.issueWebSession).not.toHaveBeenCalled();
+    });
+
+    it('returns 429 when the verify limit is hit, before reading the body', async () => {
+        mocks.checkAuthRateLimit.mockResolvedValue({ allowed: false, reason: 'rate_limited', retryAfterSeconds: 60 });
+        const response = await POST(post({ challengeId: ID, code: '123456' }));
+        expect(response.status).toBe(429);
+        expect(mocks.consumeEmailChallenge).not.toHaveBeenCalled();
+    });
+
+    it('returns 503 when the limiter is unavailable', async () => {
+        mocks.checkAuthRateLimit.mockResolvedValue({ allowed: false, reason: 'unavailable', retryAfterSeconds: 5 });
+        const response = await POST(post({ challengeId: ID, code: '123456' }));
+        expect(response.status).toBe(503);
+        expect(await response.json()).toEqual({ error: 'temporarily_unavailable' });
+    });
+
+    it.each([
+        { challengeId: ID },
+        { challengeId: ID, code: '1'.repeat(17) },
+        { challengeId: ID, token: 'x'.repeat(65) },
+        { challengeId: 5, code: '123456' },
+        { code: '123456' },
+    ])('returns 400 invalid for %j before any database call', async (body) => {
+        const response = await POST(post(body));
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'invalid' });
+        expect(mocks.consumeEmailChallenge).not.toHaveBeenCalled();
+    });
+
+    it('no logged field contains the address or the code', async () => {
+        await POST(post({ challengeId: ID, code: '987654' }));
+        mocks.consumeEmailChallenge.mockResolvedValue({ ok: false, reason: 'bad_secret' });
+        await POST(post({ challengeId: ID, code: '987654' }));
+        const logged = JSON.stringify(mocks.logEvent.mock.calls);
+        for (const secret of [ADDRESS, 'person', '987654', '203.0.113.9']) expect(logged).not.toContain(secret);
+        expect(logged).toContain('auth.email.verified');
+        expect(logged).toContain('auth.email.verify-failed');
+    });
+});
