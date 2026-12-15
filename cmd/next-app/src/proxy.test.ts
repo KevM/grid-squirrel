@@ -197,4 +197,31 @@ describe('proxy middleware', () => {
             expect(res.cookies.get('site_auth')?.value).toBe('refreshed');
         });
     });
+
+    describe('old-host routing (domain move)', () => {
+        it('redirects an old-host page visit to the new host with 307 and no-store when the move is on', async () => {
+            vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://beta.gridsquirrel.app');
+            vi.stubEnv('LEGACY_APP_URL', 'https://pwusagebeta.fm.rodeo');
+
+            const res = await proxy(new NextRequest('https://pwusagebeta.fm.rodeo/', {
+                headers: { 'sec-fetch-mode': 'navigate' },
+            }));
+
+            expect(res.status).toBe(307);
+            expect(res.headers.get('location')).toBe('https://beta.gridsquirrel.app/');
+            expect(res.headers.get('cache-control')).toBe('no-store');
+        });
+
+        it('passes an old-host request through when the move is off', async () => {
+            vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://beta.gridsquirrel.app');
+            vi.stubEnv('LEGACY_APP_URL', '');
+
+            const res = await proxy(new NextRequest('https://pwusagebeta.fm.rodeo/', {
+                headers: { 'sec-fetch-mode': 'navigate' },
+            }));
+
+            expect(res.status).toBe(200);
+            expect(res.headers.get('location')).toBeNull();
+        });
+    });
 });

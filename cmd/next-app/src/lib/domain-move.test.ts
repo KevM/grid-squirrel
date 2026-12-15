@@ -1,6 +1,15 @@
 import { NextRequest } from 'next/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { canonicalAppOrigin, domainMoveActive, isLegacyHostRequest, legacyAppOrigin } from './domain-move';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+    canonicalAppOrigin,
+    CARRY_OVER_FINISH_PATH,
+    CARRY_OVER_ISSUE_PATH,
+    CARRY_OVER_START_PATH,
+    domainMoveActive,
+    isLegacyHostRequest,
+    legacyAppOrigin,
+    legacyHostDecision,
+} from './domain-move';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -70,5 +79,86 @@ describe('isLegacyHostRequest', () => {
         env({ app: 'https://beta.gridsquirrel.app' });
         expect(isLegacyHostRequest(new NextRequest('https://pwusagebeta.fm.rodeo/x'))).toBe(false);
         expect(isLegacyHostRequest(new NextRequest('https://beta.gridsquirrel.app/x'))).toBe(false);
+    });
+});
+
+describe('legacyHostDecision', () => {
+    const NEW = 'https://beta.gridsquirrel.app';
+    const OLD = 'https://pwusagebeta.fm.rodeo';
+    const oldHost = (path: string, init?: ConstructorParameters<typeof NextRequest>[1]) =>
+        new NextRequest(`${OLD}${path}`, init);
+    const navigate = { 'sec-fetch-mode': 'navigate' };
+    const withCookie = { ...navigate, cookie: 'site_auth=t' };
+
+    beforeEach(() => env({ app: NEW, legacy: OLD }));
+
+    it('serves API, well-known, tesla-callback and carry-over issue paths even for a navigation with a cookie', () => {
+        for (const path of [
+            '/api/trmnl/markup',
+            '/.well-known/oauth-protected-resource',
+            '/auth/tesla-callback?code=x',
+            `${CARRY_OVER_ISSUE_PATH}?nonce=n&next=%2F`,
+        ]) {
+            expect(legacyHostDecision(oldHost(path, { headers: withCookie }))).toEqual({ kind: 'serve' });
+        }
+    });
+
+    it('redirects /login to the same path and query on the canonical origin', () => {
+        expect(legacyHostDecision(oldHost('/login?mobile_challenge=abc'))).toEqual({
+            kind: 'redirect',
+            location: new URL(`${NEW}/login?mobile_challenge=abc`),
+        });
+    });
+
+    it('sends a page visit with a site_auth cookie through carry-over start with the path as next', () => {
+        expect(legacyHostDecision(oldHost('/history?y=2026', { headers: withCookie }))).toEqual({
+            kind: 'redirect',
+            location: new URL(`${NEW}${CARRY_OVER_START_PATH}?next=%2Fhistory%3Fy%3D2026`),
+        });
+    });
+
+    it('sends a page visit without a cookie straight to the same path on the canonical origin', () => {
+        expect(legacyHostDecision(oldHost('/history?y=2026', { headers: navigate }))).toEqual({
+            kind: 'redirect',
+            location: new URL(`${NEW}/history?y=2026`),
+        });
+    });
+
+    it('uses next=/ when the path and query are longer than 3072 characters', () => {
+        const longPath = `/history?q=${'a'.repeat(3100)}`;
+        expect(legacyHostDecision(oldHost(longPath, { headers: withCookie }))).toEqual({
+            kind: 'redirect',
+            location: new URL(`${NEW}${CARRY_OVER_START_PATH}?next=/`),
+        });
+    });
+
+    it('uses next=/ when the path is unsafe', () => {
+        expect(legacyHostDecision(oldHost('//evil.example/x', { headers: withCookie }))).toEqual({
+            kind: 'redirect',
+            location: new URL(`${NEW}${CARRY_OVER_START_PATH}?next=/`),
+        });
+    });
+
+    it('treats a carry-over finish visit on the old host like any other page', () => {
+        expect(legacyHostDecision(oldHost(`${CARRY_OVER_FINISH_PATH}?code=c`, { headers: withCookie }))).toEqual({
+            kind: 'redirect',
+            location: new URL(`${NEW}${CARRY_OVER_START_PATH}?next=${encodeURIComponent(CARRY_OVER_FINISH_PATH + '?code=c')}`),
+        });
+    });
+
+    it.each([
+        ['a POST to /account', oldHost('/account', { method: 'POST', headers: withCookie })],
+        ['a GET with rsc: 1', oldHost('/history', { headers: { ...withCookie, rsc: '1' } })],
+        ['a GET with next-router-prefetch: 1', oldHost('/history', { headers: { ...withCookie, 'next-router-prefetch': '1' } })],
+        ['a GET with sec-fetch-mode: cors', oldHost('/history', { headers: { 'sec-fetch-mode': 'cors', cookie: 'site_auth=t' } })],
+    ])('serves %s', (_label, request) => {
+        expect(legacyHostDecision(request)).toEqual({ kind: 'serve' });
+    });
+
+    it('serves every case when the move is off', () => {
+        env({ app: NEW });
+        for (const path of ['/login?mobile_challenge=abc', '/history?y=2026', '/api/trmnl/markup']) {
+            expect(legacyHostDecision(oldHost(path, { headers: withCookie }))).toEqual({ kind: 'serve' });
+        }
     });
 });

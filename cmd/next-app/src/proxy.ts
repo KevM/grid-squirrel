@@ -7,6 +7,7 @@ import {
     resolveIosAppStoreUrl,
 } from './lib/ios-app-version';
 import { isSecureRequest } from './lib/request-security';
+import { legacyHostDecision } from './lib/domain-move';
 
 // Define paths that do not require auth check/refresh overhead
 // (Static files, images, favicon are usually excluded by matcher, but good to be safe)
@@ -14,6 +15,13 @@ import { isSecureRequest } from './lib/request-security';
 
 export async function proxy(request: NextRequest) {
     const { pathname } = request.nextUrl;
+
+    const legacyHost = legacyHostDecision(request);
+    if (legacyHost.kind === 'redirect') {
+        const response = NextResponse.redirect(legacyHost.location, 307);
+        response.headers.set('Cache-Control', 'no-store');
+        return response;
+    }
 
     if (pathname === '/api' || pathname.startsWith('/api/')) {
         const versionCheck = checkMinimumIosAppVersion(
