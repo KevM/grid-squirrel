@@ -27,7 +27,7 @@ Server-side pieces of emailed sign-in and email change. The sign-in flow and its
 Passkeys (WebAuthn, via `@simplewebauthn/server`):
 
 - `webauthn-config.ts`: `webauthnRelyingParty()` (from `WEBAUTHN_RP_ID`; null when unset) and
-  `passkeysAvailable(request)`: switch on, RP set and the request `Host` (port stripped) equal to the RP ID.
+  `passkeysAvailableForHost(host)` and `passkeysAvailable(request)`: switch on, RP set and the `Host` (port stripped) equal to the RP ID. Routes use the second; pages pass `headers().get('host')` to the first and hand the boolean to client components.
   Every passkey route answers 404 otherwise, so a preview or beta host never registers a credential.
 - `passkey-repo.ts`: `"Passkey"` and `"WebAuthnChallenge"` rows. Public keys are bytea and counters bigint in
   the table, `Uint8Array` and `number` at this boundary. A challenge is consumed by one conditional `UPDATE`
@@ -42,3 +42,4 @@ Passkeys (WebAuthn, via `@simplewebauthn/server`):
 The email-challenge table is defined in `cmd/next-app/db-migrations/20261214191107_email_sign_in_challenge.sql`
 and the passkey tables in `20261214194121_passkeys.sql`. Both have RLS enabled with no policy, so only
 `service_role` can reach them.
+- `passkey-offer-cookie.ts`: the `passkey_offer_seen` cookie name and 365-day lifetime. A UI preference (not httpOnly): set by `POST /api/account/passkey-offer-seen` when the offer is answered. `/api/auth/email/verify` returns `next: /account/passkey-offer?next=<callback>` only when passkeys are available for the host, the cookie is absent and the account has none.

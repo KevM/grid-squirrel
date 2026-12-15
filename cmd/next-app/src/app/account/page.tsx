@@ -1,12 +1,16 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { EmailSignInForm } from '@/components/auth/EmailSignInForm';
+import { PasskeyList } from '@/components/auth/PasskeyList';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { listPasskeySummaries } from '@/lib/accounts/passkey-repo';
+import { passkeysAvailableForHost } from '@/lib/accounts/webauthn-config';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { getCurrentUser } from '@/lib/auth-checks';
 import { BRAND_NAME } from '@/lib/brand';
@@ -42,6 +46,13 @@ export default observePage('/account', async function AccountPage() {
     }
 
     const confirmedEmail = user.email_verified_at ? user.email : null;
+    const passkeys = passkeysAvailableForHost((await headers()).get('host'))
+        ? (await listPasskeySummaries(user.id)).map(passkey => ({
+            id: passkey.id,
+            createdAt: passkey.createdAt.toISOString(),
+            lastUsedAt: passkey.lastUsedAt?.toISOString() ?? null,
+        }))
+        : null;
 
     return (
         <PageShell maxWidth="md">
@@ -63,7 +74,15 @@ export default observePage('/account', async function AccountPage() {
                 <EmailSignInForm purpose="email_change" prefillEmail={confirmedEmail ? '' : user.tesla_email ?? ''} />
             </SectionCard>
 
-            {/* The passkey section goes here (Task 11). */}
+            {passkeys ? (
+                <SectionCard
+                    className="mt-6"
+                    title="Passkeys"
+                    description="Sign in with Face ID, Touch ID or your device's screen lock instead of waiting for an email."
+                >
+                    <PasskeyList initialPasskeys={passkeys} />
+                </SectionCard>
+            ) : null}
 
             <SectionCard className="mt-6" title="Sign out">
                 <form action="/logout" method="POST">

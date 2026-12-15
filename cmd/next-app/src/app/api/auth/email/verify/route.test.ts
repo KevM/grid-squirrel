@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     issueWebSession: vi.fn(),
     isActive: vi.fn(),
     logEvent: vi.fn(),
+    listPasskeySummaries: vi.fn(),
 }));
 
 vi.mock('@/lib/auth-rate-limit', async (importOriginal) => ({
@@ -15,6 +16,7 @@ vi.mock('@/lib/auth-rate-limit', async (importOriginal) => ({
     checkAuthRateLimit: mocks.checkAuthRateLimit,
 }));
 vi.mock('@/lib/accounts/email-challenge-repo', () => ({ consumeEmailChallenge: mocks.consumeEmailChallenge }));
+vi.mock('@/lib/accounts/passkey-repo', () => ({ listPasskeySummaries: mocks.listPasskeySummaries }));
 vi.mock('@/lib/accounts/account-for-email', () => ({ accountForConfirmedEmail: mocks.accountForConfirmedEmail }));
 vi.mock('@/lib/web-session', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/lib/web-session')>()),
@@ -31,10 +33,10 @@ import { POST } from './route';
 const ADDRESS = 'person@example.com';
 const ID = '11111111-2222-4333-8444-555555555555';
 
-function post(body: unknown, cookie?: string): NextRequest {
+function post(body: unknown, cookie?: string, host?: string): NextRequest {
     return new NextRequest('https://app.example.com/api/auth/email/verify', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-real-ip': '203.0.113.9', ...(cookie ? { cookie } : {}) },
+        headers: { 'content-type': 'application/json', 'x-real-ip': '203.0.113.9', ...(cookie ? { cookie } : {}), ...(host ? { host } : {}) },
         body: JSON.stringify(body),
     });
 }
@@ -48,6 +50,7 @@ describe('POST /api/auth/email/verify', () => {
         mocks.accountForConfirmedEmail.mockResolvedValue({ userId: 'u1', match: 'confirmed_email' });
         mocks.issueWebSession.mockResolvedValue(undefined);
         mocks.isActive.mockResolvedValue(true);
+        mocks.listPasskeySummaries.mockResolvedValue([]);
     });
     afterEach(() => vi.unstubAllEnvs());
 
@@ -147,5 +150,45 @@ describe('POST /api/auth/email/verify', () => {
         for (const secret of [ADDRESS, 'person', '987654', '203.0.113.9']) expect(logged).not.toContain(secret);
         expect(logged).toContain('auth.email.verified');
         expect(logged).toContain('auth.email.verify-failed');
+    });
+
+    describe('passkey offer', () => {
+        beforeEach(() => vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com'));
+
+        it('sends a first-time device to the offer, carrying the callback', async () => {
+            const response = await POST(post({ challengeId: ID, code: '123456' }, 'email_callback=%2Fsite%2F1%3Fa%3Db', 'app.example.com'));
+            expect(await response.json()).toEqual({ next: '/account/passkey-offer?next=' + encodeURIComponent('/site/1?a=b') });
+            expect(mocks.listPasskeySummaries).toHaveBeenCalledWith('u1');
+        });
+
+        it('defaults the offer next to /account', async () => {
+            const response = await POST(post({ challengeId: ID, code: '123456' }, undefined, 'app.example.com'));
+            expect(await response.json()).toEqual({ next: '/account/passkey-offer?next=%2Faccount' });
+        });
+
+        it('goes straight to next on a second visit', async () => {
+            const response = await POST(post({ challengeId: ID, code: '123456' }, 'passkey_offer_seen=1', 'app.example.com'));
+            expect(await response.json()).toEqual({ next: '/account' });
+            expect(mocks.listPasskeySummaries).not.toHaveBeenCalled();
+        });
+
+        it('goes straight to next when the account already has a passkey', async () => {
+            mocks.listPasskeySummaries.mockResolvedValue([{ id: 'p', createdAt: new Date(), lastUsedAt: null }]);
+            const response = await POST(post({ challengeId: ID, code: '123456' }, undefined, 'app.example.com'));
+            expect(await response.json()).toEqual({ next: '/account' });
+        });
+
+        it('makes no offer on a host without passkeys', async () => {
+            const response = await POST(post({ challengeId: ID, code: '123456' }, undefined, 'beta.example.com'));
+            expect(await response.json()).toEqual({ next: '/account' });
+            expect(mocks.listPasskeySummaries).not.toHaveBeenCalled();
+        });
+
+        it('still signs in when the passkey lookup fails', async () => {
+            mocks.listPasskeySummaries.mockRejectedValue(new Error('db'));
+            const response = await POST(post({ challengeId: ID, code: '123456' }, undefined, 'app.example.com'));
+            expect(response.status).toBe(200);
+            expect(await response.json()).toEqual({ next: '/account' });
+        });
     });
 });

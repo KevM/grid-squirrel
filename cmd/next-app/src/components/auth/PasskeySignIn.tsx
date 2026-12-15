@@ -1,0 +1,75 @@
+'use client';
+
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useRouter } from 'next/navigation';
+import { WebAuthnAbortService, browserSupportsWebAuthn, browserSupportsWebAuthnAutofill } from '@simplewebauthn/browser';
+import { Button } from '@/components/ui/Button';
+import { safeNextPath } from './copy';
+import { signInWithPasskey } from './passkey-client';
+
+interface PasskeySignInProps {
+    /** The page the person was heading to; passkey sign-in lands there instead of /account. */
+    callback?: string;
+}
+
+/**
+ * The "Sign in with a passkey" button, plus conditional UI: once mounted, the browser can offer a
+ * passkey from the email field's autofill. Pressing the button ends that waiting ceremony first.
+ * The parent renders it only when the server says passkeys are available for this host.
+ */
+export function PasskeySignIn({ callback }: PasskeySignInProps) {
+    const router = useRouter();
+    // False on the server and during hydration, then the browser's answer (it never changes).
+    const supported = useSyncExternalStore(() => () => undefined, browserSupportsWebAuthn, () => false);
+    const [error, setError] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    const finishing = useRef(false);
+
+    const handle = (result: Awaited<ReturnType<typeof signInWithPasskey>>): void => {
+        if (result.ok) {
+            finishing.current = true;
+            router.push(safeNextPath(callback ?? result.next));
+        } else {
+            setError(result.message);
+        }
+    };
+
+    useEffect(() => {
+        if (!supported) return;
+        let mounted = true;
+        void (async () => {
+            if (!(await browserSupportsWebAuthnAutofill())) return;
+            const result = await signInWithPasskey(true);
+            // A cancelled or ended autofill says nothing and must not wipe an error the button showed.
+            if (mounted && (result.ok || result.message)) handle(result);
+        })();
+        return () => {
+            mounted = false;
+            WebAuthnAbortService.cancelCeremony();
+        };
+        // The autofill ceremony starts once support is known; `handle` only reads refs and stable setters.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [supported]);
+
+    if (!supported) return null;
+
+    const press = async () => {
+        if (finishing.current) return;
+        // The waiting autofill ceremony must not collide with this one.
+        WebAuthnAbortService.cancelCeremony();
+        setBusy(true);
+        setError(null);
+        const result = await signInWithPasskey(false);
+        handle(result);
+        if (!result.ok) setBusy(false);
+    };
+
+    return (
+        <div className="space-y-3">
+            {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
+            <Button type="button" variant="outline" disabled={busy} className="w-full" onClick={() => { void press(); }}>
+                Sign in with a passkey
+            </Button>
+        </div>
+    );
+}

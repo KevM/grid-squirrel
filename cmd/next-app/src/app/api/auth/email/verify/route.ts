@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { accountForConfirmedEmail } from '@/lib/accounts/account-for-email';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
+import { listPasskeySummaries } from '@/lib/accounts/passkey-repo';
+import { passkeysAvailable } from '@/lib/accounts/webauthn-config';
 import { consumeEmailChallenge } from '@/lib/accounts/email-challenge-repo';
 import { parseChallengeProof } from '@/lib/accounts/parse-challenge-proof';
 import { checkAuthRateLimit, requestIp } from '@/lib/auth-rate-limit';
 import { accountFingerprint, logEvent, observeRoute } from '@/lib/observability';
 import { isSecureRequest } from '@/lib/request-security';
+import { PASSKEY_OFFER_COOKIE } from '@/lib/accounts/passkey-offer-cookie';
 import { UserRepo } from '@/lib/user-repo';
 import { issueWebSession, safeCallbackPath } from '@/lib/web-session';
 
@@ -15,6 +18,17 @@ const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
 
 function json(body: Record<string, unknown>, status = 200): NextResponse {
     return NextResponse.json(body, { status, headers: NO_STORE });
+}
+
+/** A first-time device on a passkey host, for an account with no passkey, is offered one once. */
+async function shouldOfferPasskey(request: NextRequest, userId: string): Promise<boolean> {
+    if (!passkeysAvailable(request) || request.cookies.has(PASSKEY_OFFER_COOKIE)) return false;
+    try {
+        return (await listPasskeySummaries(userId)).length === 0;
+    } catch {
+        // The offer is a courtesy: never fail a sign-in that already succeeded.
+        return false;
+    }
 }
 
 /**
@@ -66,7 +80,10 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     await issueWebSession(userId, request, 'email');
     logEvent('info', 'auth.email.verified', { purpose: consumed.purpose, proof: proof.kind, match, account: accountFingerprint(userId) });
 
-    const next = safeCallbackPath(request.cookies.get('email_callback')?.value) ?? '/account';
+    const callback = safeCallbackPath(request.cookies.get('email_callback')?.value) ?? '/account';
+    const next = (await shouldOfferPasskey(request, userId))
+        ? `/account/passkey-offer?next=${encodeURIComponent(callback)}`
+        : callback;
     const response = json({ next });
     const expired = { httpOnly: true, secure: isSecureRequest(request), maxAge: 0, path: '/', sameSite: 'lax' } as const;
     response.cookies.set('email_challenge', '', expired);

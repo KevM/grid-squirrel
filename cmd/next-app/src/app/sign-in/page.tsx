@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { EmailSignInForm } from '@/components/auth/EmailSignInForm';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { passkeysAvailableForHost } from '@/lib/accounts/webauthn-config';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { BRAND_NAME } from '@/lib/brand';
 import { safeCallbackPath } from '@/lib/web-session';
@@ -30,7 +32,7 @@ export default async function SignInPage({
                     <h1 className="text-xl font-semibold leading-tight tracking-tight text-foreground">Sign in</h1>
                     <p className="text-sm text-foreground">We&apos;ll email you a code. No password needed.</p>
                 </div>
-                <EmailSignInForm callback={callback} prefillEmail={email} />
+                <EmailSignInForm callback={callback} prefillEmail={email} passkeysAvailable={passkeysAvailableForHost((await headers()).get('host'))} />
             </SectionCard>
         </PageShell>
     );

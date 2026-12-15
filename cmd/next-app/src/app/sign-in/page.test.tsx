@@ -3,7 +3,8 @@
 import { cleanup, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ notFound: vi.fn() }));
+const mocks = vi.hoisted(() => ({ notFound: vi.fn(), host: vi.fn() }));
+vi.mock('next/headers', () => ({ headers: async () => ({ get: () => mocks.host() }) }));
 vi.mock('next/navigation', () => ({
     notFound: mocks.notFound,
     useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
@@ -21,6 +22,7 @@ afterEach(() => {
 describe('/sign-in', () => {
     beforeEach(() => {
         mocks.notFound.mockImplementation(() => { throw new Error('NEXT_NOT_FOUND'); });
+        mocks.host.mockReturnValue('app.example.com');
     });
 
     it('returns notFound when the switch is off', async () => {
@@ -42,5 +44,17 @@ describe('/sign-in', () => {
         await waitFor(() => {
             expect(screen.getByRole('alert').textContent).toBe(`We couldn't send your email right now. Try again after ${time}.`);
         });
+    });
+
+    it('decides passkey availability on the server from the host', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
+        render(await SignInPage({ searchParams: Promise.resolve({}) }));
+        expect(screen.getByLabelText('Email').getAttribute('autocomplete')).toBe('username webauthn');
+        cleanup();
+
+        mocks.host.mockReturnValue('beta.example.com');
+        render(await SignInPage({ searchParams: Promise.resolve({}) }));
+        expect(screen.getByLabelText('Email').getAttribute('autocomplete')).toBe('email');
     });
 });

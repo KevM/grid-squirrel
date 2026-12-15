@@ -1,0 +1,178 @@
+// @vitest-environment happy-dom
+
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+    push: vi.fn(),
+    startAuthentication: vi.fn(),
+    supports: vi.fn(),
+    supportsAutofill: vi.fn(),
+    cancelCeremony: vi.fn(),
+}));
+vi.mock('next/navigation', () => ({
+    useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: vi.fn() }),
+}));
+vi.mock('@simplewebauthn/browser', () => ({
+    startAuthentication: mocks.startAuthentication,
+    startRegistration: vi.fn(),
+    browserSupportsWebAuthn: mocks.supports,
+    browserSupportsWebAuthnAutofill: mocks.supportsAutofill,
+    WebAuthnAbortService: { cancelCeremony: mocks.cancelCeremony },
+}));
+
+import { EmailSignInForm } from './EmailSignInForm';
+
+const FAILED = "That passkey didn't work. Try again or sign in with email.";
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+const OPTIONS = { challenge: 'c', rpId: 'app.example.com' };
+const ASSERTION = { id: 'cred', response: {}, type: 'public-key' };
+
+function domError(name: string): Error {
+    const error = new Error(name);
+    error.name = name;
+    return error;
+}
+
+function serverOk() {
+    fetchMock.mockImplementation(async (url) => {
+        if (url === '/api/auth/passkey/options') return json(OPTIONS);
+        if (url === '/api/auth/passkey/verify') return json({ next: '/account' });
+        return json({}, 500);
+    });
+}
+
+beforeEach(() => {
+    fetchMock.mockReset();
+    Object.values(mocks).forEach(mock => mock.mockReset());
+    mocks.supports.mockReturnValue(true);
+    mocks.supportsAutofill.mockResolvedValue(true);
+    mocks.startAuthentication.mockResolvedValue(ASSERTION);
+    vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+});
+
+describe('passkey sign-in', () => {
+    it('no passkey UI renders when passkeys are unavailable', async () => {
+        render(<EmailSignInForm />);
+        expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
+        expect(screen.getByLabelText('Email').getAttribute('autocomplete')).toBe('email');
+        await Promise.resolve();
+        expect(mocks.startAuthentication).not.toHaveBeenCalled();
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('the email field carries username webauthn when available', () => {
+        serverOk();
+        render(<EmailSignInForm passkeysAvailable />);
+        expect(screen.getByLabelText('Email').getAttribute('autocomplete')).toBe('username webauthn');
+    });
+
+    it('starts autofill once on mount and signs in when the person picks a passkey', async () => {
+        serverOk();
+        render(<EmailSignInForm passkeysAvailable />);
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/account'));
+        expect(mocks.startAuthentication).toHaveBeenCalledTimes(1);
+        expect(mocks.startAuthentication).toHaveBeenCalledWith({ optionsJSON: OPTIONS, useBrowserAutofill: true });
+        expect(fetchMock).toHaveBeenCalledWith('/api/auth/passkey/verify', expect.objectContaining({ body: JSON.stringify(ASSERTION) }));
+    });
+
+    it('skips autofill where the browser has none but still offers the button', async () => {
+        mocks.supportsAutofill.mockResolvedValue(false);
+        serverOk();
+        render(<EmailSignInForm passkeysAvailable />);
+        await screen.findByRole('button', { name: 'Sign in with a passkey' });
+        expect(mocks.startAuthentication).not.toHaveBeenCalled();
+    });
+
+    it('hides the button where WebAuthn is unsupported', () => {
+        mocks.supports.mockReturnValue(false);
+        render(<EmailSignInForm passkeysAvailable />);
+        expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
+    });
+
+    it('ends the waiting autofill ceremony when the button is pressed, then signs in', async () => {
+        mocks.startAuthentication.mockImplementationOnce(() => new Promise(() => undefined));
+        serverOk();
+        render(<EmailSignInForm passkeysAvailable />);
+        await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalledTimes(1));
+        mocks.cancelCeremony.mockClear();
+        mocks.startAuthentication.mockResolvedValueOnce(ASSERTION);
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
+        expect(mocks.cancelCeremony).toHaveBeenCalled();
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/account'));
+        expect(mocks.startAuthentication).toHaveBeenLastCalledWith({ optionsJSON: OPTIONS, useBrowserAutofill: false });
+    });
+
+    it('ends the autofill ceremony when the email form is submitted', async () => {
+        mocks.startAuthentication.mockImplementation(() => new Promise(() => undefined));
+        fetchMock.mockImplementation(async (url) => (url === '/api/auth/passkey/options' ? json(OPTIONS) : json({ challengeId: 'c1' })));
+        render(<EmailSignInForm passkeysAvailable />);
+        await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalled());
+        mocks.cancelCeremony.mockClear();
+        fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'owner@example.com' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Email me a sign-in code' }));
+        expect(mocks.cancelCeremony).toHaveBeenCalled();
+        await screen.findByLabelText('Sign-in code');
+    });
+
+    it('prefers the page the person was heading to', async () => {
+        serverOk();
+        render(<EmailSignInForm passkeysAvailable callback="/site/1" />);
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/site/1'));
+    });
+
+    it.each(['NotAllowedError', 'AbortError'])('shows nothing when the person cancels (%s)', async (name) => {
+        mocks.supportsAutofill.mockResolvedValue(false);
+        serverOk();
+        mocks.startAuthentication.mockRejectedValue(domError(name));
+        render(<EmailSignInForm passkeysAvailable />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }));
+        await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalled());
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in with a passkey' }).getAttribute('aria-disabled')).not.toBe('true'));
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(mocks.push).not.toHaveBeenCalled();
+    });
+
+    it('shows the passkey failure message for other errors', async () => {
+        mocks.supportsAutofill.mockResolvedValue(false);
+        serverOk();
+        mocks.startAuthentication.mockRejectedValue(domError('SecurityError'));
+        render(<EmailSignInForm passkeysAvailable />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }));
+        expect((await screen.findByRole('alert')).textContent).toBe(FAILED);
+    });
+
+    it('shows the failure message when the server refuses the passkey', async () => {
+        mocks.supportsAutofill.mockResolvedValue(false);
+        fetchMock.mockImplementation(async (url) => (url === '/api/auth/passkey/options' ? json(OPTIONS) : json({ error: 'passkey_failed' }, 400)));
+        render(<EmailSignInForm passkeysAvailable />);
+        fireEvent.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }));
+        expect((await screen.findByRole('alert')).textContent).toBe(FAILED);
+        expect(mocks.push).not.toHaveBeenCalled();
+    });
+
+    it('says when to try again on a 429 from the button, but stays quiet for autofill', async () => {
+        fetchMock.mockImplementation(async () => json({ error: 'retry_later', retryAfter: 'not a date' }, 429));
+        render(<EmailSignInForm passkeysAvailable />);
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+        expect(screen.queryByRole('alert')).toBeNull();
+        fireEvent.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }));
+        expect((await screen.findByRole('alert')).textContent).toBe('Too many tries. Try again after a few minutes.');
+    });
+
+    it('ends the ceremony when it unmounts', async () => {
+        mocks.startAuthentication.mockImplementation(() => new Promise(() => undefined));
+        serverOk();
+        const { unmount } = render(<EmailSignInForm passkeysAvailable />);
+        await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalled());
+        mocks.cancelCeremony.mockClear();
+        unmount();
+        expect(mocks.cancelCeremony).toHaveBeenCalled();
+    });
+});

@@ -18,10 +18,14 @@ export function webauthnRelyingParty(): WebAuthnRelyingParty | null {
  * arrives on exactly that host: a credential is bound to its RP ID, so any other host (a preview
  * deployment, the beta site) cannot register or use one.
  */
-export function passkeysAvailable(request: Request): boolean {
+export function passkeysAvailableForHost(hostHeader: string | null): boolean {
     if (!accountsSignInEnabled()) return false;
     const rp = webauthnRelyingParty();
     if (!rp) return false;
-    const host = request.headers.get('host')?.replace(/:\d+$/, '').toLowerCase();
-    return host === rp.rpId;
+    return hostHeader?.replace(/:\d+$/, '').toLowerCase() === rp.rpId;
+}
+
+/** The same rule for a route: the request's `Host`. Pages use `passkeysAvailableForHost(headers().get('host'))`. */
+export function passkeysAvailable(request: Request): boolean {
+    return passkeysAvailableForHost(request.headers.get('host'));
 }

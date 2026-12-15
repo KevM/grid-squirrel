@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { passkeysAvailable, webauthnRelyingParty } from './webauthn-config';
+import { passkeysAvailable, passkeysAvailableForHost, webauthnRelyingParty } from './webauthn-config';
 
 const request = (host?: string) => new Request('https://app.example.com/x', host ? { headers: { host } } : {});
 
@@ -32,5 +32,11 @@ describe('webauthn config', () => {
         expect(passkeysAvailable(request('evil-app.example.com'))).toBe(false);
         expect(passkeysAvailable(request('app.example.com.evil.net'))).toBe(false);
         expect(passkeysAvailable(request())).toBe(false);
+    });
+
+    it('answers for a bare host header the same way', () => {
+        expect(passkeysAvailableForHost('app.example.com:3000')).toBe(true);
+        expect(passkeysAvailableForHost('beta.example.com')).toBe(false);
+        expect(passkeysAvailableForHost(null)).toBe(false);
     });
 });

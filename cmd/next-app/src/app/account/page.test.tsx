@@ -8,11 +8,15 @@ const mocks = vi.hoisted(() => ({
     resolveReauthReason: vi.fn(),
     getCurrentUser: vi.fn(),
     getById: vi.fn(),
+    host: vi.fn(),
+    listPasskeySummaries: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({
     notFound: mocks.notFound,
     useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
+vi.mock('next/headers', () => ({ headers: async () => ({ get: () => mocks.host() }) }));
+vi.mock('@/lib/accounts/passkey-repo', () => ({ listPasskeySummaries: mocks.listPasskeySummaries }));
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: mocks.resolveReauthReason }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
 vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getById = mocks.getById; } }));
@@ -31,6 +35,8 @@ describe('/account', () => {
         mocks.notFound.mockImplementation(() => { throw new Error('NEXT_NOT_FOUND'); });
         mocks.resolveReauthReason.mockResolvedValue(null);
         mocks.getCurrentUser.mockResolvedValue({ id: 'u1' });
+        mocks.host.mockReturnValue('app.example.com');
+        mocks.listPasskeySummaries.mockResolvedValue([]);
     });
 
     it('returns notFound when the switch is off', async () => {
@@ -69,5 +75,24 @@ describe('/account', () => {
         expect(screen.getByRole('heading', { name: 'Change email' })).toBeTruthy();
         expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('');
         expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+    });
+
+    it('lists passkeys when they are available for the host', async () => {
+        vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
+        mocks.getById.mockResolvedValue({ id: 'u1', email: 'owner@example.com', email_verified_at: new Date(), tesla_email: null });
+        mocks.listPasskeySummaries.mockResolvedValue([{ id: 'p1', createdAt: new Date('2026-11-02T12:00:00Z'), lastUsedAt: null }]);
+        render(await AccountPage());
+        expect(screen.getByRole('heading', { name: 'Passkeys' })).toBeTruthy();
+        expect(screen.getByText('Never used')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Add a passkey' })).toBeTruthy();
+    });
+
+    it('shows no passkey section on a host without passkeys', async () => {
+        vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
+        mocks.host.mockReturnValue('beta.example.com');
+        mocks.getById.mockResolvedValue({ id: 'u1', email: 'owner@example.com', email_verified_at: new Date(), tesla_email: null });
+        render(await AccountPage());
+        expect(screen.queryByRole('heading', { name: 'Passkeys' })).toBeNull();
+        expect(mocks.listPasskeySummaries).not.toHaveBeenCalled();
     });
 });

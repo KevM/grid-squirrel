@@ -2,9 +2,11 @@
 
 import React, { useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { WebAuthnAbortService } from '@simplewebauthn/browser';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Form';
 import { CodeField } from './CodeField';
+import { PasskeySignIn } from './PasskeySignIn';
 import { UNAVAILABLE_MESSAGE, quotaMessage, safeNextPath, tooManyCodesMessage, verifyErrorMessage } from './copy';
 
 interface EmailSignInFormProps {
@@ -12,6 +14,8 @@ interface EmailSignInFormProps {
     prefillEmail?: string;
     /** `email_change` drives the signed-in account routes and lands back on /account. */
     purpose?: 'sign_in' | 'email_change';
+    /** Decided on the server for this host. When false, nothing passkey-related renders. */
+    passkeysAvailable?: boolean;
 }
 
 const ROUTES = {
@@ -37,10 +41,11 @@ async function postJson(url: string, body: unknown): Promise<{ status: number; b
 }
 
 /** Email step, then the code step on the same page. Verifying a code sends the browser on to `next`. */
-export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_in' }: EmailSignInFormProps) {
+export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_in', passkeysAvailable = false }: EmailSignInFormProps) {
     const router = useRouter();
     const routes = ROUTES[purpose];
     const changing = purpose === 'email_change';
+    const withPasskeys = passkeysAvailable && !changing;
     const emailId = useId();
     const [step, setStep] = useState<'email' | 'code'>('email');
     const [email, setEmail] = useState(prefillEmail);
@@ -52,6 +57,8 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
     const verifying = useRef(false);
 
     const send = async (isResend: boolean) => {
+        // A waiting passkey autofill ceremony must not collide with the email being sent.
+        if (withPasskeys) WebAuthnAbortService.cancelCeremony();
         setBusy(true);
         setError(null);
         try {
@@ -122,7 +129,7 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
         );
     }
 
-    return (
+    const form = (
         <form
             className="space-y-4"
             onSubmit={(event) => {
@@ -136,7 +143,7 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
                     id={emailId}
                     name="email"
                     type="email"
-                    autoComplete="email"
+                    autoComplete={withPasskeys ? 'username webauthn' : 'email'}
                     inputMode="email"
                     required
                     value={email}
@@ -146,5 +153,13 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
             {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
             <Button type="submit" disabled={busy} className="w-full">{changing ? 'Email me a confirmation code' : 'Email me a sign-in code'}</Button>
         </form>
+    );
+
+    if (!withPasskeys) return form;
+    return (
+        <div className="space-y-4">
+            {form}
+            <PasskeySignIn callback={callback} />
+        </div>
     );
 }
