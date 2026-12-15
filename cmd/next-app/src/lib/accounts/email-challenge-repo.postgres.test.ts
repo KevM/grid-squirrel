@@ -107,6 +107,28 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('EmailChallenge agains
         expect(pool.totalCount).toBe(2);
     });
 
+    it('twenty parallel wrong codes get exactly five guesses; the right code is then \'too_many_attempts\'', async () => {
+        const { challengeId, code } = await createEmailChallenge({ purpose: 'sign_in', email });
+        const wrong = code === '000000' ? '111111' : '000000';
+
+        const results = await Promise.all(Array.from({ length: 20 }, () =>
+            consumeEmailChallenge(challengeId, { kind: 'code', secret: wrong })));
+
+        expect(results.filter(result => !result.ok && result.reason === 'bad_secret')).toHaveLength(5);
+        expect(results.filter(result => !result.ok && result.reason === 'too_many_attempts')).toHaveLength(15);
+        expect((await rowOf(challengeId)).failed_attempts).toBe(5);
+        expect(await consumeEmailChallenge(challengeId, { kind: 'code', secret: code })).toEqual({ ok: false, reason: 'too_many_attempts' });
+    });
+
+    it('a malformed code or an oversized secret does not count as a guess', async () => {
+        const { challengeId, code } = await createEmailChallenge({ purpose: 'sign_in', email });
+
+        expect(await consumeEmailChallenge(challengeId, { kind: 'code', secret: '12345' })).toEqual({ ok: false, reason: 'bad_secret' });
+        expect(await consumeEmailChallenge(challengeId, { kind: 'code', secret: 'x'.repeat(65) })).toEqual({ ok: false, reason: 'bad_secret' });
+        expect((await rowOf(challengeId)).failed_attempts).toBe(0);
+        expect(await consumeEmailChallenge(challengeId, { kind: 'code', secret: code })).toMatchObject({ ok: true });
+    });
+
     it('an unknown or malformed challenge id is \'unknown\'', async () => {
         expect(await consumeEmailChallenge('00000000-0000-4000-8000-000000000000', { kind: 'code', secret: '123456' }))
             .toEqual({ ok: false, reason: 'unknown' });
