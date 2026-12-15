@@ -297,7 +297,7 @@ describe('GET /auth/tesla-callback', () => {
         // Fresh logins stamp the DB session_version so a re-login after
         // sign-out-everywhere is not immediately treated as a revoked session.
         expect(mocks.getAuthState).toHaveBeenCalledWith('user-123');
-        expect(mocks.signSiteToken).toHaveBeenCalledWith(['site-1'], ['user'], 'user-123', undefined, 0);
+        expect(mocks.signSiteToken).toHaveBeenCalledWith(['site-1'], ['user'], 'user-123', undefined, 0, undefined);
     });
 
     it('issues the Tesla session from this login\'s resolved sites and roles, not the DB', async () => {
@@ -313,7 +313,7 @@ describe('GET /auth/tesla-callback', () => {
         await expect(GET(req)).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
 
         expect(issueWebSession).toHaveBeenCalledWith('user-123', req, 'tesla', { siteIds: ['site-9'], roles: ['admin'] });
-        expect(mocks.signSiteToken).toHaveBeenCalledWith(['site-9'], ['admin'], 'user-123', undefined, 0);
+        expect(mocks.signSiteToken).toHaveBeenCalledWith(['site-9'], ['admin'], 'user-123', undefined, 0, undefined);
     });
 
     it('stamps the current DB session_version into a fresh-login token after a bump', async () => {
@@ -329,7 +329,7 @@ describe('GET /auth/tesla-callback', () => {
         const req = new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz');
         await expect(GET(req)).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
 
-        expect(mocks.signSiteToken).toHaveBeenCalledWith(['site-1'], ['user'], 'user-123', undefined, 4);
+        expect(mocks.signSiteToken).toHaveBeenCalledWith(['site-1'], ['user'], 'user-123', undefined, 4, undefined);
     });
 
     it('does not set site_auth when success result has no sites and no admin role', async () => {
@@ -1020,5 +1020,35 @@ describe('overlapping login attempts', () => {
         const response = await GET(new NextRequest('https://alias.vercel.app/auth/tesla-callback?code=abc&state=xyz'));
         expect(response.headers.get('location')).toBe('https://pwusage.fm.rodeo/auth/tesla-callback?code=abc&state=xyz');
         expect(mocks.cookies).not.toHaveBeenCalled();
+    });
+    describe('during the domain move', () => {
+        beforeEach(() => {
+            mocks.cookies.mockResolvedValue({ get: mocks.getCookie, set: mocks.cookieSet, delete: mocks.cookieDelete });
+            mocks.getCookie.mockImplementation((name: string) => name === 'auth_state' ? { value: 'xyz' } : undefined);
+            mocks.handleTeslaCallback.mockResolvedValue({ status: 'state-mismatch' });
+            vi.stubEnv('VERCEL_ENV', 'production');
+            vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://beta.gridsquirrel.app');
+            vi.stubEnv('LEGACY_APP_URL', 'https://pwusagebeta.fm.rodeo');
+        });
+
+        it('finishes an in-flight sign-in on the old host with the old host redirect_uri', async () => {
+            const response = await GET(new NextRequest('https://pwusagebeta.fm.rodeo/auth/tesla-callback?code=abc&state=xyz'));
+            expect(response.status).not.toBe(307);
+            expect(mocks.handleTeslaCallback).toHaveBeenCalledWith(expect.objectContaining({
+                callbackUrl: 'https://pwusagebeta.fm.rodeo/auth/tesla-callback',
+            }));
+        });
+
+        it('still bounces an unrelated alias to the canonical login origin', async () => {
+            const response = await GET(new NextRequest('https://alias.vercel.app/auth/tesla-callback?code=abc&state=xyz'));
+            expect(response.headers.get('location')).toBe('https://pwusage.fm.rodeo/auth/tesla-callback?code=abc&state=xyz');
+            expect(mocks.handleTeslaCallback).not.toHaveBeenCalled();
+        });
+
+        it('keeps the production redirect on the old host when the move is off', async () => {
+            vi.stubEnv('LEGACY_APP_URL', '');
+            const response = await GET(new NextRequest('https://pwusagebeta.fm.rodeo/auth/tesla-callback?code=abc&state=xyz'));
+            expect(response.headers.get('location')).toBe('https://pwusage.fm.rodeo/auth/tesla-callback?code=abc&state=xyz');
+        });
     });
 });
