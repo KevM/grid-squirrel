@@ -47,6 +47,7 @@ const OTHER_TABLES = `
     ADD COLUMN IF NOT EXISTS refresh_token text,
     ADD COLUMN IF NOT EXISTS auth_status text,
     ADD COLUMN IF NOT EXISTS email text,
+    ADD COLUMN IF NOT EXISTS tesla_email text,
     ADD COLUMN IF NOT EXISTS tesla_refresh_state text DEFAULT 'ready';
   ALTER TABLE "Site"
     ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT 'Home',
@@ -183,7 +184,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     it('keeps a shared site and its history when another member remains, removing only the departing member and their TRMNL device', async () => {
       const db = local.database;
       await seedAccount('member-1', 'site-shared', 'Shared Home');
-      await db.query('INSERT INTO "User" (id, refresh_token, auth_status, email) VALUES (\'member-2\', \'rt-2\', \'active\', \'two@example.com\')');
+      await db.query('INSERT INTO "User" (id, refresh_token, auth_status, tesla_email) VALUES (\'member-2\', \'rt-2\', \'active\', \'two@example.com\')');
       await db.query('INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id) VALUES (\'site-shared\', \'member-2\', \'site-shared-2\')');
       await db.query('INSERT INTO "TrmnlInstallation" (site_id, installed_by_user_id) VALUES (\'site-shared\', \'member-2\')');
       const departingCalendar = await seedCalendar('member-1', 'site-shared');
