@@ -13,13 +13,20 @@ export type SessionMethod = 'tesla' | 'email' | 'passkey';
  * for having zero sites: email and passkey accounts can have none. Callers decide
  * their own redirect rules (the Tesla callback still sends zero-site users to /no-sites).
  */
-export async function issueWebSession(userId: string, request: Request, method: SessionMethod): Promise<void> {
+export async function issueWebSession(
+    userId: string,
+    request: Request,
+    method: SessionMethod,
+    claims?: { siteIds: string[]; roles: string[] },
+): Promise<void> {
+    // `claims` is what this sign-in just resolved (the Tesla callback passes its result).
+    // Without it, sites and roles are read from the DB.
     const [sites, authState] = await Promise.all([
-        new SiteRepo().getSitesForUser(userId),
+        claims ? null : new SiteRepo().getSitesForUser(userId),
         new UserRepo().getAuthState(userId),
     ]);
-    const siteIds = sites.map(site => site.id);
-    const roles = authState?.roles ?? [];
+    const siteIds = claims ? claims.siteIds : (sites ?? []).map(site => site.id);
+    const roles = claims ? claims.roles : (authState?.roles ?? []);
     // Stamp the current session_version so a fresh sign-in after a sign-out-everywhere
     // bump is not immediately treated as revoked.
     const token = signSiteToken(siteIds, roles, userId, undefined, authState?.sessionVersion ?? 0);

@@ -71,6 +71,22 @@ describe('issueWebSession', () => {
         expect(verifySiteToken(issuedToken())).toMatchObject({ sites: [], sub: 'email-only-user' });
     });
 
+    it('signs the claims it is given instead of the DB sites and roles, still stamping the DB session_version', async () => {
+        mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 5, roles: ['user'] });
+
+        await issueWebSession('user-1', new NextRequest('https://pwusage.test/login'), 'tesla', {
+            siteIds: ['from-login'],
+            roles: ['admin'],
+        });
+
+        expect(mocks.getSitesForUser).not.toHaveBeenCalled();
+        expect(verifySiteToken(issuedToken())).toMatchObject({
+            sites: ['from-login'],
+            roles: ['admin'],
+            sv: 5,
+        });
+    });
+
     it('logs the method, the account fingerprint and the site count without the raw user id', async () => {
         await issueWebSession('user-1', new NextRequest('https://pwusage.test/login'), 'passkey');
 

@@ -43,12 +43,18 @@ vi.mock('@/lib/user-repo', () => ({
     }
 }));
 
+vi.mock('@/lib/web-session', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/lib/web-session')>();
+    return { ...actual, issueWebSession: vi.fn(actual.issueWebSession) };
+});
+
 vi.mock('@/lib/site-repo', () => ({
     SiteRepo: class {
         getSitesForUser = mocks.getSitesForUser;
     }
 }));
 
+import { issueWebSession } from '@/lib/web-session';
 import { GET } from './route';
 
 describe('GET /auth/tesla-callback', () => {
@@ -280,6 +286,22 @@ describe('GET /auth/tesla-callback', () => {
         // sign-out-everywhere is not immediately treated as a revoked session.
         expect(mocks.getAuthState).toHaveBeenCalledWith('user-123');
         expect(mocks.signSiteToken).toHaveBeenCalledWith(['site-1'], ['user'], 'user-123', undefined, 0);
+    });
+
+    it('issues the Tesla session from this login\'s resolved sites and roles, not the DB', async () => {
+        mocks.handleTeslaCallback.mockResolvedValue({
+            status: 'success',
+            siteIds: ['site-9'],
+            roles: ['admin'],
+            userId: 'user-123'
+        });
+        mocks.getCookie.mockReturnValue(undefined);
+
+        const req = new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz');
+        await expect(GET(req)).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+
+        expect(issueWebSession).toHaveBeenCalledWith('user-123', req, 'tesla', { siteIds: ['site-9'], roles: ['admin'] });
+        expect(mocks.signSiteToken).toHaveBeenCalledWith(['site-9'], ['admin'], 'user-123', undefined, 0);
     });
 
     it('stamps the current DB session_version into a fresh-login token after a bump', async () => {

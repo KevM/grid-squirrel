@@ -223,7 +223,7 @@ async function handleGET(request: NextRequest) {
         }
 
         if (result.siteIds.length > 0 || result.roles.includes('admin') || allowZeroSitesForDeletion) {
-            await issueWebSession(result.userId, request, 'tesla');
+            await issueWebSession(result.userId, request, 'tesla', { siteIds: result.siteIds, roles: result.roles });
         }
     }
 
