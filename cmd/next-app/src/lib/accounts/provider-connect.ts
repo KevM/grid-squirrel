@@ -3,7 +3,7 @@ export interface ConnectAccountSummary {
     id: string;
     isActive: boolean;
     confirmedEmail: string | null; // email when email_verified_at is set
-    isEmpty: boolean; // see Task 4 for the definition
+    isEmpty: boolean; // see getConnectAccountSummary in account-fold.ts
 }
 
 export type ConnectRefusal = 'owned_by_confirmed_account' | 'signed_in_account_not_empty' | 'resolved_account_inactive';
