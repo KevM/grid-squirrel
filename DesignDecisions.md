@@ -852,6 +852,13 @@ A stateless signed code is not an option: it would be replayable by anyone who s
 used-codes table, which is the `SessionCarryover` table anyway. Dropping the nonce, or deriving it from the request,
 reopens login CSRF.
 
+**Both hosts share one session id, and nothing that continues a session may change it.** The carried-over cookie
+reuses the old host's `sid` and original sign-in time, and a continued session (a Tesla reconnect by the signed-in
+account) keeps the current cookie's. Sign-out revokes by `sid`, and the old host's cookie lives on after a carry-over.
+If any re-issue on the new host minted a fresh `sid`, signing out there would leave the old-host twin alive, and the
+next old-host visit would carry the person straight back in (seen on beta: reconnect Tesla, sign out, visit the old
+host). Only a fresh sign-in (email, passkey, a Tesla sign-in from signed out) starts a new `sid`.
+
 **The production login origin follows `TESLA_CONSENT_APP`, not `NEXT_PUBLIC_APP_URL`.** The login origin was hard-coded
 because production auth must not depend on an accidentally changed URL setting, and Tesla only accepts redirect URIs
 registered on the consent app. Each app has its own registered origin, so the app decides it: `tesla:pwusage` is

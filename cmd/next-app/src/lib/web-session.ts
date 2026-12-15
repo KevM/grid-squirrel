@@ -1,5 +1,5 @@
 import { cookies } from 'next/headers';
-import { COOKIE_MAX_AGE_SECONDS, MAX_SESSION_SECONDS, signSiteToken } from './auth-jwt';
+import { COOKIE_MAX_AGE_SECONDS, MAX_SESSION_SECONDS, signSiteToken, verifySiteToken } from './auth-jwt';
 import { isSecureRequest } from './request-security';
 import { sameSitePath } from './safe-path';
 import { isSessionRevoked } from './session-revocation-repo';
@@ -37,15 +37,22 @@ export async function issueWebSession(
     // account) must never upgrade it: if the version moved on, that session was revoked and nothing
     // is issued; otherwise the token keeps that version, so a bump right after this read still ends it.
     const currentVersion = authState?.sessionVersion ?? 0;
-    const { continuingSessionVersion, sessionId, originalIat } = options;
+    const { continuingSessionVersion } = options;
     if (continuingSessionVersion !== undefined && continuingSessionVersion !== currentVersion) return false;
-    // A carried-over session must still be live: same checks every request makes, so the log never
-    // records a session that the next request would reject.
+    const cookieStore = await cookies();
+    // Continuing keeps the current cookie's sid and sign-in time (a Tesla reconnect would otherwise fork the
+    // session, and signing out on one host would leave a carried-over twin alive on the other).
+    const current = continuingSessionVersion !== undefined && options.sessionId === undefined
+        ? currentSessionIdentity(cookieStore.get('site_auth')?.value, userId)
+        : undefined;
+    const sessionId = options.sessionId ?? current?.sessionId;
+    const originalIat = options.originalIat ?? current?.originalIat;
+    // A carried-over or continued session must still be live: same checks every request makes, so the log
+    // never records a session that the next request would reject.
     if (sessionId !== undefined && (!authState?.isActive || await isSessionRevoked(sessionId))) return false;
     if (originalIat !== undefined && originalIat + MAX_SESSION_SECONDS <= Math.floor(Date.now() / 1000)) return false;
     const token = signSiteToken(siteIds, roles, userId, originalIat, continuingSessionVersion ?? currentVersion, sessionId);
 
-    const cookieStore = await cookies();
     cookieStore.set('site_auth', token, {
         httpOnly: true,
         secure: isSecureRequest(request),
@@ -61,6 +68,13 @@ export async function issueWebSession(
         siteCount: siteIds.length,
     });
     return true;
+}
+
+/** The sid and sign-in time of this account's current cookie, if it carries both. */
+function currentSessionIdentity(token: string | undefined, userId: string): { sessionId: string; originalIat: number } | undefined {
+    const decoded = token ? verifySiteToken(token) : null;
+    if (!decoded || decoded.sub !== userId || decoded.sid === undefined || decoded.orig_iat === undefined) return undefined;
+    return { sessionId: decoded.sid, originalIat: decoded.orig_iat };
 }
 
 /**
