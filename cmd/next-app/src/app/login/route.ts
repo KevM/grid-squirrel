@@ -2,6 +2,8 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
+import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
+import { getCurrentUser } from '@/lib/auth-checks';
 import { getAppBaseUrl } from '@/lib/url-utils';
 import { mobileCallbackResponse } from '@/lib/mobile-login-callback';
 import { isValidAppState, isValidMobileLoginParameters } from '@/lib/mobile-login-validation';
@@ -29,6 +31,14 @@ async function handleGET(request: NextRequest) {
   const isMobileLogin = mobileChallenge !== null || mobileState !== null;
   if (isMobileLogin && (!mobileChallenge || !mobileState || !isValidMobileLoginParameters(mobileChallenge, mobileState))) {
     return new Response('Invalid mobile login request', { status: 400 });
+  }
+
+  // With the accounts switch on, Tesla is not a way to sign in on the web: a signed-out
+  // visitor goes to /sign-in instead. Mobile logins and account deletion still go to Tesla,
+  // and a signed-in visitor goes to Tesla to connect or reconnect. Checked before any cookie write.
+  const safeCallback = safeLoginCallback(callback);
+  if (accountsSignInEnabled() && !isMobileLogin && safeCallback !== '/account-delete' && !(await getCurrentUser())) {
+    redirect(`/sign-in${safeCallback ? `?callback=${encodeURIComponent(safeCallback)}` : ''}`);
   }
 
   // Intercept a missing client id rather than letting requireEnv throw, matching
@@ -81,7 +91,7 @@ async function handleGET(request: NextRequest) {
     nonce,
     loginId: crypto.randomUUID(),
     expiresAt: Date.now() + LOGIN_ATTEMPT_SECONDS * 1000,
-    callback: safeLoginCallback(callback),
+    callback: safeCallback,
     teslaApp,
     ...(isMobileLogin && mobileChallenge && mobileState ? {
       mobileAttemptId: crypto.randomUUID(), mobileChallenge, mobileState,

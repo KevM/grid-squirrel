@@ -4,9 +4,11 @@ import { loginAttemptCookieName, readLoginAttempt } from '@/lib/tesla-login-atte
 const mocks = vi.hoisted(() => ({
     cookies: vi.fn(), redirect: vi.fn((path: string) => { throw Object.assign(new Error('Redirect'), { digest: `NEXT_REDIRECT;replace;${path};307;` }); }), cookieSet: vi.fn(), cookieDelete: vi.fn(),
     getAll: vi.fn((): { name: string; value: string }[] => []),
+    getCurrentUser: vi.fn(async (): Promise<{ id: string } | null> => null),
 }));
 vi.mock('next/headers', () => ({ cookies: mocks.cookies }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
+vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
 import { GET } from './route';
 async function startLogin(request: NextRequest) {
     await expect(GET(request)).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
@@ -17,6 +19,7 @@ beforeEach(() => {
     vi.stubEnv('VERCEL_ENV', 'preview');
     vi.stubEnv('NEXT_PUBLIC_APP_URL', 'http://localhost:5173');
     mocks.getAll.mockReturnValue([]);
+    mocks.getCurrentUser.mockResolvedValue(null);
     mocks.cookies.mockResolvedValue({ set: mocks.cookieSet, delete: mocks.cookieDelete, getAll: mocks.getAll });
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -164,5 +167,50 @@ describe('GET /login', () => {
         expect(response.headers.get('retry-after')).toBe('600');
         expect(mocks.cookieSet).not.toHaveBeenCalled();
         expect(mocks.cookieDelete).not.toHaveBeenCalled();
+    });
+});
+
+describe('GET /login with the accounts sign-in switch on', () => {
+    const signInRedirect = (callback?: string) => ({
+        digest: `NEXT_REDIRECT;replace;/sign-in${callback ? `?callback=${encodeURIComponent(callback)}` : ''};307;`,
+    });
+    beforeEach(() => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+    });
+    it('sends a signed-out web visitor to /sign-in with the same callback', async () => {
+        await expect(GET(new NextRequest('http://localhost:5173/login?callback=/settings')))
+            .rejects.toMatchObject(signInRedirect('/settings'));
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
+    });
+    it('sends a signed-out visitor to /sign-in without a callback when none was given', async () => {
+        await expect(GET(new NextRequest('http://localhost:5173/login')))
+            .rejects.toMatchObject(signInRedirect());
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
+    });
+    it('drops an unsafe callback rather than passing it to /sign-in', async () => {
+        await expect(GET(new NextRequest(`http://localhost:5173/login?callback=${encodeURIComponent('//evil.com')}`)))
+            .rejects.toMatchObject(signInRedirect());
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
+    });
+    it('lets a signed-out account-delete request proceed to Tesla', async () => {
+        await expect(GET(new NextRequest('http://localhost:5173/login?callback=/account-delete')))
+            .rejects.toMatchObject({ digest: expect.stringContaining('https://') });
+        expect(mocks.cookieSet).toHaveBeenCalledTimes(1);
+    });
+    it('lets a signed-out mobile login proceed to Tesla', async () => {
+        await expect(GET(new NextRequest(`http://localhost:5173/login?mobile_challenge=${'A'.repeat(43)}&mobile_state=${'B'.repeat(32)}`)))
+            .rejects.toMatchObject({ digest: expect.stringContaining('https://') });
+        expect(mocks.cookieSet).toHaveBeenCalledTimes(1);
+    });
+    it('sends a signed-in visitor to Tesla to connect or reconnect', async () => {
+        mocks.getCurrentUser.mockResolvedValue({ id: 'user-1' });
+        await startLogin(new NextRequest('http://localhost:5173/login?callback=/settings'));
+        expect(issuedAttempt().attempt.callback).toBe('/settings');
+    });
+    it('keeps the Tesla redirect unchanged when the switch is off', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
+        await startLogin(new NextRequest('http://localhost:5173/login?callback=/settings'));
+        expect(issuedAttempt().authorize.origin).toBe('https://auth.tesla.com');
+        expect(mocks.getCurrentUser).not.toHaveBeenCalled();
     });
 });

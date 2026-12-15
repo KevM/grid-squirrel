@@ -7,6 +7,8 @@ import { resolveOAuthClient } from '@/lib/oauth/client-resolver';
 import { isRegisteredRedirectUri, validateRedirectUri } from '@/lib/oauth/validation';
 import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
 import { BRAND_NAME } from '@/lib/brand';
+import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
+import { getCurrentUser } from '@/lib/auth-checks';
 
 export const metadata: Metadata = { title: `No Powerwall Access | ${BRAND_NAME}` };
 
@@ -52,6 +54,9 @@ export default async function NoSitesPage({
 }) {
     const { reason, callback } = await searchParams;
     const oauthActions = await resolveOAuthCancelUrl(callback);
+    // A signed-in visitor with the accounts switch on is connecting another Tesla account, not signing in.
+    const connectsDifferentAccount = accountsSignInEnabled() && (await getCurrentUser()) !== null;
+    const otherTeslaLinkText = connectsDifferentAccount ? 'Connect a different Tesla account' : 'Sign in with another Tesla account';
 
     // A brand-new Tesla account with no energy products is never stored, so it
     // has no session; say so plainly instead of "no longer has access".
@@ -72,7 +77,7 @@ export default async function NoSitesPage({
                     </div>
                 ) : (
                     <div className="space-y-1">
-                        <Link tabIndex={0} href="/login" className="underline" aria-describedby="tesla-consent-note">Sign in with another Tesla account</Link>
+                        <Link tabIndex={0} href="/login" className="underline" aria-describedby="tesla-consent-note">{otherTeslaLinkText}</Link>
                         <TeslaConsentNote id="tesla-consent-note" />
                     </div>
                 )}
@@ -95,7 +100,7 @@ export default async function NoSitesPage({
                 </div>
             ) : (
                 <div className="space-y-1">
-                    <Link tabIndex={0} href="/login" className="underline" aria-describedby="tesla-consent-note">Sign in with another Tesla account</Link>
+                    <Link tabIndex={0} href="/login" className="underline" aria-describedby="tesla-consent-note">{otherTeslaLinkText}</Link>
                     <TeslaConsentNote id="tesla-consent-note" />
                 </div>
             )}

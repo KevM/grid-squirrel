@@ -1,10 +1,15 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockResolveOAuthClient = vi.fn();
+const mockGetCurrentUser = vi.fn();
 
 vi.mock('@/lib/oauth/client-resolver', () => ({
     resolveOAuthClient: (...args: unknown[]) => mockResolveOAuthClient(...args),
+}));
+
+vi.mock('@/lib/auth-checks', () => ({
+    getCurrentUser: (...args: unknown[]) => mockGetCurrentUser(...args),
 }));
 
 import { TRANSITION_COPY } from '@/lib/brand';
@@ -13,6 +18,35 @@ import NoSitesPage from './page';
 describe('NoSitesPage', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mockGetCurrentUser.mockResolvedValue(null);
+    });
+
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
+
+    it.each(['no-products', 'no-access'])('offers to connect a different Tesla account to a signed-in visitor when the switch is on (%s)', async (reason) => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        mockGetCurrentUser.mockResolvedValue({ id: 'user-1' });
+        const html = renderToStaticMarkup(await NoSitesPage({ searchParams: Promise.resolve({ reason }) }));
+        expect(html).toContain('>Connect a different Tesla account</a>');
+        expect(html).toContain('href="/login"');
+        expect(html).not.toContain('Sign in with another Tesla account');
+    });
+
+    it.each(['no-products', 'no-access'])('keeps the sign-in link for a signed-out visitor when the switch is on (%s)', async (reason) => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        const html = renderToStaticMarkup(await NoSitesPage({ searchParams: Promise.resolve({ reason }) }));
+        expect(html).toContain('Sign in with another Tesla account');
+        expect(html).not.toContain('Connect a different Tesla account');
+    });
+
+    it.each(['no-products', 'no-access'])('keeps the sign-in link when the switch is off, even when signed in (%s)', async (reason) => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
+        mockGetCurrentUser.mockResolvedValue({ id: 'user-1' });
+        const html = renderToStaticMarkup(await NoSitesPage({ searchParams: Promise.resolve({ reason }) }));
+        expect(html).toContain('Sign in with another Tesla account');
+        expect(html).not.toContain('Connect a different Tesla account');
     });
 
     it.each(['no-products', 'no-access'])('shows the Tesla consent note under the plain sign-in link (%s)', async (reason) => {
