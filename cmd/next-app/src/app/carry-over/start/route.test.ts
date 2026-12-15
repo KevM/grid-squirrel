@@ -38,8 +38,9 @@ describe('GET /carry-over/start', () => {
         const response = await get(`${NEW_HOST}/carry-over/start?next=%2Fx`);
         expect(response.status).toBe(307);
         const cookie = response.headers.get('set-cookie') ?? '';
-        const raw = /carryover_nonce=([^;]+)/.exec(cookie)?.[1] ?? '';
+        const [, suffix = '', raw = ''] = /carryover_nonce_([a-f0-9]{8})=([^;]+)/.exec(cookie) ?? [];
         expect(raw).not.toBe('');
+        expect(hashCarryoverSecret(raw).startsWith(suffix)).toBe(true);
         expect(cookie).toMatch(/HttpOnly/i);
         expect(cookie).toMatch(/SameSite=lax/i);
         expect(cookie).toMatch(/Max-Age=120/i);
@@ -57,6 +58,23 @@ describe('GET /carry-over/start', () => {
     it('skips the round trip when already signed in', async () => {
         mocks.getCurrentSession.mockResolvedValueOnce({ id: 'user-1', sessionVersion: 1 });
         const response = await get(`${NEW_HOST}/carry-over/start?next=%2Fx`);
+        expect(response.headers.get('location')).toBe(`${NEW_HOST}/x`);
+        expect(response.headers.get('set-cookie')).toBeNull();
+    });
+
+    it('gives two starts different cookie names, so restored tabs do not overwrite each other', async () => {
+        const names = new Set<string>();
+        for (let i = 0; i < 2; i++) {
+            const response = await get(`${NEW_HOST}/carry-over/start?next=%2Fx`);
+            names.add(/(carryover_nonce_[a-f0-9]{8})=/.exec(response.headers.get('set-cookie') ?? '')?.[1] ?? '');
+        }
+        expect(names.size).toBe(2);
+    });
+
+    it('goes on to next, signed out, when the session check throws', async () => {
+        mocks.getCurrentSession.mockRejectedValueOnce(new Error('db down'));
+        const response = await get(`${NEW_HOST}/carry-over/start?next=%2Fx`);
+        expect(response.status).toBe(307);
         expect(response.headers.get('location')).toBe(`${NEW_HOST}/x`);
         expect(response.headers.get('set-cookie')).toBeNull();
     });

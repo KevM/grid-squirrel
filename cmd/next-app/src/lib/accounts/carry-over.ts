@@ -1,9 +1,16 @@
 import { NextResponse } from 'next/server';
 import { safeCallbackPath } from '@/lib/web-session';
 import { MAX_LOGIN_CALLBACK_LENGTH } from '@/lib/tesla-login-attempt';
+import { errorFields, logEvent } from '@/lib/observability';
 
-/** Binds a carry-over to the browser that started it (login-CSRF defence). Holds the raw nonce. */
-export const CARRYOVER_NONCE_COOKIE = 'carryover_nonce';
+/**
+ * Binds a carry-over to the browser that started it (login-CSRF defence). Holds the raw nonce.
+ * Named per flow (first 8 hex of the nonce hash) so several tabs restored at once do not share, overwrite
+ * or clear one another's cookie.
+ */
+export function carryoverNonceCookieName(nonceHash: string): string {
+    return `carryover_nonce_${nonceHash.slice(0, 8)}`;
+}
 export const CARRYOVER_NONCE_PATH = '/carry-over';
 export const CARRYOVER_NONCE_MAX_AGE_SECONDS = 120;
 
@@ -19,4 +26,10 @@ export function carryoverRedirect(location: URL): NextResponse {
     response.headers.set('Cache-Control', 'no-store');
     response.headers.set('Referrer-Policy', 'no-referrer');
     return response;
+}
+
+/** A carry-over step failed unexpectedly (a database error): the person is left signed out, never on an error page. */
+export function logCarryoverError(error: unknown): void {
+    logEvent('warn', 'accounts.carryover.rejected', { reason: 'error' });
+    logEvent('error', 'accounts.carryover.failed', errorFields(error));
 }

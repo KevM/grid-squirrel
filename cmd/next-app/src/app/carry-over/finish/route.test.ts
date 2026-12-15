@@ -26,6 +26,7 @@ import { GET } from './route';
 const NEW_HOST = 'https://beta.gridsquirrel.app';
 const OLD_HOST = 'https://pwusagebeta.fm.rodeo';
 const RAW_NONCE = 'raw-nonce-value';
+const COOKIE_NAME = `carryover_nonce_${hashCarryoverSecret(RAW_NONCE).slice(0, 8)}`;
 
 function claimed(overrides: Record<string, unknown> = {}) {
     return {
@@ -34,8 +35,8 @@ function claimed(overrides: Record<string, unknown> = {}) {
     };
 }
 
-function get(cookie: string | null = RAW_NONCE, base = NEW_HOST): Promise<Response> {
-    const headers: Record<string, string> = cookie === null ? {} : { cookie: `carryover_nonce=${cookie}` };
+function get(cookie: string | null = RAW_NONCE, base = NEW_HOST, cookieName = COOKIE_NAME): Promise<Response> {
+    const headers: Record<string, string> = cookie === null ? {} : { cookie: `${cookieName}=${cookie}` };
     return GET(new NextRequest(`${base}/carry-over/finish?code=the-code`, { headers })) as Promise<Response>;
 }
 
@@ -70,7 +71,7 @@ describe('GET /carry-over/finish', () => {
         );
         expect(response.status).toBe(307);
         expect(response.headers.get('location')).toBe(`${NEW_HOST}/x`);
-        expect(response.headers.get('set-cookie')).toMatch(/carryover_nonce=;/);
+        expect(response.headers.get('set-cookie')).toContain(`${COOKIE_NAME}=;`);
         expect(response.headers.get('set-cookie')).toMatch(/Max-Age=0/i);
         expect(response.headers.get('referrer-policy')).toBe('no-referrer');
         expect(response.headers.get('cache-control')).toBe('no-store');
@@ -104,6 +105,39 @@ describe('GET /carry-over/finish', () => {
         expect(response.status).toBe(307);
         expect(response.headers.get('location')).toBe(`${NEW_HOST}/`);
         expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'accounts.carryover.rejected', { reason });
+    });
+
+    it('does not accept another flow\'s nonce cookie', async () => {
+        mocks.claimCarryover.mockResolvedValue(claimed());
+        await get(RAW_NONCE, NEW_HOST, 'carryover_nonce_ffffffff');
+        expect(mocks.issueWebSession).not.toHaveBeenCalled();
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'accounts.carryover.rejected', { reason: 'nonce_mismatch' });
+    });
+
+    it('logs unknown for a request without a code', async () => {
+        const response = await GET(new NextRequest(`${NEW_HOST}/carry-over/finish`));
+        expect(response.headers.get('location')).toBe(`${NEW_HOST}/`);
+        expect(mocks.claimCarryover).not.toHaveBeenCalled();
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'accounts.carryover.rejected', { reason: 'unknown' });
+    });
+
+    it('redirects home, signed out, when claiming the code throws', async () => {
+        mocks.claimCarryover.mockRejectedValue(new Error('db down'));
+        const response = await get();
+        expect(response.status).toBe(307);
+        expect(response.headers.get('location')).toBe(`${NEW_HOST}/`);
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'accounts.carryover.rejected', { reason: 'error' });
+    });
+
+    it('redirects to next, signed out and with the cookie cleared, when issuing the session throws', async () => {
+        mocks.claimCarryover.mockResolvedValue(claimed());
+        mocks.issueWebSession.mockRejectedValue(new Error('db down'));
+        const response = await get();
+        expect(response.status).toBe(307);
+        expect(response.headers.get('location')).toBe(`${NEW_HOST}/x`);
+        expect(response.headers.get('set-cookie')).toContain(`${COOKIE_NAME}=;`);
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'accounts.carryover.rejected', { reason: 'error' });
+        expect(JSON.stringify(mocks.logEvent.mock.calls)).not.toContain('db down');
     });
 
     it('issues no session cookie when the continued session was revoked', async () => {

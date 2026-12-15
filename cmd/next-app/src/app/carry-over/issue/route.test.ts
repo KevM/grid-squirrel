@@ -69,6 +69,21 @@ describe('GET /carry-over/issue', () => {
         expect(mocks.logEvent).toHaveBeenCalledWith('info', 'accounts.carryover.rejected', { reason: 'no_session' });
     });
 
+    it.each([
+        ['the session check', () => mocks.getCurrentSession.mockRejectedValueOnce(new Error('db down'))],
+        ['storing the code', () => {
+            mocks.getCurrentSession.mockResolvedValueOnce({ id: 'user-1', sessionVersion: 7 });
+            mocks.createCarryover.mockRejectedValueOnce(new Error('db down'));
+        }],
+    ])('goes on to next, signed out, when %s throws', async (_label, arrange) => {
+        arrange();
+        const response = await get(`${OLD_HOST}/carry-over/issue?nonce=${NONCE}&next=%2Fx`);
+        expect(response.status).toBe(307);
+        expect(response.headers.get('location')).toBe(`${NEW_HOST}/x`);
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'accounts.carryover.rejected', { reason: 'error' });
+        expect(JSON.stringify(mocks.logEvent.mock.calls)).not.toContain('db down');
+    });
+
     it('creates nothing for a malformed nonce', async () => {
         mocks.getCurrentSession.mockResolvedValue({ id: 'user-1', sessionVersion: 7 });
         const response = await get(`${OLD_HOST}/carry-over/issue?nonce=zz&next=%2Fx`);

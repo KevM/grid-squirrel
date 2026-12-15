@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import {
-    CARRYOVER_NONCE_COOKIE, CARRYOVER_NONCE_PATH, carryoverNext, carryoverRedirect,
+    CARRYOVER_NONCE_PATH, carryoverNext, carryoverNonceCookieName, carryoverRedirect, logCarryoverError,
 } from '@/lib/accounts/carry-over';
 import { claimCarryover, hashCarryoverSecret } from '@/lib/accounts/session-carryover-repo';
 import { canonicalAppOrigin, isLegacyHostRequest, legacyAppOrigin } from '@/lib/domain-move';
@@ -21,9 +21,11 @@ function reject(reason: string): void {
     logEvent('warn', 'accounts.carryover.rejected', { reason });
 }
 
-function finish(request: NextRequest, canonical: string, path: string): NextResponse {
+/** Redirects to `path`, clearing this flow's nonce cookie when its name is known. */
+function finish(request: NextRequest, canonical: string, path: string, nonceHash?: string): NextResponse {
     const response = carryoverRedirect(new URL(path, canonical));
-    response.cookies.set(CARRYOVER_NONCE_COOKIE, '', {
+    if (nonceHash === undefined) return response;
+    response.cookies.set(carryoverNonceCookieName(nonceHash), '', {
         httpOnly: true,
         sameSite: 'lax',
         secure: isSecureRequest(request),
@@ -44,35 +46,49 @@ async function handleGET(request: NextRequest): Promise<NextResponse> {
     if (isLegacyHostRequest(request)) return carryoverRedirect(new URL('/', canonical));
 
     const code = request.nextUrl.searchParams.get('code');
-    if (!code) return finish(request, canonical, '/');
+    if (!code) {
+        reject('unknown');
+        return finish(request, canonical, '/');
+    }
 
-    const claim = await claimCarryover(code);
+    let claim;
+    try {
+        claim = await claimCarryover(code);
+    } catch (error) {
+        logCarryoverError(error);
+        return finish(request, canonical, '/');
+    }
     if (!claim.ok) {
         reject(claim.reason);
         return finish(request, canonical, '/');
     }
     const next = carryoverNext(claim.nextPath);
 
-    const nonce = request.cookies.get(CARRYOVER_NONCE_COOKIE)?.value;
+    const nonce = request.cookies.get(carryoverNonceCookieName(claim.nonceHash))?.value;
     if (!nonce || !sameHash(hashCarryoverSecret(nonce), claim.nonceHash)) {
         reject('nonce_mismatch');
-        return finish(request, canonical, next);
+        return finish(request, canonical, next, claim.nonceHash);
     }
 
-    const issued = await issueWebSession(claim.userId, request, 'carry-over', undefined, {
-        continuingSessionVersion: claim.sessionVersion,
-        // Same sid and sign-in time as the old host's cookie, so signing out on either host
-        // revokes both and the absolute session cap does not restart.
-        ...(claim.sessionId !== null && claim.originalIat !== null
-            ? { sessionId: claim.sessionId, originalIat: claim.originalIat }
-            : {}),
-    });
-    if (!issued) {
-        reject('stale_session');
-        return finish(request, canonical, next);
+    try {
+        const issued = await issueWebSession(claim.userId, request, 'carry-over', undefined, {
+            continuingSessionVersion: claim.sessionVersion,
+            // Same sid and sign-in time as the old host's cookie, so signing out on either host
+            // revokes both and the absolute session cap does not restart.
+            ...(claim.sessionId !== null && claim.originalIat !== null
+                ? { sessionId: claim.sessionId, originalIat: claim.originalIat }
+                : {}),
+        });
+        if (!issued) {
+            reject('stale_session');
+            return finish(request, canonical, next, claim.nonceHash);
+        }
+    } catch (error) {
+        logCarryoverError(error);
+        return finish(request, canonical, next, claim.nonceHash);
     }
     logEvent('info', 'accounts.carryover.redeemed', { account: accountFingerprint(claim.userId) });
-    return finish(request, canonical, next);
+    return finish(request, canonical, next, claim.nonceHash);
 }
 
 export const GET = observeRoute('/carry-over/finish', handleGET);

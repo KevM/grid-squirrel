@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { carryoverNext, CARRYOVER_NONCE_COOKIE } from './carry-over';
+import { carryoverNext, carryoverNonceCookieName } from './carry-over';
 
 describe('carryoverNext', () => {
     it('keeps a same-site path with its query', () => {
@@ -20,7 +20,7 @@ describe('carryoverNext', () => {
         expect(carryoverNext(path)).toBe(path);
     });
 
-    it('names the nonce cookie', () => {
-        expect(CARRYOVER_NONCE_COOKIE).toBe('carryover_nonce');
+    it('names the nonce cookie per flow from the first 8 hex of the nonce hash', () => {
+        expect(carryoverNonceCookieName('0123456789abcdef'.repeat(4))).toBe('carryover_nonce_01234567');
     });
 });
