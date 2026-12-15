@@ -42,12 +42,14 @@ Beta setup (before testing the branch):
 - [ ] Cloudflare: `beta.gridsquirrel.app` CNAME to `cname.vercel-dns.com`, DNS only (not proxied).
 - [ ] Vercel: add `beta.gridsquirrel.app` to the project. Preview env: `NEXT_PUBLIC_APP_URL=https://beta.gridsquirrel.app`, `LEGACY_APP_URL=https://pwusagebeta.fm.rodeo`, `WEBAUTHN_RP_ID=beta.gridsquirrel.app`. (CI already aliases both beta hosts; the second alias only warns until the domain exists.)
 - [ ] Tesla developer portal: add `https://beta.gridsquirrel.app/auth/tesla-callback` as a redirect URI on the Grid Squirrel app (beta's consent app).
+- [ ] On beta also check: sign out on the new host, then visit the old host and it stays signed out; start a Tesla sign-in just before the env flip completes and it still finishes; restore two old-host tabs together and both land signed in.
 - [ ] Try it end to end on beta: carry-over from the old host, passkeys on the new host, Tesla connect, TRMNL "Confirm your email" screen, iOS sign-in through `/login` forwarding, a connected AI app refreshing its token.
 
 Production launch (piece 6):
 
 - [ ] Set `LEGACY_APP_URL=https://pwusage.fm.rodeo` and flip `NEXT_PUBLIC_APP_URL=https://gridsquirrel.app`, `WEBAUTHN_RP_ID=gridsquirrel.app` and `TESLA_CONSENT_APP=tesla:gridsquirrel` together (partner registration done first; see above).
 - [ ] Alias the production deployment to both hosts.
+- [ ] Consider hardening the session cookies with the `__Host-` prefix (needs `Secure` and `Path=/`, no `Domain`); the carry-over nonce cookie uses `path=/carry-over`, so it cannot take the prefix as is.
 - [ ] Add the Axiom monitors for `accounts.carryover.*` (`nonce_mismatch` spikes, `issued` without `redeemed`); see `docs/operations/observability.md`.
 - [ ] Follow-up: remove the legacy MCP resource (`acceptedMcpResources` and the old-host discovery) once connected AI apps have moved to the new address.
 

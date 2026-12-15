@@ -114,7 +114,7 @@ A three-hop flow, OAuth-`state` style, so a code minted in one browser cannot be
 
 1. **Old host, page navigation with `site_auth`:** the proxy sends the browser to
    `https://<new>/carry-over/start?next=<path+query>`.
-2. **New host `/carry-over/start`:** sets an httpOnly, `SameSite=Lax`, `Secure` cookie `carryover_nonce` (random,
+2. **New host `/carry-over/start`:** sets an httpOnly, `SameSite=Lax`, `Secure` cookie `carryover_nonce_<hash prefix>` (random,
    ~2 minutes) and redirects to `https://<old>/carry-over/issue?nonce=<hash of the nonce>&next=…`. If the new host
    already has a valid session, it skips the hop and goes straight to `next` *(my call: the browser has already
    moved)*.
@@ -136,8 +136,12 @@ Details:
   CASCADE`), `session_version`, `next_path`, `created_at`, `expires_at` (60 seconds), `consumed_at`. Expired rows
   are pruned on insert, like `EmailChallenge`. Supabase roles get no grants (service role only), as with the other
   auth tables.
-- **The code in the URL** never reaches a log or a third party: `/carry-over/finish` answers with
-  `Referrer-Policy: no-referrer` and `Cache-Control: no-store`, and redirects at once.
+- **The code in the URL** never reaches the app's logs or a third party via Referer: `/carry-over/finish` answers with
+  `Referrer-Policy: no-referrer` and `Cache-Control: no-store`, and redirects at once. Vercel request logs may record
+  the URL; acceptable, since the code is single-use, lasts 60 seconds and is nonce-bound.
+- **Shared session id.** The row also keeps the old session's `sid` and original sign-in time; the new cookie reuses
+  both, so sign-out on either host revokes both and the absolute cap does not restart.
+- **Nonce cookie name** is per flow (`carryover_nonce_<first 8 hex of the hash>`) so tabs restored together do not clash.
 - **`next`** is a same-site path validated with `safeCallbackPath` at every hop, capped at the 3072 characters
   `/login` accepts.
 - **The old host's cookie stays.** Every later page visit to the old host repeats the carry-over (cheap, and old
@@ -198,7 +202,7 @@ continues to `/sign-in?callback=<authorize path>`.
 ## Observability
 
 - `accounts.carryover.issued { account }` (old host) and `accounts.carryover.redeemed { account }` (new host).
-- `accounts.carryover.rejected { reason: no_session | stale_session | unknown | used | expired | nonce_mismatch }`.
+- `accounts.carryover.rejected { reason: no_session | stale_session | unknown | used | expired | nonce_mismatch | error }`.
 - `auth.session.issued { method: 'carry-over' }` (existing event).
 - `trmnl.markup.email-paused { installation }` (fingerprint, once per poll; volume is one line per paused device
   poll).

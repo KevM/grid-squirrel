@@ -753,20 +753,30 @@ Redirect origins come only from these two settings, never from the request host
 **Carry-over** turns a valid old-host session into a session on the new host, on the same account:
 
 1. Old host proxy sends a page navigation to `<new>/carry-over/start?next=<path>`.
-2. `/carry-over/start` (new host) sets the `carryover_nonce` cookie (random, httpOnly, `SameSite=Lax`, `Secure`,
-   `path=/carry-over`, 120 seconds) and redirects to `<old>/carry-over/issue?nonce=<hash>&next=`. A browser that already
+2. `/carry-over/start` (new host) sets a `carryover_nonce_<first 8 hex of the nonce hash>` cookie (random value, httpOnly,
+   `SameSite=Lax`, `Secure`, `path=/carry-over`, 120 seconds; named per flow so several tabs restored at once do not
+   overwrite each other) and redirects to `<old>/carry-over/issue?nonce=<hash>&next=`. A browser that already
    has a session on the new host skips to `next`.
 3. `/carry-over/issue` (old host route handler) checks the session with `getCurrentSession` (active account, current
-   `session_version`), stores a `SessionCarryover` row (hashed single-use code, 60 seconds) and redirects to
+   `session_version`), stores a `SessionCarryover` row (hashed single-use code, 60 seconds, plus the old session's
+   `sid` and original sign-in time) and redirects to
    `<new>/carry-over/finish?code=`. No valid session redirects to `next` on the new host with no code.
 4. `/carry-over/finish` (new host) claims the row with one conditional `UPDATE`, checks the nonce cookie against the
    row's nonce hash, clears the cookie and calls `issueWebSession(..., 'carry-over', ...)` with the row's
-   `session_version` as `continuingSessionVersion`, so a session ended by "Sign out everywhere" issues nothing.
+   `session_version` as `continuingSessionVersion`, so a session ended by "Sign out everywhere" issues nothing. It also
+   signs the new cookie with the row's `sid` and original sign-in time, so both hosts share one session: signing out on
+   either host revokes both cookies, and the absolute session cap does not restart. A legacy token without them gets a
+   fresh session instead.
 
-Every failure (`no_session`, `unknown`, `used`, `expired`, `nonce_mismatch`, `stale_session`) redirects to `next` on the
-new host, signed out, never an error page. `next` goes through `safeCallbackPath` at every hop, capped at 3072
-characters, fallback `/`. Issue and finish answer with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
-Logs hold fingerprints only (`docs/operations/observability.md`). The session method is `'carry-over'`. The old
+Every failure (`no_session`, `unknown`, `used`, `expired`, `nonce_mismatch`, `stale_session`, `error`) leaves the person
+signed out on the new host, never on an error page. Where it lands: `/` for a missing code and for an `unknown`, `used`
+or `expired` claim or a failed claim (the stored `next` is not known or not trusted yet), and `next` for everything
+else (`next` is validated before the claim only on issue and start). A database error (`error`) in any hop does the
+same. `next` goes through `safeCallbackPath` at every hop, capped at 3072 characters, fallback `/`. Issue and finish
+answer with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, so the code never reaches the app's logs or a
+third party through a Referer header. Vercel request logs may record the finish URL; that is acceptable because the code
+is single-use, lasts 60 seconds and is bound to the browser's nonce. Logs hold fingerprints only
+(`docs/operations/observability.md`). The session method is `'carry-over'`. The old
 host's cookie stays, so each later old-host visit repeats the hops. Why the nonce cookie exists: `DesignDecisions.md`.
 Code: `src/lib/accounts/carry-over.ts`, `session-carryover-repo.ts`, `src/app/carry-over/*`.
 

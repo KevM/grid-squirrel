@@ -846,7 +846,7 @@ to lose by being deleted.
 **The carry-over binds a nonce cookie (login CSRF).** A code that only said "this account" would let an attacker
 start a carry-over from their own old-host session, then get a victim to open the resulting
 `/carry-over/finish?code=` link: the victim's browser would be signed in to the attacker's account and might connect their
-Tesla login or enter data there. So `/carry-over/start` sets an httpOnly `carryover_nonce` cookie in the browser that began
+Tesla login or enter data there. So `/carry-over/start` sets an httpOnly `carryover_nonce_<hash prefix>` cookie (named per flow so parallel tabs do not clash) in the browser that began
 the flow, the old host stores only its hash with the code, and `/carry-over/finish` redeems only when the cookie matches.
 A stateless signed code is not an option: it would be replayable by anyone who saw the URL, and stopping that needs a
 used-codes table, which is the `SessionCarryover` table anyway. Dropping the nonce, or deriving it from the request,

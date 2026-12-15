@@ -44,7 +44,8 @@ region; a dataset in another edge region needs matching SDK edge configuration.
 - Domain move carry-over (`Authentication.md` "Domain move and carry-over"): `accounts.carryover.issued`
   (`account` fingerprint; old host, `/carry-over/issue`), `accounts.carryover.redeemed` (`account`; new host,
   `/carry-over/finish`) and `accounts.carryover.rejected` (`reason`: `no_session` from issue; `unknown`, `used`,
-  `expired`, `nonce_mismatch` or `stale_session` from finish). Fingerprints only: never a code, nonce, path or
+  `expired`, `nonce_mismatch` or `stale_session` from finish, and `unknown` also for a missing code; `error` from any hop
+  when the database fails, with an `accounts.carryover.failed` event carrying `errorName`/`errorCode` only). Fingerprints only: never a code, nonce, path or
   address. Healthy traffic has `issued` close to `redeemed`. No Axiom monitors yet; they come with the production
   switch (piece 6): `nonce_mismatch` spikes, and `issued` without `redeemed`. On beta, read the Preview logs:
   `vercel --scope <team> logs --project <project> --environment preview -j`.

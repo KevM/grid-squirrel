@@ -21,7 +21,7 @@
 - Never derive a redirect origin from the request host. Use only the configured canonical origin (`NEXT_PUBLIC_APP_URL`) and legacy origin (`LEGACY_APP_URL`).
 - Carry-over failures never return an error page. They always redirect to `next` on the new host, signed out.
 - `next` is validated at every hop with `safeCallbackPath` and capped at `MAX_LOGIN_CALLBACK_LENGTH` (3072). Fallback `/`.
-- Carry-over code expiry is 60 seconds. The `carryover_nonce` cookie is httpOnly, `SameSite=Lax`, `Secure` (via `isSecureRequest`), `path=/carry-over`, and lasts 120 seconds.
+- Carry-over code expiry is 60 seconds. The `carryover_nonce_<first 8 hex of the nonce hash>` cookie (per flow) is httpOnly, `SameSite=Lax`, `Secure` (via `isSecureRequest`), `path=/carry-over`, and lasts 120 seconds.
 - `/carry-over/finish` responses carry `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. So do `/carry-over/issue` responses.
 - Logs carry fingerprints only (`accountFingerprint`). Never log an address, code, nonce or path.
 - TRMNL copy is exact: title **"Confirm your email"**, label **"Scan to confirm"**. QR target is `/continue` → `/account`.
