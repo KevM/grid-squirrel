@@ -51,6 +51,10 @@ export function maskEmail(address: string): string {
     return `${firstLocal}•••${address.slice(at)}`;
 }
 
+/** Used when a race-lost fold has no masked address to show. */
+const OWNED_WITHOUT_ADDRESS_COPY =
+    "This Tesla account is already connected to another Grid Squirrel account. Sign in with that account's email, or have the owner invite you in the Tesla app.";
+
 const REFUSAL_COPY: Record<ConnectRefusal, string> = {
     owned_by_confirmed_account:
         'This Tesla account is already connected to {masked}. Sign in with that email, or have the owner invite you in the Tesla app.',
@@ -66,7 +70,7 @@ export function connectRefusalMessage(decision: Extract<ConnectDecision, { kind:
     }
     const masked = decision.maskedEmail;
     if (masked === undefined) {
-        throw new Error('owned_by_confirmed_account refusal needs maskedEmail');
+        return OWNED_WITHOUT_ADDRESS_COPY;
     }
     return copy.replace('{masked}', () => masked);
 }

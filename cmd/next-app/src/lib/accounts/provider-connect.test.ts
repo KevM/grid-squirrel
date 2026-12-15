@@ -122,9 +122,9 @@ describe('connectRefusalMessage', () => {
         );
     });
 
-    it('throws when owned_by_confirmed_account arrives without a masked address', () => {
-        expect(() => connectRefusalMessage({ kind: 'refuse', reason: 'owned_by_confirmed_account' })).toThrow(
-            new Error('owned_by_confirmed_account refusal needs maskedEmail'),
+    it('returns the address-free owned copy when owned_by_confirmed_account has no masked address', () => {
+        expect(connectRefusalMessage({ kind: 'refuse', reason: 'owned_by_confirmed_account' })).toBe(
+            "This Tesla account is already connected to another Grid Squirrel account. Sign in with that account's email, or have the owner invite you in the Tesla app.",
         );
     });
 });
