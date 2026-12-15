@@ -669,6 +669,30 @@ can complete a change. A previously confirmed address gets a notice that omits t
 
 Events and monitors: [`docs/operations/observability.md`](docs/operations/observability.md).
 
+## Accounts gate (`ACCOUNTS_SIGN_IN=on`)
+
+With the switch on, a signed-in page needs a confirmed email and a working Tesla connection.
+`resolveReauthReason()` (`cmd/next-app/src/lib/reauth.ts`) answers in this order: `signed-out` (no cookie),
+`session-expired` (cookie, no user), `email-unconfirmed`, `tesla-connect` (no token and no Tesla subject),
+`tesla-reconnect` (token missing or needing re-auth, from the database only, never a live Tesla call).
+Pages render `SignInRequired` for the reason. It logs `auth.gate.shown { reason }`; `/api/auth/status`
+probes call it too, so counts are approximate. Off, only `tesla-reconnect` (and signed-out/expired) exist.
+
+**Email-first `/login`.** Signed-out web visitors go to `/sign-in`, except mobile handoffs and `/account-delete`.
+`/oauth/authorize` shows an email card (`/sign-in?callback=<authorize path>`) when signed out or expired, and
+`SignInRequired` for the other reasons; off, it keeps "Continue with Tesla".
+
+**Connect, fold, refuse.** The Tesla callback with a signed-in account (`provider-connect.ts`,
+`account-fold.ts`) connects the login to that account when it is unowned; folds an unclaimed (no confirmed
+email) account holding that login into the signed-in empty account; and refuses otherwise (login owned by a
+confirmed account, signed-in account not empty, Tesla-side account inactive). A refusal keeps the signed-in
+session and shows a notice (`connect-notice-cookie.ts`). With the switch on, a Tesla callback never creates
+an account on its own (`createAccount: false` when connecting).
+
+**Confirmation refusal.** Confirming an address equal to another account's `tesla_email` is refused
+(`tesla_email_of_other_account`); the same address on an unclaimed Tesla account folds it in
+`confirmEmailForAccount`. Rationale: `DesignDecisions.md` "One account per Tesla login (temporary)".
+
 ## Workflow 2: Trmnl Install and Configuration
 
 Installation access and refresh tokens use AES-256-GCM with `TOKEN_ENCRYPTION_KEYS`;

@@ -39,6 +39,8 @@ Do before the public App Store launch.
 
 - [ ] **Own accounts and the domain move:** set up our own accounts and move the app to `gridsquirrel.app`.
   In flight (2026-12-14): design `docs/superpowers/specs/2026-12-14-accounts-email-passkeys-design.md`; piece 1 (two Tesla apps) is PR #622, branch `accounts-email-passkeys`.
+  Piece 4a (accounts gate) is on branch `accounts-gate` (PR to come); piece 4b (old-domain carry-over, TRMNL pause) is next.
+- [ ] **Before adding Enphase/FranklinWH:** provider connection table so several accounts can share one provider login; memberships through it (`DesignDecisions.md` "One account per Tesla login").
 - [ ] **Email (Resend): set `EMAIL_ALLOWLIST` on Vercel Preview** (`docs/operations/email.md`).
 - [ ] **Email (Resend): test send from beta.** Run `npx tsx scripts/send-test-email.ts <address>` against beta's env and confirm delivery, including Apple Mail.
 - [ ] **Email (Resend): create the delivery webhook** on the production origin (`/api/webhooks/resend`) for the six events in `docs/operations/email.md`, and set `RESEND_WEBHOOK_SECRET` on Vercel Production.
