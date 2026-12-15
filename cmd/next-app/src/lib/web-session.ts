@@ -1,7 +1,8 @@
 import { cookies } from 'next/headers';
-import { COOKIE_MAX_AGE_SECONDS, signSiteToken } from './auth-jwt';
+import { COOKIE_MAX_AGE_SECONDS, MAX_SESSION_SECONDS, signSiteToken } from './auth-jwt';
 import { isSecureRequest } from './request-security';
 import { sameSitePath } from './safe-path';
+import { isSessionRevoked } from './session-revocation-repo';
 import { SiteRepo } from './site-repo';
 import { UserRepo } from './user-repo';
 import { CONNECT_NOTICE_COOKIE } from './accounts/connect-notice-cookie';
@@ -15,7 +16,7 @@ export type SessionMethod = 'tesla' | 'email' | 'passkey' | 'carry-over';
  * for having zero sites: email and passkey accounts can have none. Callers decide
  * their own redirect rules (the Tesla callback still sends zero-site users to /no-sites).
  */
-/** Sets the site_auth cookie; false only when a continued session was revoked (nothing is set). */
+/** Sets the site_auth cookie; false only when a continued session has ended (nothing is set). */
 export async function issueWebSession(
     userId: string,
     request: Request,
@@ -38,6 +39,10 @@ export async function issueWebSession(
     const currentVersion = authState?.sessionVersion ?? 0;
     const { continuingSessionVersion, sessionId, originalIat } = options;
     if (continuingSessionVersion !== undefined && continuingSessionVersion !== currentVersion) return false;
+    // A carried-over session must still be live: same checks every request makes, so the log never
+    // records a session that the next request would reject.
+    if (sessionId !== undefined && (!authState?.isActive || await isSessionRevoked(sessionId))) return false;
+    if (originalIat !== undefined && originalIat + MAX_SESSION_SECONDS <= Math.floor(Date.now() / 1000)) return false;
     const token = signSiteToken(siteIds, roles, userId, originalIat, continuingSessionVersion ?? currentVersion, sessionId);
 
     const cookieStore = await cookies();

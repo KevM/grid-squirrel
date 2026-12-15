@@ -97,10 +97,14 @@ function consentLoginOrigin(): string | undefined {
     }
 }
 
+/** The origin production Tesla sign-in must run on, or undefined outside production (or on unknown config). */
+export function productionLoginOrigin(): string | undefined {
+    return process.env.VERCEL_ENV === 'production' ? consentLoginOrigin() : undefined;
+}
+
 /** Do not create cookies on an alias and then send the callback to the canonical host. */
 export function productionLoginRedirect(request: NextRequest): URL | undefined {
-    if (process.env.VERCEL_ENV !== 'production') return undefined;
-    const origin = consentLoginOrigin();
+    const origin = productionLoginOrigin();
     if (!origin || request.nextUrl.origin === origin) return undefined;
     return new URL(request.nextUrl.pathname + request.nextUrl.search, origin);
 }

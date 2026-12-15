@@ -9,6 +9,7 @@ import { safeInternalPath, isIOSUserAgent } from './continue-logic';
 import { CameraScanInfographic } from './CameraScanInfographic';
 import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
 import { BRAND_NAME } from '@/lib/brand';
+import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 
 export const metadata: Metadata = { title: `Sign In to Continue | ${BRAND_NAME}` };
 
@@ -44,7 +45,9 @@ export default async function ContinuePage({
 
   const ua = (await headers()).get('user-agent');
   const ios = isIOSUserAgent(ua);
-  const signInHref = `/login?callback=${encodeURIComponent(target)}`;
+  // With accounts on, sign-in is by email (Tesla is a connection, offered from there).
+  const emailSignIn = accountsSignInEnabled();
+  const signInHref = `${emailSignIn ? '/sign-in' : '/login'}?callback=${encodeURIComponent(target)}`;
 
   return (
     <PageShell maxWidth="xl" fullHeight={false}>
@@ -52,10 +55,10 @@ export default async function ContinuePage({
         <div className="space-y-6">
           {/* Primary path: just sign in. */}
           <div className="space-y-2">
-            <a tabIndex={0} href={signInHref} className="block" aria-describedby="tesla-consent-note">
+            <a tabIndex={0} href={signInHref} className="block" aria-describedby={emailSignIn ? undefined : 'tesla-consent-note'}>
               <Button renderAs="span" className="w-full sm:w-auto">Sign in</Button>
             </a>
-            <TeslaConsentNote id="tesla-consent-note" />
+            {!emailSignIn && <TeslaConsentNote id="tesla-consent-note" />}
           </div>
 
           {/* Secondary: for folks who expected to already be signed in. */}

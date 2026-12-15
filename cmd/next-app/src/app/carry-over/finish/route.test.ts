@@ -114,6 +114,19 @@ describe('GET /carry-over/finish', () => {
         expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'accounts.carryover.rejected', { reason: 'nonce_mismatch' });
     });
 
+    it.each([
+        ['a HEAD request', {}, 'HEAD'],
+        ['a prefetch', { 'sec-purpose': 'prefetch' }, 'GET'],
+    ])('claims nothing for %s', async (_label, headers, method) => {
+        mocks.claimCarryover.mockResolvedValue(claimed());
+        const response = await GET(new NextRequest(`${NEW_HOST}/carry-over/finish?code=the-code`, {
+            method, headers: { ...headers, cookie: `${COOKIE_NAME}=${RAW_NONCE}` },
+        })) as Response;
+        expect(response.status).toBe(307);
+        expect(mocks.claimCarryover).not.toHaveBeenCalled();
+        expect(mocks.issueWebSession).not.toHaveBeenCalled();
+    });
+
     it('logs unknown for a request without a code', async () => {
         const response = await GET(new NextRequest(`${NEW_HOST}/carry-over/finish`));
         expect(response.headers.get('location')).toBe(`${NEW_HOST}/`);

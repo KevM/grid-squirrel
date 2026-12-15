@@ -1,7 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import {
-    CARRYOVER_NONCE_PATH, carryoverNext, carryoverNonceCookieName, carryoverRedirect, logCarryoverError,
+    carryoverNext, carryoverNonceCookieName, carryoverRedirect, clearCarryoverNonce, isSpeculativeCarryover,
+    logCarryoverError,
 } from '@/lib/accounts/carry-over';
 import { claimCarryover, hashCarryoverSecret } from '@/lib/accounts/session-carryover-repo';
 import { canonicalAppOrigin, isLegacyHostRequest, legacyAppOrigin } from '@/lib/domain-move';
@@ -24,14 +25,7 @@ function reject(reason: string): void {
 /** Redirects to `path`, clearing this flow's nonce cookie when its name is known. */
 function finish(request: NextRequest, canonical: string, path: string, nonceHash?: string): NextResponse {
     const response = carryoverRedirect(new URL(path, canonical));
-    if (nonceHash === undefined) return response;
-    response.cookies.set(carryoverNonceCookieName(nonceHash), '', {
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: isSecureRequest(request),
-        path: CARRYOVER_NONCE_PATH,
-        maxAge: 0,
-    });
+    if (nonceHash !== undefined) clearCarryoverNonce(response, carryoverNonceCookieName(nonceHash), isSecureRequest(request));
     return response;
 }
 
@@ -43,7 +37,7 @@ function finish(request: NextRequest, canonical: string, path: string, nonceHash
 async function handleGET(request: NextRequest): Promise<NextResponse> {
     const canonical = canonicalAppOrigin();
     if (!canonical || !legacyAppOrigin()) return carryoverRedirect(new URL('/', request.url));
-    if (isLegacyHostRequest(request)) return carryoverRedirect(new URL('/', canonical));
+    if (isLegacyHostRequest(request) || isSpeculativeCarryover(request)) return carryoverRedirect(new URL('/', canonical));
 
     const code = request.nextUrl.searchParams.get('code');
     if (!code) {

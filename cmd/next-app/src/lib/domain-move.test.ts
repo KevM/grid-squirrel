@@ -130,6 +130,36 @@ describe('legacyHostDecision', () => {
         });
     });
 
+    it.each(['//evil.example/phish', '/\\evil.example/phish'])(
+        'keeps a signed-out visit to %s on the canonical host (no open redirect)',
+        (path) => {
+            const decision = legacyHostDecision(oldHost(path, { headers: navigate }));
+            expect(decision.kind).toBe('redirect');
+            if (decision.kind !== 'redirect') return;
+            expect(decision.location.origin).toBe(NEW);
+            expect(decision.location.pathname).toBe('//evil.example/phish');
+        },
+    );
+
+    it('serves /login on the old host when production Tesla consent still runs there, so it cannot loop', () => {
+        env({ app: 'https://gridsquirrel.app', legacy: 'https://pwusage.fm.rodeo' });
+        vi.stubEnv('VERCEL_ENV', 'production');
+        vi.stubEnv('TESLA_CONSENT_APP', 'tesla:pwusage');
+        const request = new NextRequest('https://pwusage.fm.rodeo/login?callback=%2F');
+        expect(legacyHostDecision(request)).toEqual({ kind: 'serve' });
+    });
+
+    it('redirects /login from the old host once production Tesla consent runs on the new host', () => {
+        env({ app: 'https://gridsquirrel.app', legacy: 'https://pwusage.fm.rodeo' });
+        vi.stubEnv('VERCEL_ENV', 'production');
+        vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
+        const request = new NextRequest('https://pwusage.fm.rodeo/login?callback=%2F');
+        expect(legacyHostDecision(request)).toEqual({
+            kind: 'redirect',
+            location: new URL('https://gridsquirrel.app/login?callback=%2F'),
+        });
+    });
+
     it('uses next=/ when the path and query are longer than 3072 characters', () => {
         const longPath = `/history?q=${'a'.repeat(3100)}`;
         expect(legacyHostDecision(oldHost(longPath, { headers: withCookie }))).toEqual({

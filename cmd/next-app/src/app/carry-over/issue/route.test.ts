@@ -25,8 +25,8 @@ const NEW_HOST = 'https://beta.gridsquirrel.app';
 const OLD_HOST = 'https://pwusagebeta.fm.rodeo';
 const NONCE = 'a'.repeat(64);
 
-function get(url: string, headers: Record<string, string> = {}): Promise<Response> {
-    return GET(new NextRequest(url, { headers })) as Promise<Response>;
+function get(url: string, headers: Record<string, string> = {}, method = 'GET'): Promise<Response> {
+    return GET(new NextRequest(url, { headers, method })) as Promise<Response>;
 }
 
 describe('GET /carry-over/issue', () => {
@@ -67,6 +67,32 @@ describe('GET /carry-over/issue', () => {
         expect(response.headers.get('location')).toBe(`${NEW_HOST}/x`);
         expect(mocks.createCarryover).not.toHaveBeenCalled();
         expect(mocks.logEvent).toHaveBeenCalledWith('info', 'accounts.carryover.rejected', { reason: 'no_session' });
+    });
+
+    it('clears a dead site_auth cookie, so later old-host visits skip the carry-over round trip', async () => {
+        const response = await get(`${OLD_HOST}/carry-over/issue?nonce=${NONCE}&next=%2Fx`, { cookie: 'site_auth=revoked' });
+        expect(response.headers.get('location')).toBe(`${NEW_HOST}/x`);
+        const cleared = response.headers.getSetCookie().find(c => c.startsWith('site_auth=;'));
+        expect(cleared).toBeDefined();
+        expect(cleared).toMatch(/Max-Age=0/i);
+        expect(cleared).toMatch(/Path=\//i);
+    });
+
+    it('sets no cookie for a browser that had none', async () => {
+        const response = await get(`${OLD_HOST}/carry-over/issue?nonce=${NONCE}&next=%2Fx`);
+        expect(response.headers.get('set-cookie')).toBeNull();
+    });
+
+    it.each([
+        ['a HEAD request', {}, 'HEAD'],
+        ['a prefetch', { 'sec-purpose': 'prefetch' }, 'GET'],
+    ])('stores no code for %s', async (_label, headers, method) => {
+        mocks.getCurrentSession.mockResolvedValue({ id: 'user-1', sessionVersion: 7 });
+        const response = await get(`${OLD_HOST}/carry-over/issue?nonce=${NONCE}&next=%2Fx`,
+            { ...headers, cookie: 'site_auth=tok' }, method);
+        expect(response.headers.get('location')).toBe(`${NEW_HOST}/x`);
+        expect(mocks.createCarryover).not.toHaveBeenCalled();
+        expect(response.headers.get('set-cookie')).toBeNull();
     });
 
     it.each([

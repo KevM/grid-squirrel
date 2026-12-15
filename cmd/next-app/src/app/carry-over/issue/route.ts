@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth-checks';
 import { verifySiteToken } from '@/lib/auth-jwt';
-import { carryoverNext, carryoverRedirect, logCarryoverError } from '@/lib/accounts/carry-over';
+import { carryoverNext, carryoverRedirect, isSpeculativeCarryover, logCarryoverError } from '@/lib/accounts/carry-over';
 import { createCarryover } from '@/lib/accounts/session-carryover-repo';
 import { canonicalAppOrigin, CARRY_OVER_FINISH_PATH, isLegacyHostRequest, legacyAppOrigin } from '@/lib/domain-move';
 import { accountFingerprint, logEvent, observeRoute } from '@/lib/observability';
+import { isSecureRequest } from '@/lib/request-security';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,7 @@ async function handleGET(request: NextRequest): Promise<NextResponse> {
     if (!canonical || !legacyAppOrigin()) return carryoverRedirect(new URL(next, request.url));
 
     const nonce = request.nextUrl.searchParams.get('nonce') ?? '';
-    if (!isLegacyHostRequest(request) || !NONCE_HASH.test(nonce)) {
+    if (!isLegacyHostRequest(request) || !NONCE_HASH.test(nonce) || isSpeculativeCarryover(request)) {
         return carryoverRedirect(new URL(next, canonical));
     }
 
@@ -28,7 +29,14 @@ async function handleGET(request: NextRequest): Promise<NextResponse> {
         const session = await getCurrentSession();
         if (!session) {
             logEvent('info', 'accounts.carryover.rejected', { reason: 'no_session' });
-            return carryoverRedirect(new URL(next, canonical));
+            const response = carryoverRedirect(new URL(next, canonical));
+            // A signed-out or revoked cookie would send every later old-host visit round this loop again.
+            if (request.cookies.has('site_auth')) {
+                response.cookies.set('site_auth', '', {
+                    httpOnly: true, sameSite: 'lax', secure: isSecureRequest(request), path: '/', maxAge: 0,
+                });
+            }
+            return response;
         }
 
         // The session was just validated, so its token verifies; the sid and sign-in time ride along.

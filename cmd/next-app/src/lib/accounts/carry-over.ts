@@ -1,6 +1,6 @@
-import { NextResponse } from 'next/server';
+import { type NextRequest, NextResponse } from 'next/server';
 import { safeCallbackPath } from '@/lib/web-session';
-import { MAX_LOGIN_CALLBACK_LENGTH } from '@/lib/tesla-login-attempt';
+import { isLoginPrefetch, MAX_LOGIN_CALLBACK_LENGTH } from '@/lib/tesla-login-attempt';
 import { errorFields, logEvent } from '@/lib/observability';
 
 /**
@@ -9,10 +9,28 @@ import { errorFields, logEvent } from '@/lib/observability';
  * or clear one another's cookie.
  */
 export function carryoverNonceCookieName(nonceHash: string): string {
-    return `carryover_nonce_${nonceHash.slice(0, 8)}`;
+    return `${CARRYOVER_NONCE_PREFIX}${nonceHash.slice(0, 8)}`;
 }
 export const CARRYOVER_NONCE_PATH = '/carry-over';
 export const CARRYOVER_NONCE_MAX_AGE_SECONDS = 120;
+const CARRYOVER_NONCE_PREFIX = 'carryover_nonce_';
+/** More pending flows than any real tab restore; past it, start clears them instead of adding one (no 431s). */
+export const MAX_PENDING_CARRYOVER_NONCES = 5;
+
+/** Names of this browser's pending carry-over nonce cookies. */
+export function pendingCarryoverNonceNames(request: NextRequest): string[] {
+    return request.cookies.getAll().map(c => c.name).filter(name => name.startsWith(CARRYOVER_NONCE_PREFIX));
+}
+
+/** Expires a nonce cookie on the response. */
+export function clearCarryoverNonce(response: NextResponse, name: string, secure: boolean): void {
+    response.cookies.set(name, '', { httpOnly: true, sameSite: 'lax', secure, path: CARRYOVER_NONCE_PATH, maxAge: 0 });
+}
+
+/** A HEAD or speculative prefetch: it must not plant cookies, store codes or claim them. */
+export function isSpeculativeCarryover(request: NextRequest): boolean {
+    return request.method === 'HEAD' || isLoginPrefetch(request);
+}
 
 /** A same-site path no longer than the login callback cap, or `/`. Applied at every hop. */
 export function carryoverNext(value: string | null): string {

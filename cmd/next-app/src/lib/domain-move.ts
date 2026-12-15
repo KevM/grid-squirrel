@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { sameSitePath } from './safe-path';
-import { isLoginPrefetch, MAX_LOGIN_CALLBACK_LENGTH } from './tesla-login-attempt';
+import { isLoginPrefetch, MAX_LOGIN_CALLBACK_LENGTH, productionLoginOrigin } from './tesla-login-attempt';
 
 /** Carry-over pages on the new host. The old host serves the issue page itself so its redirect can finish. */
 export const CARRY_OVER_START_PATH = '/carry-over/start';
@@ -71,6 +71,17 @@ function isServedOnOldHost(pathname: string): boolean {
 }
 
 /**
+ * The same path and query on the canonical origin. Set as parts, never resolved as a relative URL:
+ * `//evil.example/x` would otherwise resolve to another host (an open redirect).
+ */
+function onCanonical(canonical: string, pathname: string, search: string): URL {
+    const url = new URL(canonical);
+    url.pathname = pathname;
+    url.search = search;
+    return url;
+}
+
+/**
  * How a request to the legacy host is routed while the domain move is active. Redirects use
  * only the configured canonical origin, never the request host.
  */
@@ -82,11 +93,16 @@ export function legacyHostDecision(request: NextRequest): LegacyHostDecision {
     if (isServedOnOldHost(pathname)) return { kind: 'serve' };
 
     const pathAndQuery = `${pathname}${search}`;
-    if (pathname === '/login') return { kind: 'redirect', location: new URL(pathAndQuery, canonical) };
+    if (pathname === '/login') {
+        // While production Tesla consent still runs on the old host, its /login would bounce straight back.
+        const loginOrigin = productionLoginOrigin();
+        if (loginOrigin && new URL(loginOrigin).host === request.nextUrl.host) return { kind: 'serve' };
+        return { kind: 'redirect', location: onCanonical(canonical, pathname, search) };
+    }
 
     if (isPageNavigation(request)) {
         if (!request.cookies.get('site_auth')?.value) {
-            return { kind: 'redirect', location: new URL(pathAndQuery, canonical) };
+            return { kind: 'redirect', location: onCanonical(canonical, pathname, search) };
         }
         const next = sameSitePath(pathAndQuery) && pathAndQuery.length <= MAX_LOGIN_CALLBACK_LENGTH
             ? encodeURIComponent(pathAndQuery)

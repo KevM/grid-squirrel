@@ -95,9 +95,9 @@ The proxy (`src/proxy.ts`) decides by request host. On the **new host**, nothing
 | `/api/*` (iOS API, TRMNL device endpoints, MCP, OAuth token, webhooks) | Served as today |
 | `/.well-known/*` (old Tesla app key, OAuth discovery) | Served as today |
 | `/auth/tesla-callback` | Served as today, so Tesla attempts in flight at the switch finish |
-| `/login` (web and iOS `mobile_challenge` logins) | 307 to the same path and query on the new host, before any cookie is set (generalises `productionLoginRedirect`), so the attempt cookie and Tesla's callback are on the same host |
+| `/login` (web and iOS `mobile_challenge` logins) | 307 to the same path and query on the new host, before any cookie is set (generalises `productionLoginRedirect`), so the attempt cookie and Tesla's callback are on the same host. Served on the old host instead while production `TESLA_CONSENT_APP` still runs there, so a rollback of that setting alone cannot loop |
 | Any other GET/HEAD page navigation, **with** a `site_auth` cookie | Carry-over (below) |
-| Any other GET/HEAD page navigation, **without** one | 307 to the same path and query on the new host |
+| Any other GET/HEAD page navigation, **without** one | 307 to the same path and query on the new host (set on the canonical origin as parts: `//host` paths cannot leave the site) |
 | Anything else (POST to a page, prefetch) | Served as today *(builder's call; nothing should send these after the switch)* |
 
 *(Builder's call: how "page navigation" is detected; `Sec-Fetch-Mode: navigate` / `Accept: text/html` and the
@@ -144,8 +144,13 @@ Details:
 - **Nonce cookie name** is per flow (`carryover_nonce_<first 8 hex of the hash>`) so tabs restored together do not clash.
 - **`next`** is a same-site path validated with `safeCallbackPath` at every hop, capped at the 3072 characters
   `/login` accepts.
-- **The old host's cookie stays.** Every later page visit to the old host repeats the carry-over (cheap, and old
-  bookmarks keep working). *(My call; clearing it would sign the old host out, which serves nothing anyway.)*
+- **A live old-host cookie stays; a dead one is cleared.** A valid old-host session keeps working, so every later
+  page visit repeats the carry-over (cheap, and old bookmarks keep working). When `/carry-over/issue` finds no valid
+  session it clears the old `site_auth` cookie, so a signed-out browser stops making the round trip.
+- **Pending nonce cap.** With 5 `carryover_nonce_*` cookies pending, start clears them and goes on signed out instead
+  of planting a sixth. `HEAD` and speculative prefetches to any carry-over route have no side effects.
+- **Carried-over session checks.** `issueWebSession` refuses (`stale_session`) a carried-over session whose account was
+  deactivated, whose `sid` was signed out, or that passed the 90-day cap during the code's lifetime.
 - **Rate.** One row per old-host page visit with a cookie; a visitor following a bookmark makes one. No new limit
   needed *(my call)*; `checkAuthRateLimit` is there if beta shows abuse.
 - Session method `'carry-over'` is added to `SessionMethod` so `auth.session.issued` says how the session began.
