@@ -568,8 +568,10 @@ Sign out everywhere — Route: `POST /api/auth/sign-out-everywhere`
 ### 6. Account deletion
 Page: `/account-delete` (signed-out visitors go through `/login?callback=/account-delete`;
 `/auth/tesla-callback` issues a `site_auth` cookie for that callback even when the
-account has 0 Powerwall sites; with `ACCOUNTS_SIGN_IN=on` only for an account with no confirmed
-email, and a confirmed account is sent to `/sign-in?callback=/account-delete` instead).
+account has 0 Powerwall sites; with `ACCOUNTS_SIGN_IN=on` only for an active account with no confirmed
+email: a confirmed or inactive account is sent to `/sign-in?callback=/account-delete` instead, and the callback
+passes `createAccount: false`, so a Tesla login with no account creates nothing and lands on
+`/account-delete/done?reason=no-account`, which says there is nothing to delete).
 Route: `DELETE /api/user`
 - Requires an authenticated user and `{ "confirm": "DELETE", "deleteSiteIds": [...] }`
   (`deleteSiteIds` is optional: shared sites to delete for every member instead of just leaving; default is leave), with the same
@@ -684,9 +686,11 @@ count. Off, only `tesla-reconnect` (and signed-out/expired) exist.
 Tesla is never a way to sign in on the web: `/login` records the signed-in account in the attempt cookie
 (`connectUserId`), and `/auth/tesla-callback` connects only if that same account is still signed in (signed out
 or swapped mid-flow: back to `/account`, nothing exchanged). An attempt with no bound account (or a legacy
-attempt) goes to `/sign-in` before the code is exchanged, unless it is a signed-out `/account-delete`, which
-signs in only an account with no confirmed email. Rejections log
-`tesla.sign-in.web-rejected { loginId, reason: session_changed | not_a_connect | confirmed_account }`.
+attempt) goes to `/sign-in` before the code is exchanged, unless it is a signed-out `/account-delete` (see
+section 6). These rules apply only to a callback that matches its attempt: one with no matching attempt
+(expired, lost, forged) or a native `v2.m.` one still ends as `state-mismatch` (401, or the app's callback).
+Rejections log `tesla.sign-in.web-rejected { loginId, reason: session_changed | not_a_connect |
+confirmed_account | inactive_account | no_account }`.
 `/oauth/authorize` shows an email card (`/sign-in?callback=<authorize path>`) when signed out or expired, and
 `SignInRequired` for the other reasons; off, it keeps "Continue with Tesla". The emailed link carries no
 callback, so both email flows remember it in a 15-minute httpOnly cookie (`email-callback-cookie.ts`):

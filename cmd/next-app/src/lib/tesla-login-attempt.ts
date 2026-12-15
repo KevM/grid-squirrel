@@ -69,8 +69,11 @@ export function readLoginAttempt(value: string | undefined): TeslaLoginAttempt |
     }
 }
 
+/** The longest return path a sign-in keeps (an `/oauth/authorize` URL with long client parameters fits). */
+export const MAX_LOGIN_CALLBACK_LENGTH = 3072;
+
 export function safeLoginCallback(callback: string | null): string | undefined {
-    return callback && callback.length <= 3072 && callback.startsWith('/')
+    return callback && callback.length <= MAX_LOGIN_CALLBACK_LENGTH && callback.startsWith('/')
         && !callback.startsWith('//') && !/[\\\x00-\x20\x7f]/.test(callback) ? callback : undefined;
 }
 

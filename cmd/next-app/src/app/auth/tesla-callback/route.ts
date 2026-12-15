@@ -123,14 +123,17 @@ async function handleGET(request: NextRequest) {
         return mobileFailure('invalid_login_attempt') ?? NextResponse.json({ error: 'Invalid mobile login attempt' }, { status: 401 });
     }
 
+    const connectUserId = scoped ? attempt?.connectUserId : undefined;
     // Switch on, Tesla is never a way to sign in on the web. A web attempt is either a connect, bound
     // at /login to the account that started it (which must still be the signed-in account), or a
     // signed-out account deletion, which may only reach an account with no confirmed email (checked
     // after the callback). Anything else stops here, before the code is exchanged. Mobile logins and
-    // the switch-off path never read the session, so they behave exactly as before.
-    const webAccounts = accountsSignInEnabled() && !hasMobileCookies;
-    const connectUserId = scoped ? attempt?.connectUserId : undefined;
-    const rejectWebAttempt = (reason: 'session_changed' | 'not_a_connect' | 'confirmed_account', to: string): never => {
+    // the switch-off path never read the session, so they behave exactly as before. A callback with no
+    // matching attempt (expired, lost or forged), or a native one whose cookie is gone, is not judged
+    // here: it falls through to `state-mismatch`, which closes an app sheet or answers 401.
+    const webAccounts = accountsSignInEnabled() && !hasMobileCookies && continuityHolds && !isMobileAttemptState(state);
+    const deletingSignedOut = webAccounts && !connectUserId && savedCallback === '/account-delete';
+    const rejectWebAttempt = (reason: 'session_changed' | 'not_a_connect' | 'confirmed_account' | 'inactive_account' | 'no_account', to: string): never => {
         logEvent('warn', 'tesla.sign-in.web-rejected', { loginId: attempt?.loginId, reason });
         clearAttempt();
         redirect(to);
@@ -165,7 +168,8 @@ async function handleGET(request: NextRequest) {
             savedNonce: savedNonce || '',
             callbackUrl,
             teslaApp,
-            ...(connectingFrom ? { createAccount: connectingFrom.isEmpty } : {}),
+            // A connect creates an account only for an empty signed-in one; deleting never creates one.
+            ...(connectingFrom ? { createAccount: connectingFrom.isEmpty } : deletingSignedOut ? { createAccount: false } : {}),
         });
     } catch (error) {
         if (!hasMobileCookies) throw error;
@@ -221,6 +225,10 @@ async function handleGET(request: NextRequest) {
     if (result.status === 'no-energy-products' && connectingFrom) {
         return refuseConnect({ reason: 'no_energy_products' });
     }
+    if (result.status === 'no-account' && deletingSignedOut) {
+        // No account for this Tesla login, so there is nothing to delete.
+        return rejectWebAttempt('no_account', '/account-delete/done?reason=no-account');
+    }
     if (result.status === 'no-account') {
         // Defensive fallback: `createAccount: false` is only passed when connecting, which
         // is handled above, so a plain sign-in should never get here.
@@ -273,10 +281,11 @@ async function handleGET(request: NextRequest) {
             });
             clearConnectNotice(cookieStore);
         }
-        if (webAccounts && !connectingFrom) {
-            // Signed-out account deletion: a confirmed account deletes itself after signing in by email.
+        if (deletingSignedOut) {
+            // A confirmed account deletes itself after signing in by email; an inactive one gets no session.
             const resolved = await getConnectAccountSummary(result.userId);
-            if (!resolved || resolved.confirmedEmail) return rejectWebAttempt('confirmed_account', signInFor('/account-delete'));
+            if (!resolved?.isActive) return rejectWebAttempt('inactive_account', signInFor('/account-delete'));
+            if (resolved.confirmedEmail) return rejectWebAttempt('confirmed_account', signInFor('/account-delete'));
         }
         await new HistoryOnboardingRepo().resumePausedForUser(sessionUserId).catch(() => 0);
         if (mobileAttemptId && mobileChallenge && mobileState) {

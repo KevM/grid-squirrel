@@ -222,8 +222,15 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Passkey tables agains
         });
 
         it('has an index on expires_at', async () => {
+            // Reads the catalogs directly: pg_indexes calls pg_get_indexdef(), which can fail on another
+            // test file's index while its schema is being dropped in parallel.
             const { rows } = await pool.query(
-                `SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND tablename = 'WebAuthnChallenge' AND indexdef LIKE '%(expires_at)%'`, [SCHEMA]);
+                `SELECT 1 FROM pg_index i
+                   JOIN pg_class t ON t.oid = i.indrelid
+                   JOIN pg_namespace n ON n.oid = t.relnamespace
+                   JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = i.indkey[0]
+                  WHERE n.nspname = $1 AND t.relname = 'WebAuthnChallenge' AND i.indnatts = 1 AND a.attname = 'expires_at'`,
+                [SCHEMA]);
             expect(rows).toHaveLength(1);
         });
 

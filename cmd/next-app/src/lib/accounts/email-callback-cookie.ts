@@ -1,5 +1,6 @@
 import type { NextRequest, NextResponse } from 'next/server';
 import { isSecureRequest } from '@/lib/request-security';
+import { MAX_LOGIN_CALLBACK_LENGTH } from '@/lib/tesla-login-attempt';
 import { safeCallbackPath } from '@/lib/web-session';
 
 /** Where an email sign-in returns after the emailed link is opened (the link carries no callback). */
@@ -10,16 +11,14 @@ export const EMAIL_CHANGE_CALLBACK_COOKIE = 'email_change_callback';
 type CallbackCookie = typeof SIGN_IN_CALLBACK_COOKIE | typeof EMAIL_CHANGE_CALLBACK_COOKIE;
 
 const CALLBACK_COOKIE_SECONDS = 15 * 60;
-/** A callback path longer than this is not one we issued. */
-const MAX_CALLBACK_LENGTH = 512;
 
 function cookieOptions(request: NextRequest, maxAge: number) {
     return { httpOnly: true, secure: isSecureRequest(request), maxAge, path: '/', sameSite: 'lax' } as const;
 }
 
-/** Saves a safe same-site callback for 15 minutes; anything else clears a previously saved one. */
+/** Saves a safe same-site callback (up to the length /login accepts) for 15 minutes; anything else clears a saved one. */
 export function setEmailCallbackCookie(response: NextResponse, request: NextRequest, name: CallbackCookie, callback: unknown): NextResponse {
-    const path = typeof callback === 'string' && callback.length <= MAX_CALLBACK_LENGTH ? safeCallbackPath(callback) : null;
+    const path = typeof callback === 'string' && callback.length <= MAX_LOGIN_CALLBACK_LENGTH ? safeCallbackPath(callback) : null;
     if (!path) return clearEmailCallbackCookie(response, request, name);
     response.cookies.set(name, path, cookieOptions(request, CALLBACK_COOKIE_SECONDS));
     return response;

@@ -93,6 +93,15 @@ describe('POST /api/account/email', () => {
             value: '/oauth/authorize?client_id=x&state=y', httpOnly: true, maxAge: 900, path: '/', sameSite: 'lax' });
     });
 
+    it('keeps a long /oauth/authorize return path (up to the 3072 characters /login accepts)', async () => {
+        const callback = `/oauth/authorize?client_id=${'c'.repeat(600)}&state=${'s'.repeat(2000)}`;
+        const response = await POST(post({ email: 'new@example.com', callback }));
+        expect(response.cookies.get('email_change_callback')?.value).toBe(callback);
+
+        const tooLong = await POST(post({ email: 'new@example.com', callback: `/x?${'a'.repeat(3072)}` }));
+        expect(tooLong.cookies.get('email_change_callback')).toMatchObject({ value: '', maxAge: 0 });
+    });
+
     it.each([undefined, '//evil.example.com'])('clears a saved callback when the new one is %s', async callback => {
         const request = post({ email: 'new@example.com', callback });
         request.cookies.set('email_change_callback', '/site/old');
