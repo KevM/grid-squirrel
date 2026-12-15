@@ -21,7 +21,7 @@ vi.mock('@/lib/reauth', () => ({ resolveReauthReason: mocks.resolveReauthReason 
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
 vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getById = mocks.getById; } }));
 
-import AccountPage from './page';
+import AccountPage, { metadata } from './page';
 
 afterEach(() => {
     cleanup();
@@ -96,4 +96,8 @@ describe('/account', () => {
         expect(screen.queryByRole('heading', { name: 'Passkeys' })).toBeNull();
         expect(mocks.listPasskeySummaries).not.toHaveBeenCalled();
     });
+});
+
+it('keeps the page out of search indexes', () => {
+    expect(metadata.robots).toEqual({ index: false, follow: false });
 });

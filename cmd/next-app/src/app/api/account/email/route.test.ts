@@ -37,6 +37,15 @@ describe('POST /api/account/email', () => {
     });
     afterEach(() => vi.unstubAllEnvs());
 
+    it('fails before writes when the production email origin is missing', async () => {
+        vi.stubEnv('NODE_ENV', 'production');
+        vi.stubEnv('NEXT_PUBLIC_APP_URL', '');
+        const response = await POST(post({ email: 'new@example.com' }));
+        expect(response.status).toBe(503);
+        expect(await response.json()).toEqual({ error: 'temporarily_unavailable' });
+        expect(mocks.startEmailChallenge).not.toHaveBeenCalled();
+    });
+
     it('returns 404 when the switch is off', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', '');
         expect((await POST(post({ email: 'new@example.com' }))).status).toBe(404);

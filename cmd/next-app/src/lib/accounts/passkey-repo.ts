@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { AuthenticatorTransportFuture } from '@simplewebauthn/server';
 import { pool } from '@/lib/db';
-import { beginTransaction } from '@/lib/pg-transaction';
+import { beginTransaction, tryRollback } from '@/lib/pg-transaction';
 
 export const MAX_PASSKEYS_PER_ACCOUNT = 20;
 
@@ -39,13 +39,22 @@ interface PasskeyRow {
     backed_up: boolean;
 }
 
+// Transport hints are unsigned client data. Keep only known values, once each.
+const TRANSPORTS: AuthenticatorTransportFuture[] = ['ble', 'cable', 'hybrid', 'internal', 'nfc', 'smart-card', 'usb'];
+
+function sanitizeTransports(value: unknown): AuthenticatorTransportFuture[] | undefined {
+    if (!Array.isArray(value)) return undefined;
+    const hints = TRANSPORTS.filter(transport => value.includes(transport));
+    return hints.length ? hints : undefined;
+}
+
 function toStored(row: PasskeyRow): StoredPasskey {
     return {
         id: row.id,
         userId: row.user_id,
         publicKey: new Uint8Array(row.public_key),
         counter: Number(row.counter),
-        transports: row.transports ? (row.transports as AuthenticatorTransportFuture[]) : undefined,
+        transports: sanitizeTransports(row.transports),
         backedUp: row.backed_up,
     };
 }
@@ -80,6 +89,7 @@ export async function insertPasskey(input: {
     backedUp: boolean;
 }): Promise<{ id: string; createdAt: Date } | 'passkey_limit' | null> {
     const client = await pool.connect();
+    let discardClient = false;
     try {
         await beginTransaction(client, 'ISOLATION LEVEL READ COMMITTED');
         // Count in a fresh statement after the lock. A concurrent registration may
@@ -103,14 +113,14 @@ export async function insertPasskey(input: {
              ON CONFLICT (id) DO NOTHING
              RETURNING id, created_at`,
             [input.id, input.userId, Buffer.from(input.publicKey), input.counter,
-                input.transports ? [...input.transports] : null, input.backedUp]);
+                sanitizeTransports(input.transports) ?? null, input.backedUp]);
         await client.query('COMMIT');
         return rows[0] ? { id: rows[0].id, createdAt: rows[0].created_at } : null;
     } catch (error) {
-        await client.query('ROLLBACK');
+        discardClient = !(await tryRollback(client));
         throw error;
     } finally {
-        client.release();
+        client.release(discardClient);
     }
 }
 
@@ -121,10 +131,11 @@ export async function deletePasskey(userId: string, id: string): Promise<boolean
 }
 
 export async function recordPasskeyUse(key: Pick<StoredPasskey, 'id' | 'userId' | 'publicKey'>, counter: number): Promise<boolean> {
-    // The counter only moves forward (GREATEST); a synced passkey that stays at 0 still gets its last use stamped.
+    // Recheck under the row lock after verification. Synced passkeys may report zero on every use.
     const result = await pool.query(
-        `UPDATE "Passkey" SET counter = GREATEST(counter, $2), last_used_at = now()
-         WHERE id = $1 AND user_id = $3 AND public_key = $4`,
+        `UPDATE "Passkey" SET counter = $2, last_used_at = now()
+         WHERE id = $1 AND user_id = $3 AND public_key = $4
+           AND (counter < $2 OR (counter = 0 AND $2 = 0))`,
         [key.id, counter, key.userId, Buffer.from(key.publicKey)]);
     return (result.rowCount ?? 0) > 0;
 }

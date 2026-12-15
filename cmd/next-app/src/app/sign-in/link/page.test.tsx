@@ -9,7 +9,7 @@ vi.mock('next/navigation', () => ({
     useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
 
-import LinkPage from './page';
+import LinkPage, { metadata } from './page';
 
 const fetchMock = vi.fn(async () => new Response(JSON.stringify({ next: '/account' }), { status: 200 }));
 
@@ -52,4 +52,8 @@ describe('/sign-in/link', () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
         await expect(LinkPage({ searchParams: Promise.resolve({ c: 'a', t: 'b' }) })).rejects.toThrow('NEXT_NOT_FOUND');
     });
+});
+
+it('keeps the page out of search indexes', () => {
+    expect(metadata.robots).toEqual({ index: false, follow: false });
 });

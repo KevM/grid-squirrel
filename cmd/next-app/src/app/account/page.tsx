@@ -20,7 +20,10 @@ import { UserRepo } from '@/lib/user-repo';
 
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = { title: `Sign-in and email | ${BRAND_NAME}` };
+export const metadata: Metadata = {
+    title: `Sign-in and email | ${BRAND_NAME}`,
+    robots: { index: false, follow: false },
+};
 
 export default observePage('/account', async function AccountPage() {
     if (!accountsSignInEnabled()) notFound();

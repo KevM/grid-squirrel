@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accountEmailOrigin } from '@/lib/accounts/account-email-origin';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { MAX_EMAIL_LENGTH, startEmailChallenge } from '@/lib/accounts/email-sign-in-service';
 import { requestIp } from '@/lib/auth-rate-limit';
@@ -23,6 +24,9 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     if (!accountsSignInEnabled()) return new NextResponse(null, { status: 404 });
     if (isCrossOriginRequest(request)) return json({ error: 'forbidden' }, 403);
 
+    const appUrl = accountEmailOrigin(request);
+    if (!appUrl) return json({ error: 'temporarily_unavailable' }, 503);
+
     const user = await getCurrentUser();
     if (!user) return json({ error: 'unauthorized' }, 401);
 
@@ -40,7 +44,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
         email,
         userId: user.id,
         ip: requestIp(request),
-        appUrl: new URL(process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin).origin,
+        appUrl,
     });
     switch (result.status) {
         case 'invalid_email': return json({ error: 'invalid_email' }, 400);

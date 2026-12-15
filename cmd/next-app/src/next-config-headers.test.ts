@@ -50,4 +50,15 @@ describe('next.config security headers', () => {
         }
         expect('camera-scan-steps.png').not.toMatch(pattern);
     });
+
+    it.each(['/sign-in/:path*', '/account/:path*'])('blocks framing and referrer leaks on %s', async source => {
+        const rules = (await nextConfig.headers?.()) ?? [];
+        expect(rules.find(rule => rule.source === source)?.headers).toEqual(expect.arrayContaining([
+            { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+            { key: 'X-Frame-Options', value: 'DENY' },
+            { key: 'Referrer-Policy', value: 'no-referrer' },
+        ]));
+        // After the site-wide rule, so its referrer policy wins here.
+        expect(rules.findIndex(rule => rule.source === source)).toBeGreaterThan(rules.findIndex(rule => rule.source === '/:path*'));
+    });
 });

@@ -1,6 +1,6 @@
 # Email (Resend)
 
-Outbound email for sign-in codes, email change confirmations, and occasional announcements. Code: `cmd/next-app/src/lib/email/`.
+Outbound email for sign-in codes, email change confirmations, passkey registration alerts, and occasional announcements. Code: `cmd/next-app/src/lib/email/`.
 
 ## Sender
 
@@ -11,6 +11,7 @@ Outbound email for sign-in codes, email change confirmations, and occasional ann
 
 | Variable | Set in | Notes |
 | --- | --- | --- |
+| `NEXT_PUBLIC_APP_URL` | Vercel Production and Preview | Canonical HTTPS origin for that deployment. Missing or invalid values cause account email requests to return 503. |
 | `RESEND_API_KEY` | Vercel Production and Preview | Sending-only, domain-restricted key. The only Resend key on Vercel. A full-access key never goes on Vercel. |
 | `RESEND_WEBHOOK_SECRET` | Vercel Production only | Signing secret of the Resend webhook below. Beta sends too little to need one. Unset means the endpoint answers 503, so Resend retries. |
 | `RESEND_FULL_ACCESS_KEY` | GitHub Actions secret only | Full-access key for the contact sync. Never on Vercel. |

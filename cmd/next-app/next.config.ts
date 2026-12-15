@@ -23,6 +23,10 @@ const nextConfig: NextConfig = {
     const svgSandbox = [
       { key: 'Content-Security-Policy', value: "default-src 'none'; style-src 'unsafe-inline'; sandbox" },
     ];
+    const denyFraming = [
+      { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+      { key: 'X-Frame-Options', value: 'DENY' },
+    ];
     return [
       // Baseline for every response. First, so a later path-specific rule can override it.
       // The referrer policy keeps query strings (?callback=, ?to=, OAuth params) off other sites.
@@ -40,13 +44,13 @@ const nextConfig: NextConfig = {
       // OAuth consent: a signed-in user is one click from granting access, so no
       // other site may frame these pages (clickjacking). X-Frame-Options covers
       // browsers that predate CSP frame-ancestors.
-      {
-        source: '/oauth/:path*',
-        headers: [
-          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
-          { key: 'X-Frame-Options', value: 'DENY' },
-        ],
-      },
+      { source: '/oauth/:path*', headers: denyFraming },
+      // Sign-in links carry a one-time token in the URL. After the baseline rule, so
+      // no-referrer overrides its referrer policy here.
+      ...['/sign-in/:path*', '/account/:path*'].map(source => ({
+        source,
+        headers: [...denyFraming, { key: 'Referrer-Policy', value: 'no-referrer' }],
+      })),
       // Brand art and favicons are not content-hashed, so not immutable: a day fresh, then
       // revalidated in the background, keeps repeat page loads off the network.
       { source: '/brand/:path*', headers: dayCache },

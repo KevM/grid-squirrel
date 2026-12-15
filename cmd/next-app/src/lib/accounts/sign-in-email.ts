@@ -60,13 +60,30 @@ export function buildEmailChangedNotice(input: { appUrl: string }): ChallengeEma
         '',
         input.appUrl,
     ];
+    return securityNotice('Your Grid Squirrel email was changed', lines);
+}
+
+export function buildPasskeyAddedNotice(origin: string): ChallengeEmail {
+    const subject = 'A passkey was added to your Grid Squirrel account';
+    return securityNotice(subject, [
+        subject + '.',
+        '',
+        'If you added it, you can ignore this email.',
+        'If you didn’t, remove the unfamiliar passkey from your account right away.',
+        origin + '/account',
+        '',
+        `If you need help, write to ${SUPPORT_EMAIL}.`,
+    ]);
+}
+
+function securityNotice(subject: string, lines: string[]): ChallengeEmail {
     const html = lines
         .filter((line) => line !== '')
         .map((line) => `<p>${escapeHtml(line)}</p>`)
         .join('\n');
 
     return {
-        subject: 'Your Grid Squirrel email was changed',
+        subject,
         text: lines.join('\n'),
         html,
     };

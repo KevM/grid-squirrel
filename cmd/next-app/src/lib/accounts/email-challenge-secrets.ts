@@ -19,5 +19,5 @@ export function generateChallengeSecrets(): ChallengeSecrets {
  * the key is AUTH_SECRET, so the hash is useless to anyone who reads the table alone.
  */
 export function hashChallengeSecret(challengeId: string, secret: string): string {
-    return createHmac('sha256', getAuthSecret()).update(`${challengeId}:${secret}`).digest('hex');
+    return createHmac('sha256', getAuthSecret()).update(`email-challenge:${challengeId}:${secret}`).digest('hex');
 }

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
         createWebAuthnChallenge: vi.fn(),
         consumeWebAuthnChallenge: vi.fn(),
     },
+    sendEmail: vi.fn(),
     issueWebSession: vi.fn(),
     logEvent: vi.fn(),
 }));
@@ -26,6 +27,7 @@ vi.mock('@simplewebauthn/server', () => ({
     generateAuthenticationOptions: mocks.generateAuthenticationOptions,
     verifyAuthenticationResponse: mocks.verifyAuthenticationResponse,
 }));
+vi.mock('@/lib/email/send-email', () => ({ sendEmail: mocks.sendEmail }));
 vi.mock('./passkey-repo', () => mocks.repo);
 vi.mock('@/lib/web-session', () => ({ issueWebSession: mocks.issueWebSession }));
 vi.mock('@/lib/observability', async (importOriginal) => ({
@@ -51,6 +53,7 @@ function failedReasons(): string[] {
 describe('passkey service', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.sendEmail.mockResolvedValue({ status: 'sent' });
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
         mocks.repo.getPasskeyAccountState.mockResolvedValue(goodAccount);
@@ -121,6 +124,25 @@ describe('passkey service', () => {
                 id: 'cred-2', userId: 'u1', publicKey: new Uint8Array([9]), counter: 0, transports: ['usb'], backedUp: true,
             });
             expect(mocks.logEvent).toHaveBeenCalledWith('info', 'auth.passkey.registered', expect.any(Object));
+            expect(mocks.sendEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+                to: goodAccount.email, category: 'passkey_added',
+                text: expect.stringContaining('https://app.example.com/account'),
+                html: expect.stringContaining('https://app.example.com/account'),
+            }));
+            expect(JSON.stringify(mocks.sendEmail.mock.calls)).not.toContain('cred-2');
+        });
+
+        it.each(['quota_exceeded', 'failed', 'error'])('keeps the passkey if its notice fails (%s)', async outcome => {
+            mocks.verifyRegistrationResponse.mockResolvedValue({
+                verified: true, registrationInfo: { credential: stored, credentialBackedUp: true },
+            });
+            mocks.repo.insertPasskey.mockResolvedValue({ id: stored.id, createdAt: new Date() });
+            if (outcome === 'error') mocks.sendEmail.mockRejectedValueOnce(new Error(goodAccount.email));
+            else mocks.sendEmail.mockResolvedValueOnce({ status: outcome });
+
+            expect(await finishRegistration({ userId: 'u1', challengeId: 'c1', response })).toMatchObject({ status: 'ok' });
+            expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'auth.passkey.notice-failed', { outcome });
+            expect(JSON.stringify(mocks.logEvent.mock.calls)).not.toContain(goodAccount.email);
         });
 
         it('reports the cap if another registration took the last slot', async () => {
@@ -130,6 +152,7 @@ describe('passkey service', () => {
             mocks.repo.insertPasskey.mockResolvedValue('passkey_limit');
             expect(await finishRegistration({ userId: 'u1', challengeId: 'c1', response }))
                 .toEqual({ status: 'passkey_limit' });
+            expect(mocks.sendEmail).not.toHaveBeenCalled();
             expect(mocks.logEvent).not.toHaveBeenCalled();
         });
 

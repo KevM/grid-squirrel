@@ -118,22 +118,32 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Passkey tables agains
         expect((await pool.query(`SELECT 1 FROM "WebAuthnChallenge"`)).rowCount).toBe(0);
     });
 
-    it('only moves the counter forward but still records the use', async () => {
-        await insertPasskey({ ...passkey('cred-a'), counter: 10 });
-
-        await recordPasskeyUse(passkey('cred-a'), 4);
-        expect((await getPasskey('cred-a'))?.counter).toBe(10);
-        expect((await listPasskeySummaries('u1'))[0].lastUsedAt).toBeInstanceOf(Date);
-
-        await recordPasskeyUse(passkey('cred-a'), 11);
-        expect((await getPasskey('cred-a'))?.counter).toBe(11);
+    it('stores only distinct known transport hints and filters older rows on read', async () => {
+        const transports = ['internal', 'invalid', 'internal', 'usb'];
+        await insertPasskey({ ...passkey('cred-a'), transports });
+        expect((await pool.query('SELECT transports FROM "Passkey"')).rows[0].transports).toEqual(['internal', 'usb']);
+        await pool.query('UPDATE "Passkey" SET transports = $1', [transports]);
+        expect((await getPasskey('cred-a'))?.transports).toEqual(['internal', 'usb']);
     });
 
-    it('records a use for a synced passkey whose counter stays at 0', async () => {
-        await insertPasskey({ ...passkey('cred-a'), counter: 0 });
+    it('rejects stale counters without stamping last use and accepts a concurrent increment only once', async () => {
+        const key = { ...passkey('cred-a'), counter: 10 };
+        await insertPasskey(key);
+        expect(await recordPasskeyUse(key, 4)).toBe(false);
+        expect(await recordPasskeyUse(key, 10)).toBe(false);
+        expect((await listPasskeySummaries('u1'))[0].lastUsedAt).toBeNull();
 
-        await recordPasskeyUse(passkey('cred-a'), 0);
+        const attempts = await Promise.all([recordPasskeyUse(key, 11), recordPasskeyUse(key, 11)]);
+        expect(attempts.filter(Boolean)).toHaveLength(1);
+        expect((await getPasskey('cred-a'))?.counter).toBe(11);
+        expect((await listPasskeySummaries('u1'))[0].lastUsedAt).toBeInstanceOf(Date);
+    });
 
+    it('records repeated uses for a synced passkey whose counter stays at 0', async () => {
+        const key = { ...passkey('cred-a'), counter: 0 };
+        await insertPasskey(key);
+        expect(await recordPasskeyUse(key, 0)).toBe(true);
+        expect(await recordPasskeyUse(key, 0)).toBe(true);
         expect((await listPasskeySummaries('u1'))[0].lastUsedAt).toBeInstanceOf(Date);
     });
 

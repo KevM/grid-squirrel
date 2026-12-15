@@ -12,7 +12,10 @@ import { resolveReauthReason } from '@/lib/reauth';
 
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = { title: `Use a passkey | ${BRAND_NAME}` };
+export const metadata: Metadata = {
+    title: `Use a passkey | ${BRAND_NAME}`,
+    robots: { index: false, follow: false },
+};
 
 export default async function PasskeyOfferPage({
     searchParams,

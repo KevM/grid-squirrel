@@ -615,11 +615,13 @@ every route above answer 404. Production stays off until launch. Tesla sign-in i
 
 **Challenge.** `POST /api/auth/email/start` emails one link and one six-digit code for the same challenge.
 Valid 15 minutes, single use (one conditional `UPDATE`). Both secrets are stored only as HMAC-SHA256
-hashes keyed with `AUTH_SECRET`. The fifth wrong code immediately returns `too_many_attempts` and ends the challenge.
+hashes of `email-challenge:<challengeId>:<secret>` keyed with `AUTH_SECRET`. The fifth wrong code immediately returns `too_many_attempts` and ends the challenge.
 The database counts guesses under a row lock. The link opens `/sign-in/link`, which waits for a button press before it consumes anything
 (why: `DesignDecisions.md` "Accounts: `tesla_email` apart from `User.email`, and sign-in links that need a button"). An `email_change` challenge carries
 `&p=change` in its link. Both the update and the status lookup require the original purpose and account.
 A mismatch reads as unknown and leaves the challenge and its attempt count untouched.
+Deployed email links require a configured HTTPS `NEXT_PUBLIC_APP_URL`. Sign-in and account pages
+block framing and omit the referrer on outgoing requests.
 
 **Limits** (fixed one-hour windows, counted per hashed subject in `"AuthRateLimit"`; `src/lib/auth-rate-limit.ts`):
 5 sign-in or change emails per address, 20 per IP, 30 code checks per IP, 60 passkey sign-in option
@@ -650,7 +652,10 @@ bound to the RP ID (beta: its own host; production: the launch host). Only an ac
 can register one. Each account can store up to 20 passkeys. We store the public key, counter and dates.
 Sign-in failures (unknown credential, bad challenge, bad signature, unusable account) look identical to
 the client. A credential removed before the last-use update cannot start a session. Passkeys can be
-removed on `/account` and email sign-in keeps working.
+removed on `/account` and email sign-in keeps working. The database requires the counter to advance
+unless both values are zero. Registration sends a security notice to the confirmed address.
+Signing out everywhere expires pending passkey registrations and email changes in the same statement
+that revokes sessions. Existing passkeys stay registered.
 
 **Email change.** Starting a new change expires the same account’s earlier pending changes, including
 their links. Sign-in challenges stay valid. The code goes to the new address. Only an active account

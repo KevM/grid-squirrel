@@ -18,7 +18,7 @@ vi.mock('next/headers', () => ({ headers: async () => ({ get: () => mocks.host()
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: mocks.resolveReauthReason }));
 vi.mock('@simplewebauthn/browser', () => ({ startRegistration: mocks.startRegistration, startAuthentication: vi.fn() }));
 
-import PasskeyOfferPage from './page';
+import PasskeyOfferPage, { metadata } from './page';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
@@ -103,4 +103,8 @@ describe('/account/passkey-offer', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
         await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/account'));
     });
+});
+
+it('keeps the page out of search indexes', () => {
+    expect(metadata.robots).toEqual({ index: false, follow: false });
 });

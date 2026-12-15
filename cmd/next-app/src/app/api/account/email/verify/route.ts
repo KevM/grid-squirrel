@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { confirmEmailForAccount } from '@/lib/accounts/account-for-email';
+import { accountEmailOrigin } from '@/lib/accounts/account-email-origin';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { consumeEmailChallenge } from '@/lib/accounts/email-challenge-repo';
 import { parseChallengeProof } from '@/lib/accounts/parse-challenge-proof';
@@ -39,6 +40,9 @@ async function notifyPreviousAddress(previousEmail: string, appUrl: string): Pro
 async function handlePOST(request: NextRequest): Promise<NextResponse> {
     if (!accountsSignInEnabled()) return new NextResponse(null, { status: 404 });
     if (isCrossOriginRequest(request)) return json({ error: 'forbidden' }, 403);
+
+    const appUrl = accountEmailOrigin(request);
+    if (!appUrl) return json({ error: 'temporarily_unavailable' }, 503);
 
     const user = await getCurrentUser();
     if (!user) return json({ error: 'unauthorized' }, 401);
@@ -93,7 +97,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     logEvent('info', 'auth.email.changed', { hadPrevious, proof: proof.kind, account });
     // Re-confirming the same address changes nothing, so there is nobody to warn.
     if (confirmed.previousEmail && normalizeEmailAddress(confirmed.previousEmail) !== normalizeEmailAddress(consumed.email)) {
-        await notifyPreviousAddress(confirmed.previousEmail, new URL(process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin).origin);
+        await notifyPreviousAddress(confirmed.previousEmail, appUrl);
     }
     return json({ next: '/account' });
 }

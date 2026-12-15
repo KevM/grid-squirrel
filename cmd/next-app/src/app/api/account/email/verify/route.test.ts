@@ -51,6 +51,18 @@ describe('POST /api/account/email/verify', () => {
     });
     afterEach(() => vi.unstubAllEnvs());
 
+    it('fails before writes when the production email origin is missing', async () => {
+        vi.stubEnv('NODE_ENV', 'production');
+        vi.stubEnv('NEXT_PUBLIC_APP_URL', '');
+        const response = await POST(post({ challengeId: ID, code: '123456' }));
+        expect(response.status).toBe(503);
+        expect(await response.json()).toEqual({ error: 'temporarily_unavailable' });
+        expect(mocks.checkAuthRateLimit).not.toHaveBeenCalled();
+        expect(mocks.consumeEmailChallenge).not.toHaveBeenCalled();
+        expect(mocks.confirmEmailForAccount).not.toHaveBeenCalled();
+        expect(mocks.sendEmail).not.toHaveBeenCalled();
+    });
+
     it('returns 404 when the switch is off', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', '');
         expect((await POST(post({ challengeId: ID, code: '123456' }))).status).toBe(404);

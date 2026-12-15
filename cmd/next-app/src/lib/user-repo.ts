@@ -213,6 +213,8 @@ export class UserRepo {
      * - Bumps session_version: site_auth JWTs whose embedded sv trails it are
      *   blocked on each request and refused refresh, and pending OAuth
      *   authorization codes (stamped with the old version) stop redeeming.
+     * - Expires pending email changes and passkey registrations so they cannot
+     *   be completed after signing back in.
      * - Revokes every connection (OAuth grant): connected AI apps with their
      *   access and refresh tokens, and integration tokens, so MCP calls and
      *   integration polls fail at once.
@@ -225,6 +227,14 @@ export class UserRepo {
                 UPDATE "User" SET session_version = session_version + 1
                 WHERE id = $1
                 RETURNING id
+            ), expired_email_changes AS (
+                UPDATE "EmailChallenge" SET expires_at = now()
+                WHERE user_id IN (SELECT id FROM bumped) AND purpose = 'email_change'
+                    AND consumed_at IS NULL AND expires_at > now()
+            ), expired_registrations AS (
+                UPDATE "WebAuthnChallenge" SET expires_at = now()
+                WHERE user_id IN (SELECT id FROM bumped) AND purpose = 'register'
+                    AND consumed_at IS NULL AND expires_at > now()
             ), grants AS (
                 UPDATE "OAuthGrant" SET revoked_at = now()
                 WHERE user_id IN (SELECT id FROM bumped) AND revoked_at IS NULL

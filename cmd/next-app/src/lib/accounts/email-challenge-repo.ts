@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { pool } from '@/lib/db';
-import { beginTransaction } from '@/lib/pg-transaction';
+import { beginTransaction, tryRollback } from '@/lib/pg-transaction';
 import { normalizeEmailAddress } from '@/lib/email/email-config';
 import { generateChallengeSecrets, hashChallengeSecret } from './email-challenge-secrets';
 
@@ -33,6 +33,7 @@ export async function createEmailChallenge(input: { purpose: ChallengePurpose; e
     const { linkToken, code } = generateChallengeSecrets();
     if (input.purpose === 'email_change' && !input.userId) throw new Error('An email change requires an account');
     const client = input.purpose === 'email_change' ? await pool.connect() : null;
+    let discardClient = false;
     try {
         if (client) {
             await beginTransaction(client, 'ISOLATION LEVEL READ COMMITTED');
@@ -59,10 +60,10 @@ export async function createEmailChallenge(input: { purpose: ChallengePurpose; e
         if (client) await client.query('COMMIT');
         return { challengeId, linkToken, code, expiresAt: result.rows[0].expires_at };
     } catch (error) {
-        if (client) await client.query('ROLLBACK');
+        if (client) discardClient = !(await tryRollback(client));
         throw error;
     } finally {
-        client?.release();
+        client?.release(discardClient);
     }
 }
 

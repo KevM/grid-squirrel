@@ -63,6 +63,10 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('mobile handoff revoca
             id text PRIMARY KEY, email text, roles text[] NOT NULL DEFAULT '{}'::text[], is_active boolean DEFAULT true,
             session_version integer NOT NULL DEFAULT 0, access_token text, refresh_token text
         )`);
+        await local.client.query(`CREATE TEMP TABLE "EmailChallenge" (
+            user_id text, purpose text NOT NULL, expires_at timestamptz NOT NULL, consumed_at timestamptz
+        )`);
+        await local.client.query('CREATE TEMP TABLE "WebAuthnChallenge" (LIKE "EmailChallenge")');
         // The columns of the OAuth tables that sign-out-everywhere revokes.
         await local.client.query('CREATE TEMP TABLE "OAuthGrant" (id uuid PRIMARY KEY, user_id text NOT NULL, revoked_at timestamptz)');
         await local.client.query('CREATE TEMP TABLE "OAuthToken" (grant_id uuid NOT NULL, kind text NOT NULL, revoked_at timestamptz)');
@@ -74,8 +78,26 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('mobile handoff revoca
     beforeEach(async () => {
         vi.restoreAllMocks();
         await local.client.query('DELETE FROM "MobileLoginHandoff" WHERE session_version IS NOT NULL');
-        await local.client.query('TRUNCATE "User", "OAuthGrant", "OAuthToken"');
+        await local.client.query('TRUNCATE "User", "OAuthGrant", "OAuthToken", "EmailChallenge", "WebAuthnChallenge"');
         await local.client.query(`INSERT INTO "User" (id, roles) VALUES ('user-1', ARRAY['user'])`);
+    });
+
+    it.each([
+        ['EmailChallenge', 'email_change', 'sign_in'],
+        ['WebAuthnChallenge', 'register', 'authenticate'],
+    ])('expires only this user’s pending account changes in %s', async (table, change, login) => {
+        await local.client.query(`INSERT INTO "${table}" (user_id, purpose, expires_at, consumed_at) VALUES
+            ('user-1', $1, 'infinity', NULL),
+            ('user-2', $1, 'infinity', NULL),
+            ('user-1', $2, 'infinity', NULL),
+            ('user-1', $1, 'infinity', now()),
+            ('user-1', $1, '-infinity', NULL)`, [change, login]);
+
+        await signOutEverywhere();
+
+        const changed = await local.client.query(`SELECT user_id, purpose, expires_at <= now() AS expired,
+            consumed_at IS NULL AS pending FROM "${table}" WHERE isfinite(expires_at)`);
+        expect(changed.rows).toEqual([{ user_id: 'user-1', purpose: change, expired: true, pending: true }]);
     });
 
     it('disconnects every connected AI app and its tokens, leaving other users alone', async () => {

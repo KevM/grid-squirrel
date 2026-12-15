@@ -38,8 +38,8 @@ describe('generateChallengeSecrets', () => {
 });
 
 describe('hashChallengeSecret', () => {
-    it('is HMAC-SHA256 of challengeId:secret keyed with AUTH_SECRET, hex encoded', () => {
-        const expected = createHmac('sha256', getAuthSecret()).update('challenge-1:123456').digest('hex');
+    it('is HMAC-SHA256 of email-challenge:challengeId:secret keyed with AUTH_SECRET, hex encoded', () => {
+        const expected = createHmac('sha256', getAuthSecret()).update('email-challenge:challenge-1:123456').digest('hex');
         expect(hashChallengeSecret('challenge-1', '123456')).toBe(expected);
     });
 

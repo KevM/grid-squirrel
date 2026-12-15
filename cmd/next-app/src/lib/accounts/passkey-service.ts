@@ -8,6 +8,8 @@ import {
     type PublicKeyCredentialRequestOptionsJSON,
     type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
+import { sendEmail } from '@/lib/email/send-email';
+import { buildPasskeyAddedNotice } from './sign-in-email';
 import { accountFingerprint, logEvent } from '@/lib/observability';
 import { issueWebSession } from '@/lib/web-session';
 import {
@@ -119,6 +121,17 @@ export async function finishRegistration(input: {
         return { status: 'failed' };
     }
     logEvent('info', 'auth.passkey.registered', { account: accountFingerprint(userId) });
+    // Registration has committed. A delivery failure must not prompt a second registration.
+    try {
+        const result = await sendEmail({
+            to: account.email, category: 'passkey_added', ...buildPasskeyAddedNotice(rp.origin),
+        });
+        if (result.status === 'failed' || result.status === 'quota_exceeded') {
+            logEvent('warn', 'auth.passkey.notice-failed', { outcome: result.status });
+        }
+    } catch {
+        logEvent('warn', 'auth.passkey.notice-failed', { outcome: 'error' });
+    }
     return { status: 'ok', passkey: stored };
 }
 

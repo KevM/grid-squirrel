@@ -40,11 +40,14 @@ export function clearChallengeCookie(response: NextResponse, request: NextReques
     });
 }
 
-/** The request body when it looks like a WebAuthn answer (an object with a string `id`); otherwise null. */
+// Allow room for the base64url encoding of a 1023-byte WebAuthn credential ID.
+const MAX_CREDENTIAL_ID_LENGTH = 1500;
+
 export async function readWebAuthnBody<T extends { id: string }>(request: NextRequest): Promise<T | null> {
     try {
         const body: unknown = await request.json();
-        if (typeof body === 'object' && body !== null && 'id' in body && typeof body.id === 'string') return body as T;
+        if (typeof body === 'object' && body !== null && 'id' in body && typeof body.id === 'string'
+            && body.id.length > 0 && body.id.length <= MAX_CREDENTIAL_ID_LENGTH) return body as T;
     } catch {
         // Not JSON.
     }

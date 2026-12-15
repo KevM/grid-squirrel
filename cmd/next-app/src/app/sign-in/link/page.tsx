@@ -9,7 +9,10 @@ import { BRAND_NAME } from '@/lib/brand';
 
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = { title: `Sign in | ${BRAND_NAME}` };
+export const metadata: Metadata = {
+    title: `Sign in | ${BRAND_NAME}`,
+    robots: { index: false, follow: false },
+};
 
 export default async function SignInLinkPage({
     searchParams,

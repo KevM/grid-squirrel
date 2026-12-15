@@ -443,7 +443,7 @@ describe('UserRepo.signOutEverywhere', () => {
         queryMock.mockReset();
     });
 
-    it('bumps session_version and disconnects every connected AI app in one statement', async () => {
+    it('bumps session_version, expires account changes and disconnects apps in one statement', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ revoked_grants: 2 }] });
         const result = await new UserRepo().signOutEverywhere('user-1');
 
@@ -452,6 +452,8 @@ describe('UserRepo.signOutEverywhere', () => {
         const [sql, params] = queryMock.mock.calls[0];
         expect(params).toEqual(['user-1']);
         expect(sql).toMatch(/session_version\s*=\s*session_version \+ 1/);
+        expect(sql).toMatch(/UPDATE "EmailChallenge" SET expires_at/);
+        expect(sql).toMatch(/UPDATE "WebAuthnChallenge" SET expires_at/);
         expect(sql).toMatch(/UPDATE "OAuthGrant"/);
         expect(sql).toMatch(/UPDATE "OAuthToken"/);
     });

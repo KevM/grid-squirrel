@@ -54,9 +54,11 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   `too_many_attempts`, `wrong_purpose`, `inactive_account`), `auth.email.changed`,
   `auth.email.change-failed` (`reason` adds `wrong_account`, `account_missing`, `email_in_use`),
   `auth.email.change-notice-failed` (`outcome` is `failed`, `quota_exceeded` or `error`), `auth.session.issued` (`method`, `siteCount`),
+  `auth.passkey.notice-failed` (`outcome` is `failed`, `quota_exceeded` or `error`),
   `auth.passkey.registered`, `auth.passkey.signed-in`, `auth.passkey.removed` and
   `auth.passkey.failed` (`stage`: `register` or `authenticate`; `reason`: `unknown_credential`,
   `verification`, `no_confirmed_email`). Missing cookies are rejected without a challenge lookup.
+  The passkey stays registered if the `passkey_added` email fails.
   Invalid, expired or reused challenges emit `auth.passkey.challenge-rejected` (`stage`) at info level
   and do not trigger the failure monitor. `auth_rate_limit.error` indicates a counter read failure. Fields are enums and the hashed `account` fingerprint; never an address, IP, code,
   token or credential id. All live in the `data` map except top-level `event`.
