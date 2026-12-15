@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Real auth-checks, SiteRepo, UserRepo and AnnouncementRepo run against a fake
 // pool, so these tests count the SQL a Home visit issues on a cold cache.
@@ -58,6 +58,8 @@ import Home, { metadata } from './page';
 const siteQueries = () => h.queries.filter(q => q.includes('"Site"'));
 
 describe('Home', () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+
     beforeEach(() => {
         h.queries.length = 0;
         h.memos.forEach(m => m.clear());
@@ -125,6 +127,28 @@ describe('Home', () => {
         expect(html).toMatch(/<img[^>]*fetchPriority="high"/);
         expect(html).not.toContain('/brand/solar-home.svg');
         expect(html).not.toMatch(/solar-acorn|horizon-artwork|voltage-skyline|Now or later|Save your battery|Use power when/);
+    });
+
+    it('offers email sign-in on the signed-out screen when accounts sign-in is on', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        h.cookie = undefined;
+        const html = renderToStaticMarkup(await Home());
+        expect(html).toMatch(/href="\/sign-in"[^>]*><span[^>]*>Sign in with email/);
+        expect(html).toMatch(/href="\/login"[^>]*><span[^>]*>Sign in with Tesla/);
+    });
+
+    it('offers only Tesla on the signed-out screen when accounts sign-in is off', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
+        h.cookie = undefined;
+        const html = renderToStaticMarkup(await Home());
+        expect(html).not.toContain('/sign-in');
+        expect(html).not.toContain('Sign in with email');
+    });
+
+    it.each([['on', true], ['off', false]])('passes offerEmail to the session-expired screen when the switch is %s', async (flag, offerEmail) => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', flag);
+        h.authState = { is_active: true, session_version: 2, roles: ['user'], created_at_seconds: null };
+        expect(await Home()).toMatchObject({ type: SignInRequired, props: { reason: 'session-expired', offerEmail } });
     });
 
     it('unfurls as a large card with the hero', () => {

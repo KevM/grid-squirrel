@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/Button';
 import { RedirectBanner } from '@/components/brand/RedirectBanner';
 import solarHome from '@/assets/brand/solar-home.svg';
 import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
+import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 
 // Force dynamic rendering to always fetch fresh data
 export const dynamic = 'force-dynamic';
@@ -27,6 +28,8 @@ export const metadata: Metadata = socialMetadata({
 export default observePage('/', async function Home() {
   const cookieStore = await cookies();
   const siteAuthToken = cookieStore.get('site_auth')?.value;
+
+  const offerEmail = accountsSignInEnabled();
 
   // If no token at all, show login screen
   if (!siteAuthToken) {
@@ -43,7 +46,14 @@ export default observePage('/', async function Home() {
               <p className="mt-2 text-balance text-slate-700 dark:text-slate-300">
                 Sign in to see your energy use and what it costs.
               </p>
-              <a tabIndex={0} href="/login" aria-describedby="tesla-consent-note" className="mt-6 block rounded-md">
+              {offerEmail && (
+                <a tabIndex={0} href="/sign-in" className="mt-6 block rounded-md">
+                  <Button renderAs="span" size="lg" className="w-full dark:bg-cyan-200 dark:text-slate-950">
+                    Sign in with email
+                  </Button>
+                </a>
+              )}
+              <a tabIndex={0} href="/login" aria-describedby="tesla-consent-note" className={`${offerEmail ? 'mt-2' : 'mt-6'} block rounded-md`}>
                 <Button renderAs="span" size="lg" className="w-full dark:bg-cyan-200 dark:text-slate-950">
                   Sign in with Tesla
                 </Button>
@@ -65,7 +75,7 @@ export default observePage('/', async function Home() {
   // DB-backed: a revoked or Tesla-disconnected session shows the sign-in
   // screen; site membership comes from the DB, not the JWT claims.
   const reason = await resolveReauthReason();
-  if (reason) return <SignInRequired reason={reason} callbackPath="/" />;
+  if (reason) return <SignInRequired reason={reason} callbackPath="/" offerEmail={offerEmail} />;
 
   // id + name is all the redirect needs; legacy tokens' stale IDs are dropped.
   // One site opens its dashboard; none (car-only) or several go to Products.

@@ -612,6 +612,8 @@ An account can sign in without Tesla: an emailed link or code, then optionally a
 
 **Switch.** `ACCOUNTS_SIGN_IN=on` turns the feature on, read on every call. Off, `/sign-in`, `/account` and
 every route above answer 404. Production stays off until launch. Tesla sign-in is unaffected either way.
+On, the signed-out home page (`/`) and the sign-in-required screens offer **Sign in with email** next to
+**Sign in with Tesla**; off, they offer only Tesla.
 
 **Challenge.** `POST /api/auth/email/start` emails one link and one six-digit code for the same challenge.
 Valid 15 minutes, single use (one conditional `UPDATE`). Both secrets are stored only as HMAC-SHA256
