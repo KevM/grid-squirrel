@@ -156,6 +156,8 @@ export class UserRepo {
                 SELECT MAX(${latestStoredSampleSql('s.id')}) FROM "Site" s WHERE ${access}
             ) as last_data_import
             FROM "User" u
+            -- Email-only accounts (no Tesla login) have no token to verify; the check-users cron must not touch them.
+            WHERE NULLIF(u.refresh_token, '') IS NOT NULL
             ORDER BY last_data_import DESC NULLS LAST, u.is_active DESC
         `);
         const users = (userRes.rows as (User & { has_trmnl_integration: boolean; last_data_import: string | null })[])
