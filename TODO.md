@@ -39,9 +39,10 @@ Behaviour: `Authentication.md` "Domain move and carry-over".
 
 Beta setup (before testing the branch):
 
-- [ ] Cloudflare: `beta.gridsquirrel.app` CNAME to `cname.vercel-dns.com`, DNS only (not proxied).
-- [ ] Vercel: add `beta.gridsquirrel.app` to the project. Preview env: `NEXT_PUBLIC_APP_URL=https://beta.gridsquirrel.app`, `LEGACY_APP_URL=https://pwusagebeta.fm.rodeo`, `WEBAUTHN_RP_ID=beta.gridsquirrel.app`. (CI already aliases both beta hosts; the second alias only warns until the domain exists.)
-- [ ] Tesla developer portal: add `https://beta.gridsquirrel.app/auth/tesla-callback` as a redirect URI on the Grid Squirrel app (beta's consent app).
+- [x] Cloudflare: `beta.gridsquirrel.app` CNAME to `cname.vercel-dns.com`, DNS only (not proxied).
+- [x] Vercel: add `beta.gridsquirrel.app` to the project, leaving the Preview env unchanged (move off), and alias it to the beta deployment, so the host serves a real site.
+- [ ] Tesla developer portal: add `https://beta.gridsquirrel.app/auth/tesla-callback` as a redirect URI on the Grid Squirrel app (beta's consent app). Tesla needs the host to be live first, and the env must not flip before this, or beta Tesla sign-in breaks.
+- [ ] Turn the move on: Preview env `NEXT_PUBLIC_APP_URL=https://beta.gridsquirrel.app`, `LEGACY_APP_URL=https://pwusagebeta.fm.rodeo`, `WEBAUTHN_RP_ID=beta.gridsquirrel.app`, then re-run CI (it aliases both beta hosts; a dashboard redeploy alone moves neither alias).
 - [ ] On beta also check: sign out on the new host, then visit the old host and it stays signed out; start a Tesla sign-in just before the env flip completes and it still finishes; restore two old-host tabs together and both land signed in.
 - [ ] Try it end to end on beta: carry-over from the old host, passkeys on the new host, Tesla connect, TRMNL "Confirm your email" screen, iOS sign-in through `/login` forwarding, a connected AI app refreshing its token.
 
