@@ -96,6 +96,19 @@ describe('SignInRequired', () => {
         expect(document.querySelector('a[href^="/login"]')).toBeNull();
     });
 
+    it('switch on, session-expired: email link and sign-out only, no Tesla', () => {
+        const { container } = renderInBrowser(<SignInRequired reason="session-expired" callbackPath="/profile" accountsOn />);
+        expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Fprofile');
+        expect(document.querySelector('a[href^="/login"]')).toBeNull();
+        expect(container.textContent).not.toContain(TRANSITION_COPY.signInNote);
+        expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+    });
+
+    it('switch off, session-expired: keeps the Tesla link', () => {
+        renderInBrowser(<SignInRequired reason="session-expired" callbackPath="/profile" accountsOn={false} />);
+        expect(screen.getByRole('link', { name: 'Sign in with Tesla' }).getAttribute('href')).toBe('/login?callback=%2Fprofile');
+    });
+
     it('switch off, signed-out: keeps the Tesla link', () => {
         renderInBrowser(<SignInRequired reason="signed-out" callbackPath="/profile" accountsOn={false} />);
         expect(screen.getByRole('link', { name: 'Sign in with Tesla' }).getAttribute('href')).toBe('/login?callback=%2Fprofile');

@@ -58,11 +58,11 @@ describe('/account', () => {
         expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
     });
 
-    it('offers both sign-in methods when the session expired', async () => {
+    it('offers only email sign-in when the session expired', async () => {
         mocks.resolveReauthReason.mockResolvedValue('session-expired');
         render(await AccountPage());
         expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount');
-        expect(screen.getByRole('link', { name: 'Sign in with Tesla' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
+        expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
         expect(mocks.getById).not.toHaveBeenCalled();
     });
 

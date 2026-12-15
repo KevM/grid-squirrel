@@ -42,8 +42,8 @@ export function SignInRequired({ reason, callbackPath, accountsOn = accountsSign
     const confirmEmail = reason === 'email-unconfirmed';
     // The two gate screens each have one action of their own; other sign-ins can use email when the switch is on.
     const showEmail = accountsOn && (reason === 'signed-out' || reason === 'session-expired');
-    // Signed out with the switch on: email is the way in (its page offers Tesla too).
-    const showTesla = !confirmEmail && !(accountsOn && reason === 'signed-out');
+    // Signed out or expired with the switch on: email is the way in (its page offers Tesla too).
+    const showTesla = !confirmEmail && !(accountsOn && (reason === 'signed-out' || reason === 'session-expired'));
     // Only a stale session (expired, or Tesla disconnected) has a cookie for sign-out to clear.
     const showSignOut = reason !== 'signed-out';
 

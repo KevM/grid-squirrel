@@ -51,5 +51,6 @@ describe('AuthRequiredProvider', () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })));
         render(<AuthRequiredProvider accountsOn><MountRequest /></AuthRequiredProvider>);
         await waitFor(() => expect(screen.getByRole('link', { name: 'Sign in with email' })).toBeTruthy());
+        expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
     });
 });
