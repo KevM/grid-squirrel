@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useId, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Form';
 import { CodeField } from './CodeField';
-import { quotaMessage, tooManyCodesMessage, verifyErrorMessage } from './copy';
+import { UNAVAILABLE_MESSAGE, quotaMessage, safeNextPath, tooManyCodesMessage, verifyErrorMessage } from './copy';
 
 interface EmailSignInFormProps {
     callback?: string;
@@ -39,41 +39,54 @@ export function EmailSignInForm({ callback, prefillEmail = '' }: EmailSignInForm
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [codeAttempt, setCodeAttempt] = useState(0);
+    // A ref, not state: a second completed code in the same tick must not start a second verify.
+    const verifying = useRef(false);
 
     const send = async (isResend: boolean) => {
         setBusy(true);
         setError(null);
-        const { status, body } = await postJson('/api/auth/email/start', { email, callback });
-        setBusy(false);
-        if (status === 200 && body.challengeId) {
-            setChallengeId(body.challengeId);
-            setStep('code');
-            setCodeAttempt(attempt => attempt + 1);
-            return;
+        try {
+            const { status, body } = await postJson('/api/auth/email/start', { email, callback });
+            if (status === 200 && body.challengeId) {
+                setChallengeId(body.challengeId);
+                setStep('code');
+                setCodeAttempt(attempt => attempt + 1);
+            } else if (status === 429 && body.retryAfter) {
+                setError(isResend ? tooManyCodesMessage(body.retryAfter) : quotaMessage(body.retryAfter));
+            } else if (status === 400) {
+                setError('Enter a valid email address.');
+            } else {
+                setError(UNAVAILABLE_MESSAGE);
+            }
+        } catch {
+            setError(UNAVAILABLE_MESSAGE);
+        } finally {
+            setBusy(false);
         }
-        if (status === 429 && body.retryAfter) {
-            setError(isResend ? tooManyCodesMessage(body.retryAfter) : quotaMessage(body.retryAfter));
-            return;
-        }
-        if (status === 400) {
-            setError('Enter a valid email address.');
-            return;
-        }
-        setError("Sign-in isn't available right now. Try again in a minute.");
     };
 
     const verify = async (code: string) => {
-        if (!challengeId) return;
+        if (!challengeId || verifying.current) return;
+        verifying.current = true;
         setBusy(true);
         setError(null);
-        const { status, body } = await postJson('/api/auth/email/verify', { challengeId, code });
-        if (status === 200 && body.next) {
-            router.push(body.next);
-            return;
+        let navigating = false;
+        try {
+            const { status, body } = await postJson('/api/auth/email/verify', { challengeId, code });
+            if (status === 200) {
+                navigating = true;
+                router.push(safeNextPath(body.next));
+            } else {
+                setError(verifyErrorMessage(body.error, body.retryAfter));
+                setCodeAttempt(attempt => attempt + 1);
+            }
+        } catch {
+            setError(UNAVAILABLE_MESSAGE);
+        } finally {
+            verifying.current = false;
+            // On success the buttons stay disabled while the page changes.
+            if (!navigating) setBusy(false);
         }
-        setBusy(false);
-        setCodeAttempt(attempt => attempt + 1);
-        setError(verifyErrorMessage(body.error, body.retryAfter));
     };
 
     if (step === 'code') {

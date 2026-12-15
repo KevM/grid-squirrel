@@ -1,5 +1,7 @@
 /** Sign-in copy for the emailed code and link screens. Plain words, per docs/voice-and-terms.md. */
 
+export const UNAVAILABLE_MESSAGE = "Sign-in isn't available right now. Try again in a minute.";
+
 export function formatRetryTime(retryAfter: string): string {
     const date = new Date(retryAfter);
     if (Number.isNaN(date.getTime())) return 'a few minutes';
@@ -21,6 +23,11 @@ export function verifyErrorMessage(error: string | undefined, retryAfter?: strin
         case 'used': return 'This code has expired. Send a new one.';
         case 'too_many_attempts': return 'Too many tries. Send a new code.';
         case 'retry_later': return `Too many tries. Try again after ${formatRetryTime(retryAfter ?? '')}.`;
-        default: return "Sign-in isn't available right now. Try again in a minute.";
+        default: return UNAVAILABLE_MESSAGE;
     }
+}
+
+/** The server's `next` or a callback is used only when it is a path on this site. Otherwise `fallback`. */
+export function safeNextPath(next: unknown, fallback = '/account'): string {
+    return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') ? next : fallback;
 }

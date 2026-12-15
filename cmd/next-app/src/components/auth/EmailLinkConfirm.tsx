@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
-import { verifyErrorMessage } from './copy';
+import { UNAVAILABLE_MESSAGE, safeNextPath, verifyErrorMessage } from './copy';
 
 interface EmailLinkConfirmProps {
     challengeId: string;
@@ -24,19 +24,26 @@ export function EmailLinkConfirm({ challengeId, token, purpose }: EmailLinkConfi
     const confirm = async () => {
         setBusy(true);
         setError(null);
-        const url = purpose === 'change' ? '/api/account/email/verify' : '/api/auth/email/verify';
-        const response = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ challengeId, token }),
-        });
-        const body = (await response.json().catch(() => ({}))) as { error?: string; retryAfter?: string; next?: string };
-        if (response.ok) {
-            router.push(typeof body.next === 'string' && body.next.startsWith('/') && !body.next.startsWith('//') ? body.next : '/account');
-            return;
+        let navigating = false;
+        try {
+            const url = purpose === 'change' ? '/api/account/email/verify' : '/api/auth/email/verify';
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ challengeId, token }),
+            });
+            const body = (await response.json().catch(() => ({}))) as { error?: string; retryAfter?: string; next?: string };
+            if (response.ok) {
+                navigating = true;
+                router.push(safeNextPath(body.next));
+            } else {
+                setError(verifyErrorMessage(body.error, body.retryAfter));
+            }
+        } catch {
+            setError(UNAVAILABLE_MESSAGE);
+        } finally {
+            if (!navigating) setBusy(false);
         }
-        setBusy(false);
-        setError(verifyErrorMessage(body.error, body.retryAfter));
     };
 
     return (
