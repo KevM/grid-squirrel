@@ -184,6 +184,10 @@ async function handleGET(request: NextRequest) {
         clearAttempt();
         return mobileFailure('login_unavailable') ?? NextResponse.json({ error: 'Could not finish Tesla sign-in' }, { status: 500 });
     }
+    if (result.status === 'identity-conflict' && connectingFrom) {
+        // A connect never signs the signed-in account out.
+        return refuseConnect({ reason: 'identity_conflict' });
+    }
     if (result.status === 'identity-conflict') {
         // Another Tesla account already owns this email here. Nothing was
         // stored; never issue a session or a handoff for either account.
@@ -199,8 +203,8 @@ async function handleGET(request: NextRequest) {
         return refuseConnect({ reason: 'no_energy_products' });
     }
     if (result.status === 'no-account') {
-        // Only reachable with `createAccount: false`, which no caller passes yet.
-        // Generic failure until the sign-in gate handles it (accounts-gate Task 6).
+        // Defensive fallback: `createAccount: false` is only passed when connecting, which
+        // is handled above, so a plain sign-in should never get here.
         clearAttempt();
         cookieStore.delete('site_auth');
         return mobileFailure('login_unavailable')
@@ -238,7 +242,7 @@ async function handleGET(request: NextRequest) {
                 const folded = await foldEmptyAccount({ from: decision.from, into: decision.into });
                 if (!folded.ok) {
                     return refuseConnect(
-                        { reason: folded.reason === 'claimed' ? 'owned_by_confirmed_account' : 'signed_in_account_not_empty' },
+                        { reason: foldRefusalReason(folded.reason) },
                         { resolved: result.userId },
                     );
                 }
@@ -292,6 +296,12 @@ async function handleGET(request: NextRequest) {
     clearAttempt();
 
     redirect(safeCallbackPath(savedCallback) ?? '/');
+}
+
+function foldRefusalReason(reason: 'not_empty' | 'claimed' | 'inactive' | 'missing'): ConnectNotice['reason'] {
+    if (reason === 'claimed') return 'owned_by_confirmed_account';
+    if (reason === 'inactive') return 'resolved_account_inactive';
+    return 'signed_in_account_not_empty';
 }
 
 /** The signed-in, active web account and whether it is empty, or null when there is none to connect to. */

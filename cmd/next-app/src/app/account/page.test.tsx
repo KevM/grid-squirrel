@@ -65,6 +65,13 @@ describe('/account', () => {
         expect(screen.queryByRole('alert')).toBeNull();
     });
 
+    it('shows the support copy for an identity conflict', async () => {
+        mocks.getById.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
+        mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'identity_conflict' }) });
+        render(await AccountPage());
+        expect(screen.getByRole('alert').textContent).toContain("We couldn't connect this Tesla account. Contact support for help.");
+    });
+
     it('returns notFound when the switch is off', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
         await expect(AccountPage()).rejects.toThrow('NEXT_NOT_FOUND');

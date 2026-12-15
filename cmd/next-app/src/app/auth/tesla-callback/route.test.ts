@@ -627,6 +627,24 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
         expect(mocks.redirect).toHaveBeenCalledWith('/');
     });
 
+    it('switch on, signed in, identity-conflict: keeps the cookie, sets the notice, redirects to /account', async () => {
+        signedInAs('empty-h');
+        mocks.handleTeslaCallback.mockResolvedValue({ status: 'identity-conflict' });
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(noticeCookie()?.value).toEqual({ reason: 'identity_conflict' });
+        expect(mocks.cookieDelete).not.toHaveBeenCalledWith('site_auth');
+        expect(mocks.redirect).toHaveBeenCalledWith('/account');
+    });
+
+    it('switch on, a fold refused as inactive reports the closed account', async () => {
+        signedInAs('empty-h');
+        mocks.getConnectAccountSummary.mockImplementation(async (id: string) => summary(id));
+        mocks.foldEmptyAccount.mockResolvedValue({ ok: false, reason: 'inactive' });
+        mocks.handleTeslaCallback.mockResolvedValue(success('tesla-l'));
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(noticeCookie()?.value).toEqual({ reason: 'resolved_account_inactive' });
+    });
+
     it('switch on, a lost fold race refuses without an address', async () => {
         signedInAs('empty-h');
         mocks.getConnectAccountSummary.mockImplementation(async (id: string) => summary(id));

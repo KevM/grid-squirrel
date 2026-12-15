@@ -63,6 +63,8 @@ export default observePage('/account', async function AccountPage({ searchParams
 
     const notice = readConnectNotice(await cookies());
     const noticeMessage = !notice ? null
+        : notice.reason === 'identity_conflict'
+            ? "We couldn't connect this Tesla account. Contact support for help."
         : notice.reason === 'no_energy_products'
             ? 'Tesla sign-in succeeded, but this account has no Powerwall or other Tesla Energy site yet. We have not saved anything about this account.'
             : connectRefusalMessage({ kind: 'refuse', reason: notice.reason, maskedEmail: notice.maskedEmail });

@@ -4,13 +4,14 @@ export const CONNECT_NOTICE_COOKIE = 'connect_notice';
 export const CONNECT_NOTICE_SECONDS = 120;
 
 export interface ConnectNotice {
-    reason: ConnectRefusal | 'no_energy_products';
+    reason: ConnectRefusal | 'no_energy_products' | 'identity_conflict';
     /** Only for `owned_by_confirmed_account`. Lives in this httpOnly cookie, never in a URL or a log. */
     maskedEmail?: string;
 }
 
 const REASONS: readonly ConnectNotice['reason'][] = [
     'owned_by_confirmed_account', 'signed_in_account_not_empty', 'resolved_account_inactive', 'no_energy_products',
+    'identity_conflict',
 ];
 
 interface CookieWriter {
