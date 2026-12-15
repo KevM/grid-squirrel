@@ -117,6 +117,13 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('integration tokens as
         expect(ctx).toMatchObject({ grantId: credentialId, userId: 'user-1', authorizedSiteIds: ['site-1'], scopes: ['billing:read'] });
     });
 
+    it('matches a grant against any of several accepted resources', async () => {
+        const bearer = `Bearer ${token}`;
+        expect(await authenticateGrantToken(bearer, { kind: 'integration', resource: ['https://other.example.com/api/mcp', INTEGRATION_RESOURCE] }))
+            .toMatchObject({ grantId: credentialId });
+        expect(await authenticateGrantToken(bearer, { kind: 'integration', resource: ['https://other.example.com/api/mcp'] })).toBeNull();
+    });
+
     it('drops the old integration token tables once copied', async () => {
         const res = await local.client.query(`SELECT
             to_regclass('public."IntegrationCredential"') AS credential,

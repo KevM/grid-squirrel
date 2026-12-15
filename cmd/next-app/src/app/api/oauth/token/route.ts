@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { exchangeAuthCode, rotateRefreshToken } from '@/lib/oauth/oauth-repo';
-import { resolveMcpResource } from '@/lib/oauth/validation';
+import { acceptedMcpResources, resolveMcpResource } from '@/lib/oauth/validation';
 import { readBoundedRequestText } from '@/lib/oauth/bounded-body';
 import { logEvent, observeRoute } from '@/lib/observability';
 import { getAppBaseUrl } from '@/lib/url-utils';
@@ -83,10 +83,12 @@ export const POST = observeRoute('/api/oauth/token', async (request: Request): P
             return tokenError('invalid_request', 'refresh_token is required');
         }
 
+        // A refresh that names no resource matches whichever accepted one the grant holds.
+        const named = (form.get('resource')?.trim() ?? '') !== '';
         const result = await rotateRefreshToken({
             refreshToken,
             clientId,
-            resource,
+            resources: named ? [resource] : acceptedMcpResources(origin),
         });
         if (!result.ok) {
             logEvent('warn', 'oauth.token', { grantType, clientId, outcome: result.error });

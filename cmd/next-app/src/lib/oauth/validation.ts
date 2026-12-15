@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { isOwnHostname } from '../own-hosts';
+import { legacyAppOrigin } from '../domain-move';
 import { mcpServerUrl } from '../mcp/server-url';
 import { OAUTH_SCOPES, type OAuthScope } from './types';
 
@@ -99,17 +100,28 @@ export function expectedMcpResource(origin: string): string {
 }
 
 /**
+ * Every MCP resource this deployment accepts: the canonical one, plus the legacy
+ * host's while a domain move is on, so grants minted before the switch keep working.
+ */
+export function acceptedMcpResources(origin: string): string[] {
+    const legacy = legacyAppOrigin();
+    const canonical = expectedMcpResource(origin);
+    return legacy ? [canonical, mcpServerUrl(legacy)] : [canonical];
+}
+
+/**
  * The canonical MCP resource string for a client's `resource` parameter, or
  * null if it names something else. Missing means the MCP endpoint; equivalent
  * spellings (an explicit :443, upper-case scheme or host) map to the one
- * canonical string, which is what codes and grants store and what
+ * accepted string, which is what codes and grants store and what
  * /api/mcp compares exactly, so every accepted value yields usable tokens.
  */
 export function resolveMcpResource(raw: string | null, origin: string): string | null {
-    const canonical = expectedMcpResource(origin);
-    if (raw === null || raw.trim() === '') return canonical;
+    const accepted = acceptedMcpResources(origin);
+    if (raw === null || raw.trim() === '') return accepted[0];
     try {
-        return new URL(raw.trim()).href === canonical ? canonical : null;
+        const href = new URL(raw.trim()).href;
+        return accepted.find(resource => resource === href) ?? null;
     } catch {
         return null;
     }

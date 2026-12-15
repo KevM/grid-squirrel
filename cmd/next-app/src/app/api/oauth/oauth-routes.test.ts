@@ -29,6 +29,7 @@ describe('oauth routes', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         process.env.NEXT_PUBLIC_APP_URL = 'https://pwusage.fm.rodeo';
+        delete process.env.LEGACY_APP_URL;
     });
 
     it('GET /.well-known/oauth-protected-resource returns RFC 9728 metadata', async () => {
@@ -233,5 +234,45 @@ describe('oauth routes', () => {
             }).toString(),
         }));
         expect(mockExchangeAuthCode).toHaveBeenCalledWith(expect.objectContaining({ resource: 'https://pwusage.fm.rodeo/api/mcp' }));
+    });
+
+    describe('refresh during the domain move', () => {
+        const LEGACY = 'https://pwusagebeta.fm.rodeo/api/mcp';
+        const CANONICAL = 'https://beta.gridsquirrel.app/api/mcp';
+        const refresh = (extra: Record<string, string> = {}) => postToken(new Request('https://beta.gridsquirrel.app/api/oauth/token', {
+            method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+                grant_type: 'refresh_token', client_id: 'pwu_client_1', refresh_token: 'pwu_ort_x', ...extra,
+            }).toString(),
+        }));
+
+        beforeEach(() => {
+            process.env.NEXT_PUBLIC_APP_URL = 'https://beta.gridsquirrel.app';
+            mockRotateRefreshToken.mockResolvedValue({ ok: false, error: 'invalid_grant', errorDescription: 'x' });
+        });
+
+        it('matches either resource when the client omits resource and the move is on', async () => {
+            process.env.LEGACY_APP_URL = 'https://pwusagebeta.fm.rodeo';
+            await refresh();
+            expect(mockRotateRefreshToken).toHaveBeenCalledWith(expect.objectContaining({ resources: [CANONICAL, LEGACY] }));
+        });
+
+        it('matches only the named legacy resource when the client sends it', async () => {
+            process.env.LEGACY_APP_URL = 'https://pwusagebeta.fm.rodeo';
+            await refresh({ resource: LEGACY });
+            expect(mockRotateRefreshToken).toHaveBeenCalledWith(expect.objectContaining({ resources: [LEGACY] }));
+        });
+
+        it('refuses the legacy resource when the move is off', async () => {
+            const res = await refresh({ resource: LEGACY });
+            expect(res.status).toBe(400);
+            expect((await res.json()).error).toBe('invalid_target');
+            expect(mockRotateRefreshToken).not.toHaveBeenCalled();
+        });
+
+        it('matches only the canonical resource when the move is off and resource is omitted', async () => {
+            await refresh();
+            expect(mockRotateRefreshToken).toHaveBeenCalledWith(expect.objectContaining({ resources: [CANONICAL] }));
+        });
     });
 });

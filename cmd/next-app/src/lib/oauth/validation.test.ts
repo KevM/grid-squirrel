@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     expectedMcpResource,
     isRegisteredRedirectUri,
@@ -8,6 +8,7 @@ import {
     validateRedirectUri,
     verifyPkceS256,
     resolveMcpResource,
+    acceptedMcpResources,
 } from './validation';
 
 describe('oauth validation', () => {
@@ -128,5 +129,34 @@ describe('oauth validation', () => {
         expect(expectedMcpResource('https://pwusage.fm.rodeo')).toBe('https://pwusage.fm.rodeo/api/mcp');
         expect(resolveMcpResource('https://pwusage.fm.rodeo/api/mcp', 'https://pwusage.fm.rodeo')).toBe('https://pwusage.fm.rodeo/api/mcp');
         expect(resolveMcpResource('https://other.example/api/mcp', 'https://pwusage.fm.rodeo')).toBeNull();
+    });
+
+    describe('domain move', () => {
+        const NEW = 'https://beta.gridsquirrel.app';
+        const LEGACY_RESOURCE = 'https://pwusagebeta.fm.rodeo/api/mcp';
+        const CANONICAL_RESOURCE = 'https://beta.gridsquirrel.app/api/mcp';
+
+        afterEach(() => {
+            delete process.env.LEGACY_APP_URL;
+            delete process.env.NEXT_PUBLIC_APP_URL;
+        });
+
+        it('accepts the legacy resource only while the move is on', () => {
+            process.env.NEXT_PUBLIC_APP_URL = NEW;
+            expect(resolveMcpResource(LEGACY_RESOURCE, NEW)).toBeNull();
+            expect(acceptedMcpResources(NEW)).toEqual([CANONICAL_RESOURCE]);
+
+            process.env.LEGACY_APP_URL = 'https://pwusagebeta.fm.rodeo';
+            expect(resolveMcpResource(LEGACY_RESOURCE, NEW)).toBe(LEGACY_RESOURCE);
+            expect(resolveMcpResource('HTTPS://pwusagebeta.fm.rodeo:443/api/mcp', NEW)).toBe(LEGACY_RESOURCE);
+            expect(acceptedMcpResources(NEW)).toEqual([CANONICAL_RESOURCE, LEGACY_RESOURCE]);
+            expect(resolveMcpResource('https://evil.example/api/mcp', NEW)).toBeNull();
+        });
+
+        it('still resolves a missing resource to the canonical one', () => {
+            process.env.NEXT_PUBLIC_APP_URL = NEW;
+            process.env.LEGACY_APP_URL = 'https://pwusagebeta.fm.rodeo';
+            expect(resolveMcpResource(null, NEW)).toBe(CANONICAL_RESOURCE);
+        });
     });
 });

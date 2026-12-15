@@ -127,7 +127,7 @@ describe('billing integration', () => {
         expect(mocks.site).not.toHaveBeenCalledWith('another-home');
         expect(mocks.refresh).not.toHaveBeenCalled();
         const matchingDigest = createHash('sha256').update(token).digest();
-        expect(mocks.query.mock.calls[0][1]).toEqual([matchingDigest, 'urn:pwusage:integrations:v1', 'integration', 'token']);
+        expect(mocks.query.mock.calls[0][1]).toEqual([matchingDigest, ['urn:pwusage:integrations:v1'], 'integration', 'token']);
     });
 
     it('ends timing advice at an upcoming plan change and revalidates when that plan moves', async () => {
