@@ -1,0 +1,82 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+
+const mocks = vi.hoisted(() => ({ getCurrentUser: vi.fn(), finishRegistration: vi.fn() }));
+vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
+vi.mock('@/lib/accounts/passkey-service', () => ({ finishRegistration: mocks.finishRegistration }));
+
+import { POST } from './route';
+
+function post(body: unknown = { id: 'cred-1' }, headers: Record<string, string> = {}, host = 'app.example.com'): NextRequest {
+    return new NextRequest('https://app.example.com/api/account/passkeys/registration', {
+        method: 'POST',
+        headers: { host, cookie: 'webauthn_challenge=c1', 'content-type': 'application/json', ...headers },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+}
+
+describe('POST /api/account/passkeys/registration', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
+        mocks.getCurrentUser.mockResolvedValue({ id: 'u1' });
+        mocks.finishRegistration.mockResolvedValue({ status: 'ok', passkey: { id: 'cred-1', createdAt: new Date('2026-12-01T00:00:00Z') } });
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('returns 404 on a host other than WEBAUTHN_RP_ID', async () => {
+        expect((await POST(post(undefined, {}, 'beta.example.com'))).status).toBe(404);
+        expect(mocks.finishRegistration).not.toHaveBeenCalled();
+    });
+
+    it('returns 404 when WEBAUTHN_RP_ID is unset', async () => {
+        vi.stubEnv('WEBAUTHN_RP_ID', '');
+        expect((await POST(post())).status).toBe(404);
+    });
+
+    it('refuses a cross-origin request', async () => {
+        expect((await POST(post(undefined, { origin: 'https://evil.example.net' }))).status).toBe(403);
+        expect(mocks.finishRegistration).not.toHaveBeenCalled();
+    });
+
+    it('requires a session', async () => {
+        mocks.getCurrentUser.mockResolvedValue(null);
+        expect((await POST(post())).status).toBe(401);
+    });
+
+    it('answers 400 passkey_failed for a body that is not an answer', async () => {
+        const response = await POST(post('not json'));
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'passkey_failed' });
+        expect(mocks.finishRegistration).not.toHaveBeenCalled();
+    });
+
+    it('passes the cookie\'s challenge id and returns the new passkey', async () => {
+        const response = await POST(post());
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ id: 'cred-1', createdAt: '2026-12-01T00:00:00.000Z' });
+        expect(mocks.finishRegistration).toHaveBeenCalledWith({ userId: 'u1', challengeId: 'c1', response: { id: 'cred-1' } });
+        expect(response.cookies.get('webauthn_challenge')?.maxAge).toBe(0);
+    });
+
+    it('answers 400 passkey_failed when verification fails', async () => {
+        mocks.finishRegistration.mockResolvedValue({ status: 'failed' });
+
+        const response = await POST(post());
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'passkey_failed' });
+    });
+
+    it('registration requires a confirmed email', async () => {
+        mocks.finishRegistration.mockResolvedValue({ status: 'no_confirmed_email' });
+
+        const response = await POST(post());
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'no_confirmed_email' });
+    });
+});

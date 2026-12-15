@@ -1,0 +1,175 @@
+import {
+    generateAuthenticationOptions,
+    generateRegistrationOptions,
+    verifyAuthenticationResponse,
+    verifyRegistrationResponse,
+    type AuthenticationResponseJSON,
+    type PublicKeyCredentialCreationOptionsJSON,
+    type PublicKeyCredentialRequestOptionsJSON,
+    type RegistrationResponseJSON,
+} from '@simplewebauthn/server';
+import { accountFingerprint, logEvent } from '@/lib/observability';
+import { issueWebSession } from '@/lib/web-session';
+import {
+    consumeWebAuthnChallenge,
+    createWebAuthnChallenge,
+    ensureUserHandle,
+    getPasskey,
+    getPasskeyAccountState,
+    insertPasskey,
+    listPasskeys,
+    recordPasskeyUse,
+} from './passkey-repo';
+import { webauthnRelyingParty } from './webauthn-config';
+
+type Stage = 'register' | 'authenticate';
+type FailureReason = 'unknown_credential' | 'challenge' | 'verification' | 'no_confirmed_email';
+
+function relyingParty() {
+    const rp = webauthnRelyingParty();
+    if (!rp) throw new Error('WEBAUTHN_RP_ID is not set');
+    return rp;
+}
+
+function logFailure(stage: Stage, reason: FailureReason, userId?: string): void {
+    logEvent('warn', 'auth.passkey.failed', { stage, reason, ...(userId ? { account: accountFingerprint(userId) } : {}) });
+}
+
+export type BeginRegistrationResult =
+    | { status: 'ok'; options: PublicKeyCredentialCreationOptionsJSON; challengeId: string }
+    | { status: 'no_confirmed_email' };
+
+/** Options for adding a passkey. The account needs a confirmed email, which becomes the credential's user name. */
+export async function beginRegistration(userId: string): Promise<BeginRegistrationResult> {
+    const account = await getPasskeyAccountState(userId);
+    if (!account?.isActive || !account.email) {
+        logFailure('register', 'no_confirmed_email', userId);
+        return { status: 'no_confirmed_email' };
+    }
+    const rp = relyingParty();
+    const [existing, handle] = await Promise.all([listPasskeys(userId), ensureUserHandle(userId)]);
+    const options = await generateRegistrationOptions({
+        rpName: rp.rpName,
+        rpID: rp.rpId,
+        userName: account.email,
+        userID: new Uint8Array(Buffer.from(handle, 'base64url')),
+        excludeCredentials: existing.map(passkey => ({ id: passkey.id, transports: passkey.transports })),
+        authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' },
+    });
+    const challengeId = await createWebAuthnChallenge({ purpose: 'register', userId, challenge: options.challenge });
+    return { status: 'ok', options, challengeId };
+}
+
+export type FinishRegistrationResult =
+    | { status: 'ok'; passkey: { id: string; createdAt: Date } }
+    | { status: 'no_confirmed_email' }
+    | { status: 'failed' };
+
+export async function finishRegistration(input: {
+    userId: string;
+    challengeId: string;
+    response: RegistrationResponseJSON;
+}): Promise<FinishRegistrationResult> {
+    const { userId } = input;
+    const account = await getPasskeyAccountState(userId);
+    if (!account?.isActive || !account.email) {
+        logFailure('register', 'no_confirmed_email', userId);
+        return { status: 'no_confirmed_email' };
+    }
+    const challenge = await consumeWebAuthnChallenge(input.challengeId, 'register', userId);
+    if (!challenge) {
+        logFailure('register', 'challenge', userId);
+        return { status: 'failed' };
+    }
+    const rp = relyingParty();
+    let verified;
+    try {
+        verified = await verifyRegistrationResponse({
+            response: input.response,
+            expectedChallenge: challenge,
+            expectedOrigin: rp.origin,
+            expectedRPID: rp.rpId,
+        });
+    } catch {
+        logFailure('register', 'verification', userId);
+        return { status: 'failed' };
+    }
+    if (!verified.verified) {
+        logFailure('register', 'verification', userId);
+        return { status: 'failed' };
+    }
+    const { credential, credentialBackedUp } = verified.registrationInfo;
+    const stored = await insertPasskey({
+        id: credential.id,
+        userId,
+        publicKey: credential.publicKey,
+        counter: credential.counter,
+        transports: credential.transports,
+        backedUp: credentialBackedUp,
+    });
+    if (!stored) {
+        // The credential id already belongs to a passkey; the browser should have honoured excludeCredentials.
+        logFailure('register', 'verification', userId);
+        return { status: 'failed' };
+    }
+    logEvent('info', 'auth.passkey.registered', { account: accountFingerprint(userId) });
+    return { status: 'ok', passkey: stored };
+}
+
+/** Options for signing in. No allowCredentials: the passkeys are discoverable, so the browser can autofill. */
+export async function beginAuthentication(): Promise<{ options: PublicKeyCredentialRequestOptionsJSON; challengeId: string }> {
+    const options = await generateAuthenticationOptions({ rpID: relyingParty().rpId, userVerification: 'preferred' });
+    const challengeId = await createWebAuthnChallenge({ purpose: 'authenticate', userId: null, challenge: options.challenge });
+    return { options, challengeId };
+}
+
+export type FinishAuthenticationResult = { status: 'ok'; userId: string } | { status: 'failed' };
+
+/**
+ * Verifies a sign-in and starts the session. Every failure looks the same to the caller; the real
+ * reason is only in the log. The account is checked after the signature, so an unusable account
+ * (inactive, or its email unconfirmed) never gets a session from a valid passkey.
+ */
+export async function finishAuthentication(input: {
+    challengeId: string;
+    response: AuthenticationResponseJSON;
+    request: Request;
+}): Promise<FinishAuthenticationResult> {
+    const challenge = await consumeWebAuthnChallenge(input.challengeId, 'authenticate', null);
+    if (!challenge) {
+        logFailure('authenticate', 'challenge');
+        return { status: 'failed' };
+    }
+    const passkey = await getPasskey(input.response.id);
+    if (!passkey) {
+        logFailure('authenticate', 'unknown_credential');
+        return { status: 'failed' };
+    }
+    const rp = relyingParty();
+    let verified;
+    try {
+        verified = await verifyAuthenticationResponse({
+            response: input.response,
+            expectedChallenge: challenge,
+            expectedOrigin: rp.origin,
+            expectedRPID: rp.rpId,
+            credential: { id: passkey.id, publicKey: passkey.publicKey, counter: passkey.counter, transports: passkey.transports },
+        });
+    } catch {
+        logFailure('authenticate', 'verification', passkey.userId);
+        return { status: 'failed' };
+    }
+    if (!verified.verified) {
+        logFailure('authenticate', 'verification', passkey.userId);
+        return { status: 'failed' };
+    }
+    const account = await getPasskeyAccountState(passkey.userId);
+    if (!account?.isActive || !account.hasConfirmedEmail) {
+        logFailure('authenticate', 'no_confirmed_email', passkey.userId);
+        return { status: 'failed' };
+    }
+    await recordPasskeyUse(passkey.id, verified.authenticationInfo.newCounter);
+    await issueWebSession(passkey.userId, input.request, 'passkey');
+    logEvent('info', 'auth.passkey.signed-in', { account: accountFingerprint(passkey.userId) });
+    return { status: 'ok', userId: passkey.userId };
+}

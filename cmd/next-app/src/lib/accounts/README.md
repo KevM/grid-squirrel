@@ -24,5 +24,21 @@ Server-side pieces of emailed sign-in and email change. The sign-in flow and its
   quota), creates the challenge and sends the email. A suppressed or failed send still reports
   `sent`. An email-change link carries `&p=change`.
 
-The table is defined in `cmd/next-app/db-migrations/20261214191107_email_sign_in_challenge.sql`
-and has RLS enabled with no policy, so only `service_role` can reach it.
+Passkeys (WebAuthn, via `@simplewebauthn/server`):
+
+- `webauthn-config.ts`: `webauthnRelyingParty()` (from `WEBAUTHN_RP_ID`; null when unset) and
+  `passkeysAvailable(request)`: switch on, RP set and the request `Host` (port stripped) equal to the RP ID.
+  Every passkey route answers 404 otherwise, so a preview or beta host never registers a credential.
+- `passkey-repo.ts`: `"Passkey"` and `"WebAuthnChallenge"` rows. Public keys are bytea and counters bigint in
+  the table, `Uint8Array` and `number` at this boundary. A challenge is consumed by one conditional `UPDATE`
+  (single use, five minutes) and is bound to its purpose and, for registration, the account.
+  `"User".webauthn_user_handle` is 32 random bytes drawn on first registration, never the user id.
+- `passkey-service.ts`: registration and sign-in ceremonies. Sign-in failures (unknown credential, bad
+  challenge, bad signature, unusable account) all return `failed`; the true reason is only in the
+  `auth.passkey.failed` event. An account that is inactive or has no confirmed email gets no session.
+- `passkey-http.ts`: the `webauthn_challenge` cookie (challenge id, httpOnly, five minutes) and the shared
+  JSON answers for the passkey routes under `/api/account/passkeys` and `/api/auth/passkey`.
+
+The email-challenge table is defined in `cmd/next-app/db-migrations/20261214191107_email_sign_in_challenge.sql`
+and the passkey tables in `20261214194121_passkeys.sql`. Both have RLS enabled with no policy, so only
+`service_role` can reach them.

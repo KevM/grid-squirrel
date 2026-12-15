@@ -1,0 +1,139 @@
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Pool } from 'pg';
+
+const { query } = vi.hoisted(() => ({ query: vi.fn() }));
+vi.mock('@/lib/db', () => ({ pool: { query } }));
+import {
+    consumeWebAuthnChallenge, createWebAuthnChallenge, deletePasskey, ensureUserHandle, getPasskey,
+    getPasskeyAccountState, insertPasskey, listPasskeySummaries, recordPasskeyUse,
+} from './passkey-repo';
+
+// Run with npm run test:compact -- src/lib/accounts/passkey-repo.postgres.test.ts.
+// The runner creates a private local cluster; no .env or production DB is used.
+const migration = readFileSync(new URL('../../../db-migrations/20261214194121_passkeys.sql', import.meta.url), 'utf8');
+
+const SCHEMA = 'passkey_repo_test';
+
+describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Passkey tables against PostgreSQL', () => {
+    let pool: Pool;
+
+    beforeAll(async () => {
+        pool = new Pool({ host: process.env.COMPACT_HISTORY_TEST_SOCKET, port: 55439, database: 'postgres',
+            user: process.env.USER, max: 2, options: `-c search_path=${SCHEMA}` });
+        await pool.query(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA}`);
+        for (const role of ['anon', 'authenticated', 'service_role']) {
+            await pool.query(`DO $$ BEGIN CREATE ROLE ${role} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
+        }
+        await pool.query(`CREATE TABLE IF NOT EXISTS "User" (id text PRIMARY KEY, email text, email_verified_at timestamptz, is_active boolean)`);
+        await pool.query(migration);
+        // Idempotent: a re-run must not fail on tables, indexes or grants.
+        await pool.query(migration);
+        query.mockImplementation((sql: string, values?: unknown[]) => pool.query(sql, values));
+    });
+    afterAll(async () => {
+        await pool?.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+        await pool?.end();
+    });
+    beforeEach(async () => {
+        await pool.query(`TRUNCATE "User" CASCADE`);
+        await pool.query(`INSERT INTO "User" (id, email, email_verified_at, is_active) VALUES
+            ('u1', 'rider@example.com', now(), true), ('u2', 'other@example.com', now(), true), ('u3', 'bare@example.com', NULL, true)`);
+    });
+
+    const passkey = (id: string, userId = 'u1') => ({
+        id, userId, publicKey: new Uint8Array([1, 2, 3, 250]), counter: 7, transports: ['internal'], backedUp: true,
+    });
+
+    it('round-trips a passkey in the library\'s shape', async () => {
+        expect(await insertPasskey(passkey('cred-a'))).toMatchObject({ id: 'cred-a' });
+
+        expect(await getPasskey('cred-a')).toEqual({
+            id: 'cred-a', userId: 'u1', publicKey: new Uint8Array([1, 2, 3, 250]), counter: 7, transports: ['internal'], backedUp: true,
+        });
+        expect(await getPasskey('nope')).toBeNull();
+    });
+
+    it('holds counters past 2^31 and refuses a duplicate credential id', async () => {
+        await insertPasskey({ ...passkey('cred-a'), counter: 3_000_000_000 });
+
+        expect((await getPasskey('cred-a'))?.counter).toBe(3_000_000_000);
+        expect(await insertPasskey(passkey('cred-a', 'u2'))).toBeNull();
+    });
+
+    it('records a use with the new counter and a timestamp', async () => {
+        await insertPasskey(passkey('cred-a'));
+        expect((await listPasskeySummaries('u1'))[0].lastUsedAt).toBeNull();
+
+        await recordPasskeyUse('cred-a', 8);
+
+        expect((await getPasskey('cred-a'))?.counter).toBe(8);
+        expect((await listPasskeySummaries('u1'))[0].lastUsedAt).toBeInstanceOf(Date);
+    });
+
+    it('deletes only the owner\'s passkey', async () => {
+        await insertPasskey(passkey('cred-a'));
+
+        expect(await deletePasskey('u2', 'cred-a')).toBe(false);
+        expect(await getPasskey('cred-a')).not.toBeNull();
+        expect(await deletePasskey('u1', 'cred-a')).toBe(true);
+        expect(await getPasskey('cred-a')).toBeNull();
+    });
+
+    it('deleting the account deletes its passkeys and challenges', async () => {
+        await insertPasskey(passkey('cred-a'));
+        await createWebAuthnChallenge({ purpose: 'register', userId: 'u1', challenge: 'c' });
+
+        await pool.query(`DELETE FROM "User" WHERE id = 'u1'`);
+
+        expect((await pool.query(`SELECT 1 FROM "Passkey"`)).rowCount).toBe(0);
+        expect((await pool.query(`SELECT 1 FROM "WebAuthnChallenge"`)).rowCount).toBe(0);
+    });
+
+    it('draws a 32-byte user handle once and keeps it', async () => {
+        const handle = await ensureUserHandle('u1');
+
+        expect(Buffer.from(handle, 'base64url')).toHaveLength(32);
+        expect(await ensureUserHandle('u1')).toBe(handle);
+        expect(await ensureUserHandle('u2')).not.toBe(handle);
+        await expect(ensureUserHandle('missing')).rejects.toThrow();
+    });
+
+    it('reads whether an account is active with a confirmed email', async () => {
+        expect(await getPasskeyAccountState('u1')).toEqual({ isActive: true, hasConfirmedEmail: true, email: 'rider@example.com' });
+        expect(await getPasskeyAccountState('u3')).toEqual({ isActive: true, hasConfirmedEmail: false, email: null });
+        expect(await getPasskeyAccountState('missing')).toBeNull();
+    });
+
+    describe('challenges', () => {
+        it('a challenge is consumed once', async () => {
+            const id = await createWebAuthnChallenge({ purpose: 'authenticate', userId: null, challenge: 'chal' });
+
+            expect(await consumeWebAuthnChallenge(id, 'authenticate', null)).toBe('chal');
+            expect(await consumeWebAuthnChallenge(id, 'authenticate', null)).toBeNull();
+        });
+
+        it('is bound to its purpose and account', async () => {
+            const id = await createWebAuthnChallenge({ purpose: 'register', userId: 'u1', challenge: 'chal' });
+
+            expect(await consumeWebAuthnChallenge(id, 'authenticate', null)).toBeNull();
+            expect(await consumeWebAuthnChallenge(id, 'register', 'u2')).toBeNull();
+            expect(await consumeWebAuthnChallenge(id, 'register', null)).toBeNull();
+            expect(await consumeWebAuthnChallenge(id, 'register', 'u1')).toBe('chal');
+        });
+
+        it('expires after five minutes', async () => {
+            const id = await createWebAuthnChallenge({ purpose: 'authenticate', userId: null, challenge: 'chal' });
+            const { rows } = await pool.query(`SELECT expires_at - now() AS left FROM "WebAuthnChallenge" WHERE id = $1`, [id]);
+            expect(rows[0].left.minutes).toBe(4);
+
+            await pool.query(`UPDATE "WebAuthnChallenge" SET expires_at = now() - interval '1 second' WHERE id = $1`, [id]);
+
+            expect(await consumeWebAuthnChallenge(id, 'authenticate', null)).toBeNull();
+        });
+
+        it('reads a malformed id as unknown without querying', async () => {
+            expect(await consumeWebAuthnChallenge('not-a-uuid', 'authenticate', null)).toBeNull();
+        });
+    });
+});
