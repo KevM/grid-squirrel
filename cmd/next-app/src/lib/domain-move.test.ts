@@ -7,6 +7,7 @@ import {
     CARRY_OVER_START_PATH,
     domainMoveActive,
     isLegacyHostRequest,
+    isPageNavigation,
     legacyAppOrigin,
     legacyHostDecision,
 } from './domain-move';
@@ -55,6 +56,11 @@ describe('legacyAppOrigin', () => {
 
     it('is null when LEGACY_APP_URL equals NEXT_PUBLIC_APP_URL, so there is no redirect loop', () => {
         env({ app: 'https://beta.gridsquirrel.app', legacy: 'https://beta.gridsquirrel.app/other' });
+        expect(legacyAppOrigin()).toBeNull();
+    });
+
+    it('is null when only the scheme differs, because requests are matched by host', () => {
+        env({ app: 'http://localhost:3000', legacy: 'https://localhost:3000', nodeEnv: 'test' });
         expect(legacyAppOrigin()).toBeNull();
     });
 
@@ -160,5 +166,22 @@ describe('legacyHostDecision', () => {
         for (const path of ['/login?mobile_challenge=abc', '/history?y=2026', '/api/trmnl/markup']) {
             expect(legacyHostDecision(oldHost(path, { headers: withCookie }))).toEqual({ kind: 'serve' });
         }
+    });
+});
+
+describe('isPageNavigation', () => {
+    const req = (init: { method?: string; headers?: Record<string, string> }) =>
+        new NextRequest('https://pwusagebeta.fm.rodeo/history', init);
+
+    it('treats a HEAD with sec-fetch-mode navigate as a navigation', () => {
+        expect(isPageNavigation(req({ method: 'HEAD', headers: { 'sec-fetch-mode': 'navigate' } }))).toBe(true);
+    });
+
+    it('falls back to accept: text/html when sec-fetch-mode is absent', () => {
+        expect(isPageNavigation(req({ headers: { accept: 'text/html,application/xhtml+xml' } }))).toBe(true);
+    });
+
+    it('is not a navigation for accept: application/json without sec-fetch-mode', () => {
+        expect(isPageNavigation(req({ headers: { accept: 'application/json' } }))).toBe(false);
     });
 });

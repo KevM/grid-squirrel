@@ -34,13 +34,14 @@ export function canonicalAppOrigin(): string | null {
 
 /**
  * The origin of the host being moved away from. Null means no move: unset, invalid,
- * or the same as the canonical origin (which would otherwise redirect to itself).
+ * or on the same host as the canonical origin (which would otherwise redirect to itself).
  */
 export function legacyAppOrigin(): string | null {
     const canonical = canonicalAppOrigin();
     if (!canonical) return null;
     const legacy = parseOrigin(process.env.LEGACY_APP_URL);
-    return legacy && legacy !== canonical ? legacy : null;
+    // Compared by host, as isLegacyHostRequest matches requests: a scheme-only difference would loop.
+    return legacy && new URL(legacy).host !== new URL(canonical).host ? legacy : null;
 }
 
 export function domainMoveActive(): boolean {
