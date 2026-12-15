@@ -1,0 +1,37 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { EmailSignInForm } from '@/components/auth/EmailSignInForm';
+import { PageShell } from '@/components/ui/PageShell';
+import { SectionCard } from '@/components/ui/SectionCard';
+import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
+import { BRAND_NAME } from '@/lib/brand';
+import { safeCallbackPath } from '@/lib/web-session';
+
+export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = { title: `Sign in | ${BRAND_NAME}` };
+
+export default async function SignInPage({
+    searchParams,
+}: {
+    searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+    if (!accountsSignInEnabled()) notFound();
+
+    const raw = await searchParams;
+    const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+    const callback = safeCallbackPath(first(raw.callback)) ?? undefined;
+    const email = first(raw.email) ?? '';
+
+    return (
+        <PageShell maxWidth="md">
+            <SectionCard bodyClassName="space-y-6">
+                <div className="space-y-2">
+                    <h1 className="text-xl font-semibold leading-tight tracking-tight text-foreground">Sign in</h1>
+                    <p className="text-sm text-foreground">We&apos;ll email you a code. No password needed.</p>
+                </div>
+                <EmailSignInForm callback={callback} prefillEmail={email} />
+            </SectionCard>
+        </PageShell>
+    );
+}
