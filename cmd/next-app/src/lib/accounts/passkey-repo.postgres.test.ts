@@ -26,7 +26,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Passkey tables agains
         for (const role of ['anon', 'authenticated', 'service_role']) {
             await pool.query(`DO $$ BEGIN CREATE ROLE ${role} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
         }
-        await pool.query(`CREATE TABLE IF NOT EXISTS "User" (id text PRIMARY KEY, email text, email_verified_at timestamptz, is_active boolean)`);
+        await pool.query(`CREATE TABLE IF NOT EXISTS "User" (id text PRIMARY KEY, email text, email_verified_at timestamptz, is_active boolean, session_version integer NOT NULL DEFAULT 0)`);
         await pool.query(migration);
         // Idempotent: a re-run must not fail on tables, indexes or grants.
         await pool.query(migration);
@@ -44,7 +44,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Passkey tables agains
     });
 
     const passkey = (id: string, userId = 'u1') => ({
-        id, userId, publicKey: new Uint8Array([1, 2, 3, 250]), counter: 7, transports: ['internal'], backedUp: true,
+        id, userId, sessionVersion: 0, publicKey: new Uint8Array([1, 2, 3, 250]), counter: 7, transports: ['internal'], backedUp: true,
     });
 
     it('round-trips a passkey in the library\'s shape', async () => {
@@ -54,6 +54,16 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Passkey tables agains
             id: 'cred-a', userId: 'u1', publicKey: new Uint8Array([1, 2, 3, 250]), counter: 7, transports: ['internal'], backedUp: true,
         });
         expect(await getPasskey('nope')).toBeNull();
+    });
+
+    it('rejects a registration revoked after challenge consumption', async () => {
+        const id = await createWebAuthnChallenge({ purpose: 'register', userId: 'u1', challenge: 'chal' });
+        expect(await consumeWebAuthnChallenge(id, 'register', 'u1')).toBe('chal');
+        await pool.query(`UPDATE "User" SET session_version = session_version + 1 WHERE id = 'u1'`);
+
+        expect(await insertPasskey(passkey('stale'))).toBeNull();
+        expect(await getPasskey('stale')).toBeNull();
+        expect(await insertPasskey({ ...passkey('fresh'), sessionVersion: 1 })).toMatchObject({ id: 'fresh' });
     });
 
     it('concurrent registrations cannot exceed 20 credentials on one account', async () => {

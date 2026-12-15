@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
-    getCurrentUser: vi.fn(),
+    getCurrentSession: vi.fn(),
     checkAuthRateLimit: vi.fn(),
     consumeEmailChallenge: vi.fn(),
     confirmEmailForAccount: vi.fn(),
@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
     logEvent: vi.fn(),
 }));
 
-vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
+vi.mock('@/lib/auth-checks', () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock('@/lib/auth-rate-limit', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/lib/auth-rate-limit')>()),
     checkAuthRateLimit: mocks.checkAuthRateLimit,
@@ -43,7 +43,7 @@ describe('POST /api/account/email/verify', () => {
         vi.clearAllMocks();
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://app.example.com');
-        mocks.getCurrentUser.mockResolvedValue({ id: 'u1' });
+        mocks.getCurrentSession.mockResolvedValue({ id: 'u1', sessionVersion: 4 });
         mocks.checkAuthRateLimit.mockResolvedValue({ allowed: true });
         mocks.consumeEmailChallenge.mockResolvedValue({ ok: true, purpose: 'email_change', email: NEW_ADDRESS, userId: 'u1' });
         mocks.confirmEmailForAccount.mockResolvedValue({ ok: true, previousEmail: OLD_ADDRESS });
@@ -80,7 +80,7 @@ describe('POST /api/account/email/verify', () => {
     });
 
     it('needs a session and consumes nothing without one', async () => {
-        mocks.getCurrentUser.mockResolvedValue(null);
+        mocks.getCurrentSession.mockResolvedValue(null);
         expect((await POST(post({ challengeId: ID, code: '123456' }))).status).toBe(401);
         expect(mocks.consumeEmailChallenge).not.toHaveBeenCalled();
     });
@@ -90,7 +90,7 @@ describe('POST /api/account/email/verify', () => {
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ next: '/account' });
         expect(mocks.consumeEmailChallenge).toHaveBeenCalledWith(ID, { kind: 'code', secret: '123456' }, 'email_change', 'u1');
-        expect(mocks.confirmEmailForAccount).toHaveBeenCalledWith('u1', NEW_ADDRESS);
+        expect(mocks.confirmEmailForAccount).toHaveBeenCalledWith('u1', NEW_ADDRESS, 4);
         expect(mocks.logEvent).toHaveBeenCalledWith('info', 'auth.email.changed', expect.objectContaining({ hadPrevious: true }));
     });
 

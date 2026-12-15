@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const mocks = vi.hoisted(() => ({ checkAuthRateLimit: vi.fn(), getCurrentUser: vi.fn(), finishRegistration: vi.fn() }));
-vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
+const mocks = vi.hoisted(() => ({ checkAuthRateLimit: vi.fn(), getCurrentSession: vi.fn(), finishRegistration: vi.fn() }));
+vi.mock('@/lib/auth-checks', () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock('@/lib/auth-rate-limit', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/lib/auth-rate-limit')>()),
     checkAuthRateLimit: mocks.checkAuthRateLimit,
@@ -25,7 +25,7 @@ describe('POST /api/account/passkeys/registration', () => {
         mocks.checkAuthRateLimit.mockResolvedValue({ allowed: true });
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
-        mocks.getCurrentUser.mockResolvedValue({ id: 'u1' });
+        mocks.getCurrentSession.mockResolvedValue({ id: 'u1', sessionVersion: 4 });
         mocks.finishRegistration.mockResolvedValue({ status: 'ok', passkey: { id: 'cred-1', createdAt: new Date('2026-12-01T00:00:00Z') } });
     });
     afterEach(() => vi.unstubAllEnvs());
@@ -61,7 +61,7 @@ describe('POST /api/account/passkeys/registration', () => {
     });
 
     it('requires a session', async () => {
-        mocks.getCurrentUser.mockResolvedValue(null);
+        mocks.getCurrentSession.mockResolvedValue(null);
         expect((await POST(post())).status).toBe(401);
     });
 
@@ -78,7 +78,7 @@ describe('POST /api/account/passkeys/registration', () => {
 
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ id: 'cred-1', createdAt: '2026-12-01T00:00:00.000Z' });
-        expect(mocks.finishRegistration).toHaveBeenCalledWith({ userId: 'u1', challengeId: 'c1', response: { id: 'cred-1' } });
+        expect(mocks.finishRegistration).toHaveBeenCalledWith({ userId: 'u1', sessionVersion: 4, challengeId: 'c1', response: { id: 'cred-1' } });
         expect(response.cookies.get('webauthn_challenge')?.maxAge).toBe(0);
     });
 

@@ -39,7 +39,8 @@ Passkeys (WebAuthn, via `@simplewebauthn/server`):
 - `passkey-repo.ts`: `"Passkey"` and `"WebAuthnChallenge"` rows. Public keys are bytea and counters bigint in
   the table, `Uint8Array` and `number` at this boundary. A challenge is consumed by one conditional `UPDATE`
   (single use, five minutes) and is bound to its purpose and, for registration, the account.
-  Registration locks the account before counting credentials. Sign-in updates the last use only
+  Registration and email confirmation recheck the authorizing session version under the account lock.
+  This blocks writes revoked after challenge consumption. Registration counts credentials under that lock. Sign-in updates the last use only
   when the credential ID, account and public key still match and the counter advances or remains zero.
   Only distinct, known transport hints are stored and returned.
   `"User".webauthn_user_handle` is 32 random bytes drawn on first registration, never the user id.

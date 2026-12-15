@@ -5,7 +5,7 @@ import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { consumeEmailChallenge } from '@/lib/accounts/email-challenge-repo';
 import { parseChallengeProof } from '@/lib/accounts/parse-challenge-proof';
 import { buildEmailChangedNotice } from '@/lib/accounts/sign-in-email';
-import { getCurrentUser } from '@/lib/auth-checks';
+import { getCurrentSession } from '@/lib/auth-checks';
 import { checkAuthRateLimit, requestIp } from '@/lib/auth-rate-limit';
 import { normalizeEmailAddress } from '@/lib/email/email-config';
 import { sendEmail } from '@/lib/email/send-email';
@@ -44,8 +44,8 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     const appUrl = accountEmailOrigin(request);
     if (!appUrl) return json({ error: 'temporarily_unavailable' }, 503);
 
-    const user = await getCurrentUser();
-    if (!user) return json({ error: 'unauthorized' }, 401);
+    const session = await getCurrentSession();
+    if (!session) return json({ error: 'unauthorized' }, 401);
 
     const limit = await checkAuthRateLimit('verify_per_ip', requestIp(request));
     if (!limit.allowed) {
@@ -65,23 +65,23 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
         return json({ error: 'invalid' }, 400);
     }
     const { challengeId, proof } = parsed;
-    const account = accountFingerprint(user.id);
+    const account = accountFingerprint(session.id);
 
-    const consumed = await consumeEmailChallenge(challengeId, proof, 'email_change', user.id);
+    const consumed = await consumeEmailChallenge(challengeId, proof, 'email_change', session.id);
     if (!consumed.ok) {
         logEvent('warn', 'auth.email.change-failed', { proof: proof.kind, reason: consumed.reason, account });
         return json({ error: consumed.reason === 'unknown' ? 'expired' : consumed.reason }, 400);
     }
-    if (consumed.userId !== user.id) {
+    if (consumed.userId !== session.id) {
         logEvent('warn', 'auth.email.change-failed', { proof: proof.kind, reason: 'wrong_account', account });
         return json({ error: 'expired' }, 400);
     }
 
     let confirmed;
     try {
-        confirmed = await confirmEmailForAccount(user.id, consumed.email);
+        confirmed = await confirmEmailForAccount(session.id, consumed.email, session.sessionVersion);
     } catch (error) {
-        // The account was deleted between the session check and the write.
+        // The account became unavailable or the session was revoked before the write.
         if (error instanceof Error && error.message === 'account not found') {
             logEvent('warn', 'auth.email.change-failed', { proof: proof.kind, reason: 'account_missing', account });
             return json({ error: 'expired' }, 400);

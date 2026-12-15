@@ -164,25 +164,32 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
 
     it('confirmEmailForAccount refuses an address confirmed on another account', async () => {
         await pool.query(`INSERT INTO "User" (id, email, email_verified_at) VALUES ('u1', 'taken@example.com', now()), ('u2', NULL, NULL)`);
-        expect(await confirmEmailForAccount('u2', 'TAKEN@example.com')).toEqual({ ok: false, reason: 'email_in_use' });
+        expect(await confirmEmailForAccount('u2', 'TAKEN@example.com', 0)).toEqual({ ok: false, reason: 'email_in_use' });
         expect(await accountOf('u2')).toMatchObject({ email: null, email_verified_at: null });
+    });
+
+    it('rejects an email change if global sign-out won the account lock', async () => {
+        await pool.query(`INSERT INTO "User" (id, email, session_version) VALUES ('u1', 'old@example.com', 1)`);
+        await expect(confirmEmailForAccount('u1', 'new@example.com', 0)).rejects.toThrow('account not found');
+        expect(await accountOf('u1')).toMatchObject({ email: 'old@example.com' });
+        expect(await confirmEmailForAccount('u1', 'new@example.com', 1)).toMatchObject({ ok: true });
     });
 
     it('a deactivated account cannot finish an email change', async () => {
         await pool.query(`INSERT INTO "User" (id, email, email_verified_at, is_active) VALUES ('u1', 'old@example.com', now(), false)`);
-        await expect(confirmEmailForAccount('u1', 'new@example.com')).rejects.toThrow('account not found');
+        await expect(confirmEmailForAccount('u1', 'new@example.com', 0)).rejects.toThrow('account not found');
         expect(await accountOf('u1')).toMatchObject({ email: 'old@example.com' });
     });
 
     it('an unverified previous address is never returned for a change notice', async () => {
         await pool.query(`INSERT INTO "User" (id, email) VALUES ('u1', 'unverified@example.com')`);
-        expect(await confirmEmailForAccount('u1', 'new@example.com')).toEqual({ ok: true, previousEmail: null });
+        expect(await confirmEmailForAccount('u1', 'new@example.com', 0)).toEqual({ ok: true, previousEmail: null });
         expect(await accountOf('u1')).toMatchObject({ email: 'new@example.com', email_verified_at: expect.any(Date) });
     });
 
     it('confirmEmailForAccount sets the confirmed email and returns the one it replaced', async () => {
         await pool.query(`INSERT INTO "User" (id, email, email_verified_at) VALUES ('u1', 'old@example.com', now())`);
-        expect(await confirmEmailForAccount('u1', 'New@Example.com')).toEqual({ ok: true, previousEmail: 'old@example.com' });
+        expect(await confirmEmailForAccount('u1', 'New@Example.com', 0)).toEqual({ ok: true, previousEmail: 'old@example.com' });
         expect(await accountOf('u1')).toMatchObject({ email: 'new@example.com' });
         expect((await accountOf('u1'))?.email_verified_at).not.toBeNull();
     });

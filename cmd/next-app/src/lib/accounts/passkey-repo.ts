@@ -79,8 +79,9 @@ export async function getPasskey(id: string): Promise<StoredPasskey | null> {
     return rows[0] ? toStored(rows[0]) : null;
 }
 
-/** Returns null for an unavailable account or a credential ID already stored by anyone. */
+/** Returns null for a revoked session, an unavailable account or a duplicate credential ID. */
 export async function insertPasskey(input: {
+    sessionVersion: number;
     id: string;
     userId: string;
     publicKey: Uint8Array;
@@ -92,11 +93,12 @@ export async function insertPasskey(input: {
     let discardClient = false;
     try {
         await beginTransaction(client, 'ISOLATION LEVEL READ COMMITTED');
+        // Sign-out can revoke the session after challenge consumption. Check it under the same lock.
         // Count in a fresh statement after the lock. A concurrent registration may
         // have filled the last slot while this transaction waited for the account.
         const account = await client.query(
             `SELECT id FROM "User" WHERE id = $1 AND is_active AND email IS NOT NULL
-               AND email_verified_at IS NOT NULL FOR UPDATE`, [input.userId]);
+               AND email_verified_at IS NOT NULL AND session_version = $2 FOR UPDATE`, [input.userId, input.sessionVersion]);
         if (!account.rowCount) {
             await client.query('ROLLBACK');
             return null;

@@ -112,7 +112,7 @@ describe('passkey service', () => {
             const createdAt = new Date();
             mocks.repo.insertPasskey.mockResolvedValue({ id: 'cred-2', createdAt });
 
-            const result = await finishRegistration({ userId: 'u1', challengeId: 'c1', response });
+            const result = await finishRegistration({ userId: 'u1', sessionVersion: 4, challengeId: 'c1', response });
 
             expect(result).toEqual({ status: 'ok', passkey: { id: 'cred-2', createdAt } });
             expect(mocks.repo.consumeWebAuthnChallenge).toHaveBeenCalledWith('c1', 'register', 'u1');
@@ -121,7 +121,7 @@ describe('passkey service', () => {
                 requireUserVerification: true,
             });
             expect(mocks.repo.insertPasskey).toHaveBeenCalledWith({
-                id: 'cred-2', userId: 'u1', publicKey: new Uint8Array([9]), counter: 0, transports: ['usb'], backedUp: true,
+                id: 'cred-2', userId: 'u1', sessionVersion: 4, publicKey: new Uint8Array([9]), counter: 0, transports: ['usb'], backedUp: true,
             });
             expect(mocks.logEvent).toHaveBeenCalledWith('info', 'auth.passkey.registered', expect.any(Object));
             expect(mocks.sendEmail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -140,7 +140,7 @@ describe('passkey service', () => {
             if (outcome === 'error') mocks.sendEmail.mockRejectedValueOnce(new Error(goodAccount.email));
             else mocks.sendEmail.mockResolvedValueOnce({ status: outcome });
 
-            expect(await finishRegistration({ userId: 'u1', challengeId: 'c1', response })).toMatchObject({ status: 'ok' });
+            expect(await finishRegistration({ userId: 'u1', sessionVersion: 4, challengeId: 'c1', response })).toMatchObject({ status: 'ok' });
             expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'auth.passkey.notice-failed', { outcome });
             expect(JSON.stringify(mocks.logEvent.mock.calls)).not.toContain(goodAccount.email);
         });
@@ -150,7 +150,7 @@ describe('passkey service', () => {
                 verified: true, registrationInfo: { credential: stored, credentialBackedUp: true },
             });
             mocks.repo.insertPasskey.mockResolvedValue('passkey_limit');
-            expect(await finishRegistration({ userId: 'u1', challengeId: 'c1', response }))
+            expect(await finishRegistration({ userId: 'u1', sessionVersion: 4, challengeId: 'c1', response }))
                 .toEqual({ status: 'passkey_limit' });
             expect(mocks.sendEmail).not.toHaveBeenCalled();
             expect(mocks.logEvent).not.toHaveBeenCalled();
@@ -159,7 +159,7 @@ describe('passkey service', () => {
         it('a reused challenge is refused', async () => {
             mocks.repo.consumeWebAuthnChallenge.mockResolvedValue(null);
 
-            expect(await finishRegistration({ userId: 'u1', challengeId: 'c1', response })).toEqual({ status: 'failed' });
+            expect(await finishRegistration({ userId: 'u1', sessionVersion: 4, challengeId: 'c1', response })).toEqual({ status: 'failed' });
             expect(mocks.verifyRegistrationResponse).not.toHaveBeenCalled();
             expect(failedReasons()).toEqual([]);
             expect(mocks.logEvent).toHaveBeenCalledWith('info', 'auth.passkey.challenge-rejected', { stage: 'register' });
@@ -168,7 +168,7 @@ describe('passkey service', () => {
         it('a failed verification stores nothing', async () => {
             mocks.verifyRegistrationResponse.mockRejectedValue(new Error('bad'));
 
-            expect(await finishRegistration({ userId: 'u1', challengeId: 'c1', response })).toEqual({ status: 'failed' });
+            expect(await finishRegistration({ userId: 'u1', sessionVersion: 4, challengeId: 'c1', response })).toEqual({ status: 'failed' });
             expect(mocks.repo.insertPasskey).not.toHaveBeenCalled();
             expect(failedReasons()).toEqual(['verification']);
         });
@@ -176,7 +176,7 @@ describe('passkey service', () => {
         it('requires a confirmed email to finish too', async () => {
             mocks.repo.getPasskeyAccountState.mockResolvedValue({ isActive: true, hasConfirmedEmail: false, email: null });
 
-            expect(await finishRegistration({ userId: 'u1', challengeId: 'c1', response })).toEqual({ status: 'no_confirmed_email' });
+            expect(await finishRegistration({ userId: 'u1', sessionVersion: 4, challengeId: 'c1', response })).toEqual({ status: 'no_confirmed_email' });
             expect(mocks.repo.insertPasskey).not.toHaveBeenCalled();
         });
     });

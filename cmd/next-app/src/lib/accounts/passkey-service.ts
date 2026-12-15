@@ -73,6 +73,7 @@ export type FinishRegistrationResult =
 
 export async function finishRegistration(input: {
     userId: string;
+    sessionVersion: number;
     challengeId: string;
     response: RegistrationResponseJSON;
 }): Promise<FinishRegistrationResult> {
@@ -109,6 +110,7 @@ export async function finishRegistration(input: {
     const stored = await insertPasskey({
         id: credential.id,
         userId,
+        sessionVersion: input.sessionVersion,
         publicKey: credential.publicKey,
         counter: credential.counter,
         transports: credential.transports,
@@ -116,7 +118,7 @@ export async function finishRegistration(input: {
     });
     if (stored === 'passkey_limit') return { status: 'passkey_limit' };
     if (!stored) {
-        // The credential already exists or the account became unavailable during verification.
+        // The credential already exists, the account became unavailable or the session was revoked.
         logFailure('register', 'verification', userId);
         return { status: 'failed' };
     }

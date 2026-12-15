@@ -7,7 +7,7 @@ vi.mock('@/lib/db', () => ({ pool: { connect, query: vi.fn() } }));
 
 it.each([
     ['passkey registration', () => insertPasskey({
-        id: 'cred', userId: 'u1', publicKey: new Uint8Array([1]), counter: 0, transports: undefined, backedUp: false,
+        id: 'cred', sessionVersion: 0, userId: 'u1', publicKey: new Uint8Array([1]), counter: 0, transports: undefined, backedUp: false,
     })],
     ['email change', () => createEmailChallenge({ purpose: 'email_change', userId: 'u1', email: 'a@example.com' })],
 ] as const)('%s preserves the original failure and discards a client whose rollback fails', async (_, run) => {

@@ -5,7 +5,7 @@ import {
 } from '@/lib/accounts/passkey-http';
 import { finishRegistration } from '@/lib/accounts/passkey-service';
 import { passkeysAvailable } from '@/lib/accounts/webauthn-config';
-import { getCurrentUser } from '@/lib/auth-checks';
+import { getCurrentSession } from '@/lib/auth-checks';
 import { observeRoute } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 
@@ -18,16 +18,17 @@ export const dynamic = 'force-dynamic';
 async function handlePOST(request: NextRequest): Promise<NextResponse> {
     if (!passkeysAvailable(request)) return notFound();
     if (isCrossOriginRequest(request)) return json({ error: 'forbidden' }, 403);
-    const user = await getCurrentUser();
-    if (!user) return json({ error: 'unauthorized' }, 401);
-    const limited = await passkeyLimitResponse('passkey_registration_per_account', user.id);
+    const session = await getCurrentSession();
+    if (!session) return json({ error: 'unauthorized' }, 401);
+    const limited = await passkeyLimitResponse('passkey_registration_per_account', session.id);
     if (limited) return limited;
 
     const body = await readWebAuthnBody<RegistrationResponseJSON>(request);
     if (!body) return passkeyFailed();
 
     const result = await finishRegistration({
-        userId: user.id,
+        userId: session.id,
+        sessionVersion: session.sessionVersion,
         challengeId: request.cookies.get(CHALLENGE_COOKIE)?.value ?? '',
         response: body,
     });
