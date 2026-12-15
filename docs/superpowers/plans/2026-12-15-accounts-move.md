@@ -334,5 +334,5 @@ Behaviour: when `connectsDifferentAccount && oauthActions`, the OAuth branch ren
 - `trmnl.markup.email-paused {installation}` is logged once per paused device poll.
 - Fingerprints only. Tests in Tasks 4 and 6 assert that no code, nonce, path or address reaches `logEvent`.
 - No Axiom monitor in this PR, because Preview logs don't reach Axiom.
-- Operator first check on beta: `vercel --scope team_1yHhOzBsnZsYbDju2b8MqLgB logs --project prj_ELYEiKjkkU9X6Hf39Fcyn1RL7r3d --environment preview -j`. In each request's `logs`, look for `issued` ≈ `redeemed`, and read the `rejected` reasons.
+- Operator first check on beta: `vercel --scope <team> logs --project <project> --environment preview -j`. In each request's `logs`, look for `issued` ≈ `redeemed`, and read the `rejected` reasons.
 - Piece 6 adds monitors for `nonce_mismatch` spikes and for `issued` without `redeemed`.

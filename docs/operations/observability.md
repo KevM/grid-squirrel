@@ -47,7 +47,7 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   `expired`, `nonce_mismatch` or `stale_session` from finish). Fingerprints only: never a code, nonce, path or
   address. Healthy traffic has `issued` close to `redeemed`. No Axiom monitors yet; they come with the production
   switch (piece 6): `nonce_mismatch` spikes, and `issued` without `redeemed`. On beta, read the Preview logs:
-  `vercel --scope team_1yHhOzBsnZsYbDju2b8MqLgB logs --project prj_ELYEiKjkkU9X6Hf39Fcyn1RL7r3d --environment preview -j`.
+  `vercel --scope <team> logs --project <project> --environment preview -j`.
 - `trmnl.markup.email-paused` (`installation`): once per device poll answered with the "Confirm your email" QR
   screen because the installing account has no confirmed email.
 - All `/api/cron/*` routes: request outcomes, job summaries and failures.
