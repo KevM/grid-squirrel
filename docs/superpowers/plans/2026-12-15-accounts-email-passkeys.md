@@ -449,7 +449,7 @@ Left for piece 4: the gate and new reauth reasons, the old-domain carry-over, fo
   - Desired addresses: `SELECT email FROM "User" WHERE email IS NOT NULL AND email_verified_at IS NOT NULL AND is_active = true`.
   - The script:
     - needs `RESEND_FULL_ACCESS_KEY`, `RESEND_SEGMENT_ID` and `DATABASE_URL`, and exits 1 naming the first missing one (the name only);
-    - pages through the segment's contacts, creates new ones with `segments: [{ id }]`, and removes contacts whose account is gone;
+    - pages through the segment's contacts, creates new ones with `segments: [{ id }]`, and deletes the contacts (`contacts.remove`, not just the segment link) whose account is gone. Deleting forgets the person, opt-out included: a deleted account leaves nothing behind (user decision, 2026-12-15). Someone who later signs up again starts subscribed and can unsubscribe from any broadcast;
     - prints the counts only;
     - exits 1 if `failed > 0`;
     - refuses to run when `RESEND_FULL_ACCESS_KEY` is absent, and never reads `RESEND_API_KEY`.
