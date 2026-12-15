@@ -1,6 +1,10 @@
 export interface User {
   id: string; // Tesla User ID or Email
-  email?: string;
+  /** The confirmed address; set only by the confirmation flow (with `email_verified_at`). */
+  email?: string | null;
+  /** The address Tesla supplied at sign-in: a matching hint and display fallback, never confirmed. */
+  tesla_email?: string | null;
+  email_verified_at?: Date | null;
   access_token: string | null;
   refresh_token: string | null;
   token_expires_at?: number;

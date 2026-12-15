@@ -12,7 +12,7 @@ const migrations = ['20261118193518_user_tesla_subject_binding.sql', '2026121408
     .map(name => readFileSync(new URL(`../../db-migrations/${name}`, import.meta.url), 'utf8'));
 
 const login = (teslaSubject: string, connectionClient: 'tesla:pwusage' | 'tesla:gridsquirrel') => ({
-    userId: 'u1', email: null, accessToken: 'access', refreshToken: 'refresh',
+    userId: 'u1', teslaEmail: null, accessToken: 'access', refreshToken: 'refresh',
     tokenExpiresAt: Date.now() + 3600_000, teslaSubject, connectionClient,
 });
 
@@ -25,7 +25,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('User.connection_clien
         pool = new Pool({ host: process.env.COMPACT_HISTORY_TEST_SOCKET, port: 55439,
             database: 'postgres', user: process.env.USER, max: 1 });
         await pool.query(`CREATE TEMP TABLE "User" (
-            id text PRIMARY KEY, email text, access_token text, refresh_token text, refresh_token_fp text,
+            id text PRIMARY KEY, email text, tesla_email text, access_token text, refresh_token text, refresh_token_fp text,
             token_expires_at bigint, auth_status text DEFAULT 'active', is_active boolean DEFAULT true,
             fleet_api_base_url text, tesla_credential_generation integer NOT NULL DEFAULT 0,
             tesla_refresh_state text DEFAULT 'ready', tesla_refresh_attempt_id text,

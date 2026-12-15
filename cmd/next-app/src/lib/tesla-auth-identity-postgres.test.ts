@@ -44,7 +44,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
     }).handleTeslaCallback(params);
 
     const storedRows = async () => (await pool.query(
-        'SELECT id, email, roles, session_version, access_token, refresh_token FROM "User" ORDER BY id',
+        'SELECT id, tesla_email AS email, roles, session_version, access_token, refresh_token FROM "User" ORDER BY id',
     )).rows as Array<{ id: string; email: string; roles: string[]; access_token: string; refresh_token: string }>;
 
     beforeAll(async () => {
@@ -63,6 +63,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
             refresh_lock_expires bigint DEFAULT 0, created_at timestamptz DEFAULT now()
         )`);
         await pool.query('CREATE UNIQUE INDEX idx_user_email_lower ON "User" (LOWER(email)) WHERE email IS NOT NULL');
+        await pool.query(readFileSync('db-migrations/20261214185833_user_tesla_email.sql', 'utf8'));
         // The real subject-binding migration, twice to prove it is idempotent.
         const bindingMigration = readFileSync('db-migrations/20261118193518_user_tesla_subject_binding.sql', 'utf8');
         await pool.query(bindingMigration);
@@ -77,7 +78,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         await pool.query('TRUNCATE "User"');
         await pool.query('TRUNCATE "SiteMember"');
         await pool.query(
-            `INSERT INTO "User" (id, tesla_subject, email, roles, access_token, refresh_token, refresh_token_fp)
+            `INSERT INTO "User" (id, tesla_subject, tesla_email, roles, access_token, refresh_token, refresh_token_fp)
              VALUES ('admin-sub', 'admin-sub', 'shared@example.com', ARRAY['admin'], $1, $2, $3)`,
             [encryptToken('admin-access', 'access_token', 'admin-sub'),
                 encryptToken('admin-refresh', 'refresh_token', 'admin-sub'), tokenFingerprint('admin-refresh')],
@@ -108,14 +109,14 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         const repo = new UserRepo();
         // The pre-upsert lookup misses (the race window); the real index then
         // rejects the insert and the retry lookup finds the admin row.
-        vi.spyOn(repo, 'getByEmail').mockResolvedValueOnce(null);
+        vi.spyOn(repo, 'getByTeslaEmail').mockResolvedValueOnce(null);
         expect(await login(repo, 'other-sub')).toEqual({ status: 'identity-conflict' });
         await expectAdminIntact();
     });
 
     it('still migrates a legacy email-keyed account to a verified login', async () => {
         await pool.query('TRUNCATE "User"');
-        await pool.query(`INSERT INTO "User" (id, email) VALUES ('shared@example.com', 'shared@example.com')`);
+        await pool.query(`INSERT INTO "User" (id, tesla_email) VALUES ('shared@example.com', 'shared@example.com')`);
         const result = await login(new UserRepo(), 'new-sub');
         expect(result).toMatchObject({ status: 'success', userId: 'shared@example.com' });
         const [row] = await storedRows();
@@ -127,7 +128,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         beforeEach(async () => {
             await pool.query('TRUNCATE "User"');
             await pool.query('TRUNCATE "SiteMember"');
-            await pool.query(`INSERT INTO "User" (id, email, roles) VALUES ($1, $1, ARRAY['admin'])`, [legacyId]);
+            await pool.query(`INSERT INTO "User" (id, tesla_email, roles) VALUES ($1, $1, ARRAY['admin'])`, [legacyId]);
             await pool.query(`INSERT INTO "SiteMember" (site_id, user_id, role) VALUES ('98765', $1, 'owner')`, [legacyId]);
             expect(await login(new UserRepo(), 'sub-a')).toMatchObject({ status: 'success', userId: legacyId });
             vi.clearAllMocks();
@@ -156,7 +157,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
 
         it('rejects subject B when the email unique index fires on the upsert', async () => {
             const repo = new UserRepo();
-            vi.spyOn(repo, 'getByEmail').mockResolvedValueOnce(null);
+            vi.spyOn(repo, 'getByTeslaEmail').mockResolvedValueOnce(null);
             expect(await login(repo, 'sub-b')).toEqual({ status: 'identity-conflict' });
             await expectAIntact();
         });
@@ -191,7 +192,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
             await pool.query('TRUNCATE "User"');
             await pool.query('TRUNCATE "SiteMember"');
             await pool.query(
-                `INSERT INTO "User" (id, email, roles, access_token, refresh_token, refresh_token_fp)
+                `INSERT INTO "User" (id, tesla_email, roles, access_token, refresh_token, refresh_token_fp)
                  VALUES ($1, $1, ARRAY['admin'], $2, $3, $4)`,
                 [legacyId, encryptToken('legacy-access', 'access_token', legacyId),
                     encryptToken('legacy-refresh', 'refresh_token', legacyId), tokenFingerprint('legacy-refresh')],
@@ -220,7 +221,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         it('refuses on the unique-violation retry', async () => {
             const repo = new UserRepo();
             // Both pre-write lookups miss (the race window), so the insert reaches the email index.
-            vi.spyOn(repo, 'getByEmail').mockResolvedValueOnce(null);
+            vi.spyOn(repo, 'getByTeslaEmail').mockResolvedValueOnce(null);
             vi.spyOn(repo, 'getById').mockResolvedValueOnce(null);
             expect(await emailOnlyLogin(repo)).toEqual({ status: 'identity-conflict' });
             await expectLegacyIntact();
@@ -228,7 +229,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
 
         it('cannot be overwritten by an upsert that has no trusted subject', async () => {
             expect(await new UserRepo().upsertOnTeslaAuth({
-                userId: legacyId, email: legacyId, accessToken: 'access-intruder',
+                userId: legacyId, teslaEmail: legacyId, accessToken: 'access-intruder',
                 refreshToken: 'refresh-intruder', tokenExpiresAt: Date.now(), teslaSubject: null,
                 connectionClient: 'tesla:pwusage',
             })).toBe('subject-conflict');

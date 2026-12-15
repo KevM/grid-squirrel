@@ -112,7 +112,7 @@ export default observePage('/profile', async function ProfilePage() {
                             />
                         ) : (
                             <div className="w-24 h-24 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-4xl">
-                                <span>{teslaUser.full_name?.[0] || user.email?.substring(0, 2) || '?'}</span>
+                                <span>{teslaUser.full_name?.[0] || (user.email ?? user.tesla_email)?.substring(0, 2) || '?'}</span>
                             </div>
                         )}
                         <div>

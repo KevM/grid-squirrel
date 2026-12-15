@@ -288,10 +288,15 @@ responses require reconnect without claiming Tesla revoked permission.
 
 ### Email uniqueness
 
-`User.email` is unique case-insensitively (partial index `idx_user_email_lower`
-on `LOWER(email) WHERE email IS NOT NULL`; rows with NULL email are exempt).
+The address Tesla supplies at sign-in is stored in `User.tesla_email` and is
+unique case-insensitively (index `idx_user_tesla_email_lower` on
+`LOWER(tesla_email)`). `User.email` holds only an address the person confirmed
+(with `email_verified_at`); Tesla sign-in and TRMNL never write it. Places that
+show an address use `COALESCE(email, tesla_email)`. `idx_user_email_lower`
+keeps confirmed addresses unique.
+
 Both OAuth paths (verified and degraded) reconcile logins to an existing
-account by email before upserting, and the upsert retries once on a unique
+account by Tesla email before upserting, and the upsert retries once on a unique
 violation to handle concurrent first logins. This prevents the account
 splitting that previously occurred when the degraded path keyed a User row by
 email and a later verified login keyed a second row by Tesla `sub`.

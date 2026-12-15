@@ -704,7 +704,7 @@ export class TeslaAuthService {
                 const bound = await userRepo.getByTeslaSubject(trustedSubject);
                 if (bound) return { userId: bound.id };
             }
-            const existing = userEmail ? await userRepo.getByEmail(userEmail) : null;
+            const existing = userEmail ? await userRepo.getByTeslaEmail(userEmail) : null;
             if (!existing) return { userId: candidateId };
             if (!mayAdoptAccountByEmail(existing, trustedSubject)) {
                 return { conflict: identityConflict(candidateId, existing.id, stage) };
@@ -746,7 +746,7 @@ export class TeslaAuthService {
             // Reconcile to the account bound to this subject, or to an
             // adoptable account that owns this email (e.g. a legacy row keyed
             // by email from the pre-fix degraded path). The DB enforces one
-            // User row per email (idx_user_email_lower), so adopting the
+            // User row per email (idx_user_tesla_email_lower), so adopting the
             // existing id prevents both account splitting and a unique
             // violation on the upsert below.
             if (userId) {
@@ -793,7 +793,7 @@ export class TeslaAuthService {
 
             // P2 FIX: Do NOT use an unverified decoded.sub without userInfo confirmation!
             // Only use decoded.sub if it was confirmed by userInfo (userInfoExplicitSub or vault_uuid).
-            // Otherwise, reconcile via userRepo.getByEmail() to reuse the existing account ID and prevent account splitting.
+            // Otherwise, reconcile via userRepo.getByTeslaEmail() to reuse the existing account ID and prevent account splitting.
             const isSubConfirmed = decoded.sub && (
                 (userInfoExplicitSub && decoded.sub === userInfoExplicitSub) ||
                 (userInfo.vault_uuid && decoded.sub === userInfo.vault_uuid)
@@ -819,7 +819,7 @@ export class TeslaAuthService {
 
         const persistCredentials = (targetUserId: string) => userRepo.upsertOnTeslaAuth({
             userId: targetUserId,
-            email: userEmail ?? null,
+            teslaEmail: userEmail ?? null,
             accessToken: authData.access_token,
             refreshToken: authData.refresh_token,
             tokenExpiresAt: Date.now() + (authData.expires_in * 1000),
@@ -877,7 +877,7 @@ export class TeslaAuthService {
             try {
                 persisted = await persistCredentials(userId);
             } catch (err) {
-                // idx_user_email_lower or idx_user_tesla_subject rejected the
+                // idx_user_tesla_email_lower or idx_user_tesla_subject rejected the
                 // insert: a concurrent login created or bound a row after our
                 // lookup. Reconcile again under the same rules and retry once.
                 if (!isUniqueViolation(err)) throw err;

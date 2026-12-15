@@ -7,20 +7,8 @@ import {
     mergeTrmnlComponentScreensIntoInstallationJson
 } from '@/lib/trmnl-component-config';
 import { verifyTrmnlToken, VerifiedTrmnlTokenPayload, safeTimingSafeEqual } from '@/lib/trmnl-auth';
-import { UserRepo } from '@/lib/user-repo';
 import type { TrmnlInstallation } from '@/lib/db';
 import type { LoosePendingClaim } from '@/lib/trmnl-installation-repo';
-
-async function syncUserEmail(installation: TrmnlInstallation, email: string) {
-    const installerId = installation.installed_by_user_id;
-    if (!installerId) return;
-    const userRepo = new UserRepo();
-    const currentEmail = await userRepo.getUserEmail(installerId);
-    if (!currentEmail) {
-        await userRepo.updateUserEmail(installerId, email);
-        console.log(`[TrmnlWebhook] Updated installer ${installerId} with email from Trmnl`);
-    }
-}
 
 const LOOSE_PENDING_MAX_AGE_MS = 15 * 60 * 1000;
 
@@ -156,9 +144,6 @@ export async function POST(request: Request) {
                 return NextResponse.json({ error: 'Conflict: Pending installation already claimed' }, { status: 409 });
             }
 
-            if (user.email && pendingRow.site_id) {
-                await syncUserEmail(pendingRow, user.email);
-            }
             return null;
         };
 
@@ -182,9 +167,6 @@ export async function POST(request: Request) {
                     { error: 'Conflict: Installation was modified or removed concurrently' },
                     { status: 409 }
                 );
-            }
-            if (user.email && existingRow.site_id) {
-                await syncUserEmail(existingRow, user.email);
             }
             return null;
         };

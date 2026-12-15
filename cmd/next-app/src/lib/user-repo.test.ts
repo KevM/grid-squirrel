@@ -102,35 +102,39 @@ describe('UserRepo email synchronization', () => {
         queryMock.mockReset();
     });
 
-    it('getUserEmail fetches email column', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [{ email: 'test@trmnl.com' }] });
+    it('getUserEmail shows the confirmed email, else the Tesla one', async () => {
+        queryMock.mockResolvedValueOnce({ rows: [{ email: 'test@example.com' }] });
         const repo = new UserRepo();
         const email = await repo.getUserEmail('user-123');
-        expect(email).toBe('test@trmnl.com');
+        expect(email).toBe('test@example.com');
         expect(queryMock).toHaveBeenCalledWith(
-            'SELECT email FROM "User" WHERE id = $1',
+            'SELECT COALESCE(email, tesla_email) AS email FROM "User" WHERE id = $1',
             ['user-123']
         );
     });
 
-    it('updateUserEmail updates email column', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [] });
+    it('has no way to write User.email outside the confirmation flow', () => {
+        expect('updateUserEmail' in new UserRepo()).toBe(false);
+    });
+
+    it('getByTeslaEmail queries user by lowercased tesla_email column', async () => {
+        queryMock.mockResolvedValueOnce({ rows: [{ id: 'user-123', tesla_email: 'test@example.com' }] });
         const repo = new UserRepo();
-        await repo.updateUserEmail('user-123', 'new@trmnl.com');
+        const user = await repo.getByTeslaEmail('TEST@example.com');
+        expect(user).toEqual({ id: 'user-123', tesla_email: 'test@example.com' });
         expect(queryMock).toHaveBeenCalledWith(
-            'UPDATE "User" SET email = $1 WHERE id = $2',
-            ['new@trmnl.com', 'user-123']
+            'SELECT * FROM "User" WHERE LOWER(tesla_email) = LOWER($1) ORDER BY id LIMIT 1',
+            ['TEST@example.com']
         );
     });
 
-    it('getByEmail queries user by lowercased email column', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [{ id: 'user-123', email: 'test@trmnl.com' }] });
-        const repo = new UserRepo();
-        const user = await repo.getByEmail('TEST@trmnl.com');
-        expect(user).toEqual({ id: 'user-123', email: 'test@trmnl.com' });
+    it('getByConfirmedEmail only matches a verified email', async () => {
+        queryMock.mockResolvedValueOnce({ rows: [{ id: 'user-123', email: 'me@example.com' }] });
+        const user = await new UserRepo().getByConfirmedEmail('ME@example.com');
+        expect(user).toEqual({ id: 'user-123', email: 'me@example.com' });
         expect(queryMock).toHaveBeenCalledWith(
-            'SELECT * FROM "User" WHERE LOWER(email) = LOWER($1) ORDER BY id LIMIT 1',
-            ['TEST@trmnl.com']
+            expect.stringContaining('LOWER(email) = LOWER($1) AND email_verified_at IS NOT NULL'),
+            ['ME@example.com']
         );
     });
 });
@@ -182,12 +186,12 @@ describe('UserRepo class methods (folded from module functions)', () => {
         expect(await new UserRepo().getTokensForSiteMember('site-1', 'u3')).toBeNull();
     });
 
-    it('getById and getByEmail decrypt tokens on the row', async () => {
+    it('getById and getByTeslaEmail decrypt tokens on the row', async () => {
         const row = () => ({ id: 'u1', access_token: encryptToken('a', 'access_token', 'u1'), refresh_token: encryptToken('r', 'refresh_token', 'u1') });
         queryMock.mockResolvedValueOnce({ rows: [row()] }).mockResolvedValueOnce({ rows: [row()] });
         const repo = new UserRepo();
         expect((await repo.getById('u1'))?.refresh_token).toBe('r');
-        expect((await repo.getByEmail('a@b.c'))?.access_token).toBe('a');
+        expect((await repo.getByTeslaEmail('a@b.c'))?.access_token).toBe('a');
     });
 
     it('getTokensForSite joins User and Site', async () => {
@@ -246,7 +250,7 @@ describe('UserRepo new commands', () => {
         const expiresAt = Date.now() + 3600_000;
         await repo.upsertOnTeslaAuth({
             userId: 'u1',
-            email: 'a@b.c',
+            teslaEmail: 'a@b.c',
             accessToken: 'at',
             refreshToken: 'rt',
             tokenExpiresAt: expiresAt,
@@ -424,7 +428,7 @@ describe('UserRepo Fleet API base URL', () => {
 
     it('records the host on Tesla login, keeping the old one when unknown', async () => {
         const repo = new UserRepo();
-        const base = { userId: 'u', email: null, accessToken: 'a', refreshToken: 'r', tokenExpiresAt: 1, connectionClient: 'tesla:pwusage' as const };
+        const base = { userId: 'u', teslaEmail: null, accessToken: 'a', refreshToken: 'r', tokenExpiresAt: 1, connectionClient: 'tesla:pwusage' as const };
 
         await repo.upsertOnTeslaAuth({ ...base, fleetApiBaseUrl: EU });
         await repo.upsertOnTeslaAuth({ ...base, fleetApiBaseUrl: 'https://evil.example.com' });

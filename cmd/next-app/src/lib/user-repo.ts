@@ -112,12 +112,19 @@ export class UserRepo {
         return decryptUserTokens(res.rows[0] as User, userId);
     }
 
-    async getByEmail(email: string): Promise<User | null> {
-        // idx_user_email_lower guarantees at most one row per email; the
-        // ORDER BY id LIMIT 1 is retained only as defense-in-depth from the
-        // pre-index era (duplicate rows were possible before the dedupe
-        // migration).
-        const res = await pool.query('SELECT * FROM "User" WHERE LOWER(email) = LOWER($1) ORDER BY id LIMIT 1', [email]);
+    /** The account whose Tesla-supplied email matches (`idx_user_tesla_email_lower` keeps it unique). */
+    async getByTeslaEmail(email: string): Promise<User | null> {
+        const res = await pool.query('SELECT * FROM "User" WHERE LOWER(tesla_email) = LOWER($1) ORDER BY id LIMIT 1', [email]);
+        if (res.rows.length === 0) return null;
+        const user = res.rows[0] as User;
+        return decryptUserTokens(user, user.id);
+    }
+
+    /** The account that owns a confirmed email: `User.email` set and verified. */
+    async getByConfirmedEmail(email: string): Promise<User | null> {
+        const res = await pool.query(
+            'SELECT * FROM "User" WHERE LOWER(email) = LOWER($1) AND email_verified_at IS NOT NULL ORDER BY id LIMIT 1',
+            [email]);
         if (res.rows.length === 0) return null;
         const user = res.rows[0] as User;
         return decryptUserTokens(user, user.id);
@@ -138,7 +145,7 @@ export class UserRepo {
             : 's.user_id = u.id';
         // Fetch users and check for Trmnl integration in a single query using subquery (efficiently handles the join logic)
         const userRes = await pool.query(`
-            SELECT u.id, u.email, u.roles, u.is_active, u.auth_status, u.tesla_refresh_state, u.tesla_refresh_started_at, u.last_checked_at, u.auth_lost_at, u.auth_restored_at, u.created_at${tokenCols},
+            SELECT u.id, COALESCE(u.email, u.tesla_email) AS email, u.roles, u.is_active, u.auth_status, u.tesla_refresh_state, u.tesla_refresh_started_at, u.last_checked_at, u.auth_lost_at, u.auth_restored_at, u.created_at${tokenCols},
             EXISTS (
                 SELECT 1
                 FROM "TrmnlInstallation" ti
@@ -180,17 +187,18 @@ export class UserRepo {
     async getSiteMemberEmails(siteId: string): Promise<string[]> {
         if (!siteMembershipEnabled()) return [];
         const { rows } = await pool.query<{ email: string }>(`
-            SELECT u.email
+            SELECT COALESCE(u.email, u.tesla_email) AS email
             FROM "User" u
             JOIN "SiteMember" m ON m.user_id = u.id
-            WHERE m.site_id = $1 AND u.email IS NOT NULL
-            ORDER BY lower(u.email), u.id
+            WHERE m.site_id = $1 AND COALESCE(u.email, u.tesla_email) IS NOT NULL
+            ORDER BY lower(COALESCE(u.email, u.tesla_email)), u.id
         `, [siteId]);
         return rows.map(row => row.email);
     }
 
+    /** The address to show for an account: the confirmed email, else the one Tesla supplied. */
     async getUserEmail(userId: string): Promise<string | null> {
-        const res = await pool.query('SELECT email FROM "User" WHERE id = $1', [userId]);
+        const res = await pool.query('SELECT COALESCE(email, tesla_email) AS email FROM "User" WHERE id = $1', [userId]);
         return res.rows.length > 0 ? res.rows[0].email : null;
     }
 
@@ -227,10 +235,6 @@ export class UserRepo {
         return { disconnectedApps: res.rows[0]?.revoked_grants ?? 0 };
     }
 
-    async updateUserEmail(userId: string, email: string): Promise<void> {
-        await pool.query('UPDATE "User" SET email = $1 WHERE id = $2', [email, userId]);
-    }
-
     async updateUserStatus(userId: string, authStatus: string, isActive: boolean) {
         await pool.query(
             'UPDATE "User" SET auth_status = $1, is_active = $2, last_checked_at = NOW() WHERE id = $3',
@@ -260,7 +264,8 @@ export class UserRepo {
 
     async upsertOnTeslaAuth(params: {
         userId: string;
-        email: string | null;
+        /** The address Tesla supplied; stored as `tesla_email`, never as the confirmed `email`. */
+        teslaEmail: string | null;
         accessToken: string;
         refreshToken: string;
         tokenExpiresAt: number;
@@ -280,13 +285,13 @@ export class UserRepo {
         // row, never update an existing one (bound or not). A refused update
         // returns no row and changes nothing.
         const saved = await pool.query<{ tesla_credential_generation: number; is_active: boolean }>(`
-            INSERT INTO "User" (id, email, access_token, refresh_token, token_expires_at, auth_status, is_active, fleet_api_base_url, refresh_token_fp, tesla_subject, connection_client)
+            INSERT INTO "User" (id, tesla_email, access_token, refresh_token, token_expires_at, auth_status, is_active, fleet_api_base_url, refresh_token_fp, tesla_subject, connection_client)
             VALUES ($1, $2, $3, $4, $5, 'active', true, $6, $7, $8, $9)
             ON CONFLICT (id) DO UPDATE SET
                 access_token = EXCLUDED.access_token,
                 refresh_token = EXCLUDED.refresh_token,
                 refresh_token_fp = EXCLUDED.refresh_token_fp,
-                email = COALESCE(EXCLUDED.email, "User".email),
+                tesla_email = COALESCE(EXCLUDED.tesla_email, "User".tesla_email),
                 fleet_api_base_url = COALESCE(EXCLUDED.fleet_api_base_url, "User".fleet_api_base_url),
                 tesla_subject = COALESCE("User".tesla_subject, EXCLUDED.tesla_subject),
                 connection_client = EXCLUDED.connection_client,
@@ -297,7 +302,7 @@ export class UserRepo {
             WHERE EXCLUDED.tesla_subject IS NOT NULL
               AND ("User".tesla_subject IS NULL OR "User".tesla_subject = EXCLUDED.tesla_subject)
             RETURNING tesla_credential_generation, is_active
-        `, [params.userId, params.email,
+        `, [params.userId, params.teslaEmail,
             encryptToken(params.accessToken, 'access_token', params.userId),
             encryptToken(params.refreshToken, 'refresh_token', params.userId),
             params.tokenExpiresAt, normalizeFleetBaseUrl(params.fleetApiBaseUrl),

@@ -1371,7 +1371,7 @@ async function loadScopePeriodRows(
 
   const res = await queryable.query<PeriodQueryRow>(
     `SELECT p.id AS period_id, p.tariff_id, p.effective_from::text, p.effective_to::text,
-            p.source, p.updated_by_user_id, u.email AS updated_by_email,
+            p.source, p.updated_by_user_id, COALESCE(u.email, u.tesla_email) AS updated_by_email,
             t.name, t.version, t.content_hash,
             ${anchorSelect}
             p.selection_id,
@@ -1386,7 +1386,7 @@ async function loadScopePeriodRows(
             sel.approximation_notes,
             ver.verified_at,
             ver.verified_by_user_id,
-            vu.email AS verified_by_email,
+            COALESCE(vu.email, vu.tesla_email) AS verified_by_email,
             ver.tariff_id AS verified_tariff_id,
             ver.tariff_content_hash AS verified_content_hash,
             ver.effective_from::text AS verified_effective_from,
@@ -4668,7 +4668,7 @@ export class TariffTimelineRepo {
       pool.query<TariffSelectionVerificationRow & { verified_by_email: string | null }>(
         `SELECT v.id, v.selection_id, v.site_id, v.scope, v.tariff_id, v.tariff_content_hash,
                 v.effective_from::text, v.effective_to::text, v.verified_by_user_id, v.verified_at,
-                u.email AS verified_by_email
+                COALESCE(u.email, u.tesla_email) AS verified_by_email
          FROM "TariffSelectionVerification" v
          LEFT JOIN "User" u ON u.id = v.verified_by_user_id
          WHERE v.selection_id = ANY($1::int[])`,

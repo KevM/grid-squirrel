@@ -21,7 +21,7 @@ describe('TeslaAuthService', () => {
     const mockUserRepo = {
         upsertOnTeslaAuth: vi.fn(),
         getById: vi.fn(),
-        getByEmail: vi.fn(),
+        getByTeslaEmail: vi.fn(),
         getByTeslaSubject: vi.fn(),
         setFleetApiBaseUrl: vi.fn(),
     };
@@ -145,7 +145,7 @@ describe('TeslaAuthService', () => {
 
         expect(mockUserRepo.upsertOnTeslaAuth).toHaveBeenCalledWith({
             userId: 'tesla-user-sub',
-            email: 'user@example.com',
+            teslaEmail: 'user@example.com',
             accessToken: 'access_123',
             refreshToken: 'refresh_123',
             tokenExpiresAt: expect.any(Number),
@@ -745,7 +745,7 @@ describe('TeslaAuthService', () => {
         beforeEach(() => {
             mockTeslaClient.getUserInfo.mockResolvedValue({ email: 'new@example.com' });
             mockTeslaClient.getBaseUrl.mockReturnValue(DEFAULT_FLEET_BASE_URL);
-            mockUserRepo.getByEmail.mockResolvedValue(null);
+            mockUserRepo.getByTeslaEmail.mockResolvedValue(null);
         });
 
         it('does not create a user or store tokens for a new account whose product list is empty', async () => {
@@ -943,7 +943,7 @@ describe('TeslaAuthService', () => {
         });
         mockTeslaClient.getProducts.mockResolvedValue([]);
         // Mock existing user account with original UUID sub id
-        mockUserRepo.getByEmail = vi.fn().mockResolvedValue({ id: 'original-sub-uuid-123', email: 'user@example.com', roles: ['user'] });
+        mockUserRepo.getByTeslaEmail = vi.fn().mockResolvedValue({ id: 'original-sub-uuid-123', email: 'user@example.com', roles: ['user'] });
         mockUserRepo.getById.mockResolvedValue({ id: 'original-sub-uuid-123', roles: ['user'] });
 
         const service = new TeslaAuthService({
@@ -1352,7 +1352,7 @@ describe('TeslaAuthService', () => {
             { energy_site_id: 98765, resource_type: 'battery', site_name: 'Home Powerwall' }
         ]);
         // A legacy account keyed by the email already owns this address.
-        mockUserRepo.getByEmail.mockResolvedValue({ id: 'user@example.com' });
+        mockUserRepo.getByTeslaEmail.mockResolvedValue({ id: 'user@example.com' });
         mockUserRepo.getById.mockResolvedValue({ id: 'user@example.com', roles: [] });
 
         const service = new TeslaAuthService({
@@ -1401,7 +1401,7 @@ describe('TeslaAuthService', () => {
             { energy_site_id: 98765, resource_type: 'battery', site_name: 'Home Powerwall' }
         ]);
         // Pre-upsert lookup sees nothing (the race window)...
-        mockUserRepo.getByEmail
+        mockUserRepo.getByTeslaEmail
             .mockResolvedValueOnce(null)
             // ...but by the time the insert fails, the winner's row exists.
             .mockResolvedValueOnce({ id: 'race@example.com' });
@@ -1478,7 +1478,7 @@ describe('TeslaAuthService', () => {
         });
 
         it('fails closed on the ordinary email lookup of a verified login', async () => {
-            mockUserRepo.getByEmail.mockResolvedValue(adminRow);
+            mockUserRepo.getByTeslaEmail.mockResolvedValue(adminRow);
             const result = await makeService(vi.fn().mockResolvedValue({
                 nonce: 'good-nonce', sub: 'other-sub', email: 'shared@example.com',
             })).handleTeslaCallback(conflictParams);
@@ -1489,7 +1489,7 @@ describe('TeslaAuthService', () => {
         });
 
         it('fails closed when the email unique index rejects the upsert and the winner is another subject', async () => {
-            mockUserRepo.getByEmail.mockResolvedValueOnce(null).mockResolvedValueOnce(adminRow);
+            mockUserRepo.getByTeslaEmail.mockResolvedValueOnce(null).mockResolvedValueOnce(adminRow);
             mockUserRepo.upsertOnTeslaAuth.mockRejectedValueOnce(Object.assign(
                 new Error('duplicate key value violates unique constraint "idx_user_email_lower"'), { code: '23505' }));
             const result = await makeService(vi.fn().mockResolvedValue({
@@ -1505,7 +1505,7 @@ describe('TeslaAuthService', () => {
 
         it('fails closed on the unknown-signing-key path when the token subject differs', async () => {
             const { KidNotFoundError } = await import('./tesla-auth-service');
-            mockUserRepo.getByEmail.mockResolvedValue(adminRow);
+            mockUserRepo.getByTeslaEmail.mockResolvedValue(adminRow);
             vi.spyOn(jwt, 'decode').mockReturnValue({
                 iss: 'https://auth.tesla.com/oauth2/v3', aud: 'client-id-123',
                 exp: Math.floor(Date.now() / 1000) + 3600, nonce: 'good-nonce',
@@ -1522,7 +1522,7 @@ describe('TeslaAuthService', () => {
 
         it('fails closed on the unknown-signing-key path when the token carries no subject at all', async () => {
             const { KidNotFoundError } = await import('./tesla-auth-service');
-            mockUserRepo.getByEmail.mockResolvedValue(adminRow);
+            mockUserRepo.getByTeslaEmail.mockResolvedValue(adminRow);
             vi.spyOn(jwt, 'decode').mockReturnValue({
                 iss: 'https://auth.tesla.com/oauth2/v3', aud: 'client-id-123',
                 exp: Math.floor(Date.now() / 1000) + 3600, nonce: 'good-nonce', email: 'shared@example.com',
@@ -1540,7 +1540,7 @@ describe('TeslaAuthService', () => {
             const { KidNotFoundError } = await import('./tesla-auth-service');
             mockTeslaClient.getUserInfo.mockResolvedValue({ email: 'shared@example.com', sub: 'other-sub' });
             // The pre-upsert lookup misses; the retry finds the other subject's account.
-            mockUserRepo.getByEmail.mockResolvedValueOnce(null).mockResolvedValueOnce(adminRow);
+            mockUserRepo.getByTeslaEmail.mockResolvedValueOnce(null).mockResolvedValueOnce(adminRow);
             mockUserRepo.upsertOnTeslaAuth.mockRejectedValueOnce(Object.assign(
                 new Error('duplicate key value violates unique constraint "idx_user_email_lower"'), { code: '23505' }));
             vi.spyOn(jwt, 'decode').mockReturnValue({
@@ -1563,7 +1563,7 @@ describe('TeslaAuthService', () => {
             });
 
             it('binds the verified subject that migrates it, in the same upsert', async () => {
-                mockUserRepo.getByEmail.mockResolvedValue({ id: 'shared@example.com', tesla_subject: null });
+                mockUserRepo.getByTeslaEmail.mockResolvedValue({ id: 'shared@example.com', tesla_subject: null });
                 mockUserRepo.getById.mockResolvedValue({ id: 'shared@example.com', roles: [] });
                 const result = await makeService(verifiedAs('sub-a')).handleTeslaCallback(conflictParams);
 
@@ -1574,7 +1574,7 @@ describe('TeslaAuthService', () => {
             });
 
             it('refuses a different subject once it is bound', async () => {
-                mockUserRepo.getByEmail.mockResolvedValue({ id: 'shared@example.com', tesla_subject: 'sub-a' });
+                mockUserRepo.getByTeslaEmail.mockResolvedValue({ id: 'shared@example.com', tesla_subject: 'sub-a' });
                 const result = await makeService(verifiedAs('sub-b')).handleTeslaCallback(conflictParams);
 
                 expect(result).toEqual({ status: 'identity-conflict' });
@@ -1583,7 +1583,7 @@ describe('TeslaAuthService', () => {
             });
 
             it('refuses a different subject found on the unique-violation retry', async () => {
-                mockUserRepo.getByEmail.mockResolvedValueOnce(null)
+                mockUserRepo.getByTeslaEmail.mockResolvedValueOnce(null)
                     .mockResolvedValueOnce({ id: 'shared@example.com', tesla_subject: 'sub-a' });
                 mockUserRepo.upsertOnTeslaAuth.mockRejectedValueOnce(Object.assign(
                     new Error('duplicate key value violates unique constraint "idx_user_email_lower"'), { code: '23505' }));
@@ -1595,7 +1595,7 @@ describe('TeslaAuthService', () => {
             });
 
             it('fails closed when a concurrent login binds another subject first', async () => {
-                mockUserRepo.getByEmail.mockResolvedValue({ id: 'shared@example.com', tesla_subject: null });
+                mockUserRepo.getByTeslaEmail.mockResolvedValue({ id: 'shared@example.com', tesla_subject: null });
                 mockUserRepo.upsertOnTeslaAuth.mockResolvedValueOnce('subject-conflict');
                 const result = await makeService(verifiedAs('sub-b')).handleTeslaCallback(conflictParams);
 
@@ -1605,7 +1605,7 @@ describe('TeslaAuthService', () => {
 
             it('finds the bound account by subject even after the Tesla email changes', async () => {
                 mockUserRepo.getByTeslaSubject.mockResolvedValue({ id: 'old@example.com', tesla_subject: 'sub-a' });
-                mockUserRepo.getByEmail.mockResolvedValue(null);
+                mockUserRepo.getByTeslaEmail.mockResolvedValue(null);
                 mockUserRepo.getById.mockResolvedValue({ id: 'old@example.com', roles: [] });
                 const result = await makeService(verifiedAs('sub-a')).handleTeslaCallback(conflictParams);
 
@@ -1614,7 +1614,7 @@ describe('TeslaAuthService', () => {
 
             it('refuses an unknown-key login whose subject Fleet did not confirm once the row is bound', async () => {
                 const { KidNotFoundError } = await import('./tesla-auth-service');
-                mockUserRepo.getByEmail.mockResolvedValue({ id: 'shared@example.com', tesla_subject: 'sub-a' });
+                mockUserRepo.getByTeslaEmail.mockResolvedValue({ id: 'shared@example.com', tesla_subject: 'sub-a' });
                 vi.spyOn(jwt, 'decode').mockReturnValue({
                     iss: 'https://auth.tesla.com/oauth2/v3', aud: 'client-id-123',
                     exp: Math.floor(Date.now() / 1000) + 3600, nonce: 'good-nonce',
@@ -1649,14 +1649,14 @@ describe('TeslaAuthService', () => {
 
             it.each([['an unconfirmed sub', 'some-sub'], ['no sub at all', undefined]])(
                 'refuses to adopt it by email with %s', async (_label, decodedSub) => {
-                    mockUserRepo.getByEmail.mockResolvedValue(legacyAdmin);
+                    mockUserRepo.getByTeslaEmail.mockResolvedValue(legacyAdmin);
                     expect(await emailOnlyLogin(decodedSub)).toEqual({ status: 'identity-conflict' });
                     expect(mockUserRepo.upsertOnTeslaAuth).not.toHaveBeenCalled();
                     expectNothingWritten();
                 });
 
             it('refuses to write it by id when the email lookup misses', async () => {
-                mockUserRepo.getByEmail.mockResolvedValue(null);
+                mockUserRepo.getByTeslaEmail.mockResolvedValue(null);
                 expect(await emailOnlyLogin()).toEqual({ status: 'identity-conflict' });
                 expect(mockUserRepo.upsertOnTeslaAuth).not.toHaveBeenCalled();
                 expectNothingWritten();
@@ -1664,7 +1664,7 @@ describe('TeslaAuthService', () => {
 
             it('refuses it on the unique-violation retry', async () => {
                 mockUserRepo.getById.mockResolvedValue(null);
-                mockUserRepo.getByEmail.mockResolvedValueOnce(null).mockResolvedValueOnce(legacyAdmin);
+                mockUserRepo.getByTeslaEmail.mockResolvedValueOnce(null).mockResolvedValueOnce(legacyAdmin);
                 mockUserRepo.upsertOnTeslaAuth.mockRejectedValueOnce(Object.assign(
                     new Error('duplicate key value violates unique constraint "idx_user_email_lower"'), { code: '23505' }));
                 expect(await emailOnlyLogin()).toEqual({ status: 'identity-conflict' });
@@ -1674,7 +1674,7 @@ describe('TeslaAuthService', () => {
         });
 
         it('still lets the account owner sign in with the same subject', async () => {
-            mockUserRepo.getByEmail.mockResolvedValue(adminRow);
+            mockUserRepo.getByTeslaEmail.mockResolvedValue(adminRow);
             const result = await makeService(vi.fn().mockResolvedValue({
                 nonce: 'good-nonce', sub: 'admin-sub', email: 'shared@example.com',
             })).handleTeslaCallback(conflictParams);
@@ -1770,7 +1770,7 @@ describe('ID token verification has no outer timeout race', () => {
     function makeService(idToken: string): TeslaAuthService {
         mockTeslaClient.getUserInfo.mockResolvedValue({ email: 'user@example.com' });
         mockTeslaClient.getProducts.mockResolvedValue([]);
-        mockUserRepo.getByEmail.mockResolvedValue(null);
+        mockUserRepo.getByTeslaEmail.mockResolvedValue(null);
         mockUserRepo.getById.mockResolvedValue({ id: 'sub-123', roles: [] });
 
         // No `verifyIdToken` dep: this is the branch the race lived in.
@@ -1962,7 +1962,7 @@ describe('ID token audience is compared against the normalized client id', () =>
 
         mockTeslaClient.getUserInfo.mockResolvedValue({ email: 'user@example.com' });
         mockTeslaClient.getProducts.mockResolvedValue([]);
-        mockUserRepo.getByEmail.mockResolvedValue(null);
+        mockUserRepo.getByTeslaEmail.mockResolvedValue(null);
         mockUserRepo.getById.mockResolvedValue({ id: 'sub-123', roles: [] });
 
         const service = new TeslaAuthService({
@@ -2111,7 +2111,7 @@ describe('authorization code exchange', () => {
         mockTeslaClient.getProducts.mockResolvedValue([
             { energy_site_id: 98765, resource_type: 'battery', site_name: 'Home Powerwall' },
         ]);
-        mockUserRepo.getByEmail.mockResolvedValue(null);
+        mockUserRepo.getByTeslaEmail.mockResolvedValue(null);
         mockUserRepo.getById.mockResolvedValue({ id: 'sub-123', roles: [] });
 
         const { TeslaAuthService } = await import('./tesla-auth-service');
@@ -2136,7 +2136,7 @@ describe('authorization code exchange', () => {
             callbackUrl: 'http://localhost/callback',
         });
 
-        // Without this the fixture above (getUserInfo, getProducts, getByEmail,
+        // Without this the fixture above (getUserInfo, getProducts, getByTeslaEmail,
         // getById, verifyIdToken) is dead weight: the URL assertions hold even
         // if the second response were rejected, the nonce mismatched, or the
         // token body were garbage. Reaching 'success' is what proves the
@@ -2291,7 +2291,7 @@ describe('authorization code exchange', () => {
         // the pre-fix failure is exactly the silent one being pinned.
         mockTeslaClient.getUserInfo.mockResolvedValue({ email: 'user@example.com' });
         mockTeslaClient.getProducts.mockResolvedValue([]);
-        mockUserRepo.getByEmail.mockResolvedValue(null);
+        mockUserRepo.getByTeslaEmail.mockResolvedValue(null);
         mockUserRepo.getById.mockResolvedValue({ id: 'sub-123', roles: [] });
 
         const { TeslaAuthService } = await import('./tesla-auth-service');
@@ -2863,7 +2863,7 @@ describe('TeslaAuthService regional Fleet host', () => {
             upsertOnTeslaAuth: vi.fn(),
             getById: vi.fn().mockResolvedValue({ id: 'eu-sub', roles: [] }),
             getByTeslaSubject: vi.fn().mockResolvedValue(null),
-            getByEmail: vi.fn().mockResolvedValue(null),
+            getByTeslaEmail: vi.fn().mockResolvedValue(null),
         };
         const siteRepo = { assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn() };
         const teslaTokenRepo = { getLockedUserRefreshHandler: vi.fn() };
@@ -2934,7 +2934,7 @@ describe('Tesla app of the login attempt', () => {
     const mockUserRepo = {
         upsertOnTeslaAuth: vi.fn(),
         getById: vi.fn(),
-        getByEmail: vi.fn(),
+        getByTeslaEmail: vi.fn(),
         getByTeslaSubject: vi.fn(),
         setFleetApiBaseUrl: vi.fn(),
     };
@@ -2994,7 +2994,7 @@ describe('Tesla app of the login attempt', () => {
         } as unknown as ReturnType<typeof jwksClient>);
         mockTeslaClient.getUserInfo.mockResolvedValue({ email: 'user@example.com' });
         mockTeslaClient.getProducts.mockResolvedValue([]);
-        mockUserRepo.getByEmail.mockResolvedValue(null);
+        mockUserRepo.getByTeslaEmail.mockResolvedValue(null);
         mockUserRepo.getById.mockResolvedValue({ id: 'sub-123', roles: [] });
         const service = new TeslaAuthService({
             userRepo: mockUserRepo as unknown as UserRepo,

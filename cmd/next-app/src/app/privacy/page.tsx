@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
     return (
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
-            <PageHeader title="Privacy Policy" description="For the Grid Squirrel website and iOS app. Updated December 14, 2026." className="mb-8" />
+            <PageHeader title="Privacy Policy" description="For the Grid Squirrel website and iOS app. Updated December 15, 2026." className="mb-8" />
             <div className="space-y-6 text-gray-700 dark:text-gray-300">
                 <p>This policy explains how Grid Squirrel handles your information when you use the website, iOS app, or optional integrations.</p>
                 <SectionCard title="Tesla account and energy information" bodyClassName="space-y-4">
@@ -44,8 +44,8 @@ export default function PrivacyPage() {
                     <p>You can disconnect an AI app or revoke an integration token in Connections. This stops future access through that connection. Data the other app already received is handled under its own privacy policy.</p>
                 </SectionCard>
                 <SectionCard title="TRMNL integration" bodyClassName="space-y-4">
-                    <p>If you install a TRMNL integration, Grid Squirrel shares the dashboard information needed to render your connected display. Our server stores your TRMNL OAuth access token, account and installation identifiers, display settings, and account information supplied by TRMNL, including your email address. We use these records to connect your display, authenticate integration requests, and maintain its settings. If your Grid Squirrel account has no email address, we may fill it from the email supplied by TRMNL.</p>
-                    <p>Installation records remain until deleted. When you uninstall the integration through TRMNL and Grid Squirrel receives and verifies its uninstall notification, we delete the installation record, including its stored token and TRMNL account information. This does not delete your Grid Squirrel account, an email copied to that account, or energy history. Deleting your Grid Squirrel account also deletes the installation records you created. If an uninstall does not reach Grid Squirrel, or you want other associated data deleted, email {SUPPORT_EMAIL}. Backups may retain deleted records until their normal expiration.</p>
+                    <p>If you install a TRMNL integration, Grid Squirrel shares the dashboard information needed to render your connected display. Our server stores your TRMNL OAuth access token, account and installation identifiers, display settings, and account information supplied by TRMNL, including your email address. We use these records to connect your display, authenticate integration requests, and maintain its settings.</p>
+                    <p>Installation records remain until deleted. When you uninstall the integration through TRMNL and Grid Squirrel receives and verifies its uninstall notification, we delete the installation record, including its stored token and TRMNL account information. This does not delete your Grid Squirrel account, or energy history. Deleting your Grid Squirrel account also deletes the installation records you created. If an uninstall does not reach Grid Squirrel, or you want other associated data deleted, email {SUPPORT_EMAIL}. Backups may retain deleted records until their normal expiration.</p>
                 </SectionCard>
                 <SectionCard title="Retention and your choices" bodyClassName="space-y-4">
                     <p>Server data can remain after you sign out or uninstall the app. Energy history is subject to service retention settings; account records, rate plan history, and backups have separate lifecycles. Signing out is not a request to delete your account.</p>
