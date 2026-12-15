@@ -47,6 +47,21 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   suppressed, from the verified `/api/webhooks/resend` webhook) and `email.webhook.*` (rejected,
   unconfigured). Fields are `category`, `resendId` and bounce type only; never an address,
   subject or body.
+- Accounts (`Authentication.md` "Emailed sign-in and passkeys"): `auth.email.requested`
+  (`purpose`, `outcome`: `sent`, `suppressed`, `failed`, `quota_exceeded`, `rate_limited`, `invalid`),
+  `auth.email.verified` (`purpose`, `proof`, `match`: `confirmed_email`, `tesla_email`, `created`),
+  `auth.email.verify-failed` (`proof`, `reason`: `invalid`, `unknown`, `expired`, `used`, `bad_secret`,
+  `too_many_attempts`, `wrong_purpose`, `inactive_account`), `auth.email.changed`,
+  `auth.email.change-failed` (`reason` adds `wrong_account`, `account_missing`, `email_in_use`),
+  `auth.email.change-notice-failed` (`outcome` is `failed`, `quota_exceeded` or `error`), `auth.session.issued` (`method`, `siteCount`),
+  `auth.passkey.notice-failed` (`outcome` is `failed`, `quota_exceeded` or `error`),
+  `auth.passkey.registered`, `auth.passkey.signed-in`, `auth.passkey.removed` and
+  `auth.passkey.failed` (`stage`: `register` or `authenticate`; `reason`: `unknown_credential`,
+  `verification`, `no_confirmed_email`). Missing cookies are rejected without a challenge lookup.
+  The passkey stays registered if the `passkey_added` email fails.
+  Invalid, expired or reused challenges emit `auth.passkey.challenge-rejected` (`stage`) at info level
+  and do not trigger the failure monitor. `auth_rate_limit.error` indicates a counter read failure. Fields are enums and the hashed `account` fingerprint; never an address, IP, code,
+  token or credential id. All live in the `data` map except top-level `event`.
 - Tesla refreshes inside those routes: start/success/failure, lock contention,
   token endpoint rejection (host, HTTP status, allowlisted OAuth error code),
   credential persistence and committed auth revocation.
@@ -240,7 +255,7 @@ in confirmed reconnect-required transitions, unknown refresh outcomes, guarded-s
 failures, failed cron requests and TRMNL errors. Monitor rules and
 notification destinations are account configuration, not installed by this code.
 
-Tesla app monitors (add in Axiom; production dataset):
+Tesla app monitors (configured in Axiom 2026-12-14; production dataset; with the email monitors below, 8 in all):
 
 | Monitor | APL condition | Why |
 | --- | --- | --- |
@@ -260,7 +275,7 @@ SELECT connection_client, count(*) AS accounts,
 FROM "User" GROUP BY connection_client ORDER BY connection_client;
 ```
 
-Email monitors (create after the first week of real volume; each is an Axiom monitor on the
+Email monitors (configured in Axiom 2026-12-14; each is an Axiom monitor on the
 production dataset with `environment == 'production'`):
 
 | Monitor | Condition | Why |
@@ -273,6 +288,31 @@ production dataset with `environment == 'production'`):
 | Webhook rejected | any `email.webhook.rejected` or `email.webhook.unconfigured` | secret mismatch, or an endpoint under probing |
 
 Email event fields (`category`, `resendId`, `bounceType`, `bounceSubType`) live in the `data` map, so query them as `['data']['resendId']`, `['data']['bounceType']` and so on. None is a top-level column, because no monitor filters on them as one. The conditions above use the short names.
+
+Account monitors (create at launch, when `ACCOUNTS_SIGN_IN` goes on in production; same dataset and
+`environment == 'production'` filter; fields are in the `data` map):
+
+| Monitor | Condition | Why |
+| --- | --- | --- |
+| Sign-in code guessing | `auth.email.verify-failed` with `['data']['reason'] == 'too_many_attempts'`, 10 or more in 1 h | someone is exhausting codes on live challenges |
+| Sign-in emails rate-limited | `auth.email.requested` with `['data']['outcome'] == 'rate_limited'`, 20 or more in 1 h | send abuse or a client retry loop |
+| Passkey failures | `auth.passkey.failed`, 10 or more in 1 h, `summarize count() by ['data']['stage']` | a broken ceremony, wrong `WEBAUTHN_RP_ID`, or probing |
+
+The fifth wrong code emits `too_many_attempts` immediately. Further tries against that locked challenge
+also count toward the event threshold. Malformed addresses are rejected before
+sending. Investigate provider `validation_error` responses too, since they can reflect sender configuration.
+
+The rate-limit monitor counts only `auth.email.requested` events. It excludes code verification and passkey limits.
+
+Operator first check for any of these: group the same event by `['data']['reason']` (or `['data']['outcome']`
+for `auth.email.requested`) over the window. A spike in `unknown_credential` can indicate probing or deleted passkeys.
+For `verification` failures, check the RP ID and origin. `quota_exceeded` is the Resend cap
+(see the email monitors). Look at the `account` fingerprint to see whether one account is involved.
+
+If a new account gets `auth.session.rejected` with reason `revoked-session` immediately after
+`auth.session.issued`, check the session version and compare the application and database clocks.
+A second boundary between the two readings can put the session origin before account creation.
+Keep the creation check in place to reject old sessions after account deletion and recreation.
 
 The near-cap monitor counts only production sends that reach Axiom. Resend's 100/day cap is per Resend account and also counts beta (Preview) and script sends, which do not reach Axiom. Treat 80 as an early warning, not an exact count.
 
@@ -289,3 +329,11 @@ https://nextjs.org/docs/app/api-reference/functions/after.
 
 For generation correlation, unique-account queries, safe cutover, and rollback, see
 [Tesla refresh operations](../tesla-auth-remediation-operations.md).
+
+## Contact sync
+
+The daily [contact sync](email.md#contact-sync) reports `email.contact-sync.removals-blocked` in the
+GitHub Actions log with `segmentSize` and `plannedRemovals`. This event stays in Actions. The job exits
+with status 1 before any writes if the segment has more than 10 contacts and over half would be deleted.
+Check the segment ID and compare the number of active, confirmed accounts in production with the segment
+size before running the workflow again.

@@ -102,35 +102,28 @@ describe('UserRepo email synchronization', () => {
         queryMock.mockReset();
     });
 
-    it('getUserEmail fetches email column', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [{ email: 'test@trmnl.com' }] });
+    it('has no way to write User.email outside the confirmation flow', () => {
+        expect('updateUserEmail' in new UserRepo()).toBe(false);
+    });
+
+    it('getByTeslaEmail queries user by lowercased tesla_email column', async () => {
+        queryMock.mockResolvedValueOnce({ rows: [{ id: 'user-123', tesla_email: 'test@example.com' }] });
         const repo = new UserRepo();
-        const email = await repo.getUserEmail('user-123');
-        expect(email).toBe('test@trmnl.com');
+        const user = await repo.getByTeslaEmail('TEST@example.com');
+        expect(user).toEqual({ id: 'user-123', tesla_email: 'test@example.com' });
         expect(queryMock).toHaveBeenCalledWith(
-            'SELECT email FROM "User" WHERE id = $1',
-            ['user-123']
+            'SELECT * FROM "User" WHERE LOWER(tesla_email) = LOWER($1) ORDER BY id LIMIT 1',
+            ['TEST@example.com']
         );
     });
 
-    it('updateUserEmail updates email column', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new UserRepo();
-        await repo.updateUserEmail('user-123', 'new@trmnl.com');
+    it('getByConfirmedEmail only matches a verified email', async () => {
+        queryMock.mockResolvedValueOnce({ rows: [{ id: 'user-123', email: 'me@example.com' }] });
+        const user = await new UserRepo().getByConfirmedEmail('ME@example.com');
+        expect(user).toEqual({ id: 'user-123', email: 'me@example.com' });
         expect(queryMock).toHaveBeenCalledWith(
-            'UPDATE "User" SET email = $1 WHERE id = $2',
-            ['new@trmnl.com', 'user-123']
-        );
-    });
-
-    it('getByEmail queries user by lowercased email column', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [{ id: 'user-123', email: 'test@trmnl.com' }] });
-        const repo = new UserRepo();
-        const user = await repo.getByEmail('TEST@trmnl.com');
-        expect(user).toEqual({ id: 'user-123', email: 'test@trmnl.com' });
-        expect(queryMock).toHaveBeenCalledWith(
-            'SELECT * FROM "User" WHERE LOWER(email) = LOWER($1) ORDER BY id LIMIT 1',
-            ['TEST@trmnl.com']
+            expect.stringContaining('LOWER(email) = LOWER($1) AND email_verified_at IS NOT NULL'),
+            ['ME@example.com']
         );
     });
 });
@@ -182,12 +175,12 @@ describe('UserRepo class methods (folded from module functions)', () => {
         expect(await new UserRepo().getTokensForSiteMember('site-1', 'u3')).toBeNull();
     });
 
-    it('getById and getByEmail decrypt tokens on the row', async () => {
+    it('getById and getByTeslaEmail decrypt tokens on the row', async () => {
         const row = () => ({ id: 'u1', access_token: encryptToken('a', 'access_token', 'u1'), refresh_token: encryptToken('r', 'refresh_token', 'u1') });
         queryMock.mockResolvedValueOnce({ rows: [row()] }).mockResolvedValueOnce({ rows: [row()] });
         const repo = new UserRepo();
         expect((await repo.getById('u1'))?.refresh_token).toBe('r');
-        expect((await repo.getByEmail('a@b.c'))?.access_token).toBe('a');
+        expect((await repo.getByTeslaEmail('a@b.c'))?.access_token).toBe('a');
     });
 
     it('getTokensForSite joins User and Site', async () => {
@@ -246,7 +239,7 @@ describe('UserRepo new commands', () => {
         const expiresAt = Date.now() + 3600_000;
         await repo.upsertOnTeslaAuth({
             userId: 'u1',
-            email: 'a@b.c',
+            teslaEmail: 'a@b.c',
             accessToken: 'at',
             refreshToken: 'rt',
             tokenExpiresAt: expiresAt,
@@ -256,6 +249,8 @@ describe('UserRepo new commands', () => {
         expect(queryMock.mock.calls[0][0]).toContain('ON CONFLICT (id) DO UPDATE');
         const params = queryMock.mock.calls[0][1];
         expect(queryMock.mock.calls[0][0]).toContain('refresh_token_fp');
+        // A leftover unverified User.email (an old instance's write) is cleared on login.
+        expect(queryMock.mock.calls[0][0]).toMatch(/email = CASE WHEN "User"\.email_verified_at IS NULL THEN NULL ELSE "User"\.email END/);
         expect(params.slice(0, 2)).toEqual(['u1', 'a@b.c']);
         expect(isEncryptedToken(params[2])).toBe(true);
         expect(isEncryptedToken(params[3])).toBe(true);
@@ -424,7 +419,7 @@ describe('UserRepo Fleet API base URL', () => {
 
     it('records the host on Tesla login, keeping the old one when unknown', async () => {
         const repo = new UserRepo();
-        const base = { userId: 'u', email: null, accessToken: 'a', refreshToken: 'r', tokenExpiresAt: 1, connectionClient: 'tesla:pwusage' as const };
+        const base = { userId: 'u', teslaEmail: null, accessToken: 'a', refreshToken: 'r', tokenExpiresAt: 1, connectionClient: 'tesla:pwusage' as const };
 
         await repo.upsertOnTeslaAuth({ ...base, fleetApiBaseUrl: EU });
         await repo.upsertOnTeslaAuth({ ...base, fleetApiBaseUrl: 'https://evil.example.com' });
@@ -448,7 +443,7 @@ describe('UserRepo.signOutEverywhere', () => {
         queryMock.mockReset();
     });
 
-    it('bumps session_version and disconnects every connected AI app in one statement', async () => {
+    it('bumps session_version, expires account changes and disconnects apps in one statement', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ revoked_grants: 2 }] });
         const result = await new UserRepo().signOutEverywhere('user-1');
 
@@ -457,6 +452,8 @@ describe('UserRepo.signOutEverywhere', () => {
         const [sql, params] = queryMock.mock.calls[0];
         expect(params).toEqual(['user-1']);
         expect(sql).toMatch(/session_version\s*=\s*session_version \+ 1/);
+        expect(sql).toMatch(/UPDATE "EmailChallenge" SET expires_at/);
+        expect(sql).toMatch(/UPDATE "WebAuthnChallenge" SET expires_at/);
         expect(sql).toMatch(/UPDATE "OAuthGrant"/);
         expect(sql).toMatch(/UPDATE "OAuthToken"/);
     });
@@ -467,7 +464,8 @@ describe('UserRepo.verifyAllUserStatuses', () => {
     afterEach(() => { vi.restoreAllMocks(); });
 
     const account = (id: string, over: Record<string, unknown> = {}) => ({
-        id, auth_status: 'active', is_active: true, tesla_refresh_state: 'ready', last_checked_at: null, sites: [], ...over,
+        // A Tesla account with a token unless a case says otherwise (email-only accounts are skipped).
+        id, auth_status: 'active', is_active: true, tesla_refresh_state: 'ready', last_checked_at: null, sites: [], has_refresh_token: true, ...over,
     });
 
     it('leaves accounts that must reconnect or are inactive alone: no check, no events, no pause', async () => {

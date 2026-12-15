@@ -57,7 +57,7 @@ export class AccountDeletionRepo {
                 EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id <> $1) AS shared,
                 ${OTHER_USABLE_MEMBER_EXISTS} AS has_other_usable_member,
                 ARRAY(
-                    SELECT COALESCE(NULLIF(u.email, ''), 'Another member')
+                    SELECT COALESCE(NULLIF(COALESCE(u.email, u.tesla_email), ''), 'Another member')
                     FROM "SiteMember" m JOIN "User" u ON u.id = m.user_id
                     WHERE m.site_id = s.id AND m.user_id <> $1
                     ORDER BY m.joined_at, u.id

@@ -28,7 +28,7 @@ export async function createTariffTestDatabase(dbName: string): Promise<Pool> {
   await ensureRoles(database, ['anon', 'authenticated', 'service_role']);
 
   await database.query(`
-    CREATE TABLE "User" (id TEXT PRIMARY KEY, email TEXT);
+    CREATE TABLE "User" (id TEXT PRIMARY KEY, email TEXT, tesla_email TEXT);
     CREATE TABLE "Site" (id TEXT PRIMARY KEY, user_id TEXT REFERENCES "User"(id) ON DELETE SET NULL, timezone TEXT NOT NULL, json JSONB, installed TIMESTAMPTZ);
     CREATE TABLE "Tariff" (
       id SERIAL PRIMARY KEY, site_id TEXT NOT NULL REFERENCES "Site"(id) ON DELETE CASCADE,

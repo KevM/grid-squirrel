@@ -2,7 +2,7 @@
 
 import { cleanup, render as renderInBrowser, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReauthReason } from '@/lib/reauth-reason';
 import { TRANSITION_COPY } from '@/lib/brand';
 import { SignInRequired } from './SignInRequired';
@@ -27,7 +27,7 @@ const render = (reason: ReauthReason) => renderToStaticMarkup(
 );
 
 describe('SignInRequired', () => {
-    afterEach(cleanup);
+    afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
     it.each(Object.entries(messages) as [ReauthReason, (typeof messages)[ReauthReason]][])(
         'renders the %s copy and sign-in-required marker',
@@ -41,7 +41,7 @@ describe('SignInRequired', () => {
     );
 
     it('encodes the callback path and exposes named sign-in and sign-out controls', () => {
-        renderInBrowser(<SignInRequired reason="signed-out" callbackPath="/site/abc?view=bill" />);
+        renderInBrowser(<SignInRequired reason="session-expired" callbackPath="/site/abc?view=bill" />);
 
         const signIn = screen.getByRole('link', { name: 'Sign in with Tesla' });
         expect(signIn.getAttribute('href')).toBe('/login?callback=%2Fsite%2Fabc%3Fview%3Dbill');
@@ -52,6 +52,34 @@ describe('SignInRequired', () => {
         expect(signOut.getAttribute('tabindex')).toBe('0');
         expect(signOut.closest('form')?.getAttribute('action')).toBe('/logout');
         expect(signOut.closest('form')?.getAttribute('method')).toBe('post');
+    });
+
+    it('offers no sign-out when there is no session to end', () => {
+        renderInBrowser(<SignInRequired reason="signed-out" callbackPath="/profile" />);
+        expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+    });
+
+    it.each(['session-expired', 'tesla-reconnect'] as const)('offers sign-out for a stale %s session', reason => {
+        renderInBrowser(<SignInRequired reason={reason} callbackPath="/profile" />);
+        expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+    });
+
+    it.each(['signed-out', 'session-expired'] as const)('offers email sign-in for %s when accounts sign-in is on', reason => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        renderInBrowser(<SignInRequired reason={reason} callbackPath="/profile" />);
+        expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Fprofile');
+    });
+
+    it('offers only Tesla when accounts sign-in is off', () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
+        renderInBrowser(<SignInRequired reason="signed-out" callbackPath="/profile" />);
+        expect(screen.queryByRole('link', { name: 'Sign in with email' })).toBeNull();
+    });
+
+    it('offers only Tesla for a Tesla reconnect even when accounts sign-in is on', () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        renderInBrowser(<SignInRequired reason="tesla-reconnect" callbackPath="/profile" />);
+        expect(screen.queryByRole('link', { name: 'Sign in with email' })).toBeNull();
     });
 
     it('shows the Tesla consent note under the sign-in action', () => {

@@ -9,7 +9,7 @@ import { getAppBaseUrl } from '@/lib/url-utils';
 import { createMobileLoginHandoff } from '@/lib/mobile-login-handoff';
 import { mobileCallbackResponse, type MobileLoginErrorCode } from '@/lib/mobile-login-callback';
 import { isValidAppState, isValidMobileLoginParameters } from '@/lib/mobile-login-validation';
-import { isSecureRequest } from '@/lib/request-security';
+import { issueWebSession, safeCallbackPath } from '@/lib/web-session';
 import {
     LOGIN_ATTEMPT_SECONDS, isLoginPrefetch, isMobileAttemptState, loginAttemptCookieName, productionLoginRedirect, readLoginAttempt, teslaLoginBaseUrl,
 } from '@/lib/tesla-login-attempt';
@@ -223,33 +223,14 @@ async function handleGET(request: NextRequest) {
         }
 
         if (result.siteIds.length > 0 || result.roles.includes('admin') || allowZeroSitesForDeletion) {
-            const { signSiteToken, COOKIE_MAX_AGE_SECONDS } = await import('@/lib/auth-jwt');
-            // Stamp the user's current session_version so a fresh login after a
-            // sign-out-everywhere bump is not immediately treated as revoked.
-            const { UserRepo } = await import('@/lib/user-repo');
-            const authState = await new UserRepo().getAuthState(result.userId);
-            const siteToken = signSiteToken(result.siteIds, result.roles, result.userId, undefined, authState?.sessionVersion ?? 0);
-
-            // Set 24h cookie
-            cookieStore.set('site_auth', siteToken, {
-                httpOnly: true,
-                secure: isSecureRequest(request),
-                maxAge: COOKIE_MAX_AGE_SECONDS,
-                path: '/',
-                sameSite: 'lax'
-            });
-            console.log('[AuthCallback] Set site_auth token.');
+            await issueWebSession(result.userId, request, 'tesla', { siteIds: result.siteIds, roles: result.roles });
         }
     }
 
     // Clean up auth cookies
     clearAttempt();
 
-    if (savedCallback && savedCallback.startsWith('/') && !savedCallback.startsWith('//') && !savedCallback.startsWith('/\\')) {
-        redirect(savedCallback);
-    } else {
-        redirect('/');
-    }
+    redirect(safeCallbackPath(savedCallback) ?? '/');
 }
 
 function clearAuthAttemptCookies(cookieStore: Awaited<ReturnType<typeof cookies>>): void {

@@ -13,3 +13,13 @@ export const FULL_FLOAT_PRECISION = 'SET LOCAL extra_float_digits = 3';
 export async function beginTransaction(client: Pick<PoolClient, 'query'>, mode = ''): Promise<void> {
     await client.query(`BEGIN${mode ? ` ${mode}` : ''}; ${FULL_FLOAT_PRECISION}`);
 }
+
+/** Preserve the original transaction error. A failed rollback means the pool must discard this client. */
+export async function tryRollback(client: Pick<PoolClient, 'query'>): Promise<boolean> {
+    try {
+        await client.query('ROLLBACK');
+        return true;
+    } catch {
+        return false;
+    }
+}

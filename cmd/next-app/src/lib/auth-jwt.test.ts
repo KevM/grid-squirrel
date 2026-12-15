@@ -53,26 +53,33 @@ function nowSeconds() {
 
 describe('verifySiteToken', () => {
     it('rejects a still-unexpired token at the absolute session boundary', () => {
-        const token = jwt.sign({ sites: ['s1'], orig_iat: nowSeconds() - 30 * DAY }, TEST_SECRET, { expiresIn: 60 });
+        const token = jwt.sign({ sites: ['s1'], orig_iat: nowSeconds() - 90 * DAY }, TEST_SECRET, { expiresIn: 60 });
         expect(verifySiteToken(token)).toBeNull();
     });
 
     it('uses the original issued-at time for legacy tokens', async () => {
-        const origin = nowSeconds() - 29 * DAY - 60;
-        const token = jwt.sign({ sites: ['s1'], iat: origin }, TEST_SECRET, { expiresIn: 30 * DAY });
+        const origin = nowSeconds() - 89 * DAY - 60;
+        const token = jwt.sign({ sites: ['s1'], iat: origin, exp: nowSeconds() + 60 }, TEST_SECRET);
         expect(verifySiteToken(token)?.orig_iat).toBe(origin);
         const refreshed = await checkRefreshNeeded(token);
         expect(refreshed).toBeTruthy();
-        expect((jwt.decode(refreshed!) as jwt.JwtPayload).exp).toBe(origin + 30 * DAY);
+        expect((jwt.decode(refreshed!) as jwt.JwtPayload).exp).toBe(origin + 90 * DAY);
     });
 
     it('caps a refreshed token to the remaining absolute lifetime', async () => {
-        const origin = nowSeconds() - 30 * DAY + 60;
+        const origin = nowSeconds() - 90 * DAY + 60;
         const token = jwt.sign({ sites: ['s1'], orig_iat: origin }, TEST_SECRET, { expiresIn: 30 });
         const refreshed = await checkRefreshNeeded(token);
         expect(refreshed).toBeTruthy();
-        expect((jwt.decode(refreshed!) as jwt.JwtPayload).exp).toBe(origin + 30 * DAY);
+        expect((jwt.decode(refreshed!) as jwt.JwtPayload).exp).toBe(origin + 90 * DAY);
     });
+    it('rejects a session older than 90 days and accepts one 89 days old', () => {
+        const tooOld = jwt.sign({ sites: ['s1'], orig_iat: nowSeconds() - 90 * DAY - 60 }, TEST_SECRET, { expiresIn: 60 });
+        const justInside = jwt.sign({ sites: ['s1'], orig_iat: nowSeconds() - 89 * DAY }, TEST_SECRET, { expiresIn: 60 });
+        expect(verifySiteToken(tooOld)).toBeNull();
+        expect(verifySiteToken(justInside)).toMatchObject({ sites: ['s1'] });
+    });
+
     it('accepts the HS256 tokens signSiteToken issues', () => {
         const token = signSiteToken(['s1'], ['user'], 'u1');
         expect(verifySiteToken(token)).toMatchObject({ sites: ['s1'], roles: ['user'], sub: 'u1' });
@@ -227,7 +234,7 @@ describe('checkRefreshNeeded', () => {
 
     it('refuses to refresh once the absolute session cap is exceeded', async () => {
         const stale = jwt.sign(
-            { sites: ['s1'], roles: ['user'], sub: 'u1', orig_iat: nowSeconds() - 31 * DAY },
+            { sites: ['s1'], roles: ['user'], sub: 'u1', orig_iat: nowSeconds() - 91 * DAY },
             TEST_SECRET,
             { expiresIn: 60 } // would otherwise be inside the refresh window
         );
@@ -236,7 +243,7 @@ describe('checkRefreshNeeded', () => {
 
     // Security regression guard (Codex P1): a revoked/inactive user must not have
     // their session extended, otherwise JWT-only authz paths that don't recheck
-    // user status keep honoring the cookie until the 30-day absolute cap.
+    // user status keep honoring the cookie until the 90-day absolute cap.
     it('refuses to refresh and warns when the user has been revoked/deactivated', async () => {
         mockGetById.mockResolvedValue({ id: 'revoked-user', is_active: false, roles: ['user'] });
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

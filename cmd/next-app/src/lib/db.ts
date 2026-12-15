@@ -119,7 +119,7 @@ export function getDb() {
 
 /**
  * True when `error` is a Postgres unique-constraint violation (SQLSTATE 23505),
- * e.g. from idx_user_email_lower on "User"(LOWER(email)).
+ * e.g. from idx_user_tesla_email_lower on "User"(LOWER(tesla_email)).
  */
 export function isUniqueViolation(error: unknown): boolean {
     return typeof error === 'object' && error !== null

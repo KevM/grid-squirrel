@@ -30,7 +30,7 @@ describe.skipIf(!safeActivityTestSocket)('individual logout (PostgreSQL)', () =>
         const result = await pool.query('SELECT id, expires_at FROM "RevokedWebSession"');
         expect(result.rows).toEqual([{
             id: expect.stringMatching(/^[a-f0-9]{64}$/),
-            expires_at: new Date(Date.UTC(2090, 2, 31)),
+            expires_at: new Date(Date.UTC(2090, 4, 30)), // 90 days after March 1, even across DST.
         }]);
         await pool.query('UPDATE "RevokedWebSession" SET expires_at = now()');
         expect(await isSessionRevoked('first')).toBe(false);

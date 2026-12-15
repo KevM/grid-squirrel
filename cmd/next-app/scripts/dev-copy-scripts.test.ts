@@ -132,6 +132,18 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
         expect(result.code).toBe(0);
     });
 
+    it('removes production sign-in credentials, challenges and counters', async () => {
+        const tables = ['EmailChallenge', 'WebAuthnChallenge', 'Passkey', 'AuthRateLimit'];
+        await target!.query(MARK_DEV);
+        for (const table of tables) {
+            await target!.query(`CREATE TABLE public."${table}" AS SELECT 1 AS id`);
+        }
+        expect((await psql('scripts/sanitize-dev-copy.sql')).code).toBe(0);
+        for (const table of tables) {
+            expect(await rows(`SELECT * FROM public."${table}"`)).toEqual([]);
+        }
+    });
+
     it('sanitizes a marked dev copy, keeping what beta relies on', async () => {
         await target!.query(MARK_DEV);
         const result = await psql('scripts/sanitize-dev-copy.sql');

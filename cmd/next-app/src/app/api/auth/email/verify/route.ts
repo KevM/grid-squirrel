@@ -1,0 +1,101 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { accountForConfirmedEmail } from '@/lib/accounts/account-for-email';
+import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
+import { listPasskeySummaries } from '@/lib/accounts/passkey-repo';
+import { passkeysAvailable } from '@/lib/accounts/webauthn-config';
+import { consumeEmailChallenge } from '@/lib/accounts/email-challenge-repo';
+import { parseChallengeProof } from '@/lib/accounts/parse-challenge-proof';
+import { checkAuthRateLimit, requestIp } from '@/lib/auth-rate-limit';
+import { accountFingerprint, logEvent, observeRoute } from '@/lib/observability';
+import { isCrossOriginRequest, isSecureRequest } from '@/lib/request-security';
+import { PASSKEY_OFFER_COOKIE } from '@/lib/accounts/passkey-offer-cookie';
+import { UserRepo } from '@/lib/user-repo';
+import { issueWebSession, safeCallbackPath } from '@/lib/web-session';
+
+export const dynamic = 'force-dynamic';
+
+const CALLBACK_COOKIE = 'email_callback';
+/** Reasons after which the challenge can never succeed, so the saved callback has no use. */
+const TERMINAL_REASONS: ReadonlySet<string> = new Set(['expired', 'too_many_attempts', 'used']);
+const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
+
+function json(body: Record<string, unknown>, status = 200): NextResponse {
+    return NextResponse.json(body, { status, headers: NO_STORE });
+}
+
+function clearCallbackCookie(request: NextRequest, response: NextResponse): NextResponse {
+    response.cookies.set(CALLBACK_COOKIE, '', { httpOnly: true, secure: isSecureRequest(request), maxAge: 0, path: '/', sameSite: 'lax' });
+    return response;
+}
+
+/** A first-time device on a passkey host, for an account with no passkey, is offered one once. */
+async function shouldOfferPasskey(request: NextRequest, userId: string): Promise<boolean> {
+    if (!passkeysAvailable(request) || request.cookies.has(PASSKEY_OFFER_COOKIE)) return false;
+    try {
+        return (await listPasskeySummaries(userId)).length === 0;
+    } catch {
+        // The offer is a courtesy: never fail a sign-in that already succeeded.
+        return false;
+    }
+}
+
+/**
+ * POST /api/auth/email/verify  { challengeId, code? | token? }
+ * Consumes a sign-in challenge and starts a session for the account that owns the address.
+ * Reasons are reported as stored, except `unknown`, which reads as `expired` so an id probe learns nothing.
+ */
+async function handlePOST(request: NextRequest): Promise<NextResponse> {
+    if (!accountsSignInEnabled()) return new NextResponse(null, { status: 404 });
+    if (isCrossOriginRequest(request)) return json({ error: 'forbidden' }, 403);
+
+    const limit = await checkAuthRateLimit('verify_per_ip', requestIp(request));
+    if (!limit.allowed) {
+        if (limit.reason === 'unavailable') return json({ error: 'temporarily_unavailable' }, 503);
+        return json({ error: 'retry_later', reason: 'rate_limited', retryAfter: new Date(Date.now() + limit.retryAfterSeconds * 1000).toISOString() }, 429);
+    }
+
+    let body: unknown;
+    try {
+        body = await request.json();
+    } catch {
+        body = null;
+    }
+    const parsed = parseChallengeProof(body);
+    if (!parsed) {
+        logEvent('warn', 'auth.email.verify-failed', { proof: 'unknown', reason: 'invalid' });
+        return json({ error: 'invalid' }, 400);
+    }
+    const { challengeId, proof } = parsed;
+
+    const consumed = await consumeEmailChallenge(challengeId, proof, 'sign_in');
+    if (!consumed.ok) {
+        logEvent('warn', 'auth.email.verify-failed', { proof: proof.kind, reason: consumed.reason });
+        const error = consumed.reason === 'unknown' ? 'expired' : consumed.reason;
+        const response = json({ error }, 400);
+        return TERMINAL_REASONS.has(error) ? clearCallbackCookie(request, response) : response;
+    }
+    // Email-change challenges are finished by their own route, which knows the signed-in account.
+    if (consumed.purpose !== 'sign_in') {
+        logEvent('warn', 'auth.email.verify-failed', { purpose: consumed.purpose, proof: proof.kind, reason: 'wrong_purpose' });
+        return clearCallbackCookie(request, json({ error: 'expired' }, 400));
+    }
+
+    const { userId, match } = await accountForConfirmedEmail(consumed.email);
+    if (match === 'inactive' || !(await new UserRepo().isActive(userId))) {
+        logEvent('warn', 'auth.email.verify-failed', {
+            purpose: consumed.purpose, proof: proof.kind, reason: 'inactive_account', account: accountFingerprint(userId),
+        });
+        return clearCallbackCookie(request, json({ error: 'expired' }, 400));
+    }
+
+    await issueWebSession(userId, request, 'email');
+    logEvent('info', 'auth.email.verified', { purpose: consumed.purpose, proof: proof.kind, match, account: accountFingerprint(userId) });
+
+    const callback = safeCallbackPath(request.cookies.get(CALLBACK_COOKIE)?.value) ?? '/account';
+    const next = (await shouldOfferPasskey(request, userId))
+        ? `/account/passkey-offer?next=${encodeURIComponent(callback)}`
+        : callback;
+    return clearCallbackCookie(request, json({ next }));
+}
+
+export const POST = observeRoute('/api/auth/email/verify', handlePOST);

@@ -56,6 +56,10 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('integration tokens as
         await local.client.query(`CREATE TABLE "User" (
             id text PRIMARY KEY, is_active boolean NOT NULL DEFAULT true, session_version integer NOT NULL DEFAULT 0
         )`);
+        await local.client.query(`CREATE TEMP TABLE "EmailChallenge" (
+            user_id text, purpose text NOT NULL, expires_at timestamptz NOT NULL, consumed_at timestamptz
+        )`);
+        await local.client.query('CREATE TEMP TABLE "WebAuthnChallenge" (LIKE "EmailChallenge")');
         await local.client.query('CREATE TABLE "Site" (id text PRIMARY KEY, user_id text NOT NULL)');
         await local.client.query('CREATE TABLE "SiteMember" (site_id text NOT NULL, user_id text NOT NULL)');
         await local.client.query(`INSERT INTO "User" (id, session_version) VALUES ('user-1', 3), ('user-2', 0)`);

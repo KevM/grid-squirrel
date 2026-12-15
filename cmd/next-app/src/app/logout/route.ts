@@ -17,7 +17,12 @@ const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
  * 307 would re-POST to the home page.
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
-    if (isCrossOriginRequest(request)) {
+    // no-referrer on sign-in and account pages can redact a form POST's Origin.
+    // Only trust that opaque origin for a browser-confirmed same-origin navigation.
+    const sameOriginForm = request.headers.get('origin') === 'null'
+        && request.headers.get('sec-fetch-site') === 'same-origin'
+        && request.headers.get('sec-fetch-mode') === 'navigate';
+    if (!sameOriginForm && isCrossOriginRequest(request)) {
         return NextResponse.json({ error: 'Cross-origin requests are not allowed' }, { status: 403, headers: NO_STORE });
     }
 

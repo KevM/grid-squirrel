@@ -1,0 +1,57 @@
+# Accounts (`src/lib/accounts`)
+
+Server-side pieces of emailed sign-in and email change. The sign-in flow and its rules are in
+[`Authentication.md`](../../../../../Authentication.md).
+
+- `account-for-email.ts`: resolves a confirmed address to its owner, a matching Tesla account
+  or a new account. It locks a Tesla match before checking activity and confirming the address.
+  An inactive match blocks creation of another account.
+- `email-challenge-secrets.ts`: draws the link token (32 random bytes, base64url) and the six-digit
+  code, and computes the keyed hash (HMAC-SHA256 of `email-challenge:<challengeId>:<secret>`, keyed with `AUTH_SECRET`)
+  that is stored in place of either secret.
+- `email-challenge-repo.ts`: creates and consumes `"EmailChallenge"` rows. A consume is one conditional
+  `UPDATE`, so a challenge can be used once even when two requests race. The fifth wrong code
+  returns `too_many_attempts`. Email changes lock the account during creation so only the latest
+  pending change remains valid. Sign-in requests are independent.
+  Creating a challenge also deletes challenges and `"AuthRateLimit"` rows older than a day.
+  The update and status lookup both match purpose and account ID. A different account or purpose
+  reads as `unknown` and leaves the challenge and attempt count untouched.
+- `parse-challenge-proof.ts`: reads `{ challengeId, code? | token? }` from a verify request body; shared by
+  `/api/auth/email/verify` and `/api/account/email/verify`.
+
+- `account-email-origin.ts` requires an HTTPS `NEXT_PUBLIC_APP_URL` for deployed account links.
+  Local development can use the request origin.
+- `sign-in-email.ts`: builds the sign-in or confirmation email (subject, plain text with the code
+  sentence first and the `@<host> #<code>` autofill line last, and matching HTML) and the notice sent to
+  the old address on an email change. The notice never names the new address.
+- `accounts-flag.ts`: `accountsSignInEnabled()`, true only when `ACCOUNTS_SIGN_IN` is `on`; read on every call.
+  When off, `/api/auth/email/*` answer 404.
+- `email-sign-in-service.ts`: `startEmailChallenge` validates the address, checks the per-IP and then
+  per-address send limits (IP first, so one IP cannot spend a victim address's budget past its own
+  quota), creates the challenge and sends the email. A suppressed or failed send still reports
+  `sent`. An email-change link carries `&p=change`.
+
+Passkeys (WebAuthn, via `@simplewebauthn/server`):
+
+- `webauthn-config.ts`: `webauthnRelyingParty()` (from `WEBAUTHN_RP_ID`; null when unset) and
+  `passkeysAvailableForHost(host)` and `passkeysAvailable(request)`: switch on, RP set and the `Host` (port stripped) equal to the RP ID. Routes use the second; pages pass `headers().get('host')` to the first and hand the boolean to client components.
+  Other hosts get 404. Beta can register credentials only for its own configured host.
+- `passkey-repo.ts`: `"Passkey"` and `"WebAuthnChallenge"` rows. Public keys are bytea and counters bigint in
+  the table, `Uint8Array` and `number` at this boundary. A challenge is consumed by one conditional `UPDATE`
+  (single use, five minutes) and is bound to its purpose and, for registration, the account.
+  Registration and email confirmation recheck the authorizing session version under the account lock.
+  This blocks writes revoked after challenge consumption. Registration counts credentials under that lock. Sign-in updates the last use only
+  when the credential ID, account and public key still match and the counter advances or remains zero.
+  Only distinct, known transport hints are stored and returned.
+  `"User".webauthn_user_handle` is 32 random bytes drawn on first registration, never the user id.
+- `passkey-service.ts`: registration and sign-in ceremonies. Sign-in failures (unknown credential, bad
+  challenge, bad signature, unusable account) all return `failed`. The reason stays in server logs.
+  Successful registration triggers a best-effort alert to the confirmed email address.
+  An account that is inactive or has no confirmed email gets no session.
+- `passkey-http.ts`: the `webauthn_challenge` cookie (challenge id, httpOnly, five minutes) and the shared
+  JSON answers for the passkey routes under `/api/account/passkeys` and `/api/auth/passkey`.
+
+The email-challenge table is defined in `cmd/next-app/db-migrations/20261214191107_email_sign_in_challenge.sql`
+and the passkey tables in `20261214194121_passkeys.sql`. Both have RLS enabled with no policy, so only
+`service_role` can reach them.
+- `passkey-offer-cookie.ts`: the `passkey_offer_seen` cookie name and 365-day lifetime. A UI preference (not httpOnly): set by `POST /api/account/passkey-offer-seen` when the offer is answered. `/api/auth/email/verify` returns `next: /account/passkey-offer?next=<callback>` only when passkeys are available for the host, the cookie is absent and the account has none.

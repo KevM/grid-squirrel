@@ -27,6 +27,9 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 - `RESEND_API_KEY`: Resend key for sending email. Use a sending-only, domain-restricted key; never a full-access key on Vercel. Unset means sends fail. See [Email](../../docs/operations/email.md).
 - `EMAIL_ALLOWLIST`: Comma-separated addresses that non-production environments (beta preview, local) may email. Outside production every other address is suppressed. Set on Preview and locally; see [Email](../../docs/operations/email.md).
 - `RESEND_WEBHOOK_SECRET`: Signing secret for the Resend delivery webhook (`/api/webhooks/resend`). Production only. Unset means the endpoint answers 503. See [Email](../../docs/operations/email.md).
+- `ACCOUNTS_SIGN_IN`: set to `on` to enable emailed sign-in, `/account` and passkeys. Anything else (the default) answers 404 on those routes. Production stays off until launch. See [Authentication](../../Authentication.md) "Emailed sign-in and passkeys".
+- `WEBAUTHN_RP_ID`: the host passkeys are bound to (beta: its own host, no scheme or port). Passkeys work only while `ACCOUNTS_SIGN_IN=on`, this is set and the request host equals it. Unset means no passkeys.
+- `RESEND_FULL_ACCESS_KEY` and `RESEND_SEGMENT_ID`: script-only, for the daily contact sync (`scripts/sync-resend-contacts.ts`). Set them as GitHub secrets, never on Vercel. See [Email](../../docs/operations/email.md).
 - `TOKEN_ENCRYPTION_KEYS` and `TOKEN_FINGERPRINT_KEY`: required to protect Tesla and TRMNL tokens at rest; see [Authentication](../../Authentication.md) for setup and rotation.
 - `TRMNL_CLIENT_ID`: Client ID for Trmnl integration.
 - `TRMNL_CLIENT_SECRET`: Client Secret for Trmnl integration.

@@ -5,7 +5,7 @@ import { logSessionRejection } from './observability';
 const AUTH_SECRET = process.env.AUTH_SECRET || 'default-dev-secret-do-not-use-in-prod';
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-function getAuthSecret(): string {
+export function getAuthSecret(): string {
     if (IS_PROD && (!process.env.AUTH_SECRET || process.env.AUTH_SECRET === 'default-dev-secret-do-not-use-in-prod')) {
         throw new Error('AUTH_SECRET environment variable is required in production');
     }
@@ -15,7 +15,7 @@ function getAuthSecret(): string {
 // Configurable via Env (defaults: 7 days expiry, refresh if < 24h remaining)
 const EXPIRY_DAYS = parseInt(process.env.JWT_EXPIRY_DAYS || '7', 10);
 const REFRESH_HOURS = parseInt(process.env.JWT_REFRESH_THRESHOLD_HOURS || '24', 10);
-const MAX_SESSION_DAYS = 30; // Absolute limit even with sliding refresh
+const MAX_SESSION_DAYS = 90; // Absolute limit even with sliding refresh
 
 export const COOKIE_MAX_AGE_SECONDS = EXPIRY_DAYS * 24 * 60 * 60;
 const REFRESH_THRESHOLD_SECONDS = REFRESH_HOURS * 60 * 60;

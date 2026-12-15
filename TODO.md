@@ -6,6 +6,23 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## Accounts: emailed sign-in and passkeys, manual steps (2026-12-15, branch `feat-accounts`)
+
+Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after merge:
+
+- [ ] After the old production deployment stops serving requests, check `SELECT count(*) FROM "User" WHERE email IS NOT NULL AND email_verified_at IS NULL`. Both email migrations run before deployment. If the count is nonzero, inspect the rows and rerun [the idempotent cleanup](cmd/next-app/db-migrations/20261214214706_user_tesla_email_rerun.sql) before enabling email sign-in.
+- [ ] Test beta on `pwusagebeta.fm.rodeo` with the Preview allowlist. The account switch and passkey host are configured for Preview.
+- [ ] Resend: create a segment "Grid Squirrel users". GitHub secrets: `RESEND_FULL_ACCESS_KEY` (a full-access key, GitHub only) and `RESEND_SEGMENT_ID`. Run the "Sync Resend contacts" workflow once by hand.
+- [ ] Production stays off: set nothing there until piece 6. At launch, also create the three account monitors in `docs/operations/observability.md`.
+- [ ] **Piece 4 (gate): Tesla stops being a sign-in.** While `ACCOUNTS_SIGN_IN` is on, the signed-out home page (`src/app/page.tsx`) and `SignInRequired` offer **Sign in with email** next to **Sign in with Tesla**. That is a stopgap: nothing yet sends an email-only account to connect Tesla. When the gate lands, those screens offer email and passkey only, and Tesla appears as **Connect Tesla** inside the gate (no or broken connection) and on the Reconnect Tesla screen (spec: "Tesla is a connection on the account", non-goal "no Sign in with Tesla").
+
+## Combine `/profile` and `/account` (2026-12-15, after `feat-accounts`)
+
+Two account pages today: the header's profile icon opens `/profile` (account details, a "Sign-in and email"
+card linking to `/account`, delete account); `/account` (behind `ACCOUNTS_SIGN_IN`) manages the confirmed
+email and passkeys, and `/account/passkey-offer` returns to it. Merge them into one page the header links to,
+redirect the retired path, and keep the email and passkey parts hidden while the switch is off.
+
 ## Second Tesla app (Grid Squirrel) setup and old app retirement (2026-12-14)
 
 Code is in place (`Authentication.md` "Two Tesla apps"); these manual steps remain:

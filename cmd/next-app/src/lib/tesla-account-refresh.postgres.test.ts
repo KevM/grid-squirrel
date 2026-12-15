@@ -58,7 +58,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
             fleet_api_base_url text, is_refreshing integer NOT NULL DEFAULT 0,
             refresh_lock_expires bigint NOT NULL DEFAULT 0,
             auth_status text DEFAULT 'active', is_active boolean DEFAULT true,
-            last_checked_at timestamp, email text, token_expires_at bigint,
+            last_checked_at timestamp, email text, tesla_email text, email_verified_at timestamptz, token_expires_at bigint,
             session_version integer NOT NULL DEFAULT 0, roles text[] NOT NULL DEFAULT '{}'::text[],
             tesla_subject text,
             created_at timestamp DEFAULT CURRENT_TIMESTAMP
@@ -183,7 +183,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
         expect((await storedUser())).toMatchObject({
             is_active: true, tesla_refresh_state: 'reconnect_required',
         });
-        await new UserRepo().upsertOnTeslaAuth({ userId: 'owner', teslaSubject: 'owner', email: null, accessToken: 'login-A', refreshToken: 'login-R', tokenExpiresAt: Date.now(), connectionClient: 'tesla:pwusage' });
+        await new UserRepo().upsertOnTeslaAuth({ userId: 'owner', teslaSubject: 'owner', teslaEmail: null, accessToken: 'login-A', refreshToken: 'login-R', tokenExpiresAt: Date.now(), connectionClient: 'tesla:pwusage' });
         expect(await repo.getLockedUserRefreshHandler('owner').refreshHandler('login-R')).toEqual(rotated);
     });
 
@@ -274,7 +274,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
         await expect(repo.getLockedUserRefreshHandler('owner').refreshHandler('refresh-A')).rejects.toBeInstanceOf(TeslaRefreshBackoffError);
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(await new UserRepo().getAuthState('owner')).toMatchObject({ isActive: true, sessionVersion });
-        await new UserRepo().upsertOnTeslaAuth({ userId: 'owner', teslaSubject: 'owner', email: null, accessToken: 'login-A', refreshToken: 'login-R', tokenExpiresAt: Date.now() + 3600000, connectionClient: 'tesla:pwusage' });
+        await new UserRepo().upsertOnTeslaAuth({ userId: 'owner', teslaSubject: 'owner', teslaEmail: null, accessToken: 'login-A', refreshToken: 'login-R', tokenExpiresAt: Date.now() + 3600000, connectionClient: 'tesla:pwusage' });
         expect((await pool.query('SELECT user_id FROM "Site" WHERE id = $1', ['site'])).rows[0].user_id).toBe('owner');
         fetchMock.mockResolvedValue(Response.json(rotated));
         expect(await repo.getLockedUserRefreshHandler('owner').refreshHandler('login-R')).toEqual(rotated);
@@ -284,7 +284,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
 
     it('OAuth replaces the credential generation without reactivating a suspended account', async () => {
         await pool.query(`UPDATE "User" SET is_active = false, tesla_refresh_state = 'uncertain'`);
-        await new UserRepo().upsertOnTeslaAuth({ userId: 'owner', teslaSubject: 'owner', email: null, accessToken: 'login-A', refreshToken: 'login-R', tokenExpiresAt: Date.now(), connectionClient: 'tesla:pwusage' });
+        await new UserRepo().upsertOnTeslaAuth({ userId: 'owner', teslaSubject: 'owner', teslaEmail: null, accessToken: 'login-A', refreshToken: 'login-R', tokenExpiresAt: Date.now(), connectionClient: 'tesla:pwusage' });
         expect((await storedUser())).toMatchObject({
             is_active: false, tesla_refresh_state: 'ready', tesla_credential_generation: 1,
         });

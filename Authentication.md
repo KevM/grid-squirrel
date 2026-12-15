@@ -288,10 +288,15 @@ responses require reconnect without claiming Tesla revoked permission.
 
 ### Email uniqueness
 
-`User.email` is unique case-insensitively (partial index `idx_user_email_lower`
-on `LOWER(email) WHERE email IS NOT NULL`; rows with NULL email are exempt).
+The address Tesla supplies at sign-in is stored in `User.tesla_email` and is
+unique case-insensitively (index `idx_user_tesla_email_lower` on
+`LOWER(tesla_email)`). `User.email` holds only an address the person confirmed
+(with `email_verified_at`); Tesla sign-in and TRMNL never write it. Places that
+show an address use `COALESCE(email, tesla_email)`. `idx_user_email_lower`
+keeps confirmed addresses unique.
+
 Both OAuth paths (verified and degraded) reconcile logins to an existing
-account by email before upserting, and the upsert retries once on a unique
+account by Tesla email before upserting, and the upsert retries once on a unique
 violation to handle concurrent first logins. This prevents the account
 splitting that previously occurred when the degraded path keyed a User row by
 email and a later verified login keyed a second row by Tesla `sub`.
@@ -383,7 +388,7 @@ an auth signal leaves the page and its error message in place.
 Middleware/proxy (`src/proxy.ts`):
 - On each request with `site_auth`, checks token expiry window.
 - If near expiry, re-signs and resets `site_auth` cookie (sliding session,
-  7-day expiry with a 30-day absolute cap from `orig_iat`).
+  7-day expiry with a 90-day absolute cap from `orig_iat`).
 - Verification enforces the cap on every request, and refreshed JWTs expire no
   later than the cap. Older tokens without `orig_iat` use their `iat`; tokens
   without a usable issuance time are rejected.
@@ -532,11 +537,11 @@ Account verification (`UserRepo.verifyUserStatus`):
 ### 5. Logout
 Local logout — Route: `POST /logout`
 - Signing out takes an intentional POST: the web header's form, or the iOS app's
-  URLSession request. The same origin/`sec-fetch-site` check as
-  sign-out-everywhere (`isCrossOriginRequest`) runs first; a cross-origin POST
-  gets 403 and the cookie is left alone. A request without `Origin` is allowed,
-  because URLSession may omit it.
-- Records the session identifier as revoked until its 30-day absolute expiry.
+  URLSession request. A cross-origin POST gets 403 and leaves the cookie alone.
+  URLSession may omit `Origin`. For logout only, forms on `no-referrer` pages
+  can send `Origin: null` when the browser also sends `Sec-Fetch-Site: same-origin`
+  and `Sec-Fetch-Mode: navigate`. All other requests use `isCrossOriginRequest`.
+- Records the session identifier as revoked until its 90-day absolute expiry.
   Legacy cookies derive an identifier from the signed token; refresh retains it,
   so a concurrent refresh cannot restore a logged-out session. Copies of legacy
   tokens refreshed before this change have independent identifiers. Database
@@ -598,6 +603,71 @@ Resolution: enroll the passkey at
 `https://accounts.tesla.com/account-settings/security`, then sign in normally.
 Nothing in this app needs to change; the failure happens entirely on Tesla's
 origin before our callback runs.
+
+## Emailed sign-in and passkeys
+
+An account can sign in without Tesla: an emailed link or code, then optionally a passkey. Code:
+`src/lib/accounts/` (see its [README](cmd/next-app/src/lib/accounts/README.md)), routes under
+`/api/auth/email`, `/api/auth/passkey` and `/api/account`.
+
+**Switch.** `ACCOUNTS_SIGN_IN=on` turns the feature on, read on every call. Off, `/sign-in`, `/account` and
+every route above answer 404. Production stays off until launch. Tesla sign-in is unaffected either way.
+On, the signed-out home page (`/`) and every sign-in-required screen (except Reconnect Tesla) offer
+**Sign in with email** next to **Sign in with Tesla**; off, they offer only Tesla. Sign-in-required screens show
+**Sign out** only when a stale session cookie exists to clear (expired session, Tesla reconnect), never when signed out.
+The site header follows the same rule: it asks `/api/auth/status` once per page load and hides its profile and
+sign-out icons only on a definite signed-out answer (`site_auth` is httpOnly, and reading cookies in the root
+layout would make cached pages dynamic).
+
+**Challenge.** `POST /api/auth/email/start` emails one link and one six-digit code for the same challenge.
+Valid 15 minutes, single use (one conditional `UPDATE`). Both secrets are stored only as HMAC-SHA256
+hashes of `email-challenge:<challengeId>:<secret>` keyed with `AUTH_SECRET`. The fifth wrong code immediately returns `too_many_attempts` and ends the challenge.
+The database counts guesses under a row lock. The link opens `/sign-in/link`, which waits for a button press before it consumes anything
+(why: `DesignDecisions.md` "Accounts: `tesla_email` apart from `User.email`, and sign-in links that need a button"). An `email_change` challenge carries
+`&p=change` in its link. Both the update and the status lookup require the original purpose and account.
+A mismatch reads as unknown and leaves the challenge and its attempt count untouched.
+Deployed email links require a configured HTTPS `NEXT_PUBLIC_APP_URL`. Sign-in and account pages
+block framing and omit the referrer on outgoing requests.
+
+**Limits** (fixed one-hour windows, counted per hashed subject in `"AuthRateLimit"`; `src/lib/auth-rate-limit.ts`):
+5 sign-in or change emails per address, 20 per IP, 30 code checks per IP, 60 passkey sign-in option
+requests per IP and 30 passkey verification requests per IP. Registration options and registration
+completion share a budget of 40 requests per account. Over a limit answers 429 with a retry time. A database error fails closed (503); a
+missing table (deploy before migration) is allowed. Send results never reveal whether an address can
+receive mail: a suppressed or failed send still reports `sent`.
+
+**Account matching** (`accountForConfirmedEmail`). A verified address signs in to, in order: the account whose
+`User.email` is that address; the account with no confirmed email whose `tesla_email` equals it (one
+guarded `UPDATE`, so it becomes confirmed); otherwise a new empty account. An inactive match blocks both confirmation and sign-in.
+
+**Email columns.** `User.email` holds only a confirmed address (with `email_verified_at`). `User.tesla_email`
+is the Tesla profile email, written only by Tesla sign-in; TRMNL no longer fills the account email. Anything
+that shows an address uses `COALESCE(email, tesla_email)`. Account verification (`check-users`) skips
+accounts that never had Tesla (no token, no subject, no `tesla_email`, no sites). See "Email uniqueness".
+
+**Sessions.** Every web sign-in (Tesla, email, passkey) goes through `issueWebSession` in
+`src/lib/web-session.ts`, which sets the `site_auth` cookie and logs `auth.session.issued`. The 90-day
+absolute cap and sliding refresh in "Session refresh behavior" apply to all. The Tesla callback signs with
+that login's own sites and roles; an account with no sites is valid for email and passkey sign-in. The
+post-sign-in `next` path must pass `sameSitePath` (`src/lib/safe-path.ts`).
+
+**Passkeys** (WebAuthn, `@simplewebauthn/server`). User verification is required. Available only when
+`ACCOUNTS_SIGN_IN=on`, `WEBAUTHN_RP_ID` is set and the request host equals it. On other hosts the passkey
+routes answer 404 and the UI is absent. Credentials are
+bound to the RP ID (beta: its own host; production: the launch host). Only an account with a confirmed email
+can register one. Each account can store up to 20 passkeys. We store the public key, counter and dates.
+Sign-in failures (unknown credential, bad challenge, bad signature, unusable account) look identical to
+the client. A credential removed before the last-use update cannot start a session. Passkeys can be
+removed on `/account` and email sign-in keeps working. The database requires the counter to advance
+unless both values are zero. Registration sends a security notice to the confirmed address.
+Signing out everywhere expires pending passkey registrations and email changes in the same statement
+that revokes sessions. Existing passkeys stay registered.
+
+**Email change.** Starting a new change expires the same account’s earlier pending changes, including
+their links. Sign-in challenges stay valid. The code goes to the new address. Only an active account
+can complete a change. A previously confirmed address gets a notice that omits the new address.
+
+Events and monitors: [`docs/operations/observability.md`](docs/operations/observability.md).
 
 ## Workflow 2: Trmnl Install and Configuration
 

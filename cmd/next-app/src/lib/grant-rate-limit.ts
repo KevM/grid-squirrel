@@ -1,5 +1,5 @@
-import { pool } from '@/lib/db';
 import { errorFields, logEvent } from '@/lib/observability';
+import { bumpFixedWindow, isUndefinedTable, secondsUntilWindowEnds, type CounterWindow } from '@/lib/fixed-window-counter';
 
 /**
  * Per-grant request cap shared by every bearer-token integration route (MCP,
@@ -16,34 +16,10 @@ export type GrantRateLimitResult =
     | { allowed: true }
     | { allowed: false; reason: 'rate_limited' | 'unavailable'; retryAfterSeconds: number };
 
-/** Postgres `undefined_table`: the deploy went live before its migration ran. */
-const UNDEFINED_TABLE = '42P01';
-
-function isUndefinedTable(error: unknown): boolean {
-    return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === UNDEFINED_TABLE;
-}
-
-interface CounterRow {
-    count: number;
-    window_start: Date;
-}
-
-// One atomic statement: start a new window once the old one has elapsed,
-// otherwise count this request in the current one.
-const BUMP_COUNTER_SQL = `
-INSERT INTO "GrantRateLimit" (grant_id, window_start, count) VALUES ($1, $2, 1)
-ON CONFLICT (grant_id) DO UPDATE SET
-    window_start = CASE WHEN "GrantRateLimit".window_start <= $2::timestamptz - make_interval(secs => $3)
-                        THEN $2 ELSE "GrantRateLimit".window_start END,
-    count = CASE WHEN "GrantRateLimit".window_start <= $2::timestamptz - make_interval(secs => $3)
-                 THEN 1 ELSE "GrantRateLimit".count + 1 END
-RETURNING count, window_start`;
-
 export async function checkGrantRateLimit(grantId: string, now: Date = new Date()): Promise<GrantRateLimitResult> {
-    let row: CounterRow | undefined;
+    let counter: CounterWindow;
     try {
-        const result = await pool.query<CounterRow>(BUMP_COUNTER_SQL, [grantId, now, GRANT_RATE_LIMIT_WINDOW_SECONDS]);
-        row = result.rows[0];
+        counter = await bumpFixedWindow('GrantRateLimit', grantId, GRANT_RATE_LIMIT_WINDOW_SECONDS, now);
     } catch (error) {
         logEvent('warn', 'grant_rate_limit.error', { grantId, ...errorFields(error) });
         // A missing table is a deploy/migration ordering gap, not database distress:
@@ -54,10 +30,13 @@ export async function checkGrantRateLimit(grantId: string, now: Date = new Date(
         // letting the request through would add load exactly when it hurts.
         return { allowed: false, reason: 'unavailable', retryAfterSeconds: GRANT_RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS };
     }
-    if (!row || row.count <= GRANT_RATE_LIMIT_MAX) return { allowed: true };
+    if (counter.count <= GRANT_RATE_LIMIT_MAX) return { allowed: true };
 
-    const windowEndMs = new Date(row.window_start).getTime() + GRANT_RATE_LIMIT_WINDOW_SECONDS * 1000;
-    return { allowed: false, reason: 'rate_limited', retryAfterSeconds: Math.max(1, Math.ceil((windowEndMs - now.getTime()) / 1000)) };
+    return {
+        allowed: false,
+        reason: 'rate_limited',
+        retryAfterSeconds: secondsUntilWindowEnds(counter.windowStart, GRANT_RATE_LIMIT_WINDOW_SECONDS, now),
+    };
 }
 
 /** HTTP status and JSON error body for a request the limiter refused. */

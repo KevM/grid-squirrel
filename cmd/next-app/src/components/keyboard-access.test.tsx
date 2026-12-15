@@ -18,6 +18,11 @@ import { BillDateNav } from './BillDateNav';
 import { BillingStartDayForm } from './BillingStartDayForm';
 import { AccountDeleteForm } from './account/AccountDeleteForm';
 import { Footer } from './Footer';
+import { CodeField } from './auth/CodeField';
+import { EmailLinkConfirm } from './auth/EmailLinkConfirm';
+import { EmailSignInForm } from './auth/EmailSignInForm';
+import { PasskeyList } from './auth/PasskeyList';
+import { PasskeyOffer } from './auth/PasskeyOffer';
 import { Connections } from './site/Connections';
 import { Checkbox } from './ui/Form';
 import { Markdown } from './ui/Markdown';
@@ -97,6 +102,9 @@ function skippedBySafari(markup: string): string[] {
 describe('form controls have names', () => {
     it.each([
         ['billing start day', <BillingStartDayForm key="a" siteId="1" initialDay={1} />],
+        ['sign-in email', <EmailSignInForm key="sa" />],
+        ['passkey offer', <PasskeyOffer key="po" next="/account" />],
+        ['passkey list', <PasskeyList key="pl" initialPasskeys={[{ id: 'p', createdAt: '2026-11-02T12:00:00.000Z', lastUsedAt: null }]} />],
         ['timezone display', <TimezoneDisplayForm key="b" siteId="1" initialMode="SITE" />],
         ['Sankey style', <SankeyRendererForm key="c" siteId="1" initialRenderer="direct" options={[{ id: 'direct', label: 'Direct' }]} />],
         ['site setup', <SiteSetup key="d" siteId="1" />],
@@ -123,6 +131,11 @@ describe('everything stays in the tab order', () => {
         ['TRMNL checkbox', <Checkbox key="f" aria-label="Grid" />],
         ['Markdown links', <Markdown key="g">[docs](https://example.com)</Markdown>],
         ['footer', <Footer key="h" />],
+        ['sign-in email', <EmailSignInForm key="sa2" passkeysAvailable />],
+        ['passkey offer', <PasskeyOffer key="po2" next="/account" />],
+        ['passkey list', <PasskeyList key="pl2" initialPasskeys={[{ id: 'p', createdAt: '2026-11-02T12:00:00.000Z', lastUsedAt: null }]} />],
+        ['sign-in code', <CodeField key="sc" label="Sign-in code" onComplete={noop} />],
+        ['sign-in link', <EmailLinkConfirm key="sl2" challengeId="c" token="t" />],
         ...rateEditors,
     ])('Safari tabs to every control in the %s', (_name, element) => {
         expect(skippedBySafari(html(element))).toEqual([]);

@@ -1,6 +1,6 @@
 # Email (Resend)
 
-Outbound email for sign-in codes, email change confirmations, and occasional announcements. Code: `cmd/next-app/src/lib/email/`.
+Outbound email for sign-in codes, email change confirmations, passkey registration alerts, and occasional announcements. Code: `cmd/next-app/src/lib/email/`.
 
 ## Sender
 
@@ -11,11 +11,43 @@ Outbound email for sign-in codes, email change confirmations, and occasional ann
 
 | Variable | Set in | Notes |
 | --- | --- | --- |
+| `NEXT_PUBLIC_APP_URL` | Vercel Production and Preview | Canonical HTTPS origin for that deployment. Missing or invalid values cause account email requests to return 503. |
 | `RESEND_API_KEY` | Vercel Production and Preview | Sending-only, domain-restricted key. The only Resend key on Vercel. A full-access key never goes on Vercel. |
 | `RESEND_WEBHOOK_SECRET` | Vercel Production only | Signing secret of the Resend webhook below. Beta sends too little to need one. Unset means the endpoint answers 503, so Resend retries. |
+| `RESEND_FULL_ACCESS_KEY` | GitHub Actions secret only | Full-access key for the contact sync. Never on Vercel. |
+| `RESEND_SEGMENT_ID` | GitHub Actions secret only | Id of the "Grid Squirrel users" segment the sync fills. |
 | `EMAIL_ALLOWLIST` | Vercel Preview, local `.env` | Comma-separated addresses. Non-production only. |
 
 Production is `VERCEL_ENV === 'production'`. Beta runs as `preview`. Local and CI have no `VERCEL_ENV`, so they count as non-production.
+
+## Sign-in email
+
+`src/lib/accounts/sign-in-email.ts` builds the sign-in and email-change messages (flow: `Authentication.md`
+"Emailed sign-in and passkeys"). The subject is `Your Grid Squirrel sign-in code is 123456` (or
+`confirmation code`). The plain text opens with the same sentence, then the instruction and link, the 15-minute
+expiry line, and closes with `@<host> #<code>`, the format Apple Mail and Safari read for one-time-code
+autofill. The HTML repeats those lines as paragraphs. The notice to the old address after a change never
+names the new address. Codes are not logged; see "Logging".
+
+## Contact sync
+
+A daily GitHub workflow (`.github/workflows/sync-resend-contacts.yml`, 10:17 UTC, also runnable by hand) runs
+`scripts/sync-resend-contacts.ts`. It reads confirmed addresses of active accounts from the production
+database and makes the "Grid Squirrel users" segment match: new addresses are added, and a contact whose
+account is gone is deleted, even if it had unsubscribed (a deleted account leaves nothing behind). A contact
+that stays is never touched, so its unsubscribed state is kept. It prints counts (`added`, `removed`,
+`kept`, `failed`) and reports the operation and error code for failed contacts. Addresses and provider messages stay out of the log. Needs the `RESEND_FULL_ACCESS_KEY`, `RESEND_SEGMENT_ID` and `DATABASE_URL` secrets. Logic and
+tests: `src/lib/email/contact-sync.ts`.
+
+The sync spaces Resend calls at least 550 ms apart to leave capacity for sign-in emails. On
+`rate_limit_exceeded` it retries the same request twice, waiting one then two seconds or the longer
+`Retry-After` delay. For addresses missing from the segment, it looks up the contact first. Existing
+contacts join by ID and keep their subscription settings. Only a missing contact is created.
+
+If either Resend secret is missing, the workflow prints a notice and exits successfully without syncing.
+Once both are set, a missing `DATABASE_URL` fails the run. If the segment has more than 10 contacts and
+the sync would delete more than half, it fails before making any changes. Check the
+[workflow error and counts](observability.md#contact-sync) before retrying.
 
 ## Why non-production uses an allowlist
 

@@ -8,11 +8,11 @@ import type { NextRequest } from 'next/server';
  * proxy's forwarded protocol when present, fall back to the parsed request URL,
  * and leave plain-HTTP local development working.
  */
-export function isSecureRequest(request: NextRequest): boolean {
+export function isSecureRequest(request: Pick<Request, 'headers' | 'url'>): boolean {
     if (process.env.NODE_ENV === 'production') return true;
 
     const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',', 1)[0]?.trim().toLowerCase();
-    return forwardedProto === 'https' || request.nextUrl.protocol === 'https:';
+    return forwardedProto === 'https' || new URL(request.url).protocol === 'https:';
 }
 
 /**

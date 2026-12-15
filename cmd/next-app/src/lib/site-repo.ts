@@ -929,7 +929,7 @@ export class SiteRepo {
      */
     async getHistoryOverview(): Promise<SiteHistoryOverview[]> {
         const { rows } = await pool.query<SiteHistoryOverview>(`
-            SELECT s.id, s.name, s.timezone, s.installed, u.email AS owner_email,
+            SELECT s.id, s.name, s.timezone, s.installed, COALESCE(u.email, u.tesla_email) AS owner_email,
                 s.history_backfill_from, s.history_migrated_at,
                 COALESCE(a.archived_days, 0)::int AS archived_days,
                 a.first_archived_day, a.last_archived_day, e.last_energy_at

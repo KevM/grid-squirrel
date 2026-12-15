@@ -17,6 +17,7 @@ import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { BRAND_NAME } from '@/lib/brand';
+import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 
 export const metadata: Metadata = { title: `User Profile | ${BRAND_NAME}` };
 
@@ -112,7 +113,7 @@ export default observePage('/profile', async function ProfilePage() {
                             />
                         ) : (
                             <div className="w-24 h-24 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-4xl">
-                                <span>{teslaUser.full_name?.[0] || user.email?.substring(0, 2) || '?'}</span>
+                                <span>{teslaUser.full_name?.[0] || (user.email ?? user.tesla_email)?.substring(0, 2) || '?'}</span>
                             </div>
                         )}
                         <div>
@@ -160,6 +161,18 @@ export default observePage('/profile', async function ProfilePage() {
 
                 </div>
             </SectionCard>
+
+            {accountsSignInEnabled() && (
+                <SectionCard
+                    className="mt-6"
+                    title="Sign-in and email"
+                    description="Change the email you sign in with."
+                >
+                    <Link tabIndex={0} href="/account" prefetch={false}>
+                        <Button renderAs="span" variant="outline">Sign-in and email</Button>
+                    </Link>
+                </SectionCard>
+            )}
 
             <SectionCard
                 className="mt-6"

@@ -536,7 +536,7 @@ export class EvCalendarRepo {
         const res = await this.db.query<RawSubscriptionRow>(
             `SELECT s.id, s.site_id, s.label, s.url_host, s.encrypted_url, s.tagged_only, s.max_round_trip_miles,
                     s.etag, s.last_modified, s.last_fetched_at, s.last_parsed_at, s.last_status, s.created_at, s.updated_at,
-                    NULLIF(LOWER(TRIM(u.email)), '') AS created_by_email
+                    NULLIF(LOWER(TRIM(COALESCE(u.email, u.tesla_email))), '') AS created_by_email
              FROM "SiteCalendarSubscription" s
              LEFT JOIN "User" u ON u.id = s.created_by_user_id
              WHERE s.site_id = $1 ORDER BY s.created_at, s.id`,
@@ -625,9 +625,9 @@ export class EvCalendarRepo {
             ),
             includeMemberEmails
                 ? this.db.query<{ email: string }>(
-                    `SELECT DISTINCT LOWER(TRIM(u.email)) AS email
+                    `SELECT DISTINCT LOWER(TRIM(COALESCE(u.email, u.tesla_email))) AS email
                      FROM "User" u
-                     WHERE NULLIF(TRIM(u.email), '') IS NOT NULL
+                     WHERE NULLIF(TRIM(COALESCE(u.email, u.tesla_email)), '') IS NOT NULL
                        AND (
                          u.id = (SELECT user_id FROM "Site" WHERE id = $1)
                          OR EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = $1 AND m.user_id = u.id)

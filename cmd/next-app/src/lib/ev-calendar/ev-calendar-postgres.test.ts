@@ -52,7 +52,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         process.env.TOKEN_ENCRYPTION_KEYS = `k1:${KEY}`;
         pool = await createActivityTestDatabase('ev_calendar');
         await pool.query(`
-            ALTER TABLE "User" ADD COLUMN IF NOT EXISTS email text;
+            ALTER TABLE "User" ADD COLUMN IF NOT EXISTS email text, ADD COLUMN IF NOT EXISTS tesla_email text;
             ALTER TABLE "Site" ADD COLUMN IF NOT EXISTS timezone text NOT NULL DEFAULT 'America/Los_Angeles';
             CREATE TABLE IF NOT EXISTS "SiteMember" (
               site_id text NOT NULL REFERENCES "Site"(id) ON DELETE CASCADE,
@@ -61,7 +61,8 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
             );
             CREATE TABLE "SiteSolarLayout" (site_id text PRIMARY KEY REFERENCES "Site"(id) ON DELETE CASCADE,
               latitude double precision, longitude double precision);
-            INSERT INTO "User" (id, email) VALUES ('u1', 'owner@example.com'), ('u2', 'other@example.com');
+            INSERT INTO "User" (id, email, tesla_email) VALUES
+              ('u1', 'owner@example.com', 'profile@example.com'), ('u2', 'other@example.com', NULL);
             INSERT INTO "Site" (id, user_id) VALUES ('s1', 'u1'), ('s2', 'u2');
             INSERT INTO "SiteMember" (site_id, user_id) VALUES ('s1', 'u1'), ('s2', 'u2');
         `);

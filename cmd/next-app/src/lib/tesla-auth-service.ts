@@ -704,14 +704,14 @@ export class TeslaAuthService {
                 const bound = await userRepo.getByTeslaSubject(trustedSubject);
                 if (bound) return { userId: bound.id };
             }
-            const existing = userEmail ? await userRepo.getByEmail(userEmail) : null;
+            const existing = userEmail ? await userRepo.getByTeslaEmail(userEmail) : null;
             if (!existing) return { userId: candidateId };
             if (!mayAdoptAccountByEmail(existing, trustedSubject)) {
                 return { conflict: identityConflict(candidateId, existing.id, stage) };
             }
             if (existing.id !== candidateId) {
                 console.log('[TeslaAuthService] Reconciled login to existing user account by email:', {
-                    email: userEmail, existingUserId: existing.id, stage,
+                    existingAccountId: accountFingerprint(existing.id), stage,
                 });
             }
             return { userId: existing.id };
@@ -746,7 +746,7 @@ export class TeslaAuthService {
             // Reconcile to the account bound to this subject, or to an
             // adoptable account that owns this email (e.g. a legacy row keyed
             // by email from the pre-fix degraded path). The DB enforces one
-            // User row per email (idx_user_email_lower), so adopting the
+            // User row per email (idx_user_tesla_email_lower), so adopting the
             // existing id prevents both account splitting and a unique
             // violation on the upsert below.
             if (userId) {
@@ -766,10 +766,7 @@ export class TeslaAuthService {
 
             // Consistency check 1: If unverified id_token has an email claim, require case-insensitive match with userInfo.email
             if (decoded.email && decoded.email.toLowerCase() !== userEmail.toLowerCase()) {
-                console.error('[TeslaAuthService] Fallback auth failed: decoded.email mismatch with userInfo.email', {
-                    decodedEmail: decoded.email,
-                    userInfoEmail: userEmail
-                });
+                console.error('[TeslaAuthService] Fallback auth failed: decoded.email mismatch with userInfo.email');
                 return { status: 'invalid-id-token' };
             }
 
@@ -793,7 +790,7 @@ export class TeslaAuthService {
 
             // P2 FIX: Do NOT use an unverified decoded.sub without userInfo confirmation!
             // Only use decoded.sub if it was confirmed by userInfo (userInfoExplicitSub or vault_uuid).
-            // Otherwise, reconcile via userRepo.getByEmail() to reuse the existing account ID and prevent account splitting.
+            // Otherwise, reconcile via userRepo.getByTeslaEmail() to reuse the existing account ID and prevent account splitting.
             const isSubConfirmed = decoded.sub && (
                 (userInfoExplicitSub && decoded.sub === userInfoExplicitSub) ||
                 (userInfo.vault_uuid && decoded.sub === userInfo.vault_uuid)
@@ -819,7 +816,7 @@ export class TeslaAuthService {
 
         const persistCredentials = (targetUserId: string) => userRepo.upsertOnTeslaAuth({
             userId: targetUserId,
-            email: userEmail ?? null,
+            teslaEmail: userEmail ?? null,
             accessToken: authData.access_token,
             refreshToken: authData.refresh_token,
             tokenExpiresAt: Date.now() + (authData.expires_in * 1000),
@@ -877,7 +874,7 @@ export class TeslaAuthService {
             try {
                 persisted = await persistCredentials(userId);
             } catch (err) {
-                // idx_user_email_lower or idx_user_tesla_subject rejected the
+                // idx_user_tesla_email_lower or idx_user_tesla_subject rejected the
                 // insert: a concurrent login created or bound a row after our
                 // lookup. Reconcile again under the same rules and retry once.
                 if (!isUniqueViolation(err)) throw err;
@@ -885,8 +882,7 @@ export class TeslaAuthService {
                 if ('conflict' in reconciled) return reconciled.conflict;
                 if (reconciled.userId === userId) throw err;
                 console.warn('[TeslaAuthService] Upsert hit a unique violation; adopting existing account:', {
-                    email: userEmail,
-                    existingUserId: reconciled.userId
+                    existingAccountId: accountFingerprint(reconciled.userId)
                 });
                 userId = reconciled.userId;
                 persisted = await persistCredentials(userId);
@@ -968,7 +964,7 @@ export class TeslaAuthService {
                     await importer.ensureSite(siteId);
                     await siteRepo.assignSiteToUser(siteId, userId);
                     siteIds.push(siteId);
-                    console.log(`[TeslaAuthService] Linked site ${siteId} to User ${userId}.`);
+                    console.log(`[TeslaAuthService] Linked site ${siteId} to account ${accountFingerprint(userId)}.`);
                 } catch (err) {
                     console.error(`[TeslaAuthService] Failed to import/assign site ${siteId}:`, err);
                     logEvent('warn', 'tesla.sign-in.site-assign-failed', {

@@ -33,6 +33,15 @@ export interface UserAuthState {
     createdAtSeconds?: number | null;
 }
 
+/**
+ * An account that never had a Tesla login: no refresh token, no Tesla subject or Tesla email, and no
+ * sites. Only confirmed-email sign-up creates these; a Tesla account whose token was cleared still has
+ * one of the Tesla identifiers and is verified as before.
+ */
+export function isNeverTeslaAccount(user: Pick<UserWithSites, 'sites' | 'tesla_subject' | 'tesla_email'> & { has_refresh_token?: boolean }): boolean {
+    return !user.has_refresh_token && !user.tesla_subject && !user.tesla_email && (user.sites ?? []).length === 0;
+}
+
 interface VerificationState extends TeslaConnectionState {
     auth_version: string;
     auth_status: string | null;
@@ -112,12 +121,19 @@ export class UserRepo {
         return decryptUserTokens(res.rows[0] as User, userId);
     }
 
-    async getByEmail(email: string): Promise<User | null> {
-        // idx_user_email_lower guarantees at most one row per email; the
-        // ORDER BY id LIMIT 1 is retained only as defense-in-depth from the
-        // pre-index era (duplicate rows were possible before the dedupe
-        // migration).
-        const res = await pool.query('SELECT * FROM "User" WHERE LOWER(email) = LOWER($1) ORDER BY id LIMIT 1', [email]);
+    /** The account whose Tesla-supplied email matches (`idx_user_tesla_email_lower` keeps it unique). */
+    async getByTeslaEmail(email: string): Promise<User | null> {
+        const res = await pool.query('SELECT * FROM "User" WHERE LOWER(tesla_email) = LOWER($1) ORDER BY id LIMIT 1', [email]);
+        if (res.rows.length === 0) return null;
+        const user = res.rows[0] as User;
+        return decryptUserTokens(user, user.id);
+    }
+
+    /** The account that owns a confirmed email: `User.email` set and verified. */
+    async getByConfirmedEmail(email: string): Promise<User | null> {
+        const res = await pool.query(
+            'SELECT * FROM "User" WHERE LOWER(email) = LOWER($1) AND email_verified_at IS NOT NULL ORDER BY id LIMIT 1',
+            [email]);
         if (res.rows.length === 0) return null;
         const user = res.rows[0] as User;
         return decryptUserTokens(user, user.id);
@@ -138,7 +154,8 @@ export class UserRepo {
             : 's.user_id = u.id';
         // Fetch users and check for Trmnl integration in a single query using subquery (efficiently handles the join logic)
         const userRes = await pool.query(`
-            SELECT u.id, u.email, u.roles, u.is_active, u.auth_status, u.tesla_refresh_state, u.tesla_refresh_started_at, u.last_checked_at, u.auth_lost_at, u.auth_restored_at, u.created_at${tokenCols},
+            SELECT u.id, COALESCE(u.email, u.tesla_email) AS email, u.tesla_email, u.tesla_subject, u.roles, u.is_active, u.auth_status, u.tesla_refresh_state, u.tesla_refresh_started_at, u.last_checked_at, u.auth_lost_at, u.auth_restored_at, u.created_at${tokenCols},
+            (NULLIF(u.refresh_token, '') IS NOT NULL) AS has_refresh_token,
             EXISTS (
                 SELECT 1
                 FROM "TrmnlInstallation" ti
@@ -151,7 +168,7 @@ export class UserRepo {
             FROM "User" u
             ORDER BY last_data_import DESC NULLS LAST, u.is_active DESC
         `);
-        const users = (userRes.rows as (User & { has_trmnl_integration: boolean; last_data_import: string | null })[])
+        const users = (userRes.rows as (User & { has_trmnl_integration: boolean; last_data_import: string | null; has_refresh_token: boolean })[])
             .map(user => decryptUserTokens(user, user.id));
 
         // Fetch all sites (optimization: fetch all and map in memory instead of N+1 queries)
@@ -180,18 +197,13 @@ export class UserRepo {
     async getSiteMemberEmails(siteId: string): Promise<string[]> {
         if (!siteMembershipEnabled()) return [];
         const { rows } = await pool.query<{ email: string }>(`
-            SELECT u.email
+            SELECT COALESCE(u.email, u.tesla_email) AS email
             FROM "User" u
             JOIN "SiteMember" m ON m.user_id = u.id
-            WHERE m.site_id = $1 AND u.email IS NOT NULL
-            ORDER BY lower(u.email), u.id
+            WHERE m.site_id = $1 AND COALESCE(u.email, u.tesla_email) IS NOT NULL
+            ORDER BY lower(COALESCE(u.email, u.tesla_email)), u.id
         `, [siteId]);
         return rows.map(row => row.email);
-    }
-
-    async getUserEmail(userId: string): Promise<string | null> {
-        const res = await pool.query('SELECT email FROM "User" WHERE id = $1', [userId]);
-        return res.rows.length > 0 ? res.rows[0].email : null;
     }
 
     // === Commands ===
@@ -201,6 +213,8 @@ export class UserRepo {
      * - Bumps session_version: site_auth JWTs whose embedded sv trails it are
      *   blocked on each request and refused refresh, and pending OAuth
      *   authorization codes (stamped with the old version) stop redeeming.
+     * - Expires pending email changes and passkey registrations so they cannot
+     *   be completed after signing back in.
      * - Revokes every connection (OAuth grant): connected AI apps with their
      *   access and refresh tokens, and integration tokens, so MCP calls and
      *   integration polls fail at once.
@@ -213,6 +227,14 @@ export class UserRepo {
                 UPDATE "User" SET session_version = session_version + 1
                 WHERE id = $1
                 RETURNING id
+            ), expired_email_changes AS (
+                UPDATE "EmailChallenge" SET expires_at = now()
+                WHERE user_id IN (SELECT id FROM bumped) AND purpose = 'email_change'
+                    AND consumed_at IS NULL AND expires_at > now()
+            ), expired_registrations AS (
+                UPDATE "WebAuthnChallenge" SET expires_at = now()
+                WHERE user_id IN (SELECT id FROM bumped) AND purpose = 'register'
+                    AND consumed_at IS NULL AND expires_at > now()
             ), grants AS (
                 UPDATE "OAuthGrant" SET revoked_at = now()
                 WHERE user_id IN (SELECT id FROM bumped) AND revoked_at IS NULL
@@ -225,10 +247,6 @@ export class UserRepo {
             SELECT (SELECT count(*) FROM grants)::int AS revoked_grants
         `, [userId]);
         return { disconnectedApps: res.rows[0]?.revoked_grants ?? 0 };
-    }
-
-    async updateUserEmail(userId: string, email: string): Promise<void> {
-        await pool.query('UPDATE "User" SET email = $1 WHERE id = $2', [email, userId]);
     }
 
     async updateUserStatus(userId: string, authStatus: string, isActive: boolean) {
@@ -260,7 +278,8 @@ export class UserRepo {
 
     async upsertOnTeslaAuth(params: {
         userId: string;
-        email: string | null;
+        /** The address Tesla supplied; stored as `tesla_email`, never as the confirmed `email`. */
+        teslaEmail: string | null;
         accessToken: string;
         refreshToken: string;
         tokenExpiresAt: number;
@@ -280,13 +299,14 @@ export class UserRepo {
         // row, never update an existing one (bound or not). A refused update
         // returns no row and changes nothing.
         const saved = await pool.query<{ tesla_credential_generation: number; is_active: boolean }>(`
-            INSERT INTO "User" (id, email, access_token, refresh_token, token_expires_at, auth_status, is_active, fleet_api_base_url, refresh_token_fp, tesla_subject, connection_client)
+            INSERT INTO "User" (id, tesla_email, access_token, refresh_token, token_expires_at, auth_status, is_active, fleet_api_base_url, refresh_token_fp, tesla_subject, connection_client)
             VALUES ($1, $2, $3, $4, $5, 'active', true, $6, $7, $8, $9)
             ON CONFLICT (id) DO UPDATE SET
                 access_token = EXCLUDED.access_token,
                 refresh_token = EXCLUDED.refresh_token,
                 refresh_token_fp = EXCLUDED.refresh_token_fp,
-                email = COALESCE(EXCLUDED.email, "User".email),
+                tesla_email = COALESCE(EXCLUDED.tesla_email, "User".tesla_email),
+                email = CASE WHEN "User".email_verified_at IS NULL THEN NULL ELSE "User".email END,
                 fleet_api_base_url = COALESCE(EXCLUDED.fleet_api_base_url, "User".fleet_api_base_url),
                 tesla_subject = COALESCE("User".tesla_subject, EXCLUDED.tesla_subject),
                 connection_client = EXCLUDED.connection_client,
@@ -297,7 +317,7 @@ export class UserRepo {
             WHERE EXCLUDED.tesla_subject IS NOT NULL
               AND ("User".tesla_subject IS NULL OR "User".tesla_subject = EXCLUDED.tesla_subject)
             RETURNING tesla_credential_generation, is_active
-        `, [params.userId, params.email,
+        `, [params.userId, params.teslaEmail,
             encryptToken(params.accessToken, 'access_token', params.userId),
             encryptToken(params.refreshToken, 'refresh_token', params.userId),
             params.tokenExpiresAt, normalizeFleetBaseUrl(params.fleetApiBaseUrl),
@@ -491,6 +511,12 @@ export class UserRepo {
 
         for (const user of users) {
             if (Date.now() >= deadlineMs - 5_000) break;
+            // An email-only account never signed in to Tesla: nothing to verify, and it must not
+            // be marked no_sites. Token-cleared Tesla accounts keep the handling below.
+            if (isNeverTeslaAccount(user)) {
+                skipCount++;
+                continue;
+            }
             // Only a new Tesla login changes these accounts, and verifyUserStatus would return
             // without a Tesla call or a write. Checking them anyway cost two events, an Axiom flush
             // and the pause below each: 71 such accounts made most of the run's time and events.

@@ -3,6 +3,7 @@ import { TeslaConsentNote } from '@/components/brand/TeslaConsentNote';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import type { ReauthReason } from '@/lib/reauth-reason';
 
 interface SignInRequiredProps {
@@ -27,24 +28,37 @@ const messages: Record<ReauthReason, { title: string; body: string }> = {
 
 export function SignInRequired({ reason, callbackPath }: SignInRequiredProps): JSX.Element {
     const message = messages[reason];
-    const loginHref = `/login?callback=${encodeURIComponent(callbackPath)}`;
+    const callback = encodeURIComponent(callbackPath);
+    // A Tesla reconnect needs Tesla; any other sign-in can use email when the switch is on.
+    const showEmail = accountsSignInEnabled() && reason !== 'tesla-reconnect';
+    // Only a stale session (expired, or Tesla disconnected) has a cookie for sign-out to clear.
+    const showSignOut = reason !== 'signed-out';
 
     return (
         <PageShell maxWidth="md" data-sign-in-required>
             <SectionCard bodyClassName="space-y-6">
                 <div className="space-y-2">
                     <h1 className="text-xl font-semibold leading-tight tracking-tight text-foreground">{message.title}</h1>
-                    <p className="text-sm text-foreground">{message.body}</p>
+                    <p className="text-sm text-foreground">
+                        {showEmail && reason === 'signed-out' ? 'Sign in to manage your account.' : message.body}
+                    </p>
                 </div>
                 <div className="space-y-2">
-                    <a tabIndex={0} href={loginHref} className="block" aria-describedby="tesla-consent-note">
+                    {showEmail && (
+                        <a tabIndex={0} href={`/sign-in?callback=${callback}`} className="block">
+                            <Button renderAs="span">Sign in with email</Button>
+                        </a>
+                    )}
+                    <a tabIndex={0} href={`/login?callback=${callback}`} className="block" aria-describedby="tesla-consent-note">
                         <Button renderAs="span">Sign in with Tesla</Button>
                     </a>
                     <TeslaConsentNote id="tesla-consent-note" />
                 </div>
-                <form method="post" action="/logout">
-                    <Button type="submit" variant="outline">Sign out</Button>
-                </form>
+                {showSignOut && (
+                    <form method="post" action="/logout">
+                        <Button type="submit" variant="outline">Sign out</Button>
+                    </form>
+                )}
             </SectionCard>
         </PageShell>
     );

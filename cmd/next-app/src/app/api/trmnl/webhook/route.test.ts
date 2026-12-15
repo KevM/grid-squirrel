@@ -12,8 +12,7 @@ const mocks = vi.hoisted(() => ({
     updateWebhookMetadata: vi.fn(),
     claimPendingInstallationById: vi.fn(),
     getSite: vi.fn(),
-    getUserEmail: vi.fn(),
-    updateUserEmail: vi.fn(),
+    userRepoCreated: vi.fn(),
 }));
 
 vi.mock('@/lib/trmnl-auth', () => ({
@@ -43,8 +42,7 @@ vi.mock('@/lib/site-repo', () => ({
 
 vi.mock('@/lib/user-repo', () => ({
     UserRepo: class {
-        getUserEmail = mocks.getUserEmail;
-        updateUserEmail = mocks.updateUserEmail;
+        constructor() { mocks.userRepoCreated(); }
     }
 }));
 
@@ -223,7 +221,6 @@ describe('POST /api/trmnl/webhook', () => {
 
         expect((await POST(request)).status).toBe(409);
         expect(mocks.claimPendingInstallationById).not.toHaveBeenCalled();
-        expect(mocks.updateUserEmail).not.toHaveBeenCalled();
     });
 
     it('returns conflict without syncing email when a loose claim loses during the write', async () => {
@@ -239,7 +236,6 @@ describe('POST /api/trmnl/webhook', () => {
         });
 
         expect((await POST(request)).status).toBe(409);
-        expect(mocks.updateUserEmail).not.toHaveBeenCalled();
     });
 
     it('leaves loose pending install untouched when signed JWT webhook has no plugin_setting_id correlation', async () => {
@@ -325,7 +321,6 @@ describe('POST /api/trmnl/webhook', () => {
         });
         const res = await POST(req);
         expect(res.status).toBe(409);
-        expect(mocks.updateUserEmail).not.toHaveBeenCalled();
     });
 
     it('handles a legitimate retry idempotently when the same device already won the claim', async () => {
@@ -417,7 +412,6 @@ describe('POST /api/trmnl/webhook', () => {
         });
 
         mocks.getSite.mockResolvedValue({ id: 'site-a', user_id: 'user-1' });
-        mocks.getUserEmail.mockResolvedValue('user@example.com'); // email already set
 
         const res = await POST(req);
         expect(res.status).toBe(200);
@@ -435,7 +429,6 @@ describe('POST /api/trmnl/webhook', () => {
                 ])
             })
         );
-        expect(mocks.updateUserEmail).not.toHaveBeenCalled();
     });
 
     it('returns 409 and does not reverse a concurrent relink or recreate an uninstalled row', async () => {
@@ -463,37 +456,23 @@ describe('POST /api/trmnl/webhook', () => {
         const res = await POST(req);
         expect(res.status).toBe(409);
         expect(mocks.createInstallation).not.toHaveBeenCalled();
-        expect(mocks.updateUserEmail).not.toHaveBeenCalled();
     });
 
-    it('syncs email only to the installation creator when their email is absent', async () => {
-        mocks.verifyTrmnlToken.mockResolvedValue({
-            sub: 'dev-1',
-            plugin_setting_id: 10
-        });
-
+    it('never writes the TRMNL email to an account', async () => {
+        mocks.verifyTrmnlToken.mockResolvedValue({ sub: 'dev-1', plugin_setting_id: 10 });
         mocks.getInstallationByUuid.mockResolvedValue({
-            id: 'inst-1',
-            uuid: 'dev-1',
-            site_id: 'site-a',
-            installed_by_user_id: 'installer-99',
-            json: {}
+            id: 'inst-1', uuid: 'dev-1', site_id: 'site-a', installed_by_user_id: 'installer-99', json: {}
         });
-
         mocks.getSite.mockResolvedValue({ id: 'site-a', user_id: 'user-99' });
-        mocks.getUserEmail.mockResolvedValue(null);
 
-        const req = new Request('http://localhost/api/trmnl/webhook', {
+        const res = await POST(new Request('http://localhost/api/trmnl/webhook', {
             method: 'POST',
             headers: { Authorization: 'Bearer jwt.token.val' },
-            body: JSON.stringify({
-                user: { uuid: 'dev-1', plugin_setting_id: 10, email: 'new@example.com' }
-            })
-        });
+            body: JSON.stringify({ user: { uuid: 'dev-1', plugin_setting_id: 10, email: 'new@example.com' } })
+        }));
 
-        const res = await POST(req);
         expect(res.status).toBe(200);
-        expect(mocks.updateUserEmail).toHaveBeenCalledWith('installer-99', 'new@example.com');
+        expect(mocks.userRepoCreated).not.toHaveBeenCalled();
     });
 
     it('rejects partially numeric plugin_setting_id in body (e.g. "10abc")', async () => {
