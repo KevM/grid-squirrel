@@ -21,6 +21,10 @@ function isUniqueViolation(error: unknown): boolean {
 /**
  * One pass over the two existing-account matches. The Tesla match is a single guarded UPDATE:
  * only a row with no confirmed email is claimed, so two concurrent completions cannot both win.
+ *
+ * Invariant: no row holds an unverified `User.email`. The migration moved every such address to
+ * `tesla_email`, and only confirmation writes `User.email`, always with `email_verified_at`. So
+ * step 1 needs no extra check beyond the verified predicate in `getByConfirmedEmail`.
  */
 async function matchExistingOnce(email: string): Promise<AccountForEmail | null> {
     const confirmed = await new UserRepo().getByConfirmedEmail(email);

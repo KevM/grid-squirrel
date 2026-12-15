@@ -66,7 +66,11 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
         vi.clearAllMocks();
         await pool.query(`TRUNCATE "User", "Site", "SiteMember", "TrmnlInstallation", "EnergyDayArchive", "BatteryHold"`);
     });
-    afterEach(() => { vi.unstubAllEnvs(); });
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.restoreAllMocks();
+        query.mockImplementation((sql: string, values?: unknown[]) => pool.query(sql, values));
+    });
 
     it('a confirmed address signs in to its account', async () => {
         await pool.query(`INSERT INTO "User" (id, email, email_verified_at) VALUES ('u1', 'me@example.com', now())`);
@@ -98,11 +102,29 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
     });
 
     it('two concurrent calls for one new address return the same userId', async () => {
+        // Both calls look up the address before either inserts, so the second insert hits 23505
+        // and the retry must find the first call's account. The barrier holds each INSERT until
+        // both calls have reached it; the lookups are real queries on the shared client.
+        const lookup = vi.spyOn(UserRepo.prototype, 'getByConfirmedEmail');
+        let inserts = 0;
+        let releaseInserts = (): void => {};
+        const bothAtInsert = new Promise<void>(resolve => { releaseInserts = resolve; });
+        query.mockImplementation(async (sql: string, values?: unknown[]) => {
+            if (/^\s*INSERT INTO "User"/.test(sql)) {
+                inserts++;
+                if (inserts === 2) releaseInserts();
+                await bothAtInsert;
+            }
+            return pool.query(sql, values);
+        });
+
         const [first, second] = await Promise.all([
             accountForConfirmedEmail('race@example.com'),
             accountForConfirmedEmail('race@example.com'),
         ]);
-        expect(second.userId).toBe(first.userId);
+        expect(first).toEqual({ userId: first.userId, match: 'created' });
+        expect(second).toEqual({ userId: first.userId, match: 'confirmed_email' });
+        expect(lookup).toHaveBeenCalledTimes(3); // two first lookups, plus the retry after 23505
         expect((await pool.query('SELECT count(*)::int AS n FROM "User" WHERE LOWER(email) = $1', ['race@example.com'])).rows[0].n).toBe(1);
     });
 
@@ -119,7 +141,29 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
         expect((await accountOf('u1'))?.email_verified_at).not.toBeNull();
     });
 
-    it('token-less accounts are never selected by the refresh, membership, Battery Saver and history-import queries', async () => {
+    it('getAllUsers lists email-only accounts for the admin dashboard', async () => {
+        await pool.query(`INSERT INTO "User" (id, refresh_token, auth_status) VALUES ('u1', 'refresh-u1', 'active')`);
+        const { userId: solo } = await accountForConfirmedEmail('solo@example.com');
+        const accounts = await new UserRepo().getAllUsers();
+        expect(accounts.map(account => account.id).sort()).toEqual(['u1', solo].sort());
+        expect(accounts.find(account => account.id === solo)).toMatchObject({ email: 'solo@example.com', has_refresh_token: false });
+    });
+
+    it('check-users skips an email-only account, and still counts token-cleared Tesla accounts as before', async () => {
+        const { userId: solo } = await accountForConfirmedEmail('solo@example.com');
+        await pool.query(`INSERT INTO "User" (id, tesla_email, auth_status) VALUES ('cleared', 'cleared@example.com', 'active')`);
+        await pool.query(`INSERT INTO "User" (id, tesla_subject, auth_status) VALUES ('revoked', 'sub-revoked', 'revoked')`);
+        const verify = vi.spyOn(UserRepo.prototype, 'verifyUserStatus').mockResolvedValue({ status: 'active' });
+
+        const summary = await new UserRepo().verifyAllUserStatuses();
+
+        expect(verify.mock.calls.map(call => call[0].id)).toEqual(['cleared']);
+        expect(verify.mock.calls.map(call => call[0].id)).not.toContain(solo);
+        expect(summary).toEqual({ total: 3, skipped: 1, active: 1, inactive: 1, errors: 0, awaitingReconnect: 1 });
+        expect(await accountOf(solo)).toMatchObject({ email: 'solo@example.com', is_active: true });
+    });
+
+    it('token-less accounts are never selected by the membership, Battery Saver and history-import queries', async () => {
         vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
         await pool.query(`INSERT INTO "User" (id, refresh_token, access_token, auth_status) VALUES ('u1', 'refresh-u1', 'access-u1', 'active')`);
         await pool.query(`INSERT INTO "Site" (id, user_id, tesla_connection_user_id, timezone, installed, last_live_refresh_at, tesla_hardware_id)
@@ -133,9 +177,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
 
         // The orphan purge needs pool.connect(), which this single-client test pool lacks; it is not under test here.
         vi.spyOn(SiteRepo.prototype, 'purgeOrphanedSites').mockResolvedValue([]);
-        // Refresh and membership: check-users' account list and the membership reconcile.
-        const accounts = await new UserRepo().getAllUsers();
-        expect(accounts.map(account => account.id)).toEqual(['u1']);
+        // Membership: the reconcile picks only accounts with a token.
         await reconcileDueMemberships(Date.now() + 60_000);
         expect(createTeslaClientForUser.mock.calls.map(call => call[0])).toEqual(['u1']);
 

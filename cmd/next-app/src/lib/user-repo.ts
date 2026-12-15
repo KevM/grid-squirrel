@@ -33,6 +33,15 @@ export interface UserAuthState {
     createdAtSeconds?: number | null;
 }
 
+/**
+ * An account that never had a Tesla login: no refresh token, no Tesla subject or Tesla email, and no
+ * sites. Only confirmed-email sign-up creates these; a Tesla account whose token was cleared still has
+ * one of the Tesla identifiers and is verified as before.
+ */
+export function isNeverTeslaAccount(user: Pick<UserWithSites, 'sites' | 'tesla_subject' | 'tesla_email'> & { has_refresh_token?: boolean }): boolean {
+    return !user.has_refresh_token && !user.tesla_subject && !user.tesla_email && (user.sites ?? []).length === 0;
+}
+
 interface VerificationState extends TeslaConnectionState {
     auth_version: string;
     auth_status: string | null;
@@ -145,7 +154,8 @@ export class UserRepo {
             : 's.user_id = u.id';
         // Fetch users and check for Trmnl integration in a single query using subquery (efficiently handles the join logic)
         const userRes = await pool.query(`
-            SELECT u.id, COALESCE(u.email, u.tesla_email) AS email, u.roles, u.is_active, u.auth_status, u.tesla_refresh_state, u.tesla_refresh_started_at, u.last_checked_at, u.auth_lost_at, u.auth_restored_at, u.created_at${tokenCols},
+            SELECT u.id, COALESCE(u.email, u.tesla_email) AS email, u.tesla_email, u.tesla_subject, u.roles, u.is_active, u.auth_status, u.tesla_refresh_state, u.tesla_refresh_started_at, u.last_checked_at, u.auth_lost_at, u.auth_restored_at, u.created_at${tokenCols},
+            (NULLIF(u.refresh_token, '') IS NOT NULL) AS has_refresh_token,
             EXISTS (
                 SELECT 1
                 FROM "TrmnlInstallation" ti
@@ -156,11 +166,9 @@ export class UserRepo {
                 SELECT MAX(${latestStoredSampleSql('s.id')}) FROM "Site" s WHERE ${access}
             ) as last_data_import
             FROM "User" u
-            -- Email-only accounts (no Tesla login) have no token to verify; the check-users cron must not touch them.
-            WHERE NULLIF(u.refresh_token, '') IS NOT NULL
             ORDER BY last_data_import DESC NULLS LAST, u.is_active DESC
         `);
-        const users = (userRes.rows as (User & { has_trmnl_integration: boolean; last_data_import: string | null })[])
+        const users = (userRes.rows as (User & { has_trmnl_integration: boolean; last_data_import: string | null; has_refresh_token: boolean })[])
             .map(user => decryptUserTokens(user, user.id));
 
         // Fetch all sites (optimization: fetch all and map in memory instead of N+1 queries)
@@ -498,6 +506,12 @@ export class UserRepo {
 
         for (const user of users) {
             if (Date.now() >= deadlineMs - 5_000) break;
+            // An email-only account never signed in to Tesla: nothing to verify, and it must not
+            // be marked no_sites. Token-cleared Tesla accounts keep the handling below.
+            if (isNeverTeslaAccount(user)) {
+                skipCount++;
+                continue;
+            }
             // Only a new Tesla login changes these accounts, and verifyUserStatus would return
             // without a Tesla call or a write. Checking them anyway cost two events, an Axiom flush
             // and the pause below each: 71 such accounts made most of the run's time and events.

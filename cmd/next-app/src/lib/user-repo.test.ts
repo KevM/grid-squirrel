@@ -471,7 +471,8 @@ describe('UserRepo.verifyAllUserStatuses', () => {
     afterEach(() => { vi.restoreAllMocks(); });
 
     const account = (id: string, over: Record<string, unknown> = {}) => ({
-        id, auth_status: 'active', is_active: true, tesla_refresh_state: 'ready', last_checked_at: null, sites: [], ...over,
+        // A Tesla account with a token unless a case says otherwise (email-only accounts are skipped).
+        id, auth_status: 'active', is_active: true, tesla_refresh_state: 'ready', last_checked_at: null, sites: [], has_refresh_token: true, ...over,
     });
 
     it('leaves accounts that must reconnect or are inactive alone: no check, no events, no pause', async () => {
