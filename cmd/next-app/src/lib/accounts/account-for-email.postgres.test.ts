@@ -3,7 +3,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { Client } from 'pg';
 
 const { query } = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock('../db', async importOriginal => ({ ...await importOriginal<typeof import('../db')>(), pool: { query } }));
+const { connect } = vi.hoisted(() => ({ connect: vi.fn() }));
+vi.mock('../db', async importOriginal => ({ ...await importOriginal<typeof import('../db')>(), pool: { query, connect } }));
+vi.mock('@/lib/db', async importOriginal => ({ ...await importOriginal<typeof import('../db')>(), pool: { query, connect } }));
 const createTeslaClientForUser = vi.hoisted(() => vi.fn());
 vi.mock('../tesla-client-factory', () => ({ createTeslaClientForUser }));
 
@@ -43,7 +45,8 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
             created_at timestamptz DEFAULT now(), last_checked_at timestamptz,
             auth_lost_at timestamptz, auth_restored_at timestamptz,
             memberships_checked_at timestamptz, memberships_attempted_at timestamptz,
-            tesla_subject text, connection_client text NOT NULL DEFAULT 'tesla:pwusage'
+            tesla_subject text, connection_client text NOT NULL DEFAULT 'tesla:pwusage',
+            webauthn_user_handle text
         )`);
         await pool.query('CREATE UNIQUE INDEX idx_user_email_lower ON "User" (LOWER(email)) WHERE email IS NOT NULL');
         await pool.query(emailMigration);
@@ -55,18 +58,25 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
             connection_lost_at timestamptz, connection_restored_at timestamptz
         )`);
         await pool.query('CREATE TEMP TABLE "SiteMember" (site_id text, user_id text, tesla_energy_site_id text, last_seen_in_tesla_at timestamptz DEFAULT now(), PRIMARY KEY (site_id, user_id))');
-        await pool.query('CREATE TEMP TABLE "TrmnlInstallation" (site_id text)');
+        await pool.query('CREATE TEMP TABLE "TrmnlInstallation" (site_id text, installed_by_user_id text)');
+        await pool.query('CREATE TEMP TABLE "Passkey" (id text PRIMARY KEY, user_id text, public_key bytea)');
+        for (const [table, column] of [['OAuthGrant', 'user_id'],
+            ['SiteCalendarSubscription', 'created_by_user_id'], ['BatteryHoldActivity', 'user_id']]) {
+            await pool.query(`CREATE TEMP TABLE "${table}" (id serial PRIMARY KEY, ${column} text)`);
+        }
         await pool.query('CREATE TEMP TABLE "EnergyDayArchive" (site_id text, day_start timestamptz, status text, last_timestamp timestamptz)');
         await pool.query(`CREATE TEMP TABLE "BatteryHold" (
             id integer PRIMARY KEY, site_id text, status text, safety_expires_at timestamptz,
             processing_expires_at timestamptz, restore_reason text, restored_at timestamptz
         )`);
         query.mockImplementation((sql: string, values?: unknown[]) => pool.query(sql, values));
+        // The fold's transaction runs on the one client, so the temp tables stay visible to it.
+        connect.mockImplementation(async () => ({ query: (sql: string, values?: unknown[]) => pool.query(sql, values), release: () => undefined }));
     });
     afterAll(async () => { await pool?.end(); });
     beforeEach(async () => {
         vi.clearAllMocks();
-        await pool.query(`TRUNCATE "User", "Site", "SiteMember", "TrmnlInstallation", "EnergyDayArchive", "BatteryHold"`);
+        await pool.query(`TRUNCATE "User", "Site", "SiteMember", "TrmnlInstallation", "EnergyDayArchive", "BatteryHold", "Passkey"`);
     });
     afterEach(() => {
         vi.unstubAllEnvs();
@@ -168,6 +178,63 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
         expect(await accountOf('u2')).toMatchObject({ email: null, email_verified_at: null });
     });
 
+    describe('with the accounts switch on', () => {
+        beforeEach(() => { vi.stubEnv('ACCOUNTS_SIGN_IN', 'on'); });
+
+        it("confirming another active unclaimed account's tesla_email is refused with tesla_email_of_other_account and writes nothing", async () => {
+            await pool.query(`INSERT INTO "User" (id, tesla_email) VALUES ('t1', 'tesla@example.com'), ('u2', NULL)`);
+            expect(await confirmEmailForAccount('u2', 'TESLA@example.com', 0)).toEqual({ ok: false, reason: 'tesla_email_of_other_account' });
+            expect(await accountOf('u2')).toMatchObject({ email: null, email_verified_at: null });
+            expect(await accountOf('t1')).toMatchObject({ email: null, email_verified_at: null });
+        });
+
+        it('confirming your own tesla_email succeeds', async () => {
+            await pool.query(`INSERT INTO "User" (id, tesla_email) VALUES ('t1', 'tesla@example.com')`);
+            expect(await confirmEmailForAccount('t1', 'tesla@example.com', 0)).toEqual({ ok: true, previousEmail: null, folded: false });
+            expect(await accountOf('t1')).toMatchObject({ email: 'tesla@example.com' });
+        });
+
+        it('confirming an address confirmed by an empty account folds that account in', async () => {
+            await pool.query(`INSERT INTO "User" (id, email, email_verified_at, webauthn_user_handle) VALUES ('h', 'h@example.com', now(), 'handle-h')`);
+            await pool.query(`INSERT INTO "User" (id, tesla_subject, refresh_token) VALUES ('l', 'sub-l', 'rt')`);
+            await pool.query(`INSERT INTO "Passkey" (id, user_id, public_key) VALUES ('pk1', 'h', '\\x01')`);
+            expect(await confirmEmailForAccount('l', 'H@example.com', 0)).toEqual({ ok: true, previousEmail: null, folded: true });
+            expect(await accountOf('h')).toBeUndefined();
+            expect(await accountOf('l')).toMatchObject({ email: 'h@example.com', email_verified_at: expect.any(Date) });
+            expect((await pool.query('SELECT user_id FROM "Passkey" WHERE id = \'pk1\'')).rows).toEqual([{ user_id: 'l' }]);
+        });
+
+        it('a revoked session (stale session_version) folds nothing and keeps the empty account', async () => {
+            await pool.query(`INSERT INTO "User" (id, email, email_verified_at, webauthn_user_handle) VALUES ('h', 'h@example.com', now(), 'handle-h')`);
+            await pool.query(`INSERT INTO "User" (id, tesla_subject, refresh_token, session_version) VALUES ('l', 'sub-l', 'rt', 1)`);
+            await pool.query(`INSERT INTO "Passkey" (id, user_id, public_key) VALUES ('pk1', 'h', '\\x01')`);
+            await expect(confirmEmailForAccount('l', 'h@example.com', 0)).rejects.toThrow('account not found');
+            expect(await accountOf('h')).toMatchObject({ email: 'h@example.com' });
+            expect(await accountOf('l')).toMatchObject({ email: null });
+            expect((await pool.query('SELECT user_id FROM "Passkey" WHERE id = \'pk1\'')).rows).toEqual([{ user_id: 'h' }]);
+        });
+
+        it('confirming an address confirmed by a non-empty account still returns email_in_use', async () => {
+            await pool.query(`INSERT INTO "User" (id, email, email_verified_at, tesla_subject) VALUES ('h', 'h@example.com', now(), 'sub-h')`);
+            await pool.query(`INSERT INTO "User" (id) VALUES ('l')`);
+            expect(await confirmEmailForAccount('l', 'h@example.com', 0)).toEqual({ ok: false, reason: 'email_in_use' });
+            expect(await accountOf('h')).toMatchObject({ email: 'h@example.com' });
+            expect(await accountOf('l')).toMatchObject({ email: null });
+        });
+
+        it('an account that already has a confirmed email is not folded into', async () => {
+            await pool.query(`INSERT INTO "User" (id, email, email_verified_at) VALUES ('h', 'h@example.com', now()), ('l', 'old@example.com', now())`);
+            expect(await confirmEmailForAccount('l', 'h@example.com', 0)).toEqual({ ok: false, reason: 'email_in_use' });
+            expect(await accountOf('h')).toBeDefined();
+        });
+    });
+
+    it('with the accounts switch off an empty holder is not folded', async () => {
+        await pool.query(`INSERT INTO "User" (id, email, email_verified_at) VALUES ('h', 'h@example.com', now()), ('l', NULL, NULL)`);
+        expect(await confirmEmailForAccount('l', 'h@example.com', 0)).toEqual({ ok: false, reason: 'email_in_use' });
+        expect(await accountOf('h')).toBeDefined();
+    });
+
     it('rejects an email change if global sign-out won the account lock', async () => {
         await pool.query(`INSERT INTO "User" (id, email, session_version) VALUES ('u1', 'old@example.com', 1)`);
         await expect(confirmEmailForAccount('u1', 'new@example.com', 0)).rejects.toThrow('account not found');
@@ -183,13 +250,13 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
 
     it('an unverified previous address is never returned for a change notice', async () => {
         await pool.query(`INSERT INTO "User" (id, email) VALUES ('u1', 'unverified@example.com')`);
-        expect(await confirmEmailForAccount('u1', 'new@example.com', 0)).toEqual({ ok: true, previousEmail: null });
+        expect(await confirmEmailForAccount('u1', 'new@example.com', 0)).toEqual({ ok: true, previousEmail: null, folded: false });
         expect(await accountOf('u1')).toMatchObject({ email: 'new@example.com', email_verified_at: expect.any(Date) });
     });
 
     it('confirmEmailForAccount sets the confirmed email and returns the one it replaced', async () => {
         await pool.query(`INSERT INTO "User" (id, email, email_verified_at) VALUES ('u1', 'old@example.com', now())`);
-        expect(await confirmEmailForAccount('u1', 'New@Example.com', 0)).toEqual({ ok: true, previousEmail: 'old@example.com' });
+        expect(await confirmEmailForAccount('u1', 'New@Example.com', 0)).toEqual({ ok: true, previousEmail: 'old@example.com', folded: false });
         expect(await accountOf('u1')).toMatchObject({ email: 'new@example.com' });
         expect((await accountOf('u1'))?.email_verified_at).not.toBeNull();
     });

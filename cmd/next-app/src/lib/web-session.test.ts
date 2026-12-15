@@ -6,6 +6,7 @@ import { issueWebSession, safeCallbackPath } from './web-session';
 const mocks = vi.hoisted(() => ({
     cookieSet: vi.fn(),
     cookies: vi.fn(),
+    cookieDelete: vi.fn(),
     getAuthState: vi.fn(),
     getSitesForUser: vi.fn(),
     logEvent: vi.fn(),
@@ -40,9 +41,14 @@ function issuedToken(): string {
 describe('issueWebSession', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.cookies.mockResolvedValue({ set: mocks.cookieSet });
+        mocks.cookies.mockResolvedValue({ set: mocks.cookieSet, delete: mocks.cookieDelete });
         mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 3, roles: ['user'] });
         mocks.getSitesForUser.mockResolvedValue([{ id: 's1' }, { id: 's2' }]);
+    });
+
+    it('clears a leftover connect notice so a new session starts clean', async () => {
+        await issueWebSession('user-1', new Request('https://pwusage.test/x'), 'email');
+        expect(mocks.cookieDelete).toHaveBeenCalledWith('connect_notice');
     });
 
     it('sets site_auth with the account\'s current session_version and sites', async () => {
@@ -85,6 +91,20 @@ describe('issueWebSession', () => {
             roles: ['admin'],
             sv: 5,
         });
+    });
+
+    it('continuing a session at the current version stamps that version', async () => {
+        const issued = await issueWebSession('user-1', new NextRequest('https://pwusage.test/login'), 'tesla',
+            { siteIds: ['s1'], roles: ['user'] }, { continuingSessionVersion: 3 });
+        expect(issued).toBe(true);
+        expect(verifySiteToken(issuedToken())).toMatchObject({ sub: 'user-1', sv: 3 });
+    });
+
+    it('never upgrades a revoked session: a version that moved on issues nothing', async () => {
+        const issued = await issueWebSession('user-1', new NextRequest('https://pwusage.test/login'), 'tesla',
+            { siteIds: ['s1'], roles: ['user'] }, { continuingSessionVersion: 2 });
+        expect(issued).toBe(false);
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
     });
 
     it('logs the method, the account fingerprint and the site count without the raw user id', async () => {

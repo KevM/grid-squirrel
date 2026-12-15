@@ -49,4 +49,10 @@ describe('login attempt validation', () => {
         const valid = { nonce: 'a'.repeat(32), loginId: '9b47b05a-3f0b-498e-b604-9e43fa7df015', expiresAt: Date.now() + 600_000 };
         expect(readLoginAttempt(JSON.stringify({ ...valid, teslaApp }))).toBeUndefined();
     });
+    it('keeps a string connectUserId and rejects any other type', () => {
+        vi.useFakeTimers();
+        const valid = { nonce: 'a'.repeat(32), loginId: '9b47b05a-3f0b-498e-b604-9e43fa7df015', expiresAt: Date.now() + 600_000 };
+        expect(readLoginAttempt(JSON.stringify({ ...valid, connectUserId: 'user-1' }))?.connectUserId).toBe('user-1');
+        expect(readLoginAttempt(JSON.stringify({ ...valid, connectUserId: 7 }))).toBeUndefined();
+    });
 });

@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 export default observePage('/account-delete', async function AccountDeletePage() {
     // Deleting the account only needs a valid session, so a Tesla connection
     // that needs reconnecting does not block it.
-    const reason = await resolveReauthReason({ requireTesla: false });
+    const reason = await resolveReauthReason({ requireTesla: false, requireEmail: false });
     if (reason) return <SignInRequired reason={reason} callbackPath="/account-delete" />;
     const user = await getCurrentUser();
     if (!user) return <SignInRequired reason="session-expired" callbackPath="/account-delete" />;

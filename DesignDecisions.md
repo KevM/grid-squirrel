@@ -821,3 +821,22 @@ using either one makes the other read as used.
 and never changes the unsubscribed state of a contact that stays. A deleted account leaves nothing behind
 (user decision, 2026-12-15); the cost is that an address that unsubscribed and later deletes its account
 loses its opt-out record, which is acceptable because announcements go only to existing accounts.
+
+## One account per Tesla login (temporary)
+
+A Tesla login belongs to at most one account. Tokens live on `User`, `idx_user_tesla_subject` makes the
+Tesla subject unique, and `SiteMember.tesla_energy_site_id` is globally unique, so two accounts cannot
+hold the same login or the same energy site. Shared homes work through separate Tesla logins
+(`tesla_hardware_id` ties them together), not through one login on two accounts. Connecting a login that
+a confirmed account owns is therefore refused, with a masked address so the person can sign in with it.
+
+This is a stopgap for Tesla only. A future provider (Enphase, FranklinWH) must get a provider connection
+table so several accounts can share one provider login, with site membership going through it; do not copy
+the columns-on-`User` shape.
+
+**Folds only into unclaimed accounts, and only from empty ones.** When a signed-in empty account connects a
+Tesla login that resolves to an account with no confirmed email, the empty account folds into that one: its
+email, passkeys and WebAuthn handle move over and it is deleted. Folding into a confirmed account would let
+anyone who controls a Tesla login take over the account that proved ownership of an email, and would silently
+merge two people's data. An unclaimed account has no proof of ownership to lose, and an empty one has nothing
+to lose by being deleted.

@@ -7,14 +7,14 @@ import { consumeEmailChallenge } from '@/lib/accounts/email-challenge-repo';
 import { parseChallengeProof } from '@/lib/accounts/parse-challenge-proof';
 import { checkAuthRateLimit, requestIp } from '@/lib/auth-rate-limit';
 import { accountFingerprint, logEvent, observeRoute } from '@/lib/observability';
-import { isCrossOriginRequest, isSecureRequest } from '@/lib/request-security';
+import { isCrossOriginRequest } from '@/lib/request-security';
+import { clearEmailCallbackCookie, savedEmailCallback, SIGN_IN_CALLBACK_COOKIE } from '@/lib/accounts/email-callback-cookie';
 import { PASSKEY_OFFER_COOKIE } from '@/lib/accounts/passkey-offer-cookie';
 import { UserRepo } from '@/lib/user-repo';
-import { issueWebSession, safeCallbackPath } from '@/lib/web-session';
+import { issueWebSession } from '@/lib/web-session';
 
 export const dynamic = 'force-dynamic';
 
-const CALLBACK_COOKIE = 'email_callback';
 /** Reasons after which the challenge can never succeed, so the saved callback has no use. */
 const TERMINAL_REASONS: ReadonlySet<string> = new Set(['expired', 'too_many_attempts', 'used']);
 const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
@@ -24,8 +24,7 @@ function json(body: Record<string, unknown>, status = 200): NextResponse {
 }
 
 function clearCallbackCookie(request: NextRequest, response: NextResponse): NextResponse {
-    response.cookies.set(CALLBACK_COOKIE, '', { httpOnly: true, secure: isSecureRequest(request), maxAge: 0, path: '/', sameSite: 'lax' });
-    return response;
+    return clearEmailCallbackCookie(response, request, SIGN_IN_CALLBACK_COOKIE);
 }
 
 /** A first-time device on a passkey host, for an account with no passkey, is offered one once. */
@@ -91,7 +90,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     await issueWebSession(userId, request, 'email');
     logEvent('info', 'auth.email.verified', { purpose: consumed.purpose, proof: proof.kind, match, account: accountFingerprint(userId) });
 
-    const callback = safeCallbackPath(request.cookies.get(CALLBACK_COOKIE)?.value) ?? '/account';
+    const callback = savedEmailCallback(request, SIGN_IN_CALLBACK_COOKIE) ?? '/account';
     const next = (await shouldOfferPasskey(request, userId))
         ? `/account/passkey-offer?next=${encodeURIComponent(callback)}`
         : callback;

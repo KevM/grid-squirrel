@@ -25,6 +25,13 @@ describe('auth-required client', () => {
         expect(await classifyAuthResponse('/api/site/x/live', new Response(null, { status: 401 }))).toBe('session-expired');
     });
 
+    it('classifies the gate reasons on 409 and keeps the old Tesla shape', async () => {
+        const url = '/api/auth/status';
+        expect(await classifyAuthResponse(url, Response.json({ code: 'EMAIL_CONFIRMATION_REQUIRED', reason: 'email-unconfirmed' }, { status: 409 }))).toBe('email-unconfirmed');
+        expect(await classifyAuthResponse(url, Response.json({ code: 'TESLA_CONNECTION_REQUIRED', reason: 'tesla-connect' }, { status: 409 }))).toBe('tesla-connect');
+        expect(await classifyAuthResponse(url, Response.json({ code: 'TESLA_CONNECTION_REQUIRED' }, { status: 409 }))).toBe('tesla-reconnect');
+    });
+
     it('classifies Tesla connection failures', async () => {
         expect(await classifyAuthResponse('/api/site/x/live', Response.json({ code: 'TESLA_CONNECTION_REQUIRED' }, { status: 409 }))).toBe('tesla-reconnect');
         expect(await classifyAuthResponse('/api/site/x/live', Response.json({ error: 'needs_reauth' }, { status: 409 }))).toBe('tesla-reconnect');
@@ -129,6 +136,30 @@ describe('auth-required client', () => {
         await win.fetch('/api/site/a/live');
         await vi.waitFor(() => expect(getAuthRequired()).toBe('session-expired'));
         uninstall();
+    });
+
+    it('on /account-delete only a lost session takes over: email and Tesla gates never hide the deletion form', async () => {
+        for (const body of [
+            { code: 'EMAIL_CONFIRMATION_REQUIRED', reason: 'email-unconfirmed' },
+            { code: 'TESLA_CONNECTION_REQUIRED', reason: 'tesla-connect' },
+            { code: 'TESLA_CONNECTION_REQUIRED' },
+        ]) {
+            __resetAuthRequiredForTests();
+            const fetch = vi.fn().mockResolvedValueOnce(Response.json(body, { status: 409 }));
+            const win = { location: { origin: 'https://app.test', pathname: '/account-delete' }, fetch } as unknown as Window;
+            installAuthFetchInterceptor(win);
+            await win.fetch('/api/auth/status');
+            await Promise.resolve();
+            await Promise.resolve();
+            expect(getAuthRequired()).toBeNull();
+        }
+
+        __resetAuthRequiredForTests();
+        const expired = vi.fn().mockResolvedValueOnce(Response.json({ reason: 'session-expired' }, { status: 401 }));
+        const win = { location: { origin: 'https://app.test', pathname: '/account-delete' }, fetch: expired } as unknown as Window;
+        installAuthFetchInterceptor(win);
+        await win.fetch('/api/auth/status');
+        await vi.waitFor(() => expect(getAuthRequired()).toBe('session-expired'));
     });
 
     it('gates only signed-in page paths', () => {

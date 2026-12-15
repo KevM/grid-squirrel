@@ -48,11 +48,11 @@ describe('/account/passkey-offer', () => {
         await expect(PasskeyOfferPage({ searchParams: search() })).rejects.toThrow('NEXT_NOT_FOUND');
     });
 
-    it.each(['signed-out', 'session-expired'])('offers both sign-in methods when %s', async reason => {
+    it.each(['signed-out', 'session-expired'])('offers only email sign-in when %s', async reason => {
         mocks.resolveReauthReason.mockResolvedValue(reason);
         render(await PasskeyOfferPage({ searchParams: search() }));
         expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount');
-        expect(screen.getByRole('link', { name: 'Sign in with Tesla' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
+        expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
     });
 
     it('offers a passkey with both answers reachable by keyboard', async () => {

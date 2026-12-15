@@ -143,7 +143,7 @@ describe('EmailSignInForm quota', () => {
 describe('EmailSignInForm purpose="email_change"', () => {
     it('uses the account routes, confirmation copy, and refreshes on success', async () => {
         fetchMock.mockImplementation(async (url) => (url === '/api/account/email' ? json({ challengeId: 'chal-2' }) : json({ next: '/account' })));
-        render(<EmailSignInForm purpose="email_change" callback="/somewhere" />);
+        render(<EmailSignInForm purpose="email_change" />);
 
         fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@example.com' } });
         fireEvent.click(screen.getByRole('button', { name: 'Email me a confirmation code' }));
@@ -170,5 +170,17 @@ describe('EmailSignInForm purpose="email_change"', () => {
         fireEvent.change(email, { target: { value: 'different@example.com' } });
         expect(status.textContent).toBe('');
         expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/auth/'))).toBe(false);
+    });
+
+    it('with a callback, sends it on verify and navigates to the returned next', async () => {
+        fetchMock.mockImplementation(async (url) => (url === '/api/account/email' ? json({ challengeId: 'chal-3' }) : json({ next: '/site/abc' })));
+        render(<EmailSignInForm purpose="email_change" callback="/site/abc" />);
+        fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@example.com' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Email me a confirmation code' }));
+        await screen.findByLabelText('Confirmation code');
+        typeCode('123456', 'Confirmation code');
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/site/abc'));
+        expect(fetchMock.mock.calls[0][1]?.body).toBe(JSON.stringify({ email: 'new@example.com', callback: '/site/abc' }));
+        expect(fetchMock.mock.calls[1][1]?.body).toBe(JSON.stringify({ challengeId: 'chal-3', code: '123456', callback: '/site/abc' }));
     });
 });

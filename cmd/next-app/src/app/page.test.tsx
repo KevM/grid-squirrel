@@ -129,12 +129,15 @@ describe('Home', () => {
         expect(html).not.toMatch(/solar-acorn|horizon-artwork|voltage-skyline|Now or later|Save your battery|Use power when/);
     });
 
-    it('offers email sign-in on the signed-out screen when accounts sign-in is on', async () => {
+    it('offers only email sign-in on the signed-out screen when accounts sign-in is on', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         h.cookie = undefined;
         const html = renderToStaticMarkup(await Home());
         expect(html).toMatch(/href="\/sign-in"[^>]*><span[^>]*>Sign in with email/);
-        expect(html).toMatch(/href="\/login"[^>]*><span[^>]*>Sign in with Tesla/);
+        // Tesla is a connection, not a sign-in, and /login would bounce a signed-out visitor to /sign-in.
+        expect(html).not.toContain('href="/login"');
+        expect(html).not.toContain('Sign in with Tesla');
+        expect(html).not.toContain('tesla-consent-note');
     });
 
     it('offers only Tesla on the signed-out screen when accounts sign-in is off', async () => {

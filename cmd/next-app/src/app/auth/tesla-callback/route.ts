@@ -1,4 +1,10 @@
-import { logEvent, observeRoute, setLogContext } from '@/lib/observability';
+import { accountFingerprint, logEvent, observeRoute, setLogContext } from '@/lib/observability';
+import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
+import { foldEmptyAccount, getConnectAccountSummary, type FoldRefusal } from '@/lib/accounts/account-fold';
+import { clearConnectNotice, setConnectNotice, type ConnectNotice } from '@/lib/accounts/connect-notice-cookie';
+import { decideProviderConnect } from '@/lib/accounts/provider-connect';
+import { getCurrentSession } from '@/lib/auth-checks';
+import { isSecureRequest } from '@/lib/request-security';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { NextRequest, NextResponse } from 'next/server';
@@ -117,6 +123,41 @@ async function handleGET(request: NextRequest) {
         return mobileFailure('invalid_login_attempt') ?? NextResponse.json({ error: 'Invalid mobile login attempt' }, { status: 401 });
     }
 
+    const connectUserId = scoped ? attempt?.connectUserId : undefined;
+    // Switch on, Tesla is never a way to sign in on the web. A web attempt is either a connect, bound
+    // at /login to the account that started it (which must still be the signed-in account), or a
+    // signed-out account deletion, which may only reach an account with no confirmed email (checked
+    // after the callback). Anything else stops here, before the code is exchanged. Mobile logins and
+    // the switch-off path never read the session, so they behave exactly as before. A callback with no
+    // matching attempt (expired, lost or forged), or a native one whose cookie is gone, is not judged
+    // here: it falls through to `state-mismatch`, which closes an app sheet or answers 401.
+    const webAccounts = accountsSignInEnabled() && !hasMobileCookies && continuityHolds && !isMobileAttemptState(state);
+    const deletingSignedOut = webAccounts && !connectUserId && savedCallback === '/account-delete';
+    const rejectWebAttempt = (reason: 'session_changed' | 'not_a_connect' | 'confirmed_account' | 'inactive_account' | 'no_account', to: string): never => {
+        logEvent('warn', 'tesla.sign-in.web-rejected', { loginId: attempt?.loginId, reason });
+        clearAttempt();
+        redirect(to);
+    };
+    const signInFor = (callback: string | undefined) =>
+        `/sign-in${callback ? `?callback=${encodeURIComponent(callback)}` : ''}`;
+    let connectingFrom: Awaited<ReturnType<typeof connectingAccount>> = null;
+    if (webAccounts && connectUserId) {
+        connectingFrom = await connectingAccount();
+        if (connectingFrom?.id !== connectUserId) return rejectWebAttempt('session_changed', '/account');
+    } else if (webAccounts && savedCallback !== '/account-delete') {
+        return rejectWebAttempt('not_a_connect', signInFor(safeCallbackPath(savedCallback) ?? undefined));
+    }
+    const refuseConnect = (notice: ConnectNotice, extra: { resolved?: string } = {}): never => {
+        setConnectNotice(cookieStore, notice, { secure: isSecureRequest(request) });
+        logEvent('info', 'accounts.provider-connect.result', {
+            provider: 'tesla', outcome: 'refused', reason: notice.reason,
+            account: accountFingerprint(connectingFrom!.id),
+            ...(extra.resolved ? { resolvedAccount: accountFingerprint(extra.resolved) } : {}),
+        });
+        clearAttempt();
+        redirect('/account');
+    };
+
     const authService = new TeslaAuthService();
     let result: Awaited<ReturnType<TeslaAuthService['handleTeslaCallback']>>;
     try {
@@ -127,6 +168,8 @@ async function handleGET(request: NextRequest) {
             savedNonce: savedNonce || '',
             callbackUrl,
             teslaApp,
+            // A connect creates an account only for an empty signed-in one; deleting never creates one.
+            ...(connectingFrom ? { createAccount: connectingFrom.isEmpty } : deletingSignedOut ? { createAccount: false } : {}),
         });
     } catch (error) {
         if (!hasMobileCookies) throw error;
@@ -164,6 +207,10 @@ async function handleGET(request: NextRequest) {
         clearAttempt();
         return mobileFailure('login_unavailable') ?? NextResponse.json({ error: 'Could not finish Tesla sign-in' }, { status: 500 });
     }
+    if (result.status === 'identity-conflict' && connectingFrom) {
+        // A connect never signs the signed-in account out.
+        return refuseConnect({ reason: 'identity_conflict' });
+    }
     if (result.status === 'identity-conflict') {
         // Another Tesla account already owns this email here. Nothing was
         // stored; never issue a session or a handoff for either account.
@@ -171,6 +218,24 @@ async function handleGET(request: NextRequest) {
         cookieStore.delete('site_auth');
         return mobileFailure('account_conflict')
             ?? NextResponse.json({ error: 'This Tesla account cannot sign in to the existing Grid Squirrel account for its email' }, { status: 409 });
+    }
+    if (result.status === 'no-account' && connectingFrom) {
+        return refuseConnect({ reason: 'signed_in_account_not_empty' });
+    }
+    if (result.status === 'no-energy-products' && connectingFrom) {
+        return refuseConnect({ reason: 'no_energy_products' });
+    }
+    if (result.status === 'no-account' && deletingSignedOut) {
+        // No account for this Tesla login, so there is nothing to delete.
+        return rejectWebAttempt('no_account', '/account-delete/done?reason=no-account');
+    }
+    if (result.status === 'no-account') {
+        // Defensive fallback: `createAccount: false` is only passed when connecting, which
+        // is handled above, so a plain sign-in should never get here.
+        clearAttempt();
+        cookieStore.delete('site_auth');
+        return mobileFailure('login_unavailable')
+            ?? NextResponse.json({ error: 'Could not finish Tesla sign-in' }, { status: 500 });
     }
     if (result.status === 'no-energy-products') {
         // Nothing was stored for this account, so there is no session to issue.
@@ -189,7 +254,44 @@ async function handleGET(request: NextRequest) {
 
     // Success flow - generate cookie & sign JWT
     if (result.status === 'success') {
-        await new HistoryOnboardingRepo().resumePausedForUser(result.userId).catch(() => 0);
+        let sessionUserId = result.userId;
+        if (connectingFrom) {
+            const resolved = await getConnectAccountSummary(result.userId);
+            if (!resolved) return refuseConnect({ reason: 'resolved_account_inactive' }, { resolved: result.userId });
+            const decision = decideProviderConnect(connectingFrom, resolved);
+            if (decision.kind === 'refuse') {
+                return refuseConnect(
+                    { reason: decision.reason, ...(decision.maskedEmail ? { maskedEmail: decision.maskedEmail } : {}) },
+                    { resolved: result.userId },
+                );
+            }
+            if (decision.kind === 'fold') {
+                const folded = await foldEmptyAccount({
+                    from: decision.from, into: decision.into, expectedFromSessionVersion: connectingFrom.sessionVersion,
+                });
+                // A sign out everywhere landed during the Tesla exchange: that session is gone, so no notice.
+                if (!folded.ok && folded.reason === 'stale_session') return rejectWebAttempt('session_changed', '/account');
+                if (!folded.ok) {
+                    return refuseConnect(
+                        { reason: foldRefusalReason(folded.reason) },
+                        { resolved: result.userId },
+                    );
+                }
+                sessionUserId = decision.into;
+            }
+            logEvent('info', 'accounts.provider-connect.result', {
+                provider: 'tesla', outcome: decision.kind === 'fold' ? 'folded' : 'same',
+                account: accountFingerprint(connectingFrom.id), resolvedAccount: accountFingerprint(result.userId),
+            });
+            clearConnectNotice(cookieStore);
+        }
+        if (deletingSignedOut) {
+            // A confirmed account deletes itself after signing in by email; an inactive one gets no session.
+            const resolved = await getConnectAccountSummary(result.userId);
+            if (!resolved?.isActive) return rejectWebAttempt('inactive_account', signInFor('/account-delete'));
+            if (resolved.confirmedEmail) return rejectWebAttempt('confirmed_account', signInFor('/account-delete'));
+        }
+        await new HistoryOnboardingRepo().resumePausedForUser(sessionUserId).catch(() => 0);
         if (mobileAttemptId && mobileChallenge && mobileState) {
             if (result.siteIds.length === 0 && !result.roles.includes('admin')) {
                 clearAttempt();
@@ -214,7 +316,8 @@ async function handleGET(request: NextRequest) {
             return mobileCallbackResponse({ code: handoff.code, attempt: handoff.attemptId, state: mobileState });
         }
 
-        const allowZeroSitesForDeletion = savedCallback === '/account-delete';
+        // A signed-in account connecting Tesla keeps a session even with no sites; the gate shows no-sites.
+        const allowZeroSitesForDeletion = savedCallback === '/account-delete' || !!connectingFrom;
         if (result.siteIds.length === 0 && !result.roles.includes('admin') && !allowZeroSitesForDeletion) {
             cookieStore.delete('site_auth');
             clearAttempt();
@@ -223,7 +326,15 @@ async function handleGET(request: NextRequest) {
         }
 
         if (result.siteIds.length > 0 || result.roles.includes('admin') || allowZeroSitesForDeletion) {
-            await issueWebSession(result.userId, request, 'tesla', { siteIds: result.siteIds, roles: result.roles });
+            // Reconnecting the signed-in account continues its session; a fold starts one for another account.
+            const continuing = connectingFrom && sessionUserId === connectingFrom.id
+                ? { continuingSessionVersion: connectingFrom.sessionVersion } : undefined;
+            const claims = { siteIds: result.siteIds, roles: result.roles };
+            const issued = continuing
+                ? await issueWebSession(sessionUserId, request, 'tesla', claims, continuing)
+                : await issueWebSession(sessionUserId, request, 'tesla', claims);
+            // A sign out everywhere landed during the Tesla exchange: never hand back a replacement session.
+            if (!issued) return rejectWebAttempt('session_changed', '/account');
         }
     }
 
@@ -231,6 +342,20 @@ async function handleGET(request: NextRequest) {
     clearAttempt();
 
     redirect(safeCallbackPath(savedCallback) ?? '/');
+}
+
+function foldRefusalReason(reason: FoldRefusal): ConnectNotice['reason'] {
+    if (reason === 'claimed') return 'owned_by_confirmed_account';
+    if (reason === 'inactive') return 'resolved_account_inactive';
+    return 'signed_in_account_not_empty';
+}
+
+/** The signed-in, active web account, whether it is empty and its session version, or null when there is none to connect to. */
+async function connectingAccount() {
+    const session = await getCurrentSession();
+    if (!session) return null;
+    const summary = await getConnectAccountSummary(session.id);
+    return summary?.isActive ? { ...summary, sessionVersion: session.sessionVersion } : null;
 }
 
 function clearAuthAttemptCookies(cookieStore: Awaited<ReturnType<typeof cookies>>): void {

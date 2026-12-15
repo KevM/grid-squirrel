@@ -64,7 +64,7 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
         setBusy(true);
         setError(null);
         try {
-            const { status, body } = await postJson(routes.start, changing ? { email } : { email, callback });
+            const { status, body } = await postJson(routes.start, { email, callback });
             if (status === 200 && body.challengeId) {
                 setChallengeId(body.challengeId);
                 setStep('code');
@@ -90,8 +90,9 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
         setError(null);
         let navigating = false;
         try {
-            const { status, body } = await postJson(routes.verify, { challengeId, code });
-            if (status === 200 && changing) {
+            const { status, body } = await postJson(routes.verify, changing && callback ? { challengeId, code, callback } : { challengeId, code });
+            // With a callback the change is a gate step, so carry on to where the person was headed.
+            if (status === 200 && changing && !callback) {
                 // Refresh keeps this form mounted on /account.
                 setStep('updated');
                 setEmail('');

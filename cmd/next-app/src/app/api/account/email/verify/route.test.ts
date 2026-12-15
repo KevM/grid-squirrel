@@ -79,6 +79,34 @@ describe('POST /api/account/email/verify', () => {
         expect(mocks.consumeEmailChallenge).not.toHaveBeenCalled();
     });
 
+    it('answers with a safe callback as next', async () => {
+        const response = await POST(post({ challengeId: ID, code: '123456', callback: '/site/abc' }));
+        expect(await response.json()).toEqual({ next: '/site/abc' });
+    });
+
+    it('ignores an off-site callback', async () => {
+        const response = await POST(post({ challengeId: ID, code: '123456', callback: '//evil.example.com' }));
+        expect(await response.json()).toEqual({ next: '/account' });
+    });
+
+    it('uses the saved callback cookie when the body has none (the emailed link), then clears it', async () => {
+        const request = post({ challengeId: ID, token: 'tok' });
+        request.cookies.set('email_change_callback', '/oauth/authorize?client_id=x');
+        const response = await POST(request);
+        expect(await response.json()).toEqual({ next: '/oauth/authorize?client_id=x' });
+        expect(response.cookies.get('email_change_callback')).toMatchObject({ value: '', maxAge: 0 });
+    });
+
+    it('prefers the body callback over the saved cookie and ignores an off-site cookie', async () => {
+        const withBoth = post({ challengeId: ID, code: '123456', callback: '/site/abc' });
+        withBoth.cookies.set('email_change_callback', '/site/old');
+        expect(await (await POST(withBoth)).json()).toEqual({ next: '/site/abc' });
+
+        const offSite = post({ challengeId: ID, code: '123456' });
+        offSite.cookies.set('email_change_callback', '//evil.example.com');
+        expect(await (await POST(offSite)).json()).toEqual({ next: '/account' });
+    });
+
     it('needs a session and consumes nothing without one', async () => {
         mocks.getCurrentSession.mockResolvedValue(null);
         expect((await POST(post({ challengeId: ID, code: '123456' }))).status).toBe(401);
@@ -149,6 +177,20 @@ describe('POST /api/account/email/verify', () => {
         expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'auth.email.change-failed', expect.objectContaining({ reason: 'email_in_use' }));
         const logged = JSON.stringify(mocks.logEvent.mock.calls);
         for (const secret of [NEW_ADDRESS, OLD_ADDRESS, 'example.com', '123456']) expect(logged).not.toContain(secret);
+    });
+
+    it("another account's Tesla email returns tesla_email_of_other_account", async () => {
+        mocks.confirmEmailForAccount.mockResolvedValue({ ok: false, reason: 'tesla_email_of_other_account' });
+        const response = await POST(post({ challengeId: ID, code: '123456' }));
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'tesla_email_of_other_account' });
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'auth.email.change-failed', expect.objectContaining({ reason: 'tesla_email_of_other_account' }));
+    });
+
+    it('a fold is logged on the change event', async () => {
+        mocks.confirmEmailForAccount.mockResolvedValue({ ok: true, previousEmail: null, folded: true });
+        expect((await POST(post({ challengeId: ID, code: '123456' }))).status).toBe(200);
+        expect(mocks.logEvent).toHaveBeenCalledWith('info', 'auth.email.changed', expect.objectContaining({ folded: true }));
     });
 
     it('a deleted account reads as expired, not a 500', async () => {

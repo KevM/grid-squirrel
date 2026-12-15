@@ -22,6 +22,11 @@ export interface TeslaLoginAttempt {
     mobileState?: string;
     /** The Tesla app this consent was sent through; absent on attempts that predate multi-app support. */
     teslaApp?: TeslaAppId;
+    /**
+     * Accounts switch on: the signed-in web account that started this attempt to connect Tesla. The
+     * callback connects only if that same account is still signed in; absent means not a connect.
+     */
+    connectUserId?: string;
 }
 
 export function newLoginAttemptState(mobile: boolean): string {
@@ -52,7 +57,7 @@ export function readLoginAttempt(value: string | undefined): TeslaLoginAttempt |
             || typeof attempt.expiresAt !== 'number' || !Number.isFinite(attempt.expiresAt)
             || attempt.expiresAt <= Date.now()
             || attempt.expiresAt > Date.now() + LOGIN_ATTEMPT_SECONDS * 1000) return undefined;
-        for (const key of ['callback', 'mobileAttemptId', 'mobileChallenge', 'mobileState']) {
+        for (const key of ['callback', 'mobileAttemptId', 'mobileChallenge', 'mobileState', 'connectUserId']) {
             if (attempt[key] !== undefined && typeof attempt[key] !== 'string') return undefined;
         }
         // Absent means an attempt from before multi-app support; anything else must be a known app.
@@ -64,8 +69,11 @@ export function readLoginAttempt(value: string | undefined): TeslaLoginAttempt |
     }
 }
 
+/** The longest return path a sign-in keeps (an `/oauth/authorize` URL with long client parameters fits). */
+export const MAX_LOGIN_CALLBACK_LENGTH = 3072;
+
 export function safeLoginCallback(callback: string | null): string | undefined {
-    return callback && callback.length <= 3072 && callback.startsWith('/')
+    return callback && callback.length <= MAX_LOGIN_CALLBACK_LENGTH && callback.startsWith('/')
         && !callback.startsWith('//') && !/[\\\x00-\x20\x7f]/.test(callback) ? callback : undefined;
 }
 

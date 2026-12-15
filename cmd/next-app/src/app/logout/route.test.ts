@@ -47,6 +47,13 @@ describe('/logout', () => {
         expect(sessionCookieHeader(response)).toBeUndefined();
     });
 
+    it('clears a leftover connect notice with the session', async () => {
+        const response = await POST(logoutRequest('POST', { origin: ORIGIN }));
+        const header = response.headers.getSetCookie().find(cookie => cookie.startsWith('connect_notice='));
+        expect(header).toMatch(/^connect_notice=;/);
+        expect(header).toMatch(/Max-Age=0|Expires=/i);
+    });
+
     it('signs out a same-origin form from a no-referrer account page', async () => {
         const response = await POST(logoutRequest('POST', {
             origin: 'null',

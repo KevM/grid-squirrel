@@ -9,6 +9,8 @@ import type { ReauthReason } from '@/lib/reauth-reason';
 interface SignInRequiredProps {
     reason: ReauthReason;
     callbackPath: string;
+    /** Whether accounts sign-in is on. Client renders cannot read the env, so the server passes it down. */
+    accountsOn?: boolean;
 }
 
 const messages: Record<ReauthReason, { title: string; body: string }> = {
@@ -24,13 +26,24 @@ const messages: Record<ReauthReason, { title: string; body: string }> = {
         title: 'Reconnect Tesla',
         body: 'Grid Squirrel lost access to your Tesla account. Sign in with Tesla to reconnect and continue.',
     },
+    'email-unconfirmed': {
+        title: 'Confirm your email',
+        body: "Confirm an email address to keep using Grid Squirrel. We'll send you a code.",
+    },
+    'tesla-connect': {
+        title: 'Connect Tesla',
+        body: 'Connect your Tesla account so Grid Squirrel can see your Powerwall.',
+    },
 };
 
-export function SignInRequired({ reason, callbackPath }: SignInRequiredProps): JSX.Element {
+export function SignInRequired({ reason, callbackPath, accountsOn = accountsSignInEnabled() }: SignInRequiredProps): JSX.Element {
     const message = messages[reason];
     const callback = encodeURIComponent(callbackPath);
-    // A Tesla reconnect needs Tesla; any other sign-in can use email when the switch is on.
-    const showEmail = accountsSignInEnabled() && reason !== 'tesla-reconnect';
+    const confirmEmail = reason === 'email-unconfirmed';
+    // The two gate screens each have one action of their own; other sign-ins can use email when the switch is on.
+    const showEmail = accountsOn && (reason === 'signed-out' || reason === 'session-expired');
+    // Signed out or expired with the switch on: email is the way in, so the Tesla button is hidden.
+    const showTesla = !confirmEmail && !(accountsOn && (reason === 'signed-out' || reason === 'session-expired'));
     // Only a stale session (expired, or Tesla disconnected) has a cookie for sign-out to clear.
     const showSignOut = reason !== 'signed-out';
 
@@ -49,10 +62,19 @@ export function SignInRequired({ reason, callbackPath }: SignInRequiredProps): J
                             <Button renderAs="span">Sign in with email</Button>
                         </a>
                     )}
-                    <a tabIndex={0} href={`/login?callback=${callback}`} className="block" aria-describedby="tesla-consent-note">
-                        <Button renderAs="span">Sign in with Tesla</Button>
-                    </a>
-                    <TeslaConsentNote id="tesla-consent-note" />
+                    {confirmEmail && (
+                        <a tabIndex={0} href={`/account?callback=${callback}`} className="block">
+                            <Button renderAs="span">Confirm email</Button>
+                        </a>
+                    )}
+                    {showTesla && (
+                        <>
+                            <a tabIndex={0} href={`/login?callback=${callback}`} className="block" aria-describedby="tesla-consent-note">
+                                <Button renderAs="span">{reason === 'tesla-connect' ? 'Connect Tesla' : 'Sign in with Tesla'}</Button>
+                            </a>
+                            <TeslaConsentNote id="tesla-consent-note" />
+                        </>
+                    )}
                 </div>
                 {showSignOut && (
                     <form method="post" action="/logout">

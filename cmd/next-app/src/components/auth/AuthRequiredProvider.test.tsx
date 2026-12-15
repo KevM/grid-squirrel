@@ -45,4 +45,12 @@ describe('AuthRequiredProvider', () => {
         await waitFor(() => expect(screen.getByText('trmnl page')).toBeTruthy());
         expect(screen.queryByText('Your session expired')).toBeNull();
     });
+
+    it('passes the server-read switch to the takeover screen', async () => {
+        window.history.replaceState({}, '', '/site/a/live');
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })));
+        render(<AuthRequiredProvider accountsOn><MountRequest /></AuthRequiredProvider>);
+        await waitFor(() => expect(screen.getByRole('link', { name: 'Sign in with email' })).toBeTruthy());
+        expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
+    });
 });

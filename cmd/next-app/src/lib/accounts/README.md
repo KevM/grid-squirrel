@@ -5,7 +5,10 @@ Server-side pieces of emailed sign-in and email change. The sign-in flow and its
 
 - `account-for-email.ts`: resolves a confirmed address to its owner, a matching Tesla account
   or a new account. It locks a Tesla match before checking activity and confirming the address.
-  An inactive match blocks creation of another account.
+  An inactive match blocks creation of another account. `confirmEmailForAccount` (email change and the
+  gate's confirm step) refuses another unclaimed account's Tesla email (`tesla_email_of_other_account`)
+  and, with the switch on, folds an empty account that holds the address into the signed-in one
+  (only when that has no confirmed email); otherwise `email_in_use`.
 - `email-challenge-secrets.ts`: draws the link token (32 random bytes, base64url) and the six-digit
   code, and computes the keyed hash (HMAC-SHA256 of `email-challenge:<challengeId>:<secret>`, keyed with `AUTH_SECRET`)
   that is stored in place of either secret.
@@ -24,6 +27,9 @@ Server-side pieces of emailed sign-in and email change. The sign-in flow and its
 - `sign-in-email.ts`: builds the sign-in or confirmation email (subject, plain text with the code
   sentence first and the `@<host> #<code>` autofill line last, and matching HTML) and the notice sent to
   the old address on an email change. The notice never names the new address.
+- `provider-connect.ts`: pure decision for connecting a Tesla login to the signed-in account
+  (`decideProviderConnect`: same, fold, or refuse with a reason), `maskEmail` (`j•••@example.com`) and the
+  refusal copy (`connectRefusalMessage`). No DB or framework imports. A signed-in inactive account throws.
 - `accounts-flag.ts`: `accountsSignInEnabled()`, true only when `ACCOUNTS_SIGN_IN` is `on`; read on every call.
   When off, `/api/auth/email/*` answer 404.
 - `email-sign-in-service.ts`: `startEmailChallenge` validates the address, checks the per-IP and then
@@ -55,3 +61,7 @@ The email-challenge table is defined in `cmd/next-app/db-migrations/202612141911
 and the passkey tables in `20261214194121_passkeys.sql`. Both have RLS enabled with no policy, so only
 `service_role` can reach them.
 - `passkey-offer-cookie.ts`: the `passkey_offer_seen` cookie name and 365-day lifetime. A UI preference (not httpOnly): set by `POST /api/account/passkey-offer-seen` when the offer is answered. `/api/auth/email/verify` returns `next: /account/passkey-offer?next=<callback>` only when passkeys are available for the host, the cookie is absent and the account has none.
+- `email-callback-cookie.ts`: the 15-minute httpOnly cookies that remember a safe callback path across the emailed link, which carries none: `email_callback` for sign-in (`/api/auth/email/start` → `/verify`) and `email_change_callback` for an email change such as the email-unconfirmed gate (`/api/account/email` → `/verify`, where a callback in the body wins).
+- `connect-notice-cookie.ts`: the `connect_notice` cookie (httpOnly, sameSite lax, path `/`, 120 seconds) the Tesla callback sets when a connect is refused; `/account` reads it (without clearing it) and shows the message; a later success, a sign-out or a new session clears it. `secure` follows `isSecureRequest(request)`. It holds a reason and, for `owned_by_confirmed_account`, the masked address only; never a full address, and nothing goes in a URL or log. The cookie is unsigned, so `readConnectNotice` keeps a masked address only in `maskEmail`'s shape and only for that reason.
+- `account-fold.ts`: `getConnectAccountSummary(userId)` returns the `ConnectAccountSummary` (active, confirmed email, and empty: no Tesla login, no admin role and no rows owned or created in `SiteMember`, `Site`, `OAuthGrant`, `TrmnlInstallation`, `SiteCalendarSubscription` or `BatteryHoldActivity`; the list is `ACCOUNT_OWNERSHIP_COLUMNS`, and `account-fold.test.ts` checks each table and column still exists in the migrations).
+- `account-fold.ts`: `foldEmptyAccount({ from, into })` moves an empty email account's email, confirmation, WebAuthn handle and passkeys onto an unclaimed active account and deletes it, in one transaction that locks both rows in id order and rechecks everything. The caller passes the session version it acts for (`expectedIntoSessionVersion` for an email confirmation, `expectedFromSessionVersion` for a Tesla connect) and, for an email confirmation, `expectedFromEmail`; all are checked under the lock. A refusal (`not_empty`, `claimed`, `inactive`, `missing`, `stale_session`, `email_changed`) changes nothing.

@@ -10,12 +10,16 @@ const mocks = vi.hoisted(() => ({
     getById: vi.fn(),
     host: vi.fn(),
     listPasskeySummaries: vi.fn(),
+    getCookie: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({
     notFound: mocks.notFound,
     useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
-vi.mock('next/headers', () => ({ headers: async () => ({ get: () => mocks.host() }) }));
+vi.mock('next/headers', () => ({
+    headers: async () => ({ get: () => mocks.host() }),
+    cookies: async () => ({ get: mocks.getCookie }),
+}));
 vi.mock('@/lib/accounts/passkey-repo', () => ({ listPasskeySummaries: mocks.listPasskeySummaries }));
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: mocks.resolveReauthReason }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
@@ -39,6 +43,35 @@ describe('/account', () => {
         mocks.listPasskeySummaries.mockResolvedValue([]);
     });
 
+    it('shows the refusal message from the notice cookie', async () => {
+        mocks.getById.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
+        mocks.getCookie.mockImplementation((name: string) => name === 'connect_notice'
+            ? { value: JSON.stringify({ reason: 'owned_by_confirmed_account', maskedEmail: 'j•••@example.com' }) }
+            : undefined);
+        render(await AccountPage());
+        expect(screen.getByRole('alert').textContent).toContain(
+            'This Tesla account is already connected to j•••@example.com. Sign in with that email, or have the owner invite you in the Tesla app.',
+        );
+    });
+
+    it('shows the no-products wording and ignores an unreadable notice', async () => {
+        mocks.getById.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
+        mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'no_energy_products' }) });
+        const { unmount } = render(await AccountPage());
+        expect(screen.getByRole('alert').textContent).toContain('has no Powerwall or other Tesla Energy site yet');
+        unmount();
+        mocks.getCookie.mockReturnValue({ value: 'not json' });
+        render(await AccountPage());
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('shows the support copy for an identity conflict', async () => {
+        mocks.getById.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
+        mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'identity_conflict' }) });
+        render(await AccountPage());
+        expect(screen.getByRole('alert').textContent).toContain("We couldn't connect this Tesla account. Contact support for help.");
+    });
+
     it('returns notFound when the switch is off', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
         await expect(AccountPage()).rejects.toThrow('NEXT_NOT_FOUND');
@@ -48,15 +81,31 @@ describe('/account', () => {
     it('does not require a Tesla connection', async () => {
         mocks.getById.mockResolvedValue({ id: 'u1', email: null, tesla_email: null });
         render(await AccountPage());
-        expect(mocks.resolveReauthReason).toHaveBeenCalledWith({ requireTesla: false });
+        expect(mocks.resolveReauthReason).toHaveBeenCalledWith({ requireTesla: false, requireEmail: false });
     });
 
-    it.each(['signed-out', 'session-expired'])('offers both sign-in methods when %s', async reason => {
-        mocks.resolveReauthReason.mockResolvedValue(reason);
+    it('offers only email sign-in when signed out', async () => {
+        mocks.resolveReauthReason.mockResolvedValue('signed-out');
         render(await AccountPage());
         expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount');
-        expect(screen.getByRole('link', { name: 'Sign in with Tesla' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
+        expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
+    });
+
+    it('offers only email sign-in when the session expired', async () => {
+        mocks.resolveReauthReason.mockResolvedValue('session-expired');
+        render(await AccountPage());
+        expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount');
+        expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
         expect(mocks.getById).not.toHaveBeenCalled();
+    });
+
+    it('keeps a safe callback for the email change and drops an off-site one', async () => {
+        mocks.getById.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
+        const { unmount } = render(await AccountPage({ searchParams: Promise.resolve({ callback: '/site/abc' }) }));
+        expect(screen.getByLabelText('Email')).toBeTruthy();
+        unmount();
+        render(await AccountPage({ searchParams: Promise.resolve({ callback: '//evil.example.com' }) }));
+        expect(screen.getByLabelText('Email')).toBeTruthy();
     });
 
     it('a signed-in Tesla account with no confirmed email sees the Tesla email pre-filled', async () => {
