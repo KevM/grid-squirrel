@@ -25,6 +25,8 @@ const ROUTES = {
 
 interface ApiBody {
     error?: string;
+    /** On `retry_later`: our own limiter (`rate_limited`) or the email provider's daily quota (`quota`). */
+    reason?: string;
     retryAfter?: string;
     challengeId?: string;
     next?: string;
@@ -56,7 +58,7 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
     // A ref, not state: a second completed code in the same tick must not start a second verify.
     const verifying = useRef(false);
 
-    const send = async (isResend: boolean) => {
+    const send = async () => {
         // A waiting passkey autofill ceremony must not collide with the email being sent.
         if (withPasskeys) WebAuthnAbortService.cancelCeremony();
         setBusy(true);
@@ -68,7 +70,7 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
                 setStep('code');
                 setCodeAttempt(attempt => attempt + 1);
             } else if (status === 429 && body.retryAfter) {
-                setError(isResend ? tooManyCodesMessage(body.retryAfter) : quotaMessage(body.retryAfter));
+                setError(body.reason === 'quota' ? quotaMessage(body.retryAfter) : tooManyCodesMessage(body.retryAfter));
             } else if (status === 400) {
                 setError('Enter a valid email address.');
             } else {
@@ -116,9 +118,9 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
                     </p>
                 </div>
                 {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
-                <CodeField key={codeAttempt} autoFocus onComplete={(code) => { void verify(code); }} />
+                <CodeField key={codeAttempt} label={changing ? 'Confirmation code' : 'Sign-in code'} autoFocus onComplete={(code) => { void verify(code); }} />
                 <div className="flex flex-wrap gap-2">
-                    <Button type="button" variant="outline" disabled={busy} onClick={() => { void send(true); }}>
+                    <Button type="button" variant="outline" disabled={busy} onClick={() => { void send(); }}>
                         Resend code
                     </Button>
                     <Button type="button" variant="outline" disabled={busy} onClick={() => { setStep('email'); setError(null); }}>
@@ -134,7 +136,7 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
             className="space-y-4"
             onSubmit={(event) => {
                 event.preventDefault();
-                void send(false);
+                void send();
             }}
         >
             <div className="space-y-2">

@@ -7,7 +7,7 @@ import { buildChallengeEmail } from './sign-in-email';
 
 export type StartEmailChallengeResult =
     | { status: 'sent'; challengeId: string }
-    | { status: 'retry_later'; retryAfter: Date }
+    | { status: 'retry_later'; retryAfter: Date; reason: 'quota' | 'rate_limited' }
     | { status: 'unavailable' }
     | { status: 'invalid_email' };
 
@@ -54,7 +54,7 @@ export async function startEmailChallenge(input: {
         if (verdict.allowed) continue;
         if (verdict.reason === 'unavailable') return { status: 'unavailable' };
         logRequested(purpose, 'rate_limited');
-        return { status: 'retry_later', retryAfter: new Date(Date.now() + verdict.retryAfterSeconds * 1000) };
+        return { status: 'retry_later', retryAfter: new Date(Date.now() + verdict.retryAfterSeconds * 1000), reason: 'rate_limited' };
     }
 
     const { challengeId, linkToken, code } = await createEmailChallenge({
@@ -67,7 +67,7 @@ export async function startEmailChallenge(input: {
     const result = await sendEmail({ to: address, ...message, category: purpose });
     if (result.status === 'quota_exceeded') {
         logRequested(purpose, 'quota_exceeded');
-        return { status: 'retry_later', retryAfter: result.retryAfter };
+        return { status: 'retry_later', retryAfter: result.retryAfter, reason: 'quota' };
     }
     logRequested(purpose, result.status);
     return { status: 'sent', challengeId };

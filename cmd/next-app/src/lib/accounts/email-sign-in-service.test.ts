@@ -71,7 +71,10 @@ describe('startEmailChallenge', () => {
         const before = Date.now();
         const result = await startEmailChallenge(base);
         expect(result.status).toBe('retry_later');
-        if (result.status === 'retry_later') expect(result.retryAfter.getTime()).toBeGreaterThanOrEqual(before + 60_000);
+        if (result.status === 'retry_later') {
+            expect(result.retryAfter.getTime()).toBeGreaterThanOrEqual(before + 60_000);
+            expect(result.reason).toBe('rate_limited');
+        }
         expect(mocks.createEmailChallenge).not.toHaveBeenCalled();
     });
 
@@ -84,7 +87,7 @@ describe('startEmailChallenge', () => {
     it('maps a quota error to retry_later with its time', async () => {
         const retryAfter = new Date('2026-01-02T00:00:00Z');
         mocks.sendEmail.mockResolvedValue({ status: 'quota_exceeded', retryAfter });
-        expect(await startEmailChallenge(base)).toEqual({ status: 'retry_later', retryAfter });
+        expect(await startEmailChallenge(base)).toEqual({ status: 'retry_later', retryAfter, reason: 'quota' });
     });
 
     it.each(['suppressed', 'failed'])('still reports sent when the email is %s', async (status) => {

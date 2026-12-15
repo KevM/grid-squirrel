@@ -38,6 +38,11 @@ that stays is never touched, so its unsubscribed state is kept. It prints counts
 `kept`, `failed`). Needs the `RESEND_FULL_ACCESS_KEY`, `RESEND_SEGMENT_ID` and `DATABASE_URL` secrets. Logic and
 tests: `src/lib/email/contact-sync.ts`.
 
+If either Resend secret is missing, the workflow prints a notice and exits successfully without syncing.
+Once both are set, a missing `DATABASE_URL` fails the run. If the segment has more than 10 contacts and
+the sync would delete more than half, it fails before making any changes. Check the
+[workflow error and counts](observability.md#contact-sync) before retrying.
+
 ## Why non-production uses an allowlist
 
 The Dev database holds real user emails. Outside production, `sendEmail` sends only to addresses in `EMAIL_ALLOWLIST`. Anything else is logged as `email.send.suppressed` and dropped, with no call to Resend.

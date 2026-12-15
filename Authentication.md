@@ -629,7 +629,7 @@ receive mail: a suppressed or failed send still reports `sent`.
 
 **Account matching** (`accountForConfirmedEmail`). A verified address signs in to, in order: the account whose
 `User.email` is that address; the account with no confirmed email whose `tesla_email` equals it (one
-guarded `UPDATE`, so it becomes confirmed); otherwise a new empty account. An inactive account gets no session.
+guarded `UPDATE`, so it becomes confirmed); otherwise a new empty account. An inactive match blocks both confirmation and sign-in.
 
 **Email columns.** `User.email` holds only a confirmed address (with `email_verified_at`). `User.tesla_email`
 is the Tesla profile email, written only by Tesla sign-in; TRMNL no longer fills the account email. Anything
@@ -643,8 +643,8 @@ that login's own sites and roles; an account with no sites is valid for email an
 post-sign-in `next` path must pass `sameSitePath` (`src/lib/safe-path.ts`).
 
 **Passkeys** (WebAuthn, `@simplewebauthn/server`). User verification is required. Available only when
-`ACCOUNTS_SIGN_IN=on`, `WEBAUTHN_RP_ID` is set and the request host equals it, so beta and preview hosts
-never register a credential; otherwise the passkey routes answer 404 and the UI is absent. Credentials are
+`ACCOUNTS_SIGN_IN=on`, `WEBAUTHN_RP_ID` is set and the request host equals it. On other hosts the passkey
+routes answer 404 and the UI is absent. Credentials are
 bound to the RP ID (beta: its own host; production: the launch host). Only an account with a confirmed email
 can register one. We store the public key, counter and dates, never a secret. Sign-in failures (unknown
 credential, bad challenge, bad signature, unusable account) look identical to the client; the cause is only

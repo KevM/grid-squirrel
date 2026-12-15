@@ -63,10 +63,22 @@ describe('POST /api/auth/email/start', () => {
         expect(await unknown.json()).toEqual({ challengeId: 'c1' });
     });
 
-    it('sets the challenge and callback cookies', async () => {
+    it('returns 403 for a cross-origin POST before any other work', async () => {
+        const request = new NextRequest('https://app.example.com/api/auth/email/start', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', origin: 'https://evil.example', 'x-real-ip': '203.0.113.9' },
+            body: JSON.stringify({ email: ADDRESS }),
+        });
+        const response = await POST(request);
+        expect(response.status).toBe(403);
+        expect(await response.json()).toEqual({ error: 'forbidden' });
+        expect(mocks.checkAuthRateLimit).not.toHaveBeenCalled();
+        expect(mocks.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('sets only the callback cookie', async () => {
         const response = await POST(post({ email: ADDRESS, callback: '/dashboard' }));
-        const challenge = response.cookies.get('email_challenge');
-        expect(challenge).toMatchObject({ value: 'c1', httpOnly: true, sameSite: 'lax', path: '/', maxAge: 900 });
+        expect(response.cookies.get('email_challenge')).toBeUndefined();
         expect(response.cookies.get('email_callback')).toMatchObject({ value: '/dashboard', httpOnly: true, maxAge: 900 });
     });
 
@@ -79,8 +91,8 @@ describe('POST /api/auth/email/start', () => {
         mocks.sendEmail.mockResolvedValue({ status: 'quota_exceeded', retryAfter: new Date('2026-01-02T00:00:00Z') });
         const response = await POST(post({ email: ADDRESS }));
         expect(response.status).toBe(429);
-        expect(await response.json()).toEqual({ error: 'retry_later', retryAfter: '2026-01-02T00:00:00.000Z' });
-        expect(response.cookies.get('email_challenge')).toBeUndefined();
+        expect(await response.json()).toEqual({ error: 'retry_later', reason: 'quota', retryAfter: '2026-01-02T00:00:00.000Z' });
+        expect(response.cookies.get('email_callback')).toBeUndefined();
     });
 
     it('returns 429 on the sixth request for one address within the hour', async () => {
@@ -92,6 +104,13 @@ describe('POST /api/auth/email/start', () => {
         const statuses: number[] = [];
         for (let i = 0; i < 6; i++) statuses.push((await POST(post({ email: ADDRESS }))).status);
         expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+    });
+
+    it('says rate_limited when our own limiter refuses', async () => {
+        mocks.checkAuthRateLimit.mockResolvedValue({ allowed: false, reason: 'rate_limited', retryAfterSeconds: 120 });
+        const response = await POST(post({ email: ADDRESS }));
+        expect(response.status).toBe(429);
+        expect(await response.json()).toMatchObject({ error: 'retry_later', reason: 'rate_limited' });
     });
 
     it('returns 503 when the limiter is unavailable', async () => {

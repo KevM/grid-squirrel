@@ -46,7 +46,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     const limit = await checkAuthRateLimit('verify_per_ip', requestIp(request));
     if (!limit.allowed) {
         if (limit.reason === 'unavailable') return json({ error: 'temporarily_unavailable' }, 503);
-        return json({ error: 'retry_later', retryAfter: new Date(Date.now() + limit.retryAfterSeconds * 1000).toISOString() }, 429);
+        return json({ error: 'retry_later', reason: 'rate_limited', retryAfter: new Date(Date.now() + limit.retryAfterSeconds * 1000).toISOString() }, 429);
     }
 
     let body: unknown;

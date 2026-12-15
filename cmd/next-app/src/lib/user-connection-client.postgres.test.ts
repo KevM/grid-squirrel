@@ -25,7 +25,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('User.connection_clien
         pool = new Pool({ host: process.env.COMPACT_HISTORY_TEST_SOCKET, port: 55439,
             database: 'postgres', user: process.env.USER, max: 1 });
         await pool.query(`CREATE TEMP TABLE "User" (
-            id text PRIMARY KEY, email text, tesla_email text, access_token text, refresh_token text, refresh_token_fp text,
+            id text PRIMARY KEY, email text, tesla_email text, email_verified_at timestamptz, access_token text, refresh_token text, refresh_token_fp text,
             token_expires_at bigint, auth_status text DEFAULT 'active', is_active boolean DEFAULT true,
             fleet_api_base_url text, tesla_credential_generation integer NOT NULL DEFAULT 0,
             tesla_refresh_state text DEFAULT 'ready', tesla_refresh_attempt_id text,

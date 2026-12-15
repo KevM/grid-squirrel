@@ -17,6 +17,8 @@ import { UserRepo } from '../user-repo';
 // The runner creates a private local cluster; no .env or production DB is used.
 const emailMigration = readFileSync(new URL('../../../db-migrations/20261214185833_user_tesla_email.sql', import.meta.url), 'utf8');
 
+const emailRerun = readFileSync(new URL('../../../db-migrations/20261214214706_user_tesla_email_rerun.sql', import.meta.url), 'utf8');
+
 describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirmed address against PostgreSQL', () => {
     // One client, not a pool: a unique violation must not drop the temp tables.
     let pool: Client;
@@ -82,6 +84,31 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
         expect(await accountForConfirmedEmail('Tesla@Example.com')).toEqual({ userId: 'u1', match: 'tesla_email' });
         expect(await accountOf('u1')).toMatchObject({ email: 'tesla@example.com', tesla_email: 'tesla@example.com', is_active: true });
         expect((await accountOf('u1'))?.email_verified_at).not.toBeNull();
+    });
+
+    it('claims a Tesla account even if an older deployment wrote an unverified email', async () => {
+        await pool.query(`INSERT INTO "User" (id, tesla_email, email) VALUES ('u1', 'Tesla@example.com', 'Tesla@example.com')`);
+        expect(await accountForConfirmedEmail('tesla@example.com')).toEqual({ userId: 'u1', match: 'tesla_email' });
+        expect(await accountOf('u1')).toMatchObject({ email: 'tesla@example.com', email_verified_at: expect.any(Date) });
+    });
+
+    it('refuses an inactive Tesla match without confirming it or creating a second account', async () => {
+        await pool.query(`INSERT INTO "User" (id, tesla_email, is_active) VALUES ('u1', 'Tesla@example.com', false)`);
+        expect(await accountForConfirmedEmail('tesla@example.com')).toEqual({ userId: 'u1', match: 'inactive' });
+        expect(await accountOf('u1')).toMatchObject({ email: null, email_verified_at: null });
+        expect((await pool.query('SELECT id FROM "User"')).rows).toEqual([{ id: 'u1' }]);
+    });
+
+    it('repairs legacy writes once and preserves known Tesla and confirmed addresses on rerun', async () => {
+        await pool.query(`INSERT INTO "User" (id, email, tesla_email, email_verified_at) VALUES
+            ('legacy', 'legacy@example.com', NULL, NULL),
+            ('both', 'stale@example.com', 'known@example.com', NULL),
+            ('confirmed', 'confirmed@example.com', NULL, now())`);
+        await pool.query(emailRerun);
+        await pool.query(emailRerun);
+        expect(await accountOf('legacy')).toMatchObject({ email: null, tesla_email: 'legacy@example.com' });
+        expect(await accountOf('both')).toMatchObject({ email: null, tesla_email: 'known@example.com' });
+        expect(await accountOf('confirmed')).toMatchObject({ email: 'confirmed@example.com', tesla_email: null });
     });
 
     it('a tesla_email match on an account that already has a different confirmed email creates a new account', async () => {

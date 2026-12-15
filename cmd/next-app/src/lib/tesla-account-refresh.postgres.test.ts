@@ -58,7 +58,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
             fleet_api_base_url text, is_refreshing integer NOT NULL DEFAULT 0,
             refresh_lock_expires bigint NOT NULL DEFAULT 0,
             auth_status text DEFAULT 'active', is_active boolean DEFAULT true,
-            last_checked_at timestamp, email text, tesla_email text, token_expires_at bigint,
+            last_checked_at timestamp, email text, tesla_email text, email_verified_at timestamptz, token_expires_at bigint,
             session_version integer NOT NULL DEFAULT 0, roles text[] NOT NULL DEFAULT '{}'::text[],
             tesla_subject text,
             created_at timestamp DEFAULT CURRENT_TIMESTAMP

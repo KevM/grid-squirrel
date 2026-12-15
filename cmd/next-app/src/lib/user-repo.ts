@@ -206,12 +206,6 @@ export class UserRepo {
         return rows.map(row => row.email);
     }
 
-    /** The address to show for an account: the confirmed email, else the one Tesla supplied. */
-    async getUserEmail(userId: string): Promise<string | null> {
-        const res = await pool.query('SELECT COALESCE(email, tesla_email) AS email FROM "User" WHERE id = $1', [userId]);
-        return res.rows.length > 0 ? res.rows[0].email : null;
-    }
-
     // === Commands ===
     /**
      * "Sign out everywhere": end every session and every connection, in one
@@ -302,6 +296,7 @@ export class UserRepo {
                 refresh_token = EXCLUDED.refresh_token,
                 refresh_token_fp = EXCLUDED.refresh_token_fp,
                 tesla_email = COALESCE(EXCLUDED.tesla_email, "User".tesla_email),
+                email = CASE WHEN "User".email_verified_at IS NULL THEN NULL ELSE "User".email END,
                 fleet_api_base_url = COALESCE(EXCLUDED.fleet_api_base_url, "User".fleet_api_base_url),
                 tesla_subject = COALESCE("User".tesla_subject, EXCLUDED.tesla_subject),
                 connection_client = EXCLUDED.connection_client,

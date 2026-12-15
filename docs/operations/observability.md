@@ -53,7 +53,7 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   `auth.email.verify-failed` (`proof`, `reason`: `invalid`, `unknown`, `expired`, `used`, `bad_secret`,
   `too_many_attempts`, `wrong_purpose`, `inactive_account`), `auth.email.changed`,
   `auth.email.change-failed` (`reason` adds `wrong_account`, `account_missing`, `email_in_use`),
-  `auth.email.change-notice-failed`, `auth.session.issued` (`method`, `siteCount`),
+  `auth.email.change-notice-failed` (`outcome` is `failed`, `quota_exceeded` or `error`), `auth.session.issued` (`method`, `siteCount`),
   `auth.passkey.registered`, `auth.passkey.signed-in`, `auth.passkey.removed` and
   `auth.passkey.failed` (`stage`: `register` or `authenticate`; `reason`: `unknown_credential`,
   `challenge`, `verification`, `no_confirmed_email`), plus `auth_rate_limit.error` when the counter
@@ -295,6 +295,8 @@ Account monitors (create at launch, when `ACCOUNTS_SIGN_IN` goes on in productio
 | Sign-in emails rate-limited | `auth.email.requested` with `['data']['outcome'] == 'rate_limited'`, 20 or more in 1 h | send abuse or a client retry loop |
 | Passkey failures | `auth.passkey.failed`, 10 or more in 1 h, `summarize count() by ['data']['stage']` | a broken ceremony, wrong `WEBAUTHN_RP_ID`, or probing |
 
+The rate-limit monitor counts only `auth.email.requested` events. It excludes code verification and passkey limits.
+
 Operator first check for any of these: group the same event by `['data']['reason']` (or `['data']['outcome']`
 for `auth.email.requested`) over the window. A spike in `unknown_credential` or `challenge` is probing;
 `verification` for real users points at the RP ID or origin; `quota_exceeded` is the Resend cap
@@ -315,3 +317,11 @@ https://nextjs.org/docs/app/api-reference/functions/after.
 
 For generation correlation, unique-account queries, safe cutover, and rollback, see
 [Tesla refresh operations](../tesla-auth-remediation-operations.md).
+
+## Contact sync
+
+The daily [contact sync](email.md#contact-sync) reports `email.contact-sync.removals-blocked` in the
+GitHub Actions log with `segmentSize` and `plannedRemovals`. This event stays in Actions. The job exits
+with status 1 before any writes if the segment has more than 10 contacts and over half would be deleted.
+Check the segment ID and compare the number of active, confirmed accounts in production with the segment
+size before running the workflow again.

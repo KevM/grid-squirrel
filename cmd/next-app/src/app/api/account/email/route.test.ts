@@ -80,10 +80,10 @@ describe('POST /api/account/email', () => {
 
     it('maps retry_later to 429 with retryAfter', async () => {
         const retryAfter = new Date('2026-12-14T18:30:00.000Z');
-        mocks.startEmailChallenge.mockResolvedValue({ status: 'retry_later', retryAfter });
+        mocks.startEmailChallenge.mockResolvedValue({ status: 'retry_later', retryAfter, reason: 'quota' });
         const response = await POST(post({ email: 'new@example.com' }));
         expect(response.status).toBe(429);
-        expect(await response.json()).toEqual({ error: 'retry_later', retryAfter: retryAfter.toISOString() });
+        expect(await response.json()).toEqual({ error: 'retry_later', reason: 'quota', retryAfter: retryAfter.toISOString() });
     });
 
     it('rejects a body without a string email before starting anything', async () => {

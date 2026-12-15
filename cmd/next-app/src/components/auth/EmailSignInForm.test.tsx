@@ -26,8 +26,8 @@ async function sendCode() {
     await screen.findByLabelText('Sign-in code');
 }
 
-function typeCode(code: string) {
-    fireEvent.change(screen.getByLabelText('Sign-in code'), { target: { value: code } });
+function typeCode(code: string, label = 'Sign-in code') {
+    fireEvent.change(screen.getByLabelText(label), { target: { value: code } });
 }
 
 beforeEach(() => {
@@ -103,16 +103,35 @@ describe('EmailSignInForm verify', () => {
         expect(verifyCalls()).toHaveLength(1);
     });
 
-    it('shows the too-many message when Resend is rate limited', async () => {
+    it('shows the too-many message when the app limits resend requests', async () => {
         const retryAfter = '2026-12-14T18:30:00.000Z';
         fetchMock.mockImplementation(async (url) => (url === '/api/auth/email/start' && fetchMock.mock.calls.length > 1
-            ? json({ error: 'retry_later', retryAfter }, 429)
+            ? json({ error: 'retry_later', reason: 'rate_limited', retryAfter }, 429)
             : json({ challengeId: 'chal-1' })));
         render(<EmailSignInForm />);
         await sendCode();
         fireEvent.click(screen.getByRole('button', { name: 'Resend code' }));
         const time = new Date(retryAfter).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
         expect((await screen.findByRole('alert')).textContent).toBe(`Too many codes. Try again after ${time}.`);
+    });
+});
+
+describe('EmailSignInForm quota', () => {
+    it.each([['first send', false], ['resend', true]])('shows the quota message on a %s when the provider quota is hit', async (_name, resend) => {
+        const retryAfter = '2026-12-14T18:30:00.000Z';
+        fetchMock.mockImplementation(async (url) => (url === '/api/auth/email/start' && (!resend || fetchMock.mock.calls.length > 1)
+            ? json({ error: 'retry_later', reason: 'quota', retryAfter }, 429)
+            : json({ challengeId: 'chal-1' })));
+        render(<EmailSignInForm />);
+        if (resend) {
+            await sendCode();
+            fireEvent.click(screen.getByRole('button', { name: 'Resend code' }));
+        } else {
+            fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'person@example.com' } });
+            fireEvent.click(screen.getByRole('button', { name: 'Email me a sign-in code' }));
+        }
+        const time = new Date(retryAfter).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        expect((await screen.findByRole('alert')).textContent).toBe(`We couldn't send your email right now. Try again after ${time}.`);
     });
 });
 
@@ -123,14 +142,14 @@ describe('EmailSignInForm purpose="email_change"', () => {
 
         fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@example.com' } });
         fireEvent.click(screen.getByRole('button', { name: 'Email me a confirmation code' }));
-        await screen.findByLabelText('Sign-in code');
+        await screen.findByLabelText('Confirmation code');
         expect(screen.getByText(/We sent a confirmation code to new@example.com/)).toBeTruthy();
 
         const [startUrl, startInit] = fetchMock.mock.calls[0];
         expect(startUrl).toBe('/api/account/email');
         expect(startInit?.body).toBe(JSON.stringify({ email: 'new@example.com' }));
 
-        typeCode('123456');
+        typeCode('123456', 'Confirmation code');
         await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/account'));
         const [verifyUrl, verifyInit] = fetchMock.mock.calls[1];
         expect(verifyUrl).toBe('/api/account/email/verify');

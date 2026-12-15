@@ -155,7 +155,9 @@ describe('POST /api/account/email/verify', () => {
 
     it('returns 429 when the verify limit is hit, before consuming', async () => {
         mocks.checkAuthRateLimit.mockResolvedValue({ allowed: false, reason: 'rate_limited', retryAfterSeconds: 60 });
-        expect((await POST(post({ challengeId: ID, code: '123456' }))).status).toBe(429);
+        const response = await POST(post({ challengeId: ID, code: '123456' }));
+        expect(response.status).toBe(429);
+        expect(await response.json()).toMatchObject({ error: 'retry_later', reason: 'rate_limited' });
         expect(mocks.consumeEmailChallenge).not.toHaveBeenCalled();
     });
 

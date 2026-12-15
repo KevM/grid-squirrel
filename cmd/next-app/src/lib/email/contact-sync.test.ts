@@ -5,7 +5,24 @@ import {
     type ContactSyncDeps,
 } from './contact-sync';
 
+function segment(size: number) {
+    return Array.from({ length: size }, (_, i) => ({ email: `user${i}@example.com`, id: `c${i}` }));
+}
+
 describe('planContactSync', () => {
+    it('blocks deleting more than half of a segment larger than ten', () => {
+        const existing = segment(11);
+        const kept = existing.slice(0, 5).map(({ email }) => email);
+        expect(() => planContactSync(kept, existing)).toThrow('email.contact-sync.removals-blocked');
+    });
+
+    it('allows exactly half of a large segment or all ten of a small one', () => {
+        const existing = segment(12);
+        const kept = existing.slice(0, 6).map(({ email }) => email);
+        expect(planContactSync(kept, existing).remove).toHaveLength(6);
+        expect(planContactSync([], segment(10)).remove).toHaveLength(10);
+    });
+
     it('adds new confirmed addresses and removes contacts whose account is gone', () => {
         const plan = planContactSync(
             ['kept@example.com', 'new@example.com'],
@@ -70,6 +87,13 @@ function fakeDeps(
 }
 
 describe('syncResendContacts', () => {
+    it('aborts before writing and reports only counts for a blocked sync', async () => {
+        const state: FakeState = { calls: [], failAddFor: [] };
+        await expect(syncResendContacts(fakeDeps(['new@example.com'], segment(11), state)))
+            .rejects.toMatchObject({ segmentSize: 11, plannedRemovals: 11 });
+        expect(state.calls).toEqual([]);
+    });
+
     it('one failed add is counted and the rest continue', async () => {
         const state: FakeState = { calls: [], failAddFor: ['bad@example.com'] };
         const result = await syncResendContacts(

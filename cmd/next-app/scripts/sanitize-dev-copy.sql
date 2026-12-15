@@ -13,6 +13,19 @@
 
 DO $$
 BEGIN
+    -- Sign-in challenges, passkeys and rate limits belong to their original environment.
+    IF to_regclass('public."EmailChallenge"') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public."EmailChallenge"';
+    END IF;
+    IF to_regclass('public."WebAuthnChallenge"') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public."WebAuthnChallenge"';
+    END IF;
+    IF to_regclass('public."Passkey"') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public."Passkey"';
+    END IF;
+    IF to_regclass('public."AuthRateLimit"') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public."AuthRateLimit"';
+    END IF;
     -- One-time mobile login codes: short-lived, never needed on a copy.
     IF to_regclass('public."MobileLoginHandoff"') IS NOT NULL THEN
         EXECUTE 'DELETE FROM public."MobileLoginHandoff"';

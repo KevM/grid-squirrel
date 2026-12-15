@@ -3,12 +3,12 @@ import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { MAX_EMAIL_LENGTH, startEmailChallenge } from '@/lib/accounts/email-sign-in-service';
 import { requestIp } from '@/lib/auth-rate-limit';
 import { observeRoute } from '@/lib/observability';
-import { isSecureRequest } from '@/lib/request-security';
+import { isCrossOriginRequest, isSecureRequest } from '@/lib/request-security';
 import { safeCallbackPath } from '@/lib/web-session';
 
 export const dynamic = 'force-dynamic';
 
-const CHALLENGE_COOKIE_SECONDS = 15 * 60;
+const CALLBACK_COOKIE_SECONDS = 15 * 60;
 /** A callback path longer than this is not one we issued. */
 const MAX_CALLBACK_LENGTH = 512;
 const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
@@ -24,6 +24,7 @@ function json(body: Record<string, unknown>, status = 200): NextResponse {
  */
 async function handlePOST(request: NextRequest): Promise<NextResponse> {
     if (!accountsSignInEnabled()) return new NextResponse(null, { status: 404 });
+    if (isCrossOriginRequest(request)) return json({ error: 'forbidden' }, 403);
 
     let body: unknown;
     try {
@@ -43,12 +44,11 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     switch (result.status) {
         case 'invalid_email': return json({ error: 'invalid_email' }, 400);
         case 'unavailable': return json({ error: 'temporarily_unavailable' }, 503);
-        case 'retry_later': return json({ error: 'retry_later', retryAfter: result.retryAfter.toISOString() }, 429);
+        case 'retry_later': return json({ error: 'retry_later', reason: result.reason, retryAfter: result.retryAfter.toISOString() }, 429);
     }
 
     const response = json({ challengeId: result.challengeId });
-    const cookie = { httpOnly: true, secure: isSecureRequest(request), maxAge: CHALLENGE_COOKIE_SECONDS, path: '/', sameSite: 'lax' } as const;
-    response.cookies.set('email_challenge', result.challengeId, cookie);
+    const cookie = { httpOnly: true, secure: isSecureRequest(request), maxAge: CALLBACK_COOKIE_SECONDS, path: '/', sameSite: 'lax' } as const;
     const path = typeof callback === 'string' && callback.length <= MAX_CALLBACK_LENGTH ? safeCallbackPath(callback) : null;
     if (path) response.cookies.set('email_callback', path, cookie);
     return response;

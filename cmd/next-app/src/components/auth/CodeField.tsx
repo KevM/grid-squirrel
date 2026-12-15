@@ -11,15 +11,17 @@ export function normalizeCodeInput(raw: string): string {
 }
 
 interface CodeFieldProps {
+    /** The visible label, named for what the code is for ("Sign-in code", "Confirmation code"). */
+    label: string;
     onComplete: (code: string) => void;
     autoFocus?: boolean;
 }
 
 /**
- * The six-digit sign-in code. The browser offers it from a text message or email (one-time-code
+ * The six-digit emailed code. The browser offers it from a text message or email (one-time-code
  * autofill). Pasting handles its own text, because maxlength would cut "123 456" before stripping.
  */
-export function CodeField({ onComplete, autoFocus = false }: CodeFieldProps) {
+export function CodeField({ label, onComplete, autoFocus = false }: CodeFieldProps) {
     const id = useId();
     const [value, setValue] = useState('');
 
@@ -30,7 +32,7 @@ export function CodeField({ onComplete, autoFocus = false }: CodeFieldProps) {
 
     return (
         <div className="space-y-2">
-            <Label htmlFor={id}>Sign-in code</Label>
+            <Label htmlFor={id}>{label}</Label>
             <input
                 id={id}
                 name="code"

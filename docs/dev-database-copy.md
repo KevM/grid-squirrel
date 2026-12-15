@@ -140,6 +140,7 @@ does not exist.
 
 | Table | Rule | Why |
 |---|---|---|
+| `EmailChallenge`, `WebAuthnChallenge`, `Passkey`, `AuthRateLimit` | All rows deleted | Beta starts with its own sign-in challenges, passkeys and rate limits |
 | `MobileLoginHandoff` | All rows deleted | Short-lived one-time login codes |
 | `OAuthToken` | All rows deleted | OAuth 2.1 access and refresh tokens and integration token digests are scoped to their original environment |
 | `OAuthAuthCode` | All rows deleted | Short-lived OAuth 2.1 authorization codes |

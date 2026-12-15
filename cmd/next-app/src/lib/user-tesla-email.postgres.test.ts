@@ -97,6 +97,15 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('User.tesla_email agai
         ]);
     });
 
+    it('clears an unverified email left by an older Tesla sign-in', async () => {
+        await pool.query(migration);
+        await pool.query(`INSERT INTO "User" (id, tesla_subject, email) VALUES ('sub-1', 'sub-1', 'old@example.com')`);
+        expect(await login('sub-1', 'new@example.com')).toMatchObject({ status: 'success', userId: 'sub-1' });
+        expect(await emails()).toEqual([
+            { id: 'sub-1', email: null, tesla_email: 'new@example.com', email_verified_at: null },
+        ]);
+    });
+
     it('a Tesla sign-in never changes a confirmed User.email', async () => {
         await pool.query(migration);
         await pool.query(`INSERT INTO "User" (id, tesla_subject, email, email_verified_at) VALUES ('sub-1', 'sub-1', 'me@example.com', now())`);

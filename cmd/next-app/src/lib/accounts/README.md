@@ -3,6 +3,9 @@
 Server-side pieces of emailed sign-in and email change. The sign-in flow and its rules are in
 [`Authentication.md`](../../../../../Authentication.md).
 
+- `account-for-email.ts`: resolves a confirmed address to its owner, a matching Tesla account
+  or a new account. It locks a Tesla match before checking activity and confirming the address.
+  An inactive match blocks creation of another account.
 - `email-challenge-secrets.ts`: draws the link token (32 random bytes, base64url) and the six-digit
   code, and computes the keyed hash (HMAC-SHA256 of `<challengeId>:<secret>`, keyed with `AUTH_SECRET`)
   that is stored in place of either secret.
@@ -28,7 +31,7 @@ Passkeys (WebAuthn, via `@simplewebauthn/server`):
 
 - `webauthn-config.ts`: `webauthnRelyingParty()` (from `WEBAUTHN_RP_ID`; null when unset) and
   `passkeysAvailableForHost(host)` and `passkeysAvailable(request)`: switch on, RP set and the `Host` (port stripped) equal to the RP ID. Routes use the second; pages pass `headers().get('host')` to the first and hand the boolean to client components.
-  Every passkey route answers 404 otherwise, so a preview or beta host never registers a credential.
+  Other hosts get 404. Beta can register credentials only for its own configured host.
 - `passkey-repo.ts`: `"Passkey"` and `"WebAuthnChallenge"` rows. Public keys are bytea and counters bigint in
   the table, `Uint8Array` and `number` at this boundary. A challenge is consumed by one conditional `UPDATE`
   (single use, five minutes) and is bound to its purpose and, for registration, the account.

@@ -102,17 +102,6 @@ describe('UserRepo email synchronization', () => {
         queryMock.mockReset();
     });
 
-    it('getUserEmail shows the confirmed email, else the Tesla one', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [{ email: 'test@example.com' }] });
-        const repo = new UserRepo();
-        const email = await repo.getUserEmail('user-123');
-        expect(email).toBe('test@example.com');
-        expect(queryMock).toHaveBeenCalledWith(
-            'SELECT COALESCE(email, tesla_email) AS email FROM "User" WHERE id = $1',
-            ['user-123']
-        );
-    });
-
     it('has no way to write User.email outside the confirmation flow', () => {
         expect('updateUserEmail' in new UserRepo()).toBe(false);
     });
@@ -260,6 +249,8 @@ describe('UserRepo new commands', () => {
         expect(queryMock.mock.calls[0][0]).toContain('ON CONFLICT (id) DO UPDATE');
         const params = queryMock.mock.calls[0][1];
         expect(queryMock.mock.calls[0][0]).toContain('refresh_token_fp');
+        // A leftover unverified User.email (an old instance's write) is cleared on login.
+        expect(queryMock.mock.calls[0][0]).toMatch(/email = CASE WHEN "User"\.email_verified_at IS NULL THEN NULL ELSE "User"\.email END/);
         expect(params.slice(0, 2)).toEqual(['u1', 'a@b.c']);
         expect(isEncryptedToken(params[2])).toBe(true);
         expect(isEncryptedToken(params[3])).toBe(true);

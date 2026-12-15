@@ -61,14 +61,13 @@ describe('POST /api/auth/email/verify', () => {
     });
 
     it('verify with the right code sets site_auth and returns the saved callback', async () => {
-        const response = await POST(post({ challengeId: ID, code: '123 456' }, 'email_callback=%2Fdashboard; email_challenge=x'));
+        const response = await POST(post({ challengeId: ID, code: '123 456' }, 'email_callback=%2Fdashboard'));
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ next: '/dashboard' });
         expect(mocks.checkAuthRateLimit).toHaveBeenCalledWith('verify_per_ip', '203.0.113.9');
         expect(mocks.consumeEmailChallenge).toHaveBeenCalledWith(ID, { kind: 'code', secret: '123456' }, 'sign_in');
         expect(mocks.accountForConfirmedEmail).toHaveBeenCalledWith(ADDRESS);
         expect(mocks.issueWebSession).toHaveBeenCalledWith('u1', expect.any(Request), 'email');
-        expect(response.cookies.get('email_challenge')?.maxAge).toBe(0);
         expect(response.cookies.get('email_callback')?.maxAge).toBe(0);
     });
 
@@ -96,6 +95,7 @@ describe('POST /api/auth/email/verify', () => {
         mocks.consumeEmailChallenge.mockResolvedValue({ ok: false, reason: 'unknown' });
         const response = await POST(post({ challengeId: ID, code: '123456' }));
         expect(await response.json()).toEqual({ error: 'expired' });
+        expect(response.cookies.get('email_callback')?.maxAge).toBe(0);
         expect(JSON.stringify(mocks.logEvent.mock.calls)).toContain('unknown');
     });
 
@@ -104,7 +104,40 @@ describe('POST /api/auth/email/verify', () => {
         const response = await POST(post({ challengeId: ID, code: '123456' }));
         expect(response.status).toBe(400);
         expect(await response.json()).toEqual({ error: 'expired' });
+        expect(response.cookies.get('email_callback')?.maxAge).toBe(0);
         expect(mocks.issueWebSession).not.toHaveBeenCalled();
+    });
+
+    it('returns 403 for a cross-origin POST before any other work', async () => {
+        const request = new NextRequest('https://app.example.com/api/auth/email/verify', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', origin: 'https://evil.example', 'x-real-ip': '203.0.113.9' },
+            body: JSON.stringify({ challengeId: ID, code: '123456' }),
+        });
+        const response = await POST(request);
+        expect(response.status).toBe(403);
+        expect(await response.json()).toEqual({ error: 'forbidden' });
+        expect(mocks.checkAuthRateLimit).not.toHaveBeenCalled();
+        expect(mocks.consumeEmailChallenge).not.toHaveBeenCalled();
+    });
+
+    it.each(['expired', 'too_many_attempts', 'used', 'unknown'])('clears the callback cookie when the challenge is %s', async (reason) => {
+        mocks.consumeEmailChallenge.mockResolvedValue({ ok: false, reason });
+        const response = await POST(post({ challengeId: ID, code: '123456' }, 'email_callback=%2Fdashboard'));
+        expect(response.status).toBe(400);
+        expect(response.cookies.get('email_callback')?.maxAge).toBe(0);
+    });
+
+    it('refuses an inactive Tesla match even if the account is reactivated later', async () => {
+        mocks.accountForConfirmedEmail.mockResolvedValue({ userId: 'u-inactive', match: 'inactive' });
+        const response = await POST(post({ challengeId: ID, code: '123456' }));
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: 'expired' });
+        expect(response.cookies.get('email_callback')?.maxAge).toBe(0);
+        expect(mocks.isActive).not.toHaveBeenCalled();
+        expect(mocks.issueWebSession).not.toHaveBeenCalled();
+        expect(JSON.stringify(mocks.logEvent.mock.calls)).toContain('inactive_account');
+        expect(JSON.stringify(mocks.logEvent.mock.calls)).not.toContain(ADDRESS);
     });
 
     it('refuses an inactive or missing account', async () => {
@@ -112,6 +145,7 @@ describe('POST /api/auth/email/verify', () => {
         const response = await POST(post({ challengeId: ID, code: '123456' }));
         expect(response.status).toBe(400);
         expect(await response.json()).toEqual({ error: 'expired' });
+        expect(response.cookies.get('email_callback')?.maxAge).toBe(0);
         expect(mocks.issueWebSession).not.toHaveBeenCalled();
     });
 
@@ -119,6 +153,7 @@ describe('POST /api/auth/email/verify', () => {
         mocks.checkAuthRateLimit.mockResolvedValue({ allowed: false, reason: 'rate_limited', retryAfterSeconds: 60 });
         const response = await POST(post({ challengeId: ID, code: '123456' }));
         expect(response.status).toBe(429);
+        expect(await response.json()).toMatchObject({ error: 'retry_later', reason: 'rate_limited' });
         expect(mocks.consumeEmailChallenge).not.toHaveBeenCalled();
     });
 

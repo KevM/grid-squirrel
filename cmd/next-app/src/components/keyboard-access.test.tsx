@@ -134,7 +134,7 @@ describe('everything stays in the tab order', () => {
         ['sign-in email', <EmailSignInForm key="sa2" passkeysAvailable />],
         ['passkey offer', <PasskeyOffer key="po2" next="/account" />],
         ['passkey list', <PasskeyList key="pl2" initialPasskeys={[{ id: 'p', createdAt: '2026-11-02T12:00:00.000Z', lastUsedAt: null }]} />],
-        ['sign-in code', <CodeField key="sc" onComplete={noop} />],
+        ['sign-in code', <CodeField key="sc" label="Sign-in code" onComplete={noop} />],
         ['sign-in link', <EmailLinkConfirm key="sl2" challengeId="c" token="t" />],
         ...rateEditors,
     ])('Safari tabs to every control in the %s', (_name, element) => {

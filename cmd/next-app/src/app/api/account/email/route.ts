@@ -45,7 +45,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     switch (result.status) {
         case 'invalid_email': return json({ error: 'invalid_email' }, 400);
         case 'unavailable': return json({ error: 'temporarily_unavailable' }, 503);
-        case 'retry_later': return json({ error: 'retry_later', retryAfter: result.retryAfter.toISOString() }, 429);
+        case 'retry_later': return json({ error: 'retry_later', reason: result.reason, retryAfter: result.retryAfter.toISOString() }, 429);
         case 'sent': return json({ challengeId: result.challengeId });
     }
 }

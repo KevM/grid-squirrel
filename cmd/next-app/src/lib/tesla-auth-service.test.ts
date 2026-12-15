@@ -1365,6 +1365,7 @@ describe('TeslaAuthService', () => {
             verifyIdToken
         });
 
+        const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
         const result = await service.handleTeslaCallback({
             code: 'auth_code_xyz',
             state: 'valid_state',
@@ -1373,6 +1374,9 @@ describe('TeslaAuthService', () => {
             callbackUrl: 'http://localhost/callback'
         });
 
+        const messages = JSON.stringify(log.mock.calls);
+        log.mockRestore();
+        expect(messages).not.toContain('user@example.com');
         expect(result.status).toBe('success');
         if (result.status === 'success') {
             expect(result.userId).toBe('user@example.com');

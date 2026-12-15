@@ -34,7 +34,7 @@ describe('/sign-in', () => {
     it('shows the quota message with the time when the first send is rate limited', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         const retryAfter = '2026-12-14T18:30:00.000Z';
-        vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'retry_later', retryAfter }), { status: 429 })));
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'retry_later', reason: 'quota', retryAfter }), { status: 429 })));
 
         render(await SignInPage({ searchParams: Promise.resolve({ email: '' }) }));
         fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'owner@example.com' } });

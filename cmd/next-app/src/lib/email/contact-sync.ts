@@ -22,6 +22,12 @@ export interface ContactSyncPlan {
     remove: string[];
 }
 
+export class ContactRemovalsBlocked extends Error {
+    constructor(readonly segmentSize: number, readonly plannedRemovals: number) {
+        super('email.contact-sync.removals-blocked');
+    }
+}
+
 export interface ContactSyncDeps {
     listConfirmedEmails(): Promise<string[]>;
     listSegmentContacts(): Promise<SegmentContact[]>;
@@ -51,6 +57,11 @@ export function planContactSync(
     const remove = existing
         .filter((contact) => !wanted.has(normalize(contact.email)))
         .map((contact) => contact.id);
+
+    // A wrong database or segment could otherwise erase most of the audience.
+    if (existing.length > 10 && remove.length > existing.length / 2) {
+        throw new ContactRemovalsBlocked(existing.length, remove.length);
+    }
 
     return { add, remove };
 }

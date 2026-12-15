@@ -711,7 +711,7 @@ export class TeslaAuthService {
             }
             if (existing.id !== candidateId) {
                 console.log('[TeslaAuthService] Reconciled login to existing user account by email:', {
-                    email: userEmail, existingUserId: existing.id, stage,
+                    existingAccountId: accountFingerprint(existing.id), stage,
                 });
             }
             return { userId: existing.id };
@@ -766,10 +766,7 @@ export class TeslaAuthService {
 
             // Consistency check 1: If unverified id_token has an email claim, require case-insensitive match with userInfo.email
             if (decoded.email && decoded.email.toLowerCase() !== userEmail.toLowerCase()) {
-                console.error('[TeslaAuthService] Fallback auth failed: decoded.email mismatch with userInfo.email', {
-                    decodedEmail: decoded.email,
-                    userInfoEmail: userEmail
-                });
+                console.error('[TeslaAuthService] Fallback auth failed: decoded.email mismatch with userInfo.email');
                 return { status: 'invalid-id-token' };
             }
 
@@ -885,8 +882,7 @@ export class TeslaAuthService {
                 if ('conflict' in reconciled) return reconciled.conflict;
                 if (reconciled.userId === userId) throw err;
                 console.warn('[TeslaAuthService] Upsert hit a unique violation; adopting existing account:', {
-                    email: userEmail,
-                    existingUserId: reconciled.userId
+                    existingAccountId: accountFingerprint(reconciled.userId)
                 });
                 userId = reconciled.userId;
                 persisted = await persistCredentials(userId);
@@ -968,7 +964,7 @@ export class TeslaAuthService {
                     await importer.ensureSite(siteId);
                     await siteRepo.assignSiteToUser(siteId, userId);
                     siteIds.push(siteId);
-                    console.log(`[TeslaAuthService] Linked site ${siteId} to User ${userId}.`);
+                    console.log(`[TeslaAuthService] Linked site ${siteId} to account ${accountFingerprint(userId)}.`);
                 } catch (err) {
                     console.error(`[TeslaAuthService] Failed to import/assign site ${siteId}:`, err);
                     logEvent('warn', 'tesla.sign-in.site-assign-failed', {

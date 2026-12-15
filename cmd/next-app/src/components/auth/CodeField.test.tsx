@@ -8,7 +8,7 @@ afterEach(cleanup);
 
 describe('CodeField', () => {
     it('renders one input with autocomplete one-time-code, inputmode numeric, pattern \\d{6}', () => {
-        render(<CodeField onComplete={vi.fn()} />);
+        render(<CodeField label="Sign-in code" onComplete={vi.fn()} />);
         const input = screen.getByLabelText('Sign-in code');
         expect(screen.getAllByRole('textbox')).toHaveLength(1);
         expect(input.getAttribute('type')).toBe('text');
@@ -21,7 +21,7 @@ describe('CodeField', () => {
 
     it('pasting \'123 456\' or \'123-456\' submits 123456 once', () => {
         const onComplete = vi.fn();
-        render(<CodeField onComplete={onComplete} />);
+        render(<CodeField label="Sign-in code" onComplete={onComplete} />);
         const input = screen.getByLabelText('Sign-in code') as HTMLInputElement;
 
         fireEvent.paste(input, { clipboardData: { getData: () => '123 456' } });
@@ -31,7 +31,7 @@ describe('CodeField', () => {
 
         cleanup();
         const second = vi.fn();
-        render(<CodeField onComplete={second} />);
+        render(<CodeField label="Sign-in code" onComplete={second} />);
         fireEvent.paste(screen.getByLabelText('Sign-in code'), { clipboardData: { getData: () => '123-456' } });
         expect(second).toHaveBeenCalledTimes(1);
         expect(second).toHaveBeenCalledWith('123456');
@@ -39,7 +39,7 @@ describe('CodeField', () => {
 
     it('typing six digits submits once, and strips non-digits as typed', () => {
         const onComplete = vi.fn();
-        render(<CodeField onComplete={onComplete} />);
+        render(<CodeField label="Sign-in code" onComplete={onComplete} />);
         const input = screen.getByLabelText('Sign-in code') as HTMLInputElement;
         fireEvent.change(input, { target: { value: '12a3' } });
         expect(input.value).toBe('123');
