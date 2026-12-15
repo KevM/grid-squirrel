@@ -45,7 +45,7 @@ Beta setup (before testing the branch):
 - [x] Turn the move on: Preview env `NEXT_PUBLIC_APP_URL=https://beta.gridsquirrel.app`, `LEGACY_APP_URL=https://pwusagebeta.fm.rodeo`, `WEBAUTHN_RP_ID=beta.gridsquirrel.app`, then re-run CI (it aliases both beta hosts; a dashboard redeploy alone moves neither alias).
 - [ ] On beta also check: sign out on the new host, then visit the old host and it stays signed out; start a Tesla sign-in just before the env flip completes and it still finishes; restore two old-host tabs together and both land signed in.
 - [ ] Profile page: when Tesla refuses the stored tokens (e.g. 412 from an unregistered app), "Tesla Profile Error" offers no way out. Add a "Reconnect Tesla" action (`/login?callback=/profile`). Seen on beta 2026-12-15.
-- [ ] Try it end to end on beta (done 2026-12-15: carry-over from the old host, Tesla connect on the new host, passkeys on the new host, a new AI app connection; left: iOS sign-in, an AI app connected before the move refreshing): carry-over from the old host, passkeys on the new host, Tesla connect, TRMNL "Confirm your email" screen, iOS sign-in through `/login` forwarding, a connected AI app refreshing its token.
+- [ ] Try it end to end on beta (done 2026-12-15: carry-over from the old host, Tesla connect on the new host, passkeys on the new host, a new AI app connection, iOS sign-in through the old host's `/login` forwarding; left: an AI app connected before the move refreshing): carry-over from the old host, passkeys on the new host, Tesla connect, TRMNL "Confirm your email" screen, iOS sign-in through `/login` forwarding, a connected AI app refreshing its token.
 
 Production launch (piece 6):
 
