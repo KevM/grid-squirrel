@@ -13,9 +13,30 @@ Outbound email for sign-in codes, email change confirmations, and occasional ann
 | --- | --- | --- |
 | `RESEND_API_KEY` | Vercel Production and Preview | Sending-only, domain-restricted key. The only Resend key on Vercel. A full-access key never goes on Vercel. |
 | `RESEND_WEBHOOK_SECRET` | Vercel Production only | Signing secret of the Resend webhook below. Beta sends too little to need one. Unset means the endpoint answers 503, so Resend retries. |
+| `RESEND_FULL_ACCESS_KEY` | GitHub Actions secret only | Full-access key for the contact sync. Never on Vercel. |
+| `RESEND_SEGMENT_ID` | GitHub Actions secret only | Id of the "Grid Squirrel users" segment the sync fills. |
 | `EMAIL_ALLOWLIST` | Vercel Preview, local `.env` | Comma-separated addresses. Non-production only. |
 
 Production is `VERCEL_ENV === 'production'`. Beta runs as `preview`. Local and CI have no `VERCEL_ENV`, so they count as non-production.
+
+## Sign-in email
+
+`src/lib/accounts/sign-in-email.ts` builds the sign-in and email-change messages (flow: `Authentication.md`
+"Emailed sign-in and passkeys"). The subject is `Your Grid Squirrel sign-in code is 123456` (or
+`confirmation code`). The plain text opens with the same sentence, then the instruction and link, the 15-minute
+expiry line, and closes with `@<host> #<code>`, the format Apple Mail and Safari read for one-time-code
+autofill. The HTML repeats those lines as paragraphs. The notice to the old address after a change never
+names the new address. Codes are not logged; see "Logging".
+
+## Contact sync
+
+A daily GitHub workflow (`.github/workflows/sync-resend-contacts.yml`, 10:17 UTC, also runnable by hand) runs
+`scripts/sync-resend-contacts.ts`. It reads confirmed addresses of active accounts from the production
+database and makes the "Grid Squirrel users" segment match: new addresses are added, and a contact whose
+account is gone is deleted, even if it had unsubscribed (a deleted account leaves nothing behind). A contact
+that stays is never touched, so its unsubscribed state is kept. It prints counts only (`added`, `removed`,
+`kept`, `failed`). Needs the `RESEND_FULL_ACCESS_KEY`, `RESEND_SEGMENT_ID` and `DATABASE_URL` secrets. Logic and
+tests: `src/lib/email/contact-sync.ts`.
 
 ## Why non-production uses an allowlist
 

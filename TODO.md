@@ -6,6 +6,14 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## Accounts: emailed sign-in and passkeys, manual steps (2026-12-15, branch `feat-accounts`)
+
+Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after merge:
+
+- [ ] Vercel Preview env: `ACCOUNTS_SIGN_IN=on`, `WEBAUTHN_RP_ID=pwusagebeta.fm.rodeo`, and `EMAIL_ALLOWLIST` with the testers' addresses. Then redeploy beta.
+- [ ] Resend: create a segment "Grid Squirrel users". GitHub secrets: `RESEND_FULL_ACCESS_KEY` (a full-access key, GitHub only) and `RESEND_SEGMENT_ID`. Run the "Sync Resend contacts" workflow once by hand.
+- [ ] Production stays off: set nothing there until piece 6. At launch, also create the three account monitors in `docs/operations/observability.md`.
+
 ## Second Tesla app (Grid Squirrel) setup and old app retirement (2026-12-14)
 
 Code is in place (`Authentication.md` "Two Tesla apps"); these manual steps remain:

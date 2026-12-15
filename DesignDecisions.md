@@ -798,3 +798,26 @@ visibility changes. Smart Shift and Estimated Bill stay server-evaluated because
 (`lib/pwusage-core-wasm.ts`) uses `node:wasi` and month-so-far bills stay server-authoritative
 (§2, §6). Design:
 [modular API and SiteStore](docs/plans/2026-12-02-modular-api-and-site-store-design.md).
+
+## Accounts: `tesla_email` apart from `User.email`, and sign-in links that need a button
+
+**Two email columns.** `User.email` is an address the person proved they own (always with
+`email_verified_at`); `User.tesla_email` is whatever Tesla's profile said. They were one column, and
+that made an unproven address a login key: anyone who could set a profile email on a Tesla account would
+match, or collide with, an emailed sign-in. Tesla sign-in therefore writes only `tesla_email`, TRMNL no
+longer fills the account email, and emailed sign-in confirms `User.email` when the address matches an
+unconfirmed `tesla_email` (one guarded `UPDATE`). Display uses `COALESCE(email, tesla_email)`. Merging
+the columns again would reintroduce unverified-address account takeover. Rules: `Authentication.md`
+"Emailed sign-in and passkeys".
+
+**The link page needs a button press.** A sign-in link is consumed only by a `POST` from a button on
+`/sign-in/link`, never by merely opening the URL. Mail scanners, link previews and prefetching open every
+link in a message; a link that signed in on `GET` would be spent (or, worse, sign in the scanner) before the
+person sees it. The page also lets the link be opened on a different device than the one that asked, which
+is why the challenge, not a cookie, carries the proof. The code beside the link is the same challenge, so
+using either one makes the other read as used.
+
+**Contact deletion.** The daily Resend sync deletes a contact whose account is gone, opt-out included,
+and never changes the unsubscribed state of a contact that stays. A deleted account leaves nothing behind
+(user decision, 2026-12-15); the cost is that an address that unsubscribed and later deletes its account
+loses its opt-out record, which is acceptable because announcements go only to existing accounts.

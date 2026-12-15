@@ -604,6 +604,57 @@ Resolution: enroll the passkey at
 Nothing in this app needs to change; the failure happens entirely on Tesla's
 origin before our callback runs.
 
+## Emailed sign-in and passkeys
+
+An account can sign in without Tesla: an emailed link or code, then optionally a passkey. Code:
+`src/lib/accounts/` (see its [README](cmd/next-app/src/lib/accounts/README.md)), routes under
+`/api/auth/email`, `/api/auth/passkey` and `/api/account`.
+
+**Switch.** `ACCOUNTS_SIGN_IN=on` turns the feature on, read on every call. Off, `/sign-in`, `/account` and
+every route above answer 404. Production stays off until launch. Tesla sign-in is unaffected either way.
+
+**Challenge.** `POST /api/auth/email/start` emails one link and one six-digit code for the same challenge.
+Valid 15 minutes, single use (one conditional `UPDATE`). Both secrets are stored only as HMAC-SHA256
+hashes keyed with `AUTH_SECRET`. Five wrong codes end the challenge; the count is taken atomically under
+the row lock. The link opens `/sign-in/link`, which waits for a button press before it consumes anything
+(why: `DesignDecisions.md` "Accounts: `tesla_email` apart from `User.email`, and sign-in links that need a button"). An `email_change` challenge carries
+`&p=change` in its link, and each verify route consumes only its own purpose; the other purpose reads as
+unknown and is left untouched.
+
+**Limits** (fixed one-hour windows, counted per hashed subject in `"AuthRateLimit"`; `src/lib/auth-rate-limit.ts`):
+5 sign-in or change emails per address, 20 per IP, 30 code checks per IP, 60 passkey sign-in option
+requests per IP. Over a limit answers 429 with a retry time. A database error fails closed (503); a
+missing table (deploy before migration) is allowed. Send results never reveal whether an address can
+receive mail: a suppressed or failed send still reports `sent`.
+
+**Account matching** (`accountForConfirmedEmail`). A verified address signs in to, in order: the account whose
+`User.email` is that address; the account with no confirmed email whose `tesla_email` equals it (one
+guarded `UPDATE`, so it becomes confirmed); otherwise a new empty account. An inactive account gets no session.
+
+**Email columns.** `User.email` holds only a confirmed address (with `email_verified_at`). `User.tesla_email`
+is the Tesla profile email, written only by Tesla sign-in; TRMNL no longer fills the account email. Anything
+that shows an address uses `COALESCE(email, tesla_email)`. Account verification (`check-users`) skips
+accounts that never had Tesla (no token, no subject, no `tesla_email`, no sites). See "Email uniqueness".
+
+**Sessions.** Every web sign-in (Tesla, email, passkey) goes through `issueWebSession` in
+`src/lib/web-session.ts`, which sets the `site_auth` cookie and logs `auth.session.issued`. The 90-day
+absolute cap and sliding refresh in "Session refresh behavior" apply to all. The Tesla callback signs with
+that login's own sites and roles; an account with no sites is valid for email and passkey sign-in. The
+post-sign-in `next` path must pass `sameSitePath` (`src/lib/safe-path.ts`).
+
+**Passkeys** (WebAuthn, `@simplewebauthn/server`). User verification is required. Available only when
+`ACCOUNTS_SIGN_IN=on`, `WEBAUTHN_RP_ID` is set and the request host equals it, so beta and preview hosts
+never register a credential; otherwise the passkey routes answer 404 and the UI is absent. Credentials are
+bound to the RP ID (beta: its own host; production: the launch host). Only an account with a confirmed email
+can register one. We store the public key, counter and dates, never a secret. Sign-in failures (unknown
+credential, bad challenge, bad signature, unusable account) look identical to the client; the cause is only
+in the `auth.passkey.failed` event. Passkeys can be removed on `/account`; email sign-in keeps working.
+
+**Email change.** A signed-in account requests a change; the code goes to the new address, and on success the
+old address gets a notice that does not name the new one.
+
+Events and monitors: [`docs/operations/observability.md`](docs/operations/observability.md).
+
 ## Workflow 2: Trmnl Install and Configuration
 
 Installation access and refresh tokens use AES-256-GCM with `TOKEN_ENCRYPTION_KEYS`;
