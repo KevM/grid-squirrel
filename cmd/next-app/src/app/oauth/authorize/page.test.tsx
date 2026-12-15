@@ -70,6 +70,15 @@ describe('/oauth/authorize sign-in', () => {
         expect(document.querySelector('a[href^="/sign-in?callback="]')).not.toBeNull();
     });
 
+    it('shows the email card, never Tesla, when the user vanishes after the gate check', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        h.reason.mockResolvedValue(null);
+        await renderPage();
+
+        expect(document.querySelector('a[href^="/sign-in?callback="]')).not.toBeNull();
+        expect(document.querySelector('a[href^="/login"]')).toBeNull();
+    });
+
     it('asks for a confirmed email when the account has none', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         h.user.mockResolvedValue({ id: 'u1' });

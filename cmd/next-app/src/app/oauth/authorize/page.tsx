@@ -131,37 +131,40 @@ export default async function OAuthAuthorizePage({
         scope: scopeParam ?? undefined,
     });
 
+    const emailCard = (
+        <PageShell maxWidth="md">
+            <PageHeader title="Connect to Grid Squirrel" titleTag="h1" />
+            <Card>
+                <CardHeader>
+                    <CardTitle>Sign in to connect {client.clientName}</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                    <ClientIdentityNotice identity={identity} />
+                    <P>
+                        Sign in with your email, then choose which home to share. Grid Squirrel reads your Powerwall energy data and rate plan.
+                    </P>
+                    <Link
+                        tabIndex={0}
+                        href={`/sign-in?callback=${encodeURIComponent(authorizePath)}`}
+                        className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+                    >
+                        Sign in with email
+                    </Link>
+                </CardContent>
+            </Card>
+        </PageShell>
+    );
+
     if (accountsSignInEnabled()) {
         const reason = await resolveReauthReason();
         if (reason === 'signed-out' || reason === 'session-expired') {
-            return (
-                <PageShell maxWidth="md">
-                    <PageHeader title="Connect to Grid Squirrel" titleTag="h1" />
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Sign in to connect {client.clientName}</CardTitle>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <ClientIdentityNotice identity={identity} />
-                            <P>
-                                Sign in with your email, then choose which home to share. Grid Squirrel reads your Powerwall energy data and rate plan.
-                            </P>
-                            <Link
-                                tabIndex={0}
-                                href={`/sign-in?callback=${encodeURIComponent(authorizePath)}`}
-                                className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-                            >
-                                Sign in with email
-                            </Link>
-                        </CardContent>
-                    </Card>
-                </PageShell>
-            );
+            return emailCard;
         }
         if (reason) return <SignInRequired reason={reason} callbackPath={authorizePath} />;
     }
 
     const user = await getCurrentUser();
+    if (!user && accountsSignInEnabled()) return emailCard;
     if (!user) {
         return (
             <PageShell maxWidth="md">

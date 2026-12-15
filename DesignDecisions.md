@@ -834,7 +834,9 @@ This is a stopgap for Tesla only. A future provider (Enphase, FranklinWH) must g
 table so several accounts can share one provider login, with site membership going through it; do not copy
 the columns-on-`User` shape.
 
-**Folds only go into unclaimed accounts.** When a Tesla login already has an account with no confirmed
-email, the signed-in empty account absorbs it. Folding into a confirmed account would let anyone who
-controls a Tesla login take over the account that proved ownership of an email, and would silently merge
-two people's data. An unclaimed account has no proof of ownership to lose.
+**Folds only into unclaimed accounts, and only from empty ones.** When a signed-in empty account connects a
+Tesla login that resolves to an account with no confirmed email, the empty account folds into that one: its
+email, passkeys and WebAuthn handle move over and it is deleted. Folding into a confirmed account would let
+anyone who controls a Tesla login take over the account that proved ownership of an email, and would silently
+merge two people's data. An unclaimed account has no proof of ownership to lose, and an empty one has nothing
+to lose by being deleted.

@@ -682,16 +682,30 @@ probes call it too, so counts are approximate. Off, only `tesla-reconnect` (and 
 `/oauth/authorize` shows an email card (`/sign-in?callback=<authorize path>`) when signed out or expired, and
 `SignInRequired` for the other reasons; off, it keeps "Continue with Tesla".
 
-**Connect, fold, refuse.** The Tesla callback with a signed-in account (`provider-connect.ts`,
-`account-fold.ts`) connects the login to that account when it is unowned; folds an unclaimed (no confirmed
-email) account holding that login into the signed-in empty account; and refuses otherwise (login owned by a
-confirmed account, signed-in account not empty, Tesla-side account inactive). A refusal keeps the signed-in
-session and shows a notice (`connect-notice-cookie.ts`). With the switch on, a Tesla callback never creates
-an account on its own (`createAccount: false` when connecting).
+**Connect, fold, refuse.** A signed-in active web account H that completes the Tesla callback
+(`tesla-callback/route.ts`, `provider-connect.ts`, `account-fold.ts`) is "connecting". H is **empty** when it
+has no Tesla subject or refresh token and owns or created no rows in `SiteMember`, `Site.user_id`,
+`IntegrationCredential`, `OAuthGrant`, `TrmnlInstallation.installed_by_user_id`,
+`SiteCalendarSubscription.created_by_user_id` or `BatteryHoldActivity` (`getConnectAccountSummary`).
+`handleTeslaCallback` gets `createAccount: H.isEmpty`, then resolves the login to account L:
+- L is H: connected (`same`).
+- L is another active account with no confirmed email (unclaimed), and H is empty: **H folds into L**.
+  H's email, `email_verified_at`, `webauthn_user_handle` and passkeys move to L, H is deleted, and the session is
+  issued for L, so the account id changes. For an unowned login, an empty H makes a new subject-keyed L and folds into it.
+- Otherwise refused, and H keeps its session (and its id) on every refusal. A one-shot httpOnly notice cookie
+  (`connect-notice-cookie.ts`) carries the reason to `/account`: `owned_by_confirmed_account` (L has a confirmed
+  email; the notice carries its masked address, or none after a fold race lost to a claim),
+  `signed_in_account_not_empty` (H not empty; also a non-empty H gets `createAccount: false`, so an unowned login
+  resolves to `no-account`), `resolved_account_inactive`, `identity_conflict`, `no_energy_products`.
+  The fold rechecks under row locks: claimed maps to owned, inactive to resolved inactive, not-empty or missing
+  to signed-in not empty.
+Result events: `accounts.provider-connect.result` (fingerprints only).
 
-**Confirmation refusal.** Confirming an address equal to another account's `tesla_email` is refused
-(`tesla_email_of_other_account`); the same address on an unclaimed Tesla account folds it in
-`confirmEmailForAccount`. Rationale: `DesignDecisions.md` "One account per Tesla login (temporary)".
+**Confirmation.** `confirmEmailForAccount` refuses `tesla_email_of_other_account` only when another active account
+with no confirmed email has that address as its `tesla_email`. Separately, with the switch on, an empty active
+account that holds the address confirmed folds into the signed-in account when that account has no confirmed
+email; otherwise a confirmed holder gives `email_in_use`. Rationale: `DesignDecisions.md` "One account per Tesla
+login (temporary)".
 
 ## Workflow 2: Trmnl Install and Configuration
 
