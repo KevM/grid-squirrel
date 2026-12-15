@@ -150,7 +150,10 @@ Details:
 
 During the transition the old MCP address keeps working *(parent design left this to the builder; user agreed
 2026-12-15)*: `/api/mcp` accepts either `mcpServerUrl(NEXT_PUBLIC_APP_URL)` or `mcpServerUrl(LEGACY_APP_URL)` as
-the `resource`, and old-host OAuth discovery keeps answering. An app that reconnects picks up the new address.
+the `resource`, and old-host OAuth discovery keeps answering. The token endpoint and the consent decision accept
+the old resource too, and a refresh that omits `resource` matches whichever accepted resource the grant holds
+(found while planning: without this, every grant minted before the switch fails its next refresh). An app that
+reconnects picks up the new address.
 Removing the old resource is a launch follow-up.
 
 ### TRMNL email pause
