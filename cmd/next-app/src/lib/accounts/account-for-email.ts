@@ -93,7 +93,8 @@ async function otherAccountHasTeslaEmail(userId: string, email: string): Promise
  * one has no confirmed email. Returns true when a fold happened and false when there was nothing to
  * fold; null when the address cannot be freed.
  */
-async function foldEmptyHolder(userId: string, email: string): Promise<boolean | null> {
+/** True after a fold, false with no holder, null to refuse (`email_in_use`); throws `account not found` for a revoked session. */
+async function foldEmptyHolder(userId: string, email: string, sessionVersion: number): Promise<boolean | null> {
     const { rows } = await pool.query<{ id: string }>(
         `SELECT id FROM "User" WHERE id <> $1 AND LOWER(email) = LOWER($2) AND email_verified_at IS NOT NULL LIMIT 1`,
         [userId, email]);
@@ -101,7 +102,8 @@ async function foldEmptyHolder(userId: string, email: string): Promise<boolean |
     if (!accountsSignInEnabled()) return null;
     const [holder, own] = await Promise.all([getConnectAccountSummary(rows[0].id), getConnectAccountSummary(userId)]);
     if (!holder?.isEmpty || !holder.isActive || !own || own.confirmedEmail) return null;
-    const folded = await foldEmptyAccount({ from: holder.id, into: userId });
+    const folded = await foldEmptyAccount({ from: holder.id, into: userId, expectedIntoSessionVersion: sessionVersion });
+    if (!folded.ok && folded.reason === 'stale_session') throw new Error('account not found');
     return folded.ok ? true : null;
 }
 
@@ -113,7 +115,7 @@ async function foldEmptyHolder(userId: string, email: string): Promise<boolean |
 export async function confirmEmailForAccount(userId: string, address: string, sessionVersion: number): Promise<ConfirmEmailResult> {
     const email = normalizeEmailAddress(address);
     if (await otherAccountHasTeslaEmail(userId, email)) return { ok: false, reason: 'tesla_email_of_other_account' };
-    const folded = await foldEmptyHolder(userId, email);
+    const folded = await foldEmptyHolder(userId, email, sessionVersion);
     if (folded === null) return { ok: false, reason: 'email_in_use' };
     try {
         const { rows } = await pool.query<{ previous_email: string | null }>(`

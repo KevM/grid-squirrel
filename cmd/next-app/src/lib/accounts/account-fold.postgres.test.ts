@@ -101,6 +101,15 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account fold against 
         expect(await snapshot()).toEqual(before);
     });
 
+    it("refuses 'stale_session' when the target's session_version moved on, and changes nothing", async () => {
+        await pool.query(`UPDATE "User" SET session_version = 2 WHERE id = 'l'`);
+        const before = await snapshot();
+
+        expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedIntoSessionVersion: 1 })).toEqual({ ok: false, reason: 'stale_session' });
+        expect(await snapshot()).toEqual(before);
+        expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedIntoSessionVersion: 2 })).toEqual({ ok: true });
+    });
+
     it("refuses 'missing' when either account does not exist", async () => {
         expect(await foldEmptyAccount({ from: 'gone', into: 'l' })).toEqual({ ok: false, reason: 'missing' });
         expect(await foldEmptyAccount({ from: 'h', into: 'gone' })).toEqual({ ok: false, reason: 'missing' });

@@ -204,6 +204,16 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
             expect((await pool.query('SELECT user_id FROM "Passkey" WHERE id = \'pk1\'')).rows).toEqual([{ user_id: 'l' }]);
         });
 
+        it('a revoked session (stale session_version) folds nothing and keeps the empty account', async () => {
+            await pool.query(`INSERT INTO "User" (id, email, email_verified_at, webauthn_user_handle) VALUES ('h', 'h@example.com', now(), 'handle-h')`);
+            await pool.query(`INSERT INTO "User" (id, tesla_subject, refresh_token, session_version) VALUES ('l', 'sub-l', 'rt', 1)`);
+            await pool.query(`INSERT INTO "Passkey" (id, user_id, public_key) VALUES ('pk1', 'h', '\\x01')`);
+            await expect(confirmEmailForAccount('l', 'h@example.com', 0)).rejects.toThrow('account not found');
+            expect(await accountOf('h')).toMatchObject({ email: 'h@example.com' });
+            expect(await accountOf('l')).toMatchObject({ email: null });
+            expect((await pool.query('SELECT user_id FROM "Passkey" WHERE id = \'pk1\'')).rows).toEqual([{ user_id: 'h' }]);
+        });
+
         it('confirming an address confirmed by a non-empty account still returns email_in_use', async () => {
             await pool.query(`INSERT INTO "User" (id, email, email_verified_at, tesla_subject) VALUES ('h', 'h@example.com', now(), 'sub-h')`);
             await pool.query(`INSERT INTO "User" (id) VALUES ('l')`);

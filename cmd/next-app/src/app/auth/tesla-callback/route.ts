@@ -1,6 +1,6 @@
 import { accountFingerprint, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
-import { foldEmptyAccount, getConnectAccountSummary } from '@/lib/accounts/account-fold';
+import { foldEmptyAccount, getConnectAccountSummary, type FoldRefusal } from '@/lib/accounts/account-fold';
 import { clearConnectNotice, setConnectNotice, type ConnectNotice } from '@/lib/accounts/connect-notice-cookie';
 import { decideProviderConnect } from '@/lib/accounts/provider-connect';
 import { getCurrentSession } from '@/lib/auth-checks';
@@ -299,7 +299,7 @@ async function handleGET(request: NextRequest) {
     redirect(safeCallbackPath(savedCallback) ?? '/');
 }
 
-function foldRefusalReason(reason: 'not_empty' | 'claimed' | 'inactive' | 'missing'): ConnectNotice['reason'] {
+function foldRefusalReason(reason: FoldRefusal): ConnectNotice['reason'] {
     if (reason === 'claimed') return 'owned_by_confirmed_account';
     if (reason === 'inactive') return 'resolved_account_inactive';
     return 'signed_in_account_not_empty';

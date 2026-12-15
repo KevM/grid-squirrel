@@ -4,7 +4,7 @@ import { accountFingerprint, logEvent } from '@/lib/observability';
 import { beginTransaction, tryRollback } from '@/lib/pg-transaction';
 import type { ConnectAccountSummary } from './provider-connect';
 
-export type FoldRefusal = 'not_empty' | 'claimed' | 'inactive' | 'missing';
+export type FoldRefusal = 'not_empty' | 'claimed' | 'inactive' | 'missing' | 'stale_session';
 export type FoldResult = { ok: true } | { ok: false; reason: FoldRefusal };
 
 /**
@@ -56,15 +56,17 @@ export async function getConnectAccountSummary(userId: string): Promise<ConnectA
  * order (so two folds cannot deadlock) and every condition is rechecked under the lock; a refusal
  * changes nothing. The email and handle are cleared on `from` first because both are unique.
  */
-export async function foldEmptyAccount(input: { from: string; into: string }): Promise<FoldResult> {
-    const { from, into } = input;
+export async function foldEmptyAccount(
+    input: { from: string; into: string; expectedIntoSessionVersion?: number },
+): Promise<FoldResult> {
+    const { from, into, expectedIntoSessionVersion } = input;
     if (from === into) {
         throw new Error('foldEmptyAccount needs two different accounts');
     }
     const client = await pool.connect();
     let discardClient = false;
     try {
-        const result = await foldLocked(client, from, into);
+        const result = await foldLocked(client, from, into, expectedIntoSessionVersion);
         if (!result.ok) {
             logEvent('warn', 'accounts.fold.failed', {
                 stage: result.reason, account: accountFingerprint(from), resolvedAccount: accountFingerprint(into),
@@ -79,10 +81,12 @@ export async function foldEmptyAccount(input: { from: string; into: string }): P
     }
 }
 
-async function foldLocked(client: PoolClient, from: string, into: string): Promise<FoldResult> {
+async function foldLocked(
+    client: PoolClient, from: string, into: string, expectedIntoSessionVersion: number | undefined,
+): Promise<FoldResult> {
     await beginTransaction(client, 'ISOLATION LEVEL READ COMMITTED');
-    const { rows } = await client.query<SummaryRow & { webauthn_user_handle: string | null }>(
-        `SELECT u.id, u.is_active, u.email, u.email_verified_at, u.webauthn_user_handle, false AS is_empty
+    const { rows } = await client.query<SummaryRow & { webauthn_user_handle: string | null; session_version: number }>(
+        `SELECT u.id, u.is_active, u.email, u.email_verified_at, u.webauthn_user_handle, u.session_version, false AS is_empty
            FROM "User" u WHERE u.id = ANY($1::text[]) ORDER BY u.id FOR UPDATE OF u`, [[from, into]]);
     const source = rows.find(row => row.id === from);
     const target = rows.find(row => row.id === into);
@@ -93,7 +97,10 @@ async function foldLocked(client: PoolClient, from: string, into: string): Promi
             `SELECT ${IS_EMPTY_SQL} AS is_empty FROM "User" u WHERE u.id = $1`, [from]);
         source.is_empty = empty.rows[0]?.is_empty ?? false;
     }
-    const refusal = refusalFor(source, target);
+    // A caller acting for `into`'s session (an email confirmation) passes the version that session was
+    // validated at, so a sign-out everywhere that lands first stops the fold instead of racing it.
+    const stale = target && expectedIntoSessionVersion !== undefined && target.session_version !== expectedIntoSessionVersion;
+    const refusal = refusalFor(source, target) ?? (stale ? 'stale_session' : null);
     if (refusal || !source || !target) {
         await client.query('ROLLBACK');
         return { ok: false, reason: refusal ?? 'missing' };
