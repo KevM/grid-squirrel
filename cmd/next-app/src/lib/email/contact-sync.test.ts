@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { Resend } from 'resend';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     planContactSync,
+    resendContactDeps,
     syncResendContacts,
     type ContactSyncDeps,
 } from './contact-sync';
@@ -132,5 +134,72 @@ describe('syncResendContacts', () => {
         const result = await syncResendContacts(deps);
 
         expect(result).toEqual({ added: 0, removed: 0, kept: 0, failed: 1 });
+    });
+});
+
+describe('Resend contact requests', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+    });
+
+    function setup(...responses: Response[]) {
+        vi.useFakeTimers({ now: 0 });
+        const requests: { method: string; path: string; time: number }[] = [];
+        vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+            requests.push({ method: options.method ?? 'GET', path: new URL(url).pathname, time: Date.now() });
+            const response = responses.shift();
+            if (!response) throw new Error('Unexpected request');
+            return response;
+        });
+        return { requests, deps: resendContactDeps(new Resend('re_test'), 'users') };
+    }
+
+    const missing = () => Response.json({ name: 'not_found' }, { status: 404 });
+    const throttled = (seconds = 0) => Response.json({ name: 'rate_limit_exceeded' }, {
+        status: 429, headers: { 'retry-after': String(seconds) },
+    });
+
+    it('paces all pages, lookups, links, creations and deletions without updating existing opt-outs', async () => {
+        const { requests, deps } = setup(
+            Response.json({ data: [{ email: 'gone@example.com', id: 'gone' }], has_more: true }),
+            Response.json({ data: [], has_more: false }),
+            Response.json({ id: 'existing', unsubscribed: true }), Response.json({ id: 'users' }),
+            missing(), Response.json({ id: 'created' }), Response.json({ deleted: true }),
+        );
+        const result = syncResendContacts({
+            ...deps, listConfirmedEmails: async () => ['existing#1@example.com', 'new@example.com'],
+        });
+        await vi.runAllTimersAsync();
+        expect(await result).toEqual({ added: 2, removed: 1, failed: 0, kept: 0 });
+        expect(requests[2].path).toBe('/contacts/existing%231%40example.com');
+        expect(requests.map(r => r.time)).toEqual([0, 550, 1100, 1650, 2200, 2750, 3300]);
+        expect(requests.filter(r => r.method !== 'GET').map(r => r.path))
+            .toEqual(['/contacts/existing/segments/users', '/contacts', '/contacts/gone']);
+    });
+
+    it('retries the same request with backoff, respecting a longer Retry-After', async () => {
+        const { requests, deps } = setup(missing(), throttled(3), throttled(), Response.json({ id: 'created' }));
+        const result = deps.addContact('new@example.com');
+        await vi.runAllTimersAsync();
+        await result;
+        expect(requests.slice(1).map(r => [r.path, r.time]))
+            .toEqual([['/contacts', 550], ['/contacts', 3550], ['/contacts', 5550]]);
+    });
+
+    it('stops after two retries and never links after a failed create', async () => {
+        const { requests, deps } = setup(missing(), throttled(), throttled(), throttled());
+        const result = expect(deps.addContact('new@example.com')).rejects.toThrow('rate_limit_exceeded');
+        await vi.runAllTimersAsync();
+        await result;
+        expect(requests.slice(1).map(r => r.path)).toEqual(['/contacts', '/contacts', '/contacts']);
+    });
+
+    it('does not retry or redirect a non-rate-limit error', async () => {
+        const { requests, deps } = setup(missing(), Response.json({ name: 'internal_server_error' }, { status: 500 }));
+        const result = expect(deps.addContact('new@example.com')).rejects.toThrow('internal_server_error');
+        await vi.runAllTimersAsync();
+        await result;
+        expect(requests).toHaveLength(2);
     });
 });

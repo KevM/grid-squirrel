@@ -1,3 +1,5 @@
+import type { Resend } from 'resend';
+
 /**
  * Daily sync of confirmed account emails into one Resend segment.
  *
@@ -97,4 +99,55 @@ export async function syncResendContacts(deps: ContactSyncDeps): Promise<Contact
     }
 
     return result;
+}
+
+/** One pacing budget for the entire sequential sync, including page fetches and retries. */
+export function resendContactDeps(resend: Resend, segmentId: string): Omit<ContactSyncDeps, 'listConfirmedEmails'> {
+    let nextRequestAt = 0;
+    async function request<T extends { error: { name: string } | null; headers: Record<string, string> | null }>(
+        call: () => Promise<T>,
+    ): Promise<T> {
+        for (let attempt = 0; ; attempt++) {
+            const wait = nextRequestAt - Date.now();
+            if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+            nextRequestAt = Date.now() + 550;
+            const response = await call();
+            if (response.error?.name !== 'rate_limit_exceeded') return response;
+            const retryAfter = Number(response.headers?.['retry-after']) || 0;
+            nextRequestAt = Date.now() + 1000 * Math.max(2 ** attempt, retryAfter);
+            if (attempt === 2) return response;
+        }
+    }
+
+    const { contacts } = resend;
+    return {
+        async listSegmentContacts() {
+            const existing: SegmentContact[] = [];
+            let after: string | undefined;
+            for (;;) {
+                const { data, error } = await request(() => contacts.list({
+                    segmentId, limit: 100, ...(after ? { after } : {}),
+                }));
+                if (error) throw new Error(error.name);
+                for (const { email, id } of data.data) existing.push({ email, id });
+                if (!data.has_more) return existing;
+                if (data.data.length === 0) throw new Error('Incomplete contact page');
+                after = data.data[data.data.length - 1].id;
+            }
+        },
+        async addContact(email) {
+            // Only create a new contact on an explicit miss. Linking by ID preserves opt-outs.
+            // The SDK interpolates this value directly into the URL path.
+            const found = await request(() => contacts.get({ email: encodeURIComponent(email) }));
+            if (found.error && found.error.name !== 'not_found') throw new Error(found.error.name);
+            const { error } = found.data
+                ? await request(() => contacts.segments.add({ contactId: found.data.id, segmentId }))
+                : await request(() => contacts.create({ email, segments: [{ id: segmentId }] }));
+            if (error) throw new Error(error.name);
+        },
+        async removeContact(id) {
+            const { error } = await request(() => contacts.remove({ id }));
+            if (error) throw new Error(error.name);
+        },
+    };
 }

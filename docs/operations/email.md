@@ -38,6 +38,11 @@ that stays is never touched, so its unsubscribed state is kept. It prints counts
 `kept`, `failed`). Needs the `RESEND_FULL_ACCESS_KEY`, `RESEND_SEGMENT_ID` and `DATABASE_URL` secrets. Logic and
 tests: `src/lib/email/contact-sync.ts`.
 
+The sync spaces Resend calls at least 550 ms apart to leave capacity for sign-in emails. On
+`rate_limit_exceeded` it retries the same request twice, waiting one then two seconds or the longer
+`Retry-After` delay. For addresses missing from the segment, it looks up the contact first. Existing
+contacts join by ID and keep their subscription settings. Only a missing contact is created.
+
 If either Resend secret is missing, the workflow prints a notice and exits successfully without syncing.
 Once both are set, a missing `DATABASE_URL` fails the run. If the segment has more than 10 contacts and
 the sync would delete more than half, it fails before making any changes. Check the

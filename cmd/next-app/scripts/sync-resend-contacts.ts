@@ -14,11 +14,8 @@ import { pool } from '../src/lib/db';
 import {
     ContactRemovalsBlocked,
     syncResendContacts,
-    type ContactSyncDeps,
-    type SegmentContact,
+    resendContactDeps,
 } from '../src/lib/email/contact-sync';
-
-const PAGE_SIZE = 100;
 
 async function listConfirmedEmails(): Promise<string[]> {
     const { rows } = await pool.query<{ email: string }>(
@@ -28,53 +25,6 @@ async function listConfirmedEmails(): Promise<string[]> {
             AND is_active = true`,
     );
     return rows.map((row) => row.email);
-}
-
-function resendDeps(resend: Resend, segmentId: string): Omit<ContactSyncDeps, 'listConfirmedEmails'> {
-    return {
-        async listSegmentContacts(): Promise<SegmentContact[]> {
-            const contacts: SegmentContact[] = [];
-            let after: string | undefined;
-            for (;;) {
-                const { data, error } = await resend.contacts.list({
-                    segmentId,
-                    limit: PAGE_SIZE,
-                    ...(after ? { after } : {}),
-                });
-                if (error) {
-                    throw new Error(`contacts.list failed: ${error.name}`);
-                }
-                for (const contact of data.data) {
-                    contacts.push({ email: contact.email, id: contact.id });
-                }
-                if (!data.has_more || data.data.length === 0) {
-                    return contacts;
-                }
-                after = data.data[data.data.length - 1].id;
-            }
-        },
-        async addContact(email: string): Promise<void> {
-            const created = await resend.contacts.create({
-                email,
-                segments: [{ id: segmentId }],
-            });
-            if (!created.error) {
-                return;
-            }
-            // The contact may already exist in the account outside this segment.
-            // Adding it to the segment leaves its unsubscribed state alone.
-            const linked = await resend.contacts.segments.add({ email, segmentId });
-            if (linked.error) {
-                throw new Error(`contacts.segments.add failed: ${linked.error.name}`);
-            }
-        },
-        async removeContact(id: string): Promise<void> {
-            const { error } = await resend.contacts.remove({ id });
-            if (error) {
-                throw new Error(`contacts.remove failed: ${error.name}`);
-            }
-        },
-    };
 }
 
 async function main(): Promise<number> {
@@ -92,7 +42,7 @@ async function main(): Promise<number> {
     const resend = new Resend(key);
     const result = await syncResendContacts({
         listConfirmedEmails,
-        ...resendDeps(resend, segmentId),
+        ...resendContactDeps(resend, segmentId),
     });
 
     console.log(
