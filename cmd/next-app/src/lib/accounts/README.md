@@ -21,6 +21,11 @@ Server-side pieces of emailed sign-in and email change. The sign-in flow and its
   reads as `unknown` and leaves the challenge and attempt count untouched.
 - `parse-challenge-proof.ts`: reads `{ challengeId, code? | token? }` from a verify request body; shared by
   `/api/auth/email/verify` and `/api/account/email/verify`.
+- `session-carryover-repo.ts`: creates and claims `"SessionCarryover"` rows, the 60-second single-use codes
+  that carry a signed-in session to the new host. Only SHA-256 hashes of the code and nonce are stored.
+  A claim is one conditional `UPDATE`; when it matches nothing, a second read returns `used`, `expired` or `unknown`.
+  Creating a code also drops rows that expired more than a day ago. The table is in
+  `db-migrations/20261215134634_session_carryover.sql` (RLS on, no policy, `service_role` only).
 
 - `account-email-origin.ts` requires an HTTPS `NEXT_PUBLIC_APP_URL` for deployed account links.
   Local development can use the request origin.
