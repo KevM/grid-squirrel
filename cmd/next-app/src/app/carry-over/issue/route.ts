@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth-checks';
+import { verifySiteToken } from '@/lib/auth-jwt';
 import { carryoverNext, carryoverRedirect } from '@/lib/accounts/carry-over';
 import { createCarryover } from '@/lib/accounts/session-carryover-repo';
 import { canonicalAppOrigin, CARRY_OVER_FINISH_PATH, isLegacyHostRequest, legacyAppOrigin } from '@/lib/domain-move';
@@ -29,11 +30,17 @@ async function handleGET(request: NextRequest): Promise<NextResponse> {
         return carryoverRedirect(new URL(next, canonical));
     }
 
+    // The session was just validated, so its token verifies; the sid and sign-in time ride along.
+    const token = request.cookies.get('site_auth')?.value;
+    const decoded = token ? verifySiteToken(token) : null;
     const code = await createCarryover({
         userId: session.id,
         sessionVersion: session.sessionVersion,
         nonceHash: nonce,
         nextPath: next,
+        ...(decoded?.sid !== undefined && decoded.orig_iat !== undefined
+            ? { sessionId: decoded.sid, originalIat: decoded.orig_iat }
+            : {}),
     });
     logEvent('info', 'accounts.carryover.issued', { account: accountFingerprint(session.id) });
     const finish = new URL(CARRY_OVER_FINISH_PATH, canonical);

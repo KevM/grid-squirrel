@@ -100,6 +100,13 @@ describe('issueWebSession', () => {
         expect(verifySiteToken(issuedToken())).toMatchObject({ sub: 'user-1', sv: 3 });
     });
 
+    it('signs with the given session id and original issue time, so the sid and absolute cap carry over', async () => {
+        const originalIat = Math.floor(Date.now() / 1000) - 3 * 24 * 60 * 60;
+        await issueWebSession('user-1', new NextRequest('https://pwusage.test/login'), 'carry-over',
+            undefined, { continuingSessionVersion: 3, sessionId: 'old-host-sid', originalIat });
+        expect(verifySiteToken(issuedToken())).toMatchObject({ sid: 'old-host-sid', orig_iat: originalIat });
+    });
+
     it('never upgrades a revoked session: a version that moved on issues nothing', async () => {
         const issued = await issueWebSession('user-1', new NextRequest('https://pwusage.test/login'), 'tesla',
             { siteIds: ['s1'], roles: ['user'] }, { continuingSessionVersion: 2 });

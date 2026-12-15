@@ -21,7 +21,7 @@ export async function issueWebSession(
     request: Request,
     method: SessionMethod,
     claims?: { siteIds: string[]; roles: string[] },
-    options: { continuingSessionVersion?: number } = {},
+    options: { continuingSessionVersion?: number; sessionId?: string; originalIat?: number } = {},
 ): Promise<boolean> {
     // `claims` is what this sign-in just resolved (the Tesla callback passes its result).
     // Without it, sites and roles are read from the DB.
@@ -36,9 +36,9 @@ export async function issueWebSession(
     // account) must never upgrade it: if the version moved on, that session was revoked and nothing
     // is issued; otherwise the token keeps that version, so a bump right after this read still ends it.
     const currentVersion = authState?.sessionVersion ?? 0;
-    const { continuingSessionVersion } = options;
+    const { continuingSessionVersion, sessionId, originalIat } = options;
     if (continuingSessionVersion !== undefined && continuingSessionVersion !== currentVersion) return false;
-    const token = signSiteToken(siteIds, roles, userId, undefined, continuingSessionVersion ?? currentVersion);
+    const token = signSiteToken(siteIds, roles, userId, originalIat, continuingSessionVersion ?? currentVersion, sessionId);
 
     const cookieStore = await cookies();
     cookieStore.set('site_auth', token, {

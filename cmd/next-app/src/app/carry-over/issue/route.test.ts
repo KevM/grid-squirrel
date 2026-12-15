@@ -4,10 +4,15 @@ import { NextRequest } from 'next/server';
 const mocks = vi.hoisted(() => ({
     getCurrentSession: vi.fn(async () => null as { id: string; sessionVersion: number } | null),
     createCarryover: vi.fn(async () => 'raw-code'),
+    verifySiteToken: vi.fn(() => ({ sites: [], roles: [], sid: 'old-sid', orig_iat: 1234 }) as unknown),
     logEvent: vi.fn(),
 }));
 
 vi.mock('@/lib/auth-checks', () => ({ getCurrentSession: mocks.getCurrentSession }));
+vi.mock('@/lib/auth-jwt', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/lib/auth-jwt')>();
+    return { ...actual, verifySiteToken: mocks.verifySiteToken };
+});
 vi.mock('@/lib/accounts/session-carryover-repo', () => ({ createCarryover: mocks.createCarryover }));
 vi.mock('@/lib/observability', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/lib/observability')>();
@@ -42,9 +47,10 @@ describe('GET /carry-over/issue', () => {
 
     it('stores a code for the session and hands it to the new host', async () => {
         mocks.getCurrentSession.mockResolvedValueOnce({ id: 'user-1', sessionVersion: 7 });
-        const response = await get(`${OLD_HOST}/carry-over/issue?nonce=${NONCE}&next=%2Fx`);
+        const response = await get(`${OLD_HOST}/carry-over/issue?nonce=${NONCE}&next=%2Fx`, { cookie: 'site_auth=tok' });
+        expect(mocks.verifySiteToken).toHaveBeenCalledWith('tok');
         expect(mocks.createCarryover).toHaveBeenCalledWith({
-            userId: 'user-1', sessionVersion: 7, nonceHash: NONCE, nextPath: '/x',
+            userId: 'user-1', sessionVersion: 7, nonceHash: NONCE, nextPath: '/x', sessionId: 'old-sid', originalIat: 1234,
         });
         expect(response.status).toBe(307);
         expect(response.headers.get('location')).toBe(`${NEW_HOST}/carry-over/finish?code=raw-code`);

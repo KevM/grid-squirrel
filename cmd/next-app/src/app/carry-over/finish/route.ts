@@ -61,6 +61,11 @@ async function handleGET(request: NextRequest): Promise<NextResponse> {
 
     const issued = await issueWebSession(claim.userId, request, 'carry-over', undefined, {
         continuingSessionVersion: claim.sessionVersion,
+        // Same sid and sign-in time as the old host's cookie, so signing out on either host
+        // revokes both and the absolute session cap does not restart.
+        ...(claim.sessionId !== null && claim.originalIat !== null
+            ? { sessionId: claim.sessionId, originalIat: claim.originalIat }
+            : {}),
     });
     if (!issued) {
         reject('stale_session');

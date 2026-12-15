@@ -29,7 +29,8 @@ const RAW_NONCE = 'raw-nonce-value';
 
 function claimed(overrides: Record<string, unknown> = {}) {
     return {
-        ok: true, userId: 'user-1', sessionVersion: 7, nonceHash: hashCarryoverSecret(RAW_NONCE), nextPath: '/x', ...overrides,
+        ok: true, userId: 'user-1', sessionVersion: 7, nonceHash: hashCarryoverSecret(RAW_NONCE), nextPath: '/x',
+        sessionId: 'old-sid', originalIat: 1234, ...overrides,
     };
 }
 
@@ -64,7 +65,8 @@ describe('GET /carry-over/finish', () => {
         const response = await get();
         expect(mocks.claimCarryover).toHaveBeenCalledWith('the-code');
         expect(mocks.issueWebSession).toHaveBeenCalledWith(
-            'user-1', expect.anything(), 'carry-over', undefined, { continuingSessionVersion: 7 },
+            'user-1', expect.anything(), 'carry-over', undefined,
+            { continuingSessionVersion: 7, sessionId: 'old-sid', originalIat: 1234 },
         );
         expect(response.status).toBe(307);
         expect(response.headers.get('location')).toBe(`${NEW_HOST}/x`);
@@ -73,6 +75,14 @@ describe('GET /carry-over/finish', () => {
         expect(response.headers.get('referrer-policy')).toBe('no-referrer');
         expect(response.headers.get('cache-control')).toBe('no-store');
         expect(mocks.logEvent).toHaveBeenCalledWith('info', 'accounts.carryover.redeemed', expect.any(Object));
+    });
+
+    it('falls back to a fresh session when the old token carried no sid or original issue time', async () => {
+        mocks.claimCarryover.mockResolvedValue(claimed({ sessionId: null, originalIat: null }));
+        await get();
+        expect(mocks.issueWebSession).toHaveBeenCalledWith(
+            'user-1', expect.anything(), 'carry-over', undefined, { continuingSessionVersion: 7 },
+        );
     });
 
     it.each([

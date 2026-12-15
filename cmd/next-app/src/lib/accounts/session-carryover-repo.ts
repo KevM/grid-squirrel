@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { pool } from '@/lib/db';
 
 export type CarryoverClaim =
-    | { ok: true; userId: string; sessionVersion: number; nonceHash: string; nextPath: string }
+    | { ok: true; userId: string; sessionVersion: number; nonceHash: string; nextPath: string; sessionId: string | null; originalIat: number | null }
     | { ok: false; reason: 'unknown' | 'used' | 'expired' };
 
 /** Hash stored in place of a carry-over code or nonce. */
@@ -24,13 +24,17 @@ export async function createCarryover(input: {
     sessionVersion: number;
     nonceHash: string;
     nextPath: string;
+    /** The old session's id and original sign-in time (epoch seconds), when it has them. */
+    sessionId?: string;
+    originalIat?: number;
 }): Promise<string> {
     await pool.query(`DELETE FROM "SessionCarryover" WHERE expires_at < now() - interval '1 day'`);
     const code = newCarryoverSecret();
     await pool.query(
-        `INSERT INTO "SessionCarryover" (code_hash, nonce_hash, user_id, session_version, next_path, expires_at)
-         VALUES ($1, $2, $3, $4, $5, now() + interval '60 seconds')`,
-        [hashCarryoverSecret(code), input.nonceHash, input.userId, input.sessionVersion, input.nextPath],
+        `INSERT INTO "SessionCarryover" (code_hash, nonce_hash, user_id, session_version, next_path, session_id, original_iat, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, now() + interval '60 seconds')`,
+        [hashCarryoverSecret(code), input.nonceHash, input.userId, input.sessionVersion, input.nextPath,
+            input.sessionId ?? null, input.originalIat ?? null],
     );
     return code;
 }
@@ -41,15 +45,24 @@ export async function createCarryover(input: {
  */
 export async function claimCarryover(code: string): Promise<CarryoverClaim> {
     const codeHash = hashCarryoverSecret(code);
-    const claimed = await pool.query<{ user_id: string; session_version: number; nonce_hash: string; next_path: string }>(
+    const claimed = await pool.query<{ user_id: string; session_version: number; nonce_hash: string; next_path: string;
+        session_id: string | null; original_iat: string | number | null }>(
         `UPDATE "SessionCarryover" SET consumed_at = now()
          WHERE code_hash = $1 AND consumed_at IS NULL AND expires_at > now()
-         RETURNING user_id, session_version, nonce_hash, next_path`,
+         RETURNING user_id, session_version, nonce_hash, next_path, session_id, original_iat`,
         [codeHash],
     );
     const row = claimed.rows[0];
     if (row) {
-        return { ok: true, userId: row.user_id, sessionVersion: row.session_version, nonceHash: row.nonce_hash, nextPath: row.next_path };
+        return {
+            ok: true,
+            userId: row.user_id,
+            sessionVersion: row.session_version,
+            nonceHash: row.nonce_hash,
+            nextPath: row.next_path,
+            sessionId: row.session_id,
+            originalIat: row.original_iat === null ? null : Number(row.original_iat),
+        };
     }
 
     const state = await pool.query<{ consumed_at: Date | null }>(

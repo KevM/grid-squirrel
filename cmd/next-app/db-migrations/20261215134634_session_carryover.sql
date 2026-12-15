@@ -9,6 +9,10 @@ CREATE TABLE IF NOT EXISTS "SessionCarryover" (
     nonce_hash text NOT NULL,
     user_id text NOT NULL REFERENCES "User"(id) ON DELETE CASCADE,
     session_version integer NOT NULL,
+    -- The old host's session id and original sign-in time, so the new host's cookie shares one
+    -- sid (sign-out on either host revokes both) and keeps the absolute lifetime. Null for a legacy token.
+    session_id text,
+    original_iat bigint,
     next_path text NOT NULL CHECK (char_length(next_path) <= 3072),
     created_at timestamptz NOT NULL DEFAULT now(),
     expires_at timestamptz NOT NULL,

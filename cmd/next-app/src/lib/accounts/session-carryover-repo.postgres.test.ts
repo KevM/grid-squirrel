@@ -56,9 +56,18 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('SessionCarryover agai
     it('claims a code once: a second claim is \'used\'', async () => {
         const code = await createCarryover({ userId: 'u1', sessionVersion: 3, nonceHash, nextPath: '/account' });
 
-        expect(await claimCarryover(code)).toEqual({ ok: true, userId: 'u1', sessionVersion: 3, nonceHash, nextPath: '/account' });
+        expect(await claimCarryover(code)).toEqual({
+            ok: true, userId: 'u1', sessionVersion: 3, nonceHash, nextPath: '/account', sessionId: null, originalIat: null,
+        });
         expect(await claimCarryover(code)).toEqual({ ok: false, reason: 'used' });
         expect((await rowOf(code)).consumed_at).not.toBeNull();
+    });
+
+    it('round-trips the session id and original issue time', async () => {
+        const code = await createCarryover({
+            userId: 'u1', sessionVersion: 3, nonceHash, nextPath: '/', sessionId: 'sid-1', originalIat: 1_800_000_000,
+        });
+        expect(await claimCarryover(code)).toMatchObject({ ok: true, sessionId: 'sid-1', originalIat: 1_800_000_000 });
     });
 
     it('claims once under two concurrent claims', async () => {
