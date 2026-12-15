@@ -45,7 +45,7 @@ export function RedirectBanner() {
     return (
         // Fixed, not in the page flow: it mounts after hydration, and an in-flow banner would
         // push the whole page down (layout shift).
-        <div role="status" className="pointer-events-none fixed inset-x-0 bottom-0 z-50 p-4">
+        <div role="status" className="pointer-events-none fixed inset-x-0 bottom-0 z-50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
             <div className="pointer-events-auto mx-auto flex max-w-xl items-center justify-between gap-4 rounded-xl border border-secondary bg-bg-muted px-4 py-3 text-sm text-foreground shadow-lg dark:border-slate-700 dark:bg-slate-800">
                 <p>{TRANSITION_COPY.redirectBanner}</p>
                 <Button variant="outline" size="sm" onClick={close}>

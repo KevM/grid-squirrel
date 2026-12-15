@@ -93,7 +93,27 @@ describe('sendEmail', () => {
             await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS);
 
             await expect(pending).resolves.toEqual({ status: 'failed' });
-            expect(mocks.logEvent).toHaveBeenCalledWith('error', 'email.send.failed', expect.objectContaining({ category: 'sign_in' }));
+            expect(mocks.logEvent).toHaveBeenCalledWith('error', 'email.send.failed', { category: 'sign_in', errorName: 'timeout' });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    // The real SDK catches the aborted fetch and returns it as an ordinary `application_error`.
+    it('logs timeout when the SDK reports the abort as an application_error', async () => {
+        vi.useFakeTimers();
+        try {
+            mocks.send.mockImplementation((_payload: unknown, options: { signal: AbortSignal }) =>
+                new Promise((resolve) => {
+                    options.signal.addEventListener('abort', () =>
+                        resolve({ data: null, error: { name: 'application_error', message: 'aborted' } }));
+                }));
+
+            const pending = sendEmail(message, now);
+            await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS);
+
+            await expect(pending).resolves.toEqual({ status: 'failed' });
+            expect(mocks.logEvent).toHaveBeenCalledWith('error', 'email.send.failed', { category: 'sign_in', errorName: 'timeout' });
         } finally {
             vi.useRealTimers();
         }

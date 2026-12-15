@@ -82,6 +82,11 @@ export async function sendEmail(message: OutgoingEmail, now: Date = new Date()):
         );
 
         if (error) {
+            // The SDK reports its own aborted fetch as a plain `application_error`.
+            if (signal.aborted) {
+                logEvent('error', 'email.send.failed', { category, errorName: 'timeout' });
+                return { status: 'failed' };
+            }
             const retryAfter = quotaRetryAfter(error.name, now);
             if (retryAfter) {
                 logEvent('warn', 'email.send.quota-exceeded', { category, errorName: error.name });
@@ -99,7 +104,7 @@ export async function sendEmail(message: OutgoingEmail, now: Date = new Date()):
         logEvent('info', 'email.send.sent', { category, resendId: data.id });
         return { status: 'sent', id: data.id };
     } catch (error) {
-        logEvent('error', 'email.send.failed', { category, ...errorFields(error) });
+        logEvent('error', 'email.send.failed', signal.aborted ? { category, errorName: 'timeout' } : { category, ...errorFields(error) });
         return { status: 'failed' };
     } finally {
         clearTimeout(timer);

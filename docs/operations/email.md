@@ -48,7 +48,7 @@ Locally it prints `suppressed` and exits 1, because local has no `RESEND_API_KEY
 
 Subscribe the webhook to these six events (`LOGGED_DELIVERY_TYPES`): `email.delivered`, `email.delivery_delayed`, `email.bounced`, `email.complained`, `email.failed`, `email.suppressed`. Other events are accepted and ignored. Before the body is read, a `svix-timestamp` more than 5 minutes off is 400 and a body over 64 KB is 413; bad signatures are 400. All three log `email.webhook.rejected` with `reason` (`headers`, `timestamp`, `size` or `signature`). A missing secret is 503 (`email.webhook.unconfigured`). Monitors: `docs/operations/observability.md`.
 
-`sendEmail` aborts a Resend call that has not answered in 8 seconds, and refuses a `to` or `subject` containing a line break; both return `failed` (`email.send.failed`).
+`sendEmail` aborts a Resend call that has not answered in 8 seconds (`email.send.failed`, `errorName: timeout`), and refuses a `to` or `subject` containing a line break (`errorName: invalid_header`); both return `failed`.
 
 ## Logging
 

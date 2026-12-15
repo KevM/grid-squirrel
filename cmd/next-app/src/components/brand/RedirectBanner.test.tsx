@@ -28,6 +28,12 @@ describe('RedirectBanner', () => {
         expect(screen.getByRole('status').className).toMatch(/\bfixed\b/);
     });
 
+    // Clears the iPhone home indicator when the page draws edge to edge (viewport-fit=cover).
+    it('keeps at least the safe-area inset below the toast', () => {
+        render(<RedirectBanner />);
+        expect(screen.getByRole('status').className).toContain('pb-[max(1rem,env(safe-area-inset-bottom))]');
+    });
+
     it('strips via but keeps other params and the hash', () => {
         window.history.replaceState(null, '', '/?via=gridsquirrel&utm=x#faq');
         render(<RedirectBanner />);
