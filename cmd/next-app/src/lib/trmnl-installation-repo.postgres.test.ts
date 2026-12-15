@@ -1,0 +1,93 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Pool } from 'pg';
+
+const { query, connect, getSite } = vi.hoisted(() => ({ query: vi.fn(), connect: vi.fn(), getSite: vi.fn() }));
+vi.mock('@/lib/db', () => ({ pool: { query, connect } }));
+// Only the installation query is under test; the site lookup is stubbed.
+vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = getSite; } }));
+import { TrmnlInstallationRepo } from '@/lib/trmnl-installation-repo';
+
+// Run with npm run test:compact -- src/lib/trmnl-installation-repo.postgres.test.ts.
+// The runner creates a private local cluster; no .env or production DB is used.
+const SCHEMA = 'trmnl_installation_repo_test';
+
+describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('TrmnlInstallationRepo.findByUuidWithSite against PostgreSQL', () => {
+    let pool: Pool;
+    const repo = new TrmnlInstallationRepo();
+
+    beforeAll(async () => {
+        pool = new Pool({ host: process.env.COMPACT_HISTORY_TEST_SOCKET, port: 55439, database: 'postgres',
+            user: process.env.USER, max: 2, options: `-c search_path=${SCHEMA}` });
+        await pool.query(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA}`);
+        await pool.query(`CREATE TABLE IF NOT EXISTS "User" (id text PRIMARY KEY, email_verified_at timestamptz)`);
+        await pool.query(`CREATE TABLE IF NOT EXISTS "Site" (id text PRIMARY KEY, user_id text)`);
+        await pool.query(`CREATE TABLE IF NOT EXISTS "TrmnlInstallation" (
+            id serial PRIMARY KEY,
+            uuid text UNIQUE,
+            site_id text NOT NULL,
+            plugin_setting_id integer,
+            json jsonb,
+            access_token text,
+            refresh_token text,
+            access_token_fp text,
+            installed_by_user_id text,
+            created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )`);
+        getSite.mockImplementation(async (id: string) => ({ id }));
+        connect.mockImplementation(() => pool.connect());
+        query.mockImplementation((sql: string, values?: unknown[]) => pool.query(sql, values));
+    });
+    afterAll(async () => {
+        await pool?.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+        await pool?.end();
+    });
+    beforeEach(async () => {
+        await pool.query('TRUNCATE "TrmnlInstallation", "Site", "User"');
+        await pool.query(`INSERT INTO "User" (id, email_verified_at) VALUES
+            ('installer-verified', now()), ('installer-unverified', NULL), ('owner-verified', now()), ('owner-unverified', NULL)`);
+        await pool.query(`INSERT INTO "Site" (id, user_id) VALUES ('site-1', 'owner-verified'), ('site-2', 'owner-unverified'), ('site-3', 'gone')`);
+    });
+
+    const install = async (uuid: string, siteId: string, installedByUserId: string | null) => {
+        await pool.query(`INSERT INTO "TrmnlInstallation" (uuid, site_id, installed_by_user_id) VALUES ($1, $2, $3)`,
+            [uuid, siteId, installedByUserId]);
+    };
+    const verifiedFor = async (uuid: string) => (await repo.findByUuidWithSite(uuid))?.installerEmailVerified;
+
+    it('reports true when the installing account has a confirmed email', async () => {
+        await install('dev-1', 'site-1', 'installer-verified');
+        expect(await verifiedFor('dev-1')).toBe(true);
+    });
+
+    it('reports false when the installing account has no confirmed email', async () => {
+        await install('dev-1', 'site-1', 'installer-unverified');
+        expect(await verifiedFor('dev-1')).toBe(false);
+    });
+
+    it('falls back to the site owner when installed_by_user_id is null', async () => {
+        await install('dev-owner-ok', 'site-1', null);
+        await install('dev-owner-unverified', 'site-2', null);
+        expect(await verifiedFor('dev-owner-ok')).toBe(true);
+        expect(await verifiedFor('dev-owner-unverified')).toBe(false);
+    });
+
+    it('lets only the installing account decide, even when the owner is unverified', async () => {
+        await install('dev-1', 'site-2', 'installer-verified');
+        expect(await verifiedFor('dev-1')).toBe(true);
+    });
+
+    it('reports null when neither the installer nor the site owner resolves to a user', async () => {
+        await install('dev-orphan-owner', 'site-3', null);
+        await install('dev-orphan-installer', 'site-1', 'deleted-user');
+        expect(await verifiedFor('dev-orphan-owner')).toBeNull();
+        expect(await verifiedFor('dev-orphan-installer')).toBeNull();
+    });
+
+    it('returns no installation fields beyond the stored row, without tokens', async () => {
+        await install('dev-1', 'site-1', 'installer-verified');
+        const result = await repo.findByUuidWithSite('dev-1');
+        expect(result?.installation).not.toHaveProperty('installer_found');
+        expect(result?.installation).not.toHaveProperty('installer_email_verified');
+        expect(result?.installation).not.toHaveProperty('access_token');
+    });
+});

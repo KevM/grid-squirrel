@@ -1,5 +1,6 @@
 import { isRefreshLeaseActive, requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
-import { errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
+import { accountFingerprint, errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
+import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import {readBillingAvailability} from '@/lib/billing-availability';
 import { after, NextResponse } from 'next/server';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
@@ -85,6 +86,12 @@ async function handleGET(request: Request) {
             if (!isAuthorized) {
                 console.warn(`[TrmnlMarkup] Unauthorized access attempt for UUID ${uuid}`);
                 return getQrResponse(request, uuid, null, 'Plugin Auth Failed', 'Scan to Re-link');
+            }
+
+            // Screens stay paused until the installing account confirms its email (accounts switch on only).
+            if (accountsSignInEnabled() && result.installerEmailVerified === false) {
+                logEvent('info', 'trmnl.markup.email-paused', { installation: accountFingerprint(String(installation.id)) });
+                return getQrResponse(request, uuid, null, 'Confirm your email', 'Scan to confirm', '/account');
             }
 
             const screens = extractTrmnlComponentScreens(installation.json);
@@ -484,7 +491,7 @@ async function handlePOST(request: Request) {
     });
 }
 
-async function getQrResponse(request: Request, uuid: string | null, siteId: string | null, title: string, label: string) {
+async function getQrResponse(request: Request, uuid: string | null, siteId: string | null, title: string, label: string, targetPath?: string) {
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL || (() => {
         const host = request.headers.get('host') || 'localhost:3000';
         const protocol = host.includes('localhost') ? 'http' : 'https';
@@ -496,9 +503,9 @@ async function getQrResponse(request: Request, uuid: string | null, siteId: stri
     // ephemeral context, so a direct link to the (session-gated) manage/settings
     // page forces a futile re-auth every time. /continue forwards when a session
     // exists and otherwise tells the user to scan with the Camera app instead.
-    const internalPath = uuid
+    const internalPath = targetPath ?? (uuid
         ? `/trmnl/manage?uuid=${encodeURIComponent(uuid)}`
-        : `/site/${encodeURIComponent(siteId ?? '')}/settings`;
+        : `/site/${encodeURIComponent(siteId ?? '')}/settings`);
     const manageUrl = continueUrl(baseUrl, internalPath);
 
     // Generate QR Code with High error correction ('H') to support the centered logo overlay
