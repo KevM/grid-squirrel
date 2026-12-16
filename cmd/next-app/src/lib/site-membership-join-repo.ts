@@ -135,10 +135,10 @@ export class SiteMembershipJoinRepo {
             }
 
             const inserted = await client.query(`INSERT INTO "Site"
-                (id, name, installed, timezone, json, tesla_hardware_id)
-                VALUES ($1, $2, $3, $4, '{}'::jsonb, $5) ON CONFLICT (id) DO NOTHING`,
+                (id, name, installed, timezone, json, tesla_hardware_id, created_by_user_id)
+                VALUES ($1, $2, $3, $4, '{}'::jsonb, $5, $6) ON CONFLICT (id) DO NOTHING`,
             [teslaId, info.site_name || 'Unnamed Site', info.installation_date || new Date(),
-                info.installation_time_zone || 'UTC', hardwareId]);
+                info.installation_time_zone || 'UTC', hardwareId, userId]);
             if (inserted.rowCount !== 1) {
                 await client.query('ROLLBACK');
                 return { kind: 'retry' };

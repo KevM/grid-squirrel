@@ -417,7 +417,7 @@ export class Importer {
         return allRows;
     }
 
-    async ensureSite(siteId: string): Promise<SiteWithTariffs | undefined> {
+    async ensureSite(siteId: string, createdByUserId?: string): Promise<SiteWithTariffs | undefined> {
         try {
             const info = await this.client.getEnergySiteInfo(siteId);
 
@@ -455,6 +455,7 @@ export class Importer {
             }
 
             const storedTimezone = await this.siteRepo.upsertSite({
+                createdByUserId,
                 id: siteId,
                 name: info.site_name,
                 utility: info.tariff_content_v2?.utility ?? null,
