@@ -712,6 +712,23 @@ callback, so both email flows remember it in a 15-minute httpOnly cookie (`email
 `email_callback` for sign-in and `email_change_callback` for the email-unconfirmed gate's change, where the
 code form's own callback wins. Verify clears the cookie.
 
+**Mobile connect (the signed-in app connects Tesla).** The app's Tesla login runs in `ASWebAuthenticationSession`,
+which shares no cookies with the app, so the web's cookie-bound connect cannot see who is signed in. The app asks
+`POST /api/mobile/connect-ticket` for a single-use ticket (5 minutes, stored hashed) and opens
+`/login?mobile_challenge=…&mobile_state=…&connect_ticket=…`. With the switch on and valid mobile parameters,
+`/login` claims the ticket (`claimMobileConnectTicket`) and requires its account to be active at the ticket's
+`session_version`; it then stores `connectUserId` and `connectSessionVersion` in the attempt cookie and logs
+`accounts.mobile-connect-ticket.redeemed`. A used, expired, unknown or stale ticket logs `…rejected { reason }`
+and ends the sheet with `pwusage://auth/callback?error=connect_unavailable&state=…`, never reaching Tesla. A
+`connect_ticket` on a web login, or with the switch off, is ignored (not claimed). `/auth/tesla-callback` runs
+the same decision as the web (same account, fold an empty account into the Tesla one, or refuse) through
+`decideConnect`, and re-checks the account's `session_version` against `connectSessionVersion` before the
+decision (and before a fold, via `expectedFromSessionVersion`): a sign out everywhere during the Tesla exchange
+ends with `connect_unavailable`. A refusal ends with `error=connect_refused&reason=…` (`owned_by_confirmed_account`,
+`signed_in_account_not_empty`, `resolved_account_inactive`, `no_energy_products`, `identity_conflict`), never a
+masked email. Success issues the usual handoff for the resolved account (the fold target after a fold), which the
+app exchanges at `/api/mobile/session` for a fresh mobile session.
+
 **Connect, fold, refuse.** A signed-in active web account H that completes the Tesla callback
 (`tesla-callback/route.ts`, `provider-connect.ts`, `account-fold.ts`) is "connecting". H is **empty** when it
 has no Tesla subject or refresh token, is not an admin, and owns or created no rows in `SiteMember`, `Site.user_id`,

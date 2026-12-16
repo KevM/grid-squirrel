@@ -35,6 +35,11 @@ export interface TeslaLoginAttempt {
      * callback connects only if that same account is still signed in; absent means not a connect.
      */
     connectUserId?: string;
+    /**
+     * A native attempt's connect ticket carries the account's session version at issue time; the callback
+     * compares it with the account's current one, as the web path does with its continuing session.
+     */
+    connectSessionVersion?: number;
 }
 
 export function newLoginAttemptState(mobile: boolean): string {
@@ -68,6 +73,7 @@ export function readLoginAttempt(value: string | undefined): TeslaLoginAttempt |
         for (const key of ['callback', 'mobileAttemptId', 'mobileChallenge', 'mobileState', 'connectUserId']) {
             if (attempt[key] !== undefined && typeof attempt[key] !== 'string') return undefined;
         }
+        if (attempt.connectSessionVersion !== undefined && !Number.isInteger(attempt.connectSessionVersion)) return undefined;
         // Absent means an attempt from before multi-app support; anything else must be a known app.
         const teslaApp = parseTeslaAppId(attempt.teslaApp);
         if (attempt.teslaApp !== undefined && !teslaApp) return undefined;
