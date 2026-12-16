@@ -87,6 +87,12 @@ export class UserRepo {
         return res.rows.length > 0 && res.rows[0].is_active === true;
     }
 
+    async getConnectionClient(userId: string): Promise<string | null> {
+        const result = await pool.query<{ connection_client: string }>(
+            'SELECT connection_client FROM "User" WHERE id = $1', [userId]);
+        return result.rows[0]?.connection_client ?? null;
+    }
+
     /** Tesla connection metadata for reauthentication checks, without reading or decrypting credentials. */
     async getTeslaConnectionState(userId: string): Promise<(TeslaConnectionState & { has_refresh_token: boolean }) | null> {
         const res = await pool.query(`
@@ -228,6 +234,20 @@ export class UserRepo {
     }
 
     // === Commands ===
+    /** Invalidate the refresh attempt atomically while keeping the Tesla identity bound. */
+    async disconnectTesla(userId: string): Promise<'disconnected' | 'already_disconnected'> {
+        const result = await pool.query(`
+            UPDATE "User" SET
+                access_token = NULL, refresh_token = NULL, refresh_token_fp = NULL,
+                auth_status = 'revoked', tesla_refresh_state = 'reconnect_required',
+                tesla_refresh_attempt_id = NULL, is_refreshing = 0, refresh_lock_expires = 0,
+                tesla_credential_generation = tesla_credential_generation + 1,
+                tesla_disconnected_at = now()
+            WHERE id = $1 AND (refresh_token IS NOT NULL OR access_token IS NOT NULL)
+        `, [userId]);
+        return result.rowCount === 1 ? 'disconnected' : 'already_disconnected';
+    }
+
     /**
      * "Sign out everywhere": end every session and every connection, in one
      * statement so nothing is left half signed out.
@@ -331,6 +351,7 @@ export class UserRepo {
                 fleet_api_base_url = COALESCE(EXCLUDED.fleet_api_base_url, "User".fleet_api_base_url),
                 tesla_subject = COALESCE("User".tesla_subject, EXCLUDED.tesla_subject),
                 connection_client = EXCLUDED.connection_client,
+                tesla_disconnected_at = NULL,
                 auth_status = 'active',
                 tesla_credential_generation = "User".tesla_credential_generation + 1,
                 tesla_refresh_state = 'ready', tesla_refresh_attempt_id = NULL,
