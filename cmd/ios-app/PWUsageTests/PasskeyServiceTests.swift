@@ -155,16 +155,54 @@ struct PasskeyServiceTests {
         #expect(!defaults.bool(forKey: "accounts.passkeyOfferSeen"))
     }
 
-    @Test func testRegistrationFailureContinues() async {
+    @Test func testRegistrationFailureShowsTheMessageUntilContinue() async {
         let api = PasskeyAPIFake()
         await api.setRegisterError(AccountsAPIError.rejected(statusCode: 409))
-        let service = makeService(api: api)
+        let defaults = makeDefaults()
+        let service = makeService(api: api, defaults: defaults)
         let offered = Task { await service.offerIfNeeded() }
         await settle()
         await service.acceptOffer()
-        await offered.value
+        #expect(service.isOffering)
+        #expect(service.registrationFailed)
         #expect(service.message == "Could not save the passkey. You can add one later from your account.")
+        #expect(!defaults.bool(forKey: "accounts.passkeyOfferSeen"))
+        service.declineOffer()
+        await offered.value
         #expect(!service.isOffering)
+        #expect(service.message == nil)
+        #expect(defaults.bool(forKey: "accounts.passkeyOfferSeen"))
+    }
+
+    @Test func testCancelledRegistrationReturnsToTheOfferSilently() async {
+        let service = makeService(
+            api: PasskeyAPIFake(),
+            authorizer: AuthorizerFake(registerError: PasskeyError.cancelled)
+        )
+        let offered = Task { await service.offerIfNeeded() }
+        await settle()
+        await service.acceptOffer()
+        #expect(service.isOffering)
+        #expect(service.message == nil)
+        #expect(!service.registrationFailed)
+        service.declineOffer()
+        await offered.value
+    }
+
+    @Test func testNoStaleMessageAfterTheOfferOrBeforeTheNextSignIn() async {
+        let service = makeService(api: PasskeyAPIFake(), authorizer: AuthorizerFake(assertError: PasskeyError.failed))
+        await service.signInTapped()
+        #expect(service.message != nil)
+        let ok = makeService(api: PasskeyAPIFake())
+        await ok.signInTapped()
+        #expect(ok.message == nil)
+        // A message left from a failed attempt is cleared when the next sign-in starts.
+        let api = PasskeyAPIFake()
+        let flaky = makeService(api: api, authorizer: AuthorizerFake(assertError: PasskeyError.failed))
+        await flaky.signInTapped()
+        #expect(flaky.message != nil)
+        await #expect(throws: PasskeyError.self) { try await flaky.signIn() }
+        #expect(flaky.message == nil)
     }
 
     @Test func testLeavingTheScreenEndsTheOfferWithoutMarkingItSeen() async {

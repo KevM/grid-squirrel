@@ -16,6 +16,7 @@ struct AccountSignInView: View {
         if passkeys.isOffering {
             PasskeyOfferView(
                 isWorking: passkeys.isWorking,
+                message: passkeys.registrationFailed ? passkeys.message : nil,
                 onUse: { Task { await passkeys.acceptOffer() } },
                 onNotNow: passkeys.declineOffer
             )

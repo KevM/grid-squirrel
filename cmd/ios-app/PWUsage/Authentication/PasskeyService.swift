@@ -22,6 +22,8 @@ final class PasskeyService: ObservableObject {
     @Published private(set) var message: String?
     @Published private(set) var isWorking = false
     @Published private(set) var isOffering = false
+    /// Saving the passkey failed; the offer stays open with the message and a Continue button.
+    @Published private(set) var registrationFailed = false
 
     private let api: any AccountsAPI
     private let authorizer: any PasskeyAuthorizing
@@ -46,6 +48,7 @@ final class PasskeyService: ObservableObject {
 
     /// Options, then the system sheet, then the server's verify, then a gate read with the new session.
     func signIn() async throws {
+        message = nil
         let options = try decode(WebAuthnJSON.AssertionOptions.self, from: await api.passkeySignInOptions())
         let response = try await authorizer.assert(options)
         try await api.verifyPasskeySignIn(response)
@@ -85,15 +88,19 @@ final class PasskeyService: ObservableObject {
     }
 
     func acceptOffer() async {
-        guard isOffering, !isWorking else { return }
+        guard isOffering, !registrationFailed, !isWorking else { return }
         isWorking = true
+        message = nil
+        defer { isWorking = false }
         do {
             try await register()
+            finishOffer(markSeen: true)
+        } catch PasskeyError.cancelled {
+            return // Back to the offer, no message.
         } catch {
+            registrationFailed = true
             message = "Could not save the passkey. You can add one later from your account."
         }
-        isWorking = false
-        finishOffer(markSeen: true)
     }
 
     func declineOffer() {
@@ -108,6 +115,8 @@ final class PasskeyService: ObservableObject {
     private func finishOffer(markSeen: Bool) {
         if markSeen { defaults.set(true, forKey: Self.offerSeenKey) }
         isOffering = false
+        registrationFailed = false
+        message = nil
         offerContinuation?.resume()
         offerContinuation = nil
     }
