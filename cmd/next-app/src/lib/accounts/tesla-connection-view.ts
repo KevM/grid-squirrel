@@ -1,0 +1,43 @@
+import { errorFields, logEvent } from '../observability';
+import { LEGACY_TESLA_APP, parseTeslaAppId, type TeslaAppId } from '../tesla-apps';
+import type { TeslaClient } from '../tesla-client';
+import { createTeslaClientForUser } from '../tesla-client-factory';
+import { requiresTeslaReconnect } from '../tesla-refresh-outcome';
+import { UserRepo } from '../user-repo';
+
+export type TeslaConnectionView =
+    | { state: 'connected'; fullName: string | null; email: string | null; photoUrl: string | null; app: TeslaAppId }
+    | { state: 'unreachable' }
+    | { state: 'not_connected' };
+
+interface ConnectionDependencies {
+    gateState?: UserRepo['getGateState'];
+    client?: (id: string) => Promise<Pick<TeslaClient, 'getUserInfo'> | null>;
+    connectionClient?: (id: string) => Promise<TeslaAppId>;
+}
+
+export async function loadTeslaConnection(userId: string, {
+    gateState = id => new UserRepo().getGateState(id),
+    client = createTeslaClientForUser,
+    connectionClient = async id => parseTeslaAppId(await new UserRepo().getConnectionClient(id)) ?? LEGACY_TESLA_APP,
+}: ConnectionDependencies = {}): Promise<TeslaConnectionView> {
+    const gate = await gateState(userId);
+    if (!gate?.has_refresh_token) return { state: 'not_connected' };
+    if (requiresTeslaReconnect(gate)) return { state: 'unreachable' };
+
+    try {
+        const tesla = await client(userId);
+        if (!tesla) return { state: 'unreachable' };
+        const [profile, app] = await Promise.all([tesla.getUserInfo(), connectionClient(userId)]);
+        return {
+            state: 'connected',
+            fullName: profile.full_name ?? null,
+            email: profile.email ?? null,
+            photoUrl: profile.profile_image_url ?? null,
+            app,
+        };
+    } catch (error) {
+        logEvent('warn', 'account.tesla.profile_failed', errorFields(error));
+        return { state: 'unreachable' };
+    }
+}
