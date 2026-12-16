@@ -49,7 +49,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     await local.database.query(`CREATE TABLE "Site" (
       id text PRIMARY KEY, user_id text REFERENCES "User"(id), json jsonb,
       last_live_refresh_at bigint, name text NOT NULL DEFAULT 'Home',
-      installed timestamptz NOT NULL DEFAULT now(), timezone text NOT NULL DEFAULT 'UTC'
+      utility text, updated timestamptz, installed timestamptz NOT NULL DEFAULT now(), timezone text NOT NULL DEFAULT 'UTC'
     )`);
     await local.database.query(`CREATE TABLE "TrmnlInstallation" (
       id bigserial PRIMARY KEY, site_id text REFERENCES "Site"(id)
@@ -82,6 +82,11 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     const orphanedAt = await readFile('db-migrations/20261110104600_add_site_orphaned_at.sql', 'utf8');
     await local.database.query(orphanedAt);
     await local.database.query(orphanedAt);
+    const provenance = await readFile('db-migrations/20261216115012_site_creator_provenance.sql', 'utf8');
+    await local.database.query(provenance);
+    await local.database.query(provenance);
+    expect((await local.database.query(`SELECT created_by_user_id FROM "Site" WHERE id='s1'`)).rows[0])
+      .toEqual({ created_by_user_id: null });
     backfill = (await local.database.query(`SELECT s.tesla_hardware_id, s.tesla_connection_user_id,
       m.tesla_energy_site_id FROM "Site" s JOIN "SiteMember" m ON m.site_id=s.id WHERE s.id='s1'`)).rows[0];
   });
@@ -147,6 +152,36 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it('keeps the creator through failover and clears it on account deletion', async ({ onTestFinished }) => {
+    vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    const joins = new SiteMembershipJoinRepo();
+    const sites = new SiteRepo();
+    const hardwareId = 'new-hardware';
+    const info = { id: hardwareId } as EnergySiteInfo;
+    const creator = async () => (await local.database.query(
+      `SELECT created_by_user_id FROM "Site" WHERE id='new-site'`)).rows[0].created_by_user_id;
+    await joins.commitDecision({ userId: 'u1', teslaId: 'new-site', info, hardwareId,
+      observedMembers: [], verifiedSiteId: null, fetchedAt: new Date() });
+    expect(await creator()).toBe('u1');
+    await joins.commitDecision({ userId: 'u2', teslaId: 'invited', info, hardwareId,
+      observedMembers: await joins.membersForHardware(hardwareId), verifiedSiteId: 'new-site', fetchedAt: new Date() });
+    await local.database.query(`UPDATE "User" SET auth_status='revoked' WHERE id='u1'`);
+    expect(await sites.repairConnection('new-site')).toBe('u2');
+    expect(await creator()).toBe('u1');
+    await local.database.query(`DELETE FROM "User" WHERE id='u1'`);
+    expect(await creator()).toBeNull();
+  });
+
+  it('records only the initial login import, never the account refreshing an existing site', async () => {
+    const sites = new SiteRepo();
+    await sites.upsertSite({ id: 'legacy', createdByUserId: 'u1' });
+    await sites.upsertSite({ id: 'legacy', createdByUserId: 'u2' });
+    await sites.upsertSite({ id: 's1', createdByUserId: 'u2' });
+    expect((await local.database.query(`SELECT id, created_by_user_id FROM "Site" WHERE id IN ('legacy','s1') ORDER BY id`)).rows)
+      .toEqual([{ id: 'legacy', created_by_user_id: 'u1' }, { id: 's1', created_by_user_id: null }]);
   });
 
   it('moves a broken connection to a usable member and leaves a healthy connection alone', async () => {

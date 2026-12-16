@@ -1,8 +1,11 @@
 # Accounts (`src/lib/accounts`)
 
-Server-side pieces of emailed sign-in and email change. The sign-in flow and its rules are in
+Server-side account management and sign-in. The sign-in flow and its rules are in
 [`Authentication.md`](../../../../../Authentication.md).
 
+- `tesla-connection-view.ts` loads the Tesla profile for `/account` only when the connection can be used.
+  `AccountSections.tsx` shows Connect, Reconnect or the profile with `TeslaDisconnect.tsx`.
+  Disconnect and account deletion share [the Tesla revoke link helper](../tesla-revoke-url.ts).
 - `account-for-email.ts`: resolves a confirmed address to its owner, a matching Tesla account
   or a new account. It locks a Tesla match before checking activity and confirming the address.
   An inactive match blocks creation of another account. `confirmEmailForAccount` (email change and the
@@ -26,6 +29,13 @@ Server-side pieces of emailed sign-in and email change. The sign-in flow and its
   A claim is one conditional `UPDATE`; when it matches nothing, a second read returns `used`, `expired` or `unknown`.
   Creating a code also drops rows that expired more than a day ago. The table is in
   `db-migrations/20261215134634_session_carryover.sql` (RLS on, no policy, `service_role` only).
+- `mobile-connect-ticket-repo.ts`: creates, peeks (`peekMobileConnectTicket`, read-only, used by `/login`) and claims `"MobileConnectTicket"` rows, the 10-minute single-use tickets
+  that let the signed-in iOS app connect Tesla to its account. Only the SHA-256 of the ticket is stored; a claim is one
+  conditional `UPDATE` and returns the owning user, version and session identity, or `used`, `expired`, `unknown` or
+  `stale_session`. The ticket and handoff store the session id and start time added by
+  `db-migrations/20261216060155_mobile_connect_session_identity.sql`. Creating a ticket
+  drops the account's earlier unconsumed tickets and up to 100 rows that expired more than a day ago. The table is in `db-migrations/20261215184628_mobile_connect_ticket.sql`
+  (RLS on, no policy, `service_role` only) and `sanitize-dev-copy.sql` clears it on the dev copy.
 - `carry-over.ts`: shared pieces of the old-host to new-host session carry-over: the `carryover_nonce` cookie
   (name, `/carry-over` path, 120 seconds), `carryoverNext` (a `safeCallbackPath` capped at 3072 characters,
   else `/`) and `carryoverRedirect` (a redirect with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`).

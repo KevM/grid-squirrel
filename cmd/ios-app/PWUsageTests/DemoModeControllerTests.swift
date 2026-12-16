@@ -53,6 +53,20 @@ struct DemoModeControllerTests {
         #expect(real.coordinator == nil)
     }
 
+    @Test("Leaving the demo with accounts enabled returns to the gate without starting Tesla login")
+    func demoReturnsToAccountSignIn() async {
+        let controller = DemoModeController(suiteName: suiteName)
+        let actions = DemoModeActions(controller: controller, accountsSignIn: true) {
+            Issue.record("Account sign-in must not start a plain Tesla login")
+        }
+        #expect(actions.signInTitle == "Sign in")
+        actions.start()
+        #expect(controller.model != nil)
+        actions.exitAndSignIn()
+        #expect(controller.model == nil)
+        await Task.yield()
+    }
+
     @Test("The actions start and leave the demo")
     func actionsDriveController() async {
         let controller = DemoModeController(suiteName: suiteName)

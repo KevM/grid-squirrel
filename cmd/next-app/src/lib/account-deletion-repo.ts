@@ -1,15 +1,7 @@
 import { pool } from './db';
 
-/**
- * A Battery Saver session (or in-flight start claim) is active on a site that has no
- * other usable member, so deleting now would strand the Powerwall at a raised reserve.
- */
-export class ActiveBatterySaverError extends Error {
-    constructor() {
-        super('Battery Saver is active on a site with no other usable member');
-        this.name = 'ActiveBatterySaverError';
-    }
-}
+import { lockBatterySaverSites, OTHER_USABLE_MEMBER_EXISTS } from './battery-saver-guard';
+export { ActiveBatterySaverError } from './battery-saver-guard';
 
 export interface SiteDeletionOverview {
     id: string;
@@ -25,18 +17,6 @@ export interface AccountDeletionCommitResult {
     deletedSiteIds: string[];
     survivingSiteIds: string[];
 }
-
-const OTHER_USABLE_MEMBER_EXISTS = `
-    EXISTS (
-        SELECT 1 FROM "SiteMember" m
-        JOIN "User" u ON u.id = m.user_id
-        WHERE m.site_id = s.id AND m.user_id <> $1
-          AND u.is_active = true AND NULLIF(u.refresh_token, '') IS NOT NULL
-          AND u.auth_status IS DISTINCT FROM 'revoked'
-          AND u.tesla_refresh_state IS DISTINCT FROM 'uncertain'
-          AND u.tesla_refresh_state IS DISTINCT FROM 'reconnect_required'
-          AND (m.commands_denied_at IS NULL OR m.commands_denied_at < now() - interval '7 days')
-    )`;
 
 export class AccountDeletionRepo {
     /**
@@ -106,63 +86,7 @@ export class AccountDeletionRepo {
                 return { deletedSiteIds: [], survivingSiteIds: [] };
             }
 
-            // Lock the sites in their own statement. Membership predicates are computed
-            // afterwards, in a fresh snapshot, so a concurrent member's committed deletion
-            // is visible and cannot leave has_other_usable_member stale.
-            await client.query(`
-                SELECT s.id FROM "Site" s
-                WHERE s.id IN (
-                    SELECT site_id FROM "SiteMember" WHERE user_id = $1
-                    UNION
-                    SELECT id FROM "Site" WHERE user_id = $1
-                )
-                ORDER BY s.id
-                FOR UPDATE
-            `, [userId]);
-
-            const sites = await client.query<{
-                id: string;
-                claim_key: string;
-                has_other_usable_member: boolean;
-            }>(`
-                SELECT s.id,
-                    COALESCE(s.tesla_hardware_id, 'site:' || s.id) AS claim_key,
-                    ${OTHER_USABLE_MEMBER_EXISTS} AS has_other_usable_member
-                FROM "Site" s
-                WHERE s.id IN (
-                    SELECT site_id FROM "SiteMember" WHERE user_id = $1
-                    UNION
-                    SELECT id FROM "Site" WHERE user_id = $1
-                )
-                ORDER BY s.id
-            `, [userId]);
-
-            const allSiteIds = sites.rows.map(row => row.id);
-            const forcedDelete = new Set(deleteSiteIds.filter(id => allSiteIds.includes(id)));
-            // Where the site goes away, or no other usable member could restore, an active
-            // Battery Saver session would be stranded.
-            const sitesNeedingRestore = sites.rows
-                .filter(row => !row.has_other_usable_member || forcedDelete.has(row.id))
-                .map(row => row.id);
-            // An in-flight start by the departing member must finish before they go, whoever else
-            // remains: its hold insert and compensating restore both need their membership.
-            const claimKeys = sites.rows.map(row => row.claim_key);
-
-            if (sitesNeedingRestore.length > 0) {
-                const activeHolds = await client.query(
-                    `SELECT 1 FROM "BatteryHold" WHERE site_id = ANY($1::text[]) AND status = 'active' LIMIT 1`,
-                    [sitesNeedingRestore],
-                );
-                if (activeHolds.rows.length > 0) throw new ActiveBatterySaverError();
-            }
-
-            if (claimKeys.length > 0) {
-                const activeClaims = await client.query(
-                    `SELECT 1 FROM "BatteryHoldStartClaim" WHERE claim_key = ANY($1::text[]) AND expires_at > clock_timestamp() LIMIT 1`,
-                    [claimKeys],
-                );
-                if (activeClaims.rows.length > 0) throw new ActiveBatterySaverError();
-            }
+            const { allSiteIds, forcedDelete } = await lockBatterySaverSites(client, userId, deleteSiteIds);
 
             await client.query('DELETE FROM "MobileLoginHandoff" WHERE user_id = $1', [userId]);
             // Everything this user installed, whatever their current memberships: the installation

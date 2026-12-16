@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Input, Label, Radio } from '@/components/ui/Form';
+import type { TeslaAppId } from '@/lib/tesla-apps';
 import { ACCOUNT_DELETE_CONFIRMATION, requestAccountDeletion } from '@/lib/account-deletion-request';
 
 export interface SharedSiteChoice {
@@ -12,7 +13,10 @@ export interface SharedSiteChoice {
     otherMembers: string[];
 }
 
-export function AccountDeleteForm({ sharedSites = [] }: { sharedSites?: SharedSiteChoice[] }) {
+export function AccountDeleteForm({ sharedSites = [], teslaApp }: {
+    sharedSites?: SharedSiteChoice[];
+    teslaApp?: TeslaAppId;
+}) {
     // Leaving is the safe default: nobody loses a site unless the user picks that for it.
     const [deleteIds, setDeleteIds] = useState<Set<string>>(new Set());
     const [confirmation, setConfirmation] = useState('');
@@ -26,7 +30,8 @@ export function AccountDeleteForm({ sharedSites = [] }: { sharedSites?: SharedSi
         setError(null);
         const result = await requestAccountDeletion([...deleteIds]);
         if (result.ok) {
-            window.location.replace('/account-delete/done');
+            const query = teslaApp ? `?app=${encodeURIComponent(teslaApp)}` : '';
+            window.location.replace(`/account-delete/done${query}`);
             return;
         }
         setError(result.message);

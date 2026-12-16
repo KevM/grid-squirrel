@@ -133,7 +133,7 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
     });
 
     it('removes production sign-in credentials, challenges and counters', async () => {
-        const tables = ['EmailChallenge', 'WebAuthnChallenge', 'Passkey', 'AuthRateLimit'];
+        const tables = ['EmailChallenge', 'WebAuthnChallenge', 'Passkey', 'AuthRateLimit', 'MobileConnectTicket'];
         await target!.query(MARK_DEV);
         for (const table of tables) {
             await target!.query(`CREATE TABLE public."${table}" AS SELECT 1 AS id`);

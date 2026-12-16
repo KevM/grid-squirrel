@@ -22,6 +22,16 @@ function contrast(a: string, b: string): number {
 const [lightPrimary, ...darkPrimaries] = [...css.matchAll(/--theme-primary:\s*(#[0-9a-f]{6})/gi)].map(match => match[1]);
 
 describe('theme contrast (WCAG AA, 4.5:1 for text)', () => {
+    it('keeps burgundy actions readable on light and dark cards', () => {
+        const colors = Object.fromEntries([...css.matchAll(/--color-(danger[\w-]*):\s*(#[0-9a-f]{6})/gi)]
+            .map(match => [match[1], match[2]]));
+        for (const fill of [colors.danger, colors['danger-hover']]) {
+            expect(contrast(fill, '#ffffff')).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(fill, '#1a1a1a')).toBeGreaterThanOrEqual(3);
+        }
+        expect(contrast(colors['danger-light'], '#1a1a1a')).toBeGreaterThanOrEqual(4.5);
+    });
+
     it('reads on white, and carries white button text, in light mode', () => {
         expect(contrast(lightPrimary, '#ffffff')).toBeGreaterThanOrEqual(4.5);
     });

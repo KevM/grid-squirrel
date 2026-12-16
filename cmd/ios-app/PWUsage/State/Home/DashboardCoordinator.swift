@@ -42,7 +42,11 @@ final class DashboardCoordinator: ObservableObject {
     /// over cached readings that are about to be replaced.
     @Published var refreshSettled = false
     @Published var requiresSignIn = false
-    @Published var requiresTeslaReconnect = false
+    @Published var requiresTeslaReconnect = false {
+        didSet { if requiresTeslaReconnect, !oldValue { onTeslaReconnectRequired?() } }
+    }
+    /// Fired when Tesla first reports the connection needs renewing, so the app can re-read its gate.
+    var onTeslaReconnectRequired: (@MainActor () -> Void)?
     var requiresTeslaCommandReauthorization = false
     /// The dashboard presents one sheet at a time. Keeping that in a single
     /// published value means an external Battery Hold launch can clear whatever

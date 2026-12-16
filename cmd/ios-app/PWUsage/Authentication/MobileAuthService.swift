@@ -38,6 +38,9 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
         case webAuthenticationFailed
         case sessionCouldNotStart
         case forecastCleanupFailed
+        /// The ticket or the account's session is no longer usable; try again.
+        case connectUnavailable
+        case connectRefused(ConnectRefusal)
     }
 
     typealias SessionCompletion = @MainActor (URL?, Error?) -> Void
@@ -110,7 +113,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
             throw AuthError.invalidCallback
         }
 
-        let allowedNames: Set<String> = ["code", "attempt", "state", "error"]
+        let allowedNames: Set<String> = ["code", "attempt", "state", "error", "reason"]
         guard items.allSatisfy({ allowedNames.contains($0.name) }) else { throw AuthError.invalidCallback }
         var values: [String: String] = [:]
         for item in items {
@@ -122,9 +125,10 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
 
         guard let state = values["state"] else { throw AuthError.invalidCallback }
         guard state == expectedState else { throw AuthError.stateMismatch }
-        if let reason = values["error"] {
-            throw reason == "no_sites" ? AuthError.noSites : AuthError.serverRejectedLogin
+        if let error = values["error"] {
+            throw Self.callbackError(error, reason: values["reason"])
         }
+        guard values["reason"] == nil else { throw AuthError.invalidCallback }
 
         guard let code = values["code"], code.utf8.count <= 512,
               let attemptID = values["attempt"], UUID(uuidString: attemptID) != nil else {
@@ -134,9 +138,13 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
     }
 
     func signIn() async throws {
+        try await runWebLogin(connectTicket: nil)
+    }
+
+    func runWebLogin(connectTicket: String?) async throws {
         guard pendingSignIn == nil else { throw AuthError.alreadyInProgress }
         let material = try Self.makePKCEMaterial()
-        let loginURL = try makeLoginURL(material: material)
+        let loginURL = try makeLoginURL(material: material, connectTicket: connectTicket)
         signInGeneration += 1
         let generation = signInGeneration
 
@@ -233,10 +241,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
     }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first(where: \.isKeyWindow) ?? ASPresentationAnchor()
+        PresentationAnchor.current()
     }
 
     private func finishAuthentication(callbackURL: URL?, error: Error?, generation: Int) {
@@ -356,7 +361,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
         return true
     }
 
-    private func makeLoginURL(material: PKCEMaterial) throws -> URL {
+    private func makeLoginURL(material: PKCEMaterial, connectTicket: String?) throws -> URL {
         guard var components = URLComponents(url: configuration.apiOrigin, resolvingAgainstBaseURL: false) else {
             throw AuthError.webAuthenticationFailed
         }
@@ -365,6 +370,9 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
             URLQueryItem(name: "mobile_challenge", value: material.challenge),
             URLQueryItem(name: "mobile_state", value: material.state)
         ]
+        if let connectTicket {
+            components.queryItems?.append(URLQueryItem(name: "connect_ticket", value: connectTicket))
+        }
         guard let url = components.url else { throw AuthError.webAuthenticationFailed }
         return url
     }
@@ -377,23 +385,5 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
         ASWebAuthenticationSession(url: url, callback: .customScheme(callbackScheme)) { callbackURL, error in
             Task { @MainActor in completion(callbackURL, error) }
         }
-    }
-
-    private static func isUserCancellation(_ error: Error) -> Bool {
-        let nsError = error as NSError
-        return nsError.domain == ASWebAuthenticationSessionError.errorDomain
-            && nsError.code == ASWebAuthenticationSessionError.canceledLogin.rawValue
-    }
-
-    private static func randomBytes(count: Int) -> Data {
-        var generator = SystemRandomNumberGenerator()
-        return Data((0 ..< count).map { _ in UInt8.random(in: .min ... .max, using: &generator) })
-    }
-
-    private static func base64URL(_ data: Data) -> String {
-        data.base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
     }
 }

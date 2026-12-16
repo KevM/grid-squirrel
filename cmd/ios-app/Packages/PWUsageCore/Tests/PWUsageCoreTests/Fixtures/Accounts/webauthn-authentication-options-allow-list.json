@@ -1,0 +1,15 @@
+{
+  "rpId": "beta.gridsquirrel.app",
+  "challenge": "u-UCB81j-Ej0-3qeF3N_Q_ogU1XYUl8G0IUv78osiR4",
+  "allowCredentials": [
+    {
+      "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+      "transports": [
+        "internal"
+      ],
+      "type": "public-key"
+    }
+  ],
+  "timeout": 60000,
+  "userVerification": "required"
+}

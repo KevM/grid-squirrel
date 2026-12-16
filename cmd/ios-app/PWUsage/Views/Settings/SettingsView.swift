@@ -29,7 +29,10 @@ struct SettingsView: View {
     var trmnl: TrmnlSettingsAccess?
     /// Where the Connections screen reads from; nil hides the row (the demo, isolated previews).
     var connections: ConnectionsSettingsAccess?
+    /// The web account page; nil hides the Account row (accounts off, the demo).
+    var accountURL: URL?
 
+    @Environment(\.openURL) private var openURL
     @State private var isConfirmingSignOut = false
     /// Loaded when Settings opens, for the row's device count, and handed to the Trmnl screen.
     @State private var trmnlModel: TrmnlSettingsModel?
@@ -111,6 +114,21 @@ struct SettingsView: View {
                         Label("EV Calendars", systemImage: "calendar.badge.clock")
                     }
                     .accessibilityIdentifier("settings.ev-calendars")
+                }
+                if let accountURL {
+                    Button { openURL(accountURL) } label: {
+                        LabeledContent {
+                            Image(systemName: "arrow.up.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
+                        } label: {
+                            Label(AccountSettingsPresentation.title, systemImage: "person.crop.circle")
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                    .accessibilityHint("Opens your account in Safari")
+                    .accessibilityIdentifier("settings.account")
                 }
                 NavigationLink(value: SettingsDestination.about) {
                     Label("About", systemImage: "info.circle")

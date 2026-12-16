@@ -536,6 +536,10 @@ Account verification (`UserRepo.verifyUserStatus`):
   statement snapshot. Even a rotation triggered by the probe supersedes it.
 
 ### 5. Logout
+On the web, **Sign out** ends only this browser session. **Sign out everywhere** ends
+sessions in every browser, signs out the iOS app the next time it comes to the foreground,
+and disconnects connected apps. Both leave the Tesla connection in place.
+
 Local logout — Route: `POST /logout`
 - Signing out takes an intentional POST: the web header's form, or the iOS app's
   URLSession request. A cross-origin POST gets 403 and leaves the cookie alone.
@@ -566,6 +570,29 @@ Sign out everywhere — Route: `POST /api/auth/sign-out-everywhere`
   connected again and each script given a new integration token. Pending OAuth authorization codes
   stop redeeming because they are stamped with the old `session_version`.
 
+### Disconnect Tesla
+
+With `ACCOUNTS_SIGN_IN=on`, `/profile` temporarily redirects to `/account`. A session alone
+is enough to manage the account, including when it has no homes. With the switch off,
+`/profile` retains its existing behaviour and both `/account` and the disconnect endpoint return 404.
+
+**Disconnect Tesla** sends a same-origin, authenticated `POST /api/account/tesla/disconnect`.
+The transaction locks the account and its sites before checking Battery Saver. A start in
+progress or an active session without another usable restore connection returns 423
+(`battery_saver_active`) and leaves credentials intact. Retry once the reserve is restored.
+Otherwise one update clears both tokens, the refresh token fingerprint, the refresh lease and attempt ID.
+It increments `tesla_credential_generation` so an earlier refresh cannot restore the tokens,
+sets `auth_status = 'revoked'` and `tesla_refresh_state = 'reconnect_required'`, and records
+`tesla_disconnected_at`. A successful disconnect returns 204. A repeat returns 409 without
+changing the timestamp. Either response offers an optional link to revoke consent at Tesla
+for the app identified by `connection_client`.
+
+Sessions, account status, homes, memberships, history and settings stay intact. Shared homes
+can switch to another member's working connection. The retained `tesla_subject` binds the
+account to the same Tesla identity. Once the email check passes, pages requiring Tesla
+show `tesla-reconnect` for accounts with a retained subject. Legacy accounts without a
+subject see `tesla-connect` instead. A successful reconnect clears `tesla_disconnected_at`.
+
 ### 6. Account deletion
 Page: `/account-delete` (signed-out visitors go through `/login?callback=/account-delete`;
 `/auth/tesla-callback` issues a `site_auth` cookie for that callback even when the
@@ -592,7 +619,9 @@ Route: `DELETE /api/user`
   request, because `resolveAuth` no longer finds the user.
 - Does not call Tesla to revoke tokens: Tesla documents no revocation endpoint for third
   parties. `/account-delete/done` links to Tesla's consent page
-  (`auth.tesla.com/user/revoke/consent`) as an optional step. Revoking must follow
+  (`auth.tesla.com/user/revoke/consent`) as an optional step. The form passes the
+  deleted account's Tesla app in `?app=`. A missing or unknown app falls back to
+  `consentTeslaApp()`. Revoking must follow
   deletion, since pwusage needs the grant to restore the reserve.
 
 ### Troubleshooting: "passkey failed" on auth.tesla.com
@@ -673,6 +702,48 @@ can complete a change. A previously confirmed address gets a notice that omits t
 
 Events and monitors: [`docs/operations/observability.md`](docs/operations/observability.md).
 
+### iOS sign-in (accounts on)
+
+The native iOS app signs in with email and passkeys. Two server pieces support it:
+
+- **Apple app-site association.** `GET /.well-known/apple-app-site-association`
+  (`cmd/next-app/src/app/.well-known/apple-app-site-association/route.ts`) serves
+  `{"webcredentials":{"apps":["6HQGHHRK87.fm.rodeo.pwusage"]}}` as `application/json` with
+  `Cache-Control: public, max-age=3600`, on any host. The app id is the Apple team id plus the bundle id
+  from `cmd/ios-app/project.yml`; Apple checks it before the app may use passkeys for the site.
+- **Passkeys flag and switch header on `/api/auth/status`.** With `ACCOUNTS_SIGN_IN=on`, the 401 bodies
+  (`signed-out`, `session-expired`) gain `passkeys: boolean`, which is `passkeysAvailable(request)`: the
+  switch on, `WEBAUTHN_RP_ID` set and the request host equal to it. Every status response (204, 401, 409)
+  also carries `X-Accounts-Sign-In: on`, so a client can tell a server with the switch on. With the switch
+  off, neither the header nor `passkeys` is sent and the bodies are unchanged.
+
+**What the app does with them.** The app sends the same web endpoints the browser uses (`/api/auth/email/verify`,
+`/api/auth/passkey/*`, `/api/account/email*` and `/api/account/passkeys/*`) from its own `URLSession`, and gets the same `site_auth` session. It
+learns the switch is on from `X-Accounts-Sign-In: on` on any `/api/auth/status` response and maps the status
+to a gate (`AuthGate`, `PWUsageCore/Accounts`): `signed-out`/`session-expired` show email sign-in (with a
+passkey button when `passkeys` is true), `email-unconfirmed` shows the confirm-email code screen, `tesla-connect`
+shows "Connect Tesla", and `tesla-reconnect` shows "Reconnect Tesla". A server without the header keeps today's Tesla
+sign-in, unchanged.
+
+**Passkeys on the app.** The app's Associated Domains entitlement is `webcredentials:$(PWUSAGE_PASSKEY_DOMAIN)`, one host per build
+configuration (`cmd/ios-app/project.yml`), and Apple fetches that host's
+`/.well-known/apple-app-site-association` (above), so the host must pass it through Cloudflare. A passkey made in
+the app is the same credential Safari uses on that host, and the reverse. After a code sign-in the app offers a
+passkey once, behind Face ID, only when `/api/auth/email/verify` answers `offerPasskey: true` (the same rule as the
+web offer: a passkey host and an account with no passkey yet), so an account that already has one is never asked
+to make a second. Sheets present over a stable window anchor (`PresentationAnchor`), which keeps the
+Tesla sheet over the app's window on a Mac.
+
+**Connecting Tesla.** The signed-in app connects Tesla with the connect ticket flow in "Mobile connect" below
+(`POST /api/mobile/connect-ticket`, then `/login?…&connect_ticket=…` in `ASWebAuthenticationSession`: peeked at
+`/login`, claimed at `/auth/tesla-callback`). With the switch on the app's UI never offers Tesla as a way to sign in (sign-out and an expired session go to
+the account sign-in), and the mobile handoff returns a session for the ticket's account. The server still accepts a
+plain mobile Tesla sign-in (no `connect_ticket`) until piece 6 (see `TODO.md`).
+
+**Settings → Account.** With the switch on (and outside the demo), Settings has an "Account" row that opens
+`<apiOrigin>/account` in Safari (`AccountSettingsPresentation`). There is no app-to-web session handoff: the
+browser signs in on its own, with an email code or a passkey.
+
 ## Accounts gate (`ACCOUNTS_SIGN_IN=on`)
 
 With the switch on, a signed-in page needs a confirmed email and a working Tesla connection.
@@ -697,6 +768,44 @@ confirmed_account | inactive_account | no_account }`.
 callback, so both email flows remember it in a 15-minute httpOnly cookie (`email-callback-cookie.ts`):
 `email_callback` for sign-in and `email_change_callback` for the email-unconfirmed gate's change, where the
 code form's own callback wins. Verify clears the cookie.
+
+**Mobile connect (the signed-in app connects Tesla).** The app's Tesla login runs in `ASWebAuthenticationSession`,
+which shares no cookies with the app, so the web's cookie-bound connect cannot see who is signed in. The app asks
+`POST /api/mobile/connect-ticket` for a single-use ticket (10 minutes, the Tesla login attempt lifetime; stored hashed) and opens
+`/login?mobile_challenge=…&mobile_state=…&connect_ticket=…`. With the switch on and valid mobile parameters,
+`/login` only **peeks** the ticket (`peekMobileConnectTicket`, read-only, so reloading the sheet still works) and
+requires its account to be active at the ticket's `session_version`; it then stores the raw ticket in the attempt
+cookie as `connectTicket`. The cookie is plain JSON and never names an account: `/auth/tesla-callback` **claims** the
+ticket (single use) and takes the account and session version from that claim, so a hand-edited cookie cannot bind
+another account. A native attempt carrying any connect field the callback cannot honour (an account id without a
+ticket, or a ticket after the switch was turned off) ends with `connect_unavailable`, never a plain Tesla sign-in. `/login` applies the same rule to a mobile request that carries
+`connect_ticket` at all: with the switch off or an empty value it logs `rejected { reason: 'unknown' }` and ends the sheet with
+`connect_unavailable` instead of falling through to a plain sign-in. Minting is limited to 20 tickets an hour per account (429
+`retry_later`, 503 if the counter is unavailable), and a new ticket supersedes the account's earlier unconsumed ones.
+`accounts.mobile-connect-ticket.rejected { reason }` is logged at `/login` (peek: `unknown`, `used`, `expired`,
+`stale_session`) and at the callback (claim failure, a forged or unusable attempt as `unknown`, or `stale_session`);
+`…redeemed { account }` means the callback claimed the ticket. A used, expired, unknown or stale ticket at `/login`
+ends the sheet with `pwusage://auth/callback?error=connect_unavailable&state=…`, never reaching Tesla. A
+`connect_ticket` on a web login is ignored (not peeked). The callback runs
+the same decision as the web (same account, fold an empty account into the Tesla one, or refuse) through
+`decideConnect`, and re-checks the account's `session_version` before the Tesla exchange and again before the
+decision (and before a fold, via `expectedFromSessionVersion`): a sign out everywhere during the Tesla exchange
+ends with `connect_unavailable`. A refusal ends with `error=connect_refused&reason=…` (`owned_by_confirmed_account`,
+`signed_in_account_not_empty`, `resolved_account_inactive`, `no_energy_products`, `identity_conflict`), never a
+masked email.
+
+A same-account reconnect continues the app session. The ticket and handoff carry the verified cookie's
+`sid` and `orig_iat` in the database. The server checks local revocation and the 90-day limit at ticket peek,
+claim, after the Tesla exchange and at `/api/mobile/session`. The replacement cookie keeps both claims, so even
+a logout racing the response revokes it. A ticket missing the session identity is rejected. The handoff insert
+also requires an active account at the ticket's `session_version`, so signing out everywhere wins.
+
+A fold rechecks the source session under the account locks and starts a fresh session for the destination
+account. The handoff insert checks the destination's `session_version` read under those locks, so a later
+sign-out-everywhere cannot be undone. A connect
+handoff is flagged `allow_no_sites`, so a zero-site result (for example a fold into a Tesla account that lost its
+Powerwall) still opens a session for the resolved account and the app shows its no-sites screen, as on the web; plain
+sign-in handoffs keep refusing zero sites.
 
 **Connect, fold, refuse.** A signed-in active web account H that completes the Tesla callback
 (`tesla-callback/route.ts`, `provider-connect.ts`, `account-fold.ts`) is "connecting". H is **empty** when it

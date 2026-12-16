@@ -40,7 +40,7 @@ describe('GlobalHeader account controls', () => {
         stubStatus(() => new Response(null, { status: 204 }));
         const { container } = render(<GlobalHeader />);
         await waitFor(() => expect(container.querySelector('nav[aria-label="Main"]')?.className).not.toContain('invisible'));
-        expect(screen.getAllByRole('link', { name: 'User Profile' }).length).toBeGreaterThan(0);
+        expect(screen.getAllByRole('link', { name: 'Account' }).length).toBeGreaterThan(0);
         expect(screen.getAllByRole('button', { name: 'Logout' }).length).toBeGreaterThan(0);
     });
 

@@ -1,0 +1,46 @@
+{
+  "challenge": "bn5JKqL3TDaK60dzkZ263IHBJTuFbXCaQJetK1NdMw8",
+  "rp": {
+    "name": "Grid Squirrel",
+    "id": "beta.gridsquirrel.app"
+  },
+  "user": {
+    "id": "AAECAwQFBgcICQoLDA0ODw",
+    "name": "oakridge@example.com",
+    "displayName": ""
+  },
+  "pubKeyCredParams": [
+    {
+      "alg": -8,
+      "type": "public-key"
+    },
+    {
+      "alg": -7,
+      "type": "public-key"
+    },
+    {
+      "alg": -257,
+      "type": "public-key"
+    }
+  ],
+  "timeout": 60000,
+  "attestation": "none",
+  "excludeCredentials": [
+    {
+      "id": "AQIDBAUGBwgJCgsMDQ4PEA",
+      "transports": [
+        "internal"
+      ],
+      "type": "public-key"
+    }
+  ],
+  "authenticatorSelection": {
+    "residentKey": "required",
+    "userVerification": "required",
+    "requireResidentKey": true
+  },
+  "extensions": {
+    "credProps": true
+  },
+  "hints": []
+}

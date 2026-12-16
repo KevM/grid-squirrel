@@ -8,6 +8,11 @@ const mocks = vi.hoisted(() => ({
     redirect: vi.fn((url: string) => { throw new Error(`redirect:${url}`); }),
 }));
 
+vi.mock('@/lib/user-repo', () => ({
+    UserRepo: class {
+        async getConnectionClient() { return 'tesla:gridsquirrel'; }
+    },
+}));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
 vi.mock('@/lib/account-deletion-service', () => ({ getAccountDeletionSites: mocks.getSites }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));

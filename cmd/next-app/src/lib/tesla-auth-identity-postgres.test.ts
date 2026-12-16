@@ -69,6 +69,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         await pool.query(bindingMigration);
         await pool.query(bindingMigration);
         await pool.query(readFileSync('db-migrations/20261214081054_user_connection_client.sql', 'utf8'));
+        await pool.query(readFileSync('db-migrations/20261216081054_user_tesla_disconnected_at.sql', 'utf8'));
         await pool.query('CREATE TEMP TABLE "SiteMember" (site_id text, user_id text, role text, PRIMARY KEY (site_id, user_id))');
         query.mockImplementation((sql: string, values?: unknown[]) => pool.query(sql, values));
     });

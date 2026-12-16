@@ -33,6 +33,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('User.connection_clien
             refresh_lock_expires bigint DEFAULT 0
         )`);
         for (const migration of migrations) await pool.query(migration);
+        await pool.query(readFileSync('db-migrations/20261216081054_user_tesla_disconnected_at.sql', 'utf8'));
         // Idempotent: a re-run must not fail on the column or the constraint.
         await pool.query(migrations[1]);
         query.mockImplementation((sql: string, values?: unknown[]) => pool.query(sql, values));

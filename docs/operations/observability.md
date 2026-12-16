@@ -46,8 +46,8 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   `/carry-over/finish`) and `accounts.carryover.rejected` (`reason`: `no_session` from issue; `unknown`, `used`,
   `expired`, `nonce_mismatch` or `stale_session` from finish, and `unknown` also for a missing code; `error` from any hop
   when the database fails, with an `accounts.carryover.failed` event carrying `errorName`/`errorCode` only). Fingerprints only: never a code, nonce, path or
-  address. Healthy traffic has `issued` close to `redeemed`. No Axiom monitors yet; they come with the production
-  switch (piece 6): `nonce_mismatch` spikes, and `issued` without `redeemed`. On beta, read the Preview logs:
+  address. Healthy traffic has `issued` close to `redeemed`. Monitored by **Domain move carry-over rejected** (see the account
+  monitors below); `issued` without `redeemed` is a manual check. On beta, read the Preview logs:
   `vercel --scope <team> logs --project <project> --environment preview -j`.
 - `trmnl.markup.email-paused` (`installation`): once per device poll answered with the "Confirm your email" QR
   screen because the installing account has no confirmed email.
@@ -72,6 +72,13 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   Invalid, expired or reused challenges emit `auth.passkey.challenge-rejected` (`stage`) at info level
   and do not trigger the failure monitor. `auth_rate_limit.error` indicates a counter read failure. Fields are enums and the hashed `account` fingerprint; never an address, IP, code,
   token or credential id. All live in the `data` map except top-level `event`.
+- Mobile connect tickets (`/api/mobile/connect-ticket`, `Authentication.md` "Emailed sign-in and passkeys"):
+  `accounts.mobile-connect-ticket.issued` (`account` fingerprint; the signed-in iOS app asks for a ticket to open
+  the Tesla login sheet), `accounts.mobile-connect-ticket.redeemed` (`account`) and
+  `accounts.mobile-connect-ticket.rejected` (`reason`: `unknown`, `used`, `expired` or `stale_session`). Tickets are
+  single-use, valid for ten minutes and limited to 20 an hour per account (`auth_rate_limit.error` if the counter fails); the app's own logging never records the raw ticket (it does appear in the `/login` request URL in platform request logs, short-lived and single-use). Monitored by **App Tesla connect tickets rejected**; `rejected` with
+  `stale_session` or `expired` spikes point at the sheet opening late, and `issued` without `redeemed` at the Tesla
+  login never binding.
 - Tesla refreshes inside those routes: start/success/failure, lock contention,
   token endpoint rejection (host, HTTP status, allowlisted OAuth error code),
   credential persistence and committed auth revocation.
@@ -299,14 +306,23 @@ production dataset with `environment == 'production'`):
 
 Email event fields (`category`, `resendId`, `bounceType`, `bounceSubType`) live in the `data` map, so query them as `['data']['resendId']`, `['data']['bounceType']` and so on. None is a top-level column, because no monitor filters on them as one. The conditions above use the short names.
 
-Account monitors (create at launch, when `ACCOUNTS_SIGN_IN` goes on in production; same dataset and
-`environment == 'production'` filter; fields are in the `data` map):
+Account monitors (configured in Axiom 2026-12-16, ahead of launch; same dataset and
+`environment == 'production'` filter; each runs every 15 min over 1 h). Production logs these events
+only once `ACCOUNTS_SIGN_IN` is on there, and Preview (beta) logs do not reach Axiom, so they are
+silent until launch. `reason` and `outcome` are top-level fields; `stage` is in the `data` map:
 
 | Monitor | Condition | Why |
 | --- | --- | --- |
-| Sign-in code guessing | `auth.email.verify-failed` with `['data']['reason'] == 'too_many_attempts'`, 10 or more in 1 h | someone is exhausting codes on live challenges |
-| Sign-in emails rate-limited | `auth.email.requested` with `['data']['outcome'] == 'rate_limited'`, 20 or more in 1 h | send abuse or a client retry loop |
+| Sign-in code guessing | `auth.email.verify-failed` with `reason == 'too_many_attempts'`, 10 or more in 1 h | someone is exhausting codes on live challenges |
+| Sign-in emails rate-limited | `auth.email.requested` with `outcome == 'rate_limited'`, 20 or more in 1 h | send abuse or a client retry loop |
 | Passkey failures | `auth.passkey.failed`, 10 or more in 1 h, `summarize count() by ['data']['stage']` | a broken ceremony, wrong `WEBAUTHN_RP_ID`, or probing |
+| Tesla disconnect failures | `account.tesla.disconnect` with `outcome == 'failed'`, any in 1 h | see [Tesla disconnect](#tesla-disconnect) |
+| Account fold failures | any `accounts.fold.failed` in 1 h | a Tesla login could not be folded into an email account; check `['data']['stage']` |
+| Domain move carry-over rejected | `accounts.carryover.rejected` with `reason in ('nonce_mismatch', 'stale_session', 'error')`, 5 or more in 1 h | the move is signing people out |
+| App Tesla connect tickets rejected | any `accounts.mobile-connect-ticket.rejected`, 5 or more in 1 h | the app's Tesla sheet opens late or never binds |
+
+Not monitored yet: `issued` without `redeemed` for carry-overs and connect tickets. Compare the two
+counts by hand after launch.
 
 The fifth wrong code emits `too_many_attempts` immediately. Further tries against that locked challenge
 also count toward the event threshold. Malformed addresses are rejected before
@@ -314,7 +330,7 @@ sending. Investigate provider `validation_error` responses too, since they can r
 
 The rate-limit monitor counts only `auth.email.requested` events. It excludes code verification and passkey limits.
 
-Operator first check for any of these: group the same event by `['data']['reason']` (or `['data']['outcome']`
+Operator first check for any of these: group the same event by `reason` (or `outcome`
 for `auth.email.requested`) over the window. A spike in `unknown_credential` can indicate probing or deleted passkeys.
 For `verification` failures, check the RP ID and origin. `quota_exceeded` is the Resend cap
 (see the email monitors). Look at the `account` fingerprint to see whether one account is involved.
@@ -339,6 +355,15 @@ https://nextjs.org/docs/app/api-reference/functions/after.
 
 For generation correlation, unique-account queries, safe cutover, and rollback, see
 [Tesla refresh operations](../tesla-auth-remediation-operations.md).
+
+### Tesla disconnect
+
+The **Tesla disconnect failures** monitor (configured 2026-12-16) alerts on any
+`account.tesla.disconnect` with top-level `outcome == "failed"` in one hour. A `battery_saver_active` outcome means the
+server kept the credentials so Battery Saver can restore the reserve. Both `disconnected`
+and `already_disconnected` mean the browser can show success.
+Check the affected `User` row's `tesla_refresh_state`, `auth_status` and `tesla_disconnected_at`
+first. The event includes `['data']['connectionClient']` when available and omits account identifiers.
 
 ## Contact sync
 

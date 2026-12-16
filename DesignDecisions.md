@@ -864,3 +864,25 @@ because production auth must not depend on an accidentally changed URL setting, 
 registered on the consent app. Each app has its own registered origin, so the app decides it: `tesla:pwusage` is
 `pwusage.fm.rodeo` and `tesla:gridsquirrel` is `gridsquirrel.app`. Keying it to the URL setting would let a URL change
 break every login; keying it to the app means flipping `TESLA_CONSENT_APP` at launch moves the origin with it.
+
+## Mobile Tesla connect: a ticket, because the sheet does not share the app's cookies
+
+With accounts on, the iOS app signs in by email or passkey and Tesla is connected afterwards from inside the app.
+The Tesla login runs in `ASWebAuthenticationSession`, which runs in Safari's web context. Its cookies are separate from the app's
+`URLSession` / App Group cookie jar, so the web's "connecting user from the cookie" path would see whatever web session Safari holds (often none, possibly a different account), never the app's. Passing the account id in the
+URL would be forgeable, so the app's cookie session mints a single-use, 10-minute ticket (the Tesla login attempt's lifetime) bound to the
+account, its `session_version`, the session id and the original sign-in time. `/login` peeks the ticket into the
+attempt cookie and the callback claims it. A same-account reconnect renews Tesla access while preserving the app
+session. Giving it a new session id would leave the old session outside the reach of local logout, and resetting
+the start time would extend the 90-day limit. A fold changes the account and starts a new session after checking
+the source session and recording the destination version under lock. The callback then runs the same connect
+decision as the web (one shared `decideConnect`), so the two cannot drift. The `session_version` is checked at
+the peek and again after the Tesla exchange (and under the fold's row lock), the mobile equivalent of the web's
+continuing-session check: signing out everywhere while the sheet is open must not let the connect finish. Refusals
+return only a reason code; the masked email of another account is never put in a URL the app receives. Do not
+replace the ticket with the app's bearer token in the URL (it would sit in browser history and logs).
+
+**The attempt cookie is unsigned, so it carries the ticket, never the account.** `/login` only peeks the ticket (reload-safe)
+and stores it; the callback claims it and reads the account and `session_version` from the database. Putting
+`connectUserId` for a native attempt in the cookie would let anyone edit it to name a victim's empty account and fold it
+into their own Tesla login. The web path is safe with a cookie-held id only because it cross-checks the live session cookie.

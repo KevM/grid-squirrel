@@ -8,7 +8,7 @@ struct AppConfiguration: Equatable {
     /// production: a Debug build that quietly talks to production is the failure
     /// this exists to prevent, and beta is the host a Debug build is meant to
     /// talk to anyway.
-    static let debugFallbackAPIOrigin = URL(string: "https://pwusagebeta.fm.rodeo")!
+    static let debugFallbackAPIOrigin = URL(string: "https://beta.gridsquirrel.app")!
 
     /// The only hosts a Release configuration may name. Release rules apply to
     /// every configuration the app ships, so this is enforced by default rather

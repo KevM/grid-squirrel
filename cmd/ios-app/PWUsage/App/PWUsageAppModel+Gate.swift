@@ -1,0 +1,136 @@
+import PWUsageCore
+
+extension PWUsageAppModel {
+    /// How a gate read ended.
+    enum GateRead: Equatable {
+        /// No answer: no accounts client, a failed request, or a status the gate does not know.
+        case unreadable
+        /// A newer read was applied first, so this answer was dropped.
+        case superseded
+        /// Applied. `reloadedSites` is true when the gate had held the sites back and this read
+        /// cleared it, so the sites were reloaded here and the caller must not load them again.
+        case applied(reloadedSites: Bool)
+    }
+
+    /// Reads the server's sign-in gate. A missing answer keeps the previous status and the current
+    /// screen. The demo has no server session and never asks.
+    /// Returns `true` when the gate had held the sites back and this read cleared it, so the sites
+    /// were reloaded here and the caller must not load them again.
+    @discardableResult
+    func refreshGate() async -> Bool {
+        if case .applied(reloadedSites: true) = await readGate() { return true }
+        return false
+    }
+
+    func readGate() async -> GateRead {
+        guard !isDemo, let accountsAPI else { return .unreadable }
+        gateRequestSerial += 1
+        let serial = gateRequestSerial
+        let status: AuthStatus?
+        do {
+            status = try await accountsAPI.authStatus()
+        } catch {
+            return .unreadable
+        }
+        guard let status else { return .unreadable }
+        // A read that began earlier but finished later describes an older moment; the newer one stands.
+        guard serial > appliedGateSerial else { return .superseded }
+        appliedGateSerial = serial
+        authStatus = status
+        if case let .signIn(passkeysAvailable) = status.gate { passkeysAvailableHint = passkeysAvailable }
+        let wasGated = isGated
+        // A session the server no longer accepts ends here the way an expired one does; the sites
+        // fetch of a cold launch cannot, because this read bumps the install generation past it.
+        if status.accountsSignIn, case .signIn = status.gate, hasLocalSessionToEnd {
+            await invalidateSession(message: nil, refreshStatus: false)
+            guard serial == appliedGateSerial else { return .superseded }
+        }
+        routeToGate(status)
+        guard wasGated, !isGated, status.gate == .ready else { return .applied(reloadedSites: false) }
+        // The server confirmed the session this sign-in made; sites that then fail to load are a
+        // retryable error, not a signed-out device.
+        if status.accountsSignIn { authService.restoreAuthenticatedSession() }
+        await reloadSitesAfterSignIn()
+        return .applied(reloadedSites: true)
+    }
+
+    /// With accounts on, a session that ends (sign-out, expiry) goes to the account sign-in, never to
+    /// Tesla's. The last known passkey offer shows until the server's answer replaces it; with the
+    /// switch off today's signed-out screen stays.
+    func routeToAccountSignInIfNeeded() async {
+        guard accountsSignIn, !isDemo, accountsAPI != nil else { return }
+        // The account sign-in shows no message; a stale one must not surface on a later gate screen.
+        signInMessage = nil
+        screenState = .accountGate(.signIn(passkeysAvailable: passkeysAvailableHint))
+        await refreshGate()
+    }
+
+    /// The passkey service the sign-in screen and its email flow share. Built once per model, on first use.
+    func passkeyService(api: any AccountsAPI) -> PasskeyService {
+        if let passkeys { return passkeys }
+        let service = PasskeyService(
+            api: api,
+            authorizer: SystemPasskeyAuthorizer(),
+            defaults: userDefaults,
+            passkeysAvailable: { [weak self] in
+                if case .signIn(true)? = self?.gate { return true }
+                return false
+            },
+            refreshGate: { [weak self] in
+                guard let self else { return true }
+                await refreshGate()
+                // Still asking to sign in (or never read): the passkey did not take.
+                if case .signIn? = gate { return true }
+                return gate == nil
+            }
+        )
+        passkeys = service
+        return service
+    }
+
+    /// Whether the device holds anything a signed-out account sign-in screen would not: a screen other
+    /// than that sign-in, cached sites, a coordinator or a session flag. False once the session has
+    /// been ended, so repeated sign-in gate reads clear nothing twice.
+    private var hasLocalSessionToEnd: Bool {
+        if case .accountGate(.signIn) = screenState {
+            return authService.isAuthenticated || !sites.isEmpty || coordinator != nil || sessionVerified
+        }
+        return true
+    }
+
+    var isGated: Bool {
+        if case .accountGate = screenState { return true }
+        return false
+    }
+
+    /// With the switch off the gate adds no screen: today's sign-in and reconnect flows own those cases.
+    private func routeToGate(_ status: AuthStatus) {
+        guard status.accountsSignIn else {
+            // The switch was turned off under a gate: today's flows own the screen again.
+            if isGated { screenState = status.gate == .ready ? .bootstrapping : .signedOut }
+            return
+        }
+        switch status.gate {
+        case .ready:
+            if isGated { screenState = .bootstrapping }
+        case .teslaSignIn:
+            if isGated { screenState = .signedOut }
+        case .signIn, .confirmEmail, .connectTesla, .reconnectTesla:
+            if screenState == .signedIn {
+                teardownCoordinator()
+                // Teardown cancels the expiry observer. Build a new coordinator even for the same site.
+                coordinator = nil
+            }
+            // An attempt still in flight must not publish sites over the gate.
+            siteInstallGeneration += 1
+            // A message belongs to the screen that set it; a different gate screen starts clean.
+            if screenState != .accountGate(status.gate) { signInMessage = nil }
+            screenState = .accountGate(status.gate)
+        }
+    }
+
+    /// A gate that cleared while the app was away loads the sites the earlier gate held back.
+    func refreshGateAfterForeground() async {
+        await refreshGate()
+    }
+}

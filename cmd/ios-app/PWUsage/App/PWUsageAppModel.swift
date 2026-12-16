@@ -10,9 +10,16 @@ final class PWUsageAppModel: ObservableObject {
         case signedIn
         case noSites
         case unavailable
+        /// Accounts are on and the server wants something before the dashboard. Tasks 8-10 own the screens.
+        case accountGate(AuthGate)
     }
 
     @Published var screenState: ScreenState = .bootstrapping
+    /// The server's last readable answer from `GET /api/auth/status`; `nil` until one arrives.
+    @Published var authStatus: AuthStatus?
+    var gate: AuthGate? { authStatus?.gate }
+    /// Whether the server's accounts switch is on, as of the last readable status.
+    var accountsSignIn: Bool { authStatus?.accountsSignIn ?? false }
     @Published var requiredUpdate: AppUpdateRequirement?
     @Published var sites: [MobileSite] = []
     @Published var selectedSiteID: String?
@@ -40,6 +47,11 @@ final class PWUsageAppModel: ObservableObject {
 
     let authService: MobileAuthService
     let api: any PWUsageApplicationAPI
+    let accountsAPI: (any AccountsAPI)?
+    /// The server origin, for the Settings Account row's web page.
+    let apiOrigin: URL
+    /// Created on first use by `passkeyService(api:)`.
+    var passkeys: PasskeyService?
     let userDefaults: UserDefaults
     /// The Jobs store for each site this session opened. Sign-out ends each so late replies can't save again.
     /// Not published: views reach a store through `loadProfileStore(siteID:)` during body.
@@ -86,6 +98,13 @@ final class PWUsageAppModel: ObservableObject {
     /// rather than overwriting a newer one. See `installAuthorizedSites`.
     var siteInstallGeneration = 0
 
+    /// Orders gate reads: each `refreshGate` takes the next number, and an answer older than one
+    /// already applied is dropped, so a slow stale read cannot undo a newer one.
+    var gateRequestSerial = 0
+    var appliedGateSerial = 0
+    /// Whether the last readable sign-in gate offered passkeys; where sign-out lands until the next read.
+    var passkeysAvailableHint = false
+
     init(
         configuration: AppConfiguration,
         api: any PWUsageApplicationAPI,
@@ -96,6 +115,7 @@ final class PWUsageAppModel: ObservableObject {
         coordinatorFactory: CoordinatorFactory? = nil,
         siteStore: SiteStore? = nil,
         authService: MobileAuthService? = nil,
+        accountsAPI: (any AccountsAPI)? = nil,
         controlSiteStore: BatteryHoldControlSiteStore? = nil,
         liveActivities: BatteryHoldActivityCoordinator? = nil,
         solarHistory: SolarHistoryStore = .shared,
@@ -111,6 +131,8 @@ final class PWUsageAppModel: ObservableObject {
         self.controlSiteStore = controlSiteStore
         self.liveActivities = liveActivities
         self.api = api
+        self.accountsAPI = accountsAPI
+        apiOrigin = configuration.apiOrigin
         self.userDefaults = userDefaults
         self.siteStore = siteStore
         self.forecastService = forecastService
@@ -154,15 +176,29 @@ final class PWUsageAppModel: ObservableObject {
     /// the older one cannot publish.
     func bootstrap() async {
         hasBootstrapAttempted = true
-        guard canBootstrap else { return }
+        // A held-back screen (a gate, a verified session) only re-reads the gate.
+        guard canBootstrap else {
+            await refreshGate()
+            return
+        }
         siteRequestCount += 1
         defer { siteRequestCount -= 1 }
+        // The gate read and the sites fetch go out together so a cold launch costs one round trip.
+        // The generation is claimed first: a gate that holds the sites back bumps it, so the fetch
+        // result is then discarded rather than published over the gate.
         let generation = claimSiteInstall()
+        async let gateRead: Void = { _ = await refreshGate() }()
+        let fetched: Result<[MobileSite], any Error>
         do {
-            let availableSites = try await api.fetchSites()
-            await installAuthorizedSites(availableSites, generation: generation)
+            fetched = try await .success(api.fetchSites())
         } catch {
-            await handleBootstrapError(error, generation: generation)
+            fetched = .failure(error)
+        }
+        await gateRead
+        guard generation == siteInstallGeneration, canBootstrap else { return }
+        switch fetched {
+        case let .success(availableSites): await installAuthorizedSites(availableSites, generation: generation)
+        case let .failure(error): await handleBootstrapError(error, generation: generation)
         }
     }
 
@@ -170,7 +206,7 @@ final class PWUsageAppModel: ObservableObject {
     private var canBootstrap: Bool {
         switch screenState {
         case .signedIn: !sessionVerified
-        case .signedOut, .unavailable: false
+        case .signedOut, .unavailable, .accountGate: false
         case .bootstrapping, .noSites: true
         }
     }
@@ -197,12 +233,13 @@ final class PWUsageAppModel: ObservableObject {
     func scenePhaseChanged(isActive: Bool) {
         sceneIsActive = isActive
         defer { updateSiteHistory() }
+        if isActive, hasBootstrapAttempted { Task { await refreshGateAfterForeground() } }
         if sessionVerified {
             coordinator?.scenePhaseChanged(isActive: isActive)
             guard isActive else { return }
             liveActivities?.reconcileInBackground()
             if selectedSiteNeedsBillingDay { Task { await refreshBillingDays() } }
-        } else if isActive, hasBootstrapAttempted, coordinator != nil, siteRequestCount == 0 {
+        } else if isActive, hasBootstrapAttempted, coordinator != nil, siteRequestCount == 0, !isGated {
             Task { await reloadSitesAfterSignIn() }
         }
     }
@@ -220,6 +257,7 @@ final class PWUsageAppModel: ObservableObject {
             try await authService.signIn()
             let availableSites = try await api.fetchSites()
             await installAuthorizedSites(availableSites, generation: generation)
+            _ = await refreshGate()
         } catch let error as PWUsageAPIError {
             guard generation == siteInstallGeneration else { return }
             if case .updateRequired(let requirement) = error {
@@ -247,6 +285,8 @@ final class PWUsageAppModel: ObservableObject {
     static func signInMessage(for error: MobileAuthService.AuthError) -> String? {
         switch error {
         case .cancelled: nil
+        case .connectUnavailable: "Something changed while connecting. Try again."
+        case let .connectRefused(refusal): refusal.message
         case .noSites:
             "Tesla sign-in worked, but this account has no Powerwall access. "
                 + "If someone removed your access in Tesla, ask them to add you again."
@@ -266,15 +306,17 @@ final class PWUsageAppModel: ObservableObject {
         defer { siteRequestCount -= 1 }
         let generation = claimSiteInstall()
         let wasAuthenticated = authService.isAuthenticated
+        let screen = screenState
         do {
-            try await authService.signIn()
+            try await runTeslaLogin()
         } catch {
             guard generation == siteInstallGeneration else { return }
             // A failed handoff exchange clears the service's local auth flag,
             // even though it does not clear the existing dashboard cookie.
             if wasAuthenticated { authService.restoreAuthenticatedSession() }
-            signInMessage = (error as? MobileAuthService.AuthError) == .cancelled
-                ? nil : "Could not reconnect Tesla. Try again."
+            let message = await connectFailureMessage(error, fallback: "Could not reconnect Tesla. Try again.")
+            // A gate read that moved to another screen already owns the message; this one is for the old screen.
+            if screenState == screen { signInMessage = message }
             return
         }
         guard generation == siteInstallGeneration else { return }
@@ -289,7 +331,15 @@ final class PWUsageAppModel: ObservableObject {
         }
     }
 
+    /// A failed sites load keeps the session when the device is signed in or, with accounts on, the
+    /// server just confirmed it; Tesla's sign-in screen would be wrong for an account session.
+    private var keepsSession: Bool {
+        authService.isAuthenticated || (accountsSignIn && gate == .ready)
+    }
+
     func reloadSitesAfterSignIn() async {
+        // Keep external navigation pending until the gate clears and reloads the sites.
+        guard !isGated else { return }
         if pendingBatteryHoldSiteID != nil { batteryHoldNavigationMessage = nil }
         siteRequestCount += 1
         defer { siteRequestCount -= 1 }
@@ -305,7 +355,7 @@ final class PWUsageAppModel: ObservableObject {
             await invalidateSession(message: "Your session expired. Sign in to continue.")
         } catch {
             guard generation == siteInstallGeneration else { return }
-            if coordinator == nil { screenState = authService.isAuthenticated ? .unavailable : .signedOut }
+            if coordinator == nil { screenState = keepsSession ? .unavailable : .signedOut }
             coordinator?.launchSiteCheckFailed()
             if pendingBatteryHoldSiteID != nil {
                 batteryHoldNavigationMessage =

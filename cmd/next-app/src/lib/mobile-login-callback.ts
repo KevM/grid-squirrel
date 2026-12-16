@@ -21,7 +21,11 @@ export type MobileLoginErrorCode =
   | 'no_sites'
   | 'product_import_failed'
   // The Tesla account's email belongs to a PWUsage account of another Tesla subject.
-  | 'account_conflict';
+  | 'account_conflict'
+  // Connect Tesla from the signed-in app: the ticket or the account's session is no longer usable.
+  | 'connect_unavailable'
+  // Connect Tesla from the signed-in app: the connect decision refused; `reason` says why.
+  | 'connect_refused';
 
 /**
  * Either a failure (which the app surfaces as `AuthError.serverRejectedLogin`)
@@ -32,7 +36,7 @@ export type MobileLoginErrorCode =
  * closes its sign-in sheet.
  */
 export type MobileCallbackParams =
-  | { error: MobileLoginErrorCode; state: string }
+  | { error: MobileLoginErrorCode; state: string; reason?: string }
   | { error: MobileLoginErrorCode }
   | { code: string; attempt: string; state: string };
 
@@ -45,7 +49,7 @@ export type MobileCallbackParams =
  */
 export function mobileCallbackResponse(params: MobileCallbackParams): NextResponse {
   const callback = new URL('pwusage://auth/callback');
-  for (const [key, value] of Object.entries(params)) callback.searchParams.set(key, value);
+  for (const [key, value] of Object.entries(params)) if (value !== undefined) callback.searchParams.set(key, value);
   const response = NextResponse.redirect(callback);
   response.headers.set('Cache-Control', 'no-store');
   response.headers.set('Pragma', 'no-cache');

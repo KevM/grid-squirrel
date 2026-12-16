@@ -91,10 +91,10 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     logEvent('info', 'auth.email.verified', { purpose: consumed.purpose, proof: proof.kind, match, account: accountFingerprint(userId) });
 
     const callback = savedEmailCallback(request, SIGN_IN_CALLBACK_COOKIE) ?? '/account';
-    const next = (await shouldOfferPasskey(request, userId))
-        ? `/account/passkey-offer?next=${encodeURIComponent(callback)}`
-        : callback;
-    return clearCallbackCookie(request, json({ next }));
+    // `offerPasskey` is the same decision for the iOS app, which shows its own offer instead of following `next`.
+    const offerPasskey = await shouldOfferPasskey(request, userId);
+    const next = offerPasskey ? `/account/passkey-offer?next=${encodeURIComponent(callback)}` : callback;
+    return clearCallbackCookie(request, json({ next, offerPasskey }));
 }
 
 export const POST = observeRoute('/api/auth/email/verify', handlePOST);
