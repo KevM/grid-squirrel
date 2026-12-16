@@ -81,8 +81,8 @@ Danger zone
 - The new page has no redirect for users with no sites. An account with no sites still needs it,
   to connect Tesla, sign out or delete itself.
 - With the switch on, `/profile` redirects (temporary, since it depends on the switch) to
-  `/account`, and the `GlobalHeader` links (lines 183 and 242) point to `/account` and say
-  "Account". With the switch off they keep pointing to `/profile`.
+  `/account`. The `GlobalHeader` links keep `href="/profile"`, because the header is a client
+  component and can't read the switch, but they are labelled "Account".
 - Sign out stays local to the browser. Answering the earlier question: web Sign out does not sign
   the app out. Sign out everywhere does, the next time the app comes to the foreground. Reuse
   `SignOutEverywhere` from `components/site/`.
@@ -117,10 +117,10 @@ A confirm step comes before the POST: "Disconnect Tesla? Grid Squirrel stops upd
 Your history and settings stay, and reconnecting picks up where you left off." Follow
 `docs/voice-and-terms.md`.
 
-**Builder must check:** which account's tokens the crons, TRMNL and the live power route use for
-a site shared by several members. Make sure a disconnected member's sites either fall back to
-another member's connection or show the existing "not updating" state, with no errors logged as
-failures.
+**Shared homes:** a site fetches with `Site.tesla_connection_user_id`. `SiteRepo.repairConnections`
+already moves a site off a member with no `refresh_token` or `auth_status = 'revoked'` before
+cron selection, so a shared home keeps updating through another member. A sole member's homes
+show the existing "not updating" state.
 
 ## iOS
 
