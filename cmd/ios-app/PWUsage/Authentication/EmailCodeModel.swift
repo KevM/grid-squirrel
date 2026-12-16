@@ -22,14 +22,14 @@ final class EmailCodeModel: ObservableObject {
     private let purpose: Purpose
     private let api: any AccountsAPI
     private let now: () -> Date
-    private let onSignedIn: @MainActor () async -> Void
+    private let onSignedIn: @MainActor () async -> Bool
     private var lastSubmittedCode: String?
 
     init(
         purpose: Purpose,
         api: any AccountsAPI,
         now: @escaping () -> Date = Date.init,
-        onSignedIn: @escaping @MainActor () async -> Void
+        onSignedIn: @escaping @MainActor () async -> Bool
     ) {
         self.purpose = purpose
         self.api = api
@@ -53,27 +53,43 @@ final class EmailCodeModel: ObservableObject {
         }
     }
 
-    /// Sends a fresh code to the same address and clears the old attempt.
-    func sendNewCode() async {
-        await sendCode()
-    }
-
-    /// Submits once the field holds six digits, and only once per distinct code.
+    /// Submits once the field holds six digits, and only once per distinct code. A code the server
+    /// refused (wrong, expired, too many tries) is not resent; any other failure leaves it sendable.
     func codeChanged() async {
-        guard case let .enterCode(challengeID) = step, !isWorking,
-              let digits = OneTimeCode.normalized(code), digits != lastSubmittedCode
-        else { return }
+        guard case let .enterCode(challengeID) = step else { return }
+        guard let digits = OneTimeCode.normalized(code) else {
+            lastSubmittedCode = nil
+            return
+        }
+        // A code typed during a verify is picked up when that verify finishes.
+        guard !isWorking, digits != lastSubmittedCode else { return }
         lastSubmittedCode = digits
         isWorking = true
         message = nil
         do {
             try await verify(challengeID: challengeID, code: digits)
-            step = .done
-            isWorking = false
-            await onSignedIn()
+            // The gate is read again with the new session; still seeing this screen's gate means the
+            // sign-in did not take, so the owner starts over rather than facing a dead field.
+            if await onSignedIn() {
+                isWorking = false
+                step = .enterEmail
+                message = "Something went wrong. Try again."
+            } else {
+                step = .done
+                isWorking = false
+            }
         } catch {
             isWorking = false
+            if !Self.isRefusedCode(error) { lastSubmittedCode = nil }
             message = describe(error)
+            if OneTimeCode.normalized(code) != digits { await codeChanged() }
+        }
+    }
+
+    private static func isRefusedCode(_ error: any Error) -> Bool {
+        switch error as? AccountsAPIError {
+        case .wrongCode, .expired, .tooManyAttempts: true
+        default: false
         }
     }
 

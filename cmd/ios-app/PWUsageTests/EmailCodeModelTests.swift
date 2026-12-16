@@ -13,6 +13,8 @@ actor AccountsAPIEmailFake: AccountsAPI {
 
     func setStartError(_ error: (any Error)?) { startError = error }
     func setVerifyError(_ error: (any Error)?) { verifyError = error }
+    func setVerifyDelay(_ enabled: Bool) { delayVerify = enabled }
+    private var delayVerify = false
 
     private func start(_ name: String, _ email: String) throws -> String {
         calls.append("\(name):\(email)")
@@ -28,7 +30,15 @@ actor AccountsAPIEmailFake: AccountsAPI {
     }
 
     func startEmailSignIn(email: String) throws -> String { try start("startSignIn", email) }
-    func verifyEmailSignIn(challengeID: String, code: String) throws { try verify("verifySignIn", challengeID, code) }
+    func verifyEmailSignIn(challengeID: String, code: String) async throws {
+        var failure: (any Error)?
+        do { try verify("verifySignIn", challengeID, code) } catch { failure = error }
+        if delayVerify {
+            delayVerify = false
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        if let failure { throw failure }
+    }
     func startEmailConfirmation(email: String) throws -> String { try start("startConfirm", email) }
     func verifyEmailConfirmation(challengeID: String, code: String) throws {
         try verify("verifyConfirm", challengeID, code)
@@ -44,7 +54,10 @@ actor AccountsAPIEmailFake: AccountsAPI {
 
 @MainActor
 struct EmailCodeModelTests {
-    private final class Counter { var refreshes = 0 }
+    private final class Counter {
+        var refreshes = 0
+        var stillGated = false
+    }
 
     private func makeModel(
         _ purpose: EmailCodeModel.Purpose = .signIn,
@@ -55,7 +68,10 @@ struct EmailCodeModelTests {
             purpose: purpose,
             api: api,
             now: { Date(timeIntervalSince1970: 1000) },
-            onSignedIn: { counter.refreshes += 1 }
+            onSignedIn: {
+                counter.refreshes += 1
+                return counter.stillGated
+            }
         )
         model.email = "owner@example.com"
         return model
@@ -108,9 +124,8 @@ struct EmailCodeModelTests {
         await enterCodeStep(model)
         model.code = "123456"
         await model.codeChanged()
-        model.code = "1234567"
         await model.codeChanged()
-        model.code = "123456"
+        model.code = "1234567"
         await model.codeChanged()
         #expect(await api.verifiedCodes == ["123456"])
         model.code = "654321"
@@ -139,7 +154,7 @@ struct EmailCodeModelTests {
         #expect(model.message == "That code expired. Send a new one.")
 
         await api.setVerifyError(nil)
-        await model.sendNewCode()
+        await model.sendCode()
         #expect(model.step == .enterCode(challengeID: "challenge-2"))
         #expect(model.message == nil)
         #expect(model.code.isEmpty)
@@ -182,5 +197,59 @@ struct EmailCodeModelTests {
         model.code = "123456"
         await model.codeChanged()
         #expect(counter.refreshes == 1)
+    }
+
+    @Test func testTransientErrorAllowsTheSameCodeAgain() async {
+        let api = AccountsAPIEmailFake()
+        await api.setVerifyError(AccountsAPIError.unavailable)
+        let model = makeModel(api: api)
+        await enterCodeStep(model)
+        model.code = "123456"
+        await model.codeChanged()
+        await api.setVerifyError(nil)
+        await model.codeChanged()
+        #expect(await api.verifiedCodes == ["123456", "123456"])
+        #expect(model.step == .done)
+    }
+
+    @Test func testEditingAfterWrongCodeAllowsRetypingIt() async {
+        let api = AccountsAPIEmailFake()
+        await api.setVerifyError(AccountsAPIError.wrongCode)
+        let model = makeModel(api: api)
+        await enterCodeStep(model)
+        model.code = "123456"
+        await model.codeChanged()
+        model.code = "12345"
+        await model.codeChanged()
+        model.code = "123456"
+        await model.codeChanged()
+        #expect(await api.verifiedCodes == ["123456", "123456"])
+    }
+
+    @Test func testGateUnchangedAfterVerifyOffersARetry() async {
+        let api = AccountsAPIEmailFake()
+        let counter = Counter()
+        counter.stillGated = true
+        let model = makeModel(api: api, counter: counter)
+        await enterCodeStep(model)
+        model.code = "123456"
+        await model.codeChanged()
+        #expect(model.step == .enterEmail)
+        #expect(model.message == "Something went wrong. Try again.")
+    }
+
+    @Test func testCodeChangedDuringVerifyIsSubmittedAfterwards() async {
+        let api = AccountsAPIEmailFake()
+        await api.setVerifyError(AccountsAPIError.wrongCode)
+        await api.setVerifyDelay(true)
+        let model = makeModel(api: api)
+        await enterCodeStep(model)
+        model.code = "111111"
+        let first = Task { await model.codeChanged() }
+        while await api.verifiedCodes.isEmpty { await Task.yield() }
+        model.code = "222222"
+        await model.codeChanged()
+        await first.value
+        #expect(await api.verifiedCodes == ["111111", "222222"])
     }
 }

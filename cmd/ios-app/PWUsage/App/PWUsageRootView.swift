@@ -133,6 +133,11 @@ struct PWUsageRootView: View {
     private func makeEmailCodeModel(_ purpose: EmailCodeModel.Purpose, api: any AccountsAPI) -> EmailCodeModel {
         EmailCodeModel(purpose: purpose, api: api) {
             await model.refreshGate()
+            // Still on this screen's gate: the sign-in did not clear it.
+            switch (purpose, model.gate) {
+            case (.signIn, .signIn), (.confirmEmail, .confirmEmail): return true
+            default: return false
+            }
         }
     }
 

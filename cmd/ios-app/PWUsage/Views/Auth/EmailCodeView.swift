@@ -15,12 +15,14 @@ struct EmailCodeView: View {
                     .foregroundStyle(.red)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.updatesFrequently)
             }
             switch model.step {
             case .enterEmail: emailStep
             case .enterCode, .done: codeStep
             }
+        }
+        .onChange(of: model.message) { _, text in
+            if let text { AccessibilityNotification.Announcement(text).post() }
         }
     }
 
@@ -55,7 +57,7 @@ struct EmailCodeView: View {
                 .onChange(of: model.code) { Task { await model.codeChanged() } }
                 .onAppear { focused = true }
             if model.isWorking { ProgressView() }
-            Button("Send a new code") { Task { await model.sendNewCode() } }
+            Button("Send a new code") { Task { await model.sendCode() } }
                 .disabled(model.isWorking)
                 .frame(minHeight: 44)
         }
