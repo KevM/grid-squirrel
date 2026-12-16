@@ -18,7 +18,7 @@ Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after mer
 
 ## Tesla disconnection and retention (2026-12-16)
 
-- [ ] Implement [disconnected browsing and account-owned rate plans](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md) using the [implementation plan](docs/superpowers/plans/2026-12-16-disconnected-tesla.md). Six-month expiry is proposed for inactive, disconnected homes’ readings only. Keep deletion off pending policy review.
+- [ ] Implement [Home sharing, conditional Tesla membership and disconnected browsing](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md) using the [implementation plan](docs/superpowers/plans/2026-12-16-disconnected-tesla.md). Six-month expiry is proposed for inactive, disconnected homes’ readings only. Keep deletion off pending policy review.
 
 ## Second Tesla app (Grid Squirrel) setup and old app retirement (2026-12-14)
 
