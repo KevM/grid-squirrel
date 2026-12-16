@@ -687,6 +687,30 @@ The native iOS app signs in with email and passkeys. Two server pieces support i
   also carries `X-Accounts-Sign-In: on`, so a client can tell a server with the switch on. With the switch
   off, neither the header nor `passkeys` is sent and the bodies are unchanged.
 
+**What the app does with them.** The app sends the same web endpoints the browser uses (`/api/auth/email/verify`,
+`/api/auth/passkey/*`, `/api/account/email*` and `/api/account/passkeys/*`) from its own `URLSession`, and gets the same `site_auth` session. It
+learns the switch is on from `X-Accounts-Sign-In: on` on any `/api/auth/status` response and maps the status
+to a gate (`AuthGate`, `PWUsageCore/Accounts`): `signed-out`/`session-expired` show email sign-in (with a
+passkey button when `passkeys` is true), `email-unconfirmed` shows the confirm-email code screen, `tesla-connect`
+shows "Connect Tesla", and `tesla-reconnect` shows "Reconnect Tesla". A server without the header keeps today's Tesla
+sign-in, unchanged.
+
+**Passkeys on the app.** The app's Associated Domains entitlement is `webcredentials:$(PWUSAGE_PASSKEY_DOMAIN)`, one host per build
+configuration (`cmd/ios-app/project.yml`), and Apple fetches that host's
+`/.well-known/apple-app-site-association` (above), so the host must pass it through Cloudflare. A passkey made in
+the app is the same credential Safari uses on that host, and the reverse. After a code sign-in the app offers a
+passkey once, behind Face ID. Sheets present over a stable window anchor (`PresentationAnchor`), which keeps the
+Tesla sheet over the app's window on a Mac.
+
+**Connecting Tesla.** The signed-in app connects Tesla with the connect ticket flow in "Mobile connect" below
+(`POST /api/mobile/connect-ticket`, then `/login?…&connect_ticket=…` in `ASWebAuthenticationSession`: peeked at
+`/login`, claimed at `/auth/tesla-callback`). Tesla is never how the app signs in with the switch on, and the mobile
+handoff then returns a session for the ticket's account.
+
+**Settings → Account.** With the switch on (and outside the demo), Settings has an "Account" row that opens
+`<apiOrigin>/account` in Safari (`AccountSettingsPresentation`). There is no app-to-web session handoff: the
+browser signs in on its own, with an email code or a passkey.
+
 ## Accounts gate (`ACCOUNTS_SIGN_IN=on`)
 
 With the switch on, a signed-in page needs a confirmed email and a working Tesla connection.

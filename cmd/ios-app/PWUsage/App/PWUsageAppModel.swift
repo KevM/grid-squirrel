@@ -48,6 +48,8 @@ final class PWUsageAppModel: ObservableObject {
     let authService: MobileAuthService
     let api: any PWUsageApplicationAPI
     let accountsAPI: (any AccountsAPI)?
+    /// The server origin, for the Settings Account row's web page.
+    let apiOrigin: URL
     /// Created on first use by `passkeyService(api:)`.
     var passkeys: PasskeyService?
     let userDefaults: UserDefaults
@@ -123,6 +125,7 @@ final class PWUsageAppModel: ObservableObject {
         self.liveActivities = liveActivities
         self.api = api
         self.accountsAPI = accountsAPI
+        apiOrigin = configuration.apiOrigin
         self.userDefaults = userDefaults
         self.siteStore = siteStore
         self.forecastService = forecastService
