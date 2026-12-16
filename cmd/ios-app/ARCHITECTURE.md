@@ -46,6 +46,7 @@ state or copy: `SmartShiftPresentation.evaluate` passes its forecast note to `Sm
 
 | Core domain | Owns |
 | --- | --- |
+| [`Accounts`](Packages/PWUsageCore/Sources/PWUsageCore/Accounts/README.md) | Sign-in gate from `/api/auth/status`, one-time email code, WebAuthn JSON for passkeys |
 | [`BatteryHold`](Packages/PWUsageCore/Sources/PWUsageCore/BatteryHold/README.md) | Battery Saver wire models, commands, reserve plan |
 | [`BillPricing`](Packages/PWUsageCore/Sources/PWUsageCore/BillPricing/README.md) | Bill pricing and outlook, rate plan editing, tariff contracts |
 | [`DayChart`](Packages/PWUsageCore/Sources/PWUsageCore/DayChart/README.md) | Day chart model: kW points, forecast, axis, scrub snapping |
