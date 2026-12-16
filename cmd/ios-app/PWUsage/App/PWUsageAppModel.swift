@@ -338,6 +338,8 @@ final class PWUsageAppModel: ObservableObject {
     }
 
     func reloadSitesAfterSignIn() async {
+        // Keep external navigation pending until the gate clears and reloads the sites.
+        guard !isGated else { return }
         if pendingBatteryHoldSiteID != nil { batteryHoldNavigationMessage = nil }
         siteRequestCount += 1
         defer { siteRequestCount -= 1 }

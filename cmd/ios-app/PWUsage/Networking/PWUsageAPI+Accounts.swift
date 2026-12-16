@@ -84,6 +84,7 @@ extension PWUsageAPI: AccountsAPI {
     static func accountsError(_ statusCode: Int, data: Data) -> AccountsAPIError {
         let failure = try? JSONDecoder().decode(AccountsFailure.self, from: data)
         switch failure?.error {
+        case "email_in_use", "tesla_email_of_other_account": return .emailInUse
         case "invalid_email": return .invalidEmail
         case "invalid", "bad_secret", "wrong_code": return .wrongCode
         case "expired", "used": return .expired

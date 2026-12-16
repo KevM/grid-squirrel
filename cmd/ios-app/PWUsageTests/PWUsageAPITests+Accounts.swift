@@ -136,6 +136,8 @@ extension PWUsageAPITests {
             "expired": .expired, "used": .expired,
             "too_many_attempts": .tooManyAttempts,
             "invalid_email": .invalidEmail,
+            "tesla_email_of_other_account": .emailInUse,
+            "email_in_use": .emailInUse,
             "temporarily_unavailable": .unavailable,
             "passkey_failed": .rejected(statusCode: 400),
             "unauthorized": .rejected(statusCode: 400)

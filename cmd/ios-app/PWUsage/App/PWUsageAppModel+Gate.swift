@@ -42,7 +42,8 @@ extension PWUsageAppModel {
         // A session the server no longer accepts ends here the way an expired one does; the sites
         // fetch of a cold launch cannot, because this read bumps the install generation past it.
         if status.accountsSignIn, case .signIn = status.gate, hasLocalSessionToEnd {
-            await invalidateSession(message: nil)
+            await invalidateSession(message: nil, refreshStatus: false)
+            guard serial == appliedGateSerial else { return .superseded }
         }
         routeToGate(status)
         guard wasGated, !isGated, status.gate == .ready else { return .applied(reloadedSites: false) }
@@ -115,7 +116,11 @@ extension PWUsageAppModel {
         case .teslaSignIn:
             if isGated { screenState = .signedOut }
         case .signIn, .confirmEmail, .connectTesla, .reconnectTesla:
-            if screenState == .signedIn { teardownCoordinator() }
+            if screenState == .signedIn {
+                teardownCoordinator()
+                // Teardown cancels the expiry observer. Build a new coordinator even for the same site.
+                coordinator = nil
+            }
             // An attempt still in flight must not publish sites over the gate.
             siteInstallGeneration += 1
             // A message belongs to the screen that set it; a different gate screen starts clean.

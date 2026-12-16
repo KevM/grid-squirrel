@@ -114,7 +114,7 @@ final class EmailCodeModel: ObservableObject {
 
     private static func isRefusedCode(_ error: any Error) -> Bool {
         switch error as? AccountsAPIError {
-        case .wrongCode, .expired, .tooManyAttempts: true
+        case .emailInUse, .wrongCode, .expired, .tooManyAttempts: true
         default: false
         }
     }
@@ -136,6 +136,8 @@ final class EmailCodeModel: ObservableObject {
     private func describe(_ error: any Error) -> String {
         guard let error = error as? AccountsAPIError else { return "Something went wrong. Try again." }
         switch error {
+        case .emailInUse:
+            return "Use a different email, or sign out and sign in with this one to use the other account."
         case .invalidEmail: return "Enter a valid email address."
         case .wrongCode: return "That code didn't work. Check it and try again."
         case .expired: return "That code expired. Send a new one."

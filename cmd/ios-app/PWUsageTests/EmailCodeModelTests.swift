@@ -287,6 +287,17 @@ struct EmailCodeModelTests {
         #expect(model.step == .done)
     }
 
+    @Test func emailConflictConsumesConfirmationCode() async {
+        let api = AccountsAPIEmailFake()
+        await api.setVerifyError(AccountsAPIError.emailInUse)
+        let model = makeModel(.confirmEmail, api: api)
+        await enterCodeStep(model)
+        model.code = "123456"
+        await model.codeChanged()
+        #expect(!model.canRetryCode)
+        #expect(model.message?.contains("different email") == true)
+    }
+
     @Test func testTryAgainIsNotOfferedForARefusedCode() async {
         let api = AccountsAPIEmailFake()
         await api.setVerifyError(AccountsAPIError.wrongCode)

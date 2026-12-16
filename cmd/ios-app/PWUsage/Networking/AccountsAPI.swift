@@ -4,6 +4,7 @@ import PWUsageCore
 /// Why an accounts request failed, mapped from the `error` string the server answers with.
 enum AccountsAPIError: Error, Equatable {
     case invalidEmail
+    case emailInUse
     case wrongCode
     /// The challenge expired, was already used, or never existed.
     case expired

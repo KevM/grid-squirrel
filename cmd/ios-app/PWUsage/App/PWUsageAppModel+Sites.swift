@@ -29,7 +29,7 @@ extension PWUsageAppModel {
     /// a superseded attempt reaching them has already lost a race the newer
     /// attempt wins again immediately afterwards.
     func installAuthorizedSites(_ availableSites: [MobileSite], generation: Int) async {
-        guard generation == siteInstallGeneration else { return }
+        guard !isGated, generation == siteInstallGeneration else { return }
         sites = availableSites
         authService.restoreAuthenticatedSession()
         let accountScopeID = ensureAccountScopeID()

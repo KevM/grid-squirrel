@@ -32,6 +32,42 @@ extension PWUsageAppModelTests {
         )
     }
 
+    @Test func navigationWaitsForGateAndRestoredDashboardObservesExpiry() async throws {
+        let accounts = AccountsAPIGateFake([Self.accountsOn(.ready)])
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeSessionModel(api: api, accounts: accounts)
+        await model.bootstrap()
+        accounts.statuses = [Self.accountsOn(.reconnectTesla)]
+        await model.refreshGate()
+        await model.openBatteryHold(siteID: "site-1")
+        #expect(model.screenState == .accountGate(.reconnectTesla))
+        #expect(model.pendingBatteryHoldSiteID == "site-1")
+        accounts.statuses = [Self.accountsOn(.ready)]
+        await model.refreshGate()
+        #expect(model.screenState == .signedIn)
+        accounts.statuses = [Self.accountsOn(Self.signInGate)]
+        let coordinator = try #require(model.coordinator)
+        coordinator.authenticationInvalidated()
+        try await waitUntil { model.screenState == .accountGate(Self.signInGate) }
+        expectSignedOutLocally(model, api: api)
+    }
+
+    @Test func failedReloadAfterReconnectAllowsRetry() async throws {
+        let accounts = AccountsAPIGateFake([Self.accountsOn(.ready)])
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeSessionModel(api: api, accounts: accounts)
+        await model.bootstrap()
+        accounts.statuses = [Self.accountsOn(.reconnectTesla)]
+        await model.refreshGate()
+        api.sitesError = URLError(.timedOut)
+        accounts.statuses = [Self.accountsOn(.ready)]
+        await model.refreshGate()
+        #expect(model.screenState == .unavailable)
+        api.sitesError = nil
+        await model.reloadSitesAfterSignIn()
+        #expect(model.screenState == .signedIn)
+    }
+
     private func expectSignedOutLocally(_ model: PWUsageAppModel, api: ApplicationAPISpy) {
         #expect(model.screenState == .accountGate(Self.signInGate))
         #expect(api.cookieClearCount == 1)
