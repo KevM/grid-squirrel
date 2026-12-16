@@ -747,6 +747,7 @@ export class SiteRepo {
     }
 
     async upsertSite(params: {
+        createdByUserId?: string;
         id: string;
         name?: string | null;
         utility?: string | null;
@@ -760,7 +761,7 @@ export class SiteRepo {
         const installed = hasInstalled ? params.installed! : new Date().toISOString();
 
         const { rows } = await pool.query<{ timezone: string }>(UPSERT_SITE_SQL,
-            [params.id, name, params.utility ?? null, installed, timezone, JSON.stringify(params.json ?? {}), hasInstalled]);
+            [params.id, name, params.utility ?? null, installed, timezone, JSON.stringify(params.json ?? {}), hasInstalled, params.createdByUserId ?? null]);
         this.invalidateCache(params.id);
         return rows?.[0]?.timezone;
     }

@@ -109,6 +109,28 @@ extension PWUsageAppModelTests {
         #expect(model.screenState == .signedIn)
     }
 
+    @Test("A Tesla sign-in refused for an email account re-reads the gate and explains why")
+    func teslaSignInRefusedForEmailAccountReadsTheGate() async throws {
+        // The app could not see the switch at launch, so it offered Tesla; the server refuses the sign-in.
+        let accounts = AccountsAPIGateFake([nil, Self.accountsOn(.signIn(passkeysAvailable: false))])
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let session = AppAuthWebSession()
+        let model = try makeOrderModel(api: api, accounts: accounts, session: session)
+        await model.bootstrap()
+        #expect(!model.accountsSignIn)
+        let readsBefore = accounts.statusReads
+
+        let signIn = Task { await model.signIn() }
+        try await waitUntil { session.completion != nil }
+        let state = try Self.loginState(session)
+        session.completion?(URL(string: "pwusage://auth/callback?error=account_sign_in_required&state=\(state)"), nil)
+        await signIn.value
+
+        #expect(accounts.statusReads > readsBefore)
+        #expect(model.accountsSignIn)
+        #expect(model.signInMessage == PWUsageAppModel.signInMessage(for: .accountSignInRequired))
+    }
+
     @Test("A connect callback with no Powerwall access shows the sign-in copy")
     func connectNoSitesUsesTheSignInCopy() async throws {
         let accounts = AccountsAPIGateFake([Self.accountsOn(.connectTesla)])

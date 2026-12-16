@@ -10,6 +10,7 @@ extension MobileAuthService {
         switch error {
         case "no_sites": .noSites
         case "connect_unavailable": .connectUnavailable
+        case "account_sign_in_required": .accountSignInRequired
         case "connect_refused":
             reason.flatMap(ConnectRefusal.init(rawValue:)).map(AuthError.connectRefused) ?? .serverRejectedLogin
         default: .serverRejectedLogin

@@ -90,6 +90,13 @@ release that the Wasm SDK rejects. The SDK install command is in the
 `build-pwusage-core-wasm` job of `.github/workflows/ci.yml`. When you bump the
 release, update `.swift-version`, the CI container tag and the SDK URL together.
 
+## Home creator
+
+New Homes record the creating account in `Site.created_by_user_id` on insert. It supplies historical
+evidence only and grants no permissions. Connection failover, refreshes and rejoining leave it alone.
+A null value means the creator is unknown or the account was deleted. Never infer the creator from
+`user_id`, `tesla_connection_user_id` or the oldest remaining membership.
+
 ## Site Settings
 
 Site Settings opens an overview with links to Billing and Rate Plans, Solar

@@ -43,7 +43,7 @@ const LEFT_BEHIND = new Set(['Site', 'SiteMember', 'TrmnlInstallation', 'Battery
     'TeslaTariffSyncAttempt', 'SolarForecastRefreshLease', 'ArchiveHealAttempt']);
 
 /** `Site` columns that describe this database's own connection and locks, not the home. */
-const KEPT_SITE_COLUMNS = new Set(['id', 'user_id', 'tesla_connection_user_id', 'import_lock_id',
+const KEPT_SITE_COLUMNS = new Set(['id', 'user_id', 'created_by_user_id', 'tesla_connection_user_id', 'import_lock_id',
     'import_lock_expires', 'last_live_claim_at', 'last_live_refresh_at', 'live_status_cache',
     'connection_lost_at', 'connection_restored_at', 'orphaned_at']);
 

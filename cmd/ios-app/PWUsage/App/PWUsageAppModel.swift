@@ -275,6 +275,8 @@ final class PWUsageAppModel: ObservableObject {
             }
         } catch let error as MobileAuthService.AuthError {
             screenState = .signedOut
+            // The server has accounts on, but this launch could not see it: re-read so the account sign-in shows.
+            if error == .accountSignInRequired { _ = await refreshGate() }
             signInMessage = Self.signInMessage(for: error)
         } catch {
             screenState = .signedOut
@@ -286,6 +288,7 @@ final class PWUsageAppModel: ObservableObject {
         switch error {
         case .cancelled: nil
         case .connectUnavailable: "Something changed while connecting. Try again."
+        case .accountSignInRequired: "This account signs in with its email or a passkey."
         case let .connectRefused(refusal): refusal.message
         case .noSites:
             "Tesla sign-in worked, but this account has no Powerwall access. "

@@ -967,7 +967,7 @@ export class TeslaAuthService {
                 const siteId = product.energy_site_id.toString();
 
                 try {
-                    await importer.ensureSite(siteId);
+                    await importer.ensureSite(siteId, userId);
                     await siteRepo.assignSiteToUser(siteId, userId);
                     siteIds.push(siteId);
                     console.log(`[TeslaAuthService] Linked site ${siteId} to account ${accountFingerprint(userId)}.`);
