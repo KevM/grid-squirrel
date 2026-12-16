@@ -793,6 +793,14 @@ ends with `connect_unavailable`. A refusal ends with `error=connect_refused&reas
 `signed_in_account_not_empty`, `resolved_account_inactive`, `no_energy_products`, `identity_conflict`), never a
 masked email.
 
+**Mobile Tesla sign-in (no ticket).** With the switch on, a plain mobile Tesla sign-in (no `connect_ticket`) that
+resolves to an account with a confirmed email (passkeys need one, so this covers them) gets no handoff: the callback
+logs `tesla.sign-in.mobile-rejected { loginId, reason: confirmed_account }` and ends the sheet with
+`error=account_sign_in_required&state=…`. The current app never offers this path with the switch on; the refusal
+covers older builds and a build that could not read the switch. An account with no confirmed email still signs in
+with Tesla, and the switch off changes nothing. Tesla's code is already exchanged by then, so the account's Tesla
+tokens are refreshed (same Tesla login); only the session is withheld.
+
 A same-account reconnect continues the app session. The ticket and handoff carry the verified cookie's
 `sid` and `orig_iat` in the database. The server checks local revocation and the 90-day limit at ticket peek,
 claim, after the Tesla exchange and at `/api/mobile/session`. The replacement cookie keeps both claims, so even

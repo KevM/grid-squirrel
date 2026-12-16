@@ -41,6 +41,8 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
         /// The ticket or the account's session is no longer usable; try again.
         case connectUnavailable
         case connectRefused(ConnectRefusal)
+        /// A plain Tesla sign-in reached an account that signs in with its email or a passkey.
+        case accountSignInRequired
     }
 
     typealias SessionCompletion = @MainActor (URL?, Error?) -> Void
