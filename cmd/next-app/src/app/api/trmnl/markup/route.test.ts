@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
     return {
+        logEvent: vi.fn(),
+        toDataURL: vi.fn<(payload: string, options?: unknown) => Promise<string>>(async () => 'data:image/png;base64,QR'),
         verifySiteAccess: vi.fn(),
         findByUuidWithSite: vi.fn(),
         getSite: vi.fn(),
@@ -27,6 +29,12 @@ vi.mock('next/server', async (importOriginal) => {
         after: mocks.after,
     };
 });
+
+vi.mock('@/lib/observability', async importOriginal => ({
+    ...await importOriginal<typeof import('@/lib/observability')>(),
+    logEvent: mocks.logEvent,
+}));
+vi.mock('qrcode', () => ({ default: { toDataURL: mocks.toDataURL } }));
 
 vi.mock('@/lib/today-refresh', () => ({ refreshLiveStatus: mocks.refreshLive, refreshTodayData: mocks.refreshToday }));
 vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: mocks.getSolarForecast }));
@@ -303,6 +311,78 @@ describe('/api/trmnl/markup', () => {
         const body = await response.json();
         expect(body.markup).toContain('Plugin Auth Failed');
         expect(mocks.verifySiteAccess).not.toHaveBeenCalled();
+    });
+
+    describe('email pause for unverified installers', () => {
+        const device = (installerEmailVerified: boolean | null | undefined) => {
+            mocks.findByUuidWithSite.mockResolvedValue({
+                installation: { id: 7, uuid: 'device-uuid-1', access_token: 'device-token', json: null },
+                site: { id: 'site-1', name: 'Oakridge', timezone: 'America/Chicago', tariffs: [], billing_start_day: 1 },
+                installerEmailVerified,
+            });
+            return GET(new Request('http://localhost/api/trmnl/markup?uuid=device-uuid-1', {
+                headers: { Authorization: 'Bearer device-token' },
+            }));
+        };
+        const qrPayload = () => String(mocks.toDataURL.mock.calls.at(-1)?.[0]);
+
+        beforeEach(() => {
+            vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+            mocks.toDataURL.mockClear();
+            mocks.logEvent.mockClear();
+        });
+        afterEach(() => { vi.unstubAllEnvs(); });
+
+        it('shows the confirm-email QR, routed through /continue to /account, while the installer is unconfirmed', async () => {
+            const response = await device(false);
+            const body = await response.json();
+
+            expect(response.status).toBe(200);
+            expect(body.markup).toContain('<span class="title title--small">Confirm your email</span>');
+            expect(body.markup).toContain('<span class="label">Scan to confirm</span>');
+            expect(body.markup).not.toContain('Oakridge');
+            expect(qrPayload()).toContain('/continue?to=%2Faccount');
+            expect(mocks.logEvent).toHaveBeenCalledWith('info', 'trmnl.markup.email-paused', {
+                installation: expect.stringMatching(/^[0-9a-f]{16}$/),
+            });
+            expect(JSON.stringify(mocks.logEvent.mock.calls)).not.toContain('"7"');
+        });
+
+        it.each([true, null, undefined])('renders the normal screen when the installer check is %s', async installerEmailVerified => {
+            const response = await device(installerEmailVerified);
+            const body = await response.json();
+            expect(body.markup).toContain('Oakridge');
+            expect(body.markup).not.toContain('Confirm your email');
+            expect(mocks.logEvent).not.toHaveBeenCalledWith('info', 'trmnl.markup.email-paused', expect.anything());
+        });
+
+        it('renders the normal screen while the switch is off', async () => {
+            vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
+            const body = await (await device(false)).json();
+            expect(body.markup).toContain('Oakridge');
+            expect(body.markup).not.toContain('Confirm your email');
+        });
+
+        it('never pauses site preview', async () => {
+            mocks.verifySiteAccess.mockResolvedValue(true);
+            mocks.getSite.mockResolvedValue({ id: 'site-1', name: 'Oakridge', timezone: 'America/Chicago', tariffs: [] });
+            const body = await (await GET(new Request('http://localhost/api/trmnl/markup?site_id=site-1'))).json();
+            expect(body.markup).toContain('Oakridge');
+            expect(body.markup).not.toContain('Confirm your email');
+        });
+
+        it('refuses a bad bearer before checking the email pause', async () => {
+            mocks.findByUuidWithSite.mockResolvedValue({
+                installation: { id: 7, uuid: 'device-uuid-1', access_token: 'device-token', json: null },
+                site: { id: 'site-1', name: 'Oakridge', timezone: 'America/Chicago', tariffs: [] },
+                installerEmailVerified: false,
+            });
+            const body = await (await GET(new Request('http://localhost/api/trmnl/markup?uuid=device-uuid-1', {
+                headers: { Authorization: 'Bearer wrong-token' },
+            }))).json();
+            expect(body.markup).toContain('Plugin Auth Failed');
+            expect(mocks.logEvent).not.toHaveBeenCalledWith('info', 'trmnl.markup.email-paused', expect.anything());
+        });
     });
 
     // Preview mode is human auth: it must go through verifySiteAccess, which

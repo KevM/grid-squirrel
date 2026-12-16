@@ -352,7 +352,7 @@ export async function exchangeAuthCode(input: {
 export async function rotateRefreshToken(input: {
     refreshToken: string;
     clientId: string;
-    resource: string;
+    resources: readonly string[];
 }): Promise<TokenExchangeResult> {
     if (!input.refreshToken.startsWith(REFRESH_TOKEN_PREFIX)) {
         return { ok: false, error: 'invalid_grant', errorDescription: 'Invalid refresh token' };
@@ -401,7 +401,7 @@ export async function rotateRefreshToken(input: {
             || grant.revoked_at !== null
             || grant.max_expires_at.getTime() <= Date.now()
             || grant.client_id !== input.clientId
-            || grant.resource !== input.resource
+            || !input.resources.includes(grant.resource)
         ) {
             await client.query('ROLLBACK');
             return { ok: false, error: 'invalid_grant', errorDescription: 'Refresh token grant is no longer valid' };
@@ -482,7 +482,7 @@ const GRANT_KIND_FOR_TOKEN = { access: 'app', integration: 'token' } as const sa
  */
 export async function authenticateGrantToken(
     authorization: string | null,
-    expected: { kind: 'access' | 'integration'; resource: string },
+    expected: { kind: 'access' | 'integration'; resource: string | readonly string[] },
 ): Promise<OAuthAccessContext | null> {
     if (!authorization) return null;
     const match = /^Bearer\s+(\S+)$/i.exec(authorization.trim());
@@ -509,10 +509,10 @@ export async function authenticateGrantToken(
            AND t.expires_at > now()
            AND g.revoked_at IS NULL
            AND g.max_expires_at > now()
-           AND g.resource = $2
+           AND g.resource = ANY($2::text[])
            AND u.is_active = true
            AND g.session_version = u.session_version`,
-        [tokenHash, expected.resource, expected.kind, GRANT_KIND_FOR_TOKEN[expected.kind]],
+        [tokenHash, [expected.resource].flat(), expected.kind, GRANT_KIND_FOR_TOKEN[expected.kind]],
     );
 
     const grant = grantRes.rows[0];

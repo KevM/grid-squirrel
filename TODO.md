@@ -27,10 +27,33 @@ redirect the retired path, and keep the email and passkey parts hidden while the
 
 Code is in place (`Authentication.md` "Two Tesla apps"); these manual steps remain:
 
-- [ ] Set `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` on Vercel (all environments) and `TESLA_CONSENT_APP=tesla:gridsquirrel` on beta only.
-- [ ] At launch, once `gridsquirrel.app` serves the key: register the app for `na` then `eu` (`Authentication.md` "Regional partner registration"), then flip production `TESLA_CONSENT_APP` together with the canonical-origin move to `gridsquirrel.app`. Flipping it alone breaks every production login: `teslaLoginBaseUrl()` still sends production callbacks to the old origin, which is not a registered redirect URI on the new app. Until then production stays on `tesla:pwusage`.
+- [ ] Set `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` on Vercel (all environments) Keep beta on `tesla:pwusage` (leave `TESLA_CONSENT_APP` unset) until the Grid Squirrel app is partner-registered: before that every Fleet API call fails with 412 "must be registered in the current region" (seen on beta 2026-12-15).
+- [ ] At launch, once `gridsquirrel.app` serves the key: register the app for `na` then `eu` (`Authentication.md` "Regional partner registration"), then follow "Domain move" below. The production login origin follows `TESLA_CONSENT_APP` (`DesignDecisions.md`), so flipping it moves the login origin with it. Until then production stays on `tesla:pwusage`.
 - [ ] `src/app/account-delete/done/page.tsx` still builds Tesla's revoke-consent link from `PUBLIC_TESLA_OAUTH_CLIENT_ID`; once users can be on `tesla:gridsquirrel` it must use the deleted account's `connection_client` app (follow-up, not in the two-app branch).
 - [ ] Retire the old app once no `connection_client = 'tesla:pwusage'` users remain (or the rest are told to reconnect); remove its env vars and key afterwards.
+
+## Domain move (piece 4b, 2026-12-15)
+
+Spec: [docs/superpowers/specs/2026-12-15-accounts-move-design.md](docs/superpowers/specs/2026-12-15-accounts-move-design.md).
+Behaviour: `Authentication.md` "Domain move and carry-over".
+
+Beta setup (before testing the branch):
+
+- [x] Cloudflare: `beta.gridsquirrel.app` CNAME to `cname.vercel-dns.com`, DNS only (not proxied).
+- [x] Vercel: add `beta.gridsquirrel.app` to the project, leaving the Preview env unchanged (move off), and alias it to the beta deployment, so the host serves a real site.
+- [x] Tesla developer portal: add `https://beta.gridsquirrel.app/auth/tesla-callback` as a redirect URI on both Tesla apps (beta consents through the PWUsage app until the Grid Squirrel app is registered). Tesla needs the host to be live first, and the env must not flip before this, or beta Tesla sign-in breaks.
+- [x] Turn the move on: Preview env `NEXT_PUBLIC_APP_URL=https://beta.gridsquirrel.app`, `LEGACY_APP_URL=https://pwusagebeta.fm.rodeo`, `WEBAUTHN_RP_ID=beta.gridsquirrel.app`, then re-run CI (it aliases both beta hosts; a dashboard redeploy alone moves neither alias).
+- [x] On beta also check (2026-12-15: sign-out found a sid fork on Tesla reconnect, fixed in #634 and rechecked; Tesla sign-in during the flip skipped, covered by tests): sign out on the new host, then visit the old host and it stays signed out; start a Tesla sign-in just before the env flip completes and it still finishes; restore two old-host tabs together and both land signed in.
+- [ ] Profile page: when Tesla refuses the stored tokens (e.g. 412 from an unregistered app), "Tesla Profile Error" offers no way out. Add a "Reconnect Tesla" action (`/login?callback=/profile`). Seen on beta 2026-12-15.
+- [x] Try it end to end on beta (done 2026-12-15: carry-over from the old host, Tesla connect on the new host, passkeys on the new host, a new AI app connection, iOS sign-in through the old host's `/login` forwarding; skipped: an AI app connected before the move refreshing, none on beta, covered by tests): carry-over from the old host, passkeys on the new host, Tesla connect, TRMNL "Confirm your email" screen, iOS sign-in through `/login` forwarding, a connected AI app refreshing its token.
+
+Production launch (piece 6):
+
+- [ ] Set `LEGACY_APP_URL=https://pwusage.fm.rodeo` and flip `NEXT_PUBLIC_APP_URL=https://gridsquirrel.app`, `WEBAUTHN_RP_ID=gridsquirrel.app` and `TESLA_CONSENT_APP=tesla:gridsquirrel` together (partner registration done first; see above).
+- [ ] Alias the production deployment to both hosts.
+- [ ] Consider hardening the session cookies with the `__Host-` prefix (needs `Secure` and `Path=/`, no `Domain`); the carry-over nonce cookie uses `path=/carry-over`, so it cannot take the prefix as is.
+- [ ] Add the Axiom monitors for `accounts.carryover.*` (`nonce_mismatch` spikes, `issued` without `redeemed`); see `docs/operations/observability.md`.
+- [ ] Follow-up: remove the legacy MCP resource (`acceptedMcpResources` and the old-host discovery) once connected AI apps have moved to the new address.
 
 ## Grid Squirrel rename, step 2 (2026-12-13)
 
@@ -39,7 +62,7 @@ Do before the public App Store launch.
 
 - [ ] **Own accounts and the domain move:** set up our own accounts and move the app to `gridsquirrel.app`.
   In flight (2026-12-14): design `docs/superpowers/specs/2026-12-14-accounts-email-passkeys-design.md`; piece 1 (two Tesla apps) is PR #622, branch `accounts-email-passkeys`.
-  Piece 4a (accounts gate) is on branch `accounts-gate` (PR #631); piece 4b (old-domain carry-over, TRMNL pause) is next.
+  Piece 4a (accounts gate) is merged (#631); piece 4b (domain move on beta, old-domain carry-over, TRMNL pause) is on branch `accounts-move`; see "Domain move" below.
 - [ ] **Mobile still signs in with Tesla (accounts gap):** with `ACCOUNTS_SIGN_IN=on`, the web never
   signs in by Tesla (PR #631), but the iOS login (`/login?mobile_challenge=…` → `/auth/tesla-callback` →
   mobile handoff) is untouched, so a Tesla login still gets a mobile session for an account with a confirmed

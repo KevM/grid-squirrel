@@ -49,6 +49,7 @@ describe('/api/mcp route', () => {
         vi.clearAllMocks();
         mockCheckGrantRateLimit.mockResolvedValue({ allowed: true });
         process.env.NEXT_PUBLIC_APP_URL = 'https://pwusage.fm.rodeo';
+        delete process.env.LEGACY_APP_URL;
     });
 
     it('returns 405 on GET and DELETE', async () => {
@@ -56,6 +57,26 @@ describe('/api/mcp route', () => {
         expect(getRes.status).toBe(405);
         const delRes = await DELETE();
         expect(delRes.status).toBe(405);
+    });
+
+    it('authenticates against both resources only while the domain move is on', async () => {
+        mockAuthenticateGrantToken.mockResolvedValue(null);
+        const call = () => POST(new Request('https://pwusage.fm.rodeo/api/mcp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer pwu_oat_valid' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+        }));
+        await call();
+        expect(mockAuthenticateGrantToken).toHaveBeenLastCalledWith(
+            'Bearer pwu_oat_valid',
+            { kind: 'access', resource: ['https://pwusage.fm.rodeo/api/mcp'] },
+        );
+        process.env.LEGACY_APP_URL = 'https://old.example.com';
+        await call();
+        expect(mockAuthenticateGrantToken).toHaveBeenLastCalledWith(
+            'Bearer pwu_oat_valid',
+            { kind: 'access', resource: ['https://pwusage.fm.rodeo/api/mcp', 'https://old.example.com/api/mcp'] },
+        );
     });
 
     it('returns 401 with WWW-Authenticate resource_metadata when unauthenticated', async () => {

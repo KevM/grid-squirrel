@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
 import { LEGACY_TESLA_APP, teslaAppClientId, teslaAppSecret } from '@/lib/tesla-apps';
 import { TeslaAuthService } from '@/lib/tesla-auth-service';
+import { isLegacyHostRequest, legacyAppOrigin } from '@/lib/domain-move';
 import { getAppBaseUrl } from '@/lib/url-utils';
 import { createMobileLoginHandoff } from '@/lib/mobile-login-handoff';
 import { mobileCallbackResponse, type MobileLoginErrorCode } from '@/lib/mobile-login-callback';
@@ -24,12 +25,15 @@ export const maxDuration = 60; // Allow up to 60 seconds on Vercel to avoid time
 
 async function handleGET(request: NextRequest) {
     if (isLoginPrefetch(request)) return new NextResponse(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
-    const canonical = productionLoginRedirect(request);
+    // A sign-in started on the old host just before the switch comes back there: Tesla only accepts
+    // the redirect_uri it was sent, and the attempt cookie lives on that host. Finish it here.
+    const onLegacyHost = isLegacyHostRequest(request);
+    const canonical = onLegacyHost ? undefined : productionLoginRedirect(request);
     if (canonical) return NextResponse.redirect(canonical);
     const searchParams = request.nextUrl.searchParams;
     const code = searchParams.get('code');
     const state = searchParams.get('state');
-    const redirectBaseUrl = teslaLoginBaseUrl(getAppBaseUrl(request));
+    const redirectBaseUrl = onLegacyHost ? (legacyAppOrigin() ?? '') : teslaLoginBaseUrl(getAppBaseUrl(request));
     const callbackUrl = `${redirectBaseUrl}/auth/tesla-callback`;
     const cookieStore = await cookies();
     // v2 callbacks never borrow legacy cookies or another attempt's mobile metadata.

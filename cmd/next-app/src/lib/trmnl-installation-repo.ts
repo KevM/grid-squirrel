@@ -32,12 +32,28 @@ export class TrmnlInstallationRepo {
         return decode(rows[0] as TrmnlInstallation | undefined);
     }
 
+    /**
+     * `installerEmailVerified` is whether the account that installed this device has a confirmed email.
+     * It falls back to the site owner when `installed_by_user_id` is null, and is null when neither resolves.
+     */
     async findByUuidWithSite(
         uuid: string,
         options: { includeTokens?: boolean } = {}
-    ): Promise<{ installation: TrmnlInstallation; site: import('./db').SiteWithTariffs } | undefined> {
-        const installation = await this.findByUuid(uuid);
-        if (!installation) return undefined;
+    ): Promise<{ installation: TrmnlInstallation; site: import('./db').SiteWithTariffs; installerEmailVerified: boolean | null } | undefined> {
+        const { rows } = await pool.query(`
+            SELECT t.*,
+                   (u.email_verified_at IS NOT NULL) AS installer_email_verified,
+                   (u.id IS NOT NULL) AS installer_found
+            FROM "TrmnlInstallation" t
+            LEFT JOIN "Site" s ON s.id = t.site_id
+            LEFT JOIN "User" u ON u.id = COALESCE(t.installed_by_user_id, s.user_id)
+            WHERE t.uuid = $1
+        `, [uuid]);
+        const row = rows[0] as (TrmnlInstallation & { installer_email_verified?: boolean; installer_found?: boolean }) | undefined;
+        if (!row) return undefined;
+        const { installer_email_verified: installerVerified, installer_found: installerFound, ...stored } = row;
+        const installation = decode(stored as TrmnlInstallation)!;
+        const installerEmailVerified = installerFound ? installerVerified === true : null;
 
         // Deliberately no includeJson: the markup poll is the hot caller and
         // only needs the currency code, which SiteRepo.getSiteCurrencyCode
@@ -49,10 +65,10 @@ export class TrmnlInstallationRepo {
             // Strip TRMNL tokens from the returned installation when not requested
             // eslint-disable-next-line @typescript-eslint/no-unused-vars
             const { access_token: _at, refresh_token: _rt, ...safe } = installation;
-            return { installation: safe as TrmnlInstallation, site };
+            return { installation: safe as TrmnlInstallation, site, installerEmailVerified };
         }
 
-        return { installation, site };
+        return { installation, site, installerEmailVerified };
     }
 
     /** Every install on the site, in the order findBySiteId picks from (finished installs first, then newest). */

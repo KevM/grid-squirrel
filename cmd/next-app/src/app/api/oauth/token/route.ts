@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { exchangeAuthCode, rotateRefreshToken } from '@/lib/oauth/oauth-repo';
-import { resolveMcpResource } from '@/lib/oauth/validation';
+import { acceptedMcpResources, resolveMcpResource } from '@/lib/oauth/validation';
 import { readBoundedRequestText } from '@/lib/oauth/bounded-body';
 import { logEvent, observeRoute } from '@/lib/observability';
 import { getAppBaseUrl } from '@/lib/url-utils';
@@ -83,10 +83,12 @@ export const POST = observeRoute('/api/oauth/token', async (request: Request): P
             return tokenError('invalid_request', 'refresh_token is required');
         }
 
+        // Any resolvable resource, sent or omitted, matches whichever accepted one the grant holds:
+        // old-host discovery advertises the canonical resource to clients whose grants hold the legacy one.
         const result = await rotateRefreshToken({
             refreshToken,
             clientId,
-            resource,
+            resources: acceptedMcpResources(origin),
         });
         if (!result.ok) {
             logEvent('warn', 'oauth.token', { grantType, clientId, outcome: result.error });

@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import type { NextRequest } from 'next/server';
-import { parseTeslaAppId, type TeslaAppId } from './tesla-apps';
+import { consentTeslaApp, parseTeslaAppId, type TeslaAppId } from './tesla-apps';
 
 export const LOGIN_ATTEMPT_SECONDS = 10 * 60;
 export const MAX_LOGIN_ATTEMPTS = 8;
@@ -10,7 +10,15 @@ export const MAX_LOGIN_ATTEMPTS = 8;
 const ATTEMPT_STATE = /^v2\.(?:m\.)?([a-f0-9]{32})$/;
 const MOBILE_ATTEMPT_STATE = /^v2\.m\.[a-f0-9]{32}$/;
 const COOKIE_PREFIX = 'auth_attempt_';
-const PRODUCTION_ORIGIN = 'https://pwusage.fm.rodeo';
+/**
+ * The canonical origin each Tesla app's login runs on in production. Tesla redirects
+ * back to the origin the consent app registered, so this is fixed per app and is not
+ * read from NEXT_PUBLIC_APP_URL: a misconfigured public URL must not move production sign-in.
+ */
+export const TESLA_LOGIN_ORIGINS: Record<TeslaAppId, string> = {
+    'tesla:pwusage': 'https://pwusage.fm.rodeo',
+    'tesla:gridsquirrel': 'https://gridsquirrel.app',
+};
 
 export interface TeslaLoginAttempt {
     nonce: string;
@@ -77,10 +85,28 @@ export function safeLoginCallback(callback: string | null): string | undefined {
         && !callback.startsWith('//') && !/[\\\x00-\x20\x7f]/.test(callback) ? callback : undefined;
 }
 
+/**
+ * Origin for the configured consent app. Unknown config yields undefined rather than a
+ * throw, because the login routes run this before their own misconfiguration response.
+ */
+function consentLoginOrigin(): string | undefined {
+    try {
+        return TESLA_LOGIN_ORIGINS[consentTeslaApp()];
+    } catch {
+        return undefined;
+    }
+}
+
+/** The origin production Tesla sign-in must run on, or undefined outside production (or on unknown config). */
+export function productionLoginOrigin(): string | undefined {
+    return process.env.VERCEL_ENV === 'production' ? consentLoginOrigin() : undefined;
+}
+
 /** Do not create cookies on an alias and then send the callback to the canonical host. */
 export function productionLoginRedirect(request: NextRequest): URL | undefined {
-    if (process.env.VERCEL_ENV !== 'production' || request.nextUrl.origin === PRODUCTION_ORIGIN) return undefined;
-    return new URL(request.nextUrl.pathname + request.nextUrl.search, PRODUCTION_ORIGIN);
+    const origin = productionLoginOrigin();
+    if (!origin || request.nextUrl.origin === origin) return undefined;
+    return new URL(request.nextUrl.pathname + request.nextUrl.search, origin);
 }
 
 export function isLoginPrefetch(request: NextRequest): boolean {
@@ -91,5 +117,5 @@ export function isLoginPrefetch(request: NextRequest): boolean {
 
 /** Production auth never depends on an accidentally changed public URL setting. */
 export function teslaLoginBaseUrl(configuredUrl: string): string {
-    return process.env.VERCEL_ENV === 'production' ? PRODUCTION_ORIGIN : configuredUrl;
+    return process.env.VERCEL_ENV === 'production' ? TESLA_LOGIN_ORIGINS[consentTeslaApp()] : configuredUrl;
 }

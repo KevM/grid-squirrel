@@ -705,7 +705,9 @@ has no Tesla subject or refresh token, is not an admin, and owns or created no r
 `handleTeslaCallback` gets `createAccount: H.isEmpty`, then resolves the login to account L:
 - L is H: connected (`same`). The session is continued at H's own session version (`issueWebSession`'s
   `continuingSessionVersion`), so a sign out everywhere during the Tesla exchange issues nothing and sends the
-  person to `/account`; a revoked session is never upgraded.
+  person to `/account`; a revoked session is never upgraded. It also keeps the current cookie's `sid` and original
+  sign-in time, so the reconnect does not fork the session: signing out afterwards still revokes a carried-over twin on
+  the other host (`DesignDecisions.md`, domain move).
 - L is another active account with no confirmed email (unclaimed), and H is empty: **H folds into L**.
   H's email, `email_verified_at`, `webauthn_user_handle` and passkeys move to L, H is deleted, and the session is
   issued for L, so the account id changes. For an unowned login, an empty H makes a new subject-keyed L and folds into it.
@@ -728,6 +730,79 @@ account that holds the address confirmed folds into the signed-in account when t
 email; otherwise a confirmed holder gives `email_in_use`. The fold rechecks, under its row locks, that the
 signed-in session is current and that the holder still holds the proved address. Rationale: `DesignDecisions.md` "One account per Tesla
 login (temporary)".
+
+## Domain move and carry-over
+
+Grid Squirrel moves from `pwusage.fm.rodeo` to `gridsquirrel.app`. Beta rehearses it first
+(`pwusagebeta.fm.rodeo` to `beta.gridsquirrel.app`); production switches at launch. Spec:
+`docs/superpowers/specs/2026-12-15-accounts-move-design.md`.
+
+**The switch.** `LEGACY_APP_URL` is the old origin. Unset, invalid (credentials, or http in production) or equal to
+`NEXT_PUBLIC_APP_URL` means no move, and every path behaves as before. `NEXT_PUBLIC_APP_URL` stays the main address.
+Redirect origins come only from these two settings, never from the request host
+(`cmd/next-app/src/lib/domain-move.ts`).
+
+**Old host.** With the move on, `legacyHostDecision` runs first in `src/proxy.ts` for requests to the old host:
+
+| Request | Result |
+| --- | --- |
+| `/api/*`, `/.well-known/*`, `/auth/tesla-callback`, `/carry-over/issue` | served as today |
+| `/login` (web and iOS `mobile_challenge`) | 307 to the same path and query on the new host, before any cookie is set; served on the old host instead while production `TESLA_CONSENT_APP` still points there, so the two redirects cannot loop |
+| page navigation with a `site_auth` cookie | carry-over |
+| page navigation without one | 307 to the same path and query on the new host (path set on the canonical origin, never resolved as a relative URL, so `//host` cannot leave the site) |
+| anything else (POST to a page, prefetch, RSC) | served as today |
+
+**Carry-over** turns a valid old-host session into a session on the new host, on the same account:
+
+1. Old host proxy sends a page navigation to `<new>/carry-over/start?next=<path>`.
+2. `/carry-over/start` (new host) sets a `carryover_nonce_<first 8 hex of the nonce hash>` cookie (random value, httpOnly,
+   `SameSite=Lax`, `Secure`, `path=/carry-over`, 120 seconds; named per flow so several tabs restored at once do not
+   overwrite each other) and redirects to `<old>/carry-over/issue?nonce=<hash>&next=`. A browser that already
+   has a session on the new host skips to `next`. With 5 nonce cookies already pending it skips to `next` without adding
+   a sixth, leaving the in-flight ones to finish (they expire in 120 seconds), so the header cannot grow.
+3. `/carry-over/issue` (old host route handler) checks the session with `getCurrentSession` (active account, current
+   `session_version`), stores a `SessionCarryover` row (hashed single-use code, 60 seconds, plus the old session's
+   `sid` and original sign-in time) and redirects to
+   `<new>/carry-over/finish?code=`. No valid session redirects to `next` on the new host with no code, and clears the
+   old host's dead `site_auth` cookie so later old-host visits go straight across.
+4. `/carry-over/finish` (new host) claims the row with one conditional `UPDATE`, checks the nonce cookie against the
+   row's nonce hash, clears the cookie and calls `issueWebSession(..., 'carry-over', ...)` with the row's
+   `session_version` as `continuingSessionVersion`, so a session ended by "Sign out everywhere" issues nothing. It also
+   signs the new cookie with the row's `sid` and original sign-in time, so both hosts share one session: signing out on
+   either host revokes both cookies, and the absolute session cap does not restart. A legacy token without them gets a
+   fresh session instead. `issueWebSession` refuses (`stale_session`) a continued session whose account was deactivated or
+   deleted (with or without a `sid`), whose `sid` was signed out, or that passed the 90-day cap during the code's 60 seconds.
+
+Anything but a top-level page load to any of the three routes (`HEAD`, a speculative prefetch, or a non-navigate
+`Sec-Fetch-Mode` such as a cross-site `<img>`) redirects without side effects: no cookie, no row, no claim.
+
+Every failure (`no_session`, `unknown`, `used`, `expired`, `nonce_mismatch`, `stale_session`, `error`) leaves the person
+signed out on the new host, never on an error page. Where it lands: `/` for a missing code and for an `unknown`, `used`
+or `expired` claim or a failed claim (the stored `next` is not known or not trusted yet), and `next` for everything
+else (`next` is validated before the claim only on issue and start). A database error (`error`) in any hop does the
+same. `next` goes through `safeCallbackPath` at every hop, capped at 3072 characters, fallback `/`. Issue and finish
+answer with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, so the code never reaches the app's logs or a
+third party through a Referer header. Vercel request logs may record the finish URL; that is acceptable because the code
+is single-use, lasts 60 seconds and is bound to the browser's nonce. Logs hold fingerprints only
+(`docs/operations/observability.md`). The session method is `'carry-over'`. Why the nonce cookie exists:
+`DesignDecisions.md`.
+Code: `src/lib/accounts/carry-over.ts`, `session-carryover-repo.ts`, `src/app/carry-over/*`.
+
+**Connected AI apps (MCP).** While the move is on, `/api/mcp` accepts either `mcpServerUrl(NEXT_PUBLIC_APP_URL)` or
+`mcpServerUrl(LEGACY_APP_URL)` as the `resource` (`acceptedMcpResources`). The token endpoint and consent decision accept
+both, and a refresh keeps working for a grant minted before the switch, with or without a `resource` parameter (the grant
+keeps its stored resource). Old-host OAuth discovery keeps answering. Removing the old resource is a launch follow-up
+(`TODO.md`).
+
+**Tesla login origin.** In production, `teslaLoginBaseUrl()` and `productionLoginRedirect()` follow `TESLA_CONSENT_APP`
+(`tesla:pwusage` is `https://pwusage.fm.rodeo`, `tesla:gridsquirrel` is `https://gridsquirrel.app`), not
+`NEXT_PUBLIC_APP_URL`. Outside production they use the main address. The old host forwards `/login` to the new host
+(unless production consent still runs on the old host), so the attempt cookie and Tesla's callback land on the same host; `/auth/tesla-callback` stays served on the old host so attempts
+in flight at the switch finish.
+
+**TRMNL.** With `ACCOUNTS_SIGN_IN=on`, a device poll of `/api/trmnl/markup` whose installing account has no confirmed email
+gets the "Confirm your email" QR screen (target `/continue` then `/account`) instead of the real screen. The in-app
+preview is unaffected.
 
 ## Workflow 2: Trmnl Install and Configuration
 

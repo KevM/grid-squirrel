@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { getUserMock, redirectMock, headersMock } = vi.hoisted(() => ({
   getUserMock: vi.fn(),
@@ -22,6 +22,21 @@ describe('ContinuePage', () => {
     headersMock.mockReset();
     redirectMock.mockClear();
     headersMock.mockResolvedValue({ get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Safari/604.1' });
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('signs in with Tesla while the accounts switch is off', async () => {
+    getUserMock.mockResolvedValue(null);
+    const html = renderToStaticMarkup(await ContinuePage(props('/account')));
+    expect(html).toContain('href="/login?callback=%2Faccount"');
+  });
+
+  it('signs in by email once the accounts switch is on, without the Tesla consent note', async () => {
+    vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+    getUserMock.mockResolvedValue(null);
+    const html = renderToStaticMarkup(await ContinuePage(props('/account')));
+    expect(html).toContain('href="/sign-in?callback=%2Faccount"');
+    expect(html).not.toContain(TRANSITION_COPY.signInNote);
   });
 
   it('forwards a signed-in visitor to the validated target', async () => {

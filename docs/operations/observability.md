@@ -41,6 +41,16 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   or its client id/secret is missing (`reason: missing_credentials`, `teslaApp`, and on the
   callback `missing: client_id | client_secret | both`). Sign-in then fails with "Server
   misconfigured" (web) or `login_unavailable` (iOS).
+- Domain move carry-over (`Authentication.md` "Domain move and carry-over"): `accounts.carryover.issued`
+  (`account` fingerprint; old host, `/carry-over/issue`), `accounts.carryover.redeemed` (`account`; new host,
+  `/carry-over/finish`) and `accounts.carryover.rejected` (`reason`: `no_session` from issue; `unknown`, `used`,
+  `expired`, `nonce_mismatch` or `stale_session` from finish, and `unknown` also for a missing code; `error` from any hop
+  when the database fails, with an `accounts.carryover.failed` event carrying `errorName`/`errorCode` only). Fingerprints only: never a code, nonce, path or
+  address. Healthy traffic has `issued` close to `redeemed`. No Axiom monitors yet; they come with the production
+  switch (piece 6): `nonce_mismatch` spikes, and `issued` without `redeemed`. On beta, read the Preview logs:
+  `vercel --scope <team> logs --project <project> --environment preview -j`.
+- `trmnl.markup.email-paused` (`installation`): once per device poll answered with the "Confirm your email" QR
+  screen because the installing account has no confirmed email.
 - All `/api/cron/*` routes: request outcomes, job summaries and failures.
 - Email (`docs/operations/email.md`): `email.send.*` (Resend accepted, suppressed, quota exceeded,
   failed, unconfigured), `email.delivery.*` (delivered, delayed, bounced, complained, failed,
@@ -53,7 +63,7 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   `auth.email.verify-failed` (`proof`, `reason`: `invalid`, `unknown`, `expired`, `used`, `bad_secret`,
   `too_many_attempts`, `wrong_purpose`, `inactive_account`), `auth.email.changed`,
   `auth.email.change-failed` (`reason` adds `wrong_account`, `account_missing`, `email_in_use`),
-  `auth.email.change-notice-failed` (`outcome` is `failed`, `quota_exceeded` or `error`), `auth.session.issued` (`method`, `siteCount`),
+  `auth.email.change-notice-failed` (`outcome` is `failed`, `quota_exceeded` or `error`), `auth.session.issued` (`method`, `siteCount`; `method` is `carry-over` for a session carried from the old host),
   `auth.passkey.notice-failed` (`outcome` is `failed`, `quota_exceeded` or `error`),
   `auth.passkey.registered`, `auth.passkey.signed-in`, `auth.passkey.removed` and
   `auth.passkey.failed` (`stage`: `register` or `authenticate`; `reason`: `unknown_credential`,

@@ -1,16 +1,20 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { verifySiteToken } from './auth-jwt';
+import { signSiteToken, verifySiteToken } from './auth-jwt';
 import { issueWebSession, safeCallbackPath } from './web-session';
 
 const mocks = vi.hoisted(() => ({
     cookieSet: vi.fn(),
     cookies: vi.fn(),
     cookieDelete: vi.fn(),
+    cookieGet: vi.fn(),
     getAuthState: vi.fn(),
     getSitesForUser: vi.fn(),
     logEvent: vi.fn(),
+    isSessionRevoked: vi.fn(),
 }));
+
+vi.mock('./session-revocation-repo', () => ({ isSessionRevoked: mocks.isSessionRevoked }));
 
 vi.mock('next/headers', () => ({ cookies: mocks.cookies }));
 
@@ -41,9 +45,11 @@ function issuedToken(): string {
 describe('issueWebSession', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.cookies.mockResolvedValue({ set: mocks.cookieSet, delete: mocks.cookieDelete });
+        mocks.cookies.mockResolvedValue({ set: mocks.cookieSet, delete: mocks.cookieDelete, get: mocks.cookieGet });
+        mocks.cookieGet.mockReturnValue(undefined);
         mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 3, roles: ['user'] });
         mocks.getSitesForUser.mockResolvedValue([{ id: 's1' }, { id: 's2' }]);
+        mocks.isSessionRevoked.mockResolvedValue(false);
     });
 
     it('clears a leftover connect notice so a new session starts clean', async () => {
@@ -98,6 +104,77 @@ describe('issueWebSession', () => {
             { siteIds: ['s1'], roles: ['user'] }, { continuingSessionVersion: 3 });
         expect(issued).toBe(true);
         expect(verifySiteToken(issuedToken())).toMatchObject({ sub: 'user-1', sv: 3 });
+    });
+
+    it('a continued session keeps the current cookie\'s sid and sign-in time, so sign-out still ends every host', async () => {
+        const originalIat = Math.floor(Date.now() / 1000) - 2 * 24 * 60 * 60;
+        mocks.cookieGet.mockReturnValue({ value: signSiteToken(['s1'], ['user'], 'user-1', originalIat, 3, 'shared-sid') });
+        await issueWebSession('user-1', new NextRequest('https://pwusage.test/auth/tesla-callback'), 'tesla',
+            { siteIds: ['s1'], roles: ['user'] }, { continuingSessionVersion: 3 });
+        expect(verifySiteToken(issuedToken())).toMatchObject({ sid: 'shared-sid', orig_iat: originalIat, sv: 3 });
+    });
+
+    it('a continued session does not take the sid of another account\'s cookie', async () => {
+        mocks.cookieGet.mockReturnValue({ value: signSiteToken(['s9'], ['user'], 'user-2', undefined, 3, 'other-sid') });
+        await issueWebSession('user-1', new NextRequest('https://pwusage.test/auth/tesla-callback'), 'tesla',
+            { siteIds: ['s1'], roles: ['user'] }, { continuingSessionVersion: 3 });
+        expect(verifySiteToken(issuedToken())?.sid).not.toBe('other-sid');
+    });
+
+    it('a fresh sign-in never reuses the current cookie\'s sid', async () => {
+        mocks.cookieGet.mockReturnValue({ value: signSiteToken(['s1'], ['user'], 'user-1', undefined, 3, 'old-sid') });
+        await issueWebSession('user-1', new NextRequest('https://pwusage.test/x'), 'email');
+        expect(verifySiteToken(issuedToken())?.sid).not.toBe('old-sid');
+    });
+
+    it('signs with the given session id and original issue time, so the sid and absolute cap carry over', async () => {
+        const originalIat = Math.floor(Date.now() / 1000) - 3 * 24 * 60 * 60;
+        await issueWebSession('user-1', new NextRequest('https://pwusage.test/login'), 'carry-over',
+            undefined, { continuingSessionVersion: 3, sessionId: 'old-host-sid', originalIat });
+        expect(verifySiteToken(issuedToken())).toMatchObject({ sid: 'old-host-sid', orig_iat: originalIat });
+    });
+
+    it('does not carry over a session whose sid was signed out (POST /logout) meanwhile', async () => {
+        mocks.isSessionRevoked.mockResolvedValue(true);
+        const issued = await issueWebSession('user-1', new NextRequest('https://pwusage.test/x'), 'carry-over',
+            undefined, { continuingSessionVersion: 3, sessionId: 'old-host-sid', originalIat: Math.floor(Date.now() / 1000) });
+        expect(issued).toBe(false);
+        expect(mocks.isSessionRevoked).toHaveBeenCalledWith('old-host-sid');
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
+        expect(mocks.logEvent).not.toHaveBeenCalled();
+    });
+
+    it('does not carry over a session for an account deactivated meanwhile', async () => {
+        mocks.getAuthState.mockResolvedValue({ isActive: false, sessionVersion: 3, roles: ['user'] });
+        const issued = await issueWebSession('user-1', new NextRequest('https://pwusage.test/x'), 'carry-over',
+            undefined, { continuingSessionVersion: 3, sessionId: 'old-host-sid', originalIat: Math.floor(Date.now() / 1000) });
+        expect(issued).toBe(false);
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
+    });
+
+    it('does not continue a session without a sid (legacy carry-over row) for a deactivated account', async () => {
+        mocks.getAuthState.mockResolvedValue({ isActive: false, sessionVersion: 3, roles: ['user'] });
+        const issued = await issueWebSession('user-1', new NextRequest('https://pwusage.test/x'), 'carry-over',
+            undefined, { continuingSessionVersion: 3 });
+        expect(issued).toBe(false);
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
+    });
+
+    it('does not continue a session for a deleted account', async () => {
+        mocks.getAuthState.mockResolvedValue(null);
+        mocks.getSitesForUser.mockResolvedValue([]);
+        const issued = await issueWebSession('user-1', new NextRequest('https://pwusage.test/x'), 'carry-over',
+            undefined, { continuingSessionVersion: 0 });
+        expect(issued).toBe(false);
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
+    });
+
+    it('does not carry over a session past its 90-day absolute cap (returns false, does not throw)', async () => {
+        const originalIat = Math.floor(Date.now() / 1000) - 91 * 24 * 60 * 60;
+        const issued = await issueWebSession('user-1', new NextRequest('https://pwusage.test/x'), 'carry-over',
+            undefined, { continuingSessionVersion: 3, sessionId: 'old-host-sid', originalIat });
+        expect(issued).toBe(false);
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
     });
 
     it('never upgrades a revoked session: a version that moved on issues nothing', async () => {

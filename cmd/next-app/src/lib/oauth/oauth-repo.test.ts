@@ -175,7 +175,7 @@ describe('oauth-repo', () => {
         const result = await rotateRefreshToken({
             refreshToken: 'pwu_ort_valid_token',
             clientId: 'pwu_client_1',
-            resource: 'https://pwusage.fm.rodeo/api/mcp',
+            resources: ['https://pwusage.fm.rodeo/api/mcp'],
         });
 
         expect(result.ok).toBe(true);
@@ -202,7 +202,7 @@ describe('oauth-repo', () => {
         const result = await rotateRefreshToken({
             refreshToken: 'pwu_ort_valid_token',
             clientId: 'pwu_client_1',
-            resource: 'https://pwusage.fm.rodeo/api/mcp',
+            resources: ['https://pwusage.fm.rodeo/api/mcp'],
         });
         expect(result).toMatchObject({ ok: false, error: 'invalid_grant' });
         expect(mockClientQuery.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO "OAuthToken"'))).toBe(false);
@@ -222,7 +222,7 @@ describe('oauth-repo', () => {
         const result = await rotateRefreshToken({
             refreshToken: 'pwu_ort_reused_token',
             clientId: 'pwu_client_1',
-            resource: 'https://pwusage.fm.rodeo/api/mcp',
+            resources: ['https://pwusage.fm.rodeo/api/mcp'],
         });
 
         expect(result.ok).toBe(false);
@@ -277,7 +277,7 @@ describe('oauth-repo', () => {
         mockQuery.mockResolvedValueOnce({ rows: [] });
         expect(await authenticateGrantToken(`Bearer ${token}`, { kind: 'integration', resource: INTEGRATION_RESOURCE })).toBeNull();
         expect(mockQuery.mock.calls[0][1]).toEqual([
-            createHash('sha256').update(token).digest(), INTEGRATION_RESOURCE, 'integration', 'token',
+            createHash('sha256').update(token).digest(), [INTEGRATION_RESOURCE], 'integration', 'token',
         ]);
         expect(String(mockQuery.mock.calls[0][0])).toMatch(/t\.kind\s*=\s*\$3/);
     });
@@ -344,6 +344,41 @@ describe('oauth-repo', () => {
         mockQuery.mockClear();
         await authenticateGrantToken('Bearer pwu_oat_x', { kind: 'access', resource: 'https://pwusage.fm.rodeo/api/mcp' });
         expect(mockQuery.mock.calls[0][1][3]).toBe('app');
+    });
+
+    it('authenticateGrantToken matches any of several accepted resources', async () => {
+        mockQuery.mockResolvedValue({ rows: [] });
+        const resources = ['https://beta.gridsquirrel.app/api/mcp', 'https://pwusagebeta.fm.rodeo/api/mcp'];
+        await authenticateGrantToken('Bearer pwu_oat_x', { kind: 'access', resource: resources });
+        expect(String(mockQuery.mock.calls[0][0])).toMatch(/g\.resource\s*=\s*ANY\(\$2::text\[\]\)/);
+        expect(mockQuery.mock.calls[0][1][1]).toEqual(resources);
+        mockQuery.mockClear();
+        await authenticateGrantToken('Bearer pwu_oat_x', { kind: 'access', resource: resources[0] });
+        expect(mockQuery.mock.calls[0][1][1]).toEqual([resources[0]]);
+    });
+
+    it('rotateRefreshToken accepts a grant stored with the legacy resource', async () => {
+        const grantRow = (resource: string) => ({
+            id: 'grant-1', user_id: 'user-1', client_id: 'pwu_client_1', resource,
+            scopes: ['billing:read'], max_expires_at: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000),
+            revoked_at: null, session_version: 2,
+        });
+        const queue = (resource: string) => mockClientQuery
+            .mockResolvedValueOnce({ rows: [] })
+            .mockResolvedValueOnce({ rows: [{ grant_id: 'grant-1' }] })
+            .mockResolvedValueOnce({ rows: [grantRow(resource)] })
+            .mockResolvedValueOnce({ rows: [{ is_active: true, session_version: 2 }] })
+            .mockResolvedValue({ rows: [] });
+        const resources = ['https://beta.gridsquirrel.app/api/mcp', 'https://pwusagebeta.fm.rodeo/api/mcp'];
+
+        queue('https://pwusagebeta.fm.rodeo/api/mcp');
+        const ok = await rotateRefreshToken({ refreshToken: 'pwu_ort_valid_token', clientId: 'pwu_client_1', resources });
+        expect(ok.ok).toBe(true);
+
+        mockClientQuery.mockReset();
+        queue('https://other.example.com/api/mcp');
+        const refused = await rotateRefreshToken({ refreshToken: 'pwu_ort_valid_token', clientId: 'pwu_client_1', resources });
+        expect(refused.ok).toBe(false);
     });
 
     it('lists a token grant with kind token and null maxExpiresAt', async () => {

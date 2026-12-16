@@ -1,27 +1,28 @@
 import { cookies } from 'next/headers';
-import { COOKIE_MAX_AGE_SECONDS, signSiteToken } from './auth-jwt';
+import { COOKIE_MAX_AGE_SECONDS, MAX_SESSION_SECONDS, signSiteToken, verifySiteToken } from './auth-jwt';
 import { isSecureRequest } from './request-security';
 import { sameSitePath } from './safe-path';
+import { isSessionRevoked } from './session-revocation-repo';
 import { SiteRepo } from './site-repo';
 import { UserRepo } from './user-repo';
 import { CONNECT_NOTICE_COOKIE } from './accounts/connect-notice-cookie';
 import { accountFingerprint, logEvent } from './observability';
 
 /** How the person proved who they are. Only used for the issuance log today. */
-export type SessionMethod = 'tesla' | 'email' | 'passkey';
+export type SessionMethod = 'tesla' | 'email' | 'passkey' | 'carry-over';
 
 /**
  * The one place that issues the `site_auth` cookie. It never refuses an account
  * for having zero sites: email and passkey accounts can have none. Callers decide
  * their own redirect rules (the Tesla callback still sends zero-site users to /no-sites).
  */
-/** Sets the site_auth cookie; false only when a continued session was revoked (nothing is set). */
+/** Sets the site_auth cookie; false only when a continued session has ended (nothing is set). */
 export async function issueWebSession(
     userId: string,
     request: Request,
     method: SessionMethod,
     claims?: { siteIds: string[]; roles: string[] },
-    options: { continuingSessionVersion?: number } = {},
+    options: { continuingSessionVersion?: number; sessionId?: string; originalIat?: number } = {},
 ): Promise<boolean> {
     // `claims` is what this sign-in just resolved (the Tesla callback passes its result).
     // Without it, sites and roles are read from the DB.
@@ -38,9 +39,21 @@ export async function issueWebSession(
     const currentVersion = authState?.sessionVersion ?? 0;
     const { continuingSessionVersion } = options;
     if (continuingSessionVersion !== undefined && continuingSessionVersion !== currentVersion) return false;
-    const token = signSiteToken(siteIds, roles, userId, undefined, continuingSessionVersion ?? currentVersion);
-
     const cookieStore = await cookies();
+    // Continuing keeps the current cookie's sid and sign-in time (a Tesla reconnect would otherwise fork the
+    // session, and signing out on one host would leave a carried-over twin alive on the other).
+    const current = continuingSessionVersion !== undefined && options.sessionId === undefined
+        ? currentSessionIdentity(cookieStore.get('site_auth')?.value, userId)
+        : undefined;
+    const sessionId = options.sessionId ?? current?.sessionId;
+    const originalIat = options.originalIat ?? current?.originalIat;
+    // A carried-over or continued session must still be live: same checks every request makes, so the log
+    // never records a session that the next request would reject.
+    if (continuingSessionVersion !== undefined && !authState?.isActive) return false;
+    if (sessionId !== undefined && await isSessionRevoked(sessionId)) return false;
+    if (originalIat !== undefined && originalIat + MAX_SESSION_SECONDS <= Math.floor(Date.now() / 1000)) return false;
+    const token = signSiteToken(siteIds, roles, userId, originalIat, continuingSessionVersion ?? currentVersion, sessionId);
+
     cookieStore.set('site_auth', token, {
         httpOnly: true,
         secure: isSecureRequest(request),
@@ -56,6 +69,13 @@ export async function issueWebSession(
         siteCount: siteIds.length,
     });
     return true;
+}
+
+/** The sid and sign-in time of this account's current cookie, if it carries both. */
+function currentSessionIdentity(token: string | undefined, userId: string): { sessionId: string; originalIat: number } | undefined {
+    const decoded = token ? verifySiteToken(token) : null;
+    if (!decoded || decoded.sub !== userId || decoded.sid === undefined || decoded.orig_iat === undefined) return undefined;
+    return { sessionId: decoded.sid, originalIat: decoded.orig_iat };
 }
 
 /**

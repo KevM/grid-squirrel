@@ -840,3 +840,27 @@ email, passkeys and WebAuthn handle move over and it is deleted. Folding into a 
 anyone who controls a Tesla login take over the account that proved ownership of an email, and would silently
 merge two people's data. An unclaimed account has no proof of ownership to lose, and an empty one has nothing
 to lose by being deleted.
+
+## Domain move: the carry-over binds a nonce cookie, and the login origin follows the consent app
+
+**The carry-over binds a nonce cookie (login CSRF).** A code that only said "this account" would let an attacker
+start a carry-over from their own old-host session, then get a victim to open the resulting
+`/carry-over/finish?code=` link: the victim's browser would be signed in to the attacker's account and might connect their
+Tesla login or enter data there. So `/carry-over/start` sets an httpOnly `carryover_nonce_<hash prefix>` cookie (named per flow so parallel tabs do not clash) in the browser that began
+the flow, the old host stores only its hash with the code, and `/carry-over/finish` redeems only when the cookie matches.
+A stateless signed code is not an option: it would be replayable by anyone who saw the URL, and stopping that needs a
+used-codes table, which is the `SessionCarryover` table anyway. Dropping the nonce, or deriving it from the request,
+reopens login CSRF.
+
+**Both hosts share one session id, and nothing that continues a session may change it.** The carried-over cookie
+reuses the old host's `sid` and original sign-in time, and a continued session (a Tesla reconnect by the signed-in
+account) keeps the current cookie's. Sign-out revokes by `sid`, and the old host's cookie lives on after a carry-over.
+If any re-issue on the new host minted a fresh `sid`, signing out there would leave the old-host twin alive, and the
+next old-host visit would carry the person straight back in (seen on beta: reconnect Tesla, sign out, visit the old
+host). Only a fresh sign-in (email, passkey, a Tesla sign-in from signed out) starts a new `sid`.
+
+**The production login origin follows `TESLA_CONSENT_APP`, not `NEXT_PUBLIC_APP_URL`.** The login origin was hard-coded
+because production auth must not depend on an accidentally changed URL setting, and Tesla only accepts redirect URIs
+registered on the consent app. Each app has its own registered origin, so the app decides it: `tesla:pwusage` is
+`pwusage.fm.rodeo` and `tesla:gridsquirrel` is `gridsquirrel.app`. Keying it to the URL setting would let a URL change
+break every login; keying it to the app means flipping `TESLA_CONSENT_APP` at launch moves the origin with it.

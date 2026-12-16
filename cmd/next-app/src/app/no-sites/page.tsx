@@ -57,17 +57,25 @@ export default async function NoSitesPage({
     const oauthActions = await resolveOAuthCancelUrl(callback);
     // A signed-in visitor with the accounts switch on is connecting another Tesla account, not signing in.
     const connectsDifferentAccount = accountsSignInEnabled() && (await getCurrentUser()) !== null;
+    // After an AI-app sign-in, sign-out returns the visitor to that sign-in, so the app flow can resume.
+    const signInCallback = oauthActions && callback ? `/sign-in?callback=${encodeURIComponent(callback)}` : undefined;
     // That account is never empty, so a second Tesla connect could only end in a refusal: offer sign-out and delete.
-    const signedInNotice = connectsDifferentAccount ? (
+    const signedInNotice = (next?: string) => (
         <>
             <P>Your account is already connected to a Tesla account with no energy sites. Sign out to use a different account, or delete this one.</P>
             <div className="flex flex-wrap items-center gap-4">
                 <form method="post" action="/logout">
+                    {next && <input type="hidden" name="next" value={next} />}
                     <Button type="submit" variant="outline">Sign out</Button>
                 </form>
                 <Link tabIndex={0} href="/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>
             </div>
         </>
+    );
+    const cancelLink = oauthActions?.cancelHref ? (
+        <a tabIndex={0} href={oauthActions.cancelHref} className="text-sm text-muted-foreground underline">
+            Cancel and return to app
+        </a>
     ) : null;
     const otherTeslaLinkText = 'Sign in with another Tesla account';
 
@@ -79,16 +87,17 @@ export default async function NoSitesPage({
                 <PageHeader title="No Powerwall yet" titleTag="h1" />
                 <P>Tesla sign-in succeeded, but this account has no Powerwall or other Tesla Energy site yet. We have not saved anything about this account.</P>
                 <P>When you add a Powerwall, sign in again and your energy site will appear automatically.</P>
-                {oauthActions ? (
+                {oauthActions && connectsDifferentAccount ? (
+                    <>
+                        {signedInNotice(signInCallback)}
+                        {cancelLink}
+                    </>
+                ) : oauthActions ? (
                     <div className="flex flex-wrap items-center gap-4 pt-2">
                         <Link tabIndex={0} href={oauthActions.retryHref} className="underline">Try a different Tesla account</Link>
-                        {oauthActions.cancelHref && (
-                            <a tabIndex={0} href={oauthActions.cancelHref} className="text-sm text-muted-foreground underline">
-                                Cancel and return to app
-                            </a>
-                        )}
+                        {cancelLink}
                     </div>
-                ) : signedInNotice ?? (
+                ) : connectsDifferentAccount ? signedInNotice() : (
                     <div className="space-y-1">
                         <Link tabIndex={0} href="/login" className="underline" aria-describedby="tesla-consent-note">{otherTeslaLinkText}</Link>
                         <TeslaConsentNote id="tesla-consent-note" />
@@ -102,22 +111,23 @@ export default async function NoSitesPage({
             <PageHeader title="No Powerwall access" titleTag="h1" />
             <P>Tesla sign-in succeeded, but this account no longer has access to a Powerwall site.</P>
             <P>If someone removed your access in Tesla, ask them to add you again. Then sign in to Grid Squirrel.</P>
-            {oauthActions ? (
+            {oauthActions && connectsDifferentAccount ? (
+                <>
+                    {signedInNotice(signInCallback)}
+                    {cancelLink}
+                </>
+            ) : oauthActions ? (
                 <div className="flex flex-wrap items-center gap-4 pt-2">
                     <Link tabIndex={0} href={oauthActions.retryHref} className="underline">Try a different Tesla account</Link>
-                    {oauthActions.cancelHref && (
-                        <a tabIndex={0} href={oauthActions.cancelHref} className="text-sm text-muted-foreground underline">
-                            Cancel and return to app
-                        </a>
-                    )}
+                    {cancelLink}
                 </div>
-            ) : signedInNotice ?? (
+            ) : connectsDifferentAccount ? signedInNotice() : (
                 <div className="space-y-1">
                     <Link tabIndex={0} href="/login" className="underline" aria-describedby="tesla-consent-note">{otherTeslaLinkText}</Link>
                     <TeslaConsentNote id="tesla-consent-note" />
                 </div>
             )}
-            {!signedInNotice && <P className="text-sm text-muted-foreground">
+            {!connectsDifferentAccount && <P className="text-sm text-muted-foreground">
                 Not planning to use Grid Squirrel? <Link tabIndex={0} href="/login?callback=/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>.
             </P>}
         </PageShell>

@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { checkGrantRateLimit, grantRateLimitRejection, grantRateLimitResponseHeaders } from '@/lib/grant-rate-limit';
 import { createPwusageMcpServer } from '@/lib/mcp/server';
 import { authenticateGrantToken } from '@/lib/oauth/oauth-repo';
-import { expectedMcpResource } from '@/lib/oauth/validation';
+import { acceptedMcpResources } from '@/lib/oauth/validation';
 import { logEvent, observeRoute } from '@/lib/observability';
 import { getAppBaseUrl } from '@/lib/url-utils';
 
@@ -48,7 +48,7 @@ export async function DELETE(): Promise<Response> {
 
 export const POST = observeRoute('/api/mcp', async (request: Request): Promise<Response> => {
     const origin = getAppBaseUrl(request);
-    const resource = expectedMcpResource(origin);
+    const resource = acceptedMcpResources(origin);
     const ctx = await authenticateGrantToken(
         request.headers.get('authorization'),
         { kind: 'access', resource },
