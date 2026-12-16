@@ -262,6 +262,8 @@ final class PWUsageAppModel: ObservableObject {
     static func signInMessage(for error: MobileAuthService.AuthError) -> String? {
         switch error {
         case .cancelled: nil
+        case .connectUnavailable: "Something changed while connecting. Try again."
+        case let .connectRefused(refusal): refusal.message
         case .noSites:
             "Tesla sign-in worked, but this account has no Powerwall access. "
                 + "If someone removed your access in Tesla, ask them to add you again."
@@ -282,14 +284,13 @@ final class PWUsageAppModel: ObservableObject {
         let generation = claimSiteInstall()
         let wasAuthenticated = authService.isAuthenticated
         do {
-            try await authService.signIn()
+            try await runTeslaLogin()
         } catch {
             guard generation == siteInstallGeneration else { return }
             // A failed handoff exchange clears the service's local auth flag,
             // even though it does not clear the existing dashboard cookie.
             if wasAuthenticated { authService.restoreAuthenticatedSession() }
-            signInMessage = (error as? MobileAuthService.AuthError) == .cancelled
-                ? nil : "Could not reconnect Tesla. Try again."
+            signInMessage = await connectFailureMessage(error, fallback: "Could not reconnect Tesla. Try again.")
             return
         }
         guard generation == siteInstallGeneration else { return }
@@ -302,6 +303,52 @@ final class PWUsageAppModel: ObservableObject {
         if let coordinator, coordinator.requiresTeslaReconnect, coordinator.canRequestAccountData {
             await coordinator.refreshAll(trigger: .automaticRecovery)
         }
+    }
+
+    /// The Tesla login sheet. With accounts on, a single-use ticket first ties the sheet to the
+    /// signed-in account (the sheet shares no cookies with the app); off, it is today's sign-in.
+    private func runTeslaLogin() async throws {
+        guard accountsSignIn, let accountsAPI else { return try await authService.signIn() }
+        let ticket = try await accountsAPI.connectTicket()
+        try await authService.connectTesla(ticket: ticket)
+    }
+
+    /// The message for a failed Tesla login, or nil when the person cancelled. A refusal never ends
+    /// the session; a ticket request the server answers 401 means the session is gone, so the gate
+    /// is re-read.
+    private func connectFailureMessage(_ error: Error, fallback: String) async -> String? {
+        if let authError = error as? MobileAuthService.AuthError {
+            switch authError {
+            case .cancelled: return nil
+            case .connectUnavailable, .connectRefused: return Self.signInMessage(for: authError)
+            default: return fallback
+            }
+        }
+        if accountsSignIn, Self.isUnauthorized(error) { await refreshGate() }
+        return fallback
+    }
+
+    private static func isUnauthorized(_ error: Error) -> Bool {
+        (error as? AccountsAPIError) == .rejected(statusCode: 401) || (error as? PWUsageAPIError) == .signInRequired
+    }
+
+    /// Connect or reconnect Tesla from the account gate screens.
+    func connectTesla() async {
+        if isDemo { return presentDemoSheet() }
+        guard accountsSignIn, !isSigningIn, !isSigningOut else { return }
+        isSigningIn = true
+        signInMessage = nil
+        defer { isSigningIn = false }
+        let wasAuthenticated = authService.isAuthenticated
+        do {
+            try await runTeslaLogin()
+        } catch {
+            if wasAuthenticated { authService.restoreAuthenticatedSession() }
+            signInMessage = await connectFailureMessage(error, fallback: "Could not connect Tesla. Try again.")
+            return
+        }
+        if await refreshGate() { return }
+        if !isGated { await reloadSitesAfterSignIn() }
     }
 
     func reloadSitesAfterSignIn() async {

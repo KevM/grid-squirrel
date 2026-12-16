@@ -119,6 +119,10 @@ extension PWUsageAppModel {
         }
         nextCoordinator.restoreLaunchCache(siteStore, sessionVerified: sessionVerified)
         nextCoordinator.batteryHoldActivityObserver = liveActivities
+        nextCoordinator.onTeslaReconnectRequired = { [weak self] in
+            guard let self, accountsSignIn else { return }
+            Task { @MainActor in await self.refreshGate() }
+        }
         coordinator = nextCoordinator
         coordinatorAuthSubscription = nextCoordinator.$requiresSignIn
             .removeDuplicates()

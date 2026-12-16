@@ -124,8 +124,15 @@ struct PWUsageRootView: View {
             )
         case .confirmEmail:
             ConfirmEmailView(model: makeEmailCodeModel(.confirmEmail, api: api))
-        case .ready, .teslaSignIn, .connectTesla, .reconnectTesla:
-            // Tasks 9-10 add the Connect Tesla screens.
+        case .connectTesla, .reconnectTesla:
+            ConnectTeslaView(
+                isReconnect: gate == .reconnectTesla,
+                isWorking: model.isSigningIn || model.isSigningOut,
+                message: model.signInMessage,
+                onConnect: { Task { await model.connectTesla() } }
+            )
+        case .ready, .teslaSignIn:
+            // Never routed to an account gate screen; today's Tesla sign-in owns them.
             signedOutScreen
         }
     }
