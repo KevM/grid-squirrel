@@ -26,9 +26,8 @@ struct ConnectTeslaView: View {
             }
             Button(action: onConnect) {
                 Text(isWorking ? "Connecting…" : title)
-                    .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(SignInButtonStyle())
             .disabled(isWorking)
             Button("Sign out", action: onSignOut)
                 .frame(minHeight: 44)

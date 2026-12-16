@@ -22,18 +22,18 @@ struct PasskeyOfferView: View {
                 }
                 if message == nil {
                     Button(action: onUse) {
-                        Text("Use Face ID").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                        Text("Use Face ID")
                     }
-                    .emphasisProminentButton()
+                    .buttonStyle(SignInButtonStyle())
                     .disabled(isWorking)
                     Button("Not now", action: onNotNow)
                         .frame(minHeight: 44)
                         .disabled(isWorking)
                 } else {
                     Button(action: onNotNow) {
-                        Text("Continue").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                        Text("Continue")
                     }
-                    .emphasisProminentButton()
+                    .buttonStyle(SignInButtonStyle())
                 }
             }
         }

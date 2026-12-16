@@ -37,9 +37,9 @@ struct EmailCodeView: View {
                 .onSubmit { Task { await model.sendCode() } }
                 .emailFieldStyle()
             Button { Task { await model.sendCode() } } label: {
-                Text(emailButtonTitle).font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                Text(emailButtonTitle)
             }
-            .emphasisProminentButton()
+            .buttonStyle(SignInButtonStyle())
             .disabled(model.isWorking || model.email.isEmpty)
         }
     }

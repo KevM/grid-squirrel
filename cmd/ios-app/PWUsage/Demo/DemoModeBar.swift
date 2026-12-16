@@ -36,6 +36,7 @@ struct DemoModeBar: View {
 
 /// The bar's sheet, and what an external launch shows while in the demo.
 struct DemoModeSheet: View {
+    @Environment(\.demoMode) private var demoMode
     let onSignIn: () -> Void
     let onKeepExploring: () -> Void
 
@@ -51,7 +52,7 @@ struct DemoModeSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 12) {
                 Button(action: onSignIn) {
-                    Text("Sign in with Tesla")
+                    Text(demoMode?.signInTitle ?? "Sign in")
                         .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }

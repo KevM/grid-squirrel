@@ -118,7 +118,9 @@ struct PWUsageApp: App {
                     .id(ObjectIdentifier(active))
                     .environmentObject(active)
                     .environment(active.liveActivities)
-                    .environment(\.demoMode, DemoModeActions(controller: demo) { await model.signIn() })
+                    .environment(\.demoMode, DemoModeActions(
+                        controller: demo, accountsSignIn: model.accountsSignIn
+                    ) { await model.signIn() })
                     .environment(\.isDemo, active.isDemo)
             case .misconfigured(let message):
                 EmptyStateScreen(
