@@ -1,6 +1,6 @@
 # One account page, and disconnecting Tesla — design
 
-Status: draft for review (2026-12-16). Accounts step 2, a follow-up before piece 6 (launch).
+Status: approved 2026-12-16. Accounts step 2, a follow-up before piece 6 (launch).
 
 ## Why
 
@@ -37,8 +37,8 @@ deleting the account or revoking the app on Tesla's side.
 - Disconnect must never leave sites half-fetched or throw errors on later visits. Afterwards
   the account looks exactly like one Tesla has revoked: the existing cron, membership and
   battery-hold paths already skip it.
-- With the accounts switch off (production until launch), the page must still do everything
-  `/profile` does today. Nothing that needs accounts may show.
+- Production (accounts switch off until launch) must not change: `/profile` stays exactly as it
+  is there, and the new page is never shown.
 
 ## Approaches
 
@@ -53,18 +53,18 @@ deleting the account or revoking the app on Tesla's side.
 
 ```
 Account
-  Sign-in email   owner@example.com        [Change]       (switch on)
+  Sign-in email   owner@example.com        [Change]
   Member since    March 2024
   User ID         …                         Admin →        (admins)
 
 Security
-  Passkeys        list, Add, Remove                        (switch on)
+  Passkeys        list, Add, Remove
   [Sign out]  — this browser only
   [Sign out everywhere]  — every browser, the app and connected apps
 
 Connections
   Tesla
-    connected:      photo, name, Tesla email  [Reconnect] [Disconnect]   (Disconnect: switch on)
+    connected:      photo, name, Tesla email  [Reconnect] [Disconnect]
     unreachable:    "We couldn't reach Tesla." [Reconnect]
     not connected:  [Connect Tesla Powerwall]
   (the existing connect notice alert from readConnectNotice shows here)
@@ -73,22 +73,24 @@ Danger zone
   [Delete account…]  → /account-delete (unchanged)
 ```
 
-- **Switch on:** if signed out, show `SignInRequired` as today. Every section shows.
-- **Switch off:** a signed-out visitor goes through the existing sign-in, as `/profile` does now.
-  Hide the sign-in email row, passkeys and Disconnect; Tesla is the sign-in, so disconnecting it
-  would just sign the person out.
+- **One mode only: switch on.** If signed out, show `SignInRequired` as today. With the switch
+  off, `/account` keeps its current behaviour (user decision 2026-12-16: no switch-off variant).
+- **`/profile` while the switch is off** stays exactly as it is now, including its no-sites
+  redirect. Piece 6 deletes it.
 - Remove the "Sign-in and email" card.
-- Remove `/profile`'s redirect of users with no sites to `/products`. An account with no sites
-  still needs this page, to connect Tesla, sign out or delete itself.
-- `/profile` becomes a permanent redirect to `/account`. `GlobalHeader` links (lines 183 and 242)
-  point to `/account` and say "Account".
+- The new page has no redirect for users with no sites. An account with no sites still needs it,
+  to connect Tesla, sign out or delete itself.
+- With the switch on, `/profile` redirects (temporary, since it depends on the switch) to
+  `/account`, and the `GlobalHeader` links (lines 183 and 242) point to `/account` and say
+  "Account". With the switch off they keep pointing to `/profile`.
 - Sign out stays local to the browser. Answering the earlier question: web Sign out does not sign
   the app out. Sign out everywhere does, the next time the app comes to the foreground. Reuse
   `SignOutEverywhere` from `components/site/`.
 
 ## Disconnect Tesla
 
-`POST /api/account/tesla/disconnect` needs a signed-in session, the accounts switch on, and the
+`POST /api/account/tesla/disconnect` needs a signed-in session, the accounts switch on (404 when
+off), and the
 same same-origin check as the other account POSTs. In one statement on the `User` row it:
 
 - sets `access_token`, `refresh_token` and `refresh_token_fp` to `NULL`;
@@ -129,7 +131,8 @@ failures.
 
 ## Also in this branch
 
-- Copy and links that say "profile" (header, support page) change to "Account".
+- With the switch on, copy and links that say "profile" (header, support page) say "Account".
+- Piece 6 (launch) deletes `/profile` and makes the redirect permanent. Add that to its list.
 - Add a `TODO.md` entry for the retention purge of disconnected or revoked Tesla accounts, keyed
   on `tesla_disconnected_at` and, for older revokes, `auth_status = 'revoked'`.
 - Update `Authentication.md` (Disconnect, sign-out scopes) and the privacy page (what Disconnect
