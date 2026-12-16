@@ -43,18 +43,10 @@ export function AccountDetailsSection({ user, isAdmin, callback }: AccountDetail
 export function SecuritySection({ passkeys }: { passkeys: PasskeyRow[] | null }) {
     return (
         <SectionCard className="mt-6" title="Security" bodyClassName="space-y-4">
-            {passkeys && (
-                <div className="space-y-2 border-b border-border pb-4">
-                    <h4 className="font-medium">Passkeys</h4>
-                    <p className="text-sm text-muted-foreground">
-                        Sign in with Face ID, Touch ID or your device&apos;s screen lock instead of waiting for an email.
-                    </p>
-                    <PasskeyList initialPasskeys={passkeys} />
-                </div>
-            )}
-            <form action="/logout" method="POST" className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-muted-foreground">Signs out this browser only.</p>
-                <Button type="submit" variant="outline">Sign out</Button>
+            {passkeys && <PasskeyList initialPasskeys={passkeys} />}
+            <form action="/logout" method="POST" className="flex items-center justify-between gap-3">
+                <h4 className="text-sm font-medium">This browser</h4>
+                <Button type="submit" variant="outline" size="sm">Sign out</Button>
             </form>
             <SignOutEverywhere />
         </SectionCard>

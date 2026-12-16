@@ -11,8 +11,8 @@ describe('SignOutEverywherePanel', () => {
     it('offers the action with its consequence, without acting on the first click', () => {
         const html = render();
         expect(html).toContain('Sign out everywhere');
-        expect(html).toContain('every device');
-        expect(html).toContain('disconnects every connected app and revokes every integration token');
+        expect(html).toContain('All devices');
+        expect(html).toContain('Disconnects apps and revokes integration tokens.');
         expect(html).not.toContain('Cancel');
     });
 

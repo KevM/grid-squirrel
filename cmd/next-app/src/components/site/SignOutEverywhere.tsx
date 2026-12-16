@@ -28,30 +28,30 @@ interface PanelProps {
 /** Two steps: the first click only asks; the second, on the danger button, signs out. */
 export function SignOutEverywherePanel({ confirming, busy, error, onStart, onCancel, onConfirm }: PanelProps) {
     return (
-        <div className="space-y-2 border-t border-border pt-3">
+        <div className="space-y-3 border-t border-gray-200 pt-4 dark:border-slate-700">
             {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
             {confirming ? (
                 <>
                     <p className="text-sm">
-                        This signs you out of Grid Squirrel on every device, including this one, disconnects every
-                        connected app and revokes every integration token. You’ll sign in again, then reconnect
-                        the apps and create new tokens for the scripts you still use.
+                        Sign out on all devices, including this one? You’ll need to reconnect your apps
+                        and create new integration tokens for your scripts.
                     </p>
-                    <div className="flex flex-wrap gap-2">
-                        <Button type="button" variant="danger" disabled={busy} onClick={onConfirm}>
+                    <div className="flex flex-wrap justify-end gap-2">
+                        <Button type="button" variant="danger" size="sm" disabled={busy} onClick={onConfirm}>
                             Sign out everywhere
                         </Button>
-                        <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>
+                        <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={onCancel}>
                             Cancel
                         </Button>
                     </div>
                 </>
             ) : (
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                    <p className="text-xs text-muted-foreground">
-                        Signs you out on every device, disconnects every connected app and revokes every integration token.
-                    </p>
-                    <Button type="button" variant="outline" onClick={onStart}>
+                    <div className="min-w-0 flex-1 basis-40">
+                        <h4 className="text-sm font-medium">All devices</h4>
+                        <p className="mt-1 text-sm text-muted-foreground">Disconnects apps and revokes integration tokens.</p>
+                    </div>
+                    <Button className="ml-auto" type="button" variant="outline" size="sm" onClick={onStart}>
                         Sign out everywhere
                     </Button>
                 </div>

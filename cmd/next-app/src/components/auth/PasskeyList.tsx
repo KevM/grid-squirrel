@@ -79,14 +79,23 @@ export function PasskeyList({ initialPasskeys }: PasskeyListProps) {
     };
 
     return (
-        <div className="space-y-4">
+        <div className="space-y-3 border-b border-gray-200 pb-4 dark:border-slate-700">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-1 basis-40">
+                    <h4 className="text-sm font-medium">Passkeys</h4>
+                    {passkeys.length === 0 && (
+                        <p className="mt-1 text-sm text-muted-foreground">Sign in with Face ID, Touch ID or your screen lock.</p>
+                    )}
+                </div>
+                <Button className="ml-auto" type="button" size="sm" variant="outline" disabled={busy} onClick={() => { void add(); }}>
+                    Add a passkey
+                </Button>
+            </div>
             {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
-            {passkeys.length === 0 ? (
-                <p className="text-sm text-foreground">No passkeys yet.</p>
-            ) : (
+            {passkeys.length > 0 && (
                 <ul className="divide-y divide-gray-200 dark:divide-gray-700">
                     {passkeys.map((passkey, index) => (
-                        <li key={passkey.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                        <li key={passkey.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
                             <div className="text-sm text-foreground">
                                 <p>Added <time dateTime={passkey.createdAt}>{formatDate(passkey.createdAt, inBrowser)}</time></p>
                                 <p>
@@ -109,9 +118,6 @@ export function PasskeyList({ initialPasskeys }: PasskeyListProps) {
                     ))}
                 </ul>
             )}
-            <Button type="button" variant="outline" disabled={busy} onClick={() => { void add(); }}>
-                Add a passkey
-            </Button>
             {removing ? (
                 <Dialog labelledBy={titleId} dismissible={!busy} onClose={() => setRemoving(null)}>
                     <div className="space-y-4">

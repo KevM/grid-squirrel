@@ -66,7 +66,9 @@ describe('/account', () => {
         const details = screen.getByText('User ID').closest('details');
         expect(details?.open).toBe(false);
         expect(details?.textContent).toContain('u1');
-        expect(screen.getByText('Signs out this browser only.')).toBeTruthy();
+        expect(screen.getByText('This browser')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Sign out' }).closest('form')?.getAttribute('action')).toBe('/logout');
+        expect(screen.getByText('All devices')).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Sign out everywhere' })).toBeTruthy();
         expect(screen.getByRole('link', { name: 'Delete account…' }).getAttribute('href')).toBe('/account-delete');
         expect(screen.queryByRole('link', { name: 'Admin dashboard' })).toBeNull();
@@ -218,6 +220,18 @@ describe('/account', () => {
         expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
     });
 
+    it('shows one passkey prompt and explains global sign-out before confirming', async () => {
+        vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
+        render(await AccountPage());
+        expect(screen.queryByText('No passkeys yet.')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Add a passkey' })).toBeTruthy();
+        expect(screen.getByText(/Face ID/)).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Sign out everywhere' }));
+        expect(screen.getByText(/including this one/)).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.getByText('All devices')).toBeTruthy();
+    });
+
     it('lists passkeys when they are available for the host', async () => {
         vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
         mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: 'owner@example.com', email_verified_at: new Date(), tesla_email: null });
@@ -225,6 +239,7 @@ describe('/account', () => {
         render(await AccountPage());
         expect(screen.getByRole('heading', { name: 'Passkeys' })).toBeTruthy();
         expect(screen.getByText('Never used')).toBeTruthy();
+        expect(screen.queryByText(/Face ID/)).toBeNull();
         expect(screen.getByRole('button', { name: 'Add a passkey' })).toBeTruthy();
     });
 
