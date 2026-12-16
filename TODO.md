@@ -13,12 +13,11 @@ Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after mer
 - [ ] After the old production deployment stops serving requests, check `SELECT count(*) FROM "User" WHERE email IS NOT NULL AND email_verified_at IS NULL`. Both email migrations run before deployment. If the count is nonzero, inspect the rows and rerun [the idempotent cleanup](cmd/next-app/db-migrations/20261214214706_user_tesla_email_rerun.sql) before enabling email sign-in.
 - [ ] Test beta on `pwusagebeta.fm.rodeo` with the Preview allowlist. The account switch and passkey host are configured for Preview.
 - [ ] Resend: create a segment "Grid Squirrel users". GitHub secrets: `RESEND_FULL_ACCESS_KEY` (a full-access key, GitHub only) and `RESEND_SEGMENT_ID`. Run the "Sync Resend contacts" workflow once by hand.
-- [ ] Production stays off: set nothing there until piece 6. At launch, also create the three account monitors in `docs/operations/observability.md`.
+- [ ] Production stays off: set nothing there until piece 6. The account monitors in `docs/operations/observability.md` already exist (2026-12-16); at launch, check they start seeing events.
 - [ ] **Piece 4 (gate): Tesla stops being a sign-in.** While `ACCOUNTS_SIGN_IN` is on, the signed-out home page (`src/app/page.tsx`) and `SignInRequired` offer **Sign in with email** next to **Sign in with Tesla**. That is a stopgap: nothing yet sends an email-only account to connect Tesla. When the gate lands, those screens offer email and passkey only, and Tesla appears as **Connect Tesla** inside the gate (no or broken connection) and on the Reconnect Tesla screen (spec: "Tesla is a connection on the account", non-goal "no Sign in with Tesla").
 
 ## Tesla disconnection and retention (2026-12-16)
 
-- [ ] After merge, create the disconnect failure monitor in [observability](docs/operations/observability.md#tesla-disconnect).
 - [ ] Decide the retention policy and period before adding a purge for disconnected or revoked accounts. Use `tesla_disconnected_at` for disconnects and `auth_lost_at` for older revocations with `auth_status = 'revoked'`.
 
 ## Second Tesla app (Grid Squirrel) setup and old app retirement (2026-12-14)
@@ -49,7 +48,7 @@ Production launch (piece 6):
 - [ ] Set `LEGACY_APP_URL=https://pwusage.fm.rodeo` and flip `NEXT_PUBLIC_APP_URL=https://gridsquirrel.app`, `WEBAUTHN_RP_ID=gridsquirrel.app` and `TESLA_CONSENT_APP=tesla:gridsquirrel` together (partner registration done first; see above).
 - [ ] Alias the production deployment to both hosts.
 - [ ] Consider hardening the session cookies with the `__Host-` prefix (needs `Secure` and `Path=/`, no `Domain`); the carry-over nonce cookie uses `path=/carry-over`, so it cannot take the prefix as is.
-- [ ] Add the Axiom monitors for `accounts.carryover.*` (`nonce_mismatch` spikes, `issued` without `redeemed`); see `docs/operations/observability.md`.
+- [ ] After launch, compare `accounts.carryover.issued` with `redeemed` by hand (the `nonce_mismatch` monitor exists since 2026-12-16); see `docs/operations/observability.md`.
 - [ ] Follow-up: remove the legacy MCP resource (`acceptedMcpResources` and the old-host discovery) once connected AI apps have moved to the new address.
 
 ## Grid Squirrel rename, step 2 (2026-12-13)
