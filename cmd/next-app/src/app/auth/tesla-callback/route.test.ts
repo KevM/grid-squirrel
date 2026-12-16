@@ -1275,4 +1275,38 @@ describe('GET /auth/tesla-callback connecting from the signed-in app', () => {
         expect(mocks.claimTicket).toHaveBeenCalledTimes(1);
         expect(mocks.claimTicket).toHaveBeenCalledWith('raw-ticket');
     });
+
+    describe('a plain Tesla sign-in from the app (no ticket)', () => {
+        it('switch on, an account with a confirmed email: no handoff, the app is told to sign in by email or passkey', async () => {
+            attemptCookie({});
+            accountIs('owner-1', { confirmedEmail: 'jane@example.com', isEmpty: false });
+            mocks.handleTeslaCallback.mockResolvedValue(success('owner-1'));
+            const response = await GET(request());
+            expect(location(response).protocol).toBe('pwusage:');
+            expect(location(response).searchParams.get('error')).toBe('account_sign_in_required');
+            expect(location(response).searchParams.get('state')).toBe(MOBILE_STATE);
+            expect(location(response).searchParams.get('code')).toBeNull();
+            expect(mocks.createMobileLoginHandoff).not.toHaveBeenCalled();
+            expect(mocks.cookieSet).not.toHaveBeenCalledWith('site_auth', expect.anything(), expect.anything());
+        });
+
+        it('switch on, an account with no confirmed email still signs in with Tesla', async () => {
+            attemptCookie({});
+            accountIs('tesla-only', { isEmpty: false });
+            mocks.handleTeslaCallback.mockResolvedValue(success('tesla-only'));
+            const response = await GET(request());
+            expect(location(response).searchParams.get('code')).toBe('opaque-handoff-code');
+            expect(mocks.createMobileLoginHandoff).toHaveBeenCalledWith(expect.objectContaining({ userId: 'tesla-only' }));
+        });
+
+        it('switch off, a confirmed account still signs in with Tesla and the account is not read', async () => {
+            vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
+            attemptCookie({});
+            accountIs('owner-1', { confirmedEmail: 'jane@example.com', isEmpty: false });
+            mocks.handleTeslaCallback.mockResolvedValue(success('owner-1'));
+            const response = await GET(request());
+            expect(location(response).searchParams.get('code')).toBe('opaque-handoff-code');
+            expect(mocks.getConnectAccountSummary).not.toHaveBeenCalled();
+        });
+    });
 });
