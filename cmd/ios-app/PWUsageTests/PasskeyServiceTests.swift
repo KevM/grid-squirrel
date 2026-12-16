@@ -34,7 +34,7 @@ private actor PasskeyAPIFake: AccountsAPI {
 
     func authStatus() async throws -> AuthStatus? { nil }
     func startEmailSignIn(email: String) async throws -> String { "" }
-    func verifyEmailSignIn(challengeID: String, code: String) async throws {}
+    func verifyEmailSignIn(challengeID: String, code: String) async throws -> Bool { false }
     func startEmailConfirmation(email: String) async throws -> String { "" }
     func verifyEmailConfirmation(challengeID: String, code: String) async throws {}
     func connectTicket() async throws -> String { "" }

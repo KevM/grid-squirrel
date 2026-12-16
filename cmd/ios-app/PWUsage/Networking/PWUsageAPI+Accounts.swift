@@ -21,8 +21,11 @@ extension PWUsageAPI: AccountsAPI {
         try await challengeID(path: "/api/auth/email/start", email: email)
     }
 
-    func verifyEmailSignIn(challengeID: String, code: String) async throws {
-        _ = try await accountsPost("/api/auth/email/verify", ChallengeAnswer(challengeId: challengeID, code: code))
+    func verifyEmailSignIn(challengeID: String, code: String) async throws -> Bool {
+        let answer = ChallengeAnswer(challengeId: challengeID, code: code)
+        let data = try await accountsPost("/api/auth/email/verify", answer)
+        // A missing flag offers nothing: a second passkey for the same account is worse than no offer.
+        return (try? JSONDecoder().decode(EmailSignInResponse.self, from: data))?.offerPasskey ?? false
     }
 
     func startEmailConfirmation(email: String) async throws -> String {
@@ -101,5 +104,6 @@ extension PWUsageAPI: AccountsAPI {
 private struct EmailRequest: Encodable { let email: String }
 private struct ChallengeAnswer: Encodable { let challengeId: String; let code: String }
 private struct ChallengeResponse: Decodable { let challengeId: String }
+private struct EmailSignInResponse: Decodable { let offerPasskey: Bool? }
 private struct TicketResponse: Decodable { let ticket: String }
 private struct AccountsFailure: Decodable { let error: String?; let retryAfter: String? }

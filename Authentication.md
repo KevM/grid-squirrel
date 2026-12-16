@@ -699,7 +699,9 @@ sign-in, unchanged.
 configuration (`cmd/ios-app/project.yml`), and Apple fetches that host's
 `/.well-known/apple-app-site-association` (above), so the host must pass it through Cloudflare. A passkey made in
 the app is the same credential Safari uses on that host, and the reverse. After a code sign-in the app offers a
-passkey once, behind Face ID. Sheets present over a stable window anchor (`PresentationAnchor`), which keeps the
+passkey once, behind Face ID, only when `/api/auth/email/verify` answers `offerPasskey: true` (the same rule as the
+web offer: a passkey host and an account with no passkey yet), so an account that already has one is never asked
+to make a second. Sheets present over a stable window anchor (`PresentationAnchor`), which keeps the
 Tesla sheet over the app's window on a Mac.
 
 **Connecting Tesla.** The signed-in app connects Tesla with the connect ticket flow in "Mobile connect" below

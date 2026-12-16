@@ -15,6 +15,8 @@ actor AccountsAPIEmailFake: AccountsAPI {
     func setVerifyError(_ error: (any Error)?) { verifyError = error }
     func setVerifyDelay(_ enabled: Bool) { delayVerify = enabled }
     private var delayVerify = false
+    private var offerPasskey = true
+    func setOfferPasskey(_ value: Bool) { offerPasskey = value }
 
     private func start(_ name: String, _ email: String) throws -> String {
         calls.append("\(name):\(email)")
@@ -30,7 +32,7 @@ actor AccountsAPIEmailFake: AccountsAPI {
     }
 
     func startEmailSignIn(email: String) throws -> String { try start("startSignIn", email) }
-    func verifyEmailSignIn(challengeID: String, code: String) async throws {
+    func verifyEmailSignIn(challengeID: String, code: String) async throws -> Bool {
         var failure: (any Error)?
         do { try verify("verifySignIn", challengeID, code) } catch { failure = error }
         if delayVerify {
@@ -38,6 +40,7 @@ actor AccountsAPIEmailFake: AccountsAPI {
             try? await Task.sleep(for: .milliseconds(150))
         }
         if let failure { throw failure }
+        return offerPasskey
     }
     func startEmailConfirmation(email: String) throws -> String { try start("startConfirm", email) }
     func verifyEmailConfirmation(challengeID: String, code: String) throws {
@@ -313,11 +316,13 @@ struct EmailCodeModelTests {
 struct EmailCodeModelOfferTests {
     private final class Order { var events: [String] = [] }
 
-    private func run(_ purpose: EmailCodeModel.Purpose) async -> [String] {
+    private func run(_ purpose: EmailCodeModel.Purpose, serverOffers: Bool = true) async -> [String] {
         let order = Order()
+        let api = AccountsAPIEmailFake()
+        await api.setOfferPasskey(serverOffers)
         let model = EmailCodeModel(
             purpose: purpose,
-            api: AccountsAPIEmailFake(),
+            api: api,
             onSignedIn: {
                 order.events.append("gate")
                 return false
@@ -333,6 +338,10 @@ struct EmailCodeModelOfferTests {
 
     @Test func testSignInOffersBeforeTheGateMovesOn() async {
         #expect(await run(.signIn) == ["offer", "gate"])
+    }
+
+    @Test func testNoOfferWhenTheAccountAlreadyHasAPasskey() async {
+        #expect(await run(.signIn, serverOffers: false) == ["gate"])
     }
 
     @Test func testConfirmingAnEmailNeverOffers() async {

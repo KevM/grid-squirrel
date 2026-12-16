@@ -91,9 +91,10 @@ final class EmailCodeModel: ObservableObject {
         isWorking = true
         message = nil
         do {
-            try await verify(challengeID: challengeID, code: digits)
-            // The one-time passkey offer comes before the gate moves the app on; email confirmation never offers.
-            if purpose == .signIn { await beforeGateRefresh?() }
+            let serverOffersPasskey = try await verify(challengeID: challengeID, code: digits)
+            // The one-time passkey offer comes before the gate moves the app on, only when the server says the
+            // account has no passkey yet; email confirmation never offers.
+            if serverOffersPasskey { await beforeGateRefresh?() }
             // The gate is read again with the new session; still seeing this screen's gate means the
             // sign-in did not take, so the owner starts over rather than facing a dead field.
             if await onSignedIn() {
@@ -126,10 +127,14 @@ final class EmailCodeModel: ObservableObject {
         }
     }
 
-    private func verify(challengeID: String, code: String) async throws {
+    /// Returns whether the server suggests the passkey offer; only a sign-in can.
+    private func verify(challengeID: String, code: String) async throws -> Bool {
         switch purpose {
-        case .signIn: try await api.verifyEmailSignIn(challengeID: challengeID, code: code)
-        case .confirmEmail: try await api.verifyEmailConfirmation(challengeID: challengeID, code: code)
+        case .signIn:
+            return try await api.verifyEmailSignIn(challengeID: challengeID, code: code)
+        case .confirmEmail:
+            try await api.verifyEmailConfirmation(challengeID: challengeID, code: code)
+            return false
         }
     }
 

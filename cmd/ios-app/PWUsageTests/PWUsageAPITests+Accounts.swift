@@ -63,13 +63,22 @@ extension PWUsageAPITests {
 
     @Test("Verifying an email sign-in posts the challenge id and code")
     func verifyEmailSignInTransport() async throws {
-        let recorder = recordRequest(body: #"{"next":"/account"}"#)
-        try await api.verifyEmailSignIn(challengeID: "abc", code: "123456")
+        let recorder = recordRequest(body: #"{"next":"/account","offerPasskey":true}"#)
+        let offerPasskey = try await api.verifyEmailSignIn(challengeID: "abc", code: "123456")
+        #expect(offerPasskey)
         #expect(recorder.request?.httpMethod == "POST")
         #expect(recorder.request?.url?.path == "/api/auth/email/verify")
         let sent = try sentJSON(recorder)
         #expect(sent["challengeId"] as? String == "abc")
         #expect(sent["code"] as? String == "123456")
+    }
+
+    @Test("A sign-in without the offer flag, or with it false, offers no passkey")
+    func verifyEmailSignInWithoutOffer() async throws {
+        _ = recordRequest(body: #"{"next":"/account","offerPasskey":false}"#)
+        #expect(try await api.verifyEmailSignIn(challengeID: "abc", code: "123456") == false)
+        _ = recordRequest(body: #"{"next":"/account"}"#)
+        #expect(try await api.verifyEmailSignIn(challengeID: "abc", code: "123456") == false)
     }
 
     @Test("Confirming an email uses the account routes")
