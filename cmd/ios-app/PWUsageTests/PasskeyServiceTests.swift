@@ -193,9 +193,9 @@ struct PasskeyServiceTests {
         let service = makeService(api: PasskeyAPIFake(), authorizer: AuthorizerFake(assertError: PasskeyError.failed))
         await service.signInTapped()
         #expect(service.message != nil)
-        let ok = makeService(api: PasskeyAPIFake())
-        await ok.signInTapped()
-        #expect(ok.message == nil)
+        let healthy = makeService(api: PasskeyAPIFake())
+        await healthy.signInTapped()
+        #expect(healthy.message == nil)
         // A message left from a failed attempt is cleared when the next sign-in starts.
         let api = PasskeyAPIFake()
         let flaky = makeService(api: api, authorizer: AuthorizerFake(assertError: PasskeyError.failed))
