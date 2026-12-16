@@ -18,6 +18,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { LiveMetricChip } from '@/components/ui/LiveMetricChip';
 import { InteractiveExamples } from './InteractiveExamples';
 import { StyleGuideToc } from './StyleGuideToc';
+import { SemanticColors } from './semantic-colors';
 import { Breadcrumbs } from '@/components/Breadcrumbs';
 
 // Identity slide in docs/grid-squirrel/index.html, in presentation order.
@@ -103,6 +104,7 @@ export default function StyleGuidePage() {
     const tocItems = [
         { id: 'colors', label: 'Brand colors' },
         { id: 'energy', label: 'Energy readings' },
+        { id: 'semantic-colors', label: 'Semantic colors' },
         { id: 'interface', label: 'Interface colors' },
         { id: 'typography', label: 'Typography' },
         { id: 'button-variants', label: 'Button Variants' },
@@ -143,6 +145,7 @@ export default function StyleGuidePage() {
 
                     <BrandPalettes />
                     <EnergyPalette />
+                    <SemanticColors />
                     <section id="interface" className="space-y-6 scroll-mt-24">
                         <div>
                             <H2>Interface colors</H2>
