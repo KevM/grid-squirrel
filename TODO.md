@@ -22,8 +22,9 @@ Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after mer
 
 Code is in place (`Authentication.md` "Two Tesla apps"); these manual steps remain:
 
-- [ ] Set `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` on Vercel (all environments) Keep beta on `tesla:pwusage` (leave `TESLA_CONSENT_APP` unset) until the Grid Squirrel app is partner-registered: before that every Fleet API call fails with 412 "must be registered in the current region" (seen on beta 2026-12-15).
-- [ ] At launch, once `gridsquirrel.app` serves the key: register the app for `na` then `eu` (`Authentication.md` "Regional partner registration"), then follow "Domain move" below. The production login origin follows `TESLA_CONSENT_APP` (`DesignDecisions.md`), so flipping it moves the login origin with it. Until then production stays on `tesla:pwusage`.
+- [x] `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` are set on Vercel (all environments, 2026-12-16).
+- [ ] Now that the app is partner-registered, try it on beta first: set `TESLA_CONSENT_APP=tesla:gridsquirrel` on Preview, re-run CI, and connect Tesla on beta (a Fleet API 412 "must be registered in the current region" would mean the registration did not take).
+- [x] Register the Grid Squirrel app for `na` and `eu` (done 2026-12-16: `gridsquirrel.app` already serves its key; both regions answered 200). At launch follow "Domain move" below. The production login origin follows `TESLA_CONSENT_APP` (`DesignDecisions.md`), so flipping it moves the login origin with it. Until then production stays on `tesla:pwusage`.
 - [ ] Retire the old app once no `connection_client = 'tesla:pwusage'` users remain (or the rest are told to reconnect); remove its env vars and key afterwards.
 
 ## Domain move (piece 4b, 2026-12-15)
@@ -43,7 +44,7 @@ Beta setup (before testing the branch):
 Production launch (piece 6):
 
 - [ ] Remove the old `/profile` page, point `GlobalHeader` directly at `/account` and make the `/profile` redirect permanent.
-- [ ] Set `LEGACY_APP_URL=https://pwusage.fm.rodeo` and flip `NEXT_PUBLIC_APP_URL=https://gridsquirrel.app`, `WEBAUTHN_RP_ID=gridsquirrel.app` and `TESLA_CONSENT_APP=tesla:gridsquirrel` together (partner registration done first; see above).
+- [ ] Set `LEGACY_APP_URL=https://pwusage.fm.rodeo` and flip `NEXT_PUBLIC_APP_URL=https://gridsquirrel.app`, `WEBAUTHN_RP_ID=gridsquirrel.app` and `TESLA_CONSENT_APP=tesla:gridsquirrel` together (partner registration is done; see above).
 - [ ] Alias the production deployment to both hosts.
 - [ ] Consider hardening the session cookies with the `__Host-` prefix (needs `Secure` and `Path=/`, no `Domain`); the carry-over nonce cookie uses `path=/carry-over`, so it cannot take the prefix as is.
 - [ ] After launch, compare `accounts.carryover.issued` with `redeemed` by hand (the `nonce_mismatch` monitor exists since 2026-12-16); see `docs/operations/observability.md`.

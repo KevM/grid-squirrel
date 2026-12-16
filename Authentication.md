@@ -244,7 +244,7 @@ its credentials from the registry (`src/lib/tesla-apps.ts`), not from the old
 `TESLA_CLIENT_ID`/`TESLA_CLIENT_SECRET`. Launch step for Grid Squirrel, once
 `gridsquirrel.app` serves its key: run
 `npx tsx scripts/register-tesla-partner.ts --app tesla:gridsquirrel --region na --domain gridsquirrel.app`,
-then the same with `--region eu`. Not yet run.
+then the same with `--region eu`. Done on 2026-12-16 (both regions answered 200).
 
 ### Two Tesla apps
 
