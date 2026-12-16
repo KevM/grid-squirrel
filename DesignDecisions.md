@@ -871,7 +871,11 @@ With accounts on, the iOS app signs in by email or passkey and Tesla is connecte
 The Tesla login runs in `ASWebAuthenticationSession`, which runs in Safari's web context. Its cookies are separate from the app's
 `URLSession` / App Group cookie jar, so the web's "connecting user from the cookie" path would see whatever web session Safari holds (often none, possibly a different account), never the app's. Passing the account id in the
 URL would be forgeable, so the app's cookie session mints a single-use, 10-minute ticket (the Tesla login attempt's lifetime) bound to the
-account and its `session_version`; `/login` only peeks it into the attempt cookie and the callback claims it. The callback then runs the same connect
+account, its `session_version`, the session id and the original sign-in time. `/login` peeks the ticket into the
+attempt cookie and the callback claims it. A same-account reconnect renews Tesla access while preserving the app
+session. Giving it a new session id would leave the old session outside the reach of local logout, and resetting
+the start time would extend the 90-day limit. A fold changes the account and starts a new session after checking
+the source session and recording the destination version under lock. The callback then runs the same connect
 decision as the web (one shared `decideConnect`), so the two cannot drift. The `session_version` is checked at
 the peek and again after the Tesla exchange (and under the fold's row lock), the mobile equivalent of the web's
 continuing-session check: signing out everywhere while the sheet is open must not let the connect finish. Refusals

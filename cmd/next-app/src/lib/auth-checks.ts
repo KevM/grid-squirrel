@@ -21,6 +21,8 @@ interface ResolvedAuth {
     sites?: SiteSummary[];
     /** The session_version this session was validated at (DB-checked tokens only). */
     sessionVersion?: number;
+    sessionId?: string;
+    originalIat?: number;
 }
 
 async function resolveAuthUncached(): Promise<ResolvedAuth | null> {
@@ -74,6 +76,8 @@ async function resolveAuthUncached(): Promise<ResolvedAuth | null> {
         siteIds: sites.map(s => s.id),
         sites,
         sessionVersion: decoded.sv ?? 0,
+        sessionId: decoded.sid,
+        originalIat: decoded.orig_iat,
     };
 }
 
@@ -130,6 +134,13 @@ export const getCurrentSession = cache(async (): Promise<{ id: string; sessionVe
     if (!auth?.userId || auth.sessionVersion === undefined) return null;
     return { id: auth.userId, sessionVersion: auth.sessionVersion };
 });
+
+/** A provider reconnect continues the exact session that authorized it. */
+export async function getContinuingSession() {
+    const auth = await resolveAuth();
+    if (!auth?.userId || auth.sessionVersion === undefined || !auth.sessionId || auth.originalIat === undefined) return null;
+    return { userId: auth.userId, sessionVersion: auth.sessionVersion, sessionId: auth.sessionId, originalIat: auth.originalIat };
+}
 
 export const verifySiteAccess = cache(async (siteId: string): Promise<boolean> => {
     const auth = await resolveAuth();

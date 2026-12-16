@@ -6,8 +6,20 @@ function fingerprint(sessionId: string): string {
     return createHash('sha256').update(sessionId).digest('hex');
 }
 
-export async function isSessionRevoked(sessionId: string): Promise<boolean> {
-    const result = await pool.query('SELECT 1 FROM "RevokedWebSession" WHERE id = $1 AND expires_at > now()', [fingerprint(sessionId)]);
+export interface SessionIdentity {
+    sessionId: string;
+    originalIat: number;
+}
+
+export async function isSessionLive(identity: SessionIdentity, db: Pick<typeof pool, 'query'> = pool): Promise<boolean> {
+    if (!identity.sessionId || !Number.isSafeInteger(identity.originalIat)) return false;
+    if (await isSessionRevoked(identity.sessionId, db)) return false;
+    const now = Math.floor(Date.now() / 1000);
+    return identity.originalIat <= now && identity.originalIat + MAX_SESSION_SECONDS > now;
+}
+
+export async function isSessionRevoked(sessionId: string, db: Pick<typeof pool, 'query'> = pool): Promise<boolean> {
+    const result = await db.query('SELECT 1 FROM "RevokedWebSession" WHERE id = $1 AND expires_at > now()', [fingerprint(sessionId)]);
     return (result.rowCount ?? 0) > 0;
 }
 

@@ -3,7 +3,7 @@ import { json } from '@/lib/accounts/passkey-http';
 import { checkAuthRateLimit } from '@/lib/auth-rate-limit';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { createMobileConnectTicket } from '@/lib/accounts/mobile-connect-ticket-repo';
-import { getCurrentSession } from '@/lib/auth-checks';
+import { getContinuingSession } from '@/lib/auth-checks';
 import { accountFingerprint, logEvent, observeRoute } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 
@@ -18,18 +18,18 @@ export const dynamic = 'force-dynamic';
 async function handlePOST(request: NextRequest): Promise<NextResponse> {
     if (!accountsSignInEnabled()) return json({ error: 'not_found' }, 404);
     if (isCrossOriginRequest(request)) return json({ error: 'forbidden' }, 403);
-    const session = await getCurrentSession();
+    const session = await getContinuingSession();
     if (!session) return json({ error: 'unauthorized' }, 401);
 
     // Each mint writes a row in the shared-quota database; a signed-in account gets 20 an hour.
-    const limit = await checkAuthRateLimit('mobile_connect_ticket_per_account', session.id);
+    const limit = await checkAuthRateLimit('mobile_connect_ticket_per_account', session.userId);
     if (!limit.allowed) {
         if (limit.reason === 'unavailable') return json({ error: 'temporarily_unavailable' }, 503);
         return json({ error: 'retry_later', retryAfter: new Date(Date.now() + limit.retryAfterSeconds * 1000).toISOString() }, 429);
     }
 
-    const ticket = await createMobileConnectTicket({ userId: session.id, sessionVersion: session.sessionVersion });
-    logEvent('info', 'accounts.mobile-connect-ticket.issued', { account: accountFingerprint(session.id) });
+    const ticket = await createMobileConnectTicket(session);
+    logEvent('info', 'accounts.mobile-connect-ticket.issued', { account: accountFingerprint(session.userId) });
     return json({ ticket });
 }
 

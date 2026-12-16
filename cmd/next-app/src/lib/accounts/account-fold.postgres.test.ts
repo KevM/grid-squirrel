@@ -22,6 +22,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account fold against 
         for (const role of ['anon', 'authenticated', 'service_role']) {
             await pool.query(`DO $$ BEGIN CREATE ROLE ${role} NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
         }
+        await pool.query('CREATE TABLE "RevokedWebSession" (id text PRIMARY KEY, expires_at timestamptz)');
         await pool.query(`CREATE TABLE "User" (id text PRIMARY KEY, email text, email_verified_at timestamptz,
             is_active boolean DEFAULT true, tesla_subject text, refresh_token text, session_version integer NOT NULL DEFAULT 0, roles text[])`);
         await pool.query('CREATE UNIQUE INDEX idx_user_email_lower ON "User" (LOWER(email)) WHERE email IS NOT NULL');
@@ -65,7 +66,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account fold against 
     it('fold moves email, email_verified_at, webauthn_user_handle and passkeys onto the target and deletes the source', async () => {
         const before = (await pool.query('SELECT email_verified_at FROM "User" WHERE id = \'h\'')).rows[0].email_verified_at;
 
-        expect(await foldEmptyAccount({ from: 'h', into: 'l' })).toEqual({ ok: true });
+        expect(await foldEmptyAccount({ from: 'h', into: 'l' })).toMatchObject({ ok: true });
 
         const { rows } = await pool.query('SELECT * FROM "User"');
         expect(rows).toHaveLength(1);
@@ -109,13 +110,22 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account fold against 
         expect(await snapshot()).toEqual(before);
     });
 
+    it('keeps both accounts unchanged when the source signed out locally', async () => {
+        const sourceSession = { sessionId: 'fold-session', originalIat: Math.floor(Date.now() / 1000) };
+        const { revokeSession } = await import('../session-revocation-repo');
+        await revokeSession(sourceSession.sessionId, sourceSession.originalIat);
+        const before = await snapshot();
+        expect(await foldEmptyAccount({ from: 'h', into: 'l', sourceSession })).toEqual({ ok: false, reason: 'stale_session' });
+        expect(await snapshot()).toEqual(before);
+    });
+
     it("refuses 'stale_session' when the target's session_version moved on, and changes nothing", async () => {
         await pool.query(`UPDATE "User" SET session_version = 2 WHERE id = 'l'`);
         const before = await snapshot();
 
         expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedIntoSessionVersion: 1 })).toEqual({ ok: false, reason: 'stale_session' });
         expect(await snapshot()).toEqual(before);
-        expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedIntoSessionVersion: 2 })).toEqual({ ok: true });
+        expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedIntoSessionVersion: 2 })).toEqual({ ok: true, targetSessionVersion: 2 });
     });
 
     it("refuses 'stale_session' when the source's session_version moved on (sign out everywhere mid-connect)", async () => {
@@ -123,7 +133,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account fold against 
         const before = await snapshot();
         expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedFromSessionVersion: 2 })).toEqual({ ok: false, reason: 'stale_session' });
         expect(await snapshot()).toEqual(before);
-        expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedFromSessionVersion: 3 })).toEqual({ ok: true });
+        expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedFromSessionVersion: 3 })).toMatchObject({ ok: true });
     });
 
     it("refuses 'email_changed' when the source no longer holds the expected address, and changes nothing", async () => {
@@ -132,7 +142,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account fold against 
         expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedFromEmail: 'h@example.com' })).toEqual({ ok: false, reason: 'email_changed' });
         expect(await snapshot()).toEqual(before);
         // Case and surrounding spaces do not count as a change.
-        expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedFromEmail: ' MOVED@example.com ' })).toEqual({ ok: true });
+        expect(await foldEmptyAccount({ from: 'h', into: 'l', expectedFromEmail: ' MOVED@example.com ' })).toMatchObject({ ok: true });
     });
 
     it("refuses 'missing' when either account does not exist", async () => {

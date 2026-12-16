@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isSessionLive } from '@/lib/session-revocation-repo';
 import { signSiteToken, COOKIE_MAX_AGE_SECONDS } from '@/lib/auth-jwt';
 import { consumeMobileLoginHandoff, isValidMobileLoginExchangeParameters } from '@/lib/mobile-login-handoff';
 import { SiteRepo } from '@/lib/site-repo';
@@ -83,7 +84,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // Stamp the version the handoff was created under, never a newer one read
   // later: a revocation that races this response leaves the cookie revoked.
   // A fresh login after sign out everywhere carries the new version already.
-  const siteToken = signSiteToken(siteIds, roles, claims.userId, undefined, claims.sessionVersion);
+  const { continuation } = claims;
+  if (continuation && !await isSessionLive(continuation)) return jsonError('Login handoff is invalid or expired', 401);
+  const siteToken = continuation
+    ? signSiteToken(siteIds, roles, claims.userId, continuation.originalIat, claims.sessionVersion, continuation.sessionId)
+    : signSiteToken(siteIds, roles, claims.userId, undefined, claims.sessionVersion);
   const response = NextResponse.json({ ok: true }, {
     headers: { 'Cache-Control': 'no-store', Pragma: 'no-cache' },
   });

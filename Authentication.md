@@ -760,11 +760,17 @@ the same decision as the web (same account, fold an empty account into the Tesla
 decision (and before a fold, via `expectedFromSessionVersion`): a sign out everywhere during the Tesla exchange
 ends with `connect_unavailable`. A refusal ends with `error=connect_refused&reason=…` (`owned_by_confirmed_account`,
 `signed_in_account_not_empty`, `resolved_account_inactive`, `no_energy_products`, `identity_conflict`), never a
-masked email. Success issues the usual handoff for the resolved account (the fold target after a fold), which the
-app exchanges at `/api/mobile/session` for a fresh mobile session. A same-account reconnect's handoff is written with the
-ticket's `session_version` as a fence (`expectedSessionVersion`, plus `is_active`), so a sign out everywhere that lands
-between the callback's check and the insert ends with `connect_unavailable` rather than stamping the new version; a
-fold has no version to fence (the fold locked the connecting account, and the target is a fresh Tesla login). A connect
+masked email.
+
+A same-account reconnect continues the app session. The ticket and handoff carry the verified cookie's
+`sid` and `orig_iat` in the database. The server checks local revocation and the 90-day limit at ticket peek,
+claim, after the Tesla exchange and at `/api/mobile/session`. The replacement cookie keeps both claims, so even
+a logout racing the response revokes it. A ticket missing the session identity is rejected. The handoff insert
+also requires an active account at the ticket's `session_version`, so signing out everywhere wins.
+
+A fold rechecks the source session under the account locks and starts a fresh session for the destination
+account. The handoff insert checks the destination's `session_version` read under those locks, so a later
+sign-out-everywhere cannot be undone. A connect
 handoff is flagged `allow_no_sites`, so a zero-site result (for example a fold into a Tesla account that lost its
 Powerwall) still opens a session for the resolved account and the app shows its no-sites screen, as on the web; plain
 sign-in handoffs keep refusing zero sites.

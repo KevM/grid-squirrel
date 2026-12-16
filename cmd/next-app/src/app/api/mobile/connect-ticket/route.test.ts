@@ -2,14 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
-    getCurrentSession: vi.fn(async () => null as { id: string; sessionVersion: number } | null),
+    getContinuingSession: vi.fn(async () => null as { userId: string; sessionVersion: number; sessionId: string; originalIat: number } | null),
     createMobileConnectTicket: vi.fn(async () => 'raw-ticket-secret'),
     logEvent: vi.fn(),
     checkAuthRateLimit: vi.fn(async (): Promise<{ allowed: true } | { allowed: false; reason: string; retryAfterSeconds: number }> => ({ allowed: true })),
 }));
 vi.mock('@/lib/auth-rate-limit', () => ({ checkAuthRateLimit: mocks.checkAuthRateLimit }));
 
-vi.mock('@/lib/auth-checks', () => ({ getCurrentSession: mocks.getCurrentSession }));
+vi.mock('@/lib/auth-checks', () => ({ getContinuingSession: mocks.getContinuingSession }));
 vi.mock('@/lib/accounts/mobile-connect-ticket-repo', () => ({ createMobileConnectTicket: mocks.createMobileConnectTicket }));
 vi.mock('@/lib/observability', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/lib/observability')>();
@@ -28,7 +28,7 @@ describe('POST /api/mobile/connect-ticket', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
-        mocks.getCurrentSession.mockResolvedValue({ id: 'user-1', sessionVersion: 7 });
+        mocks.getContinuingSession.mockResolvedValue({ userId: 'user-1', sessionVersion: 7, sessionId: 'sid', originalIat: 123 });
     });
     afterEach(() => vi.unstubAllEnvs());
 
@@ -64,7 +64,7 @@ describe('POST /api/mobile/connect-ticket', () => {
     });
 
     it('returns 401 without a session', async () => {
-        mocks.getCurrentSession.mockResolvedValue(null);
+        mocks.getContinuingSession.mockResolvedValue(null);
         const response = await POST(post());
         expect(response.status).toBe(401);
         expect(await response.json()).toEqual({ error: 'unauthorized' });
@@ -73,7 +73,7 @@ describe('POST /api/mobile/connect-ticket', () => {
 
     it('issues a ticket bound to the session user and version, with no-store caching', async () => {
         const response = await POST(post());
-        expect(mocks.createMobileConnectTicket).toHaveBeenCalledWith({ userId: 'user-1', sessionVersion: 7 });
+        expect(mocks.createMobileConnectTicket).toHaveBeenCalledWith({ userId: 'user-1', sessionVersion: 7, sessionId: 'sid', originalIat: 123 });
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ ticket: 'raw-ticket-secret' });
         expect(response.headers.get('cache-control')).toBe('no-store');

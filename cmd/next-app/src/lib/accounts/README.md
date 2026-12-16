@@ -28,7 +28,9 @@ Server-side pieces of emailed sign-in and email change. The sign-in flow and its
   `db-migrations/20261215134634_session_carryover.sql` (RLS on, no policy, `service_role` only).
 - `mobile-connect-ticket-repo.ts`: creates, peeks (`peekMobileConnectTicket`, read-only, used by `/login`) and claims `"MobileConnectTicket"` rows, the 10-minute single-use tickets
   that let the signed-in iOS app connect Tesla to its account. Only the SHA-256 of the ticket is stored; a claim is one
-  conditional `UPDATE` and returns the owning user and session version, or `used`, `expired` or `unknown`. Creating a ticket
+  conditional `UPDATE` and returns the owning user, version and session identity, or `used`, `expired`, `unknown` or
+  `stale_session`. The ticket and handoff store the session id and start time added by
+  `db-migrations/20261216060155_mobile_connect_session_identity.sql`. Creating a ticket
   drops the account's earlier unconsumed tickets and up to 100 rows that expired more than a day ago. The table is in `db-migrations/20261215184628_mobile_connect_ticket.sql`
   (RLS on, no policy, `service_role` only) and `sanitize-dev-copy.sql` clears it on the dev copy.
 - `carry-over.ts`: shared pieces of the old-host to new-host session carry-over: the `carryover_nonce` cookie
