@@ -11,6 +11,7 @@ describe('SignOutEverywherePanel', () => {
     it('offers the action with its consequence, without acting on the first click', () => {
         const html = render();
         expect(html).toContain('Sign out everywhere');
+        expect(html).toContain('border-danger');
         expect(html).toContain('All devices');
         expect(html).toContain('Disconnects apps and revokes integration tokens.');
         expect(html).not.toContain('Cancel');
@@ -19,7 +20,9 @@ describe('SignOutEverywherePanel', () => {
     it('asks for confirmation before signing out', () => {
         const html = render({ confirming: true });
         expect(html).toContain('including this one');
+        expect(html).toContain('bg-danger');
         expect(html).toContain('Cancel');
+        expect(html.indexOf('Cancel')).toBeLessThan(html.indexOf('Sign out everywhere'));
         expect(html).toMatch(/<button[^>]*>Sign out everywhere<\/button>/);
     });
 

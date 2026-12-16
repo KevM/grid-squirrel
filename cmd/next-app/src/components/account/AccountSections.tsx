@@ -21,9 +21,9 @@ export function AccountDetailsSection({ user, isAdmin, callback }: AccountDetail
     return (
         <SectionCard className="mt-6" bodyClassName="space-y-4 text-sm">
             <SignInEmail confirmedEmail={confirmedEmail} suggestedEmail={confirmedEmail ? null : user.tesla_email} callback={callback} />
-            <div className="flex flex-wrap items-baseline justify-between gap-3 border-t border-border pt-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-t border-gray-200 dark:border-slate-700 pt-4">
                 {user.created_at && (
-                    <p className="text-muted-foreground">
+                    <p className="text-gray-600 dark:text-gray-300">
                         <span>Member since</span>{' '}
                         {new Date(Number(user.created_at)).toLocaleDateString(undefined, {
                             year: 'numeric', month: 'long', day: 'numeric',
@@ -32,7 +32,7 @@ export function AccountDetailsSection({ user, isAdmin, callback }: AccountDetail
                 )}
                 {isAdmin && <Link tabIndex={0} className="underline" href="/admin">Admin dashboard</Link>}
             </div>
-            <details className="text-muted-foreground">
+            <details className="text-gray-600 dark:text-gray-300">
                 <summary tabIndex={0} className="cursor-pointer">User ID</summary>
                 <p className="mt-1 break-all font-mono select-all">{user.id}</p>
             </details>
@@ -84,7 +84,7 @@ export function TeslaConnectionSection({ connection, disconnected, noticeMessage
                         )}
                         <div className="min-w-0 text-sm">
                             <h4 className="font-medium">Tesla Powerwall</h4>
-                            <div className="break-words text-muted-foreground">
+                            <div className="break-words text-gray-600 dark:text-gray-300">
                                 {connection.fullName && <p>{connection.fullName}</p>}
                                 {connection.email && <p className="break-all">{connection.email}</p>}
                             </div>

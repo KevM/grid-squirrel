@@ -84,7 +84,7 @@ export function PasskeyList({ initialPasskeys }: PasskeyListProps) {
                 <div className="min-w-0 flex-1 basis-40">
                     <h4 className="text-sm font-medium">Passkeys</h4>
                     {passkeys.length === 0 && (
-                        <p className="mt-1 text-sm text-muted-foreground">Sign in with Face ID, Touch ID or your screen lock.</p>
+                        <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">Sign in with Face ID, Touch ID or your screen lock.</p>
                     )}
                 </div>
                 <Button className="ml-auto" type="button" size="sm" variant="outline" disabled={busy} onClick={() => { void add(); }}>
@@ -106,7 +106,7 @@ export function PasskeyList({ initialPasskeys }: PasskeyListProps) {
                             </div>
                             <Button
                                 type="button"
-                                variant="outline"
+                                variant="danger-outline"
                                 size="sm"
                                 disabled={busy}
                                 aria-label={`Remove passkey ${index + 1}`}

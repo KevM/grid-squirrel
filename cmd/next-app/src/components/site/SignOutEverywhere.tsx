@@ -29,7 +29,7 @@ interface PanelProps {
 export function SignOutEverywherePanel({ confirming, busy, error, onStart, onCancel, onConfirm }: PanelProps) {
     return (
         <div className="space-y-3 border-t border-gray-200 pt-4 dark:border-slate-700">
-            {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+            {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
             {confirming ? (
                 <>
                     <p className="text-sm">
@@ -37,11 +37,11 @@ export function SignOutEverywherePanel({ confirming, busy, error, onStart, onCan
                         and create new integration tokens for your scripts.
                     </p>
                     <div className="flex flex-wrap justify-end gap-2">
+                        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onCancel}>
+                            Cancel
+                        </Button>
                         <Button type="button" variant="danger" size="sm" disabled={busy} onClick={onConfirm}>
                             Sign out everywhere
-                        </Button>
-                        <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={onCancel}>
-                            Cancel
                         </Button>
                     </div>
                 </>
@@ -49,9 +49,9 @@ export function SignOutEverywherePanel({ confirming, busy, error, onStart, onCan
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0 flex-1 basis-40">
                         <h4 className="text-sm font-medium">All devices</h4>
-                        <p className="mt-1 text-sm text-muted-foreground">Disconnects apps and revokes integration tokens.</p>
+                        <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">Disconnects apps and revokes integration tokens.</p>
                     </div>
-                    <Button className="ml-auto" type="button" variant="outline" size="sm" onClick={onStart}>
+                    <Button className="ml-auto" type="button" variant="danger-outline" size="sm" onClick={onStart}>
                         Sign out everywhere
                     </Button>
                 </div>

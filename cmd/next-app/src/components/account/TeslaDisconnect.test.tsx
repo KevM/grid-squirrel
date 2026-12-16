@@ -21,7 +21,9 @@ const revokeUrl = 'https://example.com/revoke';
 describe('TeslaDisconnect', () => {
     it('asks before posting and allows cancellation', () => {
         render(<TeslaDisconnect revokeUrl={revokeUrl} />);
+        expect(screen.getByRole('button', { name: 'Disconnect' }).classList.contains('border-danger')).toBe(true);
         click('Disconnect');
+        expect(screen.getByRole('button', { name: 'Disconnect Tesla' }).classList.contains('bg-danger')).toBe(true);
         expect(screen.getByRole('dialog', { name: 'Disconnect Tesla?' })).toBeTruthy();
         expect(screen.getByText(/keep your history and settings/)).toBeTruthy();
         click('Cancel');
