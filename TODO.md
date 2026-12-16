@@ -11,8 +11,6 @@ When starting fresh work in this repo, check this file. If a session begins some
 Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after merge:
 
 - [ ] After the old production deployment stops serving requests, check `SELECT count(*) FROM "User" WHERE email IS NOT NULL AND email_verified_at IS NULL`. Both email migrations run before deployment. If the count is nonzero, inspect the rows and rerun [the idempotent cleanup](cmd/next-app/db-migrations/20261214214706_user_tesla_email_rerun.sql) before enabling email sign-in.
-- [ ] Test beta on `pwusagebeta.fm.rodeo` with the Preview allowlist. The account switch and passkey host are configured for Preview.
-- [ ] Resend: create a segment "Grid Squirrel users". GitHub secrets: `RESEND_FULL_ACCESS_KEY` (a full-access key, GitHub only) and `RESEND_SEGMENT_ID`. Run the "Sync Resend contacts" workflow once by hand.
 - [ ] Production stays off: set nothing there until piece 6. The account monitors in `docs/operations/observability.md` already exist (2026-12-16); at launch, check they start seeing events.
 - [ ] **Piece 4 (gate): Tesla stops being a sign-in.** While `ACCOUNTS_SIGN_IN` is on, the signed-out home page (`src/app/page.tsx`) and `SignInRequired` offer **Sign in with email** next to **Sign in with Tesla**. That is a stopgap: nothing yet sends an email-only account to connect Tesla. When the gate lands, those screens offer email and passkey only, and Tesla appears as **Connect Tesla** inside the gate (no or broken connection) and on the Reconnect Tesla screen (spec: "Tesla is a connection on the account", non-goal "no Sign in with Tesla").
 
@@ -69,9 +67,9 @@ Do before the public App Store launch.
 - [ ] **App-to-web session handoff:** Settings → Account opens `/account` in Safari and the user signs in again there. Add a
   handoff only if that proves annoying. Universal links are not planned.
 - [ ] **Before adding Enphase/FranklinWH:** provider connection table so several accounts can share one provider login; memberships through it (`DesignDecisions.md` "One account per Tesla login").
-- [ ] **Email (Resend): set `EMAIL_ALLOWLIST` on Vercel Preview** (`docs/operations/email.md`).
-- [ ] **Email (Resend): test send from beta.** Run `npx tsx scripts/send-test-email.ts <address>` against beta's env and confirm delivery, including Apple Mail.
-- [ ] **Email (Resend): create the delivery webhook** on the production origin (`/api/webhooks/resend`) for the six events in `docs/operations/email.md`, and set `RESEND_WEBHOOK_SECRET` on Vercel Production.
+- [ ] **Email (Resend): after launch, move the delivery webhook** from `https://pwusage.fm.rodeo/api/webhooks/resend` to
+  `https://gridsquirrel.app/api/webhooks/resend` (the old host keeps serving `/api`, so nothing breaks before then). The
+  contact sync is set up (2026-12-16) and runs daily; its first run found no confirmed production addresses (switch off).
 - [ ] **Email (Resend): create the six Axiom monitors** (`docs/operations/observability.md`) after the first week of real volume.
 - [ ] **Remove the transition copy:** delete web `TRANSITION_COPY` and iOS `Brand.Transition` once the domain move lands.
 - [ ] **Reverse the Cloudflare redirect:** the 302 from `gridsquirrel.app` / `getgridsquirrel.com` to `pwusage.fm.rodeo`
