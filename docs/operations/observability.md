@@ -347,6 +347,14 @@ https://nextjs.org/docs/app/api-reference/functions/after.
 For generation correlation, unique-account queries, safe cutover, and rollback, see
 [Tesla refresh operations](../tesla-auth-remediation-operations.md).
 
+### Tesla disconnect
+
+After merge, create an Axiom monitor for `account.tesla.disconnect` with top-level
+`outcome == "failed"`. Alert on more than zero events in one hour. The other outcomes,
+`disconnected` and `already_disconnected`, both mean the browser can show success.
+Check the affected `User` row's `tesla_refresh_state`, `auth_status` and `tesla_disconnected_at`
+first. The event includes `['data']['connectionClient']` when available and omits account identifiers.
+
 ## Contact sync
 
 The daily [contact sync](email.md#contact-sync) reports `email.contact-sync.removals-blocked` in the
