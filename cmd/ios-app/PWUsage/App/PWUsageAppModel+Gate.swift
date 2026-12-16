@@ -1,27 +1,57 @@
 import PWUsageCore
 
 extension PWUsageAppModel {
-    /// Reads the server's sign-in gate. A missing answer (no accounts client, a failed request, or a
-    /// status the gate does not know) keeps the previous status and the current screen. The demo has
-    /// no server session and never asks.
+    /// How a gate read ended.
+    enum GateRead: Equatable {
+        /// No answer: no accounts client, a failed request, or a status the gate does not know.
+        case unreadable
+        /// A newer read was applied first, so this answer was dropped.
+        case superseded
+        /// Applied. `reloadedSites` is true when the gate had held the sites back and this read
+        /// cleared it, so the sites were reloaded here and the caller must not load them again.
+        case applied(reloadedSites: Bool)
+    }
+
+    /// Reads the server's sign-in gate. A missing answer keeps the previous status and the current
+    /// screen. The demo has no server session and never asks.
     /// Returns `true` when the gate had held the sites back and this read cleared it, so the sites
     /// were reloaded here and the caller must not load them again.
     @discardableResult
     func refreshGate() async -> Bool {
-        guard !isDemo, let accountsAPI else { return false }
+        if case .applied(reloadedSites: true) = await readGate() { return true }
+        return false
+    }
+
+    func readGate() async -> GateRead {
+        guard !isDemo, let accountsAPI else { return .unreadable }
+        gateRequestSerial += 1
+        let serial = gateRequestSerial
         let status: AuthStatus?
         do {
             status = try await accountsAPI.authStatus()
         } catch {
-            return false
+            return .unreadable
         }
-        guard let status else { return false }
+        guard let status else { return .unreadable }
+        // A read that began earlier but finished later describes an older moment; the newer one stands.
+        guard serial > appliedGateSerial else { return .superseded }
+        appliedGateSerial = serial
         authStatus = status
+        if case let .signIn(passkeysAvailable) = status.gate { passkeysAvailableHint = passkeysAvailable }
         let wasGated = isGated
         routeToGate(status)
-        guard wasGated, !isGated, status.gate == .ready else { return false }
+        guard wasGated, !isGated, status.gate == .ready else { return .applied(reloadedSites: false) }
         await reloadSitesAfterSignIn()
-        return true
+        return .applied(reloadedSites: true)
+    }
+
+    /// With accounts on, a session that ends (sign-out, expiry) goes to the account sign-in, never to
+    /// Tesla's. The last known passkey offer shows until the server's answer replaces it; with the
+    /// switch off today's signed-out screen stays.
+    func routeToAccountSignInIfNeeded() async {
+        guard accountsSignIn, !isDemo, accountsAPI != nil else { return }
+        screenState = .accountGate(.signIn(passkeysAvailable: passkeysAvailableHint))
+        await refreshGate()
     }
 
     /// The passkey service the sign-in screen and its email flow share. Built once per model, on first use.

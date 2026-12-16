@@ -252,6 +252,50 @@ struct EmailCodeModelTests {
         await first.value
         #expect(await api.verifiedCodes == ["111111", "222222"])
     }
+
+    @Test func testUseADifferentEmailReturnsToTheEmailStep() async {
+        let api = AccountsAPIEmailFake()
+        await api.setVerifyError(AccountsAPIError.wrongCode)
+        let model = makeModel(api: api)
+        await enterCodeStep(model)
+        model.code = "111111"
+        await model.codeChanged()
+        #expect(model.message != nil)
+
+        model.useDifferentEmail()
+
+        #expect(model.step == .enterEmail)
+        #expect(model.code.isEmpty)
+        #expect(model.message == nil)
+        await model.sendCode()
+        #expect(model.step == .enterCode(challengeID: "challenge-2"))
+    }
+
+    @Test func testTryAgainResubmitsTheCodeAfterATransientError() async {
+        let api = AccountsAPIEmailFake()
+        await api.setVerifyError(AccountsAPIError.unavailable)
+        let model = makeModel(api: api)
+        await enterCodeStep(model)
+        model.code = "123456"
+        await model.codeChanged()
+        #expect(model.canRetryCode)
+
+        await api.setVerifyError(nil)
+        await model.retryCode()
+
+        #expect(await api.verifiedCodes == ["123456", "123456"])
+        #expect(model.step == .done)
+    }
+
+    @Test func testTryAgainIsNotOfferedForARefusedCode() async {
+        let api = AccountsAPIEmailFake()
+        await api.setVerifyError(AccountsAPIError.wrongCode)
+        let model = makeModel(api: api)
+        await enterCodeStep(model)
+        model.code = "123456"
+        await model.codeChanged()
+        #expect(!model.canRetryCode)
+    }
 }
 
 @MainActor

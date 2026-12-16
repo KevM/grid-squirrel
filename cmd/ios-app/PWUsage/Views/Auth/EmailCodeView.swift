@@ -57,7 +57,14 @@ struct EmailCodeView: View {
                 .onChange(of: model.code) { Task { await model.codeChanged() } }
                 .onAppear { focused = true }
             if model.isWorking { ProgressView() }
+            if model.canRetryCode {
+                Button("Try again") { Task { await model.retryCode() } }
+                    .frame(minHeight: 44)
+            }
             Button("Send a new code") { Task { await model.sendCode() } }
+                .disabled(model.isWorking)
+                .frame(minHeight: 44)
+            Button("Use a different email") { model.useDifferentEmail() }
                 .disabled(model.isWorking)
                 .frame(minHeight: 44)
         }

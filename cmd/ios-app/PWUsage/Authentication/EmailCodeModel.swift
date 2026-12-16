@@ -41,6 +41,26 @@ final class EmailCodeModel: ObservableObject {
         self.beforeGateRefresh = beforeGateRefresh
     }
 
+    /// Back to the email field, dropping the code and any challenge, so a wrong address can be fixed.
+    func useDifferentEmail() {
+        guard !isWorking else { return }
+        step = .enterEmail
+        code = ""
+        message = nil
+        lastSubmittedCode = nil
+    }
+
+    /// A complete code the server never ruled on (a dropped request, a 5xx) can be sent again.
+    var canRetryCode: Bool {
+        guard case .enterCode = step, !isWorking, message != nil else { return false }
+        return lastSubmittedCode == nil && OneTimeCode.normalized(code) != nil
+    }
+
+    func retryCode() async {
+        guard canRetryCode else { return }
+        await codeChanged()
+    }
+
     func sendCode() async {
         guard !isWorking else { return }
         isWorking = true

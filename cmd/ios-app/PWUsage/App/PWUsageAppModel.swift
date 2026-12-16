@@ -98,6 +98,13 @@ final class PWUsageAppModel: ObservableObject {
     /// rather than overwriting a newer one. See `installAuthorizedSites`.
     var siteInstallGeneration = 0
 
+    /// Orders gate reads: each `refreshGate` takes the next number, and an answer older than one
+    /// already applied is dropped, so a slow stale read cannot undo a newer one.
+    var gateRequestSerial = 0
+    var appliedGateSerial = 0
+    /// Whether the last readable sign-in gate offered passkeys; where sign-out lands until the next read.
+    var passkeysAvailableHint = false
+
     init(
         configuration: AppConfiguration,
         api: any PWUsageApplicationAPI,
@@ -169,16 +176,29 @@ final class PWUsageAppModel: ObservableObject {
     /// the older one cannot publish.
     func bootstrap() async {
         hasBootstrapAttempted = true
-        if await refreshGate() { return }
-        guard canBootstrap else { return }
+        // A held-back screen (a gate, a verified session) only re-reads the gate.
+        guard canBootstrap else {
+            await refreshGate()
+            return
+        }
         siteRequestCount += 1
         defer { siteRequestCount -= 1 }
+        // The gate read and the sites fetch go out together so a cold launch costs one round trip.
+        // The generation is claimed first: a gate that holds the sites back bumps it, so the fetch
+        // result is then discarded rather than published over the gate.
         let generation = claimSiteInstall()
+        async let gateRead: Void = { _ = await refreshGate() }()
+        let fetched: Result<[MobileSite], any Error>
         do {
-            let availableSites = try await api.fetchSites()
-            await installAuthorizedSites(availableSites, generation: generation)
+            fetched = try await .success(api.fetchSites())
         } catch {
-            await handleBootstrapError(error, generation: generation)
+            fetched = .failure(error)
+        }
+        await gateRead
+        guard generation == siteInstallGeneration, canBootstrap else { return }
+        switch fetched {
+        case let .success(availableSites): await installAuthorizedSites(availableSites, generation: generation)
+        case let .failure(error): await handleBootstrapError(error, generation: generation)
         }
     }
 
@@ -306,52 +326,6 @@ final class PWUsageAppModel: ObservableObject {
         if let coordinator, coordinator.requiresTeslaReconnect, coordinator.canRequestAccountData {
             await coordinator.refreshAll(trigger: .automaticRecovery)
         }
-    }
-
-    /// The Tesla login sheet. With accounts on, a single-use ticket first ties the sheet to the
-    /// signed-in account (the sheet shares no cookies with the app); off, it is today's sign-in.
-    private func runTeslaLogin() async throws {
-        guard accountsSignIn, let accountsAPI else { return try await authService.signIn() }
-        let ticket = try await accountsAPI.connectTicket()
-        try await authService.connectTesla(ticket: ticket)
-    }
-
-    /// The message for a failed Tesla login, or nil when the person cancelled. A refusal never ends
-    /// the session; a ticket request the server answers 401 means the session is gone, so the gate
-    /// is re-read.
-    private func connectFailureMessage(_ error: Error, fallback: String) async -> String? {
-        if let authError = error as? MobileAuthService.AuthError {
-            switch authError {
-            case .cancelled: return nil
-            case .connectUnavailable, .connectRefused: return Self.signInMessage(for: authError)
-            default: return fallback
-            }
-        }
-        if accountsSignIn, Self.isUnauthorized(error) { await refreshGate() }
-        return fallback
-    }
-
-    private static func isUnauthorized(_ error: Error) -> Bool {
-        (error as? AccountsAPIError) == .rejected(statusCode: 401) || (error as? PWUsageAPIError) == .signInRequired
-    }
-
-    /// Connect or reconnect Tesla from the account gate screens.
-    func connectTesla() async {
-        if isDemo { return presentDemoSheet() }
-        guard accountsSignIn, !isSigningIn, !isSigningOut else { return }
-        isSigningIn = true
-        signInMessage = nil
-        defer { isSigningIn = false }
-        let wasAuthenticated = authService.isAuthenticated
-        do {
-            try await runTeslaLogin()
-        } catch {
-            if wasAuthenticated { authService.restoreAuthenticatedSession() }
-            signInMessage = await connectFailureMessage(error, fallback: "Could not connect Tesla. Try again.")
-            return
-        }
-        if await refreshGate() { return }
-        if !isGated { await reloadSitesAfterSignIn() }
     }
 
     func reloadSitesAfterSignIn() async {

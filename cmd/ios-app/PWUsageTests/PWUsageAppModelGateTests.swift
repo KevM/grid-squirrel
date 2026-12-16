@@ -16,12 +16,25 @@ final class AccountsAPIGateFake: AccountsAPI {
 
     init(_ statuses: [AuthStatus?]) { self.statuses = statuses }
 
+    /// While set, each status read waits for `resumeStatus` instead of answering.
+    var holdStatuses = false
+    private var heldStatuses: [CheckedContinuation<AuthStatus?, Never>] = []
+    var heldStatusCount: Int { heldStatuses.count }
+
     nonisolated func authStatus() async throws -> AuthStatus? {
-        try await MainActor.run {
-            statusReads += 1
-            if let statusError { throw statusError }
-            return statuses.count > 1 ? statuses.removeFirst() : statuses.first ?? nil
-        }
+        try await readStatus()
+    }
+
+    private func readStatus() async throws -> AuthStatus? {
+        statusReads += 1
+        if let statusError { throw statusError }
+        if holdStatuses { return await withCheckedContinuation { heldStatuses.append($0) } }
+        return statuses.count > 1 ? statuses.removeFirst() : statuses.first ?? nil
+    }
+
+    /// Answers the held read that started `index`-th.
+    func resumeStatus(_ index: Int, with status: AuthStatus?) {
+        heldStatuses[index].resume(returning: status)
     }
 
     nonisolated func startEmailSignIn(email: String) async throws -> String { "" }
@@ -70,7 +83,7 @@ extension PWUsageAppModelTests {
         #expect(model.gate == .confirmEmail)
         #expect(model.accountsSignIn)
         #expect(model.screenState == .accountGate(.confirmEmail))
-        #expect(api.siteFetchCount == 0, "A gate that is not ready must not load sites.")
+        #expect(model.sites.isEmpty, "A gate that is not ready must not publish sites.")
     }
 
     @Test("Foreground re-reads the gate and follows it")
@@ -143,7 +156,8 @@ extension PWUsageAppModelTests {
         await model.refreshGate()
 
         #expect(model.screenState == .signedIn)
-        #expect(api.siteFetchCount == 1)
+        // Bootstrap's fetch raced the gate and was discarded; clearing the gate loads the sites once more.
+        #expect(api.siteFetchCount == 2)
     }
 
     @Test("Foreground while gated neither reloads sites nor leaves the gate")

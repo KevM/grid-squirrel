@@ -56,6 +56,7 @@ extension PWUsageAppModel {
         screenState = .signedOut
         solarCleanupPending = cleanupFailed
         signInMessage = cleanupFailed ? "Could not clear local solar forecast data. Try again." : nil
+        await routeToAccountSignInIfNeeded()
     }
 
     private func clearSignedInState() async {
@@ -91,6 +92,7 @@ extension PWUsageAppModel {
         signInMessage = cleanupFailed
             ? "Could not clear local solar forecast data. Try again."
             : message
+        await routeToAccountSignInIfNeeded()
     }
 
     /// The coordinator must not outlive the session. `authenticationInvalidated`

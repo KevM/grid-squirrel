@@ -6,6 +6,7 @@ struct ConnectTeslaView: View {
     let isWorking: Bool
     let message: String?
     let onConnect: () -> Void
+    let onSignOut: () -> Void
 
     var title: String { isReconnect ? "Reconnect Tesla" : "Connect Tesla" }
 
@@ -29,6 +30,9 @@ struct ConnectTeslaView: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(isWorking)
+            Button("Sign out", action: onSignOut)
+                .frame(minHeight: 44)
+                .disabled(isWorking)
         }
     }
 }

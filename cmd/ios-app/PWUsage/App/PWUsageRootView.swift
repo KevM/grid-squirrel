@@ -60,18 +60,17 @@ struct PWUsageRootView: View {
     private var screenContent: some View {
         switch model.screenState {
         case .bootstrapping:
-            VStack(spacing: 14) {
-                ProgressView()
-                Text("Connecting to \(Brand.name)…").foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(SectionTheme.groupedBackground)
+            connectingScreen
         case .signedOut:
             signedOutScreen
         case .signedIn:
             if let coordinator = model.coordinator,
                let site = model.sites.first(where: { $0.id == model.selectedSiteID }) {
-                if coordinator.requiresSignIn {
+                if coordinator.requiresSignIn, model.accountsSignIn {
+                    // The model is already ending the session and moving to the account sign-in;
+                    // Tesla's sign-in is never offered with accounts on.
+                    connectingScreen
+                } else if coordinator.requiresSignIn {
                     SignInView(
                         isWorking: model.isSigningIn || model.isSigningOut,
                         workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
@@ -103,6 +102,15 @@ struct PWUsageRootView: View {
         }
     }
 
+    private var connectingScreen: some View {
+        VStack(spacing: 14) {
+            ProgressView()
+            Text("Connecting to \(Brand.name)…").foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(SectionTheme.groupedBackground)
+    }
+
     @ViewBuilder
     private func accountGateScreen(_ gate: AuthGate) -> some View {
         // A gate is only ever set from an accounts client, so the fallback is unreachable.
@@ -123,13 +131,18 @@ struct PWUsageRootView: View {
                 passkeysAvailable: passkeysAvailable
             )
         case .confirmEmail:
-            ConfirmEmailView(model: makeEmailCodeModel(.confirmEmail, api: api))
+            ConfirmEmailView(
+                model: makeEmailCodeModel(.confirmEmail, api: api),
+                isSigningOut: model.isSigningOut,
+                onSignOut: { Task { await model.signOut() } }
+            )
         case .connectTesla, .reconnectTesla:
             ConnectTeslaView(
                 isReconnect: gate == .reconnectTesla,
                 isWorking: model.isSigningIn || model.isSigningOut,
                 message: model.signInMessage,
-                onConnect: { Task { await model.connectTesla() } }
+                onConnect: { Task { await model.connectTesla() } },
+                onSignOut: { Task { await model.signOut() } }
             )
         case .ready, .teslaSignIn:
             // Never routed to an account gate screen; today's Tesla sign-in owns them.
