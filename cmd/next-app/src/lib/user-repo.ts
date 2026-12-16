@@ -87,6 +87,17 @@ export class UserRepo {
         return res.rows.length > 0 && res.rows[0].is_active === true;
     }
 
+    /** Account settings must stay accessible even if Tesla credentials cannot be decrypted. */
+    async getAccountDetails(userId: string) {
+        const result = await pool.query<Pick<User,
+            'id' | 'created_at' | 'email' | 'email_verified_at' | 'tesla_email' | 'connection_client'
+        >>(`
+            SELECT id, created_at, email, email_verified_at, tesla_email, connection_client
+            FROM "User" WHERE id = $1
+        `, [userId]);
+        return result.rows[0] ?? null;
+    }
+
     async getConnectionClient(userId: string): Promise<string | null> {
         const result = await pool.query<{ connection_client: string }>(
             'SELECT connection_client FROM "User" WHERE id = $1', [userId]);

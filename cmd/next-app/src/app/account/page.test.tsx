@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
     getDefaultSiteId: vi.fn(),
     resolveReauthReason: vi.fn(),
     getCurrentUser: vi.fn(),
-    getById: vi.fn(),
+    getAccountDetails: vi.fn(),
     host: vi.fn(),
     listPasskeySummaries: vi.fn(),
     getCookie: vi.fn(),
@@ -30,7 +30,7 @@ vi.mock('@/lib/auth-checks', () => ({
 }));
 vi.mock('@/lib/accounts/tesla-connection-view', () => ({ loadTeslaConnection: mocks.loadTeslaConnection }));
 vi.mock('@/lib/tesla-revoke-url', () => ({ teslaRevokeConsentUrl: () => 'https://example.com/revoke' }));
-vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getById = mocks.getById; } }));
+vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getAccountDetails = mocks.getAccountDetails; } }));
 
 import { BRAND_NAME } from '@/lib/brand';
 import AccountPage, { metadata } from './page';
@@ -51,7 +51,7 @@ describe('/account', () => {
         mocks.host.mockReturnValue('app.example.com');
         mocks.listPasskeySummaries.mockResolvedValue([]);
         mocks.getCookie.mockReturnValue(undefined);
-        mocks.getById.mockResolvedValue({ id: 'u1', created_at: 1700000000000 });
+        mocks.getAccountDetails.mockResolvedValue({ id: 'u1', created_at: 1700000000000 });
         mocks.getDefaultSiteId.mockResolvedValue(null);
         mocks.isUserAdmin.mockResolvedValue(false);
         mocks.loadTeslaConnection.mockResolvedValue({ state: 'not_connected' });
@@ -110,7 +110,7 @@ describe('/account', () => {
     });
 
     it('shows the refusal message from the notice cookie', async () => {
-        mocks.getById.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
+        mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
         mocks.getCookie.mockImplementation((name: string) => name === 'connect_notice'
             ? { value: JSON.stringify({ reason: 'owned_by_confirmed_account', maskedEmail: 'j•••@example.com' }) }
             : undefined);
@@ -121,7 +121,7 @@ describe('/account', () => {
     });
 
     it('shows the no-products wording and ignores an unreadable notice', async () => {
-        mocks.getById.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
+        mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
         mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'no_energy_products' }) });
         const { unmount } = render(await AccountPage());
         expect(screen.getByRole('alert').textContent).toContain('has no Powerwall or other Tesla Energy site yet');
@@ -132,7 +132,7 @@ describe('/account', () => {
     });
 
     it('shows the support copy for an identity conflict', async () => {
-        mocks.getById.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
+        mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
         mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'identity_conflict' }) });
         render(await AccountPage());
         expect(screen.getByRole('alert').textContent).toContain("We couldn't connect this Tesla account. Contact support for help.");
@@ -145,7 +145,7 @@ describe('/account', () => {
     });
 
     it('does not require a Tesla connection', async () => {
-        mocks.getById.mockResolvedValue({ id: 'u1', email: null, tesla_email: null });
+        mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: null, tesla_email: null });
         render(await AccountPage());
         expect(mocks.resolveReauthReason).toHaveBeenCalledWith({ requireTesla: false, requireEmail: false });
     });
@@ -162,11 +162,11 @@ describe('/account', () => {
         render(await AccountPage());
         expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount');
         expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
-        expect(mocks.getById).not.toHaveBeenCalled();
+        expect(mocks.getAccountDetails).not.toHaveBeenCalled();
     });
 
     it('keeps a safe callback for the email change and drops an off-site one', async () => {
-        mocks.getById.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
+        mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
         const { unmount } = render(await AccountPage({ searchParams: Promise.resolve({ callback: '/site/abc' }) }));
         expect(screen.getByLabelText('Email')).toBeTruthy();
         unmount();
@@ -175,7 +175,7 @@ describe('/account', () => {
     });
 
     it('a signed-in Tesla account with no confirmed email sees the Tesla email pre-filled', async () => {
-        mocks.getById.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: 'tesla-owner@example.com' });
+        mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: 'tesla-owner@example.com' });
         render(await AccountPage());
         expect(screen.getByText('No confirmed email yet')).toBeTruthy();
         expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('tesla-owner@example.com');
@@ -183,7 +183,7 @@ describe('/account', () => {
     });
 
     it('shows the confirmed email with a change form and a sign out button', async () => {
-        mocks.getById.mockResolvedValue({
+        mocks.getAccountDetails.mockResolvedValue({
             id: 'u1', email: 'owner@example.com', email_verified_at: new Date(), tesla_email: 'tesla-owner@example.com',
         });
         render(await AccountPage());
@@ -195,7 +195,7 @@ describe('/account', () => {
 
     it('lists passkeys when they are available for the host', async () => {
         vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
-        mocks.getById.mockResolvedValue({ id: 'u1', email: 'owner@example.com', email_verified_at: new Date(), tesla_email: null });
+        mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: 'owner@example.com', email_verified_at: new Date(), tesla_email: null });
         mocks.listPasskeySummaries.mockResolvedValue([{ id: 'p1', createdAt: new Date('2026-11-02T12:00:00Z'), lastUsedAt: null }]);
         render(await AccountPage());
         expect(screen.getByRole('heading', { name: 'Passkeys' })).toBeTruthy();
@@ -206,7 +206,7 @@ describe('/account', () => {
     it('shows no passkey section on a host without passkeys', async () => {
         vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
         mocks.host.mockReturnValue('beta.example.com');
-        mocks.getById.mockResolvedValue({ id: 'u1', email: 'owner@example.com', email_verified_at: new Date(), tesla_email: null });
+        mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: 'owner@example.com', email_verified_at: new Date(), tesla_email: null });
         render(await AccountPage());
         expect(screen.queryByRole('heading', { name: 'Passkeys' })).toBeNull();
         expect(mocks.listPasskeySummaries).not.toHaveBeenCalled();

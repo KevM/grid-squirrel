@@ -57,7 +57,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('User.tesla_email agai
             tesla_refresh_state text DEFAULT 'ready', tesla_refresh_attempt_id text,
             tesla_refresh_retry_after bigint DEFAULT 0, is_refreshing integer DEFAULT 0,
             refresh_lock_expires bigint DEFAULT 0, created_at timestamptz DEFAULT now(),
-            tesla_subject text, connection_client text NOT NULL DEFAULT 'tesla:pwusage'
+            tesla_disconnected_at timestamptz, tesla_subject text, connection_client text NOT NULL DEFAULT 'tesla:pwusage'
         )`);
         await pool.query('CREATE UNIQUE INDEX idx_user_email_lower ON "User" (LOWER(email)) WHERE email IS NOT NULL');
         await pool.query('CREATE TEMP TABLE "SiteMember" (site_id text, user_id text, role text, PRIMARY KEY (site_id, user_id))');

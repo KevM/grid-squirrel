@@ -18,7 +18,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('disconnect Tesla agai
         pool = new Pool({ host: process.env.COMPACT_HISTORY_TEST_SOCKET, port: 55439,
             database: 'postgres', user: process.env.USER, max: 1 });
         await pool.query(`CREATE TEMP TABLE "User" (
-            id text PRIMARY KEY, email text, tesla_email text, email_verified_at timestamptz,
+            id text PRIMARY KEY, created_at timestamp, email text, tesla_email text, email_verified_at timestamptz,
             access_token text, refresh_token text, refresh_token_fp text, token_expires_at bigint,
             auth_status text, is_active boolean, fleet_api_base_url text, tesla_subject text,
             connection_client text, tesla_credential_generation integer, tesla_refresh_state text,
@@ -43,6 +43,13 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('disconnect Tesla agai
                 tesla_refresh_attempt_id, is_refreshing, refresh_lock_expires)
             VALUES ('user-1', 'enc', 'enc', 'fp', 'active', true, 'sub-1', 'tesla:gridsquirrel',
                 3, 'in_flight', 'attempt-1', 1, 999)`);
+    });
+
+    it('loads account details without reading credentials', async () => {
+        expect(await repo.getAccountDetails('user-1')).toEqual({
+            id: 'user-1', email: null, email_verified_at: null, tesla_email: null,
+            created_at: null, connection_client: 'tesla:gridsquirrel',
+        });
     });
 
     it('reads the connection app without needing valid token envelopes', async () => {

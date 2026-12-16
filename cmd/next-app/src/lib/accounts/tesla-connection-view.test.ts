@@ -41,13 +41,18 @@ describe('loadTeslaConnection', () => {
         expect(logEvent).toHaveBeenCalledWith('warn', 'account.tesla.profile_failed', { errorName: 'Error' });
     });
 
+    it.each(['invalid', 'https://example.com/photo'])('ignores an unsupported profile image %s', async url => {
+        getUserInfo.mockResolvedValueOnce({ profile_image_url: url });
+        expect(await loadTeslaConnection('user-1', deps)).toMatchObject({ state: 'connected', photoUrl: null });
+    });
+
     it('maps the profile and the connected app without exposing the subject', async () => {
         getUserInfo.mockResolvedValueOnce({
-            email: 'owner@example.com', full_name: 'Example', profile_image_url: 'https://example.com/photo', sub: 'sub-1',
+            email: 'owner@example.com', full_name: 'Example', profile_image_url: 'https://vehicle-files.prd.usw2.vn.cloud.tesla.com/profile_images/photo', sub: 'sub-1',
         });
         expect(await loadTeslaConnection('user-1', deps)).toEqual({
             state: 'connected', fullName: 'Example', email: 'owner@example.com',
-            photoUrl: 'https://example.com/photo', app: 'tesla:gridsquirrel',
+            photoUrl: 'https://vehicle-files.prd.usw2.vn.cloud.tesla.com/profile_images/photo', app: 'tesla:gridsquirrel',
         });
         expect(connectionClient).toHaveBeenCalledWith('user-1');
     });

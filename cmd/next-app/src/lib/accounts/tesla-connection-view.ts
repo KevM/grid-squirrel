@@ -16,6 +16,15 @@ interface ConnectionDependencies {
     connectionClient?: (id: string) => Promise<TeslaAppId>;
 }
 
+// Match the profile image policy in next.config.ts so a bad URL falls back to the initial.
+function profilePhoto(value?: string | null): string | null {
+    if (!value) return null;
+    const url = URL.parse(value);
+    return url?.origin === 'https://vehicle-files.prd.usw2.vn.cloud.tesla.com'
+        && url.pathname.startsWith('/profile_images/') && !url.username && !url.password
+        ? url.href : null;
+}
+
 export async function loadTeslaConnection(userId: string, {
     gateState = id => new UserRepo().getGateState(id),
     client = createTeslaClientForUser,
@@ -33,7 +42,7 @@ export async function loadTeslaConnection(userId: string, {
             state: 'connected',
             fullName: profile.full_name ?? null,
             email: profile.email ?? null,
-            photoUrl: profile.profile_image_url ?? null,
+            photoUrl: profilePhoto(profile.profile_image_url),
             app,
         };
     } catch (error) {

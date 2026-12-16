@@ -3,6 +3,7 @@ import { cookies, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { AccountDetailsSection, DangerZoneSection, SecuritySection, TeslaConnectionSection } from '@/components/account/AccountSections';
 import { loadTeslaConnection } from '@/lib/accounts/tesla-connection-view';
+import { LEGACY_TESLA_APP, parseTeslaAppId } from '@/lib/tesla-apps';
 import { teslaRevokeConsentUrl } from '@/lib/tesla-revoke-url';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
@@ -39,7 +40,7 @@ export default observePage('/account', async function AccountPage({ searchParams
 
     const callback = safeCallbackPath((await searchParams)?.callback) ?? undefined;
     const currentUser = await getCurrentUser();
-    const user = currentUser ? await new UserRepo().getById(currentUser.id) : null;
+    const user = currentUser ? await new UserRepo().getAccountDetails(currentUser.id) : null;
     if (!user) {
         return (
             <PageShell maxWidth="md">
@@ -51,7 +52,12 @@ export default observePage('/account', async function AccountPage({ searchParams
         );
     }
 
-    const [isAdmin, connection] = await Promise.all([isUserAdmin(), loadTeslaConnection(user.id)]);
+    const [isAdmin, connection] = await Promise.all([
+        isUserAdmin(),
+        loadTeslaConnection(user.id, {
+            connectionClient: async () => parseTeslaAppId(user.connection_client) ?? LEGACY_TESLA_APP,
+        }),
+    ]);
     const passkeys = passkeysAvailableForHost((await headers()).get('host'))
         ? (await listPasskeySummaries(user.id)).map(passkey => ({
             id: passkey.id,
