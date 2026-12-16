@@ -144,6 +144,20 @@ With the switch off, Tesla sign-in in the sheet is unchanged.
 - Cloudflare: add `/.well-known/apple-app-site-association` to the `gridsquirrel.app` pass-through rule now, so Apple
   can fetch it before the launch build ships.
 
+### Presentation anchor (Mac fix)
+
+`MobileAuthService.presentationAnchor` returns the key window, else a fresh `ASPresentationAnchor()`. When the app runs
+on a Mac and no window is key at that moment, the fresh anchor has no frame and macOS places Tesla's sign-in window at
+the bottom left of the screen (seen by the user). One shared helper picks a window from the foreground-active scene
+(key window first, then any window of that scene) and never returns a fresh anchor; the Tesla sheet and the new
+passkey prompts (`ASAuthorizationController`) both use it.
+
+### Password managers
+
+Nothing special to build. The Mail code is offered by the system whatever the AutoFill provider. With 1Password (or
+another provider) enabled for passkeys, registration and sign-in show that provider's sheet; the passkey is shared with
+the web because both use the same relying-party domain. Test once on device with 1Password as a provider.
+
 ### Settings
 
 - "Account" row opens `https://<host>/account` in Safari (not the sheet). Shown only when accounts are on.
@@ -163,7 +177,7 @@ With the switch off, Tesla sign-in in the sheet is unchanged.
   to sign-in) and the AASA route.
 - iOS unit tests for the switch detection, gate routing (including foreground re-checks), code field normalisation and
   the ticket in the login URL.
-- On device (beta): email + code with Mail autofill offered, passkey created in the app works on the web and vice
+- On device (beta): the Tesla sheet on a Mac opens over the app window, email + code with Mail autofill offered, a passkey saved to and used from 1Password, passkey created in the app works on the web and vice
   versa, confirm email, Tesla connect through Grid Squirrel lands on the same account, widgets update after sign-in,
   switch off (point a Debug build at the sandbox with the switch off) shows Tesla sign-in.
 
