@@ -172,12 +172,15 @@ extension PWUsageAppModelTests {
         let fetches = api.siteFetchCount
 
         api.sitesError = PWUsageAPIError.signInRequired
+        let appliedBefore = model.appliedGateSerial
         model.scenePhaseChanged(isActive: false)
         model.scenePhaseChanged(isActive: true)
-        try await Task.sleep(for: .milliseconds(200))
+        // The foreground status read has been applied; from here nothing may leave the gate.
+        try await waitUntil { model.appliedGateSerial > appliedBefore }
 
-        #expect(api.siteFetchCount == fetches)
-        #expect(model.screenState == .accountGate(.confirmEmail))
+        try await staysTrue {
+            api.siteFetchCount == fetches && model.screenState == .accountGate(.confirmEmail)
+        }
     }
 
     @Test("Switching the accounts switch off while gated returns to today's signed-out screen")

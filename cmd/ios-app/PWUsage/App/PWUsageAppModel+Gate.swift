@@ -39,8 +39,16 @@ extension PWUsageAppModel {
         authStatus = status
         if case let .signIn(passkeysAvailable) = status.gate { passkeysAvailableHint = passkeysAvailable }
         let wasGated = isGated
+        // A session the server no longer accepts ends here the way an expired one does; the sites
+        // fetch of a cold launch cannot, because this read bumps the install generation past it.
+        if status.accountsSignIn, case .signIn = status.gate, hasLocalSessionToEnd {
+            await invalidateSession(message: nil)
+        }
         routeToGate(status)
         guard wasGated, !isGated, status.gate == .ready else { return .applied(reloadedSites: false) }
+        // The server confirmed the session this sign-in made; sites that then fail to load are a
+        // retryable error, not a signed-out device.
+        if status.accountsSignIn { authService.restoreAuthenticatedSession() }
         await reloadSitesAfterSignIn()
         return .applied(reloadedSites: true)
     }
@@ -67,10 +75,26 @@ extension PWUsageAppModel {
                 if case .signIn(true)? = self?.gate { return true }
                 return false
             },
-            refreshGate: { [weak self] in await self?.refreshGate() ?? false }
+            refreshGate: { [weak self] in
+                guard let self else { return true }
+                await refreshGate()
+                // Still asking to sign in (or never read): the passkey did not take.
+                if case .signIn? = gate { return true }
+                return gate == nil
+            }
         )
         passkeys = service
         return service
+    }
+
+    /// Whether the device holds anything a signed-out account sign-in screen would not: a screen other
+    /// than that sign-in, cached sites, a coordinator or a session flag. False once the session has
+    /// been ended, so repeated sign-in gate reads clear nothing twice.
+    private var hasLocalSessionToEnd: Bool {
+        if case .accountGate(.signIn) = screenState {
+            return authService.isAuthenticated || !sites.isEmpty || coordinator != nil || sessionVerified
+        }
+        return true
     }
 
     var isGated: Bool {

@@ -43,6 +43,7 @@ extension PWUsageAppModel {
         batteryHoldNavigationMessage = nil
         screenState = .signedOut
         signInMessage = nil
+        passkeys?.reset()
         teardownCoordinator()
         await EvChargeNotificationScheduler.shared.clearAllNotifications()
         var cleanupFailed = false
@@ -88,6 +89,7 @@ extension PWUsageAppModel {
         }
         await clearSignedInState()
         screenState = .signedOut
+        passkeys?.reset()
         solarCleanupPending = cleanupFailed
         signInMessage = cleanupFailed
             ? "Could not clear local solar forecast data. Try again."

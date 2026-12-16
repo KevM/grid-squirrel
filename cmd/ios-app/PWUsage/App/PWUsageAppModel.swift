@@ -306,6 +306,7 @@ final class PWUsageAppModel: ObservableObject {
         defer { siteRequestCount -= 1 }
         let generation = claimSiteInstall()
         let wasAuthenticated = authService.isAuthenticated
+        let screen = screenState
         do {
             try await runTeslaLogin()
         } catch {
@@ -313,7 +314,9 @@ final class PWUsageAppModel: ObservableObject {
             // A failed handoff exchange clears the service's local auth flag,
             // even though it does not clear the existing dashboard cookie.
             if wasAuthenticated { authService.restoreAuthenticatedSession() }
-            signInMessage = await connectFailureMessage(error, fallback: "Could not reconnect Tesla. Try again.")
+            let message = await connectFailureMessage(error, fallback: "Could not reconnect Tesla. Try again.")
+            // A gate read that moved to another screen already owns the message; this one is for the old screen.
+            if screenState == screen { signInMessage = message }
             return
         }
         guard generation == siteInstallGeneration else { return }
@@ -326,6 +329,12 @@ final class PWUsageAppModel: ObservableObject {
         if let coordinator, coordinator.requiresTeslaReconnect, coordinator.canRequestAccountData {
             await coordinator.refreshAll(trigger: .automaticRecovery)
         }
+    }
+
+    /// A failed sites load keeps the session when the device is signed in or, with accounts on, the
+    /// server just confirmed it; Tesla's sign-in screen would be wrong for an account session.
+    private var keepsSession: Bool {
+        authService.isAuthenticated || (accountsSignIn && gate == .ready)
     }
 
     func reloadSitesAfterSignIn() async {
@@ -344,7 +353,7 @@ final class PWUsageAppModel: ObservableObject {
             await invalidateSession(message: "Your session expired. Sign in to continue.")
         } catch {
             guard generation == siteInstallGeneration else { return }
-            if coordinator == nil { screenState = authService.isAuthenticated ? .unavailable : .signedOut }
+            if coordinator == nil { screenState = keepsSession ? .unavailable : .signedOut }
             coordinator?.launchSiteCheckFailed()
             if pendingBatteryHoldSiteID != nil {
                 batteryHoldNavigationMessage =
