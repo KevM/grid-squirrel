@@ -280,7 +280,7 @@ describe('dialogs and navigation', () => {
         expect(markup).toContain('aria-label="Grid Squirrel home"');
         expect(markup).toContain('Grid Squirrel');
         expect(markup).not.toContain('Powerwall Usage');
-        expect(markup).toContain('aria-label="User Profile"');
+        expect(markup).toContain('aria-label="Account"');
     });
 
     it('marks the current breadcrumb', () => {

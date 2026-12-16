@@ -1,8 +1,11 @@
 # Accounts (`src/lib/accounts`)
 
-Server-side pieces of emailed sign-in and email change. The sign-in flow and its rules are in
+Server-side account management and sign-in. The sign-in flow and its rules are in
 [`Authentication.md`](../../../../../Authentication.md).
 
+- `tesla-connection-view.ts` loads the Tesla profile for `/account` only when the connection can be used.
+  `AccountSections.tsx` shows Connect, Reconnect or the profile with `TeslaDisconnect.tsx`.
+  Disconnect and account deletion share [the Tesla revoke link helper](../tesla-revoke-url.ts).
 - `account-for-email.ts`: resolves a confirmed address to its owner, a matching Tesla account
   or a new account. It locks a Tesla match before checking activity and confirming the address.
   An inactive match blocks creation of another account. `confirmEmailForAccount` (email change and the

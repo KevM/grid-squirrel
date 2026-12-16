@@ -535,6 +535,10 @@ Account verification (`UserRepo.verifyUserStatus`):
   statement snapshot. Even a rotation triggered by the probe supersedes it.
 
 ### 5. Logout
+On the web, **Sign out** ends only this browser session. **Sign out everywhere** ends
+sessions in every browser, signs out the iOS app the next time it comes to the foreground,
+and disconnects connected apps. Both leave the Tesla connection in place.
+
 Local logout — Route: `POST /logout`
 - Signing out takes an intentional POST: the web header's form, or the iOS app's
   URLSession request. A cross-origin POST gets 403 and leaves the cookie alone.
@@ -565,6 +569,29 @@ Sign out everywhere — Route: `POST /api/auth/sign-out-everywhere`
   connected again and each script given a new integration token. Pending OAuth authorization codes
   stop redeeming because they are stamped with the old `session_version`.
 
+### Disconnect Tesla
+
+With `ACCOUNTS_SIGN_IN=on`, `/profile` temporarily redirects to `/account`. A session alone
+is enough to manage the account, including when it has no homes. With the switch off,
+`/profile` retains its existing behaviour and both `/account` and the disconnect endpoint return 404.
+
+**Disconnect Tesla** sends a same-origin, authenticated `POST /api/account/tesla/disconnect`.
+The transaction locks the account and its sites before checking Battery Saver. A start in
+progress or an active session without another usable restore connection returns 423
+(`battery_saver_active`) and leaves credentials intact. Retry once the reserve is restored.
+Otherwise one update clears both tokens, the refresh token fingerprint, the refresh lease and attempt ID.
+It increments `tesla_credential_generation` so an earlier refresh cannot restore the tokens,
+sets `auth_status = 'revoked'` and `tesla_refresh_state = 'reconnect_required'`, and records
+`tesla_disconnected_at`. A successful disconnect returns 204. A repeat returns 409 without
+changing the timestamp. Either response offers an optional link to revoke consent at Tesla
+for the app identified by `connection_client`.
+
+Sessions, account status, homes, memberships, history and settings stay intact. Shared homes
+can switch to another member's working connection. The retained `tesla_subject` binds the
+account to the same Tesla identity. Once the email check passes, pages requiring Tesla
+show `tesla-reconnect` for accounts with a retained subject. Legacy accounts without a
+subject see `tesla-connect` instead. A successful reconnect clears `tesla_disconnected_at`.
+
 ### 6. Account deletion
 Page: `/account-delete` (signed-out visitors go through `/login?callback=/account-delete`;
 `/auth/tesla-callback` issues a `site_auth` cookie for that callback even when the
@@ -591,7 +618,9 @@ Route: `DELETE /api/user`
   request, because `resolveAuth` no longer finds the user.
 - Does not call Tesla to revoke tokens: Tesla documents no revocation endpoint for third
   parties. `/account-delete/done` links to Tesla's consent page
-  (`auth.tesla.com/user/revoke/consent`) as an optional step. Revoking must follow
+  (`auth.tesla.com/user/revoke/consent`) as an optional step. The form passes the
+  deleted account's Tesla app in `?app=`. A missing or unknown app falls back to
+  `consentTeslaApp()`. Revoking must follow
   deletion, since pwusage needs the grant to restore the reserve.
 
 ### Troubleshooting: "passkey failed" on auth.tesla.com

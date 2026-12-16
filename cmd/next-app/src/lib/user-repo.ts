@@ -1,3 +1,4 @@
+import { ActiveBatterySaverError, lockBatterySaverSites } from './battery-saver-guard';
 import type { TeslaAppId } from './tesla-apps';
 import { type TeslaConnectionState, isRefreshLeaseActive, requiresTeslaReconnect, TRANSIENT_BACKOFF_MS } from './tesla-refresh-outcome';
 
@@ -85,6 +86,23 @@ export class UserRepo {
     async isActive(userId: string): Promise<boolean> {
         const res = await pool.query('SELECT is_active FROM "User" WHERE id = $1', [userId]);
         return res.rows.length > 0 && res.rows[0].is_active === true;
+    }
+
+    /** Account settings must stay accessible even if Tesla credentials cannot be decrypted. */
+    async getAccountDetails(userId: string) {
+        const result = await pool.query<Pick<User,
+            'id' | 'created_at' | 'email' | 'email_verified_at' | 'tesla_email' | 'connection_client' | 'tesla_disconnected_at'
+        >>(`
+            SELECT id, created_at, email, email_verified_at, tesla_email, connection_client, tesla_disconnected_at
+            FROM "User" WHERE id = $1
+        `, [userId]);
+        return result.rows[0] ?? null;
+    }
+
+    async getConnectionClient(userId: string): Promise<string | null> {
+        const result = await pool.query<{ connection_client: string }>(
+            'SELECT connection_client FROM "User" WHERE id = $1', [userId]);
+        return result.rows[0]?.connection_client ?? null;
     }
 
     /** Tesla connection metadata for reauthentication checks, without reading or decrypting credentials. */
@@ -228,6 +246,40 @@ export class UserRepo {
     }
 
     // === Commands ===
+    /** Invalidate the refresh attempt atomically while keeping the Tesla identity bound. */
+    async disconnectTesla(userId: string): Promise<'disconnected' | 'already_disconnected' | 'battery_saver_active'> {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const connected = await client.query(`
+                SELECT id FROM "User" WHERE id = $1
+                AND (refresh_token IS NOT NULL OR access_token IS NOT NULL) FOR UPDATE
+            `, [userId]);
+            if (!connected.rowCount) {
+                await client.query('COMMIT');
+                return 'already_disconnected';
+            }
+            await lockBatterySaverSites(client, userId, [], siteMembershipEnabled());
+            await client.query(`
+                UPDATE "User" SET
+                    access_token = NULL, refresh_token = NULL, refresh_token_fp = NULL,
+                    auth_status = 'revoked', tesla_refresh_state = 'reconnect_required',
+                    tesla_refresh_attempt_id = NULL, is_refreshing = 0, refresh_lock_expires = 0,
+                    tesla_credential_generation = tesla_credential_generation + 1,
+                    tesla_disconnected_at = now()
+                WHERE id = $1
+            `, [userId]);
+            await client.query('COMMIT');
+            return 'disconnected';
+        } catch (error) {
+            await client.query('ROLLBACK');
+            if (error instanceof ActiveBatterySaverError) return 'battery_saver_active';
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
     /**
      * "Sign out everywhere": end every session and every connection, in one
      * statement so nothing is left half signed out.
@@ -331,6 +383,7 @@ export class UserRepo {
                 fleet_api_base_url = COALESCE(EXCLUDED.fleet_api_base_url, "User".fleet_api_base_url),
                 tesla_subject = COALESCE("User".tesla_subject, EXCLUDED.tesla_subject),
                 connection_client = EXCLUDED.connection_client,
+                tesla_disconnected_at = NULL,
                 auth_status = 'active',
                 tesla_credential_generation = "User".tesla_credential_generation + 1,
                 tesla_refresh_state = 'ready', tesla_refresh_attempt_id = NULL,

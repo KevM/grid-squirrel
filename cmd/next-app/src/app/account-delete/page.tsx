@@ -9,6 +9,8 @@ import { getCurrentUser } from '@/lib/auth-checks';
 import { resolveReauthReason } from '@/lib/reauth';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { accountFingerprint, logEvent, observePage } from '@/lib/observability';
+import { parseTeslaAppId } from '@/lib/tesla-apps';
+import { UserRepo } from '@/lib/user-repo';
 import { BRAND_NAME } from '@/lib/brand';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +28,10 @@ export default observePage('/account-delete', async function AccountDeletePage()
     const user = await getCurrentUser();
     if (!user) return <SignInRequired reason="session-expired" callbackPath="/account-delete" />;
 
-    const sites = await getAccountDeletionSites(user.id);
+    const [sites, connectionClient] = await Promise.all([
+        getAccountDeletionSites(user.id),
+        new UserRepo().getConnectionClient(user.id),
+    ]);
     const soleSites = sites.filter(site => !site.shared);
     const sharedSites = sites.filter(site => site.shared);
     const batterySaverSites = sites.filter(site => site.batterySaverReserve !== null);
@@ -89,7 +94,10 @@ export default observePage('/account-delete', async function AccountDeletePage()
                     <p>Signing in with Tesla later creates a new, empty Grid Squirrel account.</p>
                 </SectionCard>
                 <SectionCard title="Confirm">
-                    <AccountDeleteForm sharedSites={sharedSites.map(({ id, name, otherMembers }) => ({ id, name, otherMembers }))} />
+                    <AccountDeleteForm
+                        teslaApp={parseTeslaAppId(connectionClient)}
+                        sharedSites={sharedSites.map(({ id, name, otherMembers }) => ({ id, name, otherMembers }))}
+                    />
                 </SectionCard>
             </div>
         </PageShell>

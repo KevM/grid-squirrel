@@ -11,6 +11,7 @@ export interface User {
   is_refreshing?: number;
   refresh_lock_expires?: number;
   tesla_credential_generation?: number;
+  tesla_disconnected_at: Date | null;
   tesla_refresh_attempt_id?: string | null;
   tesla_refresh_state?: 'ready' | 'in_flight' | 'uncertain' | 'reconnect_required';
   tesla_refresh_started_at?: Date | null;

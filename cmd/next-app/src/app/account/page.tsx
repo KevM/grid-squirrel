@@ -1,20 +1,20 @@
 import type { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { EmailSignInForm } from '@/components/auth/EmailSignInForm';
-import { PasskeyList } from '@/components/auth/PasskeyList';
+import { AccountDetailsSection, DangerZoneSection, SecuritySection, TeslaConnectionSection } from '@/components/account/AccountSections';
+import { loadTeslaConnection } from '@/lib/accounts/tesla-connection-view';
+import { LEGACY_TESLA_APP, parseTeslaAppId } from '@/lib/tesla-apps';
+import { teslaRevokeConsentUrl } from '@/lib/tesla-revoke-url';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
-import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { SectionCard } from '@/components/ui/SectionCard';
 import { readConnectNotice } from '@/lib/accounts/connect-notice-cookie';
 import { connectRefusalMessage } from '@/lib/accounts/provider-connect';
 import { listPasskeySummaries } from '@/lib/accounts/passkey-repo';
 import { passkeysAvailableForHost } from '@/lib/accounts/webauthn-config';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
-import { getCurrentUser } from '@/lib/auth-checks';
+import { getCurrentUser, isUserAdmin } from '@/lib/auth-checks';
 import { BRAND_NAME } from '@/lib/brand';
 import { logSessionRejection, observePage } from '@/lib/observability';
 import { resolveReauthReason } from '@/lib/reauth';
@@ -24,7 +24,7 @@ import { safeCallbackPath } from '@/lib/web-session';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-    title: `Sign-in and email | ${BRAND_NAME}`,
+    title: `Account | ${BRAND_NAME}`,
     robots: { index: false, follow: false },
 };
 
@@ -40,7 +40,7 @@ export default observePage('/account', async function AccountPage({ searchParams
 
     const callback = safeCallbackPath((await searchParams)?.callback) ?? undefined;
     const currentUser = await getCurrentUser();
-    const user = currentUser ? await new UserRepo().getById(currentUser.id) : null;
+    const user = currentUser ? await new UserRepo().getAccountDetails(currentUser.id) : null;
     if (!user) {
         return (
             <PageShell maxWidth="md">
@@ -52,7 +52,14 @@ export default observePage('/account', async function AccountPage({ searchParams
         );
     }
 
-    const confirmedEmail = user.email_verified_at ? user.email : null;
+    const app = parseTeslaAppId(user.connection_client) ?? LEGACY_TESLA_APP;
+    const [isAdmin, connection] = await Promise.all([
+        isUserAdmin(),
+        loadTeslaConnection(user.id, {
+            connectionClient: async () => app,
+        }),
+    ]);
+    const disconnected = connection.state === 'not_connected' && Boolean(user.tesla_disconnected_at);
     const passkeys = passkeysAvailableForHost((await headers()).get('host'))
         ? (await listPasskeySummaries(user.id)).map(passkey => ({
             id: passkey.id,
@@ -71,46 +78,17 @@ export default observePage('/account', async function AccountPage({ searchParams
 
     return (
         <PageShell maxWidth="md">
-            <PageHeader title="Sign-in and email" density="compact" className="mb-6" />
+            <PageHeader title="Account" density="compact" className="mb-6" />
 
-            {noticeMessage ? (
-                <Alert variant="danger" role="alert" className="mb-6">
-                    <AlertTitle>Tesla account not connected</AlertTitle>
-                    <AlertDescription>{noticeMessage}</AlertDescription>
-                </Alert>
-            ) : null}
-
-            <SectionCard
-                title={confirmedEmail ? 'Change email' : 'Confirm your email'}
-                description={confirmedEmail
-                    ? 'We email a code to the new address. Your sign-in email changes once you enter it.'
-                    : 'Confirm an email address so you can sign in with a code.'}
-                bodyClassName="space-y-4"
-            >
-                <div>
-                    <h2 className="text-sm font-medium text-muted-foreground">Sign-in email</h2>
-                    {confirmedEmail
-                        ? <p className="text-sm text-foreground">{confirmedEmail}</p>
-                        : <p className="text-sm italic text-foreground">No confirmed email yet</p>}
-                </div>
-                <EmailSignInForm purpose="email_change" callback={callback} prefillEmail={confirmedEmail ? '' : user.tesla_email ?? ''} />
-            </SectionCard>
-
-            {passkeys ? (
-                <SectionCard
-                    className="mt-6"
-                    title="Passkeys"
-                    description="Sign in with Face ID, Touch ID or your device's screen lock instead of waiting for an email."
-                >
-                    <PasskeyList initialPasskeys={passkeys} />
-                </SectionCard>
-            ) : null}
-
-            <SectionCard className="mt-6" title="Sign out">
-                <form action="/logout" method="POST">
-                    <Button type="submit" variant="outline">Sign out</Button>
-                </form>
-            </SectionCard>
+            <TeslaConnectionSection
+                connection={connection}
+                noticeMessage={noticeMessage}
+                disconnected={disconnected}
+                revokeUrl={connection.state === 'connected' || disconnected ? teslaRevokeConsentUrl(app, '/account') : null}
+            />
+            <AccountDetailsSection user={user} isAdmin={isAdmin} callback={callback} />
+            <SecuritySection passkeys={passkeys} />
+            <DangerZoneSection />
         </PageShell>
     );
 });

@@ -3,7 +3,7 @@
 import React from 'react';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-    variant?: 'primary' | 'secondary' | 'outline' | 'danger';
+    variant?: 'primary' | 'secondary' | 'outline' | 'danger' | 'danger-outline';
     size?: 'sm' | 'md' | 'lg';
     appearance?: 'default' | 'glyph' | 'icon';
     icon?: React.ReactNode;
@@ -36,7 +36,8 @@ export function Button({
     const variants = {
         primary: "bg-primary text-bg-base hover:brightness-90 shadow-sm aria-disabled:bg-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:bg-slate-800 dark:aria-disabled:text-slate-500 aria-disabled:shadow-none",
         secondary: "bg-secondary text-gray-900 dark:text-gray-900 hover:bg-secondary/80 aria-disabled:bg-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:bg-slate-800 dark:aria-disabled:text-slate-500",
-        danger: "bg-red-600 text-white hover:bg-red-700 shadow-sm aria-disabled:bg-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:bg-slate-800 dark:aria-disabled:text-slate-500 aria-disabled:shadow-none",
+        danger: "bg-danger text-white hover:bg-danger-hover shadow-sm aria-disabled:bg-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:bg-slate-800 dark:aria-disabled:text-slate-500 aria-disabled:shadow-none",
+        'danger-outline': "border border-danger text-danger hover:bg-danger/5 dark:border-danger-light dark:text-danger-light dark:hover:bg-danger-light/10 aria-disabled:opacity-50",
         outline: "border border-secondary bg-transparent hover:bg-bg-muted text-gray-900 dark:text-gray-100 dark:hover:text-gray-900 aria-disabled:border-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:border-slate-800 dark:aria-disabled:text-slate-500"
     };
 
