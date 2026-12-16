@@ -672,6 +672,21 @@ can complete a change. A previously confirmed address gets a notice that omits t
 
 Events and monitors: [`docs/operations/observability.md`](docs/operations/observability.md).
 
+### iOS sign-in (accounts on)
+
+The native iOS app signs in with email and passkeys. Two server pieces support it:
+
+- **Apple app-site association.** `GET /.well-known/apple-app-site-association`
+  (`cmd/next-app/src/app/.well-known/apple-app-site-association/route.ts`) serves
+  `{"webcredentials":{"apps":["6HQGHHRK87.fm.rodeo.pwusage"]}}` as `application/json` with
+  `Cache-Control: public, max-age=3600`, on any host. The app id is the Apple team id plus the bundle id
+  from `cmd/ios-app/project.yml`; Apple checks it before the app may use passkeys for the site.
+- **Passkeys flag and switch header on `/api/auth/status`.** With `ACCOUNTS_SIGN_IN=on`, the 401 bodies
+  (`signed-out`, `session-expired`) gain `passkeys: boolean`, which is `passkeysAvailable(request)`: the
+  switch on, `WEBAUTHN_RP_ID` set and the request host equal to it. Every status response (204, 401, 409)
+  also carries `X-Accounts-Sign-In: on`, so a client can tell a server with the switch on. With the switch
+  off, neither the header nor `passkeys` is sent and the bodies are unchanged.
+
 ## Accounts gate (`ACCOUNTS_SIGN_IN=on`)
 
 With the switch on, a signed-in page needs a confirmed email and a working Tesla connection.

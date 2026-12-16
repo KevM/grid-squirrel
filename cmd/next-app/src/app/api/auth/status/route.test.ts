@@ -66,4 +66,38 @@ describe('GET /api/auth/status', () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: 'TESLA_CONNECTION_REQUIRED', reason: 'tesla-connect' });
   });
+
+  it.each(['signed-out', 'session-expired'] as const)('adds passkeys to the %s body when the switch is on', async reason => {
+    vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+    vi.stubEnv('WEBAUTHN_RP_ID', 'beta.gridsquirrel.app');
+    mocks.resolveReauthReason.mockResolvedValue(reason);
+    const onHost = await GET(new Request('https://beta.gridsquirrel.app/api/auth/status', { headers: { host: 'beta.gridsquirrel.app' } }));
+    expect(await onHost.json()).toEqual({ error: 'Unauthorized', reason, passkeys: true });
+    const otherHost = await GET(new Request('https://pwusagebeta.fm.rodeo/api/auth/status', { headers: { host: 'pwusagebeta.fm.rodeo' } }));
+    expect(await otherHost.json()).toEqual({ error: 'Unauthorized', reason, passkeys: false });
+  });
+
+  it('keeps the switch-off signed-out body unchanged', async () => {
+    mocks.resolveReauthReason.mockResolvedValue('signed-out');
+    const body = await (await GET(new Request('https://pwusage.test/api/auth/status'))).json();
+    expect(body).toEqual({ error: 'Unauthorized', reason: 'signed-out' });
+  });
+
+  it('marks every status response with X-Accounts-Sign-In when the switch is on', async () => {
+    vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+    const cases = [null, 'signed-out', 'session-expired', 'email-unconfirmed', 'tesla-connect', 'tesla-reconnect'] as const;
+    for (const reason of cases) {
+      mocks.resolveReauthReason.mockResolvedValue(reason);
+      const response = await GET(new Request('https://pwusage.test/api/auth/status'));
+      expect(response.headers.get('X-Accounts-Sign-In')).toBe('on');
+    }
+  });
+
+  it('sends no X-Accounts-Sign-In header when the switch is off', async () => {
+    for (const reason of [null, 'signed-out', 'tesla-reconnect'] as const) {
+      mocks.resolveReauthReason.mockResolvedValue(reason);
+      const response = await GET(new Request('https://pwusage.test/api/auth/status'));
+      expect(response.headers.has('X-Accounts-Sign-In')).toBe(false);
+    }
+  });
 });
