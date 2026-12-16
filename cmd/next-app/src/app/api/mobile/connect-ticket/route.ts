@@ -10,8 +10,9 @@ export const dynamic = 'force-dynamic';
 
 /**
  * POST /api/mobile/connect-ticket
- * The signed-in iOS app asks for a single-use ticket (valid five minutes) and opens the Tesla
- * login sheet with it, so the Tesla login is bound to this account. The ticket is never logged.
+ * The signed-in iOS app asks for a single-use ticket (valid ten minutes) and opens the Tesla
+ * login sheet with it, so the Tesla login is bound to this account. The app logs never record the ticket; it does appear in the
+ * `/login` request URL (platform request logs), where it is short-lived and single-use.
  */
 async function handlePOST(request: NextRequest): Promise<NextResponse> {
     if (!accountsSignInEnabled()) return json({ error: 'not_found' }, 404);

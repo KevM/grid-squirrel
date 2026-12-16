@@ -870,10 +870,10 @@ break every login; keying it to the app means flipping `TESLA_CONSENT_APP` at la
 With accounts on, the iOS app signs in by email or passkey and Tesla is connected afterwards from inside the app.
 The Tesla login runs in `ASWebAuthenticationSession`, an ephemeral browser context with none of the app's cookies,
 so the web's "connecting user from the cookie" path would see a signed-out visitor. Passing the account id in the
-URL would be forgeable, so the app trades its bearer session for a single-use, 5-minute ticket bound to the account
-and its `session_version`, and `/login` redeems it into the attempt cookie. The callback then runs the same connect
+URL would be forgeable, so the app's cookie session mints a single-use, 10-minute ticket (the Tesla login attempt's lifetime) bound to the
+account and its `session_version`; `/login` only peeks it into the attempt cookie and the callback claims it. The callback then runs the same connect
 decision as the web (one shared `decideConnect`), so the two cannot drift. The `session_version` is checked at
-redemption and again after the Tesla exchange (and under the fold's row lock), the mobile equivalent of the web's
+the peek and again after the Tesla exchange (and under the fold's row lock), the mobile equivalent of the web's
 continuing-session check: signing out everywhere while the sheet is open must not let the connect finish. Refusals
 return only a reason code; the masked email of another account is never put in a URL the app receives. Do not
 replace the ticket with the app's bearer token in the URL (it would sit in browser history and logs).

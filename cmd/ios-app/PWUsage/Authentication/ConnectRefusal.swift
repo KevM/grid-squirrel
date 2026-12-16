@@ -7,7 +7,8 @@ enum ConnectRefusal: String, Equatable {
     case noEnergyProducts = "no_energy_products"
     case identityConflict = "identity_conflict"
 
-    /// Mirrors the web's connect notice (`provider-connect.ts`, `account/page.tsx`). The app is never
+    /// Mirrors the web's connect notice (`provider-connect.ts`, `account/page.tsx`); the `identityConflict` and
+    /// `noEnergyProducts` strings come from `cmd/next-app/src/app/account/page.tsx`. The app is never
     /// told the other account's masked email, so the owned case uses the copy without an address.
     var message: String {
         switch self {

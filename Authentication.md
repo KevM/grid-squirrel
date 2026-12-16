@@ -704,8 +704,9 @@ Tesla sheet over the app's window on a Mac.
 
 **Connecting Tesla.** The signed-in app connects Tesla with the connect ticket flow in "Mobile connect" below
 (`POST /api/mobile/connect-ticket`, then `/login?…&connect_ticket=…` in `ASWebAuthenticationSession`: peeked at
-`/login`, claimed at `/auth/tesla-callback`). Tesla is never how the app signs in with the switch on, and the mobile
-handoff then returns a session for the ticket's account.
+`/login`, claimed at `/auth/tesla-callback`). With the switch on the app's UI never offers Tesla as a way to sign in (sign-out and an expired session go to
+the account sign-in), and the mobile handoff returns a session for the ticket's account. The server still accepts a
+plain mobile Tesla sign-in (no `connect_ticket`) until piece 6 (see `TODO.md`).
 
 **Settings → Account.** With the switch on (and outside the demo), Settings has an "Account" row that opens
 `<apiOrigin>/account` in Safari (`AccountSettingsPresentation`). There is no app-to-web session handoff: the
