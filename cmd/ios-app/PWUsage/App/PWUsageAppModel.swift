@@ -10,9 +10,16 @@ final class PWUsageAppModel: ObservableObject {
         case signedIn
         case noSites
         case unavailable
+        /// Accounts are on and the server wants something before the dashboard. Tasks 8-10 own the screens.
+        case accountGate(AuthGate)
     }
 
     @Published var screenState: ScreenState = .bootstrapping
+    /// The server's last readable answer from `GET /api/auth/status`; `nil` until one arrives.
+    @Published var authStatus: AuthStatus?
+    var gate: AuthGate? { authStatus?.gate }
+    /// Whether the server's accounts switch is on, as of the last readable status.
+    var accountsSignIn: Bool { authStatus?.accountsSignIn ?? false }
     @Published var requiredUpdate: AppUpdateRequirement?
     @Published var sites: [MobileSite] = []
     @Published var selectedSiteID: String?
@@ -40,6 +47,7 @@ final class PWUsageAppModel: ObservableObject {
 
     let authService: MobileAuthService
     let api: any PWUsageApplicationAPI
+    let accountsAPI: (any AccountsAPI)?
     let userDefaults: UserDefaults
     /// The Jobs store for each site this session opened. Sign-out ends each so late replies can't save again.
     /// Not published: views reach a store through `loadProfileStore(siteID:)` during body.
@@ -96,6 +104,7 @@ final class PWUsageAppModel: ObservableObject {
         coordinatorFactory: CoordinatorFactory? = nil,
         siteStore: SiteStore? = nil,
         authService: MobileAuthService? = nil,
+        accountsAPI: (any AccountsAPI)? = nil,
         controlSiteStore: BatteryHoldControlSiteStore? = nil,
         liveActivities: BatteryHoldActivityCoordinator? = nil,
         solarHistory: SolarHistoryStore = .shared,
@@ -111,6 +120,7 @@ final class PWUsageAppModel: ObservableObject {
         self.controlSiteStore = controlSiteStore
         self.liveActivities = liveActivities
         self.api = api
+        self.accountsAPI = accountsAPI
         self.userDefaults = userDefaults
         self.siteStore = siteStore
         self.forecastService = forecastService
@@ -154,6 +164,7 @@ final class PWUsageAppModel: ObservableObject {
     /// the older one cannot publish.
     func bootstrap() async {
         hasBootstrapAttempted = true
+        await refreshGate()
         guard canBootstrap else { return }
         siteRequestCount += 1
         defer { siteRequestCount -= 1 }
@@ -170,7 +181,7 @@ final class PWUsageAppModel: ObservableObject {
     private var canBootstrap: Bool {
         switch screenState {
         case .signedIn: !sessionVerified
-        case .signedOut, .unavailable: false
+        case .signedOut, .unavailable, .accountGate: false
         case .bootstrapping, .noSites: true
         }
     }
@@ -197,6 +208,7 @@ final class PWUsageAppModel: ObservableObject {
     func scenePhaseChanged(isActive: Bool) {
         sceneIsActive = isActive
         defer { updateSiteHistory() }
+        if isActive, hasBootstrapAttempted { Task { await refreshGateAfterForeground() } }
         if sessionVerified {
             coordinator?.scenePhaseChanged(isActive: isActive)
             guard isActive else { return }
@@ -220,6 +232,7 @@ final class PWUsageAppModel: ObservableObject {
             try await authService.signIn()
             let availableSites = try await api.fetchSites()
             await installAuthorizedSites(availableSites, generation: generation)
+            await refreshGate()
         } catch let error as PWUsageAPIError {
             guard generation == siteInstallGeneration else { return }
             if case .updateRequired(let requirement) = error {

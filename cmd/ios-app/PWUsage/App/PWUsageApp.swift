@@ -57,6 +57,7 @@ struct PWUsageApp: App {
                 api: api,
                 forecastService: makeForecastService(),
                 siteStore: .persistent(apiOrigin: configuration.apiOrigin),
+                accountsAPI: api,
                 controlSiteStore: .shared(),
                 liveActivities: BatteryHoldActivityCoordinator(
                     host: ActivityKitBatteryHoldHost(),

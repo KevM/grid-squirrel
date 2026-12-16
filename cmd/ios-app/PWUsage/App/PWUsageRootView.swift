@@ -66,13 +66,7 @@ struct PWUsageRootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(SectionTheme.groupedBackground)
         case .signedOut:
-            SignInView(
-                isWorking: model.isSigningIn || model.isSigningOut,
-                workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
-                message: model.signInMessage,
-                onSignIn: { Task { await model.signIn() } },
-                onTryDemo: model.isDemo ? nil : demoMode?.start
-            )
+            signedOutScreen
         case .signedIn:
             if let coordinator = model.coordinator,
                let site = model.sites.first(where: { $0.id == model.selectedSiteID }) {
@@ -103,7 +97,20 @@ struct PWUsageRootView: View {
             )
         case .unavailable:
             errorState
+        case .accountGate:
+            // Tasks 8-10 replace this with the email, passkey and Connect Tesla screens.
+            signedOutScreen
         }
+    }
+
+    private var signedOutScreen: some View {
+        SignInView(
+            isWorking: model.isSigningIn || model.isSigningOut,
+            workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
+            message: model.signInMessage,
+            onSignIn: { Task { await model.signIn() } },
+            onTryDemo: model.isDemo ? nil : demoMode?.start
+        )
     }
 
     private func configureWindowSizeRestrictions() {
