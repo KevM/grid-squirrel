@@ -78,6 +78,17 @@ extension MobileAuthServiceTests {
 
         await #expect(throws: MobileAuthService.AuthError.connectUnavailable) { try await task.value }
     }
+    @Test("account_sign_in_required maps to its own error")
+    func testAccountSignInRequiredCallbackMaps() async throws {
+        let service = try makeService()
+        let task = Task { try await service.signIn() }
+        try #require(await waitUpTo { fakeSession.startCount == 1 })
+        let state = try #require(Self.pendingState(in: fakeSession.configuredURLs.first))
+        fakeSession.complete(url: URL(string: "pwusage://auth/callback?error=account_sign_in_required&state=\(state)"))
+
+        await #expect(throws: MobileAuthService.AuthError.accountSignInRequired) { try await task.value }
+        #expect(!service.isAuthenticated)
+    }
 }
 
 struct ConnectRefusalTests {

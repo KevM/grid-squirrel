@@ -25,7 +25,9 @@ export type MobileLoginErrorCode =
   // Connect Tesla from the signed-in app: the ticket or the account's session is no longer usable.
   | 'connect_unavailable'
   // Connect Tesla from the signed-in app: the connect decision refused; `reason` says why.
-  | 'connect_refused';
+  | 'connect_refused'
+  // A plain Tesla sign-in reached an account with a confirmed email: sign in by email or passkey instead.
+  | 'account_sign_in_required';
 
 /**
  * Either a failure (which the app surfaces as `AuthError.serverRejectedLogin`)

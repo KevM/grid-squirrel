@@ -314,6 +314,17 @@ async function handleGET(request: NextRequest) {
             if (!resolved?.isActive) return rejectWebAttempt('inactive_account', signInFor('/account-delete'));
             if (resolved.confirmedEmail) return rejectWebAttempt('confirmed_account', signInFor('/account-delete'));
         }
+        // Switch on, an account with a confirmed email (passkeys need one too) signs in to the app by email or
+        // passkey, never by a plain Tesla login: that would skip both. The app's current build never offers it;
+        // an older build, or a build that could not read the switch, is told why instead of getting a session.
+        if (accountsSignInEnabled() && mobileAttemptId && mobileState && !mobileConnect) {
+            const resolved = await getConnectAccountSummary(result.userId);
+            if (resolved?.confirmedEmail) {
+                logEvent('warn', 'tesla.sign-in.mobile-rejected', { loginId: attempt?.loginId, reason: 'confirmed_account' });
+                clearAttempt();
+                return mobileCallbackResponse({ error: 'account_sign_in_required', state: mobileState });
+            }
+        }
         await new HistoryOnboardingRepo().resumePausedForUser(sessionUserId).catch(() => 0);
         if (mobileAttemptId && mobileChallenge && mobileState) {
             // A connect keeps its session with no sites (like the web), so a fold into a Tesla account that

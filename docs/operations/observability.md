@@ -32,6 +32,9 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   `siteId` and `activeDays`) when the opt-in sets the column; a retry or a site not in the `available`
   state logs nothing.
 - `/auth/tesla-callback`: sign-in outcome, request completion/redirect/failure.
+  With accounts on, `tesla.sign-in.mobile-rejected` (`warn`, `loginId`, `reason: confirmed_account`) is a plain
+  Tesla sign-in from an old app build to an account that signs in by email or passkey; a steady stream after
+  launch means old builds are still out there (the minimum app version stops them at the API).
 - Two Tesla apps (`Authentication.md` "Two Tesla apps"): `teslaApp` is a top-level field on
   `tesla.sign-in.started` (the consent app), `tesla.sign-in.callback` and `tesla.sign-in.result`
   (the attempt's app; `tesla:pwusage` when the attempt predates it), and on every `tesla.refresh.*`

@@ -238,5 +238,7 @@ extension PWUsageAppModelTests {
             == "Tesla sign-in worked, but this account has no Powerwall access. "
             + "If someone removed your access in Tesla, ask them to add you again.")
         #expect(PWUsageAppModel.signInMessage(for: .serverRejectedLogin) == "Could not complete sign-in. Try again.")
+        #expect(PWUsageAppModel.signInMessage(for: .accountSignInRequired)
+            == "This account signs in with its email or a passkey.")
     }
 }
