@@ -4,17 +4,29 @@ extension PWUsageAppModel {
     /// Reads the server's sign-in gate. A missing answer (no accounts client, a failed request, or a
     /// status the gate does not know) keeps the previous status and the current screen. The demo has
     /// no server session and never asks.
-    func refreshGate() async {
-        guard !isDemo, let accountsAPI else { return }
+    /// Returns `true` when the gate had held the sites back and this read cleared it, so the sites
+    /// were reloaded here and the caller must not load them again.
+    @discardableResult
+    func refreshGate() async -> Bool {
+        guard !isDemo, let accountsAPI else { return false }
         let status: AuthStatus?
         do {
             status = try await accountsAPI.authStatus()
         } catch {
-            return
+            return false
         }
-        guard let status else { return }
+        guard let status else { return false }
         authStatus = status
+        let wasGated = isGated
         routeToGate(status)
+        guard wasGated, !isGated, status.gate == .ready else { return false }
+        await reloadSitesAfterSignIn()
+        return true
+    }
+
+    var isGated: Bool {
+        if case .accountGate = screenState { return true }
+        return false
     }
 
     /// With the switch off the gate adds no screen: today's sign-in and reconnect flows own those cases.
@@ -22,11 +34,13 @@ extension PWUsageAppModel {
         guard status.accountsSignIn else { return }
         switch status.gate {
         case .ready:
-            if case .accountGate = screenState { screenState = .bootstrapping }
+            if isGated { screenState = .bootstrapping }
         case .teslaSignIn:
             break
         case .signIn, .confirmEmail, .connectTesla, .reconnectTesla:
             if screenState == .signedIn { teardownCoordinator() }
+            // An attempt still in flight must not publish sites over the gate.
+            siteInstallGeneration += 1
             screenState = .accountGate(status.gate)
         }
     }
@@ -34,6 +48,5 @@ extension PWUsageAppModel {
     /// A gate that cleared while the app was away loads the sites the earlier gate held back.
     func refreshGateAfterForeground() async {
         await refreshGate()
-        if screenState == .bootstrapping, gate == .ready { await reloadSitesAfterSignIn() }
     }
 }

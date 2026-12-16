@@ -164,7 +164,7 @@ final class PWUsageAppModel: ObservableObject {
     /// the older one cannot publish.
     func bootstrap() async {
         hasBootstrapAttempted = true
-        await refreshGate()
+        if await refreshGate() { return }
         guard canBootstrap else { return }
         siteRequestCount += 1
         defer { siteRequestCount -= 1 }
@@ -214,7 +214,7 @@ final class PWUsageAppModel: ObservableObject {
             guard isActive else { return }
             liveActivities?.reconcileInBackground()
             if selectedSiteNeedsBillingDay { Task { await refreshBillingDays() } }
-        } else if isActive, hasBootstrapAttempted, coordinator != nil, siteRequestCount == 0 {
+        } else if isActive, hasBootstrapAttempted, coordinator != nil, siteRequestCount == 0, !isGated {
             Task { await reloadSitesAfterSignIn() }
         }
     }
@@ -232,7 +232,7 @@ final class PWUsageAppModel: ObservableObject {
             try await authService.signIn()
             let availableSites = try await api.fetchSites()
             await installAuthorizedSites(availableSites, generation: generation)
-            await refreshGate()
+            _ = await refreshGate()
         } catch let error as PWUsageAPIError {
             guard generation == siteInstallGeneration else { return }
             if case .updateRequired(let requirement) = error {

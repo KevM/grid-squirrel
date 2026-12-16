@@ -131,10 +131,29 @@ extension PWUsageAppModelTests {
         #expect(model.screenState == .accountGate(.connectTesla))
 
         await model.refreshGate()
-        await model.bootstrap()
 
         #expect(model.screenState == .signedIn)
         #expect(api.siteFetchCount == 1)
+    }
+
+    @Test("Foreground while gated neither reloads sites nor leaves the gate")
+    func foregroundWhileGatedKeepsTheGate() async throws {
+        let accounts = AccountsAPIGateFake([Self.on(.ready), Self.on(.confirmEmail)])
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeGateModel(api: api, accounts: accounts)
+        model.scenePhaseChanged(isActive: true)
+        await model.bootstrap()
+        await model.refreshGate()
+        #expect(model.screenState == .accountGate(.confirmEmail))
+        let fetches = api.siteFetchCount
+
+        api.sitesError = PWUsageAPIError.signInRequired
+        model.scenePhaseChanged(isActive: false)
+        model.scenePhaseChanged(isActive: true)
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(api.siteFetchCount == fetches)
+        #expect(model.screenState == .accountGate(.confirmEmail))
     }
 
     @Test("Demo mode never reads the gate")
