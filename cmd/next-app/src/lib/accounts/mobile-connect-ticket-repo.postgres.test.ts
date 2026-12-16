@@ -116,11 +116,24 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('MobileConnectTicket a
             VALUES ('old-hash', 'u1', 1, now() - interval '2 days'),
                    ('recent-hash', 'u1', 1, now() - interval '1 hour')`);
 
-        await createMobileConnectTicket({ userId: 'u1', sessionVersion: 1 });
+        await createMobileConnectTicket({ userId: 'u2', sessionVersion: 1 });
 
         const hashes = (await pool.query('SELECT ticket_hash FROM "MobileConnectTicket" ORDER BY ticket_hash'))
             .rows.map(row => row.ticket_hash);
         expect(hashes).not.toContain('old-hash');
         expect(hashes).toContain('recent-hash');
+    });
+
+    it('supersedes the account earlier unconsumed tickets, keeping consumed rows and other accounts', async () => {
+        const first = await createMobileConnectTicket({ userId: 'u1', sessionVersion: 1 });
+        const used = await createMobileConnectTicket({ userId: 'u1', sessionVersion: 1 });
+        await claimMobileConnectTicket(used);
+        const other = await createMobileConnectTicket({ userId: 'u2', sessionVersion: 1 });
+        const latest = await createMobileConnectTicket({ userId: 'u1', sessionVersion: 1 });
+
+        expect(await rowOf(first)).toBeUndefined();
+        expect(await rowOf(used)).toBeDefined();
+        expect(await rowOf(other)).toBeDefined();
+        expect(await rowOf(latest)).toBeDefined();
     });
 });

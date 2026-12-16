@@ -2,7 +2,7 @@
 -- Created at: 2026-12-15T18:46:28.000Z
 
 -- Single-use tickets that let the signed-in iOS app connect Tesla to its account. The ticket
--- lasts 5 minutes and is consumed by one claim. Only a SHA-256 of the ticket is stored, never
+-- lasts 10 minutes and is consumed by one claim. Only a SHA-256 of the ticket is stored, never
 -- the raw value. Rows are short-lived auth state, not account data.
 CREATE TABLE IF NOT EXISTS "MobileConnectTicket" (
     ticket_hash text PRIMARY KEY,

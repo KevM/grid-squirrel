@@ -1,16 +1,29 @@
 import { pool } from '@/lib/db';
 import { hashCarryoverSecret, newCarryoverSecret } from './session-carryover-repo';
 
+const CLEANUP_BATCH_SIZE = 100;
+
 export type MobileConnectTicketClaim =
     | { ok: true; userId: string; sessionVersion: number }
     | { ok: false; reason: 'unknown' | 'used' | 'expired' };
 
 /**
  * Stores one single-use ticket valid for 10 minutes (a Tesla login attempt's lifetime) and returns the raw ticket. Only its hash is
- * stored. Also drops rows that expired more than a day ago.
+ * stored. Also drops this account's earlier unconsumed tickets (superseded) and, in a bounded batch,
+ * rows that expired more than a day ago.
  */
 export async function createMobileConnectTicket(input: { userId: string; sessionVersion: number }): Promise<string> {
-    await pool.query(`DELETE FROM "MobileConnectTicket" WHERE expires_at < now() - interval '1 day'`);
+    await pool.query(
+        `DELETE FROM "MobileConnectTicket"
+         WHERE ticket_hash IN (
+             SELECT ticket_hash FROM "MobileConnectTicket"
+             WHERE expires_at < now() - interval '1 day'
+             ORDER BY expires_at
+             LIMIT $1
+         )`,
+        [CLEANUP_BATCH_SIZE],
+    );
+    await pool.query(`DELETE FROM "MobileConnectTicket" WHERE user_id = $1 AND consumed_at IS NULL`, [input.userId]);
     const ticket = newCarryoverSecret();
     await pool.query(
         `INSERT INTO "MobileConnectTicket" (ticket_hash, user_id, session_version, expires_at)

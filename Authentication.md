@@ -746,19 +746,28 @@ requires its account to be active at the ticket's `session_version`; it then sto
 cookie as `connectTicket`. The cookie is plain JSON and never names an account: `/auth/tesla-callback` **claims** the
 ticket (single use) and takes the account and session version from that claim, so a hand-edited cookie cannot bind
 another account. A native attempt carrying any connect field the callback cannot honour (an account id without a
-ticket, or a ticket after the switch was turned off) ends with `connect_unavailable`, never a plain Tesla sign-in.
+ticket, or a ticket after the switch was turned off) ends with `connect_unavailable`, never a plain Tesla sign-in. `/login` applies the same rule to a mobile request that carries
+`connect_ticket` at all: with the switch off or an empty value it logs `rejected { reason: 'unknown' }` and ends the sheet with
+`connect_unavailable` instead of falling through to a plain sign-in. Minting is limited to 20 tickets an hour per account (429
+`retry_later`, 503 if the counter is unavailable), and a new ticket supersedes the account's earlier unconsumed ones.
 `accounts.mobile-connect-ticket.rejected { reason }` is logged at `/login` (peek: `unknown`, `used`, `expired`,
 `stale_session`) and at the callback (claim failure, a forged or unusable attempt as `unknown`, or `stale_session`);
 `…redeemed { account }` means the callback claimed the ticket. A used, expired, unknown or stale ticket at `/login`
 ends the sheet with `pwusage://auth/callback?error=connect_unavailable&state=…`, never reaching Tesla. A
-`connect_ticket` on a web login, or with the switch off, is ignored (not peeked). The callback runs
+`connect_ticket` on a web login is ignored (not peeked). The callback runs
 the same decision as the web (same account, fold an empty account into the Tesla one, or refuse) through
 `decideConnect`, and re-checks the account's `session_version` before the Tesla exchange and again before the
 decision (and before a fold, via `expectedFromSessionVersion`): a sign out everywhere during the Tesla exchange
 ends with `connect_unavailable`. A refusal ends with `error=connect_refused&reason=…` (`owned_by_confirmed_account`,
 `signed_in_account_not_empty`, `resolved_account_inactive`, `no_energy_products`, `identity_conflict`), never a
 masked email. Success issues the usual handoff for the resolved account (the fold target after a fold), which the
-app exchanges at `/api/mobile/session` for a fresh mobile session.
+app exchanges at `/api/mobile/session` for a fresh mobile session. A same-account reconnect's handoff is written with the
+ticket's `session_version` as a fence (`expectedSessionVersion`, plus `is_active`), so a sign out everywhere that lands
+between the callback's check and the insert ends with `connect_unavailable` rather than stamping the new version; a
+fold has no version to fence (the fold locked the connecting account, and the target is a fresh Tesla login). A connect
+handoff is flagged `allow_no_sites`, so a zero-site result (for example a fold into a Tesla account that lost its
+Powerwall) still opens a session for the resolved account and the app shows its no-sites screen, as on the web; plain
+sign-in handoffs keep refusing zero sites.
 
 **Connect, fold, refuse.** A signed-in active web account H that completes the Tesla callback
 (`tesla-callback/route.ts`, `provider-connect.ts`, `account-fold.ts`) is "connecting". H is **empty** when it

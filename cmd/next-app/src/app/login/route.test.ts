@@ -285,10 +285,21 @@ describe('GET /login with a mobile connect ticket', () => {
         expect(issuedAttempt().attempt).toMatchObject({ connectUserId: 'web-user' });
         expect(issuedAttempt().attempt).not.toHaveProperty('connectTicket');
     });
-    it('ignores connect_ticket when the switch is off', async () => {
+    it('refuses a mobile connect_ticket with connect_unavailable when the switch is off, never a plain Tesla sign-in', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
-        await startLogin(new NextRequest(url()));
+        const response = await GET(new NextRequest(url()));
+        expect(new URL(response.headers.get('location') ?? '').searchParams.get('error')).toBe('connect_unavailable');
+        expect(new URL(response.headers.get('location') ?? '').searchParams.get('state')).toBe(mobileState);
         expect(mocks.claim).not.toHaveBeenCalled();
-        expect(issuedAttempt().attempt).not.toHaveProperty('connectUserId');
+        expect(mocks.redirect).not.toHaveBeenCalled();
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
+        expect(loggedEvents().find(event => event.name === 'accounts.mobile-connect-ticket.rejected')?.fields).toEqual({ reason: 'unknown' });
+    });
+    it('refuses an empty mobile connect_ticket instead of falling through to a plain sign-in', async () => {
+        const response = await GET(new NextRequest(url().replace('secret-ticket-value', '')));
+        expect(new URL(response.headers.get('location') ?? '').searchParams.get('error')).toBe('connect_unavailable');
+        expect(mocks.redirect).not.toHaveBeenCalled();
+        expect(mocks.cookieSet).not.toHaveBeenCalled();
+        expect(loggedEvents().find(event => event.name === 'accounts.mobile-connect-ticket.rejected')?.fields).toEqual({ reason: 'unknown' });
     });
 });

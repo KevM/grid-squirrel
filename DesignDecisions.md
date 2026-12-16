@@ -868,8 +868,8 @@ break every login; keying it to the app means flipping `TESLA_CONSENT_APP` at la
 ## Mobile Tesla connect: a ticket, because the sheet does not share the app's cookies
 
 With accounts on, the iOS app signs in by email or passkey and Tesla is connected afterwards from inside the app.
-The Tesla login runs in `ASWebAuthenticationSession`, an ephemeral browser context with none of the app's cookies,
-so the web's "connecting user from the cookie" path would see a signed-out visitor. Passing the account id in the
+The Tesla login runs in `ASWebAuthenticationSession`, which runs in Safari's web context. Its cookies are separate from the app's
+`URLSession` / App Group cookie jar, so the web's "connecting user from the cookie" path would see a signed-out visitor. Passing the account id in the
 URL would be forgeable, so the app's cookie session mints a single-use, 10-minute ticket (the Tesla login attempt's lifetime) bound to the
 account and its `session_version`; `/login` only peeks it into the attempt cookie and the callback claims it. The callback then runs the same connect
 decision as the web (one shared `decideConnect`), so the two cannot drift. The `session_version` is checked at

@@ -92,10 +92,16 @@ async function handleGET(request: NextRequest) {
   }
   // A signed-in app opens this sheet with a single-use ticket instead of a cookie (the sheet does not
   // share the app's cookies). Only peeked here (a reload must still work); the callback claims it and takes
-  // the account from the database. Used only for a valid mobile request with the switch on; otherwise ignored.
+  // the account from the database. Web logins ignore the parameter.
   let mobileConnectTicket: string | undefined;
   const connectTicket = searchParams.get('connect_ticket');
-  if (connectTicket && isMobileLogin && mobileState && accountsSignInEnabled()) {
+  // A connect attempt that cannot be honoured (switch off, empty ticket) ends here: it must never fall back to a
+  // plain Tesla sign-in that could swap the app's session to another account.
+  if (isMobileLogin && mobileState && searchParams.has('connect_ticket')) {
+    if (!connectTicket || !accountsSignInEnabled()) {
+      logEvent('warn', 'accounts.mobile-connect-ticket.rejected', { reason: 'unknown' });
+      return mobileCallbackResponse({ error: 'connect_unavailable', state: mobileState });
+    }
     const claim = await peekMobileConnectTicket(connectTicket);
     let rejection: 'unknown' | 'used' | 'expired' | 'stale_session' | undefined = claim.ok ? undefined : claim.reason;
     if (claim.ok) {

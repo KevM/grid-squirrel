@@ -4,13 +4,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { NextRequest } from 'next/server';
 import { Client } from 'pg';
 
-const local = vi.hoisted(() => ({ client: undefined as unknown as import('pg').Client }));
+const local = vi.hoisted(() => ({ client: undefined as unknown as import('pg').Client, sites: [{ id: 'site-1' }] as { id: string }[] }));
 vi.mock('@/lib/db', async importOriginal => ({
     ...await importOriginal<typeof import('@/lib/db')>(),
     pool: { query: (sql: string, values?: unknown[]) => local.client.query(sql, values) },
 }));
 // Site membership is not under test: the account keeps its one site throughout.
-vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSitesForUser = async () => [{ id: 'site-1' }]; } }));
+vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSitesForUser = async () => local.sites; } }));
 
 import { POST as exchangeSession } from './route';
 import { createCodeChallenge, createMobileLoginHandoff } from '@/lib/mobile-login-handoff';
@@ -59,6 +59,9 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('mobile handoff revoca
         const migration = await readFile('db-migrations/20261118191802_mobile_login_handoff_session_version.sql', 'utf8');
         await local.client.query(migration);
         await local.client.query(migration);
+        const allowNoSites = await readFile('db-migrations/20261215203000_mobile_login_handoff_allow_no_sites.sql', 'utf8');
+        await local.client.query(allowNoSites);
+        await local.client.query(allowNoSites);
         await local.client.query(`CREATE TEMP TABLE "User" (
             id text PRIMARY KEY, email text, roles text[] NOT NULL DEFAULT '{}'::text[], is_active boolean DEFAULT true,
             session_version integer NOT NULL DEFAULT 0, access_token text, refresh_token text
@@ -115,6 +118,44 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('mobile handoff revoca
         expect(tokens.rows).toEqual([{ open: 0 }]);
         const user = await local.client.query(`SELECT session_version FROM "User" WHERE id = 'user-1'`);
         expect(user.rows).toEqual([{ session_version: 1 }]);
+    });
+
+    it('refuses a fenced handoff once the account signed out everywhere, and accepts it at the current version', async () => {
+        const verifier = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '');
+        const input = {
+            attemptId: randomUUID(), codeChallenge: createCodeChallenge(verifier), appState: 'S'.repeat(32),
+            userId: 'user-1', siteIds: ['site-1'], roles: ['user'],
+        };
+        await signOutEverywhere();
+        await expect(createMobileLoginHandoff({ ...input, expectedSessionVersion: 0 })).rejects.toMatchObject({ code: 'stale_session' });
+        await expect(createMobileLoginHandoff({ ...input, expectedSessionVersion: 1 })).resolves.toMatchObject({ attemptId: input.attemptId });
+    });
+
+    it('refuses a handoff for an inactive account', async () => {
+        await local.client.query(`UPDATE "User" SET is_active = false WHERE id = 'user-1'`);
+        await expect(createMobileLoginHandoff({
+            attemptId: randomUUID(), codeChallenge: createCodeChallenge('v'.repeat(43)), appState: 'S'.repeat(32),
+            userId: 'user-1', siteIds: ['site-1'], roles: ['user'],
+        })).rejects.toThrow();
+    });
+
+    it('opens a zero-site session only for a handoff issued for a connect', async () => {
+        const startEmpty = async (allowNoSites: boolean): Promise<Attempt> => {
+            const verifier = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '');
+            const state = 'S'.repeat(32);
+            const { code, attemptId } = await createMobileLoginHandoff({
+                attemptId: randomUUID(), codeChallenge: createCodeChallenge(verifier), appState: state,
+                userId: 'user-1', siteIds: [], roles: ['user'], allowNoSites,
+            });
+            return { attemptId, code, verifier, state };
+        };
+        local.sites = [];
+        try {
+            expect((await exchange(await startEmpty(false))).status).toBe(403);
+            expect((await exchange(await startEmpty(true))).status).toBe(200);
+        } finally {
+            local.sites = [{ id: 'site-1' }];
+        }
     });
 
     it('binds a new handoff to the session version current when it is created', async () => {

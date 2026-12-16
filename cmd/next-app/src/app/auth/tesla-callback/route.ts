@@ -312,7 +312,9 @@ async function handleGET(request: NextRequest) {
         }
         await new HistoryOnboardingRepo().resumePausedForUser(sessionUserId).catch(() => 0);
         if (mobileAttemptId && mobileChallenge && mobileState) {
-            if (result.siteIds.length === 0 && !result.roles.includes('admin')) {
+            // A connect keeps its session with no sites (like the web), so a fold into a Tesla account that
+            // has none still lands the app on that account's no-sites screen instead of a deleted session.
+            if (result.siteIds.length === 0 && !result.roles.includes('admin') && !mobileConnect) {
                 clearAttempt();
                 return mobileCallbackResponse({ error: 'no_sites', state: mobileState });
             }
@@ -325,8 +327,14 @@ async function handleGET(request: NextRequest) {
                     userId: sessionUserId,
                     siteIds: result.siteIds,
                     roles: result.roles,
+                    // A reconnect is fenced on the ticket's version so a sign out everywhere that lands now
+                    // cannot be undone. A fold has no version to fence: the fold locked the connecting
+                    // account at its version, and the target is a fresh Tesla login read at insert.
+                    ...(mobileConnect ? { allowNoSites: true } : {}),
+                    expectedSessionVersion: mobileConnect && sessionUserId === mobileConnect.userId ? mobileConnect.sessionVersion : undefined,
                 });
             } catch (error) {
+                if (mobileConnect && (error as { code?: string }).code === 'stale_session') return connectSessionEnded();
                 console.error('[AuthCallback] Failed to create mobile login handoff', error);
                 clearAttempt();
                 return mobileCallbackResponse({ error: 'login_unavailable', state: mobileState });

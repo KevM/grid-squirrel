@@ -75,7 +75,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const currentSiteIds = new Set(currentSites.map(site => site.id));
   const siteIds = claims.siteIds.filter(siteId => currentSiteIds.has(siteId));
   const roles = user.roles || [];
-  if (siteIds.length === 0 && !roles.includes('admin')) {
+  // A handoff issued for a connect may end on an account with no sites; the app then shows its no-sites screen.
+  if (siteIds.length === 0 && !roles.includes('admin') && !claims.allowNoSites) {
     return jsonError('No authorized sites remain', 403);
   }
 

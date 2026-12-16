@@ -66,8 +66,6 @@ Do before the public App Store launch.
 - [ ] **Mobile still signs in with Tesla (accounts gap):** iOS email/passkey sign-in and the connect ticket are built
   (accounts piece 5, branch `accounts-ios`). What remains: refuse the mobile Tesla *sign-in* path (`/login?mobile_challenge=…`
   with no `connect_ticket`) for accounts with a confirmed email or passkeys once `ACCOUNTS_SIGN_IN=on` in production (piece 6).
-- [ ] **Rate-limit `POST /api/mobile/connect-ticket`:** each mint adds a `"MobileConnectTicket"` row (rows expiring
-  more than a day ago are pruned on the next mint) and the shared 500 MB quota is small; add a per-session limit.
 - [ ] **iOS accounts launch (piece 6):** flip the Release `PWUSAGE_API_ORIGIN` to `https://gridsquirrel.app` and add that host
   to `AppConfiguration.releasedAPIOriginHosts`; set the minimum app version (the 426 update-required response) at launch. The `gridsquirrel.app`
   Cloudflare pass-through for `/.well-known/apple-app-site-association` and the App ID's Associated Domains capability are

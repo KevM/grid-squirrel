@@ -76,7 +76,7 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   `accounts.mobile-connect-ticket.issued` (`account` fingerprint; the signed-in iOS app asks for a ticket to open
   the Tesla login sheet), `accounts.mobile-connect-ticket.redeemed` (`account`) and
   `accounts.mobile-connect-ticket.rejected` (`reason`: `unknown`, `used`, `expired` or `stale_session`). Tickets are
-  single-use and valid for ten minutes; the app's own logging never records the raw ticket (it does appear in the `/login` request URL in platform request logs, short-lived and single-use). No Axiom monitor yet; `rejected` with
+  single-use, valid for ten minutes and limited to 20 an hour per account (`auth_rate_limit.error` if the counter fails); the app's own logging never records the raw ticket (it does appear in the `/login` request URL in platform request logs, short-lived and single-use). No Axiom monitor yet; `rejected` with
   `stale_session` or `expired` spikes point at the sheet opening late, and `issued` without `redeemed` at the Tesla
   login never binding.
 - Tesla refreshes inside those routes: start/success/failure, lock contention,

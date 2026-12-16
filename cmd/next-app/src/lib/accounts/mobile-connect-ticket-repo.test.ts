@@ -21,6 +21,20 @@ describe('createMobileConnectTicket', () => {
     });
 });
 
+describe('createMobileConnectTicket housekeeping', () => {
+    it('bounds the expired-row cleanup and supersedes earlier unconsumed tickets of the account', async () => {
+        query.mockReset();
+        query.mockResolvedValue({ rows: [] });
+        await createMobileConnectTicket({ userId: 'u1', sessionVersion: 2 });
+        const cleanup = query.mock.calls.find(call => String(call[0]).includes('expires_at < now()'));
+        expect(String(cleanup?.[0])).toMatch(/LIMIT/);
+        const supersede = query.mock.calls.find(call => /DELETE[\s\S]*user_id = \$1[\s\S]*consumed_at IS NULL/.test(String(call[0])));
+        expect(supersede?.[1]).toEqual(['u1']);
+        const order = query.mock.calls.map(call => String(call[0]).trim().split(/\s/)[0]);
+        expect(order.lastIndexOf('INSERT')).toBe(order.length - 1);
+    });
+});
+
 describe('peekMobileConnectTicket', () => {
     it('only reads: no UPDATE, and the raw ticket is not in the query', async () => {
         query.mockReset();

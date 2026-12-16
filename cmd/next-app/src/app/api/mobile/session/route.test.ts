@@ -44,6 +44,25 @@ describe('POST /api/mobile/session', () => {
     expect(response.headers.get('set-cookie')).toBeNull();
   });
 
+  it('refuses a zero-site handoff that was not issued for a connect', async () => {
+    mocks.consume.mockResolvedValue({ userId: 'user-1', siteIds: [], roles: ['user'], sessionVersion: 0, allowNoSites: false });
+    mocks.getSitesForUser.mockResolvedValue([]);
+    const response = await POST(new NextRequest('https://pwusage.test/api/mobile/session', {
+      method: 'POST', body: JSON.stringify(payload), headers: { 'content-type': 'application/json' },
+    }));
+    expect(response.status).toBe(403);
+  });
+
+  it('opens a zero-site session for a handoff issued for a connect', async () => {
+    mocks.consume.mockResolvedValue({ userId: 'user-1', siteIds: [], roles: ['user'], sessionVersion: 0, allowNoSites: true });
+    mocks.getSitesForUser.mockResolvedValue([]);
+    const response = await POST(new NextRequest('https://pwusage.test/api/mobile/session', {
+      method: 'POST', body: JSON.stringify(payload), headers: { 'content-type': 'application/json' },
+    }));
+    expect(response.status).toBe(200);
+    expect(mocks.signSiteToken).toHaveBeenCalledWith([], ['user'], 'user-1', undefined, 0);
+  });
+
   it('sets the existing site_auth cookie for URLSession with production protections', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     const response = await POST(new NextRequest('https://pwusage.test/api/mobile/session', {

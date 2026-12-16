@@ -5,7 +5,9 @@ const mocks = vi.hoisted(() => ({
     getCurrentSession: vi.fn(async () => null as { id: string; sessionVersion: number } | null),
     createMobileConnectTicket: vi.fn(async () => 'raw-ticket-secret'),
     logEvent: vi.fn(),
+    checkAuthRateLimit: vi.fn(async (): Promise<{ allowed: true } | { allowed: false; reason: string; retryAfterSeconds: number }> => ({ allowed: true })),
 }));
+vi.mock('@/lib/auth-rate-limit', () => ({ checkAuthRateLimit: mocks.checkAuthRateLimit }));
 
 vi.mock('@/lib/auth-checks', () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock('@/lib/accounts/mobile-connect-ticket-repo', () => ({ createMobileConnectTicket: mocks.createMobileConnectTicket }));
@@ -42,6 +44,22 @@ describe('POST /api/mobile/connect-ticket', () => {
         const response = await POST(post({ origin: 'https://evil.example.net' }));
         expect(response.status).toBe(403);
         expect(await response.json()).toEqual({ error: 'forbidden' });
+        expect(mocks.createMobileConnectTicket).not.toHaveBeenCalled();
+    });
+
+    it('rate-limits minting per account with the passkey 429 body', async () => {
+        mocks.checkAuthRateLimit.mockResolvedValueOnce({ allowed: false, reason: 'rate_limited', retryAfterSeconds: 60 });
+        const response = await POST(post());
+        expect(mocks.checkAuthRateLimit).toHaveBeenCalledWith('mobile_connect_ticket_per_account', 'user-1');
+        expect(response.status).toBe(429);
+        expect(await response.json()).toMatchObject({ error: 'retry_later' });
+        expect(mocks.createMobileConnectTicket).not.toHaveBeenCalled();
+    });
+
+    it('answers 503 when the limiter is unavailable', async () => {
+        mocks.checkAuthRateLimit.mockResolvedValueOnce({ allowed: false, reason: 'unavailable', retryAfterSeconds: 5 });
+        const response = await POST(post());
+        expect(response.status).toBe(503);
         expect(mocks.createMobileConnectTicket).not.toHaveBeenCalled();
     });
 
