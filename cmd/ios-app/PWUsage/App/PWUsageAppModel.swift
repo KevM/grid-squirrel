@@ -48,6 +48,8 @@ final class PWUsageAppModel: ObservableObject {
     let authService: MobileAuthService
     let api: any PWUsageApplicationAPI
     let accountsAPI: (any AccountsAPI)?
+    /// Created on first use by `passkeyService(api:)`.
+    var passkeys: PasskeyService?
     let userDefaults: UserDefaults
     /// The Jobs store for each site this session opened. Sign-out ends each so late replies can't save again.
     /// Not published: views reach a store through `loadProfileStore(siteID:)` during body.

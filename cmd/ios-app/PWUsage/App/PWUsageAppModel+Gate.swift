@@ -24,6 +24,23 @@ extension PWUsageAppModel {
         return true
     }
 
+    /// The passkey service the sign-in screen and its email flow share. Built once per model, on first use.
+    func passkeyService(api: any AccountsAPI) -> PasskeyService {
+        if let passkeys { return passkeys }
+        let service = PasskeyService(
+            api: api,
+            authorizer: SystemPasskeyAuthorizer(),
+            defaults: userDefaults,
+            passkeysAvailable: { [weak self] in
+                if case .signIn(true)? = self?.gate { return true }
+                return false
+            },
+            refreshGate: { [weak self] in await self?.refreshGate() ?? false }
+        )
+        passkeys = service
+        return service
+    }
+
     var isGated: Bool {
         if case .accountGate = screenState { return true }
         return false

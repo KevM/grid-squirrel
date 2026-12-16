@@ -1,0 +1,180 @@
+import Foundation
+@testable import PWUsage
+import PWUsageCore
+import Testing
+
+private actor PasskeyAPIFake: AccountsAPI {
+    var calls: [String] = []
+    var verifiedBodies: [Data] = []
+    var registeredBodies: [Data] = []
+    var registerError: (any Error)?
+
+    func setRegisterError(_ error: (any Error)?) { registerError = error }
+
+    func passkeySignInOptions() async throws -> Data {
+        calls.append("signInOptions")
+        return Data(#"{"challenge":"AQID","rpId":"example.test"}"#.utf8)
+    }
+
+    func verifyPasskeySignIn(_ response: Data) async throws {
+        calls.append("verifySignIn")
+        verifiedBodies.append(response)
+    }
+
+    func passkeyRegistrationOptions() async throws -> Data {
+        calls.append("registrationOptions")
+        return Data(#"{"challenge":"AQID","rp":{"id":"example.test"},"user":{"id":"BAUG","name":"owner"}}"#.utf8)
+    }
+
+    func registerPasskey(_ response: Data) async throws {
+        calls.append("register")
+        registeredBodies.append(response)
+        if let registerError { throw registerError }
+    }
+
+    func authStatus() async throws -> AuthStatus? { nil }
+    func startEmailSignIn(email: String) async throws -> String { "" }
+    func verifyEmailSignIn(challengeID: String, code: String) async throws {}
+    func startEmailConfirmation(email: String) async throws -> String { "" }
+    func verifyEmailConfirmation(challengeID: String, code: String) async throws {}
+    func connectTicket() async throws -> String { "" }
+}
+
+private struct AuthorizerFake: PasskeyAuthorizing {
+    var assertError: (any Error)?
+    var registerError: (any Error)?
+
+    func assert(_ options: WebAuthnJSON.AssertionOptions) async throws -> Data {
+        if let assertError { throw assertError }
+        return Data("assertion".utf8)
+    }
+
+    func register(_ options: WebAuthnJSON.RegistrationOptions) async throws -> Data {
+        if let registerError { throw registerError }
+        return Data("registration".utf8)
+    }
+}
+
+@MainActor
+struct PasskeyServiceTests {
+    private final class Counter { var refreshes = 0 }
+
+    private func makeDefaults() -> UserDefaults {
+        let name = "PasskeyServiceTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name) ?? .standard
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    private func makeService(
+        api: PasskeyAPIFake,
+        authorizer: AuthorizerFake = AuthorizerFake(),
+        defaults: UserDefaults? = nil,
+        available: Bool = true,
+        counter: Counter = Counter()
+    ) -> PasskeyService {
+        PasskeyService(
+            api: api,
+            authorizer: authorizer,
+            defaults: defaults ?? makeDefaults(),
+            passkeysAvailable: { available },
+            refreshGate: {
+                counter.refreshes += 1
+                return false
+            }
+        )
+    }
+
+    private func settle() async {
+        for _ in 0 ..< 20 { await Task.yield() }
+    }
+
+    @Test func testSignInSendsTheAssertionAndRefreshesTheGate() async throws {
+        let api = PasskeyAPIFake()
+        let counter = Counter()
+        let service = makeService(api: api, counter: counter)
+        try await service.signIn()
+        #expect(await api.calls == ["signInOptions", "verifySignIn"])
+        #expect(await api.verifiedBodies == [Data("assertion".utf8)])
+        #expect(counter.refreshes == 1)
+    }
+
+    @Test func testCancelledSheetShowsNoMessage() async {
+        let api = PasskeyAPIFake()
+        let counter = Counter()
+        let authorizer = AuthorizerFake(assertError: PasskeyError.cancelled)
+        let service = makeService(api: api, authorizer: authorizer, counter: counter)
+        await service.signInTapped()
+        #expect(service.message == nil)
+        #expect(await api.calls == ["signInOptions"])
+        #expect(counter.refreshes == 0)
+    }
+
+    @Test func testFailedSignInShowsTheMessage() async {
+        let service = makeService(api: PasskeyAPIFake(), authorizer: AuthorizerFake(assertError: PasskeyError.failed))
+        await service.signInTapped()
+        #expect(service.message == "Couldn't sign in with a passkey. Try again or continue with email.")
+    }
+
+    @Test func testOfferShowsOncePerDevice() async {
+        let defaults = makeDefaults()
+        let service = makeService(api: PasskeyAPIFake(), defaults: defaults)
+        let offered = Task { await service.offerIfNeeded() }
+        await settle()
+        #expect(service.isOffering)
+        service.declineOffer()
+        await offered.value
+        #expect(!service.isOffering)
+        #expect(defaults.bool(forKey: "accounts.passkeyOfferSeen"))
+
+        let again = makeService(api: PasskeyAPIFake(), defaults: defaults)
+        await again.offerIfNeeded()
+        #expect(!again.isOffering)
+    }
+
+    @Test func testAcceptingTheOfferRegistersAndMarksItSeen() async {
+        let api = PasskeyAPIFake()
+        let defaults = makeDefaults()
+        let service = makeService(api: api, defaults: defaults)
+        let offered = Task { await service.offerIfNeeded() }
+        await settle()
+        await service.acceptOffer()
+        await offered.value
+        #expect(await api.calls == ["registrationOptions", "register"])
+        #expect(await api.registeredBodies == [Data("registration".utf8)])
+        #expect(defaults.bool(forKey: "accounts.passkeyOfferSeen"))
+        #expect(service.message == nil)
+        #expect(!service.isOffering)
+    }
+
+    @Test func testOfferSkippedWhenPasskeysUnavailable() async {
+        let defaults = makeDefaults()
+        let service = makeService(api: PasskeyAPIFake(), defaults: defaults, available: false)
+        await service.offerIfNeeded()
+        #expect(!service.isOffering)
+        #expect(!defaults.bool(forKey: "accounts.passkeyOfferSeen"))
+    }
+
+    @Test func testRegistrationFailureContinues() async {
+        let api = PasskeyAPIFake()
+        await api.setRegisterError(AccountsAPIError.rejected(statusCode: 409))
+        let service = makeService(api: api)
+        let offered = Task { await service.offerIfNeeded() }
+        await settle()
+        await service.acceptOffer()
+        await offered.value
+        #expect(service.message == "Could not save the passkey. You can add one later from your account.")
+        #expect(!service.isOffering)
+    }
+
+    @Test func testLeavingTheScreenEndsTheOfferWithoutMarkingItSeen() async {
+        let defaults = makeDefaults()
+        let service = makeService(api: PasskeyAPIFake(), defaults: defaults)
+        let offered = Task { await service.offerIfNeeded() }
+        await settle()
+        service.abandonOffer()
+        await offered.value
+        #expect(!service.isOffering)
+        #expect(!defaults.bool(forKey: "accounts.passkeyOfferSeen"))
+    }
+}

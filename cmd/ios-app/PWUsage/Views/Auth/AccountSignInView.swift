@@ -3,21 +3,38 @@ import SwiftUI
 /// The accounts sign-in screen: email and code, with a passkey shortcut when the server offers one.
 struct AccountSignInView: View {
     @StateObject private var model: EmailCodeModel
+    @ObservedObject private var passkeys: PasskeyService
     let passkeysAvailable: Bool
-    let onPasskey: () -> Void
 
-    init(model: @autoclosure @escaping () -> EmailCodeModel, passkeysAvailable: Bool, onPasskey: @escaping () -> Void) {
+    init(model: @autoclosure @escaping () -> EmailCodeModel, passkeys: PasskeyService, passkeysAvailable: Bool) {
         _model = StateObject(wrappedValue: model())
+        self.passkeys = passkeys
         self.passkeysAvailable = passkeysAvailable
-        self.onPasskey = onPasskey
     }
 
     var body: some View {
-        AccountGateScaffold(title: "Sign in", subtitle: nil) {
-            EmailCodeView(model: model, emailButtonTitle: "Continue with email")
-            if passkeysAvailable, model.step == .enterEmail {
-                Button("Sign in with a passkey", action: onPasskey)
-                    .frame(minHeight: 44)
+        if passkeys.isOffering {
+            PasskeyOfferView(
+                isWorking: passkeys.isWorking,
+                onUse: { Task { await passkeys.acceptOffer() } },
+                onNotNow: passkeys.declineOffer
+            )
+            .onDisappear { passkeys.abandonOffer() }
+        } else {
+            AccountGateScaffold(title: "Sign in", subtitle: nil) {
+                if let message = passkeys.message {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                EmailCodeView(model: model, emailButtonTitle: "Continue with email")
+                if passkeysAvailable, model.step == .enterEmail {
+                    Button("Sign in with a passkey") { Task { await passkeys.signInTapped() } }
+                        .frame(minHeight: 44)
+                        .disabled(passkeys.isWorking)
+                }
             }
         }
     }

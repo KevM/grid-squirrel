@@ -119,8 +119,8 @@ struct PWUsageRootView: View {
         case let .signIn(passkeysAvailable):
             AccountSignInView(
                 model: makeEmailCodeModel(.signIn, api: api),
-                passkeysAvailable: passkeysAvailable,
-                onPasskey: {} // Wired with passkey sign-in.
+                passkeys: model.passkeyService(api: api),
+                passkeysAvailable: passkeysAvailable
             )
         case .confirmEmail:
             ConfirmEmailView(model: makeEmailCodeModel(.confirmEmail, api: api))
@@ -131,14 +131,16 @@ struct PWUsageRootView: View {
     }
 
     private func makeEmailCodeModel(_ purpose: EmailCodeModel.Purpose, api: any AccountsAPI) -> EmailCodeModel {
-        EmailCodeModel(purpose: purpose, api: api) {
+        EmailCodeModel(purpose: purpose, api: api, onSignedIn: {
             await model.refreshGate()
             // Still on this screen's gate: the sign-in did not clear it.
             switch (purpose, model.gate) {
             case (.signIn, .signIn), (.confirmEmail, .confirmEmail): return true
             default: return false
             }
-        }
+        }, beforeGateRefresh: {
+            await model.passkeyService(api: api).offerIfNeeded()
+        })
     }
 
     private var signedOutScreen: some View {

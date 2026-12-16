@@ -253,3 +253,34 @@ struct EmailCodeModelTests {
         #expect(await api.verifiedCodes == ["111111", "222222"])
     }
 }
+
+@MainActor
+struct EmailCodeModelOfferTests {
+    private final class Order { var events: [String] = [] }
+
+    private func run(_ purpose: EmailCodeModel.Purpose) async -> [String] {
+        let order = Order()
+        let model = EmailCodeModel(
+            purpose: purpose,
+            api: AccountsAPIEmailFake(),
+            onSignedIn: {
+                order.events.append("gate")
+                return false
+            },
+            beforeGateRefresh: { order.events.append("offer") }
+        )
+        model.email = "owner@example.com"
+        await model.sendCode()
+        model.code = "123456"
+        await model.codeChanged()
+        return order.events
+    }
+
+    @Test func testSignInOffersBeforeTheGateMovesOn() async {
+        #expect(await run(.signIn) == ["offer", "gate"])
+    }
+
+    @Test func testConfirmingAnEmailNeverOffers() async {
+        #expect(await run(.confirmEmail) == ["gate"])
+    }
+}

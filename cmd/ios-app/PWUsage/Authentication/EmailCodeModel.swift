@@ -2,7 +2,8 @@ import Foundation
 import PWUsageCore
 
 /// Drives the email-and-code flow for both signing in and confirming an email. The views stay thin;
-/// a verified code hands over to `onSignedIn`, which re-reads the server's gate.
+/// a verified code hands over to `onSignedIn`, which re-reads the server's gate
+/// (after `beforeGateRefresh`, where a sign-in shows the passkey offer).
 @MainActor
 final class EmailCodeModel: ObservableObject {
     enum Purpose { case signIn, confirmEmail }
@@ -23,18 +24,21 @@ final class EmailCodeModel: ObservableObject {
     private let api: any AccountsAPI
     private let now: () -> Date
     private let onSignedIn: @MainActor () async -> Bool
+    private let beforeGateRefresh: (@MainActor () async -> Void)?
     private var lastSubmittedCode: String?
 
     init(
         purpose: Purpose,
         api: any AccountsAPI,
         now: @escaping () -> Date = Date.init,
-        onSignedIn: @escaping @MainActor () async -> Bool
+        onSignedIn: @escaping @MainActor () async -> Bool,
+        beforeGateRefresh: (@MainActor () async -> Void)? = nil
     ) {
         self.purpose = purpose
         self.api = api
         self.now = now
         self.onSignedIn = onSignedIn
+        self.beforeGateRefresh = beforeGateRefresh
     }
 
     func sendCode() async {
@@ -68,6 +72,8 @@ final class EmailCodeModel: ObservableObject {
         message = nil
         do {
             try await verify(challengeID: challengeID, code: digits)
+            // The one-time passkey offer comes before the gate moves the app on; email confirmation never offers.
+            if purpose == .signIn { await beforeGateRefresh?() }
             // The gate is read again with the new session; still seeing this screen's gate means the
             // sign-in did not take, so the owner starts over rather than facing a dead field.
             if await onSignedIn() {
