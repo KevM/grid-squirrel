@@ -100,7 +100,7 @@ export function DangerZoneSection() {
     return (
         <SectionCard className="mt-6" title="Danger zone">
             <Link tabIndex={0} href="/account-delete" prefetch={false}>
-                <Button renderAs="span" variant="danger">Delete account…</Button>
+                <Button renderAs="span" variant="danger-outline">Delete account…</Button>
             </Link>
         </SectionCard>
     );

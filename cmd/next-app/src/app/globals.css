@@ -45,6 +45,11 @@
   --color-bg-muted: var(--theme-bg-muted);
   --color-text-base: var(--theme-text-base);
 
+  /* Destructive actions use white on burgundy in both themes. */
+  --color-danger: #AB536B;
+  --color-danger-hover: #9F4C62;
+  --color-danger-light: #EBADBE;
+
   /* Individual Frosted palette colors */
   --color-frosted-blue: #587989;
   --color-frosted-gray: #A2A2A2;
