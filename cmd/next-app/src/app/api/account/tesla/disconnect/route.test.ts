@@ -62,6 +62,7 @@ describe('POST /api/account/tesla/disconnect', () => {
     it.each([
         ['disconnected', 204, 'info'],
         ['already_disconnected', 409, 'info'],
+        ['battery_saver_active', 423, 'info'],
         ['failed', 500, 'error'],
     ] as const)('reports %s without revealing account details', async (outcome, status, level) => {
         if (outcome === 'failed') disconnectTesla.mockRejectedValue(new Error('user-1'));

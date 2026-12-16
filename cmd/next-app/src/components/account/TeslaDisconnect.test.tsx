@@ -44,6 +44,17 @@ describe('TeslaDisconnect', () => {
         expect(screen.getByRole('link', { name: "Remove Grid Squirrel from Tesla’s approved apps" }).getAttribute('href')).toBe(revokeUrl);
     });
 
+    it('keeps the connection and explains a Battery Saver block', async () => {
+        request.mockResolvedValue({ status: 423 });
+        render(<TeslaDisconnect revokeUrl={revokeUrl} />);
+        click('Disconnect');
+        click('Disconnect Tesla');
+        expect((await screen.findByRole('alert')).textContent).toContain('Battery Saver');
+        expect(refresh).not.toHaveBeenCalled();
+        click('Cancel');
+        expect(screen.getByRole('button', { name: 'Disconnect' })).toBeTruthy();
+    });
+
     it.each(['server', 'network'])('allows retry after a %s failure and omits a missing revoke link', async failure => {
         if (failure === 'server') request.mockResolvedValueOnce({ status: 500 });
         else request.mockRejectedValueOnce(new Error('offline'));

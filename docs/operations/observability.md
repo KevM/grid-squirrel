@@ -350,8 +350,9 @@ For generation correlation, unique-account queries, safe cutover, and rollback, 
 ### Tesla disconnect
 
 After merge, create an Axiom monitor for `account.tesla.disconnect` with top-level
-`outcome == "failed"`. Alert on more than zero events in one hour. The other outcomes,
-`disconnected` and `already_disconnected`, both mean the browser can show success.
+`outcome == "failed"`. Alert on more than zero events in one hour. A `battery_saver_active` outcome means the
+server kept the credentials so Battery Saver can restore the reserve. Both `disconnected`
+and `already_disconnected` mean the browser can show success.
 Check the affected `User` row's `tesla_refresh_state`, `auth_status` and `tesla_disconnected_at`
 first. The event includes `['data']['connectionClient']` when available and omits account identifiers.
 

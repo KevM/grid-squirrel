@@ -16,7 +16,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     const repo = new UserRepo();
     // A failed telemetry lookup must never prevent removal of credentials.
     const connectionClient = parseTeslaAppId(await repo.getConnectionClient(user.id).catch(() => null));
-    let outcome: 'disconnected' | 'already_disconnected' | 'failed';
+    let outcome: Awaited<ReturnType<UserRepo['disconnectTesla']>> | 'failed';
     try {
         outcome = await repo.disconnectTesla(user.id);
     } catch {
@@ -25,6 +25,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     logEvent(outcome === 'failed' ? 'error' : 'info', 'account.tesla.disconnect', { outcome, connectionClient });
     flushLogEvents();
     if (outcome === 'disconnected') return new NextResponse(null, { status: 204 });
+    if (outcome === 'battery_saver_active') return json({ error: outcome }, 423);
     return json({ error: outcome }, outcome === 'already_disconnected' ? 409 : 500);
 }
 

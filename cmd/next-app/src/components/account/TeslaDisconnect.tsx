@@ -6,7 +6,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import type { TeslaConnectionView } from '@/lib/accounts/tesla-connection-view';
 import { Button } from '@/components/ui/Button';
 
-type State = 'idle' | 'confirming' | 'busy' | 'failed' | { disconnected: true; revokeUrl: string | null };
+type State = 'idle' | 'confirming' | 'busy' | 'blocked' | 'failed' | { disconnected: true; revokeUrl: string | null };
 
 interface TeslaDisconnectProps {
     revokeUrl: string | null;
@@ -29,7 +29,7 @@ export function TeslaDisconnect({ revokeUrl, status = 'connected', children }: T
             setState({ disconnected: true, revokeUrl });
             router.refresh();
         } else {
-            setState('failed');
+            setState(response?.status === 423 ? 'blocked' : 'failed');
         }
     }
 
@@ -81,6 +81,11 @@ export function TeslaDisconnect({ revokeUrl, status = 'connected', children }: T
                     <div className="space-y-4">
                         <h2 id={titleId} className="text-lg font-semibold">Disconnect Tesla?</h2>
                         <p className="text-sm">Updates from this Tesla account will stop. We’ll keep your history and settings. You can reconnect anytime.</p>
+                        {state === 'blocked' && (
+                            <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+                                Battery Saver needs this connection to restore your backup reserve. Turn off Battery Saver or wait for it to finish, then try again.
+                            </p>
+                        )}
                         {state === 'failed' && <p role="alert" className="text-sm text-red-700 dark:text-red-300">We couldn&apos;t disconnect Tesla. Try again.</p>}
                         <div className="flex flex-wrap justify-end gap-2">
                             <Button type="button" variant="outline" disabled={busy} onClick={cancel}>Cancel</Button>

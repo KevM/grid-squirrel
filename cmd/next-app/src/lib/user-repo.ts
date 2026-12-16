@@ -1,3 +1,4 @@
+import { ActiveBatterySaverError, lockBatterySaverSites } from './battery-saver-guard';
 import type { TeslaAppId } from './tesla-apps';
 import { type TeslaConnectionState, isRefreshLeaseActive, requiresTeslaReconnect, TRANSIENT_BACKOFF_MS } from './tesla-refresh-outcome';
 
@@ -246,17 +247,37 @@ export class UserRepo {
 
     // === Commands ===
     /** Invalidate the refresh attempt atomically while keeping the Tesla identity bound. */
-    async disconnectTesla(userId: string): Promise<'disconnected' | 'already_disconnected'> {
-        const result = await pool.query(`
-            UPDATE "User" SET
-                access_token = NULL, refresh_token = NULL, refresh_token_fp = NULL,
-                auth_status = 'revoked', tesla_refresh_state = 'reconnect_required',
-                tesla_refresh_attempt_id = NULL, is_refreshing = 0, refresh_lock_expires = 0,
-                tesla_credential_generation = tesla_credential_generation + 1,
-                tesla_disconnected_at = now()
-            WHERE id = $1 AND (refresh_token IS NOT NULL OR access_token IS NOT NULL)
-        `, [userId]);
-        return result.rowCount === 1 ? 'disconnected' : 'already_disconnected';
+    async disconnectTesla(userId: string): Promise<'disconnected' | 'already_disconnected' | 'battery_saver_active'> {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const connected = await client.query(`
+                SELECT id FROM "User" WHERE id = $1
+                AND (refresh_token IS NOT NULL OR access_token IS NOT NULL) FOR UPDATE
+            `, [userId]);
+            if (!connected.rowCount) {
+                await client.query('COMMIT');
+                return 'already_disconnected';
+            }
+            await lockBatterySaverSites(client, userId, [], siteMembershipEnabled());
+            await client.query(`
+                UPDATE "User" SET
+                    access_token = NULL, refresh_token = NULL, refresh_token_fp = NULL,
+                    auth_status = 'revoked', tesla_refresh_state = 'reconnect_required',
+                    tesla_refresh_attempt_id = NULL, is_refreshing = 0, refresh_lock_expires = 0,
+                    tesla_credential_generation = tesla_credential_generation + 1,
+                    tesla_disconnected_at = now()
+                WHERE id = $1
+            `, [userId]);
+            await client.query('COMMIT');
+            return 'disconnected';
+        } catch (error) {
+            await client.query('ROLLBACK');
+            if (error instanceof ActiveBatterySaverError) return 'battery_saver_active';
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 
     /**

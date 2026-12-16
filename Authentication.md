@@ -576,7 +576,10 @@ is enough to manage the account, including when it has no homes. With the switch
 `/profile` retains its existing behaviour and both `/account` and the disconnect endpoint return 404.
 
 **Disconnect Tesla** sends a same-origin, authenticated `POST /api/account/tesla/disconnect`.
-One update clears both tokens, the refresh token fingerprint, the refresh lease and attempt ID.
+The transaction locks the account and its sites before checking Battery Saver. A start in
+progress or an active session without another usable restore connection returns 423
+(`battery_saver_active`) and leaves credentials intact. Retry once the reserve is restored.
+Otherwise one update clears both tokens, the refresh token fingerprint, the refresh lease and attempt ID.
 It increments `tesla_credential_generation` so an earlier refresh cannot restore the tokens,
 sets `auth_status = 'revoked'` and `tesla_refresh_state = 'reconnect_required'`, and records
 `tesla_disconnected_at`. A successful disconnect returns 204. A repeat returns 409 without

@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { query } = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock('./db', () => ({ pool: { query } }));
+const { query, connect } = vi.hoisted(() => ({ query: vi.fn(), connect: vi.fn() }));
+vi.mock('./db', () => ({ pool: { query, connect } }));
 import { UserRepo } from './user-repo';
 
 describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('disconnect Tesla against PostgreSQL', () => {
@@ -25,6 +25,13 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('disconnect Tesla agai
             tesla_refresh_attempt_id text, tesla_refresh_retry_after bigint, is_refreshing integer,
             refresh_lock_expires bigint
         )`);
+        await pool.query(`
+            CREATE TEMP TABLE "Site" (id text, user_id text, tesla_hardware_id text);
+            CREATE TEMP TABLE "SiteMember" (site_id text, user_id text, commands_denied_at timestamptz);
+            CREATE TEMP TABLE "BatteryHold" (site_id text, status text);
+            CREATE TEMP TABLE "BatteryHoldStartClaim" (claim_key text, expires_at timestamptz);
+        `);
+        connect.mockImplementation(() => pool.connect());
         const migration = readFileSync('db-migrations/20261216081054_user_tesla_disconnected_at.sql', 'utf8');
         await pool.query(migration);
         await pool.query(migration);
@@ -37,12 +44,44 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('disconnect Tesla agai
     });
 
     beforeEach(async () => {
-        await pool.query(`TRUNCATE "User";
+        await pool.query(`TRUNCATE "User", "Site", "SiteMember", "BatteryHold", "BatteryHoldStartClaim";
+            INSERT INTO "Site" VALUES ('home', 'user-1', 'hardware-1');
             INSERT INTO "User" (id, access_token, refresh_token, refresh_token_fp, auth_status, is_active,
                 tesla_subject, connection_client, tesla_credential_generation, tesla_refresh_state,
                 tesla_refresh_attempt_id, is_refreshing, refresh_lock_expires)
             VALUES ('user-1', 'enc', 'enc', 'fp', 'active', true, 'sub-1', 'tesla:gridsquirrel',
                 3, 'in_flight', 'attempt-1', 1, 999)`);
+    });
+
+    it('preserves credentials until the only member’s reserve is restored', async () => {
+        await pool.query(`INSERT INTO "BatteryHold" VALUES ('home', 'active')`);
+        const before = await readUser();
+        expect(await repo.disconnectTesla('user-1')).toBe('battery_saver_active');
+        expect(await readUser()).toEqual(before);
+        await pool.query(`UPDATE "BatteryHold" SET status = 'restored'`);
+        expect(await repo.disconnectTesla('user-1')).toBe('disconnected');
+    });
+
+    it('blocks a live start claim and ignores expired claims', async () => {
+        await pool.query(`INSERT INTO "BatteryHoldStartClaim" VALUES ('hardware-1', now() + interval '1 minute')`);
+        expect(await repo.disconnectTesla('user-1')).toBe('battery_saver_active');
+        expect((await readUser()).refresh_token).toBe('enc');
+        await pool.query(`UPDATE "BatteryHoldStartClaim" SET expires_at = now()`);
+        expect(await repo.disconnectTesla('user-1')).toBe('disconnected');
+    });
+
+    it('allows a shared hold only with another usable restore connection', async () => {
+        vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+        await pool.query(`
+            UPDATE "Site" SET user_id = 'user-2';
+            INSERT INTO "SiteMember" VALUES ('home', 'user-1', null), ('home', 'user-2', now());
+            INSERT INTO "User" (id, is_active, refresh_token) VALUES ('user-2', true, 'other');
+            INSERT INTO "BatteryHold" VALUES ('home', 'active');
+        `);
+        expect(await repo.disconnectTesla('user-1')).toBe('battery_saver_active');
+        await pool.query(`UPDATE "SiteMember" SET commands_denied_at = null`);
+        expect(await repo.disconnectTesla('user-1')).toBe('disconnected');
+        expect(await repo.disconnectTesla('user-2')).toBe('battery_saver_active');
     });
 
     it('loads account details without reading credentials', async () => {
