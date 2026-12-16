@@ -22,8 +22,7 @@ Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after mer
 
 Code is in place (`Authentication.md` "Two Tesla apps"); these manual steps remain:
 
-- [x] `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` are set on Vercel (all environments, 2026-12-16).
-- [ ] Now that the app is partner-registered, try it on beta first: set `TESLA_CONSENT_APP=tesla:gridsquirrel` on Preview, re-run CI, and connect Tesla on beta (a Fleet API 412 "must be registered in the current region" would mean the registration did not take).
+- [x] `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` are set on Vercel (all environments, 2026-12-16). Beta consents through `tesla:gridsquirrel` since 2026-12-15 and refreshes live data through it.
 - [x] Register the Grid Squirrel app for `na` and `eu` (done 2026-12-16: `gridsquirrel.app` already serves its key; both regions answered 200). At launch follow "Domain move" below. The production login origin follows `TESLA_CONSENT_APP` (`DesignDecisions.md`), so flipping it moves the login origin with it. Until then production stays on `tesla:pwusage`.
 - [ ] Retire the old app once no `connection_client = 'tesla:pwusage'` users remain (or the rest are told to reconnect); remove its env vars and key afterwards.
 
