@@ -33,15 +33,17 @@ export function buildChallengeEmail(input: {
 }): ChallengeEmail {
     const { noun, action } = COPY[input.purpose];
     const opening = `Your Grid Squirrel ${noun} is ${input.code}.`;
-    const closing = `@${input.rpHost} #${input.code}`;
+    // SPIKE (web code autofill): SPIKE_EMAIL_CODE_BOUND_LINE=off drops the bound line to compare Safari behaviour.
+    const boundLine = process.env.SPIKE_EMAIL_CODE_BOUND_LINE !== 'off';
+    const closing = boundLine ? `@${input.rpHost} #${input.code}` : '';
 
-    const text = [opening, '', action, input.link, '', EXPIRY, '', closing].join('\n');
+    const text = [opening, '', action, input.link, '', EXPIRY, ...(boundLine ? ['', closing] : [])].join('\n');
     const html = [
         `<p>${escapeHtml(opening)}</p>`,
         `<p>${escapeHtml(action)}</p>`,
         `<p><a href="${escapeHtml(input.link)}">${escapeHtml(input.link)}</a></p>`,
         `<p>${escapeHtml(EXPIRY)}</p>`,
-        `<p>${escapeHtml(closing)}</p>`,
+        ...(boundLine ? [`<p>${escapeHtml(closing)}</p>`] : []),
     ].join('\n');
 
     return { subject: `Your Grid Squirrel ${noun} is ${input.code}`, text, html };
