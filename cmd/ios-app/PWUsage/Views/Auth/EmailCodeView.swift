@@ -73,7 +73,9 @@ struct EmailCodeView: View {
 
 extension View {
     func emailFieldStyle() -> some View {
-        padding(12)
-            .background(.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return padding(12)
+            .background(SectionTheme.secondaryGroupedBackground, in: shape)
+            .overlay(shape.strokeBorder(.separator))
     }
 }
