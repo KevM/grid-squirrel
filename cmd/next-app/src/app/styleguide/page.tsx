@@ -172,12 +172,12 @@ export default function StyleGuidePage() {
             <section id="typography" className="space-y-6 scroll-mt-24">
                 <div>
                     <H2>Typography</H2>
-                    <P className="mt-1">Use Geist Sans for web headings and body copy, Geist Mono for aligned readings and native type on iPhone.</P>
+                    <P className="mt-1">Use Geist Sans for web headings and body copy, Geist Mono for aligned readings and native type on iPhone. Keep text contrast at 4.5:1 or higher against its actual background in both modes.</P>
                 </div>
-                <div className="bg-white dark:bg-slate-900 p-8 rounded-lg border border-gray-200 dark:border-slate-800 space-y-8">
+                <div className="bg-white dark:bg-slate-900 p-5 sm:p-8 rounded-lg border border-gray-200 dark:border-slate-800 space-y-8">
                     {/* H1 */}
                     <div>
-                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-2 block">Heading 1 / text-4xl / font-bold / text-primary</span>
+                        <span className="text-sm text-gray-600 dark:text-gray-300 font-mono mb-2 block">Heading 1 / text-4xl / font-bold / text-primary</span>
                         <H1>
                             {BRAND_TAGLINE}
                         </H1>
@@ -185,7 +185,7 @@ export default function StyleGuidePage() {
 
                     {/* H2 */}
                     <div>
-                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-2 block">Heading 2 / text-2xl / font-semibold / text-gray-900</span>
+                        <span className="text-sm text-gray-600 dark:text-gray-300 font-mono mb-2 block">Heading 2 / text-2xl / font-semibold / text-gray-900 dark:text-white</span>
                         <H2>
                             Smart Shift
                         </H2>
@@ -193,7 +193,7 @@ export default function StyleGuidePage() {
 
                     {/* H3 */}
                     <div>
-                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-2 block">Heading 3 / text-lg / font-medium / text-gray-700</span>
+                        <span className="text-sm text-gray-600 dark:text-gray-300 font-mono mb-2 block">Heading 3 / text-lg / font-medium / text-gray-700 dark:text-gray-200</span>
                         <H3>
                             Run the dishwasher
                         </H3>
@@ -201,14 +201,14 @@ export default function StyleGuidePage() {
 
                     {/* Body */}
                     <div>
-                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-2 block">Body / text-base / text-gray-600</span>
+                        <span className="text-sm text-gray-600 dark:text-gray-300 font-mono mb-2 block">Body / text-base / text-gray-600 dark:text-gray-300</span>
                         <P className="max-w-2xl leading-relaxed">
                             Start at 10 PM to save about $0.30. Running the dishwasher costs an estimated $0.15 then or $0.45 now.
                         </P>
                     </div>
                     <div>
-                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-2 block">Readings / Geist Mono</span>
-                        <p className="font-mono text-xl">3.9 kW · 12.4 kWh · $6.12</p>
+                        <span className="text-sm text-gray-600 dark:text-gray-300 font-mono mb-2 block">Readings / Geist Mono</span>
+                        <p className="font-mono text-lg sm:text-xl">3.9 kW · 12.4 kWh · $6.12</p>
                     </div>
                 </div>
             </section>
@@ -224,10 +224,10 @@ export default function StyleGuidePage() {
                     <Table caption="Button variants by state" className="min-w-full text-left">
                         <thead>
                             <tr className="border-b border-gray-200 dark:border-slate-800">
-                                <th scope="col" className="pb-3 pr-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Variant</th>
-                                <th scope="col" className="pb-3 px-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Default State</th>
-                                <th scope="col" className="pb-3 px-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Hover/Focus (Simulated)</th>
-                                <th scope="col" className="pb-3 pl-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Disabled State</th>
+                                <th scope="col" className="pb-3 pr-6 font-medium text-gray-600 dark:text-gray-300 text-sm">Variant</th>
+                                <th scope="col" className="pb-3 px-6 font-medium text-gray-600 dark:text-gray-300 text-sm">Default State</th>
+                                <th scope="col" className="pb-3 px-6 font-medium text-gray-600 dark:text-gray-300 text-sm">Hover/Focus (Simulated)</th>
+                                <th scope="col" className="pb-3 pl-6 font-medium text-gray-600 dark:text-gray-300 text-sm">Disabled State</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
@@ -365,15 +365,15 @@ export default function StyleGuidePage() {
                 <div className="flex items-end gap-6 bg-white dark:bg-slate-900 p-6 rounded-lg border border-gray-200 dark:border-slate-800">
                     <div className="flex flex-col items-center gap-2">
                         <Button size="sm">Small (sm)</Button>
-                        <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">h-8 px-3</span>
+                        <span className="text-xs text-gray-600 dark:text-gray-300 font-mono">h-8 px-3</span>
                     </div>
                     <div className="flex flex-col items-center gap-2">
                         <Button size="md">Medium (md)</Button>
-                        <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">h-10 px-4</span>
+                        <span className="text-xs text-gray-600 dark:text-gray-300 font-mono">h-10 px-4</span>
                     </div>
                     <div className="flex flex-col items-center gap-2">
                         <Button size="lg">Large (lg)</Button>
-                        <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">h-12 px-8</span>
+                        <span className="text-xs text-gray-600 dark:text-gray-300 font-mono">h-12 px-8</span>
                     </div>
                 </div>
             </section>
@@ -519,7 +519,7 @@ export default function StyleGuidePage() {
                                     <Radio />
                                     <span>Option B</span>
                                 </Label>
-                                <Label className="flex items-center gap-2 cursor-not-allowed opacity-50 font-normal">
+                                <Label className="flex items-center gap-2 cursor-not-allowed font-normal">
                                     <Radio disabled />
                                     <span>Disabled</span>
                                 </Label>
@@ -655,14 +655,14 @@ export default function StyleGuidePage() {
                                 <span className="h-1.5 w-1.5 rounded-full bg-green-500 dark:bg-green-400" aria-hidden="true" />
                                 Live
                             </span>
-                            <LiveMetricChip label="Solar" value="4.2 kW" labelStyle="text" surfaceStyle="flat" valueClassName="text-amber-700 dark:text-amber-300" />
+                            <LiveMetricChip label="Solar" value="4.2 kW" labelStyle="text" surfaceStyle="flat" valueClassName="text-amber-800 dark:text-amber-300" />
                             <LiveMetricChip label="Home" value="2.8 kW" labelStyle="text" surfaceStyle="flat" valueClassName="text-blue-700 dark:text-blue-300" />
                             <LiveMetricChip
                                 label="Battery"
                                 value="73%"
                                 labelStyle="text"
                                 surfaceStyle="flat"
-                                valueClassName="text-green-700 dark:text-green-300"
+                                valueClassName="text-green-800 dark:text-green-300"
                                 trailing={(
                                     <svg className="h-3.5 w-3.5 text-green-600 dark:text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />

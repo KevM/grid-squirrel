@@ -90,6 +90,10 @@ npm run build
   [`observability.md`](../../docs/operations/observability.md)); and what an operator checks
   first when it does. Work done outside our servers (email delivery, Tesla, TRMNL) counts: log
   what came back, not just that we asked.
+- **Design system**: Before creating or changing web UI, consult [the style guide](src/app/styleguide/page.tsx)
+  at `/styleguide`. Follow its brand palettes, semantic colors, typography and component patterns.
+  Reuse shared UI components and existing color tokens. Document new reusable patterns or colors
+  in the guide in the same change. Check text contrast in both light and dark modes.
 - **User-facing copy**: follow [`docs/voice-and-terms.md`](../../docs/voice-and-terms.md).
 - **Accessibility**: every control is reachable and operable with the keyboard and has a name.
   - Use `ui/Button` (its `disabled` keeps the button focusable via `aria-disabled`) and pass
