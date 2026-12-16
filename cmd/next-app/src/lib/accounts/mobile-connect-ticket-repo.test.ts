@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 const { query } = vi.hoisted(() => ({ query: vi.fn() }));
 vi.mock('@/lib/db', () => ({ pool: { query } }));
-import { createMobileConnectTicket } from './mobile-connect-ticket-repo';
+import { createMobileConnectTicket, peekMobileConnectTicket } from './mobile-connect-ticket-repo';
 import { hashCarryoverSecret } from './session-carryover-repo';
 
 describe('createMobileConnectTicket', () => {
@@ -18,5 +18,26 @@ describe('createMobileConnectTicket', () => {
         for (const call of query.mock.calls) {
             expect(JSON.stringify(call)).not.toContain(ticket);
         }
+    });
+});
+
+describe('peekMobileConnectTicket', () => {
+    it('only reads: no UPDATE, and the raw ticket is not in the query', async () => {
+        query.mockReset();
+        query.mockResolvedValue({ rows: [{ user_id: 'u1', session_version: 2, consumed_at: null, expired: false }] });
+
+        expect(await peekMobileConnectTicket('raw-ticket')).toEqual({ ok: true, userId: 'u1', sessionVersion: 2 });
+        expect(query).toHaveBeenCalledTimes(1);
+        expect(String(query.mock.calls[0][0])).not.toMatch(/UPDATE|DELETE|INSERT/);
+        expect(JSON.stringify(query.mock.calls)).not.toContain('raw-ticket');
+    });
+    it.each([
+        [[], 'unknown'],
+        [[{ user_id: 'u1', session_version: 2, consumed_at: new Date(), expired: false }], 'used'],
+        [[{ user_id: 'u1', session_version: 2, consumed_at: null, expired: true }], 'expired'],
+    ])('reports %j as %s', async (rows, reason) => {
+        query.mockReset();
+        query.mockResolvedValue({ rows });
+        expect(await peekMobileConnectTicket('t')).toEqual({ ok: false, reason });
     });
 });

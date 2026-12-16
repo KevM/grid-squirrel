@@ -44,3 +44,20 @@ export async function claimMobileConnectTicket(ticket: string): Promise<MobileCo
     if (current.consumed_at) return { ok: false, reason: 'used' };
     return { ok: false, reason: 'expired' };
 }
+
+/**
+ * Reads a ticket without consuming it: same answer as a claim would give right now. `/login` uses it to
+ * refuse an unusable ticket early and stays reload-safe; only the Tesla callback claims.
+ */
+export async function peekMobileConnectTicket(ticket: string): Promise<MobileConnectTicketClaim> {
+    const found = await pool.query<{ user_id: string; session_version: number; consumed_at: Date | null; expired: boolean }>(
+        `SELECT user_id, session_version, consumed_at, expires_at <= now() AS expired
+         FROM "MobileConnectTicket" WHERE ticket_hash = $1`,
+        [hashCarryoverSecret(ticket)],
+    );
+    const row = found.rows[0];
+    if (!row) return { ok: false, reason: 'unknown' };
+    if (row.consumed_at) return { ok: false, reason: 'used' };
+    if (row.expired) return { ok: false, reason: 'expired' };
+    return { ok: true, userId: row.user_id, sessionVersion: row.session_version };
+}

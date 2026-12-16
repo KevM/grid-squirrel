@@ -10,9 +10,9 @@ import { isValidAppState, isValidMobileLoginParameters } from '@/lib/mobile-logi
 import { isSecureRequest } from '@/lib/request-security';
 import { consentTeslaApp, teslaAppClientId, type TeslaAppId } from '@/lib/tesla-apps';
 import { buildTeslaAuthorizeUrl } from '@/lib/tesla-authorize-url';
-import { claimMobileConnectTicket } from '@/lib/accounts/mobile-connect-ticket-repo';
+import { peekMobileConnectTicket } from '@/lib/accounts/mobile-connect-ticket-repo';
 import { UserRepo } from '@/lib/user-repo';
-import { accountFingerprint, logEvent, observeRoute } from '@/lib/observability';
+import { logEvent, observeRoute } from '@/lib/observability';
 import {
   LOGIN_ATTEMPT_SECONDS, MAX_LOGIN_ATTEMPTS, isAttemptCookie, isLoginPrefetch,
   loginAttemptCookieName, newLoginAttemptState, productionLoginRedirect, safeLoginCallback, teslaLoginBaseUrl,
@@ -91,22 +91,22 @@ async function handleGET(request: NextRequest) {
       { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': String(LOGIN_ATTEMPT_SECONDS) } });
   }
   // A signed-in app opens this sheet with a single-use ticket instead of a cookie (the sheet does not
-  // share the app's cookies). Redeemed only for a valid mobile request with the switch on; otherwise ignored.
-  let mobileConnect: { userId: string; sessionVersion: number } | undefined;
+  // share the app's cookies). Only peeked here (a reload must still work); the callback claims it and takes
+  // the account from the database. Used only for a valid mobile request with the switch on; otherwise ignored.
+  let mobileConnectTicket: string | undefined;
   const connectTicket = searchParams.get('connect_ticket');
   if (connectTicket && isMobileLogin && mobileState && accountsSignInEnabled()) {
-    const claim = await claimMobileConnectTicket(connectTicket);
+    const claim = await peekMobileConnectTicket(connectTicket);
     let rejection: 'unknown' | 'used' | 'expired' | 'stale_session' | undefined = claim.ok ? undefined : claim.reason;
     if (claim.ok) {
       const auth = await new UserRepo().getAuthState(claim.userId);
       if (!auth?.isActive || auth.sessionVersion !== claim.sessionVersion) rejection = 'stale_session';
-      else mobileConnect = { userId: claim.userId, sessionVersion: claim.sessionVersion };
+      else mobileConnectTicket = connectTicket;
     }
-    if (rejection || !mobileConnect) {
+    if (rejection || !mobileConnectTicket) {
       logEvent('warn', 'accounts.mobile-connect-ticket.rejected', { reason: rejection });
       return mobileCallbackResponse({ error: 'connect_unavailable', state: mobileState });
     }
-    logEvent('info', 'accounts.mobile-connect-ticket.redeemed', { account: accountFingerprint(mobileConnect.userId) });
   }
   const state = newLoginAttemptState(isMobileLogin);
   const nonce = crypto.randomBytes(16).toString('hex');
@@ -117,7 +117,7 @@ async function handleGET(request: NextRequest) {
     callback: safeCallback,
     teslaApp,
     ...(connectingUser ? { connectUserId: connectingUser.id } : {}),
-    ...(mobileConnect ? { connectUserId: mobileConnect.userId, connectSessionVersion: mobileConnect.sessionVersion } : {}),
+    ...(mobileConnectTicket ? { connectTicket: mobileConnectTicket } : {}),
     ...(isMobileLogin && mobileChallenge && mobileState ? {
       mobileAttemptId: crypto.randomUUID(), mobileChallenge, mobileState,
     } : {}),

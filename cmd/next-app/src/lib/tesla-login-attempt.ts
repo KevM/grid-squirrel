@@ -36,10 +36,10 @@ export interface TeslaLoginAttempt {
      */
     connectUserId?: string;
     /**
-     * A native attempt's connect ticket carries the account's session version at issue time; the callback
-     * compares it with the account's current one, as the web path does with its continuing session.
+     * A native attempt's raw connect ticket. The cookie is not signed, so it carries no account: the
+     * callback claims the ticket and takes the account and session version from the database.
      */
-    connectSessionVersion?: number;
+    connectTicket?: string;
 }
 
 export function newLoginAttemptState(mobile: boolean): string {
@@ -70,10 +70,9 @@ export function readLoginAttempt(value: string | undefined): TeslaLoginAttempt |
             || typeof attempt.expiresAt !== 'number' || !Number.isFinite(attempt.expiresAt)
             || attempt.expiresAt <= Date.now()
             || attempt.expiresAt > Date.now() + LOGIN_ATTEMPT_SECONDS * 1000) return undefined;
-        for (const key of ['callback', 'mobileAttemptId', 'mobileChallenge', 'mobileState', 'connectUserId']) {
+        for (const key of ['callback', 'mobileAttemptId', 'mobileChallenge', 'mobileState', 'connectUserId', 'connectTicket']) {
             if (attempt[key] !== undefined && typeof attempt[key] !== 'string') return undefined;
         }
-        if (attempt.connectSessionVersion !== undefined && !Number.isInteger(attempt.connectSessionVersion)) return undefined;
         // Absent means an attempt from before multi-app support; anything else must be a known app.
         const teslaApp = parseTeslaAppId(attempt.teslaApp);
         if (attempt.teslaApp !== undefined && !teslaApp) return undefined;

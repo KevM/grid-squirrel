@@ -4,6 +4,7 @@ import { foldEmptyAccount, getConnectAccountSummary, type FoldRefusal } from '@/
 import { clearConnectNotice, setConnectNotice, type ConnectNotice } from '@/lib/accounts/connect-notice-cookie';
 import { decideProviderConnect } from '@/lib/accounts/provider-connect';
 import { getCurrentSession } from '@/lib/auth-checks';
+import { claimMobileConnectTicket } from '@/lib/accounts/mobile-connect-ticket-repo';
 import { UserRepo } from '@/lib/user-repo';
 import { isSecureRequest } from '@/lib/request-security';
 import { cookies } from 'next/headers';
@@ -145,20 +146,27 @@ async function handleGET(request: NextRequest) {
     };
     const signInFor = (callback: string | undefined) =>
         `/sign-in${callback ? `?callback=${encodeURIComponent(callback)}` : ''}`;
-    // The signed-in iOS app connects Tesla through a ticket redeemed at /login (the sheet shares no cookies);
-    // the attempt then carries the account and the session version the ticket was issued for.
-    const mobileConnectVersion = accountsSignInEnabled() && hasMobileCookies && continuityHolds && connectUserId
-        ? attempt?.connectSessionVersion : undefined;
-    const mobileConnect = mobileConnectVersion !== undefined && connectUserId
-        ? { userId: connectUserId, sessionVersion: mobileConnectVersion } : undefined;
+    // The signed-in iOS app connects Tesla through a ticket that /login only checked. The attempt cookie is
+    // not signed, so it is never trusted to name an account: the claim below says whose ticket it is. Any
+    // connect field on a native attempt that cannot be honoured (no ticket, a stray account, the switch
+    // turned off) ends the sheet instead of falling through to a plain Tesla sign-in.
+    const hasMobileConnectFields = hasMobileCookies && continuityHolds
+        && (attempt?.connectTicket !== undefined || connectUserId !== undefined);
+    const mobileConnectRefused = (reason: 'unknown' | 'used' | 'expired' | 'stale_session') => {
+        logEvent('warn', 'accounts.mobile-connect-ticket.rejected', { reason });
+        clearAttempt();
+        return mobileFailure('connect_unavailable') ?? NextResponse.json({ error: 'Invalid mobile login attempt' }, { status: 401 });
+    };
+    let mobileConnect: { userId: string; sessionVersion: number } | undefined;
     let connectingFrom: Awaited<ReturnType<typeof connectingAccount>> = null;
-    if (mobileConnect) {
+    if (hasMobileConnectFields) {
+        if (!accountsSignInEnabled() || connectUserId !== undefined || !attempt?.connectTicket) return mobileConnectRefused('unknown');
+        const claim = await claimMobileConnectTicket(attempt.connectTicket);
+        if (!claim.ok) return mobileConnectRefused(claim.reason);
+        mobileConnect = { userId: claim.userId, sessionVersion: claim.sessionVersion };
         connectingFrom = await sessionBoundAccount(mobileConnect.userId, mobileConnect.sessionVersion);
-        if (!connectingFrom) {
-            logEvent('warn', 'tesla.sign-in.web-rejected', { loginId: attempt?.loginId, reason: 'session_changed' });
-            clearAttempt();
-            return mobileFailure('connect_unavailable') ?? NextResponse.json({ error: 'Invalid mobile login attempt' }, { status: 401 });
-        }
+        if (!connectingFrom) return mobileConnectRefused('stale_session');
+        logEvent('info', 'accounts.mobile-connect-ticket.redeemed', { account: accountFingerprint(mobileConnect.userId) });
     } else if (webAccounts && connectUserId) {
         connectingFrom = await connectingAccount();
         if (connectingFrom?.id !== connectUserId) return rejectWebAttempt('session_changed', '/account');
@@ -180,7 +188,7 @@ async function handleGET(request: NextRequest) {
     // The connecting session ended mid-attempt: the web returns to /account, the app is told to start over.
     const connectSessionEnded = (): NextResponse => {
         if (!mobileConnect || !mobileState) return rejectWebAttempt('session_changed', '/account');
-        logEvent('warn', 'tesla.sign-in.web-rejected', { loginId: attempt?.loginId, reason: 'session_changed' });
+        logEvent('warn', 'accounts.mobile-connect-ticket.rejected', { reason: 'stale_session' });
         clearAttempt();
         return mobileCallbackResponse({ error: 'connect_unavailable', state: mobileState });
     };

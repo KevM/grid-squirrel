@@ -4,7 +4,7 @@ import { Pool } from 'pg';
 
 const { query, connect } = vi.hoisted(() => ({ query: vi.fn(), connect: vi.fn() }));
 vi.mock('@/lib/db', () => ({ pool: { query, connect } }));
-import { claimMobileConnectTicket, createMobileConnectTicket } from './mobile-connect-ticket-repo';
+import { claimMobileConnectTicket, createMobileConnectTicket, peekMobileConnectTicket } from './mobile-connect-ticket-repo';
 import { hashCarryoverSecret } from './session-carryover-repo';
 
 // Run with npm run test:compact -- src/lib/accounts/mobile-connect-ticket-repo.postgres.test.ts.
@@ -79,6 +79,28 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('MobileConnectTicket a
 
         expect(results.filter(result => result.ok)).toHaveLength(1);
         expect(results).toContainEqual({ ok: false, reason: 'used' });
+    });
+
+    it('peeks a live ticket without consuming it', async () => {
+        const ticket = await createMobileConnectTicket({ userId: 'u1', sessionVersion: 3 });
+
+        expect(await peekMobileConnectTicket(ticket)).toEqual({ ok: true, userId: 'u1', sessionVersion: 3 });
+        expect(await peekMobileConnectTicket(ticket)).toEqual({ ok: true, userId: 'u1', sessionVersion: 3 });
+        expect((await rowOf(ticket)).consumed_at).toBeNull();
+        expect(await claimMobileConnectTicket(ticket)).toEqual({ ok: true, userId: 'u1', sessionVersion: 3 });
+    });
+
+    it('peek reports used, expired and unknown tickets', async () => {
+        const used = await createMobileConnectTicket({ userId: 'u1', sessionVersion: 1 });
+        await claimMobileConnectTicket(used);
+        const expired = await createMobileConnectTicket({ userId: 'u1', sessionVersion: 1 });
+        await pool.query(`UPDATE "MobileConnectTicket" SET expires_at = now() - interval '1 second' WHERE ticket_hash = $1`,
+            [hashCarryoverSecret(expired)]);
+
+        expect(await peekMobileConnectTicket(used)).toEqual({ ok: false, reason: 'used' });
+        expect(await peekMobileConnectTicket(expired)).toEqual({ ok: false, reason: 'expired' });
+        expect(await peekMobileConnectTicket('never-issued')).toEqual({ ok: false, reason: 'unknown' });
+        expect((await rowOf(expired)).consumed_at).toBeNull();
     });
 
     it('deletes tickets with the account', async () => {

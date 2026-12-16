@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
     getAll: vi.fn((): { name: string; value: string }[] => []),
     getCurrentUser: vi.fn(async (): Promise<{ id: string } | null> => null),
     claim: vi.fn(),
+    consume: vi.fn(),
     getAuthState: vi.fn(),
     logEvent: vi.fn(),
 }));
@@ -13,7 +14,7 @@ vi.mock('@/lib/observability', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/lib/observability')>();
     return { ...actual, logEvent: ((...args: Parameters<typeof actual.logEvent>) => { mocks.logEvent(...args); return actual.logEvent(...args); }) as typeof actual.logEvent };
 });
-vi.mock('@/lib/accounts/mobile-connect-ticket-repo', () => ({ claimMobileConnectTicket: mocks.claim }));
+vi.mock('@/lib/accounts/mobile-connect-ticket-repo', () => ({ peekMobileConnectTicket: mocks.claim, claimMobileConnectTicket: mocks.consume }));
 vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getAuthState = mocks.getAuthState; } }));
 vi.mock('next/headers', () => ({ cookies: mocks.cookies }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
@@ -242,13 +243,18 @@ describe('GET /login with a mobile connect ticket', () => {
         mocks.claim.mockResolvedValue({ ok: true, userId: 'user-1', sessionVersion: 4 });
         mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 4, roles: ['user'] });
     });
-    it("binds a mobile attempt to the ticket's account", async () => {
+    it("binds a mobile attempt to the ticket, not to an account", async () => {
         await startLogin(new NextRequest(url()));
         expect(mocks.claim).toHaveBeenCalledWith('secret-ticket-value');
-        expect(issuedAttempt().attempt).toMatchObject({ connectUserId: 'user-1', connectSessionVersion: 4, mobileState });
-        const redeemed = loggedEvents().find(event => event.name === 'accounts.mobile-connect-ticket.redeemed');
-        expect(redeemed?.fields.account).toEqual(expect.any(String));
-        expect(JSON.stringify(loggedEvents())).not.toContain('secret-ticket-value');
+        expect(issuedAttempt().attempt).toMatchObject({ connectTicket: 'secret-ticket-value', mobileState });
+        expect(issuedAttempt().attempt).not.toHaveProperty('connectUserId');
+        expect(JSON.stringify(mocks.logEvent.mock.calls)).not.toContain('secret-ticket-value');
+    });
+    it('does not consume the ticket on /login so a reload still works', async () => {
+        await startLogin(new NextRequest(url()));
+        await startLogin(new NextRequest(url()));
+        expect(mocks.consume).not.toHaveBeenCalled();
+        expect(mocks.claim).toHaveBeenCalledTimes(2);
     });
     it.each(['unknown', 'used', 'expired'] as const)(
         'refuses a used, expired or unknown ticket with connect_unavailable and never redirects to Tesla (%s)', async reason => {
@@ -277,7 +283,7 @@ describe('GET /login with a mobile connect ticket', () => {
         await startLogin(new NextRequest('http://localhost:5173/login?connect_ticket=tick'));
         expect(mocks.claim).not.toHaveBeenCalled();
         expect(issuedAttempt().attempt).toMatchObject({ connectUserId: 'web-user' });
-        expect(issuedAttempt().attempt).not.toHaveProperty('connectSessionVersion');
+        expect(issuedAttempt().attempt).not.toHaveProperty('connectTicket');
     });
     it('ignores connect_ticket when the switch is off', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');

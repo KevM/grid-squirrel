@@ -877,3 +877,8 @@ redemption and again after the Tesla exchange (and under the fold's row lock), t
 continuing-session check: signing out everywhere while the sheet is open must not let the connect finish. Refusals
 return only a reason code; the masked email of another account is never put in a URL the app receives. Do not
 replace the ticket with the app's bearer token in the URL (it would sit in browser history and logs).
+
+**The attempt cookie is unsigned, so it carries the ticket, never the account.** `/login` only peeks the ticket (reload-safe)
+and stores it; the callback claims it and reads the account and `session_version` from the database. Putting
+`connectUserId` for a native attempt in the cookie would let anyone edit it to name a victim's empty account and fold it
+into their own Tesla login. The web path is safe with a cookie-held id only because it cross-checks the live session cookie.
