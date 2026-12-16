@@ -181,7 +181,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                                 <Link
                                     tabIndex={0}
                                     href="/profile"
-                                    title="User Profile" aria-label="User Profile"
+                                    title="Account" aria-label="Account"
                                 >
                                     <Button appearance="glyph" renderAs="span" className="hover:text-blue-600 dark:hover:text-blue-400">
                                         <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
@@ -240,7 +240,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                         <Link
                             tabIndex={0}
                             href="/profile"
-                            title="User Profile" aria-label="User Profile"
+                            title="Account" aria-label="Account"
                             onClick={closeMenu}
                         >
                             <Button appearance="glyph" renderAs="span" className="hover:text-blue-600 dark:hover:text-blue-400">

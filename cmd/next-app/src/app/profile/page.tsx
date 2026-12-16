@@ -25,6 +25,8 @@ export const dynamic = 'force-dynamic';
 
 
 export default observePage('/profile', async function ProfilePage() {
+    if (accountsSignInEnabled()) redirect('/account');
+
     const reason = await resolveReauthReason();
     if (reason) {
         if (reason === 'signed-out') logSessionRejection('missing-cookie');
@@ -161,18 +163,6 @@ export default observePage('/profile', async function ProfilePage() {
 
                 </div>
             </SectionCard>
-
-            {accountsSignInEnabled() && (
-                <SectionCard
-                    className="mt-6"
-                    title="Sign-in and email"
-                    description="Change the email you sign in with."
-                >
-                    <Link tabIndex={0} href="/account" prefetch={false}>
-                        <Button renderAs="span" variant="outline">Sign-in and email</Button>
-                    </Link>
-                </SectionCard>
-            )}
 
             <SectionCard
                 className="mt-6"

@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     notFound: vi.fn(),
+    loadTeslaConnection: vi.fn(),
+    isUserAdmin: vi.fn(),
+    getDefaultSiteId: vi.fn(),
     resolveReauthReason: vi.fn(),
     getCurrentUser: vi.fn(),
     getById: vi.fn(),
@@ -22,14 +25,20 @@ vi.mock('next/headers', () => ({
 }));
 vi.mock('@/lib/accounts/passkey-repo', () => ({ listPasskeySummaries: mocks.listPasskeySummaries }));
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: mocks.resolveReauthReason }));
-vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
+vi.mock('@/lib/auth-checks', () => ({
+    getCurrentUser: mocks.getCurrentUser, isUserAdmin: mocks.isUserAdmin, getDefaultSiteId: mocks.getDefaultSiteId,
+}));
+vi.mock('@/lib/accounts/tesla-connection-view', () => ({ loadTeslaConnection: mocks.loadTeslaConnection }));
+vi.mock('@/lib/tesla-revoke-url', () => ({ teslaRevokeConsentUrl: () => 'https://example.com/revoke' }));
 vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getById = mocks.getById; } }));
 
+import { BRAND_NAME } from '@/lib/brand';
 import AccountPage, { metadata } from './page';
 
 afterEach(() => {
     cleanup();
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     vi.clearAllMocks();
 });
 
@@ -41,6 +50,63 @@ describe('/account', () => {
         mocks.getCurrentUser.mockResolvedValue({ id: 'u1' });
         mocks.host.mockReturnValue('app.example.com');
         mocks.listPasskeySummaries.mockResolvedValue([]);
+        mocks.getCookie.mockReturnValue(undefined);
+        mocks.getById.mockResolvedValue({ id: 'u1', created_at: 1700000000000 });
+        mocks.getDefaultSiteId.mockResolvedValue(null);
+        mocks.isUserAdmin.mockResolvedValue(false);
+        mocks.loadTeslaConnection.mockResolvedValue({ state: 'not_connected' });
+    });
+
+    it('shows the four sections and account controls even without sites', async () => {
+        render(await AccountPage());
+        const headings = screen.getAllByRole('heading', { name: /^(Account|Security|Connections|Danger zone)$/ });
+        expect(headings.map(node => node.textContent)).toEqual(['Account', 'Security', 'Connections', 'Danger zone']);
+        expect(screen.queryByText('Sign-in and email')).toBeNull();
+        expect(screen.getByText('Member since')).toBeTruthy();
+        expect(screen.getByText('u1')).toBeTruthy();
+        expect(screen.getByText('Signs out this browser only.')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Sign out everywhere' })).toBeTruthy();
+        expect(screen.getByRole('link', { name: 'Delete account…' }).getAttribute('href')).toBe('/account-delete');
+        expect(screen.queryByRole('link', { name: 'Admin dashboard' })).toBeNull();
+        expect(screen.getByRole('link', { name: 'Connect Tesla Powerwall' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
+        expect(screen.queryByText('Reconnect')).toBeNull();
+        expect(screen.queryByText('Disconnect')).toBeNull();
+    });
+
+    it('shows admin access and connected Tesla details with both controls', async () => {
+        mocks.isUserAdmin.mockResolvedValue(true);
+        mocks.loadTeslaConnection.mockResolvedValue({
+            state: 'connected', fullName: 'Example Owner', email: 'owner@example.com', photoUrl: null, app: 'tesla:gridsquirrel',
+        });
+        render(await AccountPage());
+        expect(screen.getByRole('link', { name: 'Admin dashboard' }).getAttribute('href')).toBe('/admin');
+        expect(screen.getByText('Example Owner')).toBeTruthy();
+        expect(screen.getByText('owner@example.com')).toBeTruthy();
+        expect(screen.getByRole('link', { name: 'Reconnect' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
+        expect(screen.getByRole('button', { name: 'Disconnect' })).toBeTruthy();
+    });
+
+    it('keeps the revoke link when the refreshed server page offers to connect again', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 204 }));
+        mocks.loadTeslaConnection.mockResolvedValueOnce({
+            state: 'connected', fullName: null, email: null, photoUrl: null, app: 'tesla:gridsquirrel',
+        });
+        const { rerender } = render(await AccountPage());
+        fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Disconnect Tesla' }));
+        await screen.findByText('Tesla disconnected.');
+        rerender(await AccountPage());
+        expect(screen.getByText('Connect Tesla Powerwall')).toBeTruthy();
+        expect(screen.getByRole('link', { name: /Also remove/ }).getAttribute('href')).toBe('https://example.com/revoke');
+    });
+
+    it('offers only reconnect when Tesla is unreachable', async () => {
+        mocks.loadTeslaConnection.mockResolvedValue({ state: 'unreachable' });
+        render(await AccountPage());
+        expect(screen.getByText("We couldn't reach Tesla.")).toBeTruthy();
+        expect(screen.getByRole('link', { name: 'Reconnect' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
+        expect(screen.queryByText('Disconnect')).toBeNull();
+        expect(screen.queryByText('Connect Tesla Powerwall')).toBeNull();
     });
 
     it('shows the refusal message from the notice cookie', async () => {
@@ -148,5 +214,6 @@ describe('/account', () => {
 });
 
 it('keeps the page out of search indexes', () => {
+    expect(metadata.title).toBe(`Account | ${BRAND_NAME}`);
     expect(metadata.robots).toEqual({ index: false, follow: false });
 });

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
     reauth: vi.fn(),
@@ -30,6 +30,9 @@ vi.mock('next/navigation', () => ({ redirect: m.redirect }));
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import ProfilePage from './page';
 
+beforeEach(() => { vi.stubEnv('ACCOUNTS_SIGN_IN', 'off'); });
+afterEach(() => { vi.unstubAllEnvs(); });
+
 describe('/profile sign-in', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -49,19 +52,7 @@ describe('/profile sign-in', () => {
     });
 });
 
-/** Every href in a rendered server-component tree. */
-function hrefs(node: unknown, found: string[] = []): string[] {
-    if (Array.isArray(node)) node.forEach(child => hrefs(child, found));
-    else if (typeof node === 'object' && node !== null && 'props' in node) {
-        const props = (node as { props: Record<string, unknown> }).props;
-        if (typeof props.href === 'string') found.push(props.href);
-        hrefs(props.children, found);
-        hrefs(props.description, found);
-    }
-    return found;
-}
-
-describe('/profile sign-in and email link', () => {
+describe('/profile routing', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         m.reauth.mockResolvedValue(null);
@@ -72,11 +63,21 @@ describe('/profile sign-in and email link', () => {
         m.isUserAdmin.mockResolvedValue(false);
     });
 
-    it('links to /account only when the switch is on', async () => {
+    it('redirects to the account page before checking sites or auth when enabled', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
-        expect(hrefs(await ProfilePage())).toContain('/account');
-        vi.stubEnv('ACCOUNTS_SIGN_IN', '');
-        expect(hrefs(await ProfilePage())).not.toContain('/account');
-        vi.unstubAllEnvs();
+        await expect(ProfilePage()).rejects.toThrow('REDIRECT:/account');
+        expect(m.reauth).not.toHaveBeenCalled();
+        expect(m.getDefaultSiteId).not.toHaveBeenCalled();
+    });
+
+    it('keeps the original profile when disabled', async () => {
+        expect(await ProfilePage()).toMatchObject({ props: { children: expect.arrayContaining([
+            expect.objectContaining({ props: expect.objectContaining({ title: 'User Profile' }) }),
+        ]) } });
+    });
+
+    it('keeps redirecting accounts without sites when disabled', async () => {
+        m.getDefaultSiteId.mockResolvedValue(null);
+        await expect(ProfilePage()).rejects.toThrow('REDIRECT:/products');
     });
 });
