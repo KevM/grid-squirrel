@@ -5,6 +5,8 @@ import PWUsageCore
 enum PasskeyError: Error, Equatable {
     case cancelled
     case failed
+    /// The server accepted the passkey but the gate still asks to sign in.
+    case notSignedIn
 }
 
 /// Shows the system passkey sheet and returns the response JSON the server verifies.
@@ -29,8 +31,11 @@ final class PasskeyService: ObservableObject {
     private let authorizer: any PasskeyAuthorizing
     private let defaults: UserDefaults
     private let passkeysAvailable: @MainActor () -> Bool
+    /// Re-reads the gate; true when it still asks to sign in or could not be read.
     private let refreshGate: @MainActor () async -> Bool
     private var offerContinuation: CheckedContinuation<Void, Never>?
+    /// Counts finished offers, so a registration that outlives its offer cannot touch what follows.
+    private var offerGeneration = 0
 
     init(
         api: any AccountsAPI,
@@ -47,12 +52,13 @@ final class PasskeyService: ObservableObject {
     }
 
     /// Options, then the system sheet, then the server's verify, then a gate read with the new session.
+    /// A gate that still asks to sign in (or cannot be read) means the sign-in did not take.
     func signIn() async throws {
         message = nil
         let options = try decode(WebAuthnJSON.AssertionOptions.self, from: await api.passkeySignInOptions())
         let response = try await authorizer.assert(options)
         try await api.verifyPasskeySignIn(response)
-        _ = await refreshGate()
+        if await refreshGate() { throw PasskeyError.notSignedIn }
     }
 
     func register() async throws {
@@ -71,6 +77,8 @@ final class PasskeyService: ObservableObject {
             try await signIn()
         } catch PasskeyError.cancelled {
             return
+        } catch PasskeyError.notSignedIn {
+            message = "Something went wrong. Try again."
         } catch {
             message = "Couldn't sign in with a passkey. Try again or continue with email."
         }
@@ -92,12 +100,18 @@ final class PasskeyService: ObservableObject {
         isWorking = true
         message = nil
         defer { isWorking = false }
+        let generation = offerGeneration
         do {
             try await register()
-            finishOffer(markSeen: true)
+            if generation == offerGeneration {
+                finishOffer(markSeen: true)
+            } else {
+                defaults.set(true, forKey: Self.offerSeenKey) // The passkey was saved even though the offer ended.
+            }
         } catch PasskeyError.cancelled {
             return // Back to the offer, no message.
         } catch {
+            guard generation == offerGeneration else { return } // The offer ended while the sheet was up.
             registrationFailed = true
             message = "Could not save the passkey. You can add one later from your account."
         }
@@ -112,8 +126,14 @@ final class PasskeyService: ObservableObject {
         finishOffer(markSeen: false)
     }
 
+    /// The session ended: nothing from it (an open offer, a message) may show on the next sign-in.
+    func reset() {
+        finishOffer(markSeen: false)
+    }
+
     private func finishOffer(markSeen: Bool) {
         if markSeen { defaults.set(true, forKey: Self.offerSeenKey) }
+        offerGeneration += 1
         isOffering = false
         registrationFailed = false
         message = nil
@@ -135,6 +155,7 @@ struct SystemPasskeyAuthorizer: PasskeyAuthorizing {
     func assert(_ options: WebAuthnJSON.AssertionOptions) async throws -> Data {
         let provider = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: options.rpId)
         let request = provider.createCredentialAssertionRequest(challenge: options.challenge)
+        request.userVerificationPreference = .required
         if !options.allowCredentialIDs.isEmpty {
             request.allowedCredentials = options.allowCredentialIDs.map {
                 ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: $0)
@@ -161,6 +182,7 @@ struct SystemPasskeyAuthorizer: PasskeyAuthorizing {
             name: options.userName,
             userID: options.userID
         )
+        request.userVerificationPreference = .required
         if !options.excludeCredentialIDs.isEmpty {
             request.excludedCredentials = options.excludeCredentialIDs.map {
                 ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: $0)

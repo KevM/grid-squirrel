@@ -31,10 +31,11 @@ struct AccountSignInView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 EmailCodeView(model: model, emailButtonTitle: "Continue with email")
+                    .disabled(passkeys.isWorking)
                 if passkeysAvailable, model.step == .enterEmail {
                     Button("Sign in with a passkey") { Task { await passkeys.signInTapped() } }
                         .frame(minHeight: 44)
-                        .disabled(passkeys.isWorking)
+                        .disabled(passkeys.isWorking || model.isWorking)
                 }
             }
         }

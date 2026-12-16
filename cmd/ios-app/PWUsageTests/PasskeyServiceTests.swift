@@ -40,6 +40,24 @@ private actor PasskeyAPIFake: AccountsAPI {
     func connectTicket() async throws -> String { "" }
 }
 
+/// A registration sheet the test answers by hand.
+@MainActor
+private final class SuspendedAuthorizer: PasskeyAuthorizing {
+    private var continuation: CheckedContinuation<Data, any Error>?
+    var isSuspended: Bool { continuation != nil }
+
+    func assert(_ options: WebAuthnJSON.AssertionOptions) async throws -> Data { Data() }
+
+    func register(_ options: WebAuthnJSON.RegistrationOptions) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation = $0 }
+    }
+
+    func answer(_ result: Result<Data, any Error>) {
+        continuation?.resume(with: result)
+        continuation = nil
+    }
+}
+
 private struct AuthorizerFake: PasskeyAuthorizing {
     var assertError: (any Error)?
     var registerError: (any Error)?
@@ -57,7 +75,11 @@ private struct AuthorizerFake: PasskeyAuthorizing {
 
 @MainActor
 struct PasskeyServiceTests {
-    private final class Counter { var refreshes = 0 }
+    private final class Counter {
+        var refreshes = 0
+        /// What the gate refresh reports: the sign-in did not take, the gate still asks to sign in.
+        var stillSignedOut = false
+    }
 
     private func makeDefaults() -> UserDefaults {
         let name = "PasskeyServiceTests-\(UUID().uuidString)"
@@ -80,7 +102,7 @@ struct PasskeyServiceTests {
             passkeysAvailable: { available },
             refreshGate: {
                 counter.refreshes += 1
-                return false
+                return counter.stillSignedOut
             }
         )
     }
@@ -213,6 +235,55 @@ struct PasskeyServiceTests {
         service.abandonOffer()
         await offered.value
         #expect(!service.isOffering)
+        #expect(!defaults.bool(forKey: "accounts.passkeyOfferSeen"))
+    }
+
+    @Test func testSignInThatLeavesTheGateOnSignInShowsTheMessage() async {
+        let counter = Counter()
+        counter.stillSignedOut = true
+        let service = makeService(api: PasskeyAPIFake(), counter: counter)
+        await service.signInTapped()
+        #expect(counter.refreshes == 1)
+        #expect(service.message == "Something went wrong. Try again.")
+        #expect(!service.isWorking)
+    }
+
+    @Test func testAbandonedOfferIgnoresALateRegistrationFailure() async throws {
+        let authorizer = SuspendedAuthorizer()
+        let service = PasskeyService(
+            api: PasskeyAPIFake(), authorizer: authorizer, defaults: makeDefaults(),
+            passkeysAvailable: { true }, refreshGate: { false }
+        )
+        let offered = Task { await service.offerIfNeeded() }
+        await settle()
+        let accepting = Task { await service.acceptOffer() }
+        try await eventually { authorizer.isSuspended }
+
+        service.abandonOffer()
+        authorizer.answer(.failure(PasskeyError.failed))
+        await accepting.value
+        await offered.value
+
+        #expect(!service.registrationFailed)
+        #expect(service.message == nil)
+        #expect(!service.isOffering)
+    }
+
+    @Test func testResetEndsAnOpenOfferAndClearsTheMessage() async {
+        let defaults = makeDefaults()
+        let service = makeService(api: PasskeyAPIFake(), authorizer: AuthorizerFake(assertError: PasskeyError.failed),
+                                  defaults: defaults)
+        await service.signInTapped()
+        #expect(service.message != nil)
+        let offered = Task { await service.offerIfNeeded() }
+        await settle()
+        #expect(service.isOffering)
+
+        service.reset()
+        await offered.value
+
+        #expect(!service.isOffering)
+        #expect(service.message == nil)
         #expect(!defaults.bool(forKey: "accounts.passkeyOfferSeen"))
     }
 }
