@@ -98,10 +98,19 @@ describe('/account', () => {
         const { rerender } = render(await AccountPage());
         fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
         fireEvent.click(screen.getByRole('button', { name: 'Disconnect Tesla' }));
-        await screen.findByText('Tesla disconnected.');
+        await screen.findByText('Tesla disconnected');
+        expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
         rerender(await AccountPage());
-        expect(screen.getByText('Connect Tesla Powerwall')).toBeTruthy();
-        expect(screen.getByRole('link', { name: /Also remove/ }).getAttribute('href')).toBe('https://example.com/revoke');
+        expect(screen.getByRole('link', { name: 'Reconnect Tesla' })).toBeTruthy();
+        expect(screen.getByRole('link', { name: /Remove Grid Squirrel/ }).getAttribute('href')).toBe('https://example.com/revoke');
+    });
+
+    it('keeps a disconnected account distinct from a first connection on a fresh visit', async () => {
+        mocks.getAccountDetails.mockResolvedValue({ id: 'u1', tesla_disconnected_at: new Date(), connection_client: 'tesla:pwusage' });
+        render(await AccountPage());
+        expect(screen.getByText('Tesla disconnected')).toBeTruthy();
+        expect(screen.getByRole('link', { name: 'Reconnect Tesla' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
+        expect(screen.getByRole('link', { name: /Remove Grid Squirrel/ })).toBeTruthy();
     });
 
     it('offers only reconnect when Tesla is unreachable', async () => {

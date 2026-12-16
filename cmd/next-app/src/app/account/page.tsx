@@ -52,12 +52,14 @@ export default observePage('/account', async function AccountPage({ searchParams
         );
     }
 
+    const app = parseTeslaAppId(user.connection_client) ?? LEGACY_TESLA_APP;
     const [isAdmin, connection] = await Promise.all([
         isUserAdmin(),
         loadTeslaConnection(user.id, {
-            connectionClient: async () => parseTeslaAppId(user.connection_client) ?? LEGACY_TESLA_APP,
+            connectionClient: async () => app,
         }),
     ]);
+    const disconnected = connection.state === 'not_connected' && Boolean(user.tesla_disconnected_at);
     const passkeys = passkeysAvailableForHost((await headers()).get('host'))
         ? (await listPasskeySummaries(user.id)).map(passkey => ({
             id: passkey.id,
@@ -81,7 +83,8 @@ export default observePage('/account', async function AccountPage({ searchParams
             <TeslaConnectionSection
                 connection={connection}
                 noticeMessage={noticeMessage}
-                revokeUrl={connection.state === 'connected' ? teslaRevokeConsentUrl(connection.app, '/account') : null}
+                disconnected={disconnected}
+                revokeUrl={connection.state === 'connected' || disconnected ? teslaRevokeConsentUrl(app, '/account') : null}
             />
             <AccountDetailsSection user={user} isAdmin={isAdmin} callback={callback} />
             <SecuritySection passkeys={passkeys} />

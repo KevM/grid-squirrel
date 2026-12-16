@@ -90,9 +90,9 @@ export class UserRepo {
     /** Account settings must stay accessible even if Tesla credentials cannot be decrypted. */
     async getAccountDetails(userId: string) {
         const result = await pool.query<Pick<User,
-            'id' | 'created_at' | 'email' | 'email_verified_at' | 'tesla_email' | 'connection_client'
+            'id' | 'created_at' | 'email' | 'email_verified_at' | 'tesla_email' | 'connection_client' | 'tesla_disconnected_at'
         >>(`
-            SELECT id, created_at, email, email_verified_at, tesla_email, connection_client
+            SELECT id, created_at, email, email_verified_at, tesla_email, connection_client, tesla_disconnected_at
             FROM "User" WHERE id = $1
         `, [userId]);
         return result.rows[0] ?? null;

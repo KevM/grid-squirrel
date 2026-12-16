@@ -48,7 +48,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('disconnect Tesla agai
     it('loads account details without reading credentials', async () => {
         expect(await repo.getAccountDetails('user-1')).toEqual({
             id: 'user-1', email: null, email_verified_at: null, tesla_email: null,
-            created_at: null, connection_client: 'tesla:gridsquirrel',
+            created_at: null, tesla_disconnected_at: null, connection_client: 'tesla:gridsquirrel',
         });
     });
 

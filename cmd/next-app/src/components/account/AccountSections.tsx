@@ -55,12 +55,12 @@ export function SecuritySection({ passkeys }: { passkeys: PasskeyRow[] | null })
 
 interface TeslaConnectionProps {
     connection: TeslaConnectionView;
+    disconnected: boolean;
     noticeMessage: string | null;
     revokeUrl: string | null;
 }
 
-export function TeslaConnectionSection({ connection, noticeMessage, revokeUrl }: TeslaConnectionProps) {
-    const needsConnection = connection.state === 'not_connected';
+export function TeslaConnectionSection({ connection, disconnected, noticeMessage, revokeUrl }: TeslaConnectionProps) {
     return (
         <SectionCard title="Connections" bodyClassName="space-y-4">
             {noticeMessage && (
@@ -69,31 +69,29 @@ export function TeslaConnectionSection({ connection, noticeMessage, revokeUrl }:
                     <AlertDescription>{noticeMessage}</AlertDescription>
                 </Alert>
             )}
-            <h4 className="font-medium">Tesla</h4>
-            {connection.state === 'connected' && (
-                <div className="flex items-center gap-3">
-                    {connection.photoUrl ? (
-                        <Image src={connection.photoUrl} alt="" width={48} height={48} className="rounded-full object-cover" />
-                    ) : (
-                        <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-bg-muted dark:bg-slate-700 text-lg">
-                            {connection.fullName?.[0] || connection.email?.[0] || 'T'}
-                        </span>
-                    )}
-                    <div className="min-w-0 break-words text-sm">
-                        <p className="font-medium">{connection.fullName}</p>
-                        <p className="break-all">{connection.email}</p>
+            <TeslaDisconnect
+                status={disconnected ? 'disconnected' : connection.state}
+                revokeUrl={revokeUrl}
+            >
+                {connection.state === 'connected' && (
+                    <div className="flex min-w-0 items-center gap-3">
+                        {connection.photoUrl ? (
+                            <Image src={connection.photoUrl} alt="" width={40} height={40} className="rounded-full object-cover" />
+                        ) : (
+                            <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-bg-muted dark:bg-slate-700">
+                                {connection.fullName?.[0] || connection.email?.[0] || 'T'}
+                            </span>
+                        )}
+                        <div className="min-w-0 text-sm">
+                            <h4 className="font-medium">Tesla Powerwall</h4>
+                            <div className="break-words text-muted-foreground">
+                                {connection.fullName && <p>{connection.fullName}</p>}
+                                {connection.email && <p className="break-all">{connection.email}</p>}
+                            </div>
+                        </div>
                     </div>
-                </div>
-            )}
-            {connection.state === 'unreachable' && <p>We couldn&apos;t reach Tesla.</p>}
-            <div className="flex flex-wrap items-center gap-3">
-                <a tabIndex={0} href="/login?callback=%2Faccount">
-                    <Button renderAs="span" variant={needsConnection ? 'primary' : 'outline'}>
-                        {needsConnection ? 'Connect Tesla Powerwall' : 'Reconnect'}
-                    </Button>
-                </a>
-                <TeslaDisconnect connected={connection.state === 'connected'} revokeUrl={revokeUrl} />
-            </div>
+                )}
+            </TeslaDisconnect>
         </SectionCard>
     );
 }
