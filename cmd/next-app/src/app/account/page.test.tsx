@@ -59,8 +59,8 @@ describe('/account', () => {
 
     it('shows the four sections and account controls even without sites', async () => {
         render(await AccountPage());
-        const headings = screen.getAllByRole('heading', { name: /^(Account|Security|Connections|Danger zone)$/ });
-        expect(headings.map(node => node.textContent)).toEqual(['Account', 'Security', 'Connections', 'Danger zone']);
+        const headings = screen.getAllByRole('heading', { name: /^(Account|Connections|Sign-in email|Security|Danger zone)$/ });
+        expect(headings.map(node => node.textContent)).toEqual(['Account', 'Connections', 'Sign-in email', 'Security', 'Danger zone']);
         expect(screen.queryByText('Sign-in and email')).toBeNull();
         expect(screen.getByText('Member since')).toBeTruthy();
         const details = screen.getByText('User ID').closest('details');

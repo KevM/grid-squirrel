@@ -19,7 +19,7 @@ interface AccountDetailsProps {
 export function AccountDetailsSection({ user, isAdmin, callback }: AccountDetailsProps) {
     const confirmedEmail = user.email_verified_at ? user.email ?? null : null;
     return (
-        <SectionCard bodyClassName="space-y-4 text-sm">
+        <SectionCard className="mt-6" bodyClassName="space-y-4 text-sm">
             <SignInEmail confirmedEmail={confirmedEmail} suggestedEmail={confirmedEmail ? null : user.tesla_email} callback={callback} />
             <div className="flex flex-wrap items-baseline justify-between gap-3 border-t border-border pt-4">
                 {user.created_at && (
@@ -62,7 +62,7 @@ interface TeslaConnectionProps {
 export function TeslaConnectionSection({ connection, noticeMessage, revokeUrl }: TeslaConnectionProps) {
     const needsConnection = connection.state === 'not_connected';
     return (
-        <SectionCard className="mt-6" title="Connections" bodyClassName="space-y-4">
+        <SectionCard title="Connections" bodyClassName="space-y-4">
             {noticeMessage && (
                 <Alert variant="danger" role="alert">
                     <AlertTitle>Tesla account not connected</AlertTitle>

@@ -78,13 +78,13 @@ export default observePage('/account', async function AccountPage({ searchParams
         <PageShell maxWidth="md">
             <PageHeader title="Account" density="compact" className="mb-6" />
 
-            <AccountDetailsSection user={user} isAdmin={isAdmin} callback={callback} />
-            <SecuritySection passkeys={passkeys} />
             <TeslaConnectionSection
                 connection={connection}
                 noticeMessage={noticeMessage}
                 revokeUrl={connection.state === 'connected' ? teslaRevokeConsentUrl(connection.app, '/account') : null}
             />
+            <AccountDetailsSection user={user} isAdmin={isAdmin} callback={callback} />
+            <SecuritySection passkeys={passkeys} />
             <DangerZoneSection />
         </PageShell>
     );
