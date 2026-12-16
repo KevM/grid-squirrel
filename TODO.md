@@ -12,7 +12,7 @@ Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after mer
 
 - [ ] After the old production deployment stops serving requests, check `SELECT count(*) FROM "User" WHERE email IS NOT NULL AND email_verified_at IS NULL`. Both email migrations run before deployment. If the count is nonzero, inspect the rows and rerun [the idempotent cleanup](cmd/next-app/db-migrations/20261214214706_user_tesla_email_rerun.sql) before enabling email sign-in.
 - [ ] Production stays off: set nothing there until piece 6. The account monitors in `docs/operations/observability.md` already exist (2026-12-16); at launch, check they start seeing events.
-- [ ] **Piece 4 (gate): Tesla stops being a sign-in.** While `ACCOUNTS_SIGN_IN` is on, the signed-out home page (`src/app/page.tsx`) and `SignInRequired` offer **Sign in with email** next to **Sign in with Tesla**. That is a stopgap: nothing yet sends an email-only account to connect Tesla. When the gate lands, those screens offer email and passkey only, and Tesla appears as **Connect Tesla** inside the gate (no or broken connection) and on the Reconnect Tesla screen (spec: "Tesla is a connection on the account", non-goal "no Sign in with Tesla").
+- [ ] **Reconnect Tesla wording.** The gate landed (#631): with `ACCOUNTS_SIGN_IN` on, the home page offers email only and Tesla is **Connect Tesla** for an account with none. The `tesla-reconnect` screen in `SignInRequired` still says "Sign in with Tesla" in its button and body; it should read **Reconnect Tesla** (spec non-goal "no Sign in with Tesla").
 
 ## Tesla disconnection and retention (2026-12-16)
 
@@ -22,8 +22,9 @@ Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after mer
 
 Code is in place (`Authentication.md` "Two Tesla apps"); these manual steps remain:
 
-- [x] `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` are set on Vercel (all environments, 2026-12-16). Beta consents through `tesla:gridsquirrel` since 2026-12-15 and refreshes live data through it.
-- [x] Register the Grid Squirrel app for `na` and `eu` (done 2026-12-16: `gridsquirrel.app` already serves its key; both regions answered 200). At launch follow "Domain move" below. The production login origin follows `TESLA_CONSENT_APP` (`DesignDecisions.md`), so flipping it moves the login origin with it. Until then production stays on `tesla:pwusage`.
+- [x] `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` are on Vercel. Beta (Preview) runs `TESLA_CONSENT_APP=tesla:gridsquirrel` since 2026-12-15, after registration (before it, every Fleet API call returned 412 "must be registered in the current region").
+- [x] Partner registration for `tesla:gridsquirrel` on `gridsquirrel.app`, `na` and `eu`: done 2026-12-15 (register 200; the lookup still answers 403). To serve the key, `gridsquirrel.app` is a proxied CNAME to Vercel and the Cloudflare redirect rule skips `/.well-known/appspecific/` and `/.well-known/acme-challenge/`; every other path still 302s to `pwusage.fm.rodeo`.
+- [ ] At launch, flip production `TESLA_CONSENT_APP=tesla:gridsquirrel` with the domain move below. The production login origin follows it (`DesignDecisions.md`). Until then production stays on `tesla:pwusage`.
 - [ ] Retire the old app once no `connection_client = 'tesla:pwusage'` users remain (or the rest are told to reconnect); remove its env vars and key afterwards.
 
 ## Domain move (piece 4b, 2026-12-15)
@@ -43,7 +44,7 @@ Beta setup (before testing the branch):
 Production launch (piece 6):
 
 - [ ] Remove the old `/profile` page, point `GlobalHeader` directly at `/account` and make the `/profile` redirect permanent.
-- [ ] Set `LEGACY_APP_URL=https://pwusage.fm.rodeo` and flip `NEXT_PUBLIC_APP_URL=https://gridsquirrel.app`, `WEBAUTHN_RP_ID=gridsquirrel.app` and `TESLA_CONSENT_APP=tesla:gridsquirrel` together (partner registration is done; see above).
+- [ ] Set `LEGACY_APP_URL=https://pwusage.fm.rodeo` and flip `NEXT_PUBLIC_APP_URL=https://gridsquirrel.app`, `WEBAUTHN_RP_ID=gridsquirrel.app` and `TESLA_CONSENT_APP=tesla:gridsquirrel` together (partner registration done first; see above).
 - [ ] Alias the production deployment to both hosts.
 - [ ] Consider hardening the session cookies with the `__Host-` prefix (needs `Secure` and `Path=/`, no `Domain`); the carry-over nonce cookie uses `path=/carry-over`, so it cannot take the prefix as is.
 - [ ] After launch, compare `accounts.carryover.issued` with `redeemed` by hand (the `nonce_mismatch` monitor exists since 2026-12-16); see `docs/operations/observability.md`.
@@ -73,7 +74,8 @@ Do before the public App Store launch.
 - [ ] **Email (Resend): create the six Axiom monitors** (`docs/operations/observability.md`) after the first week of real volume.
 - [ ] **Remove the transition copy:** delete web `TRANSITION_COPY` and iOS `Brand.Transition` once the domain move lands.
 - [ ] **Reverse the Cloudflare redirect:** the 302 from `gridsquirrel.app` / `getgridsquirrel.com` to `pwusage.fm.rodeo`
-  flips so the old address redirects to the new one.
+  flips so the old address redirects to the new one. The `gridsquirrel.app` rule (dynamic redirect phase) already passes
+  `/.well-known/appspecific/` and `/.well-known/acme-challenge/` through to Vercel; at launch, delete the rule.
 
 ## EV planner forecast lookup (2026-12-12, week-ahead solar)
 
