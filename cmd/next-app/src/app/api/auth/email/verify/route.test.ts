@@ -63,7 +63,7 @@ describe('POST /api/auth/email/verify', () => {
     it('verify with the right code sets site_auth and returns the saved callback', async () => {
         const response = await POST(post({ challengeId: ID, code: '123 456' }, 'email_callback=%2Fdashboard'));
         expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({ next: '/dashboard' });
+        expect(await response.json()).toEqual({ next: '/dashboard', offerPasskey: false });
         expect(mocks.checkAuthRateLimit).toHaveBeenCalledWith('verify_per_ip', '203.0.113.9');
         expect(mocks.consumeEmailChallenge).toHaveBeenCalledWith(ID, { kind: 'code', secret: '123456' }, 'sign_in');
         expect(mocks.accountForConfirmedEmail).toHaveBeenCalledWith(ADDRESS);
@@ -73,13 +73,13 @@ describe('POST /api/auth/email/verify', () => {
 
     it('defaults next to /account and verifies a link token', async () => {
         const response = await POST(post({ challengeId: ID, token: 'abc' }));
-        expect(await response.json()).toEqual({ next: '/account' });
+        expect(await response.json()).toEqual({ next: '/account', offerPasskey: false });
         expect(mocks.consumeEmailChallenge).toHaveBeenCalledWith(ID, { kind: 'link', secret: 'abc' }, 'sign_in');
     });
 
     it('ignores an unsafe callback cookie', async () => {
         const response = await POST(post({ challengeId: ID, code: '123456' }, 'email_callback=%2F%2Fevil.example'));
-        expect(await response.json()).toEqual({ next: '/account' });
+        expect(await response.json()).toEqual({ next: '/account', offerPasskey: false });
     });
 
     it('verify with a wrong code returns bad_secret and sets no cookie', async () => {
@@ -192,30 +192,30 @@ describe('POST /api/auth/email/verify', () => {
 
         it('sends a first-time device to the offer, carrying the callback', async () => {
             const response = await POST(post({ challengeId: ID, code: '123456' }, 'email_callback=%2Fsite%2F1%3Fa%3Db', 'app.example.com'));
-            expect(await response.json()).toEqual({ next: '/account/passkey-offer?next=' + encodeURIComponent('/site/1?a=b') });
+            expect(await response.json()).toEqual({ next: '/account/passkey-offer?next=' + encodeURIComponent('/site/1?a=b'), offerPasskey: true });
             expect(mocks.listPasskeySummaries).toHaveBeenCalledWith('u1');
         });
 
         it('defaults the offer next to /account', async () => {
             const response = await POST(post({ challengeId: ID, code: '123456' }, undefined, 'app.example.com'));
-            expect(await response.json()).toEqual({ next: '/account/passkey-offer?next=%2Faccount' });
+            expect(await response.json()).toEqual({ next: '/account/passkey-offer?next=%2Faccount', offerPasskey: true });
         });
 
         it('goes straight to next on a second visit', async () => {
             const response = await POST(post({ challengeId: ID, code: '123456' }, 'passkey_offer_seen=1', 'app.example.com'));
-            expect(await response.json()).toEqual({ next: '/account' });
+            expect(await response.json()).toEqual({ next: '/account', offerPasskey: false });
             expect(mocks.listPasskeySummaries).not.toHaveBeenCalled();
         });
 
         it('goes straight to next when the account already has a passkey', async () => {
             mocks.listPasskeySummaries.mockResolvedValue([{ id: 'p', createdAt: new Date(), lastUsedAt: null }]);
             const response = await POST(post({ challengeId: ID, code: '123456' }, undefined, 'app.example.com'));
-            expect(await response.json()).toEqual({ next: '/account' });
+            expect(await response.json()).toEqual({ next: '/account', offerPasskey: false });
         });
 
         it('makes no offer on a host without passkeys', async () => {
             const response = await POST(post({ challengeId: ID, code: '123456' }, undefined, 'beta.example.com'));
-            expect(await response.json()).toEqual({ next: '/account' });
+            expect(await response.json()).toEqual({ next: '/account', offerPasskey: false });
             expect(mocks.listPasskeySummaries).not.toHaveBeenCalled();
         });
 
@@ -223,7 +223,7 @@ describe('POST /api/auth/email/verify', () => {
             mocks.listPasskeySummaries.mockRejectedValue(new Error('db'));
             const response = await POST(post({ challengeId: ID, code: '123456' }, undefined, 'app.example.com'));
             expect(response.status).toBe(200);
-            expect(await response.json()).toEqual({ next: '/account' });
+            expect(await response.json()).toEqual({ next: '/account', offerPasskey: false });
         });
     });
 });

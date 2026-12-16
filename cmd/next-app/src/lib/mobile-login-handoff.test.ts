@@ -55,6 +55,49 @@ describe('mobile login handoff', () => {
     })).rejects.toThrow('Mobile login account not found');
   });
 
+  const input = {
+    attemptId: '9b47b05a-3f0b-498e-b604-9e43fa7df015',
+    codeChallenge: 'c'.repeat(43),
+    appState: 'd'.repeat(32),
+    userId: 'user-1',
+    siteIds: ['site-1'],
+    roles: ['user'],
+  };
+
+  it('fences the insert on an active account and the expected session version', async () => {
+    mocks.query.mockResolvedValue({ rows: [], rowCount: 1 });
+    await createMobileLoginHandoff({ ...input, expectedSessionVersion: 4 });
+    const insert = mocks.query.mock.calls[1];
+    expect(insert[0]).toContain('u.is_active = true');
+    expect(insert[0]).toMatch(/\$\d+::int IS NULL OR u\.session_version = \$\d+/);
+    expect(insert[1]).toContain(4);
+  });
+
+  it('passes no version fence for a plain sign-in', async () => {
+    mocks.query.mockResolvedValue({ rows: [], rowCount: 1 });
+    await createMobileLoginHandoff(input);
+    expect(mocks.query.mock.calls[1][1]).toContain(null);
+  });
+
+  it('throws a stale_session error when the fenced insert matches no row', async () => {
+    mocks.query.mockResolvedValue({ rows: [], rowCount: 0 });
+    await expect(createMobileLoginHandoff({ ...input, expectedSessionVersion: 4 }))
+      .rejects.toMatchObject({ code: 'stale_session' });
+  });
+
+  it('records whether the handoff may open a session with no sites', async () => {
+    mocks.query.mockResolvedValue({ rows: [], rowCount: 1 });
+    await createMobileLoginHandoff({ ...input, siteIds: [], allowNoSites: true });
+    expect(mocks.query.mock.calls[1][0]).toContain('allow_no_sites');
+    expect(mocks.query.mock.calls[1][1]).toContain(true);
+  });
+
+  it('returns allowNoSites from a consumed handoff', async () => {
+    mocks.query.mockResolvedValue({ rows: [{ user_id: 'u', site_ids: [], roles: [], session_version: 3, allow_no_sites: true }] });
+    const claims = await consumeMobileLoginHandoff({ attemptId: input.attemptId, code: 'e'.repeat(43), verifier: 'f'.repeat(43), appState: input.appState });
+    expect(claims).toMatchObject({ allowNoSites: true });
+  });
+
   it('consumes a matching unexpired attempt in one atomic update', async () => {
     mocks.query.mockResolvedValue({ rows: [{ user_id: 'user-1', site_ids: ['site-1'], roles: ['user'], session_version: 3 }] });
     const result = await consumeMobileLoginHandoff({
@@ -64,7 +107,7 @@ describe('mobile login handoff', () => {
       appState: 'd'.repeat(32),
     });
 
-    expect(result).toEqual({ userId: 'user-1', siteIds: ['site-1'], roles: ['user'], sessionVersion: 3 });
+    expect(result).toEqual({ userId: 'user-1', siteIds: ['site-1'], roles: ['user'], sessionVersion: 3, allowNoSites: false });
     expect(mocks.query).toHaveBeenCalledTimes(1);
     expect(mocks.query.mock.calls[0][0]).toContain('h.session_version = u.session_version');
     expect(mocks.query.mock.calls[0][0]).toContain('UPDATE "MobileLoginHandoff"');

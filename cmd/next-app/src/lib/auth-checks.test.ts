@@ -34,7 +34,7 @@ vi.mock('./site-repo', () => ({
 }));
 
 import { withRequestContext } from './request-context';
-import { getCurrentSession, getCurrentUser, verifySiteAccess, getAuthorizedSiteIds, getAuthorizedSites, isUserAdmin, hasValidSession } from './auth-checks';
+import { getContinuingSession, getCurrentSession, getCurrentUser, verifySiteAccess, getAuthorizedSiteIds, getAuthorizedSites, isUserAdmin, hasValidSession } from './auth-checks';
 
 describe('getAuthorizedSites', () => {
     beforeEach(() => {
@@ -109,6 +109,22 @@ describe('auth-checks.ts', () => {
         mocks.verifySiteToken.mockReturnValue({ sub: 'user-1', sites: ['site-1'], roles: ['user'], sv: 0, orig_iat: 900 });
         expect(await getCurrentUser()).toBeNull();
         expect(mocks.logSessionRejection).toHaveBeenCalledWith('revoked-session', 'user-1');
+    });
+
+    it('passes verified session identity to mobile connect only when complete and live', async () => {
+        const token = { sub: 'user-1', sites: [], roles: ['user'], sv: 4, orig_iat: 900 };
+        mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 4, roles: ['user'] });
+        mocks.verifySiteToken.mockReturnValue(token);
+        expect(await getContinuingSession()).toBeNull();
+        const revoked = vi.spyOn(await import('./session-revocation-repo'), 'isSessionRevoked').mockResolvedValue(false);
+        try {
+            mocks.verifySiteToken.mockReturnValue({ ...token, sid: 'sid' });
+            expect(await getContinuingSession()).toEqual({ userId: 'user-1', sessionVersion: 4, sessionId: 'sid', originalIat: 900 });
+            revoked.mockResolvedValue(true);
+            expect(await getContinuingSession()).toBeNull();
+        } finally {
+            revoked.mockRestore();
+        }
     });
 
     it('getCurrentSession returns the session_version the session was validated at', async () => {

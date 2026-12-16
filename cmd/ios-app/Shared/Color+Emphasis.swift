@@ -10,8 +10,19 @@ extension Color {
 extension View {
     /// The primary action style, with a label that stays readable on the emphasis fill in dark mode.
     func emphasisProminentButton() -> some View {
-        buttonStyle(.borderedProminent)
+        modifier(EmphasisProminentButton())
+    }
+}
+
+/// Disabled, the system swaps the emphasis fill for a gray one, so the dark-mode `onEmphasis` label
+/// would vanish into it; a disabled button takes the secondary label instead.
+private struct EmphasisProminentButton: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content
+            .buttonStyle(.borderedProminent)
             .tint(.emphasis)
-            .foregroundStyle(Color.onEmphasis)
+            .foregroundStyle(isEnabled ? Color.onEmphasis : Color.secondary)
     }
 }

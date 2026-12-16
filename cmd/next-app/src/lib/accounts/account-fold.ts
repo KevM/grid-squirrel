@@ -1,3 +1,4 @@
+import { isSessionLive, type SessionIdentity } from '../session-revocation-repo';
 import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
 import { normalizeEmailAddress } from '@/lib/email/email-config';
@@ -6,7 +7,7 @@ import { beginTransaction, tryRollback } from '@/lib/pg-transaction';
 import type { ConnectAccountSummary } from './provider-connect';
 
 export type FoldRefusal = 'not_empty' | 'claimed' | 'inactive' | 'missing' | 'stale_session' | 'email_changed';
-export type FoldResult = { ok: true } | { ok: false; reason: FoldRefusal };
+export type FoldResult = { ok: true; targetSessionVersion: number } | { ok: false; reason: FoldRefusal };
 
 export interface FoldInput {
     from: string;
@@ -15,6 +16,7 @@ export interface FoldInput {
     expectedIntoSessionVersion?: number;
     /** Refuse with `stale_session` unless `from`'s session_version still equals this (under the lock). */
     expectedFromSessionVersion?: number;
+    sourceSession?: SessionIdentity;
     /** Refuse with `email_changed` unless `from` still holds this address (under the lock). */
     expectedFromEmail?: string;
 }
@@ -116,7 +118,8 @@ async function foldLocked(client: PoolClient, input: FoldInput): Promise<FoldRes
     // The caller passes the version of the session it acts for (`into`'s for an email confirmation,
     // `from`'s for a Tesla connect), so a sign out everywhere that lands first stops the fold instead
     // of racing it. An email confirmation also passes the address it proved, which `from` must still hold.
-    const stale = (target && expectedIntoSessionVersion !== undefined && target.session_version !== expectedIntoSessionVersion)
+    const stale = (input.sourceSession && !await isSessionLive(input.sourceSession, client))
+        || (target && expectedIntoSessionVersion !== undefined && target.session_version !== expectedIntoSessionVersion)
         || (source && expectedFromSessionVersion !== undefined && source.session_version !== expectedFromSessionVersion);
     const emailChanged = source && expectedFromEmail !== undefined
         && normalizeEmailAddress(source.email ?? '') !== normalizeEmailAddress(expectedFromEmail);
@@ -133,7 +136,7 @@ async function foldLocked(client: PoolClient, input: FoldInput): Promise<FoldRes
     await client.query('UPDATE "Passkey" SET user_id = $2 WHERE user_id = $1', [from, into]);
     await client.query('DELETE FROM "User" WHERE id = $1', [from]);
     await client.query('COMMIT');
-    return { ok: true };
+    return { ok: true, targetSessionVersion: target.session_version };
 }
 
 function refusalFor(source: SummaryRow | undefined, target: SummaryRow | undefined): FoldRefusal | null {

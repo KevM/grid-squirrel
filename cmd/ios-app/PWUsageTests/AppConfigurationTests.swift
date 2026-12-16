@@ -152,8 +152,13 @@ struct AppConfigurationTests {
         )
 
         #expect(configuration.apiOrigin == AppConfiguration.debugFallbackAPIOrigin)
-        #expect(configuration.apiOrigin.host == "pwusagebeta.fm.rodeo")
+        #expect(configuration.apiOrigin.host == "beta.gridsquirrel.app")
         #expect(configuration.initializationError != nil)
+    }
+
+    @Test("The Debug fallback is the beta Grid Squirrel host")
+    func debugFallbackIsBetaGridSquirrel() {
+        #expect(AppConfiguration.debugFallbackAPIOrigin.absoluteString == "https://beta.gridsquirrel.app")
     }
 
     @Test("Release throws rather than defaulting when the origin is invalid")

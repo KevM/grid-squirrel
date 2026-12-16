@@ -214,7 +214,9 @@ struct AppTabView: View {
                          solarHealth: coordinator.solarLayoutStatus == .disabled
                              ? nil : model.demoSolarHealth,
                          trmnl: TrmnlSettingsAccess(api: model.api),
-                         connections: connectionsAccess)
+                         connections: connectionsAccess,
+                         accountURL: AccountSettingsPresentation.accountURL(
+                             accountsOn: model.accountsSignIn, isDemo: model.isDemo, apiOrigin: model.apiOrigin))
         }
     }
 

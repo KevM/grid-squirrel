@@ -28,16 +28,22 @@ final class DemoModeController: ObservableObject {
 struct DemoModeActions {
     let start: () -> Void
     let exit: () -> Void
-    /// Leaves the demo, then starts the real Tesla sign-in.
+    let signInTitle: String
+    /// The real model resumes at its account gate or starts the legacy Tesla flow.
     let exitAndSignIn: () -> Void
 
     @MainActor
-    init(controller: DemoModeController, signIn: @escaping @MainActor () async -> Void) {
+    init(
+        controller: DemoModeController,
+        accountsSignIn: Bool = false,
+        signIn: @escaping @MainActor () async -> Void
+    ) {
+        signInTitle = accountsSignIn ? "Sign in" : SignInPresentation.signIn.buttonTitle
         start = { controller.start() }
         exit = { controller.exit() }
         exitAndSignIn = {
             controller.exit()
-            Task { await signIn() }
+            if !accountsSignIn { Task { await signIn() } }
         }
     }
 }

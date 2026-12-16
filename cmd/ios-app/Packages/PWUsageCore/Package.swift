@@ -18,6 +18,7 @@ let package = Package(
             name: "PWUsageCore",
             // Each domain folder's README guides contributors; list a new domain's here too.
             exclude: [
+                "Accounts/README.md",
                 "BatteryHold/README.md",
                 "BillPricing/README.md",
                 "DayChart/README.md",

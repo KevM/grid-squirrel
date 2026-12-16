@@ -43,6 +43,7 @@ extension PWUsageAppModel {
         batteryHoldNavigationMessage = nil
         screenState = .signedOut
         signInMessage = nil
+        passkeys?.reset()
         teardownCoordinator()
         await EvChargeNotificationScheduler.shared.clearAllNotifications()
         var cleanupFailed = false
@@ -56,6 +57,7 @@ extension PWUsageAppModel {
         screenState = .signedOut
         solarCleanupPending = cleanupFailed
         signInMessage = cleanupFailed ? "Could not clear local solar forecast data. Try again." : nil
+        await routeToAccountSignInIfNeeded()
     }
 
     private func clearSignedInState() async {
@@ -74,7 +76,7 @@ extension PWUsageAppModel {
         await invalidateSession(message: "Your session expired. Sign in to continue.")
     }
 
-    func invalidateSession(message: String?) async {
+    func invalidateSession(message: String?, refreshStatus: Bool = true) async {
         guard !isSigningOut else { return }
         teardownCoordinator()
         await EvChargeNotificationScheduler.shared.clearAllNotifications()
@@ -87,10 +89,12 @@ extension PWUsageAppModel {
         }
         await clearSignedInState()
         screenState = .signedOut
+        passkeys?.reset()
         solarCleanupPending = cleanupFailed
         signInMessage = cleanupFailed
             ? "Could not clear local solar forecast data. Try again."
             : message
+        if refreshStatus { await routeToAccountSignInIfNeeded() }
     }
 
     /// The coordinator must not outlive the session. `authenticationInvalidated`

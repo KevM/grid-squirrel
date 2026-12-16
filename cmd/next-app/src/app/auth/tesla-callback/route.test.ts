@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
     getCurrentSession: vi.fn(async () => null as { id: string; sessionVersion: number } | null),
     getConnectAccountSummary: vi.fn(),
     foldEmptyAccount: vi.fn(),
+    claimTicket: vi.fn(),
+    live: vi.fn(async () => true),
     createMobileLoginHandoff: vi.fn(async () => ({ code: 'opaque-handoff-code', attemptId: '9b47b05a-3f0b-498e-b604-9e43fa7df015' })),
 }));
 
@@ -59,6 +61,9 @@ vi.mock('@/lib/accounts/account-fold', () => ({
     getConnectAccountSummary: mocks.getConnectAccountSummary,
     foldEmptyAccount: mocks.foldEmptyAccount,
 }));
+
+vi.mock('@/lib/session-revocation-repo', () => ({ isSessionLive: mocks.live }));
+vi.mock('@/lib/accounts/mobile-connect-ticket-repo', () => ({ claimMobileConnectTicket: mocks.claimTicket }));
 
 vi.mock('@/lib/site-repo', () => ({
     SiteRepo: class {
@@ -586,7 +591,7 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
     it('switch on, signed in empty, new Tesla login: folds into the new account and issues a session for it', async () => {
         signedInAs('empty-h');
         mocks.getConnectAccountSummary.mockImplementation(async (id: string) => summary(id));
-        mocks.foldEmptyAccount.mockResolvedValue({ ok: true });
+        mocks.foldEmptyAccount.mockResolvedValue({ ok: true, targetSessionVersion: 9 });
         mocks.handleTeslaCallback.mockResolvedValue(success('tesla-l'));
         await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
         expect(mocks.handleTeslaCallback).toHaveBeenCalledWith(expect.objectContaining({ createAccount: true }));
@@ -1050,5 +1055,224 @@ describe('overlapping login attempts', () => {
             const response = await GET(new NextRequest('https://pwusagebeta.fm.rodeo/auth/tesla-callback?code=abc&state=xyz'));
             expect(response.headers.get('location')).toBe('https://pwusage.fm.rodeo/auth/tesla-callback?code=abc&state=xyz');
         });
+    });
+});
+
+describe('GET /auth/tesla-callback connecting from the signed-in app', () => {
+    const summary = (id: string, over: Record<string, unknown> = {}) => ({ id, isActive: true, confirmedEmail: null, isEmpty: true, ...over });
+    const STATE = `v2.m.${'c'.repeat(32)}`;
+    const MOBILE_STATE = 'B'.repeat(32);
+    const request = () => new NextRequest(`http://localhost:5173/auth/tesla-callback?code=abc&state=${STATE}`);
+    const attemptCookie = (fields: Record<string, unknown>) => {
+        const value = JSON.stringify({
+            nonce: 'b'.repeat(32), loginId: '00000000-0000-4000-8000-000000000000', expiresAt: Date.now() + 60_000,
+            mobileAttemptId: '9b47b05a-3f0b-498e-b604-9e43fa7df015', mobileChallenge: 'A'.repeat(43), mobileState: MOBILE_STATE,
+            ...fields,
+        });
+        mocks.getCookie.mockImplementation((name: string) => name === loginAttemptCookieName(STATE) ? { value } : undefined);
+    };
+    // The cookie names only the ticket; the claim says whose it is.
+    const withMobileAttempt = (userId: string, sessionVersion = 4) => {
+        attemptCookie({ connectTicket: 'raw-ticket' });
+        mocks.claimTicket.mockResolvedValue({ ok: true, userId, sessionVersion, sessionId: 'sid', originalIat: 123 });
+    };
+    const success = (userId: string) => ({ status: 'success', siteIds: ['site-1'], roles: ['user'], userId });
+    const location = (response: Response) => new URL(response.headers.get('location') ?? '');
+    const accountIs = (id: string, over: Record<string, unknown> = {}) => {
+        mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 4, roles: ['user'] });
+        mocks.getConnectAccountSummary.mockImplementation(async (userId: string) => userId === id ? summary(id, over) : null);
+    };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'client-123');
+        vi.stubEnv('TESLA_OAUTH_SECRET', 'secret-123');
+        mocks.cookies.mockResolvedValue({ get: mocks.getCookie, set: mocks.cookieSet, delete: mocks.cookieDelete });
+        mocks.getCurrentSession.mockResolvedValue(null);
+    });
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        mocks.getCookie.mockReset();
+    });
+
+    it("connects the ticket's account and hands off its session", async () => {
+        withMobileAttempt('user-1');
+        accountIs('user-1', { isEmpty: false });
+        mocks.handleTeslaCallback.mockResolvedValue(success('user-1'));
+        const response = await GET(request());
+        expect(mocks.handleTeslaCallback).toHaveBeenCalledWith(expect.objectContaining({ createAccount: false }));
+        expect(mocks.foldEmptyAccount).not.toHaveBeenCalled();
+        expect(mocks.createMobileLoginHandoff).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1', appState: MOBILE_STATE }));
+        expect(location(response).protocol).toBe('pwusage:');
+        expect(location(response).searchParams.get('code')).toBe('opaque-handoff-code');
+        expect(location(response).searchParams.get('state')).toBe(MOBILE_STATE);
+        expect(mocks.cookieSet).not.toHaveBeenCalledWith('connect_notice', expect.anything(), expect.anything());
+        expect(mocks.redirect).not.toHaveBeenCalled();
+    });
+
+    it('folds an empty ticket account into the Tesla account and hands off the fold target', async () => {
+        withMobileAttempt('empty-h');
+        mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 4, roles: ['user'] });
+        mocks.getConnectAccountSummary.mockImplementation(async (id: string) => summary(id));
+        mocks.foldEmptyAccount.mockResolvedValue({ ok: true, targetSessionVersion: 9 });
+        mocks.handleTeslaCallback.mockResolvedValue(success('tesla-l'));
+        const response = await GET(request());
+        expect(mocks.handleTeslaCallback).toHaveBeenCalledWith(expect.objectContaining({ createAccount: true }));
+        expect(mocks.foldEmptyAccount).toHaveBeenCalledWith({
+            from: 'empty-h', into: 'tesla-l', expectedFromSessionVersion: 4, sourceSession: { sessionId: 'sid', originalIat: 123 },
+        });
+        expect(mocks.createMobileLoginHandoff).toHaveBeenCalledWith(expect.objectContaining({ userId: 'tesla-l' }));
+        expect(location(response).searchParams.get('code')).toBe('opaque-handoff-code');
+    });
+
+    it('fences a same-account reconnect handoff on the ticket session version', async () => {
+        withMobileAttempt('user-1');
+        accountIs('user-1', { isEmpty: false });
+        mocks.handleTeslaCallback.mockResolvedValue(success('user-1'));
+        await GET(request());
+        expect(mocks.createMobileLoginHandoff).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1', expectedSessionVersion: 4, allowNoSites: true, continuation: { sessionId: 'sid', originalIat: 123 } }));
+    });
+
+    it('uses the locked target version and a fresh session for a fold', async () => {
+        withMobileAttempt('empty-h');
+        mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 4, roles: ['user'] });
+        mocks.getConnectAccountSummary.mockImplementation(async (id: string) => summary(id));
+        mocks.foldEmptyAccount.mockResolvedValue({ ok: true, targetSessionVersion: 9 });
+        mocks.handleTeslaCallback.mockResolvedValue(success('tesla-l'));
+        await GET(request());
+        expect(mocks.createMobileLoginHandoff).toHaveBeenCalledWith(expect.objectContaining({
+            userId: 'tesla-l', expectedSessionVersion: 9,
+        }));
+        expect(mocks.createMobileLoginHandoff).not.toHaveBeenCalledWith(expect.objectContaining({ continuation: expect.anything() }));
+    });
+
+    it('ends the connect when the account signed out everywhere before the handoff was written', async () => {
+        withMobileAttempt('user-1');
+        accountIs('user-1', { isEmpty: false });
+        mocks.handleTeslaCallback.mockResolvedValue(success('user-1'));
+        mocks.createMobileLoginHandoff.mockRejectedValueOnce(Object.assign(new Error('stale'), { code: 'stale_session' }));
+        const response = await GET(request());
+        expect(location(response).searchParams.get('error')).toBe('connect_unavailable');
+        expect(location(response).searchParams.get('code')).toBeNull();
+    });
+
+    it('hands off a zero-site fold target so the app lands on no sites as that account', async () => {
+        withMobileAttempt('empty-h');
+        mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 4, roles: ['user'] });
+        mocks.getConnectAccountSummary.mockImplementation(async (id: string) => summary(id));
+        mocks.foldEmptyAccount.mockResolvedValue({ ok: true, targetSessionVersion: 9 });
+        mocks.handleTeslaCallback.mockResolvedValue({ status: 'success', siteIds: [], roles: ['user'], userId: 'tesla-l' });
+        const response = await GET(request());
+        expect(location(response).searchParams.get('error')).toBeNull();
+        expect(location(response).searchParams.get('code')).toBe('opaque-handoff-code');
+        expect(mocks.createMobileLoginHandoff).toHaveBeenCalledWith(expect.objectContaining({ userId: 'tesla-l', siteIds: [], allowNoSites: true }));
+    });
+
+    it('returns connect_refused with the reason when the Tesla login belongs to another confirmed account', async () => {
+        withMobileAttempt('empty-h');
+        mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 4, roles: ['user'] });
+        mocks.getConnectAccountSummary.mockImplementation(async (id: string) =>
+            id === 'empty-h' ? summary(id) : summary(id, { confirmedEmail: 'jane@example.com', isEmpty: false }));
+        mocks.handleTeslaCallback.mockResolvedValue(success('owner-l'));
+        const response = await GET(request());
+        expect(location(response).searchParams.get('error')).toBe('connect_refused');
+        expect(location(response).searchParams.get('reason')).toBe('owned_by_confirmed_account');
+        expect(location(response).searchParams.get('state')).toBe(MOBILE_STATE);
+        expect(location(response).toString()).not.toContain('example.com');
+        expect(mocks.foldEmptyAccount).not.toHaveBeenCalled();
+        expect(mocks.createMobileLoginHandoff).not.toHaveBeenCalled();
+        expect(mocks.cookieSet).not.toHaveBeenCalledWith('connect_notice', expect.anything(), expect.anything());
+    });
+
+    it('returns connect_refused when a non-empty ticket account meets a Tesla login with no account', async () => {
+        withMobileAttempt('user-1');
+        accountIs('user-1', { isEmpty: false });
+        mocks.handleTeslaCallback.mockResolvedValue({ status: 'no-account' });
+        const response = await GET(request());
+        expect(location(response).searchParams.get('reason')).toBe('signed_in_account_not_empty');
+        expect(mocks.createMobileLoginHandoff).not.toHaveBeenCalled();
+    });
+
+    it('rejects a local logout during the Tesla exchange before connecting', async () => {
+        withMobileAttempt('user-1');
+        accountIs('user-1', { isEmpty: false });
+        mocks.handleTeslaCallback.mockResolvedValue(success('user-1'));
+        mocks.live.mockResolvedValueOnce(false);
+        const response = await GET(request());
+        expect(location(response).searchParams.get('error')).toBe('connect_unavailable');
+        expect(mocks.createMobileLoginHandoff).not.toHaveBeenCalled();
+        expect(mocks.foldEmptyAccount).not.toHaveBeenCalled();
+    });
+
+    it('refuses when the account signed out everywhere during the Tesla exchange', async () => {
+        withMobileAttempt('user-1');
+        accountIs('user-1', { isEmpty: false });
+        mocks.getAuthState.mockResolvedValueOnce({ isActive: true, sessionVersion: 4, roles: ['user'] })
+            .mockResolvedValue({ isActive: true, sessionVersion: 5, roles: ['user'] });
+        mocks.handleTeslaCallback.mockResolvedValue(success('user-1'));
+        const response = await GET(request());
+        expect(location(response).searchParams.get('error')).toBe('connect_unavailable');
+        expect(mocks.createMobileLoginHandoff).not.toHaveBeenCalled();
+    });
+
+    it('refuses a fold whose account signed out everywhere before the fold landed', async () => {
+        withMobileAttempt('empty-h');
+        mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 4, roles: ['user'] });
+        mocks.getConnectAccountSummary.mockImplementation(async (id: string) => summary(id));
+        mocks.foldEmptyAccount.mockResolvedValue({ ok: false, reason: 'stale_session' });
+        mocks.handleTeslaCallback.mockResolvedValue(success('tesla-l'));
+        const response = await GET(request());
+        expect(location(response).searchParams.get('error')).toBe('connect_unavailable');
+        expect(mocks.createMobileLoginHandoff).not.toHaveBeenCalled();
+    });
+
+    it('refuses before the Tesla exchange when the ticket account is already stale', async () => {
+        withMobileAttempt('user-1', 3);
+        accountIs('user-1');
+        const response = await GET(request());
+        expect(location(response).searchParams.get('error')).toBe('connect_unavailable');
+        expect(mocks.handleTeslaCallback).not.toHaveBeenCalled();
+    });
+
+    it('refuses a forged mobile attempt that names an account without a ticket', async () => {
+        attemptCookie({ connectUserId: 'empty-h', connectSessionVersion: 4 });
+        mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 4, roles: ['user'] });
+        mocks.getConnectAccountSummary.mockImplementation(async (id: string) => summary(id));
+        mocks.handleTeslaCallback.mockResolvedValue(success('attacker-l'));
+        const response = await GET(request());
+        expect(location(response).searchParams.get('error')).toBe('connect_unavailable');
+        expect(mocks.handleTeslaCallback).not.toHaveBeenCalled();
+        expect(mocks.foldEmptyAccount).not.toHaveBeenCalled();
+        expect(mocks.createMobileLoginHandoff).not.toHaveBeenCalled();
+    });
+
+    it('refuses when the ticket was already claimed at callback', async () => {
+        attemptCookie({ connectTicket: 'raw-ticket' });
+        mocks.claimTicket.mockResolvedValue({ ok: false, reason: 'used' });
+        const response = await GET(request());
+        expect(location(response).searchParams.get('error')).toBe('connect_unavailable');
+        expect(mocks.handleTeslaCallback).not.toHaveBeenCalled();
+        expect(mocks.createMobileLoginHandoff).not.toHaveBeenCalled();
+    });
+
+    it('refuses a connect attempt after the switch was turned off', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
+        withMobileAttempt('user-1');
+        accountIs('user-1', { isEmpty: false });
+        mocks.handleTeslaCallback.mockResolvedValue(success('user-1'));
+        const response = await GET(request());
+        expect(location(response).searchParams.get('error')).toBe('connect_unavailable');
+        expect(mocks.handleTeslaCallback).not.toHaveBeenCalled();
+        expect(mocks.createMobileLoginHandoff).not.toHaveBeenCalled();
+    });
+
+    it('claims the ticket once at callback and logs it as redeemed', async () => {
+        withMobileAttempt('user-1');
+        accountIs('user-1', { isEmpty: false });
+        mocks.handleTeslaCallback.mockResolvedValue(success('user-1'));
+        await GET(request());
+        expect(mocks.claimTicket).toHaveBeenCalledTimes(1);
+        expect(mocks.claimTicket).toHaveBeenCalledWith('raw-ticket');
     });
 });

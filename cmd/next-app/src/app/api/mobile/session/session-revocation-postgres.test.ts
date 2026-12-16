@@ -4,13 +4,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { NextRequest } from 'next/server';
 import { Client } from 'pg';
 
-const local = vi.hoisted(() => ({ client: undefined as unknown as import('pg').Client }));
+const local = vi.hoisted(() => ({ client: undefined as unknown as import('pg').Client, sites: [{ id: 'site-1' }] as { id: string }[] }));
 vi.mock('@/lib/db', async importOriginal => ({
     ...await importOriginal<typeof import('@/lib/db')>(),
     pool: { query: (sql: string, values?: unknown[]) => local.client.query(sql, values) },
 }));
 // Site membership is not under test: the account keeps its one site throughout.
-vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSitesForUser = async () => [{ id: 'site-1' }]; } }));
+vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSitesForUser = async () => local.sites; } }));
 
 import { POST as exchangeSession } from './route';
 import { createCodeChallenge, createMobileLoginHandoff } from '@/lib/mobile-login-handoff';
@@ -23,11 +23,11 @@ interface Attempt { attemptId: string; code: string; verifier: string; state: st
 // The runner creates a private local cluster; no .env or production DB is used.
 describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('mobile handoff revocation against PostgreSQL', () => {
     /** The native app's half of a login: PKCE material, then the callback's handoff. */
-    const startLogin = async (): Promise<Attempt> => {
+    const startLogin = async (continuation?: { sessionId: string; originalIat: number }): Promise<Attempt> => {
         const verifier = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '');
         const state = 'S'.repeat(32);
         const { code, attemptId } = await createMobileLoginHandoff({
-            attemptId: randomUUID(), codeChallenge: createCodeChallenge(verifier), appState: state,
+            attemptId: randomUUID(), codeChallenge: createCodeChallenge(verifier), appState: state, continuation,
             userId: 'user-1', siteIds: ['site-1'], roles: ['user'],
         });
         return { attemptId, code, verifier, state };
@@ -39,6 +39,21 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('mobile handoff revoca
     }));
     const issuedCookie = (response: Response) => response.headers.getSetCookie()
         .find(cookie => cookie.startsWith('site_auth='))?.split(';', 1)[0].slice('site_auth='.length) ?? '';
+    it('keeps the original session identity and rejects a pending handoff after local logout', async () => {
+        const identity = { sessionId: randomUUID(), originalIat: Math.floor(Date.now() / 1000) - 86400 };
+        const response = await exchange(await startLogin(identity));
+        expect(verifySiteToken(issuedCookie(response))).toMatchObject({ sid: identity.sessionId, orig_iat: identity.originalIat });
+        const pending = await startLogin(identity);
+        const { revokeSession } = await import('@/lib/session-revocation-repo');
+        await revokeSession(identity.sessionId, identity.originalIat);
+        expect((await exchange(pending)).status).toBe(401);
+    });
+
+    it('refuses to restart the absolute session clock', async () => {
+        const attempt = await startLogin({ sessionId: randomUUID(), originalIat: Math.floor(Date.now() / 1000) - 90 * 86400 });
+        expect((await exchange(attempt)).status).toBe(401);
+    });
+
     const signOutEverywhere = () => new UserRepo().signOutEverywhere('user-1');
 
     beforeAll(async () => {
@@ -59,6 +74,12 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('mobile handoff revoca
         const migration = await readFile('db-migrations/20261118191802_mobile_login_handoff_session_version.sql', 'utf8');
         await local.client.query(migration);
         await local.client.query(migration);
+        const allowNoSites = await readFile('db-migrations/20261215224442_mobile_login_handoff_allow_no_sites.sql', 'utf8');
+        await local.client.query(allowNoSites);
+        await local.client.query(allowNoSites);
+        await local.client.query('CREATE TEMP TABLE "MobileConnectTicket" (id text)');
+        await local.client.query('CREATE TEMP TABLE "RevokedWebSession" (id text PRIMARY KEY, expires_at timestamptz)');
+        await local.client.query(await readFile('db-migrations/20261216060155_mobile_connect_session_identity.sql', 'utf8'));
         await local.client.query(`CREATE TEMP TABLE "User" (
             id text PRIMARY KEY, email text, roles text[] NOT NULL DEFAULT '{}'::text[], is_active boolean DEFAULT true,
             session_version integer NOT NULL DEFAULT 0, access_token text, refresh_token text
@@ -115,6 +136,44 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('mobile handoff revoca
         expect(tokens.rows).toEqual([{ open: 0 }]);
         const user = await local.client.query(`SELECT session_version FROM "User" WHERE id = 'user-1'`);
         expect(user.rows).toEqual([{ session_version: 1 }]);
+    });
+
+    it('refuses a fenced handoff once the account signed out everywhere, and accepts it at the current version', async () => {
+        const verifier = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '');
+        const input = {
+            attemptId: randomUUID(), codeChallenge: createCodeChallenge(verifier), appState: 'S'.repeat(32),
+            userId: 'user-1', siteIds: ['site-1'], roles: ['user'],
+        };
+        await signOutEverywhere();
+        await expect(createMobileLoginHandoff({ ...input, expectedSessionVersion: 0 })).rejects.toMatchObject({ code: 'stale_session' });
+        await expect(createMobileLoginHandoff({ ...input, expectedSessionVersion: 1 })).resolves.toMatchObject({ attemptId: input.attemptId });
+    });
+
+    it('refuses a handoff for an inactive account', async () => {
+        await local.client.query(`UPDATE "User" SET is_active = false WHERE id = 'user-1'`);
+        await expect(createMobileLoginHandoff({
+            attemptId: randomUUID(), codeChallenge: createCodeChallenge('v'.repeat(43)), appState: 'S'.repeat(32),
+            userId: 'user-1', siteIds: ['site-1'], roles: ['user'],
+        })).rejects.toThrow();
+    });
+
+    it('opens a zero-site session only for a handoff issued for a connect', async () => {
+        const startEmpty = async (allowNoSites: boolean): Promise<Attempt> => {
+            const verifier = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '');
+            const state = 'S'.repeat(32);
+            const { code, attemptId } = await createMobileLoginHandoff({
+                attemptId: randomUUID(), codeChallenge: createCodeChallenge(verifier), appState: state,
+                userId: 'user-1', siteIds: [], roles: ['user'], allowNoSites,
+            });
+            return { attemptId, code, verifier, state };
+        };
+        local.sites = [];
+        try {
+            expect((await exchange(await startEmpty(false))).status).toBe(403);
+            expect((await exchange(await startEmpty(true))).status).toBe(200);
+        } finally {
+            local.sites = [{ id: 'site-1' }];
+        }
     });
 
     it('binds a new handoff to the session version current when it is created', async () => {

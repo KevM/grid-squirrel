@@ -1,4 +1,5 @@
 import Combine
+import PWUsageCore
 import SwiftUI
 
 struct PWUsageRootView: View {
@@ -59,24 +60,17 @@ struct PWUsageRootView: View {
     private var screenContent: some View {
         switch model.screenState {
         case .bootstrapping:
-            VStack(spacing: 14) {
-                ProgressView()
-                Text("Connecting to \(Brand.name)…").foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(SectionTheme.groupedBackground)
+            connectingScreen
         case .signedOut:
-            SignInView(
-                isWorking: model.isSigningIn || model.isSigningOut,
-                workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
-                message: model.signInMessage,
-                onSignIn: { Task { await model.signIn() } },
-                onTryDemo: model.isDemo ? nil : demoMode?.start
-            )
+            signedOutScreen
         case .signedIn:
             if let coordinator = model.coordinator,
                let site = model.sites.first(where: { $0.id == model.selectedSiteID }) {
-                if coordinator.requiresSignIn {
+                if coordinator.requiresSignIn, model.accountsSignIn {
+                    // The model is already ending the session and moving to the account sign-in;
+                    // Tesla's sign-in is never offered with accounts on.
+                    connectingScreen
+                } else if coordinator.requiresSignIn {
                     SignInView(
                         isWorking: model.isSigningIn || model.isSigningOut,
                         workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
@@ -103,7 +97,80 @@ struct PWUsageRootView: View {
             )
         case .unavailable:
             errorState
+        case let .accountGate(gate):
+            accountGateScreen(gate)
         }
+    }
+
+    private var connectingScreen: some View {
+        VStack(spacing: 14) {
+            ProgressView()
+            Text("Connecting to \(Brand.name)…").foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(SectionTheme.groupedBackground)
+    }
+
+    @ViewBuilder
+    private func accountGateScreen(_ gate: AuthGate) -> some View {
+        // A gate is only ever set from an accounts client, so the fallback is unreachable.
+        if let api = model.accountsAPI {
+            accountGateScreen(gate, api: api)
+        } else {
+            signedOutScreen
+        }
+    }
+
+    @ViewBuilder
+    private func accountGateScreen(_ gate: AuthGate, api: any AccountsAPI) -> some View {
+        switch gate {
+        case let .signIn(passkeysAvailable):
+            AccountSignInView(
+                model: makeEmailCodeModel(.signIn, api: api),
+                passkeys: model.passkeyService(api: api),
+                passkeysAvailable: passkeysAvailable
+            )
+        case .confirmEmail:
+            ConfirmEmailView(
+                model: makeEmailCodeModel(.confirmEmail, api: api),
+                isSigningOut: model.isSigningOut,
+                onSignOut: { Task { await model.signOut() } }
+            )
+        case .connectTesla, .reconnectTesla:
+            ConnectTeslaView(
+                isReconnect: gate == .reconnectTesla,
+                isWorking: model.isSigningIn || model.isSigningOut,
+                message: model.signInMessage,
+                onConnect: { Task { await model.connectTesla() } },
+                onSignOut: { Task { await model.signOut() } }
+            )
+        case .ready, .teslaSignIn:
+            // Never routed to an account gate screen; today's Tesla sign-in owns them.
+            signedOutScreen
+        }
+    }
+
+    private func makeEmailCodeModel(_ purpose: EmailCodeModel.Purpose, api: any AccountsAPI) -> EmailCodeModel {
+        EmailCodeModel(purpose: purpose, api: api, onSignedIn: {
+            await model.refreshGate()
+            // Still on this screen's gate: the sign-in did not clear it.
+            switch (purpose, model.gate) {
+            case (.signIn, .signIn), (.confirmEmail, .confirmEmail): return true
+            default: return false
+            }
+        }, beforeGateRefresh: {
+            await model.passkeyService(api: api).offerIfNeeded()
+        })
+    }
+
+    private var signedOutScreen: some View {
+        SignInView(
+            isWorking: model.isSigningIn || model.isSigningOut,
+            workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
+            message: model.signInMessage,
+            onSignIn: { Task { await model.signIn() } },
+            onTryDemo: model.isDemo ? nil : demoMode?.start
+        )
     }
 
     private func configureWindowSizeRestrictions() {

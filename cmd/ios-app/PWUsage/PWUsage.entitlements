@@ -4,6 +4,10 @@
 <dict>
 	<key>aps-environment</key>
 	<string>$(PWUSAGE_APS_ENVIRONMENT)</string>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>webcredentials:$(PWUSAGE_PASSKEY_DOMAIN)</string>
+	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>$(PWUSAGE_APP_GROUP)</string>

@@ -1,3 +1,4 @@
+import type { SessionIdentity } from './session-revocation-repo';
 import crypto from 'node:crypto';
 import { pool } from '@/lib/db';
 import { isValidMobileLoginExchangeParameters, isValidMobileLoginParameters } from './mobile-login-validation';
@@ -14,6 +15,15 @@ export interface CreateMobileLoginHandoffInput {
   userId: string;
   siteIds: string[];
   roles: string[];
+  /**
+   * For a mobile Tesla connect: the session_version the connecting account held. The insert refuses
+   * (stale_session) once the account has moved on, so a sign out everywhere cannot be undone by
+   * stamping the new version. Omit for a plain sign-in.
+   */
+  expectedSessionVersion?: number;
+  continuation?: SessionIdentity;
+  /** A connect may end on an account with no sites; the exchange then still opens a session. */
+  allowNoSites?: boolean;
 }
 
 export interface ConsumeMobileLoginHandoffInput {
@@ -29,6 +39,9 @@ export interface MobileLoginHandoffClaims {
   roles: string[];
   /** The account's session_version when the handoff was created. */
   sessionVersion: number;
+  /** Issued for a connect, so a session with no sites is valid. */
+  allowNoSites: boolean;
+  continuation?: SessionIdentity;
 }
 
 export function createCodeChallenge(verifier: string): string {
@@ -66,10 +79,12 @@ export async function createMobileLoginHandoff(
   // one after it makes the exchange refuse the handoff.
   const inserted = await pool.query(`
     INSERT INTO "MobileLoginHandoff"
-      (attempt_id, code_hash, code_challenge, app_state, user_id, site_ids, roles, expires_at, session_version)
-    SELECT $1, $2, $3, $4, u.id, $6::text[], $7::text[], now() + ($8 * interval '1 minute'), u.session_version
+      (attempt_id, code_hash, code_challenge, app_state, user_id, site_ids, roles, expires_at, session_version, allow_no_sites, session_id, original_iat)
+    SELECT $1, $2, $3, $4, u.id, $6::text[], $7::text[], now() + ($8 * interval '1 minute'), u.session_version, $10::boolean, $11, $12
     FROM "User" u
     WHERE u.id = $5
+      AND u.is_active = true
+      AND ($9::int IS NULL OR u.session_version = $9)
   `, [
     input.attemptId,
     codeHash,
@@ -79,8 +94,18 @@ export async function createMobileLoginHandoff(
     input.siteIds,
     input.roles,
     CODE_TTL_MINUTES,
+    input.expectedSessionVersion ?? null,
+    input.allowNoSites ?? false,
+    input.continuation?.sessionId ?? null,
+    input.continuation?.originalIat ?? null,
   ]);
-  if (inserted.rowCount !== 1) throw new Error('Mobile login account not found');
+  if (inserted.rowCount !== 1) {
+    const fenced = input.expectedSessionVersion !== undefined;
+    throw Object.assign(
+      new Error(fenced ? 'Mobile login session is no longer current' : 'Mobile login account not found'),
+      { code: fenced ? 'stale_session' : 'account_not_found' },
+    );
+  }
 
   return { code, attemptId: input.attemptId };
 }
@@ -108,10 +133,15 @@ export async function consumeMobileLoginHandoff(
       AND u.id = h.user_id
       AND h.session_version IS NOT NULL
       AND h.session_version = u.session_version
-    RETURNING h.user_id, h.site_ids, h.roles, h.session_version
+    RETURNING h.user_id, h.site_ids, h.roles, h.session_version, h.allow_no_sites, h.session_id, h.original_iat
   `, [input.attemptId, codeHash, codeChallenge, input.appState]);
 
   if (rows.length !== 1) return null;
-  const row = rows[0] as { user_id: string; site_ids: string[]; roles: string[]; session_version: number };
-  return { userId: row.user_id, siteIds: row.site_ids, roles: row.roles, sessionVersion: row.session_version };
+  const row = rows[0] as { user_id: string; site_ids: string[]; roles: string[]; session_version: number; allow_no_sites: boolean | null; session_id: string | null; original_iat: string | null };
+  if ((row.session_id == null) !== (row.original_iat == null)) return null;
+  return {
+    ...(row.session_id != null ? { continuation: { sessionId: row.session_id, originalIat: Number(row.original_iat) } } : {}),
+    userId: row.user_id, siteIds: row.site_ids, roles: row.roles, sessionVersion: row.session_version,
+    allowNoSites: row.allow_no_sites === true,
+  };
 }
