@@ -18,7 +18,7 @@ Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after mer
 
 ## Tesla disconnection and retention (2026-12-16)
 
-- [ ] Decide the retention policy and period before adding a purge for disconnected or revoked accounts. Use `tesla_disconnected_at` for disconnects and `auth_lost_at` for older revocations with `auth_status = 'revoked'`.
+- [ ] Implement [disconnected browsing and account-owned rate plans](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md) using the [implementation plan](docs/superpowers/plans/2026-12-16-disconnected-tesla.md). Six-month expiry is proposed for inactive, disconnected homes’ readings only. Keep deletion off pending policy review.
 
 ## Second Tesla app (Grid Squirrel) setup and old app retirement (2026-12-14)
 
