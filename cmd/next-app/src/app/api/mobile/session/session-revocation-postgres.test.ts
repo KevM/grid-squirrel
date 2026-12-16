@@ -59,7 +59,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('mobile handoff revoca
         const migration = await readFile('db-migrations/20261118191802_mobile_login_handoff_session_version.sql', 'utf8');
         await local.client.query(migration);
         await local.client.query(migration);
-        const allowNoSites = await readFile('db-migrations/20261215203000_mobile_login_handoff_allow_no_sites.sql', 'utf8');
+        const allowNoSites = await readFile('db-migrations/20261215224442_mobile_login_handoff_allow_no_sites.sql', 'utf8');
         await local.client.query(allowNoSites);
         await local.client.query(allowNoSites);
         await local.client.query(`CREATE TEMP TABLE "User" (
