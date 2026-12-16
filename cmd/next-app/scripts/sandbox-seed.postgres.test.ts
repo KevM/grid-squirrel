@@ -12,7 +12,7 @@ const PORT = 55442;
 // serial ids, rows naming a user, and a day record whose payload lives in R2.
 const SCHEMA = `
 CREATE TABLE "User" (id text PRIMARY KEY, refresh_token text);
-CREATE TABLE "Site" (id text PRIMARY KEY, user_id text REFERENCES "User", name text, timezone text, live_status_cache text);
+CREATE TABLE "Site" (id text PRIMARY KEY, user_id text REFERENCES "User", name text, timezone text, live_status_cache text, created_by_user_id text REFERENCES "User");
 CREATE TABLE "SiteMember" (site_id text, user_id text REFERENCES "User");
 CREATE TABLE "Tariff" (id serial PRIMARY KEY, site_id text REFERENCES "Site", name text, rate numeric,
     created_by_user_id text REFERENCES "User");
@@ -56,8 +56,8 @@ describe.skipIf(!safeSocket)('sandbox seed', () => {
             INSERT INTO pwusage_env.environment VALUES ('dev')`);
         await source.query(`
             INSERT INTO "User" VALUES ('me', NULL), ('someone', NULL);
-            INSERT INTO "Site" VALUES ('s1', 'me', 'Home', 'America/Chicago', 'dev-cache', 'x'),
-                ('s2', 'someone', 'Theirs', 'UTC', NULL, 'x');
+            INSERT INTO "Site" VALUES ('s1', 'me', 'Home', 'America/Chicago', 'dev-cache', 'someone', 'x'),
+                ('s2', 'someone', 'Theirs', 'UTC', NULL, 'someone', 'x');
             INSERT INTO "Tariff" VALUES (40, 's1', 'Mine', 0.1234567890123456789, 'someone'), (41, 's2', 'Theirs', 1, 'someone');
             INSERT INTO "TariffSeason" VALUES (50, 40), (51, 41);
             INSERT INTO "TariffSchedule" VALUES (60, 50), (61, 51);
@@ -68,7 +68,7 @@ describe.skipIf(!safeSocket)('sandbox seed', () => {
         await source.query(day, ['s2', '2026-01-01', 8, sha('FIRST'), 2, 5]);
         // What signing in to an empty sandbox leaves behind.
         await target.query(`INSERT INTO "User" VALUES ('me', 'sandbox-grant');
-            INSERT INTO "Site" VALUES ('s1', 'me', 'Home', 'UTC', 'sandbox-cache');
+            INSERT INTO "Site" VALUES ('s1', 'me', 'Home', 'UTC', 'sandbox-cache', 'me');
             INSERT INTO "SiteMember" VALUES ('s1', 'me');
             INSERT INTO "Tariff" VALUES (40, 's1', 'From Tesla', 9, 'me');`);
     });
@@ -80,8 +80,8 @@ describe.skipIf(!safeSocket)('sandbox seed', () => {
     it('copies only the sandbox sites, keeping the sandbox sign-in', async () => {
         await run();
 
-        expect(await rows('SELECT id, user_id, name, timezone, live_status_cache FROM "Site"')).toEqual(
-            [{ id: 's1', user_id: 'me', name: 'Home', timezone: 'America/Chicago', live_status_cache: 'sandbox-cache' }]);
+        expect(await rows('SELECT id, user_id, created_by_user_id, name, timezone, live_status_cache FROM "Site"')).toEqual(
+            [{ id: 's1', user_id: 'me', created_by_user_id: 'me', name: 'Home', timezone: 'America/Chicago', live_status_cache: 'sandbox-cache' }]);
         expect(await rows('SELECT * FROM "User"')).toEqual([{ id: 'me', refresh_token: 'sandbox-grant' }]);
         expect(await rows('SELECT name, rate, created_by_user_id FROM "Tariff"')).toEqual(
             [{ name: 'Mine', rate: '0.1234567890123456789', created_by_user_id: 'me' }]);

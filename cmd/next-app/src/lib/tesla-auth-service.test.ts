@@ -153,7 +153,7 @@ describe('TeslaAuthService', () => {
             connectionClient: 'tesla:pwusage',
         });
 
-        expect(mockImporter.ensureSite).toHaveBeenCalledWith('98765');
+        expect(mockImporter.ensureSite).toHaveBeenCalledWith('98765', 'tesla-user-sub');
         expect(mockSiteRepo.assignSiteToUser).toHaveBeenCalledWith('98765', 'tesla-user-sub');
         expect(mockSiteRepo.removeSitesMissingFromTesla).toHaveBeenCalledWith(
             'tesla-user-sub', ['98765'], expect.any(Date)
@@ -2958,7 +2958,7 @@ describe('TeslaAuthService regional Fleet host', () => {
         expect(fetchMock.mock.calls.slice(1).every(([url]) => String(url).startsWith(EU))).toBe(true);
         expect(userRepo.upsertOnTeslaAuth).toHaveBeenCalledWith(expect.objectContaining({ userId: 'eu-sub', fleetApiBaseUrl: EU }));
         expect(importerClients[0].getBaseUrl()).toBe(EU);
-        expect(importer.ensureSite).toHaveBeenCalledWith('4242');
+        expect(importer.ensureSite).toHaveBeenCalledWith('4242', 'eu-sub');
         expect(siteRepo.assignSiteToUser).toHaveBeenCalledWith('4242', 'eu-sub');
     });
 
@@ -2970,7 +2970,7 @@ describe('TeslaAuthService regional Fleet host', () => {
 
         expect(result).toMatchObject({ status: 'success', siteIds: ['4242'] });
         expect(userRepo.upsertOnTeslaAuth).toHaveBeenCalledWith(expect.objectContaining({ fleetApiBaseUrl: EU }));
-        expect(importer.ensureSite).toHaveBeenCalledWith('4242');
+        expect(importer.ensureSite).toHaveBeenCalledWith('4242', 'eu-sub');
     });
 });
 
