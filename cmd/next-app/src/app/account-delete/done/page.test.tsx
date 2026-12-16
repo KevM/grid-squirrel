@@ -1,12 +1,26 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TRANSITION_COPY } from '@/lib/brand';
 import AccountDeleteDonePage from './page';
 
-const render = async (reason?: string) =>
-    renderToStaticMarkup(await AccountDeleteDonePage({ searchParams: Promise.resolve(reason ? { reason } : {}) }));
+const render = async (reason?: string, app?: string) =>
+    renderToStaticMarkup(await AccountDeleteDonePage({ searchParams: Promise.resolve({ reason, app }) }));
 
 describe('/account-delete/done', () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('links to revoke the app used by the deleted account', async () => {
+        vi.stubEnv('TESLA_CONSENT_APP', 'tesla:pwusage');
+        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'grid-id');
+        expect(await render(undefined, 'tesla:gridsquirrel')).toContain('revoke_client_id=grid-id');
+    });
+
+    it.each([undefined, 'unknown'])('falls back to the consent app for %s', async app => {
+        vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
+        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'grid-id');
+        expect(await render(undefined, app)).toContain('revoke_client_id=grid-id');
+    });
+
     it('tells people Tesla lists the app under its earlier name', async () => {
         const html = await render();
         expect(html).toContain('Your Grid Squirrel account has been deleted.');

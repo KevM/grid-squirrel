@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/Button';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
-import { getAppBaseUrl } from '@/lib/url-utils';
+import { consentTeslaApp, parseTeslaAppId } from '@/lib/tesla-apps';
+import { teslaRevokeConsentUrl } from '@/lib/tesla-revoke-url';
 import { BRAND_NAME, TRANSITION_COPY } from '@/lib/brand';
 
 export const dynamic = 'force-dynamic';
@@ -14,22 +15,15 @@ export const metadata: Metadata = {
     robots: { index: false, follow: false },
 };
 
-function teslaRevokeUrl(): string | null {
-    const clientId = process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID?.trim();
-    if (!clientId) return null;
-    const params = new URLSearchParams({
-        revoke_client_id: clientId,
-        back_url: `${getAppBaseUrl()}/account-delete/done`,
-    });
-    return `https://auth.tesla.com/user/revoke/consent?${params}`;
-}
-
 // Public on purpose: the session is gone by the time this renders, so it cannot tell
 // whether a deletion really happened. It stays general and shows no account details.
 // `reason=no-account` comes from a signed-out deletion whose Tesla login has no account.
-export default async function AccountDeleteDonePage({ searchParams }: { searchParams: Promise<{ reason?: string | string[] }> }) {
-    const noAccount = (await searchParams).reason === 'no-account';
-    const revokeUrl = teslaRevokeUrl();
+export default async function AccountDeleteDonePage({ searchParams }: {
+    searchParams: Promise<{ reason?: string | string[]; app?: string | string[] }>;
+}) {
+    const { reason, app } = await searchParams;
+    const noAccount = reason === 'no-account';
+    const revokeUrl = teslaRevokeConsentUrl(parseTeslaAppId(app) ?? consentTeslaApp(), '/account-delete/done');
     return (
         <PageShell maxWidth="lg">
             <PageHeader
