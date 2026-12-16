@@ -72,6 +72,13 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   Invalid, expired or reused challenges emit `auth.passkey.challenge-rejected` (`stage`) at info level
   and do not trigger the failure monitor. `auth_rate_limit.error` indicates a counter read failure. Fields are enums and the hashed `account` fingerprint; never an address, IP, code,
   token or credential id. All live in the `data` map except top-level `event`.
+- Mobile connect tickets (`/api/mobile/connect-ticket`, `Authentication.md` "Emailed sign-in and passkeys"):
+  `accounts.mobile-connect-ticket.issued` (`account` fingerprint; the signed-in iOS app asks for a ticket to open
+  the Tesla login sheet), `accounts.mobile-connect-ticket.redeemed` (`account`) and
+  `accounts.mobile-connect-ticket.rejected` (`reason`: `unknown`, `used`, `expired` or `stale_session`). Tickets are
+  single-use and valid for five minutes; the raw ticket is never logged. No Axiom monitor yet; `rejected` with
+  `stale_session` or `expired` spikes point at the sheet opening late, and `issued` without `redeemed` at the Tesla
+  login never binding.
 - Tesla refreshes inside those routes: start/success/failure, lock contention,
   token endpoint rejection (host, HTTP status, allowlisted OAuth error code),
   credential persistence and committed auth revocation.
