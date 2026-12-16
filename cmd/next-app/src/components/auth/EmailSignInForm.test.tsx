@@ -53,6 +53,20 @@ describe('EmailSignInForm verify', () => {
         expect(verifyCalls()[0][1]?.body).toBe(JSON.stringify({ challengeId: 'chal-1', code: '123456' }));
     });
 
+    it('puts the code field in a form whose Sign in button verifies a full code (iOS Safari autofill needs the form)', async () => {
+        fetchMock.mockImplementation(async (url) => (url === '/api/auth/email/start' ? json({ challengeId: 'chal-1' }) : json({ next: '/site/1' })));
+        render(<EmailSignInForm />);
+        await sendCode();
+        const field = screen.getByLabelText('Sign-in code');
+        expect(field.closest('form')).not.toBeNull();
+        typeCode('12345');
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+        expect(verifyCalls()).toHaveLength(0);
+        typeCode('123456');
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/site/1'));
+        expect(verifyCalls()).toHaveLength(1);
+    });
+
     it('falls back to /account when next is not a same-origin path', async () => {
         fetchMock.mockImplementation(async (url) => (url === '/api/auth/email/start' ? json({ challengeId: 'chal-1' }) : json({ next: '//evil.example.com' })));
         render(<EmailSignInForm />);
