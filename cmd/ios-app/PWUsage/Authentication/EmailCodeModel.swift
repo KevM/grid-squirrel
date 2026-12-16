@@ -1,0 +1,108 @@
+import Foundation
+import PWUsageCore
+
+/// Drives the email-and-code flow for both signing in and confirming an email. The views stay thin;
+/// a verified code hands over to `onSignedIn`, which re-reads the server's gate.
+@MainActor
+final class EmailCodeModel: ObservableObject {
+    enum Purpose { case signIn, confirmEmail }
+
+    enum Step: Equatable {
+        case enterEmail
+        case enterCode(challengeID: String)
+        case done
+    }
+
+    @Published var email = ""
+    @Published var code = ""
+    @Published private(set) var step: Step = .enterEmail
+    @Published private(set) var message: String?
+    @Published private(set) var isWorking = false
+
+    private let purpose: Purpose
+    private let api: any AccountsAPI
+    private let now: () -> Date
+    private let onSignedIn: @MainActor () async -> Void
+    private var lastSubmittedCode: String?
+
+    init(
+        purpose: Purpose,
+        api: any AccountsAPI,
+        now: @escaping () -> Date = Date.init,
+        onSignedIn: @escaping @MainActor () async -> Void
+    ) {
+        self.purpose = purpose
+        self.api = api
+        self.now = now
+        self.onSignedIn = onSignedIn
+    }
+
+    func sendCode() async {
+        guard !isWorking else { return }
+        isWorking = true
+        defer { isWorking = false }
+        message = nil
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let challengeID = try await startChallenge(email: trimmed)
+            code = ""
+            lastSubmittedCode = nil
+            step = .enterCode(challengeID: challengeID)
+        } catch {
+            message = describe(error)
+        }
+    }
+
+    /// Sends a fresh code to the same address and clears the old attempt.
+    func sendNewCode() async {
+        await sendCode()
+    }
+
+    /// Submits once the field holds six digits, and only once per distinct code.
+    func codeChanged() async {
+        guard case let .enterCode(challengeID) = step, !isWorking,
+              let digits = OneTimeCode.normalized(code), digits != lastSubmittedCode
+        else { return }
+        lastSubmittedCode = digits
+        isWorking = true
+        message = nil
+        do {
+            try await verify(challengeID: challengeID, code: digits)
+            step = .done
+            isWorking = false
+            await onSignedIn()
+        } catch {
+            isWorking = false
+            message = describe(error)
+        }
+    }
+
+    private func startChallenge(email: String) async throws -> String {
+        switch purpose {
+        case .signIn: try await api.startEmailSignIn(email: email)
+        case .confirmEmail: try await api.startEmailConfirmation(email: email)
+        }
+    }
+
+    private func verify(challengeID: String, code: String) async throws {
+        switch purpose {
+        case .signIn: try await api.verifyEmailSignIn(challengeID: challengeID, code: code)
+        case .confirmEmail: try await api.verifyEmailConfirmation(challengeID: challengeID, code: code)
+        }
+    }
+
+    private func describe(_ error: any Error) -> String {
+        guard let error = error as? AccountsAPIError else { return "Something went wrong. Try again." }
+        switch error {
+        case .invalidEmail: return "Enter a valid email address."
+        case .wrongCode: return "That code didn't work. Check it and try again."
+        case .expired: return "That code expired. Send a new one."
+        case .tooManyAttempts: return "Too many tries. Send a new code."
+        case let .retryLater(date):
+            let minutes = max(1, Int((date.timeIntervalSince(now()) / 60).rounded(.up)))
+            return minutes == 1 ? "Try again in a minute." : "Try again in \(minutes) minutes."
+        case .unavailable: return "Email sign-in is unavailable right now. Try again soon."
+        case .rejected: return "Something went wrong. Try again."
+        }
+    }
+}

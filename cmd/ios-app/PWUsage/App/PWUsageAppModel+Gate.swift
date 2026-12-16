@@ -31,12 +31,16 @@ extension PWUsageAppModel {
 
     /// With the switch off the gate adds no screen: today's sign-in and reconnect flows own those cases.
     private func routeToGate(_ status: AuthStatus) {
-        guard status.accountsSignIn else { return }
+        guard status.accountsSignIn else {
+            // The switch was turned off under a gate: today's flows own the screen again.
+            if isGated { screenState = status.gate == .ready ? .bootstrapping : .signedOut }
+            return
+        }
         switch status.gate {
         case .ready:
             if isGated { screenState = .bootstrapping }
         case .teslaSignIn:
-            break
+            if isGated { screenState = .signedOut }
         case .signIn, .confirmEmail, .connectTesla, .reconnectTesla:
             if screenState == .signedIn { teardownCoordinator() }
             // An attempt still in flight must not publish sites over the gate.

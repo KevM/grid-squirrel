@@ -156,6 +156,19 @@ extension PWUsageAppModelTests {
         #expect(model.screenState == .accountGate(.confirmEmail))
     }
 
+    @Test("Switching the accounts switch off while gated returns to today's signed-out screen")
+    func switchTurnedOffWhileGatedLeavesTheGate() async throws {
+        let accounts = AccountsAPIGateFake([Self.on(.confirmEmail), Self.off(.teslaSignIn)])
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeGateModel(api: api, accounts: accounts)
+        await model.bootstrap()
+        #expect(model.screenState == .accountGate(.confirmEmail))
+
+        await model.refreshGate()
+
+        #expect(model.screenState == .signedOut)
+    }
+
     @Test("Demo mode never reads the gate")
     func testDemoModeNeverReadsTheGate() async throws {
         let accounts = AccountsAPIGateFake([Self.on(.signIn(passkeysAvailable: false))])

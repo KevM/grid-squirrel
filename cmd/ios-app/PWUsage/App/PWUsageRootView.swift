@@ -1,4 +1,5 @@
 import Combine
+import PWUsageCore
 import SwiftUI
 
 struct PWUsageRootView: View {
@@ -97,9 +98,41 @@ struct PWUsageRootView: View {
             )
         case .unavailable:
             errorState
-        case .accountGate:
-            // Tasks 8-10 replace this with the email, passkey and Connect Tesla screens.
+        case let .accountGate(gate):
+            accountGateScreen(gate)
+        }
+    }
+
+    @ViewBuilder
+    private func accountGateScreen(_ gate: AuthGate) -> some View {
+        // A gate is only ever set from an accounts client, so the fallback is unreachable.
+        if let api = model.accountsAPI {
+            accountGateScreen(gate, api: api)
+        } else {
             signedOutScreen
+        }
+    }
+
+    @ViewBuilder
+    private func accountGateScreen(_ gate: AuthGate, api: any AccountsAPI) -> some View {
+        switch gate {
+        case let .signIn(passkeysAvailable):
+            AccountSignInView(
+                model: makeEmailCodeModel(.signIn, api: api),
+                passkeysAvailable: passkeysAvailable,
+                onPasskey: {} // Wired with passkey sign-in.
+            )
+        case .confirmEmail:
+            ConfirmEmailView(model: makeEmailCodeModel(.confirmEmail, api: api))
+        case .ready, .teslaSignIn, .connectTesla, .reconnectTesla:
+            // Tasks 9-10 add the Connect Tesla screens.
+            signedOutScreen
+        }
+    }
+
+    private func makeEmailCodeModel(_ purpose: EmailCodeModel.Purpose, api: any AccountsAPI) -> EmailCodeModel {
+        EmailCodeModel(purpose: purpose, api: api) {
+            await model.refreshGate()
         }
     }
 

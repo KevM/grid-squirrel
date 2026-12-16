@@ -1,0 +1,70 @@
+import SwiftUI
+
+/// The email field, then the code field, shared by sign-in and confirm-email.
+struct EmailCodeView: View {
+    @ObservedObject var model: EmailCodeModel
+    let emailButtonTitle: String
+
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if let message = model.message {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+            switch model.step {
+            case .enterEmail: emailStep
+            case .enterCode, .done: codeStep
+            }
+        }
+    }
+
+    private var emailStep: some View {
+        VStack(spacing: 12) {
+            TextField("Email", text: $model.email)
+                .textContentType(.emailAddress)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.send)
+                .onSubmit { Task { await model.sendCode() } }
+                .emailFieldStyle()
+            Button { Task { await model.sendCode() } } label: {
+                Text(emailButtonTitle).font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .emphasisProminentButton()
+            .disabled(model.isWorking || model.email.isEmpty)
+        }
+    }
+
+    private var codeStep: some View {
+        VStack(spacing: 12) {
+            Text("Enter the 6-digit code we emailed you.")
+                .font(.subheadline)
+                .multilineTextAlignment(.center)
+            TextField("Code", text: $model.code)
+                .textContentType(.oneTimeCode)
+                .keyboardType(.numberPad)
+                .focused($focused)
+                .emailFieldStyle()
+                .onChange(of: model.code) { Task { await model.codeChanged() } }
+                .onAppear { focused = true }
+            if model.isWorking { ProgressView() }
+            Button("Send a new code") { Task { await model.sendNewCode() } }
+                .disabled(model.isWorking)
+                .frame(minHeight: 44)
+        }
+    }
+}
+
+extension View {
+    func emailFieldStyle() -> some View {
+        padding(12)
+            .background(.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
