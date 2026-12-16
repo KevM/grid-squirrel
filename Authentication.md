@@ -244,7 +244,8 @@ its credentials from the registry (`src/lib/tesla-apps.ts`), not from the old
 `TESLA_CLIENT_ID`/`TESLA_CLIENT_SECRET`. Launch step for Grid Squirrel, once
 `gridsquirrel.app` serves its key: run
 `npx tsx scripts/register-tesla-partner.ts --app tesla:gridsquirrel --region na --domain gridsquirrel.app`,
-then the same with `--region eu`. Not yet run.
+then the same with `--region eu`. Done 2026-12-15 (both register 200). Until the launch, Cloudflare passes only
+`/.well-known/appspecific/` (and ACME) on `gridsquirrel.app` through to Vercel and 302s the rest to `pwusage.fm.rodeo`.
 
 ### Two Tesla apps
 
