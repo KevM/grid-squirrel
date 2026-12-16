@@ -189,4 +189,51 @@ extension PWUsageAppModelTests {
         #expect(model.screenState == .accountGate(.confirmEmail))
         #expect(model.sites.isEmpty)
     }
+
+    @Test("The connect screen shows no stale message after an expiry and a new sign-in")
+    func connectScreenHasNoStaleMessageAfterExpiryAndNewSignIn() async throws {
+        let accounts = AccountsAPIGateFake([Self.accountsOn(.ready)])
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeOrderModel(api: api, accounts: accounts)
+        await model.bootstrap()
+        accounts.statuses = [Self.accountsOn(.signIn(passkeysAvailable: false))]
+
+        await model.invalidateSession(message: "Your session expired. Sign in to continue.")
+        #expect(model.screenState == .accountGate(.signIn(passkeysAvailable: false)))
+
+        accounts.statuses = [Self.accountsOn(.connectTesla)]
+        await model.refreshGate()
+
+        #expect(model.screenState == .accountGate(.connectTesla))
+        #expect(model.signInMessage == nil)
+    }
+
+    @Test("A connect failure on the connect screen still shows its message")
+    func connectFailureMessageStillShows() async throws {
+        let accounts = AccountsAPIGateFake([Self.accountsOn(.connectTesla)])
+        accounts.ticketError = AccountsAPIError.rejected(statusCode: 500)
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeOrderModel(api: api, accounts: accounts)
+        await model.bootstrap()
+
+        await model.connectTesla()
+
+        #expect(model.screenState == .accountGate(.connectTesla))
+        #expect(model.signInMessage == "Could not connect Tesla. Try again.")
+    }
+
+    @Test("A connect failure that re-routes to sign-in leaves no message behind")
+    func rerouteAfterConnectFailureLeavesNoMessage() async throws {
+        let accounts = AccountsAPIGateFake([Self.accountsOn(.connectTesla)])
+        accounts.ticketError = AccountsAPIError.rejected(statusCode: 401)
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeOrderModel(api: api, accounts: accounts)
+        await model.bootstrap()
+        accounts.statuses = [Self.accountsOn(.signIn(passkeysAvailable: false))]
+
+        await model.connectTesla()
+
+        #expect(model.screenState == .accountGate(.signIn(passkeysAvailable: false)))
+        #expect(model.signInMessage == nil)
+    }
 }

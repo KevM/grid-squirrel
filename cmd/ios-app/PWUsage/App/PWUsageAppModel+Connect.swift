@@ -40,11 +40,14 @@ extension PWUsageAppModel {
         signInMessage = nil
         defer { isSigningIn = false }
         let wasAuthenticated = authService.isAuthenticated
+        let screen = screenState
         do {
             try await runTeslaLogin()
         } catch {
             if wasAuthenticated { authService.restoreAuthenticatedSession() }
-            signInMessage = await connectFailureMessage(error, fallback: "Could not connect Tesla. Try again.")
+            let message = await connectFailureMessage(error, fallback: "Could not connect Tesla. Try again.")
+            // A gate read that moved to another screen already owns the message; this one is for the old screen.
+            if screenState == screen { signInMessage = message }
             return
         }
         switch await readGate() {

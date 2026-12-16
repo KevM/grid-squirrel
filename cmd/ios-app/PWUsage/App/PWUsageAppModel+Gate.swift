@@ -50,6 +50,8 @@ extension PWUsageAppModel {
     /// switch off today's signed-out screen stays.
     func routeToAccountSignInIfNeeded() async {
         guard accountsSignIn, !isDemo, accountsAPI != nil else { return }
+        // The account sign-in shows no message; a stale one must not surface on a later gate screen.
+        signInMessage = nil
         screenState = .accountGate(.signIn(passkeysAvailable: passkeysAvailableHint))
         await refreshGate()
     }
@@ -92,6 +94,8 @@ extension PWUsageAppModel {
             if screenState == .signedIn { teardownCoordinator() }
             // An attempt still in flight must not publish sites over the gate.
             siteInstallGeneration += 1
+            // A message belongs to the screen that set it; a different gate screen starts clean.
+            if screenState != .accountGate(status.gate) { signInMessage = nil }
             screenState = .accountGate(status.gate)
         }
     }
