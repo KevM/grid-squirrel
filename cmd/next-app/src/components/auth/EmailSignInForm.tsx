@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { WebAuthnAbortService } from '@simplewebauthn/browser';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Form';
-import { CodeField } from './CodeField';
+import { CodeField, normalizeCodeInput } from './CodeField';
 import { PasskeySignIn } from './PasskeySignIn';
 import { UNAVAILABLE_MESSAGE, quotaMessage, safeNextPath, tooManyCodesMessage, verifyErrorMessage } from './copy';
 
@@ -115,8 +115,16 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
         }
     };
 
+    // A real form around the code field lets iOS Safari offer the emailed code.
     const form = step === 'code' ? (
-        <div className="space-y-6">
+        <form
+            className="space-y-6"
+            onSubmit={(event) => {
+                event.preventDefault();
+                const code = normalizeCodeInput(String(new FormData(event.currentTarget).get('code') ?? ''));
+                if (code.length === 6) void verify(code);
+            }}
+        >
             <div className="space-y-2">
                 <h2 className="text-lg font-semibold text-foreground">Check your inbox</h2>
                 <p className="text-sm text-foreground">
@@ -125,6 +133,7 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
             </div>
             {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
             <CodeField key={codeAttempt} label={changing ? 'Confirmation code' : 'Sign-in code'} autoFocus onComplete={(code) => { void verify(code); }} />
+            <Button type="submit" disabled={busy} className="w-full">{changing ? 'Confirm' : 'Sign in'}</Button>
             <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="outline" disabled={busy} onClick={() => { void send(); }}>
                     Resend code
@@ -133,7 +142,7 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
                     Use a different email
                 </Button>
             </div>
-        </div>
+        </form>
     ) : (
         <form
             className="space-y-4"
