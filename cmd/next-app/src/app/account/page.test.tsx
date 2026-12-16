@@ -63,7 +63,9 @@ describe('/account', () => {
         expect(headings.map(node => node.textContent)).toEqual(['Account', 'Security', 'Connections', 'Danger zone']);
         expect(screen.queryByText('Sign-in and email')).toBeNull();
         expect(screen.getByText('Member since')).toBeTruthy();
-        expect(screen.getByText('u1')).toBeTruthy();
+        const details = screen.getByText('User ID').closest('details');
+        expect(details?.open).toBe(false);
+        expect(details?.textContent).toContain('u1');
         expect(screen.getByText('Signs out this browser only.')).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Sign out everywhere' })).toBeTruthy();
         expect(screen.getByRole('link', { name: 'Delete account…' }).getAttribute('href')).toBe('/account-delete');
@@ -171,15 +173,35 @@ describe('/account', () => {
         expect(screen.getByLabelText('Email')).toBeTruthy();
         unmount();
         render(await AccountPage({ searchParams: Promise.resolve({ callback: '//evil.example.com' }) }));
+        expect(screen.queryByLabelText('Email')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Add email' }));
         expect(screen.getByLabelText('Email')).toBeTruthy();
     });
 
     it('a signed-in Tesla account with no confirmed email sees the Tesla email pre-filled', async () => {
         mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: 'tesla-owner@example.com' });
         render(await AccountPage());
-        expect(screen.getByText('No confirmed email yet')).toBeTruthy();
+        expect(screen.queryByText('No confirmed email yet')).toBeNull();
+        expect(screen.getByText('Suggested sign-in email')).toBeTruthy();
+        expect(screen.getByText('tesla-owner@example.com')).toBeTruthy();
+        expect(screen.queryByLabelText('Email')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Confirm email' }));
         expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('tesla-owner@example.com');
         expect(screen.getByRole('button', { name: 'Email me a confirmation code' })).toBeTruthy();
+    });
+
+    it('collapses the editor after the confirmation code succeeds', async () => {
+        vi.stubGlobal('fetch', vi.fn()
+            .mockResolvedValueOnce(Response.json({ challengeId: 'challenge-1' }))
+            .mockResolvedValueOnce(Response.json({ next: '/account' })));
+        render(await AccountPage());
+        fireEvent.click(screen.getByRole('button', { name: 'Add email' }));
+        fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'owner@example.com' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Email me a confirmation code' }));
+        fireEvent.change(await screen.findByLabelText('Confirmation code'), { target: { value: '123456' } });
+        await screen.findByText('Sign-in email updated.');
+        expect(screen.queryByLabelText('Email')).toBeNull();
+        expect(screen.queryByLabelText('Confirmation code')).toBeNull();
     });
 
     it('shows the confirmed email with a change form and a sign out button', async () => {
@@ -188,8 +210,11 @@ describe('/account', () => {
         });
         render(await AccountPage());
         expect(screen.getByText('owner@example.com')).toBeTruthy();
-        expect(screen.getByRole('heading', { name: 'Change email' })).toBeTruthy();
+        expect(screen.queryByLabelText('Email')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Change email' }));
         expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('');
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.queryByLabelText('Email')).toBeNull();
         expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
     });
 

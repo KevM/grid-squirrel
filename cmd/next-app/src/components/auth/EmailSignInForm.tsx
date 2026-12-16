@@ -12,6 +12,7 @@ import { UNAVAILABLE_MESSAGE, quotaMessage, safeNextPath, tooManyCodesMessage, v
 interface EmailSignInFormProps {
     callback?: string;
     prefillEmail?: string;
+    onUpdated?: () => void;
     /** `email_change` drives the signed-in account routes and lands back on /account. */
     purpose?: 'sign_in' | 'email_change';
     /** Decided on the server for this host. When false, nothing passkey-related renders. */
@@ -43,7 +44,7 @@ async function postJson(url: string, body: unknown): Promise<{ status: number; b
 }
 
 /** Email step, then the code step on the same page. Verifying a code sends the browser on to `next`. */
-export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_in', passkeysAvailable = false }: EmailSignInFormProps) {
+export function EmailSignInForm({ callback, onUpdated, prefillEmail = '', purpose = 'sign_in', passkeysAvailable = false }: EmailSignInFormProps) {
     const router = useRouter();
     const routes = ROUTES[purpose];
     const changing = purpose === 'email_change';
@@ -93,7 +94,7 @@ export function EmailSignInForm({ callback, prefillEmail = '', purpose = 'sign_i
             const { status, body } = await postJson(routes.verify, changing && callback ? { challengeId, code, callback } : { challengeId, code });
             // With a callback the change is a gate step, so carry on to where the person was headed.
             if (status === 200 && changing && !callback) {
-                // Refresh keeps this form mounted on /account.
+                onUpdated?.();
                 setStep('updated');
                 setEmail('');
                 setChallengeId(null);

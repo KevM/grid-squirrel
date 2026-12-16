@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { EmailSignInForm } from '@/components/auth/EmailSignInForm';
+import { SignInEmail } from './SignInEmail';
 import { PasskeyList, type PasskeyRow } from '@/components/auth/PasskeyList';
 import { SignOutEverywhere } from '@/components/site/SignOutEverywhere';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
@@ -17,35 +17,25 @@ interface AccountDetailsProps {
 }
 
 export function AccountDetailsSection({ user, isAdmin, callback }: AccountDetailsProps) {
-    const confirmedEmail = user.email_verified_at ? user.email : null;
+    const confirmedEmail = user.email_verified_at ? user.email ?? null : null;
     return (
         <SectionCard bodyClassName="space-y-4 text-sm">
-            <div>
-                <h2 className="font-medium">Sign-in email</h2>
-                {confirmedEmail
-                    ? <p className="break-all">{confirmedEmail}</p>
-                    : <p className="italic">No confirmed email yet</p>}
+            <SignInEmail confirmedEmail={confirmedEmail} suggestedEmail={confirmedEmail ? null : user.tesla_email} callback={callback} />
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-t border-border pt-4">
+                {user.created_at && (
+                    <p className="text-muted-foreground">
+                        <span>Member since</span>{' '}
+                        {new Date(Number(user.created_at)).toLocaleDateString(undefined, {
+                            year: 'numeric', month: 'long', day: 'numeric',
+                        })}
+                    </p>
+                )}
+                {isAdmin && <Link tabIndex={0} className="underline" href="/admin">Admin dashboard</Link>}
             </div>
-            <div className="space-y-2">
-                <h2 className="font-medium">{confirmedEmail ? 'Change email' : 'Confirm your email'}</h2>
-                <p className="text-muted-foreground">{confirmedEmail
-                    ? 'We email a code to the new address. Your sign-in email changes once you enter it.'
-                    : 'Confirm an email address so you can sign in with a code.'}</p>
-                <EmailSignInForm purpose="email_change" callback={callback} prefillEmail={confirmedEmail ? '' : user.tesla_email ?? ''} />
-            </div>
-            <dl className="space-y-3 border-t border-border pt-4">
-                <div>
-                    <dt className="font-medium">Member since</dt>
-                    <dd>{user.created_at ? new Date(Number(user.created_at)).toLocaleDateString(undefined, {
-                        year: 'numeric', month: 'long', day: 'numeric',
-                    }) : 'Unknown'}</dd>
-                </div>
-                <div>
-                    <dt className="font-medium">User ID</dt>
-                    <dd className="break-all font-mono select-all">{user.id}</dd>
-                </div>
-            </dl>
-            {isAdmin && <Link tabIndex={0} className="inline-block underline" href="/admin">Admin dashboard</Link>}
+            <details className="text-muted-foreground">
+                <summary tabIndex={0} className="cursor-pointer">User ID</summary>
+                <p className="mt-1 break-all font-mono select-all">{user.id}</p>
+            </details>
         </SectionCard>
     );
 }
