@@ -8,7 +8,7 @@ and the WebAuthn JSON for passkeys. Foundation only; no networking, UI or platfo
 - `OneTimeCode` normalizes the typed six-digit code.
 - `WebAuthnJSON` decodes the server's passkey options and encodes the responses the server verifies.
 
-**App side (later tasks):** the networking client and the sign-in UI live in the app, not here.
+**App side:** the networking client (`AccountsAPI`, implemented by `PWUsageAPI`) and `PresentationAnchor` live in the app, not here; the sign-in UI comes later.
 
 **Tests:** `Tests/PWUsageCoreTests/Accounts/`. Passkey option fixtures are in
 `Tests/PWUsageCoreTests/Fixtures/Accounts/`, generated from `@simplewebauthn/server` with the server's

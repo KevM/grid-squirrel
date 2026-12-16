@@ -18,8 +18,8 @@ settings:
     STRING_CATALOG_GENERATE_SYMBOLS: YES
     DEVELOPMENT_TEAM: 6HQGHHRK87
     # The server a Debug build signs in to; Release always uses Prod. Switch to Beta
-    # (https://pwusagebeta.fm.rodeo, the Dev database) when testing unmerged server changes.
-    PWUSAGE_DEBUG_API_ORIGIN: https://pwusagebeta.fm.rodeo
+    # (https://beta.gridsquirrel.app, the Dev database) when testing unmerged server changes.
+    PWUSAGE_DEBUG_API_ORIGIN: https://beta.gridsquirrel.app
 packages:
   PWUsageCore:
     path: Packages/PWUsageCore
@@ -76,6 +76,8 @@ targets:
         com.apple.security.application-groups:
           - "$(PWUSAGE_APP_GROUP)"
         aps-environment: "$(PWUSAGE_APS_ENVIRONMENT)"
+        com.apple.developer.associated-domains:
+          - "webcredentials:$(PWUSAGE_PASSKEY_DOMAIN)"
     settings:
       base:
         PWUSAGE_APP_GROUP: group.fm.rodeo.pwusage
@@ -92,13 +94,16 @@ targets:
           PWUSAGE_APP_GROUP: group.fm.rodeo.pwusage.debug
           PWUSAGE_API_ORIGIN: $(PWUSAGE_DEBUG_API_ORIGIN)
           PWUSAGE_APS_ENVIRONMENT: development
+          PWUSAGE_PASSKEY_DOMAIN: beta.gridsquirrel.app
         DebugOptimized:
           PWUSAGE_APP_GROUP: group.fm.rodeo.pwusage.debug
           PWUSAGE_API_ORIGIN: $(PWUSAGE_DEBUG_API_ORIGIN)
           PWUSAGE_APS_ENVIRONMENT: development
+          PWUSAGE_PASSKEY_DOMAIN: beta.gridsquirrel.app
           SWIFT_OPTIMIZATION_LEVEL: "-O"
         Release:
           PWUSAGE_API_ORIGIN: https://pwusage.fm.rodeo
+          PWUSAGE_PASSKEY_DOMAIN: gridsquirrel.app
   PWUsageWidgets:
     type: app-extension
     platform: iOS
