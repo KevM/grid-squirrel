@@ -30,6 +30,10 @@ BEGIN
     IF to_regclass('public."MobileLoginHandoff"') IS NOT NULL THEN
         EXECUTE 'DELETE FROM public."MobileLoginHandoff"';
     END IF;
+    -- One-time mobile connect tickets (hashed): short-lived, never needed on a copy.
+    IF to_regclass('public."MobileConnectTicket"') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public."MobileConnectTicket"';
+    END IF;
     -- One-time TRMNL manage handoffs: short-lived, contain raw provider JWTs.
     IF to_regclass('public."TrmnlManageHandoff"') IS NOT NULL THEN
         EXECUTE 'DELETE FROM public."TrmnlManageHandoff"';

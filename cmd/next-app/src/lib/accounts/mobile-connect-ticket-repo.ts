@@ -1,0 +1,46 @@
+import { pool } from '@/lib/db';
+import { hashCarryoverSecret, newCarryoverSecret } from './session-carryover-repo';
+
+export type MobileConnectTicketClaim =
+    | { ok: true; userId: string; sessionVersion: number }
+    | { ok: false; reason: 'unknown' | 'used' | 'expired' };
+
+/**
+ * Stores one single-use ticket valid for 5 minutes and returns the raw ticket. Only its hash is
+ * stored. Also drops rows that expired more than a day ago.
+ */
+export async function createMobileConnectTicket(input: { userId: string; sessionVersion: number }): Promise<string> {
+    await pool.query(`DELETE FROM "MobileConnectTicket" WHERE expires_at < now() - interval '1 day'`);
+    const ticket = newCarryoverSecret();
+    await pool.query(
+        `INSERT INTO "MobileConnectTicket" (ticket_hash, user_id, session_version, expires_at)
+         VALUES ($1, $2, $3, now() + interval '5 minutes')`,
+        [hashCarryoverSecret(ticket), input.userId, input.sessionVersion],
+    );
+    return ticket;
+}
+
+/**
+ * Consumes a ticket in one conditional UPDATE, so two racing claims cannot both win. When nothing
+ * was consumed, a second read says whether the ticket was used, expired or never issued.
+ */
+export async function claimMobileConnectTicket(ticket: string): Promise<MobileConnectTicketClaim> {
+    const ticketHash = hashCarryoverSecret(ticket);
+    const claimed = await pool.query<{ user_id: string; session_version: number }>(
+        `UPDATE "MobileConnectTicket" SET consumed_at = now()
+         WHERE ticket_hash = $1 AND consumed_at IS NULL AND expires_at > now()
+         RETURNING user_id, session_version`,
+        [ticketHash],
+    );
+    const row = claimed.rows[0];
+    if (row) return { ok: true, userId: row.user_id, sessionVersion: row.session_version };
+
+    const state = await pool.query<{ consumed_at: Date | null }>(
+        `SELECT consumed_at FROM "MobileConnectTicket" WHERE ticket_hash = $1`,
+        [ticketHash],
+    );
+    const current = state.rows[0];
+    if (!current) return { ok: false, reason: 'unknown' };
+    if (current.consumed_at) return { ok: false, reason: 'used' };
+    return { ok: false, reason: 'expired' };
+}
