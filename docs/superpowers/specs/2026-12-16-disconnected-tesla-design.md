@@ -20,7 +20,7 @@ A homeowner disconnects in December, corrects last summer’s rates in February 
 
 ## Access and freshness
 
-Resolve identity, home access and availability separately on the server. Preserve sign-in, email confirmation, membership checks and sign-out. Keep onboarding for people with no prior connection or saved data. A missing Tesla subject alone cannot distinguish a legacy account from a new one.
+Resolve identity, home access and availability separately on the server. Preserve sign-in, email confirmation, membership checks and sign-out. Keep onboarding for people with no provider connection, usable configuration or saved data. A home with a working provider can have no Tesla identity. A missing Tesla subject alone cannot distinguish a legacy account from a new one.
 
 | Situation | What the user sees |
 | --- | --- |
@@ -34,11 +34,11 @@ Attempt shared connection repair before declaring collection stopped. A working 
 
 ## What appears and when
 
-**Before disconnect.** Identify affected homes and distinguish those that can continue through another member. For a sole home, show the following once the retention policy is live.
+**Before disconnect.** Identify affected readings per home and distinguish those that can continue through another member or provider. For a sole home, show the following once the retention policy is live.
 
 > **Disconnect Tesla?**
 >
-> This home will stop receiving new readings. You can still view saved readings and edit your rate plans. After six months away while disconnected, your saved readings may be deleted. We’ll email you first. Your rate plans stay in your account.
+> This home will stop receiving Tesla readings. Solar forecasts can still update if you’ve set them up. You can still view saved readings and edit your rate plans. After six months away while disconnected, your saved readings may be deleted. We’ll email you first. Your rate plans stay in your account.
 >
 > Cancel · Disconnect Tesla
 
@@ -57,13 +57,24 @@ For an unexpected loss use “Grid Squirrel lost access to Tesla.” For a viewe
 - Web and iOS open on useful saved history when Today is empty. Stop live animation and label battery values with their time. Leave gaps, mark incomplete totals, and exclude missing intervals from comparisons. A real zero remains zero.
 - Suspend dependent Smart Shift suggestions, forecasts, alerts and controls. Enforce restrictions on APIs, scheduled work and shortcuts. Keep historical calculations and independent account features available.
 - Widgets show a dated snapshot or reconnect prompt on their next refresh. Clear expired or unauthorized caches when the device learns of the change. Offline views always carry the original timestamp.
-- TRMNL restores the former reconnect QR on the next poll when readings are unavailable due to authorization. Show “Scan to reconnect Tesla” with the last permitted reading time where space allows. Use the existing /continue flow to /account, with sign-in and an explicit reconnect action. Encode no credentials or home identifiers. Preserve setup, plugin relink and email confirmation screens. Never ask someone to reinstall a working plugin. Resume normal markup on recovery.
+
+## TRMNL works with the home’s available data
+
+A homeowner disconnects Tesla at night. Tomorrow the display still shows a fresh solar forecast from the saved panel layout and weather. It says “Solar forecast” and “Live readings unavailable.” No flat line implies zero production. If Enphase later supplies measured solar, the chart can show actual production alongside the estimate. If FranklinWH supplies battery charge, the display can show that independently. These are examples for future integrations.
+
+1. Verify installation, plugin credentials, account status, email and current home permissions first. Preserve setup, relink and confirmation screens. An authorized display can use a saved layout without Tesla. Never expose location-derived forecasts after access to that layout ends.
+2. Resolve each configured section separately. Check solar forecast, measured solar, home use, grid flow, battery charge and billing coverage independently. A missing provider affects only the values it supplies. Select one authorized source per measurement and interval to avoid double counting. Keep provider-specific recovery in Account.
+3. With the energy chart enabled, keep refreshing forecasts on demand while the layout and weather are usable. Preserve attribution and local time. Use the uncorrected estimate when recent actuals are unavailable. Show permitted measurements only through their cutoff. Omit unavailable tiles and reflow remaining sections. Never enable a chart the user turned off.
+4. If something useful remains, keep it visible. Label stale measurements with their own times. Never suggest reconnecting Tesla on a home that never used it. If weather is temporarily unavailable, show other sections or a retry state. Missing setup, night and provider outages alone never trigger reauthorization.
+5. Use a full-screen QR only when authorization blocks all useful selected content. For a sole Tesla issue say “Scan to reconnect Tesla.” For multiple providers say “Scan to manage connections.” Route through /continue to /account with sign-in and explicit action, encoding no secrets or home identifiers. Restore sections on the next successful poll without reinstalling.
+
+The same availability rules apply to preview and device polls. This work adds no new provider integration and requires no general provider framework.
 
 ## Six months for readings
 
 Ninety days can erase data between seasons. Six calendar months gives occasional users more time while limiting abandoned storage. Twelve months better accommodates annual visitors but doubles that window. Backfill can recover some Tesla history subject to availability, opt-in and processing limits. Never promise full restoration.
 
-**Scope the first release to sole-member homes.** Exclude shared homes from automated expiry until every affected member can be notified and protected. Start a fresh clock on transition to sole membership. Leave existing zero-member cleanup separate. Protect saved plans before any site cleanup.
+**Scope the first release to sole-member homes.** Exclude shared homes from automated expiry until every affected member can be notified and protected. Start a fresh clock on transition to sole membership. A live measurement source from any provider blocks home-wide expiry. A weather forecast alone does not. Keep the layout and forecast service after readings expire, invalidating corrections derived from deleted readings. Leave existing zero-member cleanup separate. Protect saved plans before any site cleanup.
 
 1. Start at the latest of policy activation, confirmed continuous loss of the last usable connection, start of sole ownership and last intentional account activity. Use the recorded disconnect or confirmed revocation time. Hold uncertain cases for review. Add six calendar months in UTC, clamping to month end.
 2. Count interactive sign-in, intentional authenticated navigation, edits and confirmed Keep my readings. Exclude prefetch, polling, silent session renewal, widgets, email scanners and integrations. A visit restarts the six months for all the account’s affected homes. Reconnection cancels expiry.

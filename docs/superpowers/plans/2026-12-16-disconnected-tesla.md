@@ -28,8 +28,13 @@ For each numbered task, add the listed regression first. From cmd/next-app run `
 
 ```ts
 type HomeAccess = {
-  connection: 'connected' | 'disconnected' | 'revoked' | 'unknown'
-  collection: 'updating' | 'delayed' | 'stopped'
+  teslaConnection: 'never-connected' | 'connected' | 'disconnected' | 'revoked' | 'unknown'
+  measurements: Partial<Record<'solar' | 'home' | 'grid' | 'battery', {
+    sourceId: string
+    state: 'updating' | 'delayed' | 'stopped'
+    lastSample: string | null
+  }>>
+  canUseSolarLayout: boolean
   readings: 'available' | 'expired' | 'empty'
   visibleThrough: string | null
   lastVisibleSample: string | null
@@ -54,11 +59,18 @@ type HomeAccess = {
 - [ ] Extend app/api/mobile/session/route.test.ts and route.ts with additive access information. Keep older clients safely gated. For changes to the power response update lib/mobile-dashboard-contract.ts and cmd/ios-app/Packages/PWUsageCore/Sources/PWUsageCore/SharedModels/MobileLiveContract.swift together.
 - [ ] From cmd/ios-app add tests in PWUsageTests/PWUsageAppModelGateTests.swift and PWUsageTests/DashboardCoordinatorTests+Reconnect.swift. Run `./run-tests.sh --quick PWUsageAppModelGateTests`. Update PWUsage/App/PWUsageAppModel+Gate.swift, PWUsage/Navigation/AppTabView.swift and PWUsage/State/Home/DashboardCoordinator+Refresh.swift. On foreground refresh access before presenting cached data. Test offline timestamps, deep links, account plan access, expiry and recovery.
 - [ ] Update Shared/TodayEnergyWidgetRefresh.swift and PWUsageWidgets/TodayEnergyWidget.swift plus TodayEnergyMetricWidget.swift. Test old timeline entries, redaction, shortcuts and disabled controls. Verify both widget sizes in the simulator.
-- [ ] Extend app/api/trmnl/markup/route.test.ts. In route.ts after setup, plugin auth, email checks and shared repair, use getQrResponse with explicit /account target through /continue. Preserve legacy routing with accounts off. Verify decoded URL, all layouts, signed-out scan, healthy shared display, delayed readings and post-reconnect refresh. Never put a bearer token in the QR.
+
+### 4a. Preserve useful TRMNL sections without Tesla
+
+- [ ] Start in app/api/trmnl/markup/route.test.ts. Combine the existing cached forecast and reconnect fixtures for both device poll and preview. With no Tesla tokens and no measured rows, assert a solar forecast series, attribution, no fabricated measurements, no Tesla refresh and no full-screen QR. Cover chart disabled, removed member and access to a restricted layout.
+- [ ] Keep the existing nonblocking getSolarForecastForSite call in app/api/trmnl/markup/route.ts independent of Tesla refresh. In lib/solar-forecast-service.ts and lib/solar-forecast-repo.ts verify demand refresh with an active owner, saved layout and no Tesla connection. Test empty actuals and expired corrections in lib/solar-forecast-service.test.ts. Audit listDueSiteIds and site loading for reliance on the Tesla connection user. Preserve active-account, demand and layout checks.
+- [ ] Create lib/trmnl/availability.ts and availability.test.ts. Map authorized inputs and configured sections to renderable sections, missing values and recovery action. Use fixtures for solar-only Enphase, battery-only FranklinWH, overlapping solar sources, no Tesla subject, repaired shared homes and mixed freshness. Use existing source selection where available. Keep vendor checks out of rendering.
+- [ ] Pass that result through lib/trmnl/types.ts, lib/trmnl/components.ts and lib/trmnl-renderer.ts. Reuse lib/trmnl/sections/energy-chart.ts and lib/trmnl/charts.ts with an empty measured series. Verify forecast-only axes, legend, no false zeroes, reflow and last-reading timestamps across all layouts. Isolate failed data reads so unavailable live or billing inputs cannot discard an authorized forecast.
+- [ ] In the markup route reserve getQrResponse for setup, plugin authentication, email confirmation or an authorization failure blocking every useful configured section. Test decoded /continue target /account, signed-out scan, legacy routing with accounts off, weather failure, night, recovery and a working non-Tesla display. No credentials in the URL. Update TRMNL documentation and preview fixtures.
 
 ### 5. Retention clock and communications
 
-- [ ] Create lib/reading-retention.test.ts and lib/reading-retention.ts. Test Aug 31 to Feb 28/29, exact boundaries, stale revocations, outages, reconnection, new membership, missing timestamps and repeated activity. Implement the design’s UTC rule.
+- [ ] Create lib/reading-retention.test.ts and lib/reading-retention.ts. Test Aug 31 to Feb 28/29, exact boundaries, stale revocations, outages, reconnection, new membership, active non-Tesla measurement source, forecast-only demand, missing timestamps and repeated activity. Implement the design’s UTC rule.
 
 ```text
 start = max(policy effective time, continuous loss start, sole membership start, last intentional activity)
@@ -74,7 +86,7 @@ eligible time = max(earliest expiry, first delivery + 30 days, final delivery + 
 
 - [ ] Create lib/expire-readings.postgres.test.ts. Seed hot and archived days, derived caches, jobs, plans and another home. Assert dry run changes nothing. Exercise membership, Battery Saver, ingestion, sign-in and reconnect races at the deletion boundary.
 - [ ] Implement lib/expire-readings.ts with a bounded queue. Lock account and home, recheck generation, delivery and guard conditions, invalidate stale writers, detach only eligible reading records and enqueue exact archived object versions in one transaction. Never invoke account deletion or orphan the home. Audit foreign keys before enabling writes.
-- [ ] Adapt lib/history-archive/post-delete-sweep.ts for idempotent, generation-specific cleanup. Test failed object deletion, retry after reconnect and replacement objects. Reset coverage and test opt-in reimport against retained rates in lib/history-archive/backfill-history.postgres.test.ts. Document backup restore suppression.
+- [ ] Adapt lib/history-archive/post-delete-sweep.ts for idempotent, generation-specific cleanup. Test failed object deletion, retry after reconnect and replacement objects. Clear actuals-derived forecast caches, preserve layout, verify forecast regeneration without readings, reset coverage and test opt-in reimport against retained rates in lib/history-archive/backfill-history.postgres.test.ts. Document backup restore suppression.
 - [ ] Add app/api/cron/reading-retention/route.ts and route.test.ts with cron authentication, separate off/report/notice/delete modes and a daily schedule. Document counts, hold reasons, retry procedures and emergency disable in docs/operations/observability.md. Turning deletion off must stop queued destructive work too.
 
 ### Release checks
