@@ -558,7 +558,7 @@ describe('SiteRepo new commands and queries', () => {
         expect(sql).toContain('INSERT INTO "Site"');
         expect(sql).toContain('ON CONFLICT(id) DO UPDATE');
         expect(args).toEqual([
-            'site-1', 'Home', 'PG&E', installed, 'America/Chicago', JSON.stringify({ foo: 'bar' }), true
+            'site-1', 'Home', 'PG&E', installed, 'America/Chicago', JSON.stringify({ foo: 'bar' }), true, null
         ]);
     });
 
