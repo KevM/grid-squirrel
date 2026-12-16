@@ -93,7 +93,7 @@ export function TeslaConnectionSection({ connection, noticeMessage, revokeUrl }:
                     {connection.photoUrl ? (
                         <Image src={connection.photoUrl} alt="" width={48} height={48} className="rounded-full object-cover" />
                     ) : (
-                        <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-bg-muted text-lg">
+                        <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-bg-muted dark:bg-slate-700 text-lg">
                             {connection.fullName?.[0] || connection.email?.[0] || 'T'}
                         </span>
                     )}
