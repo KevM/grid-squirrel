@@ -1,3 +1,9 @@
+import Image from 'next/image';
+import horizon from '@/assets/brand/horizon-artwork.svg';
+import voltage from '@/assets/brand/voltage-skyline.svg';
+import acorn from '@/assets/brand/solar-acorn.svg';
+import { BRAND_NAME, BRAND_TAGLINE } from '@/lib/brand';
+import { energyColors } from '@/lib/energy-colors';
 import { Button } from '@/components/ui/Button';
 import { H1, H2, H3, P } from '@/components/ui/Typography';
 import { DateNavigator, DateNavigatorButton, DateNavigatorContent, DateNavigatorLabel } from '@/components/ui/DateNavigator';
@@ -12,11 +18,94 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { LiveMetricChip } from '@/components/ui/LiveMetricChip';
 import { InteractiveExamples } from './InteractiveExamples';
 import { StyleGuideToc } from './StyleGuideToc';
+import { SemanticColors } from './semantic-colors';
 import { Breadcrumbs } from '@/components/Breadcrumbs';
+
+// Identity slide in docs/grid-squirrel/index.html, in presentation order.
+const palettes = [
+    {
+        name: 'Horizon', mode: 'Light', artwork: horizon, icon: '/brand/icon-light.png',
+        colors: ['#92D9FF', '#E7D8FF', '#108BD9', '#842BD8', '#FFF174', '#FF883D'],
+    },
+    {
+        name: 'Voltage', mode: 'Dark', artwork: voltage, icon: '/brand/icon-dark.png',
+        colors: ['#030B2A', '#311364', '#43DFFF', '#F02BD4', '#FF4D92', '#FFBD47'],
+    },
+];
+
+function BrandPalettes() {
+    return (
+        <section id="colors" className="scroll-mt-24 space-y-5">
+            <div>
+                <H2>Brand colors</H2>
+                <P className="mt-1">Use Horizon for daylight and Voltage for night. Carry the sky gradients from the app icon into welcome screens and campaign artwork.</P>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+                {palettes.map(({ name, mode, artwork, icon, colors }) => (
+                    <figure key={name} className="overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+                        <Image src={artwork} alt="" width={1440} height={756} unoptimized className="w-full" />
+                        <figcaption className="flex items-center gap-3 p-4">
+                            <Image src={icon} alt="" width={48} height={48} className="rounded-xl" />
+                            <H3>{name}</H3>
+                            <span className="ml-auto text-sm text-gray-600 dark:text-gray-300">{mode}</span>
+                        </figcaption>
+                        <ul className="grid grid-cols-3 gap-x-2 gap-y-3 px-4 pb-5">
+                            {colors.map(color => (
+                                <li key={color} className="text-center">
+                                    <span className="mb-1 block h-12 rounded-md ring-1 ring-black/10 ring-inset" style={{ backgroundColor: color }} />
+                                    <code className="select-all text-xs">{color}</code>
+                                </li>
+                            ))}
+                        </ul>
+                    </figure>
+                ))}
+            </div>
+            <P>Keep the squirrel facing right. At small sizes, check that the eye, the lightning bolt in the tail and the rising power line are still visible.</P>
+        </section>
+    );
+}
+
+function EnergyPalette() {
+    return (
+        <section id="energy" className="scroll-mt-24 space-y-4">
+            <div>
+                <H2>Energy readings</H2>
+                <P className="mt-1">Keep the same colors across charts, tiles and legends. Pair each color with a label so readers can identify the source at a glance.</P>
+            </div>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                {(['solar', 'load', 'battery', 'grid'] as const).map(metric => (
+                    <div key={metric}>
+                        <H3 className="capitalize">{metric === 'load' ? 'Home' : metric}</H3>
+                        {(['light', 'dark'] as const).map(mode => {
+                            const color = energyColors[metric].hex[mode];
+                            return (
+                                <div key={mode} className="mt-2 flex items-center gap-2 text-xs">
+                                    <span className="size-5 rounded" style={{ backgroundColor: color }} />
+                                    <span className="capitalize">{mode}</span>
+                                    <code>{color}</code>
+                                </div>
+                            );
+                        })}
+                    </div>
+                ))}
+            </div>
+            <div className="flex items-center gap-4 rounded-xl bg-bg-base p-4 ring-1 ring-gray-200 dark:ring-slate-700">
+                <Image src={acorn} alt="" width={64} height={64} />
+                <div>
+                    <H3>Start at 10 PM to save about $0.30</H3>
+                    <P>Use the solar acorn beside a Smart Shift estimate. Always include the dollar amount in text.</P>
+                </div>
+            </div>
+        </section>
+    );
+}
 
 export default function StyleGuidePage() {
     const tocItems = [
-        { id: 'colors', label: 'Frosted Color Palette' },
+        { id: 'colors', label: 'Brand colors' },
+        { id: 'energy', label: 'Energy readings' },
+        { id: 'semantic-colors', label: 'Semantic colors' },
+        { id: 'interface', label: 'Interface colors' },
         { id: 'typography', label: 'Typography' },
         { id: 'button-variants', label: 'Button Variants' },
         { id: 'button-sizes', label: 'Button Sizes' },
@@ -34,142 +123,92 @@ export default function StyleGuidePage() {
     ];
 
     return (
-        <div id="top" className="max-w-5xl mx-auto p-8 pt-12 space-y-16">
+        <div id="top" className="max-w-6xl mx-auto px-4 py-8 sm:px-8 space-y-8">
             <div className="border-b border-gray-200 dark:border-slate-800 pb-5">
                 <H1 className="mb-2">
-                    Design System & Style Guide
+                    {BRAND_NAME} style guide
                 </H1>
                 <P>
-                    A living documentation of the core atomic components and theme configurations across the Grid Squirrel app.
+                    Use the town skyline for welcome screens and the energy colors for live readings.
                 </P>
             </div>
 
             <div className="lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8 lg:items-start">
-                <aside className="hidden lg:block lg:sticky lg:top-20">
+                <aside className="hidden lg:block lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-auto">
                     <StyleGuideToc items={tocItems} />
                 </aside>
                 <div className="space-y-16">
-                    <div className="lg:hidden">
+                    <details className="lg:hidden">
+                        <summary className="cursor-pointer font-medium" tabIndex={0}>Jump to a section</summary>
                         <StyleGuideToc items={tocItems} />
-                    </div>
+                    </details>
 
-                    {/* Colors Section */}
-                    <section id="colors" className="space-y-6 scroll-mt-24">
-                <div>
-                    <H2>Frosted Color Palette</H2>
-                    <P className="mt-1">Semantic theme colors dynamically mapping between light and dark modes.</P>
-                </div>
+                    <BrandPalettes />
+                    <EnergyPalette />
+                    <SemanticColors />
+                    <section id="interface" className="space-y-6 scroll-mt-24">
+                        <div>
+                            <H2>Interface colors</H2>
+                            <P className="mt-1">Use these theme tokens for controls and surfaces. The swatches follow your system appearance.</P>
+                        </div>
 
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="rounded-lg border border-gray-200 dark:border-slate-800 p-4 space-y-3">
-                        <div className="h-16 w-full rounded-md bg-primary shadow-inner"></div>
-                        <div>
-                            <p className="text-sm font-medium text-gray-900 dark:text-white">Primary</p>
-                            <p className="text-xs text-gray-500 dark:text-gray-400">bg-primary / text-primary</p>
+                        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                            {[
+                                ['Primary', 'bg-primary'],
+                                ['Secondary', 'bg-secondary'],
+                                ['Base', 'bg-bg-base'],
+                                ['Muted', 'bg-bg-muted'],
+                            ].map(([label, token]) => (
+                                <div key={token}>
+                                    <div className={`mb-2 h-16 rounded-lg border border-gray-200 dark:border-slate-700 ${token}`} />
+                                    <p className="text-sm font-medium">{label}</p>
+                                    <code className="text-xs">{token}</code>
+                                </div>
+                            ))}
                         </div>
-                    </div>
-                    <div className="rounded-lg border border-gray-200 dark:border-slate-800 p-4 space-y-3">
-                        <div className="h-16 w-full rounded-md bg-secondary shadow-inner border border-gray-200 dark:border-slate-700"></div>
-                        <div>
-                            <p className="text-sm font-medium text-gray-900 dark:text-white">Secondary</p>
-                            <p className="text-xs text-gray-500 dark:text-gray-400">bg-secondary / text-gray-600 dark:text-gray-400</p>
-                        </div>
-                    </div>
-                    <div className="rounded-lg border border-gray-200 dark:border-slate-800 p-4 space-y-3">
-                        <div className="h-16 w-full rounded-md bg-bg-base shadow-inner border border-gray-200 dark:border-slate-700"></div>
-                        <div>
-                            <p className="text-sm font-medium text-gray-900 dark:text-white">Background Base</p>
-                            <p className="text-xs text-gray-500 dark:text-gray-400">bg-bg-base / text-bg-base</p>
-                        </div>
-                    </div>
-                    <div className="rounded-lg border border-gray-200 dark:border-slate-800 p-4 space-y-3">
-                        <div className="h-16 w-full rounded-md bg-bg-muted shadow-inner border border-gray-200 dark:border-slate-700"></div>
-                        <div>
-                            <p className="text-sm font-medium text-gray-900 dark:text-white">Background Muted</p>
-                            <p className="text-xs text-gray-500 dark:text-gray-400">bg-bg-muted</p>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="pt-6 border-t border-gray-200 dark:border-slate-800 space-y-4">
-                    <div>
-                        <H3>Energy Metrics Palette</H3>
-                        <P className="mt-1">Unified color palette representing active energy flow metrics across all charts and tiles.</P>
-                    </div>
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                        <div className="rounded-lg border border-gray-200 dark:border-slate-800 p-4 space-y-3">
-                            <div className="h-16 w-full rounded-md bg-amber-500 shadow-inner"></div>
-                            <div>
-                                <p className="text-sm font-medium text-gray-900 dark:text-white">Solar</p>
-                                <p className="text-xs text-gray-500 dark:text-gray-400">bg-amber-500 / text-amber-700</p>
-                                <p className="text-[10px] text-gray-500 dark:text-gray-400 font-mono mt-1">#f59e0b (L) / #fbbf24 (D)</p>
-                            </div>
-                        </div>
-                        <div className="rounded-lg border border-gray-200 dark:border-slate-800 p-4 space-y-3">
-                            <div className="h-16 w-full rounded-md bg-gray-500 shadow-inner"></div>
-                            <div>
-                                <p className="text-sm font-medium text-gray-900 dark:text-white">Grid</p>
-                                <p className="text-xs text-gray-500 dark:text-gray-400">bg-gray-500 / text-gray-700</p>
-                                <p className="text-[10px] text-gray-500 dark:text-gray-400 font-mono mt-1">#6b7280 (L) / #9ca3af (D)</p>
-                            </div>
-                        </div>
-                        <div className="rounded-lg border border-gray-200 dark:border-slate-800 p-4 space-y-3">
-                            <div className="h-16 w-full rounded-md bg-emerald-500 shadow-inner"></div>
-                            <div>
-                                <p className="text-sm font-medium text-gray-900 dark:text-white">Battery</p>
-                                <p className="text-xs text-gray-500 dark:text-gray-400">bg-emerald-500 / text-emerald-700</p>
-                                <p className="text-[10px] text-gray-500 dark:text-gray-400 font-mono mt-1">#10b981 (L) / #4ade80 (D)</p>
-                            </div>
-                        </div>
-                        <div className="rounded-lg border border-gray-200 dark:border-slate-800 p-4 space-y-3">
-                            <div className="h-16 w-full rounded-md bg-blue-600 shadow-inner"></div>
-                            <div>
-                                <p className="text-sm font-medium text-gray-900 dark:text-white">Home (Usage)</p>
-                                <p className="text-xs text-gray-500 dark:text-gray-400">bg-blue-600 / text-blue-700</p>
-                                <p className="text-[10px] text-gray-500 dark:text-gray-400 font-mono mt-1">#2563eb (L) / #60a5fa (D)</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
+                    </section>
 
             {/* Typography Section */}
             <section id="typography" className="space-y-6 scroll-mt-24">
                 <div>
                     <H2>Typography</H2>
-                    <P className="mt-1">Clean, sans-serif fonts using the semantic Frosted color scheme for varying hierarchies.</P>
+                    <P className="mt-1">Use Geist Sans for web headings and body copy, Geist Mono for aligned readings and native type on iPhone. Keep text contrast at 4.5:1 or higher against its actual background in both modes.</P>
                 </div>
-                <div className="bg-white dark:bg-slate-900 p-8 rounded-lg border border-gray-200 dark:border-slate-800 space-y-8">
+                <div className="bg-white dark:bg-slate-900 p-5 sm:p-8 rounded-lg border border-gray-200 dark:border-slate-800 space-y-8">
                     {/* H1 */}
                     <div>
-                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-2 block">Heading 1 / text-4xl / font-bold / text-primary</span>
+                        <span className="text-sm text-gray-600 dark:text-gray-300 font-mono mb-2 block">Heading 1 / text-4xl / font-bold / text-primary</span>
                         <H1>
-                            The quick brown fox jumps over the lazy dog
+                            {BRAND_TAGLINE}
                         </H1>
                     </div>
 
                     {/* H2 */}
                     <div>
-                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-2 block">Heading 2 / text-2xl / font-semibold / text-gray-900</span>
+                        <span className="text-sm text-gray-600 dark:text-gray-300 font-mono mb-2 block">Heading 2 / text-2xl / font-semibold / text-gray-900 dark:text-white</span>
                         <H2>
-                            The quick brown fox jumps over the lazy dog
+                            Smart Shift
                         </H2>
                     </div>
 
                     {/* H3 */}
                     <div>
-                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-2 block">Heading 3 / text-lg / font-medium / text-gray-700</span>
+                        <span className="text-sm text-gray-600 dark:text-gray-300 font-mono mb-2 block">Heading 3 / text-lg / font-medium / text-gray-700 dark:text-gray-200</span>
                         <H3>
-                            The quick brown fox jumps over the lazy dog
+                            Run the dishwasher
                         </H3>
                     </div>
 
                     {/* Body */}
                     <div>
-                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-2 block">Body / text-base / text-gray-600</span>
+                        <span className="text-sm text-gray-600 dark:text-gray-300 font-mono mb-2 block">Body / text-base / text-gray-600 dark:text-gray-300</span>
                         <P className="max-w-2xl leading-relaxed">
-                            To make the &quot;Frosted Aura&quot; look truly cohesive, we pair it with a clean sans-serif font (like Inter or Roboto, standard in Next.js) and consistent padding. The ice blue works brilliantly as a background for data cards sitting on a white main background.
+                            Start at 10 PM to save about $0.30. Running the dishwasher costs an estimated $0.15 then or $0.45 now.
                         </P>
+                    </div>
+                    <div>
+                        <span className="text-sm text-gray-600 dark:text-gray-300 font-mono mb-2 block">Readings / Geist Mono</span>
+                        <p className="font-mono text-lg sm:text-xl">3.9 kW · 12.4 kWh · $6.12</p>
                     </div>
                 </div>
             </section>
@@ -185,10 +224,10 @@ export default function StyleGuidePage() {
                     <Table caption="Button variants by state" className="min-w-full text-left">
                         <thead>
                             <tr className="border-b border-gray-200 dark:border-slate-800">
-                                <th scope="col" className="pb-3 pr-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Variant</th>
-                                <th scope="col" className="pb-3 px-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Default State</th>
-                                <th scope="col" className="pb-3 px-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Hover/Focus (Simulated)</th>
-                                <th scope="col" className="pb-3 pl-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Disabled State</th>
+                                <th scope="col" className="pb-3 pr-6 font-medium text-gray-600 dark:text-gray-300 text-sm">Variant</th>
+                                <th scope="col" className="pb-3 px-6 font-medium text-gray-600 dark:text-gray-300 text-sm">Default State</th>
+                                <th scope="col" className="pb-3 px-6 font-medium text-gray-600 dark:text-gray-300 text-sm">Hover/Focus (Simulated)</th>
+                                <th scope="col" className="pb-3 pl-6 font-medium text-gray-600 dark:text-gray-300 text-sm">Disabled State</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
@@ -326,15 +365,15 @@ export default function StyleGuidePage() {
                 <div className="flex items-end gap-6 bg-white dark:bg-slate-900 p-6 rounded-lg border border-gray-200 dark:border-slate-800">
                     <div className="flex flex-col items-center gap-2">
                         <Button size="sm">Small (sm)</Button>
-                        <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">h-8 px-3</span>
+                        <span className="text-xs text-gray-600 dark:text-gray-300 font-mono">h-8 px-3</span>
                     </div>
                     <div className="flex flex-col items-center gap-2">
                         <Button size="md">Medium (md)</Button>
-                        <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">h-10 px-4</span>
+                        <span className="text-xs text-gray-600 dark:text-gray-300 font-mono">h-10 px-4</span>
                     </div>
                     <div className="flex flex-col items-center gap-2">
                         <Button size="lg">Large (lg)</Button>
-                        <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">h-12 px-8</span>
+                        <span className="text-xs text-gray-600 dark:text-gray-300 font-mono">h-12 px-8</span>
                     </div>
                 </div>
             </section>
@@ -480,7 +519,7 @@ export default function StyleGuidePage() {
                                     <Radio />
                                     <span>Option B</span>
                                 </Label>
-                                <Label className="flex items-center gap-2 cursor-not-allowed opacity-50 font-normal">
+                                <Label className="flex items-center gap-2 cursor-not-allowed font-normal">
                                     <Radio disabled />
                                     <span>Disabled</span>
                                 </Label>
@@ -616,14 +655,14 @@ export default function StyleGuidePage() {
                                 <span className="h-1.5 w-1.5 rounded-full bg-green-500 dark:bg-green-400" aria-hidden="true" />
                                 Live
                             </span>
-                            <LiveMetricChip label="Solar" value="4.2 kW" labelStyle="text" surfaceStyle="flat" valueClassName="text-amber-700 dark:text-amber-300" />
+                            <LiveMetricChip label="Solar" value="4.2 kW" labelStyle="text" surfaceStyle="flat" valueClassName="text-amber-800 dark:text-amber-300" />
                             <LiveMetricChip label="Home" value="2.8 kW" labelStyle="text" surfaceStyle="flat" valueClassName="text-blue-700 dark:text-blue-300" />
                             <LiveMetricChip
                                 label="Battery"
                                 value="73%"
                                 labelStyle="text"
                                 surfaceStyle="flat"
-                                valueClassName="text-green-700 dark:text-green-300"
+                                valueClassName="text-green-800 dark:text-green-300"
                                 trailing={(
                                     <svg className="h-3.5 w-3.5 text-green-600 dark:text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
