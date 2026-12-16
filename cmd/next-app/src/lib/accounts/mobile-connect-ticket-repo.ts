@@ -6,7 +6,7 @@ export type MobileConnectTicketClaim =
     | { ok: false; reason: 'unknown' | 'used' | 'expired' };
 
 /**
- * Stores one single-use ticket valid for 5 minutes and returns the raw ticket. Only its hash is
+ * Stores one single-use ticket valid for 10 minutes (a Tesla login attempt's lifetime) and returns the raw ticket. Only its hash is
  * stored. Also drops rows that expired more than a day ago.
  */
 export async function createMobileConnectTicket(input: { userId: string; sessionVersion: number }): Promise<string> {
@@ -14,7 +14,7 @@ export async function createMobileConnectTicket(input: { userId: string; session
     const ticket = newCarryoverSecret();
     await pool.query(
         `INSERT INTO "MobileConnectTicket" (ticket_hash, user_id, session_version, expires_at)
-         VALUES ($1, $2, $3, now() + interval '5 minutes')`,
+         VALUES ($1, $2, $3, now() + interval '10 minutes')`,
         [hashCarryoverSecret(ticket), input.userId, input.sessionVersion],
     );
     return ticket;

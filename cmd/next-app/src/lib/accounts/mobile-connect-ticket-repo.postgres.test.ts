@@ -52,11 +52,11 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('MobileConnectTicket a
         expect((await rowOf(ticket)).consumed_at).not.toBeNull();
     });
 
-    it('expires 5 minutes after creation', async () => {
+    it('expires 10 minutes after creation', async () => {
         const ticket = await createMobileConnectTicket({ userId: 'u1', sessionVersion: 1 });
         const row = await rowOf(ticket);
         const lifetimeMs = new Date(row.expires_at).getTime() - new Date(row.created_at).getTime();
-        expect(lifetimeMs).toBe(300_000);
+        expect(lifetimeMs).toBe(600_000);
     });
 
     it('refuses an expired ticket', async () => {

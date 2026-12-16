@@ -738,7 +738,7 @@ code form's own callback wins. Verify clears the cookie.
 
 **Mobile connect (the signed-in app connects Tesla).** The app's Tesla login runs in `ASWebAuthenticationSession`,
 which shares no cookies with the app, so the web's cookie-bound connect cannot see who is signed in. The app asks
-`POST /api/mobile/connect-ticket` for a single-use ticket (5 minutes, stored hashed) and opens
+`POST /api/mobile/connect-ticket` for a single-use ticket (10 minutes, the Tesla login attempt lifetime; stored hashed) and opens
 `/login?mobile_challenge=…&mobile_state=…&connect_ticket=…`. With the switch on and valid mobile parameters,
 `/login` only **peeks** the ticket (`peekMobileConnectTicket`, read-only, so reloading the sheet still works) and
 requires its account to be active at the ticket's `session_version`; it then stores the raw ticket in the attempt
