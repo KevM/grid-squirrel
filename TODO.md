@@ -14,7 +14,7 @@ Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after mer
 - [ ] Test beta on `pwusagebeta.fm.rodeo` with the Preview allowlist. The account switch and passkey host are configured for Preview.
 - [ ] Resend: create a segment "Grid Squirrel users". GitHub secrets: `RESEND_FULL_ACCESS_KEY` (a full-access key, GitHub only) and `RESEND_SEGMENT_ID`. Run the "Sync Resend contacts" workflow once by hand.
 - [ ] Production stays off: set nothing there until piece 6. At launch, also create the three account monitors in `docs/operations/observability.md`.
-- [ ] **Piece 4 (gate): Tesla stops being a sign-in.** While `ACCOUNTS_SIGN_IN` is on, the signed-out home page (`src/app/page.tsx`) and `SignInRequired` offer **Sign in with email** next to **Sign in with Tesla**. That is a stopgap: nothing yet sends an email-only account to connect Tesla. When the gate lands, those screens offer email and passkey only, and Tesla appears as **Connect Tesla** inside the gate (no or broken connection) and on the Reconnect Tesla screen (spec: "Tesla is a connection on the account", non-goal "no Sign in with Tesla").
+- [ ] **Reconnect Tesla wording.** The gate landed (#631): with `ACCOUNTS_SIGN_IN` on, the home page offers email only and Tesla is **Connect Tesla** for an account with none. The `tesla-reconnect` screen in `SignInRequired` still says "Sign in with Tesla" in its button and body; it should read **Reconnect Tesla** (spec non-goal "no Sign in with Tesla").
 
 ## Combine `/profile` and `/account` (2026-12-15, after `feat-accounts`)
 
@@ -27,8 +27,9 @@ redirect the retired path, and keep the email and passkey parts hidden while the
 
 Code is in place (`Authentication.md` "Two Tesla apps"); these manual steps remain:
 
-- [ ] Set `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` on Vercel (all environments) Keep beta on `tesla:pwusage` (leave `TESLA_CONSENT_APP` unset) until the Grid Squirrel app is partner-registered: before that every Fleet API call fails with 412 "must be registered in the current region" (seen on beta 2026-12-15).
-- [ ] At launch, once `gridsquirrel.app` serves the key: register the app for `na` then `eu` (`Authentication.md` "Regional partner registration"), then follow "Domain move" below. The production login origin follows `TESLA_CONSENT_APP` (`DesignDecisions.md`), so flipping it moves the login origin with it. Until then production stays on `tesla:pwusage`.
+- [x] `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` are on Vercel. Beta (Preview) runs `TESLA_CONSENT_APP=tesla:gridsquirrel` since 2026-12-15, after registration (before it, every Fleet API call returned 412 "must be registered in the current region").
+- [x] Partner registration for `tesla:gridsquirrel` on `gridsquirrel.app`, `na` and `eu`: done 2026-12-15 (register 200; the lookup still answers 403). To serve the key, `gridsquirrel.app` is a proxied CNAME to Vercel and the Cloudflare redirect rule skips `/.well-known/appspecific/` and `/.well-known/acme-challenge/`; every other path still 302s to `pwusage.fm.rodeo`.
+- [ ] At launch, flip production `TESLA_CONSENT_APP=tesla:gridsquirrel` with the domain move below. The production login origin follows it (`DesignDecisions.md`). Until then production stays on `tesla:pwusage`.
 - [ ] `src/app/account-delete/done/page.tsx` still builds Tesla's revoke-consent link from `PUBLIC_TESLA_OAUTH_CLIENT_ID`; once users can be on `tesla:gridsquirrel` it must use the deleted account's `connection_client` app (follow-up, not in the two-app branch).
 - [ ] Retire the old app once no `connection_client = 'tesla:pwusage'` users remain (or the rest are told to reconnect); remove its env vars and key afterwards.
 
@@ -75,7 +76,8 @@ Do before the public App Store launch.
 - [ ] **Email (Resend): create the six Axiom monitors** (`docs/operations/observability.md`) after the first week of real volume.
 - [ ] **Remove the transition copy:** delete web `TRANSITION_COPY` and iOS `Brand.Transition` once the domain move lands.
 - [ ] **Reverse the Cloudflare redirect:** the 302 from `gridsquirrel.app` / `getgridsquirrel.com` to `pwusage.fm.rodeo`
-  flips so the old address redirects to the new one.
+  flips so the old address redirects to the new one. The `gridsquirrel.app` rule (dynamic redirect phase) already passes
+  `/.well-known/appspecific/` and `/.well-known/acme-challenge/` through to Vercel; at launch, delete the rule.
 
 ## EV planner forecast lookup (2026-12-12, week-ahead solar)
 
