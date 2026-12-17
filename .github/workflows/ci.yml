@@ -31,13 +31,22 @@ jobs:
     container: swift:6.4.3-noble
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Exact input key only: never restore an artifact from a different source or toolchain.
+      - name: Restore Wasm artifact
+        id: wasm-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cmd/next-app/wasm/pwusage-core.wasm
+          key: wasm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmd/ios-app/Packages/PWUsageCore/Sources/**', 'cmd/next-app/wasm/PWUsageCoreBridge.swift', 'cmd/next-app/scripts/build-pwusage-core-wasm.sh', 'cmd/next-app/.swift-version', '.github/workflows/ci.yml') }}
       - name: Install the Swift Wasm SDK
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
         run: |
           swift sdk install https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz \
             --checksum 5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12
       # Pinned GitHub release instead of apt: archive.ubuntu.com outages failed this job repeatedly.
       # Uses github-script (the runner's bundled Node.js) because swift:6.4.3-noble has no curl/wget/python3.
       - name: Install Binaryen (wasm-opt)
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           BINARYEN_VERSION: version_133
@@ -81,6 +90,7 @@ jobs:
             fs.rmSync(archive, { force: true });
             core.addPath(`/opt/binaryen-${version}/bin`);
       - run: bash cmd/next-app/scripts/build-pwusage-core-wasm.sh
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pwusage-core-wasm
@@ -88,8 +98,24 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  test:
-    name: Run Tests
+  lint:
+    name: Lint Web App
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./cmd/next-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: ./cmd/next-app/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+
+  test-suite:
+    name: Run Web Test Suite
     needs: build-pwusage-core-wasm
     runs-on: ubuntu-latest
     defaults:
@@ -108,7 +134,6 @@ jobs:
           cache: 'npm'
           cache-dependency-path: ./cmd/next-app/package-lock.json
       - run: npm ci
-      - run: npm run lint
       - name: Install PostgreSQL 17 for synthetic archive tests
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
@@ -128,6 +153,33 @@ jobs:
         env:
           COMPACT_HISTORY_PG_BIN: /usr/lib/postgresql/17/bin
         run: npm run test:compact
+
+  postgres-tests:
+    name: Run PostgreSQL Safeguard Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./cmd/next-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: ./cmd/next-app/package-lock.json
+      - run: npm ci
+      - name: Install PostgreSQL 17
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          key="$RUNNER_TEMP/pgdg.asc"
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 5 \
+            --connect-timeout 20 --max-time 60 -o "$key" https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          grep -q "BEGIN PGP PUBLIC KEY BLOCK" "$key"
+          sudo install -m 644 "$key" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y postgresql-17
       - name: Test battery hold claims against isolated PostgreSQL
         env:
           BATTERY_HOLD_PG_BIN: /usr/lib/postgresql/17/bin
@@ -144,6 +196,19 @@ jobs:
         env:
           DEV_HISTORY_PG_BIN: /usr/lib/postgresql/17/bin
         run: npm run test:dev-history:postgres
+
+
+  test:
+    name: Run Tests
+    if: always()
+    needs: [lint, test-suite, postgres-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all checks to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          node -e 'const needs = JSON.parse(process.env.RESULTS); if (Object.values(needs).some(job => job.result !== "success")) process.exit(1)'
 
   build:
     name: Build App
