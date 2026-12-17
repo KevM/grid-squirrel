@@ -25,7 +25,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  scope:
+    name: Classify Changes
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+    steps:
+      - id: scope
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            let docsOnly = false;
+            if (context.eventName === 'pull_request') {
+              const files = await github.paginate(github.rest.pulls.listFiles, {
+                owner: context.repo.owner, repo: context.repo.repo,
+                pull_number: context.issue.number, per_page: 100,
+              });
+              const isDocumentation = path => /^(?:[^/]+\.md|docs\/.*\.md)$/i.test(path);
+              docsOnly = files.length > 0 && files.every(file =>
+                isDocumentation(file.filename) && (!file.previous_filename || isDocumentation(file.previous_filename)));
+            }
+            core.setOutput('docs_only', String(docsOnly));
+
   build-pwusage-core-wasm:
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     name: Build PWUsageCore Wasm
     runs-on: ubuntu-latest
     container: swift:6.4.3-noble
@@ -99,6 +123,8 @@ jobs:
           retention-days: 7
 
   lint:
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     name: Lint Web App
     runs-on: ubuntu-latest
     defaults:
@@ -155,6 +181,8 @@ jobs:
         run: npm run test:compact
 
   postgres-tests:
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     name: Run PostgreSQL Safeguard Tests
     runs-on: ubuntu-latest
     defaults:
@@ -201,14 +229,15 @@ jobs:
   test:
     name: Run Tests
     if: always()
-    needs: [lint, test-suite, postgres-tests]
+    needs: [scope, lint, test-suite, postgres-tests]
     runs-on: ubuntu-latest
     steps:
       - name: Require all checks to pass
         env:
           RESULTS: ${{ toJSON(needs) }}
+          DOCS_ONLY: ${{ needs.scope.outputs.docs_only }}
         run: |
-          node -e 'const needs = JSON.parse(process.env.RESULTS); if (Object.values(needs).some(job => job.result !== "success")) process.exit(1)'
+          node -e 'const needs = JSON.parse(process.env.RESULTS); const docs = process.env.DOCS_ONLY === "true"; if (needs.scope.result !== "success" || Object.entries(needs).some(([name, job]) => name !== "scope" && job.result !== (docs ? "skipped" : "success"))) process.exit(1)'
 
   build:
     name: Build App
