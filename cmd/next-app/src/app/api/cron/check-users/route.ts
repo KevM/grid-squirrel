@@ -1,3 +1,4 @@
+import { authorizeCron } from '@/lib/cron-auth';
 import { flushLogEvents, logEvent, observeRoute } from '@/lib/observability';
 export const dynamic = 'force-dynamic';
 // Without this the function gets the platform default (about 10 s) and is killed
@@ -16,11 +17,8 @@ import { cleanupExpiredOAuthRecords, type OAuthCleanupCounts } from '@/lib/oauth
 
 async function handleGET(request: NextRequest) {
     try {
-        const authHeader = request.headers.get('authorization');
-        const cronSecret = process.env.CRON_SECRET;
-        if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-        }
+        const unauthorized = authorizeCron(request);
+        if (unauthorized) return unauthorized;
         // pg_cron schedules this on the dev copy too (migrations may not name the dev marker);
         // its scrubbed accounts have no tokens, so a check would only rewrite their status.
         if (await isDevDatabase(pool)) {
