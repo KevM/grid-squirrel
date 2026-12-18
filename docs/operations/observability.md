@@ -270,14 +270,26 @@ For costly polls, filter for `integration.billing.refresh` and group by
 `status` and `siteId`. The event reports the age of the prior stored sample
 in `['data']['ageMs']`. Use `requestId` to correlate it with the request completion.
 
-After measuring normal volume, configure Axiom monitors for an unusual increase
-in confirmed reconnect-required transitions, unknown refresh outcomes, guarded-save
-failures, failed cron requests and TRMNL errors. Monitor rules and
-notification destinations are account configuration, not installed by this code.
+### Axiom Personal monitor budget
 
-Tesla app monitors (configured in Axiom 2026-12-14; production dataset; with the email monitors below, 8 in all):
+All three slots are in use. Edit a matching group when adding a rule. The APL files
+below mirror the live configuration as of 2026-12-18. Deploying the app does not update Axiom.
+Each threshold monitor sends email when `breached >= 1` grouped by `rule` after one check.
+Each union branch keeps its own lookback and threshold. The outer range must cover the longest branch.
 
-| Monitor | APL condition | Why |
+| Monitor and saved query | Interval | Range | Coverage |
+| --- | --- | --- | --- |
+| [Service failures](service-failures.apl) | 5 min | 45 min | Bill shadow, cron failures, email sends, quota and webhook, TRMNL, Tesla revocations, lease, persistence and sign-in configuration |
+| [Auth and account health](auth-and-account-health.apl) | 15 min | 2 h | Auth abuse, application health, account changes, connect tickets, carry-over, passkeys, code guessing, email delivery, Tesla disconnect and refresh by app |
+| [Cron heartbeat and daily email cap](heartbeat-and-email-cap.apl) | 60 min | 26 h | Missing scheduled jobs and daily sends |
+
+Verify both normal and simulated failure results in Explore before saving a change.
+Keep the email notifier and monitor IDs so the Production Health dashboard stays connected.
+Check query compute after edits. The Personal plan includes 10 GB-hours per month.
+
+Tesla app rules
+
+| Rule | APL condition | Why |
 | --- | --- | --- |
 | Tesla sign-in misconfigured | any `event == "tesla.sign-in.misconfigured"` in 5 min | every sign-in is failing: a missing or wrong `TESLA_CONSENT_APP` / client id / secret |
 | Tesla refresh failures by app | `tesla.refresh.failed` where `outcome in ("configuration_rejected", "not_dispatched")`, `summarize count() by teslaApp`, alert on any in 1 h | one app's credentials are wrong (for example `TESLA_GRIDSQUIRREL_SECRET`), which otherwise looks like a general refresh problem |
@@ -295,10 +307,9 @@ SELECT connection_client, count(*) AS accounts,
 FROM "User" GROUP BY connection_client ORDER BY connection_client;
 ```
 
-Email monitors (configured in Axiom 2026-12-14; each is an Axiom monitor on the
-production dataset with `environment == 'production'`):
+Email rules
 
-| Monitor | Condition | Why |
+| Rule | Condition | Why |
 | --- | --- | --- |
 | Email send failures | any `email.send.failed` or `email.send.unconfigured` in 15 min | key, domain or Resend outage |
 | Email quota | any `email.send.quota-exceeded` | sign-in codes have stopped |
@@ -309,10 +320,9 @@ production dataset with `environment == 'production'`):
 
 Email event fields (`category`, `resendId`, `bounceType`, `bounceSubType`) live in the `data` map, so query them as `['data']['resendId']`, `['data']['bounceType']` and so on. None is a top-level column, because no monitor filters on them as one. The conditions above use the short names.
 
-Account monitors (configured in Axiom 2026-12-16, ahead of launch; same dataset and
-`environment == 'production'` filter; each runs every 15 min over 1 h). Email and passkey sign-in events require `ACCOUNTS_SIGN_IN`. Other production signals work before launch. Preview logs stay out of Axiom. `reason` and `outcome` are top-level fields; `stage` is in the `data` map:
+Account rules run every 15 minutes over one hour. Email and passkey sign-in events require `ACCOUNTS_SIGN_IN`. Other production signals work before launch. Preview logs stay out of Axiom. `reason` and `outcome` are top-level fields; `stage` is in the `data` map:
 
-| Monitor | Condition | Why |
+| Rule | Condition | Why |
 | --- | --- | --- |
 | Sign-in code guessing | `auth.email.verify-failed` with `reason == 'too_many_attempts'`, 10 or more in 1 h | someone is exhausting codes on live challenges |
 | Auth abuse and production health | Any [signal below](#auth-abuse-and-production-health) | Check the signal group in the alert |
@@ -339,7 +349,7 @@ If a new account gets `auth.session.rejected` with reason `revoked-session` imme
 A second boundary between the two readings can put the session origin before account creation.
 Keep the creation check in place to reject old sessions after account deletion and recreation.
 
-The near-cap monitor counts only production sends that reach Axiom. Resend's 100/day cap is per Resend account and also counts beta (Preview) and script sends, which do not reach Axiom. Treat 80 as an early warning, not an exact count.
+The near-cap rule counts only production sends that reach Axiom. Resend's 100/day cap is per Resend account and also counts beta (Preview) and script sends, which do not reach Axiom. Treat 80 as an early warning, not an exact count.
 
 ### Auth abuse and production health
 
@@ -347,8 +357,7 @@ The **Security & Authentication** dashboard shows independent event totals. Page
 returning visitors. Delivery callbacks can arrive late or lack a category. Use a full UTC day
 for the daily cap panel and check Resend for remaining quota. Use a short range for investigations.
 
-The existing sign-in email monitor now checks multiple signals in one query every 15 minutes.
-Its one-hour lookback and email notifier are unchanged. The alert names all matching signals.
+The Auth and account health monitor evaluates this rule every 15 minutes over one hour. The alert names all matching signals.
 The 20-minute windows overlap to catch bursts across checks. Auth covers instrumented auth,
 account, OAuth and mobile connect ticket routes.
 
@@ -382,8 +391,8 @@ For a dry run, copy the monitor query into Explore and override fields before ag
 with synthetic values. Verify the matching signal and the clean baseline without ingesting fixtures.
 
 
-Cron coverage today: **pwusage - Cron job failures** alerts on any failed cron
-request, 5xx or 401 (a `CRON_SECRET` mismatch). **pwusage - Cron heartbeat
+Cron coverage today: **Cron job failures** alerts on any failed cron
+request, 5xx or 401 (a `CRON_SECRET` mismatch). **Cron heartbeat
 missing** alerts when `heal-gaps` (5 h), `archive-history` (26 h) or `check-users`
 (26 h) has not completed a request. `heal-gaps` and `check-users` run on every tick;
 `archive-history` runs at least once a day (its gate waits 23 hours after a pass with
@@ -398,7 +407,7 @@ For generation correlation, unique-account queries, safe cutover, and rollback, 
 
 ### Tesla disconnect
 
-The **Tesla disconnect failures** monitor (configured 2026-12-16) alerts on any
+The **Tesla disconnect failures** rule alerts on any
 `account.tesla.disconnect` with top-level `outcome == "failed"` in one hour. A `battery_saver_active` outcome means the
 server kept the credentials so Battery Saver can restore the reserve. Both `disconnected`
 and `already_disconnected` mean the browser can show success.
