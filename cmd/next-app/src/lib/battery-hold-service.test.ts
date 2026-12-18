@@ -13,6 +13,7 @@ vi.mock('./tesla-client-factory', () => ({ createTeslaClientForSite: vi.fn(), cr
 
 function fakeRepo(active: BatteryHold | null) {
   return {
+    startsAllowed: vi.fn().mockResolvedValue(true),
     getStartClaimKey: vi.fn().mockResolvedValue('hardware-1'),
     claimStart: vi.fn().mockResolvedValue(true),
     renewStart: vi.fn().mockResolvedValue(true),
@@ -128,6 +129,19 @@ describe('parkBattery', () => {
     expect(repo.retireUnrestorableHold).toHaveBeenNthCalledWith(2, 8);
     expect(client.setBackupReserve).not.toHaveBeenCalled();
     expect(repo.releaseStart).toHaveBeenCalled();
+  });
+
+  it('keeps a dispatched command recoverable when the pause arrives after authorization', async () => {
+    const repo = fakeRepo(null);
+    const client = fakeClient();
+    client.setBackupReserve.mockImplementationOnce(async () => {
+      repo.startsAllowed.mockResolvedValue(false);
+      return { Code: 200 };
+    });
+    const result = await parkBattery({ ...asDeps(repo, client), siteId: 's', reserveChoice: 100 });
+    expect(result.status).toBe('ok');
+    expect(repo.createHold).toHaveBeenCalledWith(expect.objectContaining({ originalReserve: 20, targetReserve: 100 }));
+    expect(repo.releaseStart).toHaveBeenCalledOnce();
   });
 
   it('renews the start lease before commanding Tesla and refuses when the lease was lost', async () => {
@@ -374,14 +388,16 @@ describe('restoreBattery', () => {
       vi.unstubAllEnvs(); memberClients.create.mockReset();
     }
   });
-  it('restores to original_reserve when the current reserve matches the parked target', async () => {
-    const repo = fakeRepo({ id: 5, original_reserve: 20, target_reserve: 100, created_at: new Date() } as unknown as BatteryHold);
+  it.each(['manual', 'safety_timeout', 'load_ended'] as const)('restores the original reserve on %s even with starts paused', async reason => {
+    const repo = fakeRepo({ id: 5, original_reserve: 20, target_reserve: 100,
+      created_at: new Date(Date.now() - 10 * 60 * 1000) } as BatteryHold);
+    repo.startsAllowed.mockResolvedValue(false);
     const client = fakeClient({ getEnergySiteInfo: vi.fn().mockResolvedValue({ backup_reserve_percent: 100 }) });
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const res = await restoreBattery({ client: client as any, repo: repo as any, siteId: 's', reason: 'manual' });
+    const res = await restoreBattery({ ...asDeps(repo, client), siteId: 's', reason });
     expect(res.status).toBe('ok');
+    expect(repo.startsAllowed).not.toHaveBeenCalled();
     expect(client.setBackupReserve).toHaveBeenCalledWith('s', 20);
-    expect(repo.markRestored).toHaveBeenCalledWith(5, 'manual', expect.any(String));
+    expect(repo.markRestored).toHaveBeenCalledWith(5, reason, expect.any(String));
   });
 
   it('cancels without writing when the reserve was changed outside the app', async () => {

@@ -430,3 +430,9 @@ GitHub Actions log with `segmentSize` and `plannedRemovals`. This event stays in
 with status 1 before any writes if the segment has more than 10 contacts and over half would be deleted.
 Check the segment ID and compare the number of active, confirmed accounts in production with the segment
 size before running the workflow again.
+
+## Battery Saver start pause
+
+Filter on `event == "battery-hold.start-blocked"`. The warning's `['data']['stage']` is `entry` before claiming or `dispatch` when the final lease renewal failed and the pause was observed. No Tesla write is initiated by either rejection. Check the [switch and outstanding claims](../battery-hold-monitor-operations.md#pause-new-battery-saver-starts) first. An unavailable database may produce a request failure instead.
+
+Proposed alert, pending setup: notify operations on the first blocked start in a 5-minute window outside a planned pause. A separate overdue-hold check is still needed because a blocked start says nothing about restoration.

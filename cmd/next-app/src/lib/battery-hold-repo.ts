@@ -38,7 +38,15 @@ function mapRow(row: {
 /** How long a start owns its hardware claim before another request may take it. */
 export const START_LEASE_MS = 90 * 1000;
 
+// No row means no permission to start. Never cache across requests or live reads.
+const startsAllowedSql = 'EXISTS (SELECT 1 FROM "BatterySaverControl" WHERE NOT starts_paused)';
+
 export class BatteryHoldRepo {
+  async startsAllowed(): Promise<boolean> {
+    const { rows } = await pool.query<{ allowed: boolean }>(`SELECT ${startsAllowedSql} AS allowed`);
+    return rows[0]?.allowed === true;
+  }
+
   async getRestoreCandidates(holdId: number, preferredUserId?: string): Promise<string[]> {
     const { rows } = await pool.query<{ user_id: string }>(`
       SELECT m.user_id FROM "BatteryHold" h
@@ -92,12 +100,13 @@ export class BatteryHoldRepo {
     return result.rowCount === 1;
   }
 
-  /** Extend a live lease; false if it lapsed or another start owns it now. */
+  /** Authorize dispatch and renew the live lease in the same statement. */
   async renewStart(key: string, owner: string): Promise<boolean> {
     const result = await pool.query(`
       UPDATE "BatteryHoldStartClaim"
       SET expires_at = clock_timestamp() + $3::int * interval '1 millisecond'
       WHERE claim_key = $1 AND owner = $2::uuid AND expires_at > clock_timestamp()
+        AND ${startsAllowedSql}
     `, [key, owner, START_LEASE_MS]);
     return result.rowCount === 1;
   }

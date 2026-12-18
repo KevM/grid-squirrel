@@ -23,7 +23,7 @@ Use a restricted case record. Keep the public tracker free of customer details, 
 ### Battery Saver
 
 1. Check the affected time window, scheduled end, latest processing attempt, pending write and authorization status using the [monitor guide](../battery-hold-monitor-operations.md). A quiet restore route can be normal when no work is due.
-2. If activation is suspect, restrict new starts using a verified control or a scoped deployment change. Until a pause control is tested, escalate to engineering immediately. Keep manual stop and scheduled recovery available where trusted. If the command path itself is compromised, isolate it and arrange manual verification with affected owners.
+2. If activation is suspect, follow the [start pause procedure](../battery-hold-monitor-operations.md#pause-new-battery-saver-starts). If older builds still serve traffic, escalate to engineering immediately. Keep manual stop and scheduled recovery available where trusted. If the command path itself is compromised, isolate it and arrange manual verification with affected owners.
 3. Ask the owner to check the current backup reserve in Tesla's app. Explain any pending retries. Never assume a timed-out write failed, blindly replay a command or override a more recent owner change. Escalate unresolved state to engineering.
 4. Check for other overdue homes. Confirm current Tesla state and reconcile pending work before closing. [Disconnect Tesla](../../Authentication.md#disconnect-tesla) can refuse removal of a needed restore connection. Do not bypass that safeguard. If credentials are compromised, contain immediately and coordinate manual recovery.
 

@@ -1,6 +1,6 @@
 # Production readiness
 
-Follow the [launch checklist](docs/plans/production-readiness.md). Next up is pausing new Battery Saver starts while preserving restoration for existing holds.
+Follow the [launch checklist](docs/plans/production-readiness.md). The start pause is implemented locally. Next up are the beta rehearsal and independent overdue restoration monitoring.
 
 # Site history onboarding
 

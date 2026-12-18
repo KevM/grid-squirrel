@@ -14,7 +14,8 @@ The maintainer coordinates release, engineering owns safeguards, operations owns
 
 ### 1. Powerwall controls and detection · Engineering
 
-- [ ] First change. Gate new Battery Saver starts at the shared server boundary. Verify web and iOS requests cannot start a hold while paused, existing holds can still stop and restore, and re-enabling works. Include an in-flight start in the test.
+- [x] 2026-12-18. Gate new starts on the shared web and iOS route. [Local PostgreSQL and mocked command tests](../battery-hold-monitor-operations.md#pause-new-battery-saver-starts) cover pause, resume, in-flight starts and manual and scheduled recovery.
+- [ ] Rehearse the pause on beta after migration and deployment. Verify both clients, alert delivery and rollback compatibility before relying on it in production.
 - [ ] Check outstanding holds independently of the [gated restore job](../battery-hold-monitor-operations.md). In staging simulate a missed run, repeated failures, lost authorization and an uncertain write. Verify an overdue hold pages a responder, an empty queue stays quiet, recovery clears the alert and a failed checker is detectable.
 - [ ] Verify reserve changes against Tesla state and alert on unconfirmed changes or unusual command volume. Exercise manual overrides without replaying a stale command.
 - [ ] Inventory and rehearse separate pauses for rate plan writes, registration, AI grants and other integrations. Document scope, operator, activation, rollback and what remains available in read-only mode.

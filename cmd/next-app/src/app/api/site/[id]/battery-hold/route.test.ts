@@ -61,6 +61,16 @@ describe('battery-hold route', () => {
     expect(res.status).toBe(403);
   });
 
+  it('reports a temporary pause for starts and still handles manual restore', async () => {
+    parkMock.mockResolvedValue({ status: 'starts_paused' });
+    const res = await POST(req({ action: 'park' }), ctx);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'battery_saver_starts_paused' });
+    restoreMock.mockResolvedValue({ status: 'ok' });
+    expect((await POST(req({ action: 'restore' }), ctx)).status).toBe(200);
+    expect(restoreMock).toHaveBeenCalledOnce();
+  });
+
   it('POST park returns 200 ok', async () => {
     parkMock.mockResolvedValue({ status: 'ok', hold: { id: 2 } });
     const res = await POST(req({ action: 'park' }) as never, ctx as never);

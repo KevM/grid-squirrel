@@ -14,6 +14,7 @@ function setup(reserve: unknown, restoredSecondsAgo: number | null = null) {
     setBackupReserve: vi.fn().mockResolvedValue({ Code: 200 }),
   };
   const repo = {
+    startsAllowed: vi.fn().mockResolvedValue(true),
     getStartClaimKey: vi.fn().mockResolvedValue('hardware-1'),
     claimStart: vi.fn().mockResolvedValue(true),
     renewStart: vi.fn().mockResolvedValue(true),
@@ -29,6 +30,27 @@ function setup(reserve: unknown, restoredSecondsAgo: number | null = null) {
 }
 
 describe('battery hold start safety', () => {
+  it.each(['auto', 'timer'] as const)('blocks %s starts before taking a claim and allows a later retry', async mode => {
+    const { deps, client, repo } = setup(20);
+    repo.startsAllowed.mockResolvedValueOnce(false);
+    expect(await parkBattery({ ...deps, mode, durationHours: 2 })).toEqual({ status: 'starts_paused' });
+    expect(repo.claimStart).not.toHaveBeenCalled();
+    expect(client.getLiveStatus).not.toHaveBeenCalled();
+    expect(client.setBackupReserve).not.toHaveBeenCalled();
+    expect(repo.createHold).not.toHaveBeenCalled();
+    expect((await parkBattery({ ...deps, mode, durationHours: 2 })).status).toBe('ok');
+  });
+
+  it('releases an in-flight claim without commanding Tesla when paused during live reads', async () => {
+    const { deps, client, repo } = setup(20);
+    repo.renewStart.mockResolvedValue(false);
+    repo.startsAllowed.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect(await parkBattery(deps)).toEqual({ status: 'starts_paused' });
+    expect(client.setBackupReserve).not.toHaveBeenCalled();
+    expect(repo.createHold).not.toHaveBeenCalled();
+    expect(repo.releaseStart).toHaveBeenCalledWith(...repo.claimStart.mock.calls[0]);
+  });
+
   it('waits when Tesla still reports a just-stopped hold target as the original reserve', async () => {
     const { deps, client, repo } = setup(100, 59);
     expect(await parkBattery(deps)).toEqual({ status: 'reserve_sync_pending' });

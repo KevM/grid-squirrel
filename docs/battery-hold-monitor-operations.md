@@ -149,3 +149,31 @@ command includes 65000ms before enabling real hold traffic. Observe failed/skipp
 counts and pg_net responses over a normal poll interval. Preserve the claim and
 uncertainty columns if rolling application code back; old code does not understand
 uncertain restoration markers, so avoid rolling back during pending commands.
+
+## Pause new Battery Saver starts
+
+Use this when new activations are suspect. This control covers every home using the selected database. It leaves status, notice dismissal, manual stops, compensating restores, scheduled recovery and Live Activity delivery available. It does not affect rate plan writes or Tesla's own app.
+
+Apply the [migration](../cmd/next-app/db-migrations/20261218144822_battery_saver_start_control.sql) before deploying the server. Confirm all serving versions enforce the switch. Older builds ignore it, including after a rollback. A new database allows starts by default. Check the switch again after any database restore.
+
+1. Record the operator, environment, reason and time privately. Confirm the target database and run the following as an authorized operator. Commit the update before verifying through a separate connection.
+
+```sql
+UPDATE "BatterySaverControl" SET starts_paused = true
+WHERE singleton RETURNING starts_paused;
+```
+
+2. Verify exactly one row reads true. No row blocks starts on the new code and requires investigation. A database read failure also prevents a new command. Do not use a live Powerwall start as a probe.
+
+```sql
+SELECT starts_paused FROM "BatterySaverControl";
+SELECT count(*) AS live_claims FROM "BatteryHoldStartClaim" WHERE expires_at > now();
+SELECT count(*) AS active, count(*) FILTER (WHERE safety_expires_at <= now()) AS overdue
+FROM "BatteryHold" WHERE status = 'active';
+```
+
+3. The final authorization point is the start lease renewal statement. A renewal that saw the prior state may still dispatch, including Tesla client retries. Repeat the checks after claims drain and reconcile newly active holds and uncertain writes with the [incident lead](operations/incident-response.md#battery-saver). Claims can also represent site maintenance. Never delete claims or disable the restore job to enforce a pause.
+4. For otherwise valid starts with a usable Tesla connection, web and iOS share the same POST route. Expect HTTP 503 with error `battery_saver_starts_paused` and [blocked start telemetry](operations/observability.md#battery-saver-start-pause). An empty event stream can simply mean nobody tried.
+5. After the incident lead approves resumption, run the update with `starts_paused = false` and confirm one false row. Check the next legitimate start and subsequent restore. A pause has no automatic expiry.
+
+Rehearse on disposable PostgreSQL with `bash scripts/test-site-membership.sh` from the web app. Run `npm test -- --run battery-hold-start-safety.test.ts battery-hold-service.test.ts battery-hold/route.test.ts` for the mocked command paths.
