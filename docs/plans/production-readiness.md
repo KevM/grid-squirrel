@@ -1,0 +1,48 @@
+# Grid Squirrel production readiness
+
+Started 2026-12-18. Keep public registration limited until the release owner records a go decision. This is a proposed release process, not a change to production.
+
+The maintainer coordinates release, engineering owns safeguards, operations owns drills and support owns customer response. One person can cover several roles. Before the pilot, record the primary and backup responders and their contact routes privately. For each completed item add a date and sanitized evidence such as a test, PR or drill result. Keep account identifiers, provider settings and incident records private.
+
+## Baseline reviewed on December 18
+
+- [x] Check monitoring inventory. Axiom returned three combined monitors covering service failures, account health and cron/email capacity. The [monitor guide](../operations/observability.md) and [cutover checklist](../../TODO.md#domain-move-piece-4b-2026-12-15) track the rules and remaining production checks. Delivery to a responder still needs a drill.
+- [x] Identify recovery paths. [Sign out everywhere and Tesla disconnect](../../Authentication.md) have distinct effects. [Database backups](../database-backups.md) include restore rehearsal evidence.
+- [x] Document [incident and support procedures](../operations/incident-response.md), add [private reporting instructions](../../.github/SECURITY.md) and warn users on both public issue forms.
+
+## Before opening the pilot
+
+### 1. Powerwall controls and detection · Engineering
+
+- [ ] First change. Gate new Battery Saver starts at the shared server boundary. Verify web and iOS requests cannot start a hold while paused, existing holds can still stop and restore, and re-enabling works. Include an in-flight start in the test.
+- [ ] Check outstanding holds independently of the [gated restore job](../battery-hold-monitor-operations.md). In staging simulate a missed run, repeated failures, lost authorization and an uncertain write. Verify an overdue hold pages a responder, an empty queue stays quiet, recovery clears the alert and a failed checker is detectable.
+- [ ] Verify reserve changes against Tesla state and alert on unconfirmed changes or unusual command volume. Exercise manual overrides without replaying a stale command.
+- [ ] Inventory and rehearse separate pauses for rate plan writes, registration, AI grants and other integrations. Document scope, operator, activation, rollback and what remains available in read-only mode.
+
+### 2. Security and continuity · Engineering and operations
+
+- [ ] Review changes since the [May audit](../../Security.md) against applicable OWASP ASVS Level 2 controls. Cover account linking, recovery, passkeys, domain migration, revoked sessions, mobile storage, shared homes, admin access, Tesla writes, calendars, AI grants, TRMNL and log redaction. Keep findings private, retest fixes and record independent review scope.
+- [ ] Verify privileged MFA, least privilege, protected branches, secret scanning, dependency alerts and production isolation across source control, hosting, DNS, database, Tesla, email, Apple and logs. Rehearse recovery without the primary device and rotate a test secret.
+- [ ] Assign responders and run the [incident exercises](../operations/incident-response.md#practice-and-close). Verify a second alert route independent of the affected provider.
+- [ ] Agree recovery targets. Assess one hour of data loss and four hours to restore against actual point-in-time recovery coverage. Restore into isolation, reconcile deletions, revoked grants and pending commands before enabling jobs, and record elapsed time and data loss.
+- [ ] Verify transactional email headroom against expected sign-ins, retries and shared beta usage. Test domain authentication, throttling, quota exhaustion, bounce handling and an independent alert using the [email guide](../operations/email.md).
+
+### 3. Privacy and support · Support and release owner
+
+- [ ] Test inbound mail, assignment and reply from an external account. Confirm private security reporting, enable GitHub private reports where available and publish security.txt once the contact and renewal owner are verified.
+- [ ] Rehearse locked-out, duplicate-account, shared-home removal and privacy requests. Verify no support path bypasses ownership checks. Agree staffed response hours before publishing targets.
+- [ ] Approve retention by data type, shared-home visibility, deletion exceptions, vendor disclosures, terms and notification obligations for launch regions. Keep disconnected-home expiry disabled pending [policy review](../../TODO.md#tesla-disconnection-and-retention-2026-12-16).
+- [ ] Provide a direct iOS deletion entry. Test sole and shared homes, offline caches, calendars, connected apps and active Battery Saver protections. Reconcile App Store disclosures with observed behavior.
+- [ ] Establish an independent status page and verify outage and recovery notices for app, sign-in, Tesla, readings, Battery Saver and integrations.
+
+## Cutover and pilot · Release owner
+
+- [ ] Rehearse rollback on beta, including old clients, both domains, email, passkeys and already connected apps. Record the last compatible build and database migration constraints.
+- [ ] Execute the [production cutover](../../TODO.md#domain-move-piece-4b-2026-12-15) and [iOS release steps](../../TODO.md#grid-squirrel-rename-step-2-2026-12-13). Confirm real sign-in, external uptime alerts and recovery before inviting a small cohort.
+- [ ] Review sign-in success, delivery, overdue holds, stale readings, support backlog, provider limits and cost daily. Pause expansion for an unexplained command, cross-home exposure, broken recovery or widespread sign-in failure. Follow the incident guide.
+- [ ] After a week, review thresholds and record date, build, owner, evidence, unresolved risks and go/hold decision here. Require no unresolved critical incidents and successful recovery exercises before expanding.
+
+## Ongoing
+
+- [ ] Add opt-in diagnostics with a preview and redaction tests for credentials, calendar links, location, household details and identifiers.
+- [ ] Assign recurring reviews. Check failures and tickets daily, dependencies and costs weekly, access and retention monthly, restore and incident drills quarterly, secret recovery twice yearly and independent security review annually. Verify rollback and security regressions each release.

@@ -6,6 +6,10 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## Production readiness
+
+2026-12-18 · `docs/production-readiness` · Track launch work in the [production readiness plan](docs/plans/production-readiness.md). Keep the detailed cutover steps below.
+
 ## Accounts: emailed sign-in and passkeys, manual steps (2026-12-15, branch `feat-accounts`)
 
 Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after merge:

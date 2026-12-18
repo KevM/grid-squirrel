@@ -1,3 +1,7 @@
+# Production readiness
+
+Follow the [launch checklist](docs/plans/production-readiness.md). Next up is pausing new Battery Saver starts while preserving restoration for existing holds.
+
 # Site history onboarding
 
 Approved design: docs/plans/2026-11-02-history-onboarding-design.md
