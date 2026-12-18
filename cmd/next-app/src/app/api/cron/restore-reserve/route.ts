@@ -1,3 +1,4 @@
+import { authorizeCron } from '@/lib/cron-auth';
 import { errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -11,10 +12,8 @@ import { activityErrorTag } from '@/lib/battery-hold-activity-repo';
 // Battery Saver's one cron: checks every active hold, then sends the Live
 // Activity updates that check (or a manual stop) produced.
 async function handleGET(request: NextRequest) {
-  const cronSecret = process.env.CRON_SECRET;
-  if (!cronSecret || request.headers.get('authorization') !== `Bearer ${cronSecret}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const unauthorized = authorizeCron(request);
+  if (unauthorized) return unauthorized;
   const run = await runBatteryHoldCron();
   const { monitor, delivery } = run;
 

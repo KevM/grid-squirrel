@@ -54,7 +54,10 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   `vercel --scope <team> logs --project <project> --environment preview -j`.
 - `trmnl.markup.email-paused` (`installation`): once per device poll answered with the "Confirm your email" QR
   screen because the installing account has no confirmed email.
-- All `/api/cron/*` routes: request outcomes, job summaries and failures.
+- All `/api/cron/*` routes: request outcomes, job summaries and failures. Rejected auth checks emit
+  `cron.unauthorized` (`warn`, in `data`: `hasAuthHeader`, `hasBearerScheme`, `cronAuthConfigured`,
+  plus optional `userAgent`, `country`, `region` and HMAC-hashed `sourceIpHash` — never raw IPs or
+  the `Authorization` header value).
 - Email (`docs/operations/email.md`): `email.send.*` (Resend accepted, suppressed, quota exceeded,
   failed, unconfigured), `email.delivery.*` (delivered, delayed, bounced, complained, failed,
   suppressed, from the verified `/api/webhooks/resend` webhook) and `email.webhook.*` (rejected,
