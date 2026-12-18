@@ -6,7 +6,7 @@ The maintainer coordinates release, engineering owns safeguards, operations owns
 
 ## Baseline reviewed on December 18
 
-- [x] Check monitoring inventory. Axiom returned three combined monitors covering service failures, account health and cron/email capacity. The [monitor guide](../operations/observability.md) and [cutover checklist](../../TODO.md#domain-move-piece-4b-2026-12-15) track the rules and remaining production checks. Delivery to a responder still needs a drill.
+- [x] Check monitoring inventory. Axiom returned three combined monitors covering service failures, account health and cron/email capacity. The [monitor guide](../operations/observability.md) and [cutover checklist](../../TODO.md#domain-move-piece-4b-2026-12-15) track the rules and remaining production checks. See the Battery Saver drill below.
 - [x] Identify recovery paths. [Sign out everywhere and Tesla disconnect](../../Authentication.md) have distinct effects. [Database backups](../database-backups.md) include restore rehearsal evidence.
 - [x] Document [incident and support procedures](../operations/incident-response.md), add [private reporting instructions](../../.github/SECURITY.md) and warn users on both public issue forms.
 
@@ -17,7 +17,10 @@ The maintainer coordinates release, engineering owns safeguards, operations owns
 - [x] 2026-12-18. Gate new starts on the shared web and iOS route. [Local PostgreSQL and mocked command tests](../battery-hold-monitor-operations.md#pause-new-battery-saver-starts) cover pause, resume, in-flight starts and manual and scheduled recovery.
 - [ ] Rehearse the pause on beta after migration and deployment. Verify both clients, alert delivery and rollback compatibility before relying on it in production.
 - [x] 2026-12-18. Implement the [independent restoration check](../operations/observability.md#battery-saver-restoration-watchdog). Disposable PostgreSQL covered missed checks, overdue deadlines, uncertain attempts and recovery. Axiom dry runs covered healthy, overdue, failed, missing and recovered samples.
-- [ ] After deployment add the tested rule to **Service failures** once production samples arrive. In staging simulate a missed run, repeated failures, lost authorization and an uncertain write. Verify an overdue hold pages a responder, an empty queue stays quiet, recovery clears the alert and a failed checker is detectable.
+- [x] 2026-12-18. Deployed [PR #660](https://github.com/KevM/pwusage/pull/660) and activated the watchdog in **Service failures** after verifying production samples.
+- [x] 2026-12-18. [Controlled drill](../operations/observability.md#controlled-alert-and-recovery-drill) in Service failures. All times UTC. The synthetic group opened at 23:43:22 and Axiom recorded the trigger at 23:43:27. The recipient confirmed it arrived. The group cleared at 23:48:22 and Axiom recorded the recovery notification at 23:48:36. Restored the original configuration and verified a clean watchdog run without the drill group at 23:53:22. No Powerwall commands or changes to customer data.
+- [ ] Confirm inbox receipt of the recovery email separately from Axiom dispatch.
+- [ ] In staging simulate a missed run, repeated failures, lost authorization and an uncertain write. Verify an overdue hold pages a responder, an empty queue stays quiet, recovery clears the alert and a failed checker is detectable.
 - [ ] Verify reserve changes against Tesla state and alert on unconfirmed changes or unusual command volume. Exercise manual overrides without replaying a stale command.
 - [ ] Inventory and rehearse separate pauses for rate plan writes, registration, AI grants and other integrations. Document scope, operator, activation, rollback and what remains available in read-only mode.
 
