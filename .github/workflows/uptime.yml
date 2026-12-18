@@ -1,0 +1,36 @@
+name: Production uptime
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  uptime:
+    if: github.repository == 'KevM/pwusage' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check public pages, database and signed-out auth contract
+        env:
+          ORIGIN: https://pwusage.fm.rodeo
+        run: |
+          set -euo pipefail
+          check_endpoint() {
+            local path="$1" expected="$2" pattern="$3" status
+            echo "Checking $path"
+            status=$(curl --silent --show-error --max-time 12 --proto '=https' \
+              --output response --dump-header headers --write-out '%{http_code}' "$ORIGIN$path") || return 1
+            [[ "$status" == "$expected" ]] && grep -Eq "$pattern" response
+          }
+          check_production() {
+            check_endpoint / 200 '<title>Grid Squirrel' || return 1
+            check_endpoint /api/health 200 '"status":"ok"' || return 1
+            check_endpoint /api/auth/status 401 '"error":"Unauthorized"' || return 1
+            if grep -Eiq '^x-accounts-sign-in:[[:space:]]*on[[:space:]]*$' headers; then
+              check_endpoint /sign-in 200 '<h1[^>]*>Sign in</h1>' || return 1
+            fi
+          }
+          check_production || { sleep 10; check_production; }

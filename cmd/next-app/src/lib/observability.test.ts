@@ -1,7 +1,7 @@
 import { after } from 'next/server';
 import { IoDeadlineError, ioFailureDetails } from './io-deadline';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { errorFields, flushLogEvents, logEvent, observeRoute, observePage, logSessionRejection, setLogContext, setRequestMetrics } from './observability';
+import { recordAuthLimit, errorFields, flushLogEvents, logEvent, observeRoute, observePage, logSessionRejection, setLogContext, setRequestMetrics } from './observability';
 
 const mocks = vi.hoisted(() => ({
     callbacks: [] as Array<() => unknown>,
@@ -42,6 +42,38 @@ describe('production observability', () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
     });
     afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+    it('correlates auth rejections for one UTC day without exporting raw identifiers', async () => {
+        vi.stubEnv('AUTH_SECRET', 'test-monitoring-key');
+        const request = new Request('https://example.org', {
+            headers: { 'x-real-ip': '192.0.2.2', 'x-vercel-ip-country': 'US' },
+        });
+        const handler = observeRoute('/api/auth/email/start', async () => {
+            recordAuthLimit({ address: 'test@example.org' });
+            recordAuthLimit({ limit: 'send_per_address' });
+            return new Response(null, { status: 429 });
+        });
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+            await handler(request);
+            await handler(request);
+            vi.setSystemTime(Date.now() + 86400000);
+            await handler(request);
+            await observeRoute('/other', async () => new Response())(request);
+            await finishResponse();
+        } finally {
+            vi.useRealTimers();
+        }
+        const [first, second, tomorrow, other] = entries();
+        expect(first.data).toEqual({
+            sourceIpHash: expect.stringMatching(/^[a-f0-9]{24}$/), country: 'US',
+            subjectHash: expect.stringMatching(/^[a-f0-9]{24}$/), limit: 'send_per_address',
+        });
+        expect(second.data).toEqual(first.data);
+        expect(tomorrow.data).not.toEqual(first.data);
+        expect(other.data).toBeUndefined();
+        expect(JSON.stringify(entries())).not.toMatch(/192\.0\.2|test@example|test-monitoring-key/);
+    });
 
     it('exports browser refresh events with page context after rendering', async () => {
         const page = observePage('/products', async (props: { value: string }) => {
