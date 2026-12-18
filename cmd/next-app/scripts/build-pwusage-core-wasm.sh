@@ -91,9 +91,7 @@ if command -v wasm-opt >/dev/null 2>&1; then
     # Enable standard Wasm 2.0 features explicitly rather than --all-features:
     # Binaryen 133+ enables experimental proposals (e.g. compact-imports, 0x7e)
     # under --all-features that Node's V8 rejects at WebAssembly.compile time.
-    level=-O1
-    started=$SECONDS
-    wasm-opt "$level" \
+    wasm-opt -O1 \
         --enable-bulk-memory \
         --enable-sign-ext \
         --enable-mutable-globals \
@@ -104,7 +102,6 @@ if command -v wasm-opt >/dev/null 2>&1; then
         --enable-tail-call \
         --enable-extended-const \
         --strip-debug --strip-producers "$wasm_in" -o "$wasm_out"
-    echo "benchmark $level seconds=$((SECONDS-started)) bytes=$(wc -c < "$wasm_out") gzip=$(gzip -1c "$wasm_out" | wc -c)"
 elif [ "${CI:-}" = "true" ]; then
     echo "error: wasm-opt (binaryen) is required in CI" >&2
     exit 1

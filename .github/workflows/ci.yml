@@ -63,25 +63,18 @@ jobs:
             cmd/next-app/scripts/build-pwusage-core-wasm.sh .github/workflows/ci.yml \
             | sha256sum | awk '{print "wasm_key=" $1}' >> "$GITHUB_OUTPUT"
 
-      - name: Restore prebuilt Swift environment
-        id: environment
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: ${{ runner.temp }}/swift.tar
-          key: bench-swift-6.4.3-noble-v1
-      - name: Prepare compiler
-        run: |
-          if [[ -f "$RUNNER_TEMP/swift.tar" ]]; then
-            time docker load -i "$RUNNER_TEMP/swift.tar"
-          else
-            docker build -t swift-wasm:bench - <<'EOF'
-          FROM swift:6.4.3-noble
-          RUN swift sdk install https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz --checksum 5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12
-          EOF
-            time docker save -o "$RUNNER_TEMP/swift.tar" swift-wasm:bench
-          fi
-      - name: Build Wasm with the matching Swift SDK
+      # Exact input key only: never restore an artifact from a different source or toolchain.
+      - name: Restore Wasm artifact
+        id: wasm-cache
         if: steps.scope.outputs.docs_only != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cmd/next-app/wasm/pwusage-core.wasm
+          key: wasm-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.scope.outputs.wasm_key }}
+      # Keep the Swift image off the cache-hit path. Only the workspace and
+      # checksum-verified optimizer are needed inside the compiler container.
+      - name: Build Wasm with the matching Swift SDK
+        if: steps.scope.outputs.docs_only != 'true' && steps.wasm-cache.outputs.cache-hit != 'true'
         env:
           BINARYEN_VERSION: version_133
           BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
@@ -93,8 +86,10 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           docker run --rm -e CI=true -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
             -v "$RUNNER_TEMP/binaryen-$BINARYEN_VERSION:/opt/binaryen:ro" \
-            swift-wasm:bench bash -eu -o pipefail -c '
+            swift:6.4.3-noble bash -eu -o pipefail -c '
               export PATH="/opt/binaryen/bin:$PATH"
+              swift sdk install https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz \
+                --checksum 5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12
               bash cmd/next-app/scripts/build-pwusage-core-wasm.sh
             '
       - name: Validate Wasm before caching and publishing
@@ -178,8 +173,7 @@ jobs:
           solar=src/lib/solar-analysis-service.postgres.test.ts
           test -s wasm/pwusage-core.wasm
           if [[ "$SUITE" == solar ]]; then
-            SOLAR_ANALYSIS_TIMINGS_FILE="$RUNNER_TEMP/solar.json" npm run test:compact -- "$solar"
-            cat "$RUNNER_TEMP/solar.json"
+            npm run test:compact -- "$solar"
           else
             npm run test:compact -- --exclude "$solar" --shard "$SUITE"
           fi

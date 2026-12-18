@@ -91,14 +91,16 @@ function noise(seed: number): number {
 }
 
 /** A plausible day: seasonal solar with clouds, an evening peak and, from `batteryFrom`, a Powerwall. */
-function samplesFor(siteId: string, day: Date, dayIndex: number, batteryFrom: Date, variant = 0, end = addDaysInSiteTimezone(day, 1, tz)) {
+function samplesFor(siteId: string, day: Date, dayIndex: number, batteryFrom: Date, variant = 0) {
+    const end = addDaysInSiteTimezone(day, 1, tz);
     const doy = Number(formatSiteDate(day, tz).slice(5, 7)) * 30.4;
     const season = 0.55 + 0.45 * Math.sin(((doy - 80) / 365) * 2 * Math.PI);
     const clouds = 0.35 + 0.65 * noise(dayIndex * 7 + variant);
+    const offset = +parseSiteLocalDateToMidnight(formatSiteDate(day, tz), tz) - +day;
     const rows = [];
     let soc = 40;
     for (let t = +day; t < +end; t += 300000) {
-        const hour = ((t - +day) / 3600000 + 24) % 24;
+        const hour = ((t - +day - offset) / 3600000 + 24) % 24;
         const solar = Math.max(0, 7200 * season * clouds * Math.sin((Math.PI * (hour - 6)) / 13)) * (0.9 + 0.2 * noise(t / 1000));
         const load = 550 + 900 * noise(t / 777 + variant) + (hour >= 17 && hour < 21 ? 1900 : 0);
         let battery = 0;
@@ -128,24 +130,24 @@ describe.skipIf(!socket || !existsSync('wasm/pwusage-core.wasm'))('solar analysi
 
     async function seed(writer: CompactHistoryStore, siteId: string, from: string) {
         let day = parseSiteLocalDateToMidnight(from, tz);
-        let dayEnd: Date;
-        for (let index = 0; +day <= +today; index++, day = dayEnd) {
-            dayEnd = addDaysInSiteTimezone(day, 1, tz);
+        for (let index = 0; +day <= +today; index++, day = addDaysInSiteTimezone(day, 1, tz)) {
             if (index % 97 === 50) continue; // a missing day now and then
+            const dayEnd = addDaysInSiteTimezone(day, 1, tz);
             const fetchedAt = new Date(Math.min(+dayEnd + 3_600_000, +now));
-            const rows = samplesFor(siteId, day, index, batteryFrom, 0, dayEnd);
-            const samples = dayEnd <= now ? rows : rows.filter(s => s.timestamp <= now);
+            const samples = samplesFor(siteId, day, index, batteryFrom).filter(s => s.timestamp <= now);
             const result = await writer.writeDay(siteId, day, samples, fetchedAt, now);
             if (result.status !== 'written') throw new Error(`Seed ${siteId} ${formatSiteDate(day, tz)}: ${result.status}`);
         }
-        // Archive each site as soon as its own history is complete.
+    }
+
+    async function archiveAndBuildYearFiles() {
         for (;;) {
-            const candidates = await findArchiveCandidates(pool, now, { limit: 200, siteIds: [siteId] });
+            const candidates = await findArchiveCandidates(pool, now, { limit: 200, siteIds: null });
             if (!candidates.length) break;
-            for (const c of candidates) await archiveMonth({ store: writer, objects, prefix: '' }, c);
+            for (const c of candidates) await archiveMonth({ store, objects, prefix: '' }, c);
         }
-        for (const c of await findYearFileCandidates(pool, now, { limit: 50, siteIds: [siteId], bucket: objects.bucket })) {
-            const built = await buildYearFile({ pool, store: writer, objects, prefix: '', now }, c);
+        for (const c of await findYearFileCandidates(pool, now, { limit: 50, siteIds: null, bucket: objects.bucket })) {
+            const built = await buildYearFile({ pool, store, objects, prefix: '', now }, c);
             if (built.status !== 'written') throw new Error(`Year file ${c.siteId} ${c.year}: ${built.status}`);
         }
     }
@@ -244,6 +246,7 @@ describe.skipIf(!socket || !existsSync('wasm/pwusage-core.wasm'))('solar analysi
         for (const result of seeded) {
             if (result.status === 'rejected') throw result.reason;
         }
+        await archiveAndBuildYearFiles();
         for (const id of ids) await pool.query(`INSERT INTO "SolarAnalysisSnapshot" (site_id) VALUES ($1)`, [id]);
         timings.seed = { ms: Math.round(performance.now() - seedStarted) };
     }, 1_800_000);
