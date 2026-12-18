@@ -5,13 +5,17 @@ on:
   push:
     branches:
       - main
-    paths-ignore:
-      - 'cmd/ios-app/**'
-      - '.github/workflows/ios.yml'
+    paths:
+      - '**'
+      - '!cmd/ios-app/**'
+      - 'cmd/ios-app/Packages/PWUsageCore/Sources/**'
+      - '!.github/workflows/ios.yml'
   pull_request:
-    paths-ignore:
-      - 'cmd/ios-app/**'
-      - '.github/workflows/ios.yml'
+    paths:
+      - '**'
+      - '!cmd/ios-app/**'
+      - 'cmd/ios-app/Packages/PWUsageCore/Sources/**'
+      - '!.github/workflows/ios.yml'
   workflow_dispatch:
 
 permissions:
@@ -25,72 +29,106 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-pwusage-core-wasm:
-    name: Build PWUsageCore Wasm
+  scope:
+    name: Classify Changes and Prepare Wasm
     runs-on: ubuntu-latest
-    container: swift:6.4.3-noble
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install the Swift Wasm SDK
+        with:
+          fetch-depth: 2
+      - id: scope
+        shell: bash
         run: |
-          swift sdk install https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz \
-            --checksum 5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12
-      # Pinned GitHub release instead of apt: archive.ubuntu.com outages failed this job repeatedly.
-      # Uses github-script (the runner's bundled Node.js) because swift:6.4.3-noble has no curl/wget/python3.
-      - name: Install Binaryen (wasm-opt)
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+          # Compare the tested merge to its base parent. Include both sides of
+          # renames and avoid pagination and races with subsequent PR pushes.
+          docs_only=false
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/paths"
+            while IFS= read -r -d '' path; do
+              if [[ ! "$path" =~ ^([^/]+|docs/.+)[.]md$ ]]; then
+                docs_only=false
+                break
+              fi
+              docs_only=true
+            done < "$RUNNER_TEMP/paths"
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
+          # Tree entries include paths and modes as well as content. The workflow
+          # pins the container, SDK and Binaryen used by the build script.
+          git ls-tree HEAD -- cmd/ios-app/Packages/PWUsageCore/Sources \
+            cmd/next-app/wasm/PWUsageCoreBridge.swift cmd/next-app/.swift-version \
+            cmd/next-app/scripts/build-pwusage-core-wasm.sh .github/workflows/ci.yml \
+            | sha256sum | awk '{print "wasm_key=" $1}' >> "$GITHUB_OUTPUT"
+
+      # Exact input key only: never restore an artifact from a different source or toolchain.
+      - name: Restore Wasm artifact
+        id: wasm-cache
+        if: steps.scope.outputs.docs_only != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: cmd/next-app/wasm/pwusage-core.wasm
+          key: wasm-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.scope.outputs.wasm_key }}
+      # Keep the Swift image off the cache-hit path. Only the workspace and
+      # checksum-verified optimizer are needed inside the compiler container.
+      - name: Build Wasm with the matching Swift SDK
+        if: steps.scope.outputs.docs_only != 'true' && steps.wasm-cache.outputs.cache-hit != 'true'
         env:
           BINARYEN_VERSION: version_133
           BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
-        with:
-          script: |
-            const fs = require('node:fs');
-            const crypto = require('node:crypto');
-            const { execFileSync } = require('node:child_process');
-
-            const version = process.env.BINARYEN_VERSION;
-            const expectedSha = process.env.BINARYEN_SHA256;
-            const url = `https://github.com/WebAssembly/binaryen/releases/download/${version}/binaryen-${version}-x86_64-linux.tar.gz`;
-            const archive = '/tmp/binaryen.tar.gz';
-
-            let buf;
-            let lastErr;
-            for (let attempt = 1; attempt <= 3; attempt++) {
-              try {
-                const res = await fetch(url);
-                if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
-                buf = Buffer.from(await res.arrayBuffer());
-                break;
-              } catch (err) {
-                lastErr = err;
-                if (attempt < 3) {
-                  core.warning(`Binaryen download attempt ${attempt} failed: ${err.message}`);
-                  await new Promise(r => setTimeout(r, attempt * 2000));
-                }
-              }
-            }
-            if (!buf) throw lastErr;
-
-            const actualSha = crypto.createHash('sha256').update(buf).digest('hex');
-            if (actualSha !== expectedSha) {
-              throw new Error(`Binaryen sha256 mismatch: expected ${expectedSha}, got ${actualSha}`);
-            }
-
-            fs.writeFileSync(archive, buf);
-            execFileSync('tar', ['-xzf', archive, '-C', '/opt'], { stdio: 'inherit' });
-            fs.rmSync(archive, { force: true });
-            core.addPath(`/opt/binaryen-${version}/bin`);
-      - run: bash cmd/next-app/scripts/build-pwusage-core-wasm.sh
+        run: |
+          archive="$RUNNER_TEMP/binaryen.tar.gz"
+          curl --fail --location --retry 3 --retry-all-errors -o "$archive" \
+            "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN_VERSION/binaryen-$BINARYEN_VERSION-x86_64-linux.tar.gz"
+          echo "$BINARYEN_SHA256  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          docker run --rm -e CI=true -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            -v "$RUNNER_TEMP/binaryen-$BINARYEN_VERSION:/opt/binaryen:ro" \
+            swift:6.4.3-noble bash -eu -o pipefail -c '
+              export PATH="/opt/binaryen/bin:$PATH"
+              swift sdk install https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz \
+                --checksum 5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12
+              bash cmd/next-app/scripts/build-pwusage-core-wasm.sh
+            '
+      - name: Validate Wasm before caching and publishing
+        if: steps.scope.outputs.docs_only != 'true'
+        run: node -e "new WebAssembly.Module(require('node:fs').readFileSync('cmd/next-app/wasm/pwusage-core.wasm'))"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.scope.outputs.docs_only != 'true'
         with:
           name: pwusage-core-wasm
           path: cmd/next-app/wasm/pwusage-core.wasm
           if-no-files-found: error
           retention-days: 7
 
-  test:
-    name: Run Tests
-    needs: build-pwusage-core-wasm
+  lint:
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    name: Lint Web App
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./cmd/next-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: ./cmd/next-app/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+
+  test-suite:
+    name: Run Web Test Suite (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [solar, '1/2', '2/2']
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -107,47 +145,96 @@ jobs:
           node-version: '24'
           cache: 'npm'
           cache-dependency-path: ./cmd/next-app/package-lock.json
-      - run: npm ci
-      - run: npm run lint
-      - name: Install PostgreSQL 17 for synthetic archive tests
+      - &pg-image
+        name: Identify runner image
+        run: echo "PG_IMAGE=${ImageOS:?}-${ImageVersion:?}" >> "$GITHUB_ENV"
+      - &pg-cache
+        name: Cache PostgreSQL 17 for this runner image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pg17
+          key: pg17-v1-${{ runner.arch }}-${{ env.PG_IMAGE }}
+      - &install-tests
+        name: Install npm dependencies and prepare PostgreSQL in parallel
+        shell: bash
         run: |
-          sudo install -d /usr/share/postgresql-common/pgdg
-          # postgresql.org sometimes drops this download mid-transfer. Retry it into a
-          # file (not a pipe, so a cut-off attempt can't leave a partial key behind),
-          # and stop here on failure instead of later with a NO_PUBKEY apt error.
-          key="$RUNNER_TEMP/pgdg.asc"
-          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 5 \
-            --connect-timeout 20 --max-time 60 -o "$key" https://www.postgresql.org/media/keys/ACCC4CF8.asc
-          grep -q "BEGIN PGP PUBLIC KEY BLOCK" "$key"
-          sudo install -m 644 "$key" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
-          . /etc/os-release
-          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y postgresql-17
-      - name: Run all tests including lossless archive and recovery checks
+          bash ../../.github/prepare-test-postgres.sh &
+          pg_pid=$!
+          npm_status=0
+          npm ci || npm_status=$?
+          wait "$pg_pid"
+          exit "$npm_status"
+      - name: Run isolated web tests
         env:
-          COMPACT_HISTORY_PG_BIN: /usr/lib/postgresql/17/bin
-        run: npm run test:compact
+          COMPACT_HISTORY_PG_BIN: ${{ env.TEST_PG_BIN }}
+          SUITE: ${{ matrix.suite }}
+        run: |
+          # Both shards exclude exactly the file exercised by the solar runner.
+          solar=src/lib/solar-analysis-service.postgres.test.ts
+          test -s wasm/pwusage-core.wasm
+          if [[ "$SUITE" == solar ]]; then
+            npm run test:compact -- "$solar"
+          else
+            npm run test:compact -- --exclude "$solar" --shard "$SUITE"
+          fi
+
+  postgres-tests:
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    name: Run PostgreSQL Safeguard Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./cmd/next-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pwusage-core-wasm
+          path: cmd/next-app/wasm
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: ./cmd/next-app/package-lock.json
+      - *pg-image
+      - *pg-cache
+      - *install-tests
       - name: Test battery hold claims against isolated PostgreSQL
         env:
-          BATTERY_HOLD_PG_BIN: /usr/lib/postgresql/17/bin
+          BATTERY_HOLD_PG_BIN: ${{ env.TEST_PG_BIN }}
         run: npm run test:hold:postgres
       - name: Test backup restore against isolated PostgreSQL
         env:
-          DB_BACKUP_PG_BIN: /usr/lib/postgresql/17/bin
+          DB_BACKUP_PG_BIN: ${{ env.TEST_PG_BIN }}
         run: npm run test:backup:postgres
       - name: Test dev-copy guard and sanitize against isolated PostgreSQL
         env:
-          DEV_COPY_PG_BIN: /usr/lib/postgresql/17/bin
+          DEV_COPY_PG_BIN: ${{ env.TEST_PG_BIN }}
         run: npm run test:dev-copy:postgres
       - name: Test dev history reset and restore against isolated PostgreSQL
         env:
-          DEV_HISTORY_PG_BIN: /usr/lib/postgresql/17/bin
+          DEV_HISTORY_PG_BIN: ${{ env.TEST_PG_BIN }}
         run: npm run test:dev-history:postgres
+
+
+  test:
+    name: Run Tests
+    if: always()
+    needs: [scope, lint, test-suite, postgres-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all checks to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          DOCS_ONLY: ${{ needs.scope.outputs.docs_only }}
+        run: |
+          node -e 'const needs = JSON.parse(process.env.RESULTS); const docs = process.env.DOCS_ONLY === "true"; if (needs.scope.result !== "success" || Object.entries(needs).some(([name, job]) => name !== "scope" && job.result !== (docs ? "skipped" : "success"))) process.exit(1)'
 
   build:
     name: Build App
-    needs: build-pwusage-core-wasm
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -237,8 +324,11 @@ jobs:
       needs.test.result == 'success' &&
       needs.build.result == 'success' &&
       (github.event_name == 'workflow_dispatch' || needs.check-db-changes.outputs.web == 'true') &&
-      (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')
-    needs: [test, build, migrate, check-db-changes, build-pwusage-core-wasm]
+      (github.event_name == 'workflow_dispatch' ||
+       (needs.check-db-changes.result == 'success' &&
+        ((needs.check-db-changes.outputs.migrations == 'true' && needs.migrate.result == 'success') ||
+         (needs.check-db-changes.outputs.migrations == 'false' && needs.migrate.result == 'skipped'))))
+    needs: [test, build, migrate, check-db-changes, scope]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -311,6 +401,7 @@ jobs:
             # change the deployed app. Keep the entire app tree, including SQL.
             web:
               - 'cmd/next-app/**'
+              - 'cmd/ios-app/Packages/PWUsageCore/Sources/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/db-backup.yml'
             migrations:
@@ -476,7 +567,7 @@ jobs:
 
   deploy-preview:
     name: Deploy to Vercel (Preview)
-    needs: [test, build, verify-db, check-db-changes, build-pwusage-core-wasm]
+    needs: [test, build, verify-db, check-db-changes, scope]
     if: |
       github.event_name == 'pull_request' && 
       github.event.pull_request.user.login != 'dependabot[bot]' &&
@@ -485,6 +576,7 @@ jobs:
       needs.test.result == 'success' && 
       needs.build.result == 'success' && 
       needs.check-db-changes.outputs.web == 'true' &&
+      needs.check-db-changes.result == 'success' &&
       (needs.verify-db.result == 'success' || needs.verify-db.result == 'skipped')
     runs-on: ubuntu-latest
     steps:

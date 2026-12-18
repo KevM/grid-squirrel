@@ -128,14 +128,14 @@ describe.skipIf(!socket || !existsSync('wasm/pwusage-core.wasm'))('solar analysi
     const timings: Record<string, Record<string, number>> = {};
     const today = getSiteMidnight(now, tz);
 
-    async function seed(siteId: string, from: string) {
+    async function seed(writer: CompactHistoryStore, siteId: string, from: string) {
         let day = parseSiteLocalDateToMidnight(from, tz);
         for (let index = 0; +day <= +today; index++, day = addDaysInSiteTimezone(day, 1, tz)) {
             if (index % 97 === 50) continue; // a missing day now and then
             const dayEnd = addDaysInSiteTimezone(day, 1, tz);
             const fetchedAt = new Date(Math.min(+dayEnd + 3_600_000, +now));
             const samples = samplesFor(siteId, day, index, batteryFrom).filter(s => s.timestamp <= now);
-            const result = await store.writeDay(siteId, day, samples, fetchedAt, now);
+            const result = await writer.writeDay(siteId, day, samples, fetchedAt, now);
             if (result.status !== 'written') throw new Error(`Seed ${siteId} ${formatSiteDate(day, tz)}: ${result.status}`);
         }
     }
@@ -237,7 +237,15 @@ describe.skipIf(!socket || !existsSync('wasm/pwusage-core.wasm'))('solar analysi
             await apply(f);
         }
         const seedStarted = performance.now();
-        for (const [id, from] of Object.entries(sites)) await seed(id, from);
+        // Writes lock one site at a time. Keep its days ordered, but overlap
+        // the three independent histories and drain all writers before teardown.
+        // The transaction budget discards the connection after every write.
+        // Reuse the pool for fixture setup only, keeping the timed store for the tests.
+        const writer = new CompactHistoryStore(pool, undefined, undefined, objects);
+        const seeded = await Promise.allSettled(Object.entries(sites).map(([id, from]) => seed(writer, id, from)));
+        for (const result of seeded) {
+            if (result.status === 'rejected') throw result.reason;
+        }
         await archiveAndBuildYearFiles();
         for (const id of ids) await pool.query(`INSERT INTO "SolarAnalysisSnapshot" (site_id) VALUES ($1)`, [id]);
         timings.seed = { ms: Math.round(performance.now() - seedStarted) };

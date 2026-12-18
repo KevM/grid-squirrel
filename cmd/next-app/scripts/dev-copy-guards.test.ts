@@ -153,7 +153,8 @@ describe('dev-only database scripts stay away from prod', () => {
 
 
     it('runs the isolated PostgreSQL tests for these scripts in CI', () => {
-        expect(jobs(ci).test).toContain('npm run test:dev-copy:postgres');
+        expect(jobs(ci)['postgres-tests']).toContain('npm run test:dev-copy:postgres');
+        expect(jobs(ci).test).toMatch(/needs: \[[^\]]*postgres-tests/);
     });
 });
 
