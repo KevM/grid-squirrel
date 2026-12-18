@@ -31,7 +31,7 @@
     "@axiomhq/js": "^2.0.0",
     "@js-temporal/polyfill": "^0.5.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^13.3.3",
     "@tailwindcss/typography": "^0.5.19",
     "@types/jsonwebtoken": "^9.0.10",
