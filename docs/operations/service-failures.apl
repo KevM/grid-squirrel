@@ -1,5 +1,11 @@
 union
 (['pwusage']
+| where _time >= ago(15m)
+| where environment == 'production' and route == '/api/health'
+| where event in ('battery-hold.watchdog.ok', 'battery-hold.watchdog.overdue', 'battery-hold.watchdog.failed')
+| summarize samples = count(), latest = max(_time), healthy = maxif(_time, event == 'battery-hold.watchdog.ok')
+| project rule = 'Battery Saver overdue or check unavailable', hit = iff(samples > 0 and healthy == latest, 0, 1)),
+(['pwusage']
 | where _time >= ago(10m) | where event == 'mobile.bill-shadow.mismatch' | summarize mismatches = count()
 | project rule = 'Bill shadow mismatch', hit = iff(mismatches >= 1, 1, 0)),
 (['pwusage']

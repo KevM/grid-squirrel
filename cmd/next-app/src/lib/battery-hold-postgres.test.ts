@@ -30,6 +30,24 @@ describe.skipIf(!safeSocket)('BatteryHold isolated PostgreSQL claims', () => {
     await local.database.query(`INSERT INTO "Site" VALUES ('s')`);
     id = (await repo.createHold({ siteId: 's', originalReserve: 20, targetReserve: 100, parkedSoc: 90, baselineLoadW: 500, safetyExpiresAt: new Date() })).id;
   });
+  it('detects missed checks, overdue deadlines and unresolved writes without the restore job', async () => {
+    const clean = { expired: 0, stale: 0, uncertain: 0 };
+    expect(await repo.restoreHealth()).toEqual(clean);
+    await local.database.query(`UPDATE "BatteryHold" SET created_at = now() - interval '20 minutes',
+      safety_expires_at = now() - interval '9 minutes'`);
+    expect(await repo.restoreHealth()).toEqual({ ...clean, stale: 1 });
+    await local.database.query(`UPDATE "BatteryHold" SET monitoring = jsonb_build_object('checked_at', now()),
+      safety_expires_at = now() - interval '11 minutes'`);
+    expect(await repo.restoreHealth()).toEqual({ ...clean, expired: 1 });
+    await local.database.query(`UPDATE "BatteryHold" SET safety_expires_at = now() + interval '1 hour',
+      restore_attempted_at = now() - interval '11 minutes'`);
+    expect(await repo.restoreHealth()).toEqual({ ...clean, uncertain: 1 });
+    await local.database.query(`UPDATE "BatteryHold" SET status = 'restored'`);
+    expect(await repo.restoreHealth()).toEqual(clean);
+    await local.database.query('DELETE FROM "BatteryHold"');
+    expect(await repo.restoreHealth()).toEqual(clean);
+  });
+
   it('only one of ten competing instances can own a hold', async () => {
     const wins = await Promise.all(Array.from({ length: 10 }, () => repo.claimHold(id, randomUUID())));
     expect(wins.filter(Boolean)).toHaveLength(1);

@@ -1,6 +1,6 @@
 # Production readiness
 
-Follow the [launch checklist](docs/plans/production-readiness.md). The start pause is implemented locally. Next up are the beta rehearsal and independent overdue restoration monitoring.
+Follow the [launch checklist](docs/plans/production-readiness.md). The start pause is implemented locally. The independent restoration check is tested locally. Pending work includes beta rehearsal and activating the rule in Service failures after deployment.
 
 # Site history onboarding
 

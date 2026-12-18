@@ -16,7 +16,8 @@ The maintainer coordinates release, engineering owns safeguards, operations owns
 
 - [x] 2026-12-18. Gate new starts on the shared web and iOS route. [Local PostgreSQL and mocked command tests](../battery-hold-monitor-operations.md#pause-new-battery-saver-starts) cover pause, resume, in-flight starts and manual and scheduled recovery.
 - [ ] Rehearse the pause on beta after migration and deployment. Verify both clients, alert delivery and rollback compatibility before relying on it in production.
-- [ ] Check outstanding holds independently of the [gated restore job](../battery-hold-monitor-operations.md). In staging simulate a missed run, repeated failures, lost authorization and an uncertain write. Verify an overdue hold pages a responder, an empty queue stays quiet, recovery clears the alert and a failed checker is detectable.
+- [x] 2026-12-18. Implement the [independent restoration check](../operations/observability.md#battery-saver-restoration-watchdog). Disposable PostgreSQL covered missed checks, overdue deadlines, uncertain attempts and recovery. Axiom dry runs covered healthy, overdue, failed, missing and recovered samples.
+- [ ] After deployment add the tested rule to **Service failures** once production samples arrive. In staging simulate a missed run, repeated failures, lost authorization and an uncertain write. Verify an overdue hold pages a responder, an empty queue stays quiet, recovery clears the alert and a failed checker is detectable.
 - [ ] Verify reserve changes against Tesla state and alert on unconfirmed changes or unusual command volume. Exercise manual overrides without replaying a stale command.
 - [ ] Inventory and rehearse separate pauses for rate plan writes, registration, AI grants and other integrations. Document scope, operator, activation, rollback and what remains available in read-only mode.
 

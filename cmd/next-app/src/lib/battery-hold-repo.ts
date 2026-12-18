@@ -42,6 +42,19 @@ export const START_LEASE_MS = 90 * 1000;
 const startsAllowedSql = 'EXISTS (SELECT 1 FROM "BatterySaverControl" WHERE NOT starts_paused)';
 
 export class BatteryHoldRepo {
+  /** Read-only snapshot independent of the restore scheduler. Counts may overlap. */
+  async restoreHealth(): Promise<{ expired: number; stale: number; uncertain: number }> {
+    const { rows } = await pool.query<{ expired: number; stale: number; uncertain: number }>(`
+      SELECT
+        count(*) FILTER (WHERE safety_expires_at <= now() - interval '10 minutes')::int AS expired,
+        count(*) FILTER (WHERE COALESCE((monitoring->>'checked_at')::timestamptz, created_at)
+          <= now() - interval '15 minutes')::int AS stale,
+        count(*) FILTER (WHERE restore_attempted_at <= now() - interval '10 minutes')::int AS uncertain
+      FROM "BatteryHold" WHERE status = 'active'
+    `);
+    return rows[0];
+  }
+
   async startsAllowed(): Promise<boolean> {
     const { rows } = await pool.query<{ allowed: boolean }>(`SELECT ${startsAllowedSql} AS allowed`);
     return rows[0]?.allowed === true;

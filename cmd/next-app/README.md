@@ -166,7 +166,7 @@ Users find the server address and per-app setup steps on the public `/mcp` page
 
 ## Battery Saver emergency control
 
-Operators can [pause new Battery Saver starts](../../docs/battery-hold-monitor-operations.md#pause-new-battery-saver-starts) across web and iOS without a redeploy. Existing holds can still restore.
+Operators can [pause new Battery Saver starts](../../docs/battery-hold-monitor-operations.md#pause-new-battery-saver-starts) across web and iOS without a redeploy. Existing holds can still restore. The external health probe checks for [overdue restorations](../../docs/operations/observability.md#battery-saver-restoration-watchdog) independently of the restore job.
 
 ## Cron Jobs
 
