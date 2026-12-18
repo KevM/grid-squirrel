@@ -22,7 +22,7 @@ for the web app, and [`cmd/ios-app/AGENTS.md`](./cmd/ios-app/AGENTS.md) for the 
 - **Web app**. Follow the [local database and device setup](./cmd/next-app/README.md#testing-on-a-device). The sandbox uses PostgreSQL with the Supabase extensions required by this project.
 - **iPhone and iPad app**. Follow the [iOS setup instructions](./cmd/ios-app/README.md).
 
-The scheduled [production uptime check](.github/workflows/uptime.yml) uses no secrets. See the [monitoring runbook](docs/operations/observability.md#auth-abuse-and-production-health).
+UptimeRobot checks production every five minutes. The manual [production uptime check](.github/workflows/uptime.yml) uses no secrets. See the [monitoring runbook](docs/operations/observability.md#auth-abuse-and-production-health).
 
 ### GitHub Actions CI/CD Configuration
 
