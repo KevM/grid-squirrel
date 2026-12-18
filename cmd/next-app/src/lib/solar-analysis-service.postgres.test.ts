@@ -237,7 +237,12 @@ describe.skipIf(!socket || !existsSync('wasm/pwusage-core.wasm'))('solar analysi
             await apply(f);
         }
         const seedStarted = performance.now();
-        for (const [id, from] of Object.entries(sites)) await seed(id, from);
+        // Writes lock one site at a time. Keep its days ordered, but overlap
+        // the three independent histories and drain all writers before teardown.
+        const seeded = await Promise.allSettled(Object.entries(sites).map(([id, from]) => seed(id, from)));
+        for (const result of seeded) {
+            if (result.status === 'rejected') throw result.reason;
+        }
         await archiveAndBuildYearFiles();
         for (const id of ids) await pool.query(`INSERT INTO "SolarAnalysisSnapshot" (site_id) VALUES ($1)`, [id]);
         timings.seed = { ms: Math.round(performance.now() - seedStarted) };
