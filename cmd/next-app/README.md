@@ -72,7 +72,8 @@ in the instance, and per-request pricing time. Compare `page.completed` for
 end-to-end page time with the same home and billing dates. Wasm's first use in
 a process and a Vercel function cold start are distinct measurements.
 
-CI restores the shared Wasm binary on the Linux runner before starting Swift.
+The change classifier prepares Wasm on the same Linux runner for code changes.
+CI restores the shared Wasm binary before starting Swift.
 The key covers the Swift source tree, bridge, build script, Swift version, and
 workflow pins. A miss builds the shared `PWUsageCore` Wasm binary (`wasm/pwusage-core.wasm`,
 bridging Bill Pricing, Solar Layout Detection, Solar Forecasting, Smart Shift,
@@ -81,6 +82,8 @@ Solar Health, Savings, and Payback) with Swift 6.4.3, optimizes it with
 short-lived workflow artifact. CI validates the module on both paths.
 The multi-year solar analysis integration suite runs on its own runner. Two
 Vitest shards split the remaining files, each with a private PostgreSQL cluster.
+CI caches PostgreSQL 17 binaries by runner image and checks that they can
+initialize a cluster before use. It never caches the test databases.
 Run `npm run test:compact` locally to exercise all three together.
 
 On the Estimated Bill tab, the preview starts
@@ -94,7 +97,7 @@ installs the pinned release and the script uses it automatically. Without
 swiftly on macOS, the script falls back to a matching toolchain in
 `~/Library/Developer/Toolchains`, because Xcode's own `swift` is a different
 release that the Wasm SDK rejects. The SDK install command is in the
-`build-pwusage-core-wasm` job of `.github/workflows/ci.yml`. When you bump the
+`scope` job of `.github/workflows/ci.yml`. When you bump the
 release, update `.swift-version`, the CI container tag and the SDK URL together.
 
 ## Home creator

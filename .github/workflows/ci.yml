@@ -30,11 +30,10 @@ concurrency:
 
 jobs:
   scope:
-    name: Classify Changes
+    name: Classify Changes and Prepare Wasm
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
-      wasm_key: ${{ steps.scope.outputs.wasm_key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,24 +63,18 @@ jobs:
             cmd/next-app/scripts/build-pwusage-core-wasm.sh .github/workflows/ci.yml \
             | sha256sum | awk '{print "wasm_key=" $1}' >> "$GITHUB_OUTPUT"
 
-  build-pwusage-core-wasm:
-    needs: scope
-    if: needs.scope.outputs.docs_only != 'true'
-    name: Build PWUsageCore Wasm
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Exact input key only: never restore an artifact from a different source or toolchain.
       - name: Restore Wasm artifact
         id: wasm-cache
+        if: steps.scope.outputs.docs_only != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: cmd/next-app/wasm/pwusage-core.wasm
-          key: wasm-v2-${{ runner.os }}-${{ runner.arch }}-${{ needs.scope.outputs.wasm_key }}
+          key: wasm-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.scope.outputs.wasm_key }}
       # Keep the Swift image off the cache-hit path. Only the workspace and
       # checksum-verified optimizer are needed inside the compiler container.
       - name: Build Wasm with the matching Swift SDK
-        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        if: steps.scope.outputs.docs_only != 'true' && steps.wasm-cache.outputs.cache-hit != 'true'
         env:
           BINARYEN_VERSION: version_133
           BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
@@ -100,8 +93,10 @@ jobs:
               bash cmd/next-app/scripts/build-pwusage-core-wasm.sh
             '
       - name: Validate Wasm before caching and publishing
+        if: steps.scope.outputs.docs_only != 'true'
         run: node -e "new WebAssembly.Module(require('node:fs').readFileSync('cmd/next-app/wasm/pwusage-core.wasm'))"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.scope.outputs.docs_only != 'true'
         with:
           name: pwusage-core-wasm
           path: cmd/next-app/wasm/pwusage-core.wasm
@@ -132,7 +127,8 @@ jobs:
       fail-fast: false
       matrix:
         suite: [solar, '1/2', '2/2']
-    needs: build-pwusage-core-wasm
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -149,30 +145,28 @@ jobs:
           node-version: '24'
           cache: 'npm'
           cache-dependency-path: ./cmd/next-app/package-lock.json
-      - run: npm ci
-      - &install-postgres
-        name: Install PostgreSQL 17 for isolated tests
+      - &pg-image
+        name: Identify runner image
+        run: echo "PG_IMAGE=${ImageOS:?}-${ImageVersion:?}" >> "$GITHUB_ENV"
+      - &pg-cache
+        name: Cache PostgreSQL 17 for this runner image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pg17
+          key: pg17-v1-${{ runner.arch }}-${{ env.PG_IMAGE }}
+      - &install-tests
+        name: Install npm dependencies and prepare PostgreSQL in parallel
+        shell: bash
         run: |
-          if [[ -x /usr/lib/postgresql/17/bin/postgres ]]; then
-            /usr/lib/postgresql/17/bin/postgres --version
-            exit 0
-          fi
-          sudo install -d /usr/share/postgresql-common/pgdg
-          # postgresql.org sometimes drops this download mid-transfer. Retry it into a
-          # file (not a pipe, so a cut-off attempt can't leave a partial key behind),
-          # and stop here on failure instead of later with a NO_PUBKEY apt error.
-          key="$RUNNER_TEMP/pgdg.asc"
-          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 5 \
-            --connect-timeout 20 --max-time 60 -o "$key" https://www.postgresql.org/media/keys/ACCC4CF8.asc
-          grep -q "BEGIN PGP PUBLIC KEY BLOCK" "$key"
-          sudo install -m 644 "$key" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
-          . /etc/os-release
-          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y postgresql-17
+          bash ../../.github/prepare-test-postgres.sh &
+          pg_pid=$!
+          npm_status=0
+          npm ci || npm_status=$?
+          wait "$pg_pid"
+          exit "$npm_status"
       - name: Run isolated web tests
         env:
-          COMPACT_HISTORY_PG_BIN: /usr/lib/postgresql/17/bin
+          COMPACT_HISTORY_PG_BIN: ${{ env.TEST_PG_BIN }}
           SUITE: ${{ matrix.suite }}
         run: |
           # Both shards exclude exactly the file exercised by the solar runner.
@@ -185,7 +179,7 @@ jobs:
           fi
 
   postgres-tests:
-    needs: [scope, build-pwusage-core-wasm]
+    needs: scope
     if: needs.scope.outputs.docs_only != 'true'
     name: Run PostgreSQL Safeguard Tests
     runs-on: ubuntu-latest
@@ -203,23 +197,24 @@ jobs:
           node-version: '24'
           cache: 'npm'
           cache-dependency-path: ./cmd/next-app/package-lock.json
-      - run: npm ci
-      - *install-postgres
+      - *pg-image
+      - *pg-cache
+      - *install-tests
       - name: Test battery hold claims against isolated PostgreSQL
         env:
-          BATTERY_HOLD_PG_BIN: /usr/lib/postgresql/17/bin
+          BATTERY_HOLD_PG_BIN: ${{ env.TEST_PG_BIN }}
         run: npm run test:hold:postgres
       - name: Test backup restore against isolated PostgreSQL
         env:
-          DB_BACKUP_PG_BIN: /usr/lib/postgresql/17/bin
+          DB_BACKUP_PG_BIN: ${{ env.TEST_PG_BIN }}
         run: npm run test:backup:postgres
       - name: Test dev-copy guard and sanitize against isolated PostgreSQL
         env:
-          DEV_COPY_PG_BIN: /usr/lib/postgresql/17/bin
+          DEV_COPY_PG_BIN: ${{ env.TEST_PG_BIN }}
         run: npm run test:dev-copy:postgres
       - name: Test dev history reset and restore against isolated PostgreSQL
         env:
-          DEV_HISTORY_PG_BIN: /usr/lib/postgresql/17/bin
+          DEV_HISTORY_PG_BIN: ${{ env.TEST_PG_BIN }}
         run: npm run test:dev-history:postgres
 
 
@@ -238,7 +233,8 @@ jobs:
 
   build:
     name: Build App
-    needs: build-pwusage-core-wasm
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -332,7 +328,7 @@ jobs:
        (needs.check-db-changes.result == 'success' &&
         ((needs.check-db-changes.outputs.migrations == 'true' && needs.migrate.result == 'success') ||
          (needs.check-db-changes.outputs.migrations == 'false' && needs.migrate.result == 'skipped'))))
-    needs: [test, build, migrate, check-db-changes, build-pwusage-core-wasm]
+    needs: [test, build, migrate, check-db-changes, scope]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -571,7 +567,7 @@ jobs:
 
   deploy-preview:
     name: Deploy to Vercel (Preview)
-    needs: [test, build, verify-db, check-db-changes, build-pwusage-core-wasm]
+    needs: [test, build, verify-db, check-db-changes, scope]
     if: |
       github.event_name == 'pull_request' && 
       github.event.pull_request.user.login != 'dependabot[bot]' &&
