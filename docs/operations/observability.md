@@ -383,13 +383,19 @@ Treat these as pseudonymous hints. Shared networks and retries can resemble atta
 Keep fingerprints out of public issues. No additional per-request events or database writes.
 Export volume still scales with requests. Check usage before increasing frequency or retention.
 
-**Independent check.** Production uptime runs on the public upstream repository's standard
-Linux runner every 15 minutes, with one retry. It verifies the homepage, public database health,
-signed-out 401 and, when the status header advertises accounts, the sign-in heading.
-Check Actions failures and notification preferences. Schedules can be delayed or disabled
-after inactivity. Update the workflow origin during the domain move. At launch verify the
-header and sign-in probe, then confirm a controlled sign-in reaches the dashboard and that
-the email notifier delivers a test alert. Never generate production abuse to test thresholds.
+**Independent uptime checks.** UptimeRobot Free checks two public URLs every five minutes.
+The website check expects `<title>Grid Squirrel` at `https://pwusage.fm.rodeo/`.
+The database health check expects `"status":"ok"` at `https://pwusage.fm.rodeo/api/health`.
+Both send outage and recovery alerts to the account email and the Grid Squirrel uptime Discord integration. Check the incident details
+and compare with Axiom failures by route and deployment. Keep UptimeRobot credentials
+out of the repository and workflow. Update both URLs and the workflow origin at the domain move.
+
+Run **Production uptime** manually in GitHub Actions for a second check with one retry.
+It also verifies the signed-out 401 and checks the sign-in heading when the status
+header advertises accounts. Once sign-in is enabled, add a UptimeRobot keyword check
+for the sign-in page and verify a controlled sign-in reaches the dashboard.
+Never generate production abuse to test thresholds.
+
 For a dry run, copy the monitor query into Explore and override fields before aggregation
 with synthetic values. Verify the matching signal and the clean baseline without ingesting fixtures.
 
