@@ -74,7 +74,7 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   The passkey stays registered if the `passkey_added` email fails.
   Invalid, expired or reused challenges emit `auth.passkey.challenge-rejected` (`stage`) at info level
   and do not trigger the failure monitor. `auth_rate_limit.error` indicates a counter read failure. Fields are enums and the hashed `account` fingerprint; never an address, IP, code,
-  token or credential id. All live in the `data` map except top-level `event`.
+  token or credential id. `event`, `method`, `outcome` and `reason` are top-level. See the field list below for other exceptions.
 - Mobile connect tickets (`/api/mobile/connect-ticket`, `Authentication.md` "Emailed sign-in and passkeys"):
   `accounts.mobile-connect-ticket.issued` (`account` fingerprint; the signed-in iOS app asks for a ticket to open
   the Tesla login sheet), `accounts.mobile-connect-ticket.redeemed` (`account`) and
@@ -310,14 +310,12 @@ production dataset with `environment == 'production'`):
 Email event fields (`category`, `resendId`, `bounceType`, `bounceSubType`) live in the `data` map, so query them as `['data']['resendId']`, `['data']['bounceType']` and so on. None is a top-level column, because no monitor filters on them as one. The conditions above use the short names.
 
 Account monitors (configured in Axiom 2026-12-16, ahead of launch; same dataset and
-`environment == 'production'` filter; each runs every 15 min over 1 h). Production logs these events
-only once `ACCOUNTS_SIGN_IN` is on there, and Preview (beta) logs do not reach Axiom, so they are
-silent until launch. `reason` and `outcome` are top-level fields; `stage` is in the `data` map:
+`environment == 'production'` filter; each runs every 15 min over 1 h). Email and passkey sign-in events require `ACCOUNTS_SIGN_IN`. Other production signals work before launch. Preview logs stay out of Axiom. `reason` and `outcome` are top-level fields; `stage` is in the `data` map:
 
 | Monitor | Condition | Why |
 | --- | --- | --- |
 | Sign-in code guessing | `auth.email.verify-failed` with `reason == 'too_many_attempts'`, 10 or more in 1 h | someone is exhausting codes on live challenges |
-| Sign-in emails rate-limited | `auth.email.requested` with `outcome == 'rate_limited'`, 20 or more in 1 h | send abuse or a client retry loop |
+| Auth abuse and production health | Any [signal below](#auth-abuse-and-production-health) | Check the signal group in the alert |
 | Passkey failures | `auth.passkey.failed`, 10 or more in 1 h, `summarize count() by ['data']['stage']` | a broken ceremony, wrong `WEBAUTHN_RP_ID`, or probing |
 | Tesla disconnect failures | `account.tesla.disconnect` with `outcome == 'failed'`, any in 1 h | see [Tesla disconnect](#tesla-disconnect) |
 | Account fold failures | any `accounts.fold.failed` in 1 h | a Tesla login could not be folded into an email account; check `['data']['stage']` |
@@ -331,8 +329,6 @@ The fifth wrong code emits `too_many_attempts` immediately. Further tries agains
 also count toward the event threshold. Malformed addresses are rejected before
 sending. Investigate provider `validation_error` responses too, since they can reflect sender configuration.
 
-The rate-limit monitor counts only `auth.email.requested` events. It excludes code verification and passkey limits.
-
 Operator first check for any of these: group the same event by `reason` (or `outcome`
 for `auth.email.requested`) over the window. A spike in `unknown_credential` can indicate probing or deleted passkeys.
 For `verification` failures, check the RP ID and origin. `quota_exceeded` is the Resend cap
@@ -344,6 +340,47 @@ A second boundary between the two readings can put the session origin before acc
 Keep the creation check in place to reject old sessions after account deletion and recreation.
 
 The near-cap monitor counts only production sends that reach Axiom. Resend's 100/day cap is per Resend account and also counts beta (Preview) and script sends, which do not reach Axiom. Treat 80 as an early warning, not an exact count.
+
+### Auth abuse and production health
+
+The **Security & Authentication** dashboard shows independent event totals. Page renders include
+returning visitors. Delivery callbacks can arrive late or lack a category. Use a full UTC day
+for the daily cap panel and check Resend for remaining quota. Use a short range for investigations.
+
+The existing sign-in email monitor now checks multiple signals in one query every 15 minutes.
+Its one-hour lookback and email notifier are unchanged. The alert names all matching signals.
+The 20-minute windows overlap to catch bursts across checks. Auth covers instrumented auth,
+account, OAuth and mobile connect ticket routes.
+
+| Signal | Trigger | First check |
+| --- | --- | --- |
+| `counter-failure` | Any `auth_rate_limit.error` in 1 h | Check the migration immediately for `bypassed` (missing table, requests allowed). For `unavailable`, check database health and 503s. |
+| `telemetry-silent` | Zero production events in 1 h | Compare uptime runs with runtime export warnings, Axiom usage and ingestion. Query exhaustion can also stop the monitor itself. |
+| `email-limits` | 20 rate-limited email requests in 1 h | Compare address and IP buckets. |
+| `auth-errors`, `app-errors` | 3 auth or 5 total failures in 20 min | Group 5xx and thrown route/page failures by deployment and route. Check database and provider status. |
+| `auth-volume`, `429s`, `rejections` | 100 completed auth requests, 10 auth 429s or 20 auth 400/403/404 responses in 20 min | Check retries, route, feature flags and distinct sources. A signed-out status 401 is expected. |
+| `invalid-grants`, `mail-burst` | 10 invalid OAuth grants or 20 sent challenge emails in 20 min | Look for integration retry loops or many targets and check the mail cap. |
+| `no-verifications` | 10 sign-in emails sent 15–45 min ago and no sign-in verification in 45 min | Check delivery callbacks and failed proofs. This aggregate can miss partial outages. |
+| `slow-auth` | Over 5% of at least 20 auth responses exceed 5 seconds in 20 min | Compare route p95 and deployment, then check database latency. |
+
+Auth events use the existing `data` map. `sourceIpHash` and `subjectHash` are separate daily
+HMACs with AUTH_SECRET, truncated to 96 bits and rotated at UTC midnight. Missing key or IP
+omits the corresponding fingerprint. The subject is the normalized address once that bucket
+is checked. `country` accepts a two-letter edge hint. `limit` identifies the refused bucket.
+Treat these as pseudonymous hints. Shared networks and retries can resemble attacks.
+Keep fingerprints out of public issues. No additional per-request events or database writes.
+Export volume still scales with requests. Check usage before increasing frequency or retention.
+
+**Independent check.** Production uptime runs on the public upstream repository's standard
+Linux runner every 15 minutes, with one retry. It verifies the homepage, public database health,
+signed-out 401 and, when the status header advertises accounts, the sign-in heading.
+Check Actions failures and notification preferences. Schedules can be delayed or disabled
+after inactivity. Update the workflow origin during the domain move. At launch verify the
+header and sign-in probe, then confirm a controlled sign-in reaches the dashboard and that
+the email notifier delivers a test alert. Never generate production abuse to test thresholds.
+For a dry run, copy the monitor query into Explore and override fields before aggregation
+with synthetic values. Verify the matching signal and the clean baseline without ingesting fixtures.
+
 
 Cron coverage today: **pwusage - Cron job failures** alerts on any failed cron
 request, 5xx or 401 (a `CRON_SECRET` mismatch). **pwusage - Cron heartbeat

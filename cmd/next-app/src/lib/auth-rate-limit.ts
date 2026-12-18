@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { bumpFixedWindow, isUndefinedTable, secondsUntilWindowEnds, type CounterWindow } from '@/lib/fixed-window-counter';
-import { errorFields, logEvent } from '@/lib/observability';
+import { errorFields, logEvent, recordAuthLimit } from '@/lib/observability';
 
 const WINDOW_SECONDS = 3600;
 
@@ -30,18 +30,23 @@ const UNAVAILABLE_RETRY_SECONDS = 5;
  */
 export async function checkAuthRateLimit(limit: AuthLimit, subject: string, now: Date = new Date()): Promise<AuthRateLimitResult> {
     const bucket = `${limit}:${createHash('sha256').update(subject).digest('hex')}`;
+    if (limit === 'send_per_address') recordAuthLimit({ address: subject });
     let counter: CounterWindow;
     try {
         counter = await bumpFixedWindow('AuthRateLimit', bucket, WINDOW_SECONDS, now);
     } catch (error) {
-        logEvent('warn', 'auth_rate_limit.error', { limit, ...errorFields(error) });
+        const missing = isUndefinedTable(error);
+        logEvent('error', 'auth_rate_limit.error', {
+            limit, outcome: missing ? 'bypassed' : 'unavailable', ...errorFields(error),
+        });
         // A missing table means the deploy went live before its migration ran.
-        if (isUndefinedTable(error)) return { allowed: true };
+        if (missing) return { allowed: true };
         // Fail closed: a counter error usually means the database is struggling.
         return { allowed: false, reason: 'unavailable', retryAfterSeconds: UNAVAILABLE_RETRY_SECONDS };
     }
     if (counter.count <= AUTH_LIMITS[limit].max) return { allowed: true };
 
+    recordAuthLimit({ limit });
     return {
         allowed: false,
         reason: 'rate_limited',
@@ -49,11 +54,4 @@ export async function checkAuthRateLimit(limit: AuthLimit, subject: string, now:
     };
 }
 
-/** Caller address for IP-based limits: x-real-ip (set by the Vercel edge), else the first forwarded hop. */
-export function requestIp(request: Request): string {
-    const realIp = request.headers.get('x-real-ip')?.trim();
-    if (realIp) return realIp;
-    const forwardedFor = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-    if (forwardedFor) return forwardedFor;
-    return 'unknown';
-}
+export { requestIp } from './request-ip';

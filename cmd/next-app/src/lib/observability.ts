@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { AxiomWithoutBatching } from '@axiomhq/js';
 import { after } from 'next/server';
+import { requestIp } from './request-ip';
+import type { AuthLimit } from './auth-rate-limit';
 import { ensureRequestContext } from './request-context';
 
 type Level = 'info' | 'warn' | 'error';
@@ -242,6 +244,37 @@ function droppedFields(scope: LogScope): Fields {
     return scope.dropped ? { droppedEvents: scope.dropped } : {};
 }
 
+// Domain separation keeps daily pseudonyms distinct from session signatures and database keys.
+function fingerprint(kind: 'source' | 'address', value: string): string | undefined {
+    const key = process.env.AUTH_SECRET;
+    if (!key || key === 'default-dev-secret-do-not-use-in-prod') return;
+    return createHmac('sha256', key)
+        .update(`auth-observation:${new Date().toISOString().slice(0, 10)}:${kind}:${value}`)
+        .digest('hex').slice(0, 24);
+}
+
+function authContext(route: string, request: Request): Fields {
+    if (!/^\/api\/(auth|oauth|account)\//.test(route) && route !== '/api/mobile/connect-ticket') return {};
+    const ip = requestIp(request);
+    const sourceIpHash = ip === 'unknown' ? undefined : fingerprint('source', ip);
+    const country = request.headers.get('x-vercel-ip-country');
+    return {
+        ...(sourceIpHash && { sourceIpHash }),
+        ...(country && /^[A-Z]{2}$/.test(country) && { country }),
+    };
+}
+
+// Attach to existing events, including early 429 responses. Never store the raw subject.
+export function recordAuthLimit(input: { address: string } | { limit: AuthLimit }): void {
+    const scope = scopes.getStore();
+    if (!scope) return;
+    if ('limit' in input) scope.context.limit = input.limit;
+    else {
+        const hash = fingerprint('address', input.address);
+        if (hash) scope.context.subjectHash = hash;
+    }
+}
+
 export function observeRoute<T extends Request, R extends Response>(
     route: string, handler: (request: T) => Promise<R>,
 ): (request: T) => Promise<R> {
@@ -249,7 +282,7 @@ export function observeRoute<T extends Request, R extends Response>(
         // POST markup delegates to GET. Preserve one correlation id for the whole request.
         if (scopes.getStore()) return handler(request);
         const scope: LogScope = {
-            context: { route, method: request.method, requestId: randomUUID() },
+            context: { route, method: request.method, requestId: randomUUID(), ...authContext(route, request) },
             events: [], scheduled: false, count: 0,
         };
         return scopes.run(scope, async () => {
