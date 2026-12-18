@@ -1,3 +1,7 @@
+# Production readiness
+
+Follow the [launch checklist](docs/plans/production-readiness.md). The start pause is implemented locally. The independent restoration check is tested locally. Pending work includes beta rehearsal and activating the rule in Service failures after deployment.
+
 # Site history onboarding
 
 Approved design: docs/plans/2026-11-02-history-onboarding-design.md

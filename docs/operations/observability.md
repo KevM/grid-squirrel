@@ -276,7 +276,7 @@ in `['data']['ageMs']`. Use `requestId` to correlate it with the request complet
 ### Axiom Personal monitor budget
 
 All three slots are in use. Edit a matching group when adding a rule. The APL files
-below mirror the live configuration as of 2026-12-18. Deploying the app does not update Axiom.
+below reflect the 2026-12-18 configuration plus the pending [Battery Saver rule](#battery-saver-restoration-watchdog). Deploying the app does not update Axiom.
 Each threshold monitor sends email when `breached >= 1` grouped by `rule` after one check.
 Each union branch keeps its own lookback and threshold. The outer range must cover the longest branch.
 
@@ -430,3 +430,23 @@ GitHub Actions log with `segmentSize` and `plannedRemovals`. This event stays in
 with status 1 before any writes if the segment has more than 10 contacts and over half would be deleted.
 Check the segment ID and compare the number of active, confirmed accounts in production with the segment
 size before running the workflow again.
+
+## Battery Saver start pause
+
+Filter on `event == "battery-hold.start-blocked"`. The warning's `['data']['stage']` is `entry` before claiming or `dispatch` when the final lease renewal failed and the pause was observed. No Tesla write is initiated by either rejection. Check the [switch and outstanding claims](../battery-hold-monitor-operations.md#pause-new-battery-saver-starts) first. An unavailable database may produce a request failure instead.
+
+Proposed alert, pending setup: notify operations on the first blocked start in a 5-minute window outside a planned pause. See the [independent restoration check](#battery-saver-restoration-watchdog) for existing holds.
+
+## Battery Saver restoration watchdog
+
+**Rollout pending.** Deploy the health route first. Verify at least two production samples five minutes apart, check the current UptimeRobot URL and confirm a clean sample after any rollout issues. Then merge the first union branch in [service-failures.apl](service-failures.apl) into the existing **Service failures** monitor. Preserve other live edits, ID, grouping, threshold, notifier and five-minute schedule. Do not create another monitor. Check alert delivery and recovery in a controlled drill. If rolling back to a build without these events, remove just this branch and arrange manual coverage.
+
+Every GET to `/api/health` checks active holds using database time, independently of pg_cron, the restore queue gate and Tesla. The existing external uptime probe normally calls it every five minutes. No commands or database mutations occur. An individual hold issue leaves the public availability response unchanged. The alert comes from Axiom, not the uptime keyword check.
+
+- `battery-hold.watchdog.ok` means no thresholds were crossed, including an empty queue.
+- `battery-hold.watchdog.overdue` includes only overlapping counts under `data`. **expired** means at least 10 minutes past the timer or Auto safety deadline. **stale** means 15 minutes without a recorded check, measured from creation if no check exists. **uncertain** means an unresolved restore attempt at least 10 minutes old. This warns before the 15-minute retry window when sampling allows. It does not override that window.
+- `battery-hold.watchdog.failed` means the database or snapshot query failed. Missing or malformed check timestamps fall back to creation for null values or fail the query for invalid timestamp text.
+
+The rule evaluates the latest sample in 15 minutes. A failed or overdue sample or no samples breaches. A newer clean sample clears it. Allow up to two five-minute intervals after a threshold for polling and evaluation, plus ingestion delay. A short transient can clear between evaluations. A clean database snapshot does not confirm the physical reserve.
+
+**Triage.** Look at the latest watchdog event, then compare `cron.restore-reserve.site` warnings and completion events. For silence check UptimeRobot, the deployment, logging export and Axiom capacity. For query errors check database availability and the monitoring timestamps. For overdue holds follow the [Battery Saver incident procedure](incident-response.md#battery-saver). Inspect affected rows privately, including the current deadline, latest check, attempts and authorization. Never replay a command from the alert. Confirm recovery through the next clean sample and verify affected reserves independently.

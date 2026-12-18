@@ -23,6 +23,7 @@ function errMsg(e: unknown): string {
 }
 
 export type ParkResult =
+  | { status: 'starts_paused' }
   | { status: 'ok'; hold: BatteryHold }
   | { status: 'already_active'; hold: BatteryHold }
   | { status: 'no_soc' }
@@ -40,10 +41,16 @@ export interface ParkDeps {
   reserveChoice?: 80 | 100;
 }
 
+function pausedStart(stage: 'entry' | 'dispatch'): ParkResult {
+  logEvent('warn', 'battery-hold.start-blocked', { stage });
+  return { status: 'starts_paused' };
+}
+
 export async function parkBattery(
   deps: ParkDeps,
 ): Promise<ParkResult> {
   const { repo, siteId } = deps;
+  if (!await repo.startsAllowed()) return pausedStart('entry');
   const claimKey = await repo.getStartClaimKey(siteId);
   const owner = randomUUID();
   if (!await repo.claimStart(claimKey, owner)) {
@@ -129,6 +136,7 @@ async function parkBatteryWithClaim(
   // still own it (extending it) before commanding, and abandon the command before
   // the renewed lease could lapse, so no second start can slip in alongside us.
   if (!await repo.renewStart(claimKey, owner)) {
+    if (!await repo.startsAllowed()) return pausedStart('dispatch');
     return { status: 'error', message: 'Battery Saver is already updating.' };
   }
   try {

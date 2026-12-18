@@ -7,6 +7,9 @@ assignees: ''
 
 ---
 
+This report is public. Email security or account concerns to support@gridsquirrel.app instead.
+Redact screenshots and logs. Omit sign-in codes, tokens, private calendar links, home addresses and account details.
+
 **Describe the bug**
 A clear and concise description of what the bug is.
 

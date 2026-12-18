@@ -39,6 +39,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     for (const role of ['anon', 'authenticated', 'service_role']) {
       await local.database.query(`CREATE ROLE ${role}`);
     }
+    await local.database.query(await readFile('db-migrations/20261218144822_battery_saver_start_control.sql', 'utf8'));
     await local.database.query(`CREATE TABLE "User" (
       id text PRIMARY KEY, is_active boolean DEFAULT true, access_token text, refresh_token text,
       auth_status text, tesla_refresh_state text DEFAULT 'ready', fleet_api_base_url text,
@@ -510,6 +511,24 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     await repo.releaseStart('hardware-1', winner);
     expect(await repo.claimStart('hardware-1', randomUUID())).toBe(false);
     await repo.releaseStart('hardware-1', next);
+  });
+
+  it('enforces a live pause at renewal, survives migration replay and fails closed without a row', async () => {
+    const owner = randomUUID();
+    expect(await repo.startsAllowed()).toBe(true);
+    expect(await repo.claimStart('hardware-1', owner)).toBe(true);
+    try {
+      await local.database.query('UPDATE "BatterySaverControl" SET starts_paused = true');
+      await local.database.query(await readFile('db-migrations/20261218144822_battery_saver_start_control.sql', 'utf8'));
+      expect(await repo.startsAllowed()).toBe(false);
+      expect(await repo.renewStart('hardware-1', owner)).toBe(false);
+      await local.database.query('DELETE FROM "BatterySaverControl"');
+      expect(await repo.startsAllowed()).toBe(false);
+      expect(await repo.renewStart('hardware-1', owner)).toBe(false);
+    } finally {
+      await local.database.query('INSERT INTO "BatterySaverControl" (starts_paused) VALUES (false) ON CONFLICT (singleton) DO UPDATE SET starts_paused = false');
+    }
+    expect(await repo.renewStart('hardware-1', owner)).toBe(true);
   });
 
   it('renews a start lease only for its live owner, never reviving an expired one', async () => {
