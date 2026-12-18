@@ -5,13 +5,17 @@ on:
   push:
     branches:
       - main
-    paths-ignore:
-      - 'cmd/ios-app/**'
-      - '.github/workflows/ios.yml'
+    paths:
+      - '**'
+      - '!cmd/ios-app/**'
+      - 'cmd/ios-app/Packages/PWUsageCore/Sources/**'
+      - '!.github/workflows/ios.yml'
   pull_request:
-    paths-ignore:
-      - 'cmd/ios-app/**'
-      - '.github/workflows/ios.yml'
+    paths:
+      - '**'
+      - '!cmd/ios-app/**'
+      - 'cmd/ios-app/Packages/PWUsageCore/Sources/**'
+      - '!.github/workflows/ios.yml'
   workflow_dispatch:
 
 permissions:
@@ -30,22 +34,35 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
+      wasm_key: ${{ steps.scope.outputs.wasm_key }}
     steps:
-      - id: scope
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          script: |
-            let docsOnly = false;
-            if (context.eventName === 'pull_request') {
-              const files = await github.paginate(github.rest.pulls.listFiles, {
-                owner: context.repo.owner, repo: context.repo.repo,
-                pull_number: context.issue.number, per_page: 100,
-              });
-              const isDocumentation = path => /^(?:[^/]+\.md|docs\/.*\.md)$/i.test(path);
-              docsOnly = files.length > 0 && files.every(file =>
-                isDocumentation(file.filename) && (!file.previous_filename || isDocumentation(file.previous_filename)));
-            }
-            core.setOutput('docs_only', String(docsOnly));
+          fetch-depth: 2
+      - id: scope
+        shell: bash
+        run: |
+          # Compare the tested merge to its base parent. Include both sides of
+          # renames and avoid pagination and races with subsequent PR pushes.
+          docs_only=false
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            git diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/paths"
+            while IFS= read -r -d '' path; do
+              if [[ ! "$path" =~ ^([^/]+|docs/.+)[.]md$ ]]; then
+                docs_only=false
+                break
+              fi
+              docs_only=true
+            done < "$RUNNER_TEMP/paths"
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
+          # Tree entries include paths and modes as well as content. The workflow
+          # pins the container, SDK and Binaryen used by the build script.
+          git ls-tree HEAD -- cmd/ios-app/Packages/PWUsageCore/Sources \
+            cmd/next-app/wasm/PWUsageCoreBridge.swift cmd/next-app/.swift-version \
+            cmd/next-app/scripts/build-pwusage-core-wasm.sh .github/workflows/ci.yml \
+            | sha256sum | awk '{print "wasm_key=" $1}' >> "$GITHUB_OUTPUT"
 
   build-pwusage-core-wasm:
     needs: scope
@@ -61,7 +78,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: cmd/next-app/wasm/pwusage-core.wasm
-          key: wasm-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmd/ios-app/Packages/PWUsageCore/Sources/**', 'cmd/next-app/wasm/PWUsageCoreBridge.swift', 'cmd/next-app/scripts/build-pwusage-core-wasm.sh', 'cmd/next-app/.swift-version', '.github/workflows/ci.yml') }}
+          key: wasm-v2-${{ runner.os }}-${{ runner.arch }}-${{ needs.scope.outputs.wasm_key }}
       - name: Install the Swift Wasm SDK
         if: steps.wasm-cache.outputs.cache-hit != 'true'
         run: |
@@ -335,7 +352,10 @@ jobs:
       needs.test.result == 'success' &&
       needs.build.result == 'success' &&
       (github.event_name == 'workflow_dispatch' || needs.check-db-changes.outputs.web == 'true') &&
-      (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')
+      (github.event_name == 'workflow_dispatch' ||
+       (needs.check-db-changes.result == 'success' &&
+        ((needs.check-db-changes.outputs.migrations == 'true' && needs.migrate.result == 'success') ||
+         (needs.check-db-changes.outputs.migrations == 'false' && needs.migrate.result == 'skipped'))))
     needs: [test, build, migrate, check-db-changes, build-pwusage-core-wasm]
     runs-on: ubuntu-latest
     permissions:
@@ -409,6 +429,7 @@ jobs:
             # change the deployed app. Keep the entire app tree, including SQL.
             web:
               - 'cmd/next-app/**'
+              - 'cmd/ios-app/Packages/PWUsageCore/Sources/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/db-backup.yml'
             migrations:
@@ -583,6 +604,7 @@ jobs:
       needs.test.result == 'success' && 
       needs.build.result == 'success' && 
       needs.check-db-changes.outputs.web == 'true' &&
+      needs.check-db-changes.result == 'success' &&
       (needs.verify-db.result == 'success' || needs.verify-db.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
