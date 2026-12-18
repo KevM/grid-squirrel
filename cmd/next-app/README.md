@@ -72,8 +72,9 @@ in the instance, and per-request pricing time. Compare `page.completed` for
 end-to-end page time with the same home and billing dates. Wasm's first use in
 a process and a Vercel function cold start are distinct measurements.
 
-The change classifier prepares Wasm on the same Linux runner for code changes.
-CI restores the shared Wasm binary before starting Swift.
+The change classifier restores the shared Wasm binary for code changes.
+On a miss, a separate compiler runs while test and build runners install dependencies.
+They wait for the validated artifact from the same workflow run before using it.
 The key covers the Swift source tree, bridge, build script, Swift version, and
 workflow pins. A miss builds the shared `PWUsageCore` Wasm binary (`wasm/pwusage-core.wasm`,
 bridging Bill Pricing, Solar Layout Detection, Solar Forecasting, Smart Shift,
@@ -97,7 +98,7 @@ installs the pinned release and the script uses it automatically. Without
 swiftly on macOS, the script falls back to a matching toolchain in
 `~/Library/Developer/Toolchains`, because Xcode's own `swift` is a different
 release that the Wasm SDK rejects. The SDK install command is in the
-`scope` job of `.github/workflows/ci.yml`. When you bump the
+`compile` job of `.github/workflows/ci.yml`. When you bump the
 release, update `.swift-version`, the CI container tag and the SDK URL together.
 
 ## Home creator

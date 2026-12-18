@@ -32,7 +32,7 @@ if ! swift_matches; then
 fi
 if ! swift sdk list 2>/dev/null | grep -qx "$sdk"; then
     echo "error: Swift SDK $sdk is not installed." >&2
-    echo "Install it with the 'swift sdk install' command in .github/workflows/ci.yml (job scope)." >&2
+    echo "Install it with the 'swift sdk install' command in .github/workflows/ci.yml (job compile)." >&2
     exit 1
 fi
 core_dir="$app_dir/../ios-app/Packages/PWUsageCore/Sources/PWUsageCore"
