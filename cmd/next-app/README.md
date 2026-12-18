@@ -78,7 +78,7 @@ The key covers the Swift source tree, bridge, build script, Swift version, and
 workflow pins. A miss builds the shared `PWUsageCore` Wasm binary (`wasm/pwusage-core.wasm`,
 bridging Bill Pricing, Solar Layout Detection, Solar Forecasting, Smart Shift,
 Solar Health, Savings, and Payback) with Swift 6.4.3, optimizes it with
-`wasm-opt -Os`, and transfers it to the web test, build, and preview jobs as a
+`wasm-opt -O1`, and transfers it to the web test, build, and preview jobs as a
 short-lived workflow artifact. CI validates the module on both paths.
 The multi-year solar analysis integration suite runs on its own runner. Two
 Vitest shards split the remaining files, each with a private PostgreSQL cluster.
