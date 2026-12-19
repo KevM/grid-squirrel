@@ -259,11 +259,35 @@ then the same with `--region eu`. Done 2026-12-15 (both register 200). Until the
 
 ### Two Tesla apps
 
-The server holds connections from two Tesla developer apps, `tesla:pwusage` and
-`tesla:gridsquirrel` (`src/lib/tesla-apps.ts`). Each has its own client id and
-secret: `PUBLIC_TESLA_OAUTH_CLIENT_ID`/`TESLA_OAUTH_SECRET` and
-`TESLA_GRIDSQUIRREL_CLIENT_ID`/`TESLA_GRIDSQUIRREL_SECRET`. A missing variable throws
-naming it; nothing defaults to a placeholder.
+The registry in `src/lib/tesla-apps.ts` selects credentials by deployment and
+connection. Only `VERCEL_ENV=production` uses the production column. Preview,
+development, local builds and scripts with no deployment setting use Dev. A
+missing value never falls back to the other column.
+
+| Connection | Dev and Preview | Production |
+| --- | --- | --- |
+| `tesla:pwusage` | `DEV_TESLA_CLIENT_ID` / `DEV_TESLA_CLIENT_SECRET` | `PUBLIC_TESLA_OAUTH_CLIENT_ID` / `TESLA_OAUTH_SECRET` |
+| `tesla:gridsquirrel` | `DEV_TESLA_GRIDSQUIRREL_CLIENT_ID` / `DEV_TESLA_GRIDSQUIRREL_SECRET` | `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` |
+
+**Cutover**
+
+1. Use a separate Tesla registration for Dev. Configure its callback URLs,
+   serve its public key on its registration domain and complete partner registration
+   in each region. The built-in key route covers only the two production domains.
+   The registration script uses the same table. Run production registrations
+   only in a trusted production environment with `VERCEL_ENV=production`.
+2. Set the Dev pair for the chosen consent app before deploying Preview
+   (beta uses `tesla:gridsquirrel`). Restrict production variables to Production.
+   Remove production credentials from local files, sandbox settings and preview
+   overrides. Redeploy affected environments. Variable selection cannot protect
+   a secret that is still present in the process.
+3. Reconnect Dev accounts when changing the registration behind a connection.
+   Keep Dev and production databases separate. Verify sign-in and refresh in
+   each environment. Production keeps its existing variable names and connections.
+4. Treat an exposed registration separately. Moving a secret between variables
+   leaves it valid. Move consent to a clean registration, reconnect affected
+   accounts and retire the exposed registration with Tesla. Follow the domain
+   constraints below before changing production consent.
 
 - **Consent app.** `TESLA_CONSENT_APP` chooses the app new logins consent through;
   unset means `tesla:pwusage`. An unknown value is a misconfiguration error.
