@@ -42,11 +42,13 @@ Beta served commit `8925129c`. The operator used the application control service
 | Tesla rate plan | Sync returned unavailable before client lookup | Reached simulated client lookup |
 | Calendar sync | Forced sync returned paused | Synthetic site returned no subscriptions |
 
-The last three probes ran the matching application code locally against Dev. For future drills, verify the project and `pwusage_env.environment` marker before any write. The local `.env.dev` file pointed to production during this drill.
+The last three probes ran the matching application code locally against Dev. For future drills, verify the project and `pwusage_env.environment` marker before any write. The local `.env.dev` file pointed to production during this drill. The marker check stopped the attempt before any write and the file was subsequently corrected.
 
 ### 2. Security and continuity · Engineering and operations
 
 - [ ] Review changes since the [May audit](../../Security.md) against applicable OWASP ASVS Level 2 controls. Cover account linking, recovery, passkeys, domain migration, revoked sessions, mobile storage, shared homes, admin access, Tesla writes, calendars, AI grants, TRMNL and log redaction. Keep findings private, retest fixes and record independent review scope.
+- [x] 2026-12-19 UTC. Separated Vercel database and app origin scopes. Verified a fresh Development pull selected local Supabase and localhost. Verified [application isolation](../dev-database-copy.md#application-connections) locally against marked Dev and an unmarked disposable PostgreSQL database.
+- [ ] Deploy the pool guard, verify Preview and Production health and check the next scheduled Resend contact sync. Review rotation of previously shared database credentials and update older local checkouts.
 - [ ] Verify privileged MFA, least privilege, protected branches, secret scanning, dependency alerts and production isolation across source control, hosting, DNS, database, Tesla, email, Apple and logs. Rehearse recovery without the primary device and rotate a test secret.
 - [ ] Assign responders and run the [incident exercises](../operations/incident-response.md#practice-and-close). Verify a second alert route independent of the affected provider.
 - [ ] Agree recovery targets. Assess one hour of data loss and four hours to restore against actual point-in-time recovery coverage. Restore into isolation, reconcile deletions, revoked grants and pending commands before enabling jobs, and record elapsed time and data loss.
