@@ -22,7 +22,7 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 - `TESLA_OAUTH_SECRET`: Your Tesla Fleet API Client Secret.
 - `TESLA_GRIDSQUIRREL_CLIENT_ID`, `TESLA_GRIDSQUIRREL_SECRET` (Optional): Client id and secret of the second Tesla app (`tesla:gridsquirrel`). Required only when `TESLA_CONSENT_APP=tesla:gridsquirrel` or users are connected through it.
 - `TESLA_CONSENT_APP` (Optional): The Tesla app new sign-ins consent through, `tesla:pwusage` (default when unset) or `tesla:gridsquirrel`. Existing connections keep refreshing through the app they were made with.
-- `AUTH_SECRET`: A strong, random string used to sign session tokens. **Crucial for security and session persistence across deployments.**
+- `AUTH_SECRET`: Required for sign-in. Generate a unique local value with `openssl rand -hex 32` and store it in your ignored environment file. See [key isolation and rotation](../../Authentication.md#authentication-key-isolation).
 
 ### Optional / Integrations
 - `DISCORD_ANNOUNCEMENTS_WEBHOOK_URL`: Discord webhook URL for sending system announcements.
