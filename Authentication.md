@@ -265,7 +265,8 @@ missing value never falls back to the other column.
 
 1. Use a separate Tesla registration for Dev. Configure its callback URLs,
    serve its public key on its registration domain and complete partner registration
-   in each region. The built-in key route covers only the two production domains.
+   in each region. Use `beta.gridsquirrel.app` for Dev. Verify its well-known URL serves the Dev
+   PEM without a login or redirect before registering.
    The registration script uses the same table. Run production registrations
    only in a trusted production environment with `VERCEL_ENV=production`.
 2. Set the Dev pair for the chosen consent app before deploying Preview
@@ -298,7 +299,8 @@ missing value never falls back to the other column.
   apps only by signing in again, which replaces the connection and the stamp together.
 - **Public key by host.** `/.well-known/appspecific/com.tesla.3p.public-key.pem`
   answers by `Host`: `pwusage.fm.rodeo` serves the pwusage key, `gridsquirrel.app`
-  serves the Grid Squirrel key, and any other host is a 404. Keys live as string modules in `src/lib/tesla-public-keys/` and are
+  serves the production Grid Squirrel key, `beta.gridsquirrel.app` serves the Dev
+  key, and any other host is a 404. Keys live as string modules in `src/lib/tesla-public-keys/` and are
   mapped in `teslaPublicKeyPem` (`src/lib/tesla-public-keys.ts`).
 - **Identity check (step 0).** Done on beta on 2026-12-14: Tesla gives an account the same
   `sub` in both apps, so a new-app login lands in the existing account. Had it differed,
