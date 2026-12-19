@@ -61,7 +61,7 @@ describe('/api/health', () => {
         expect(log).toHaveBeenCalledWith('info', 'battery-hold.watchdog.ok');
     });
 
-    it.each(['expired', 'stale', 'uncertain'])('reports %s privately without changing the public health response', async reason => {
+    it.each(['expired', 'stale', 'uncertain', 'verificationLate'])('reports %s privately without changing the public health response', async reason => {
         const counts = { expired: 0, stale: 0, uncertain: 0, [reason]: 1 };
         mocks.query.mockImplementation(async (sql: string) => sql.includes('FROM "BatteryHold"')
             ? { rows: [counts] } : { rows: [{ time: 'now', count: '0' }] });

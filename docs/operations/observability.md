@@ -439,7 +439,7 @@ Proposed alert, pending setup: notify operations on the first blocked start in a
 
 ## Battery Saver restoration watchdog
 
-**Active since 2026-12-18.** After [PR #660](https://github.com/KevM/pwusage/pull/660) deployed, production emitted clean samples five minutes apart. The first union branch in [service-failures.apl](service-failures.apl) runs inside **Service failures**. All three monitor slots remain in use. If rolling back to a build without these events, remove just this branch and arrange manual coverage.
+**Active since 2026-12-18.** After [PR #660](https://github.com/KevM/pwusage/pull/660) deployed, production emitted clean samples five minutes apart. The watchdog branch in [service-failures.apl](service-failures.apl) runs inside **Service failures**. All three monitor slots remain in use. If rolling back to a build without these events, remove just this branch and arrange manual coverage.
 
 Every GET to `/api/health` checks active holds using database time, independently of pg_cron, the restore queue gate and Tesla. The existing external uptime probe normally calls it every five minutes. No commands or database mutations occur. An individual hold issue leaves the public availability response unchanged. The alert comes from Axiom, not the uptime keyword check.
 
@@ -458,3 +458,12 @@ The rule evaluates the latest sample in 15 minutes. A failed or overdue sample o
 2. In Explore, add a separate union branch labeled `DRILL ONLY` to the live query. Within that branch only, treat healthy watchdog samples as overdue until a fixed UTC cutoff covering one evaluation. Force a zero result after the cutoff even if samples disappear. Preview both states and check the original rules are unchanged. Do not ingest fake events, touch holds or disable the scheduler.
 3. Apply the temporary query to the existing grouped monitor. Confirm only the drill group opens, then closes on its next evaluation. Compare run times with notification history and recipient confirmation. If an actual incident opens, prioritize it.
 4. Remove only the temporary branch after recovery. Compare with the saved configuration, preserve concurrent edits and verify the next scheduled evaluation. Record notification dispatch and inbox receipt separately. This drill covers the alert path. Use staging for restore failures and actual command behavior.
+
+## Reserve verification alerts
+
+Pending rollout. After deploying the verifier, merge the first two union branches in [service-failures.apl](service-failures.apl) into **Service failures**. Keep the remaining branches, schedule, notifier and grouping intact. The three-monitor limit still applies. Both new rules cleared on baseline data and breached with query-only synthetic input.
+
+- `battery-hold.reserve-command` counts application dispatches for start, restore and compensation. The initial threshold is ten across all homes in ten minutes. Compare with normal usage and investigate loops before tuning. Internal HTTP retries are not counted separately.
+- `battery-hold.reserve-confirmed` records a matching Tesla reading. `battery-hold.reserve-retry` marks a transient mismatch, invalid reading or unavailable connection. Inspect operation, attempt and result under data. See [reserve verification](../battery-hold-monitor-operations.md#verify-the-reported-reserve).
+- A single `battery-hold.reserve-unconfirmed` or `battery-hold.verification-failed` in 15 minutes alerts. Check the hold and owner intent first. An uncertain start or failed tracking write can leave no hold. Check command timing privately and escalate immediately. A cleared time window alone does not establish recovery.
+- The existing independent watchdog includes verificationLate for reads overdue by at least ten minutes, even when the last active hold has ended. Check the cron gate, remaining runtime budget and backlog.

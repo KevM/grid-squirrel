@@ -1,6 +1,6 @@
 # Production readiness
 
-Follow the [launch checklist](docs/plans/production-readiness.md). The start pause and restoration watchdog are deployed. The watchdog uses the existing Service failures monitor. Beta rehearsal and staging failure scenarios remain open.
+Follow the [launch checklist](docs/plans/production-readiness.md). The start pause and restoration watchdog are deployed. The watchdog uses the existing Service failures monitor. Reserve verification and failure simulations are implemented locally. Beta rehearsal, staging scenarios, deployment and reserve alert activation remain open.
 
 # Site history onboarding
 

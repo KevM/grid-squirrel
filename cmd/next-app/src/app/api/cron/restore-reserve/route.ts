@@ -6,7 +6,9 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from 'next/server';
-import { runBatteryHoldCron } from '@/lib/battery-hold-cron-service';
+import { verifyBatteryReserves } from '@/lib/battery-reserve-verification';
+import { withIoDeadline } from '@/lib/io-deadline';
+import { BATTERY_HOLD_CRON_BUDGET_MS, runBatteryHoldCron } from '@/lib/battery-hold-cron-service';
 import { activityErrorTag } from '@/lib/battery-hold-activity-repo';
 
 // Battery Saver's one cron: checks every active hold, then sends the Live
@@ -14,7 +16,16 @@ import { activityErrorTag } from '@/lib/battery-hold-activity-repo';
 async function handleGET(request: NextRequest) {
   const unauthorized = authorizeCron(request);
   if (unauthorized) return unauthorized;
+  const started = Date.now();
   const run = await runBatteryHoldCron();
+  // Never take time away from restoration or Live Activity delivery.
+  if (BATTERY_HOLD_CRON_BUDGET_MS - (Date.now() - started) >= 8000) {
+    try {
+      await withIoDeadline(8000, () => verifyBatteryReserves());
+    } catch {
+      logEvent('error', 'battery-hold.verification-failed');
+    }
+  }
   const { monitor, delivery } = run;
 
   if (monitor) {

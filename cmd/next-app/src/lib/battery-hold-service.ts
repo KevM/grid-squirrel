@@ -140,6 +140,7 @@ async function parkBatteryWithClaim(
     return { status: 'error', message: 'Battery Saver is already updating.' };
   }
   try {
+    logEvent('info', 'battery-hold.reserve-command', { operation: 'start' });
     const resp = await withIoDeadline(START_COMMAND_DEADLINE_MS, () => client.setBackupReserve(siteId, target));
     if (userId) {
       try { await repo.clearCommandsDenied(siteId, userId); }
@@ -149,6 +150,7 @@ async function parkBatteryWithClaim(
       console.warn(`[BatteryHold] unexpected clamp for ${siteId}: sent ${target}, got "${resp.Message}"`);
     }
   } catch (e) {
+    if (!isNotAppliedFailure(e)) logEvent('warn', 'battery-hold.reserve-unconfirmed', { operation: 'start', result: 'uncertain' });
     if (e instanceof TeslaAuthError && e.status === 403 && userId) {
       try { await repo.markCommandsDenied(siteId, userId); }
       catch { console.warn(`[BatteryHold] Could not record command denial for site ${siteId}`); }
@@ -169,8 +171,10 @@ async function parkBatteryWithClaim(
       startedByUserId: userId,
     });
   } catch (dbError) {
+    logEvent('warn', 'battery-hold.reserve-unconfirmed', { operation: 'start', result: 'tracking_failed' });
     console.error(`[BatteryHold] Failed to write hold to database for site ${siteId}. Attempting compensating restore to ${originalReserve}%...`, dbError);
     try {
+      logEvent('info', 'battery-hold.reserve-command', { operation: 'compensate' });
       await client.setBackupReserve(siteId, originalReserve);
     } catch (restoreError) {
       console.error(`[BatteryHold] Compensating restore failed for site ${siteId}:`, restoreError);
@@ -290,6 +294,7 @@ async function restoreClaimedBattery({ client, repo, siteId, reason, expectedHol
     if (!await repo.recordRestoreAttempt(hold.id, leaseOwner, reason)) return { status: 'error', message: 'Restoration is pending or the hold claim expired.' };
     try {
       checkIoDeadline();
+      logEvent('info', 'battery-hold.reserve-command', { operation: 'restore' });
       await abortable(commandClient.setBackupReserve(siteId, hold.original_reserve));
     } catch (e) {
       if (isNotAppliedFailure(e)) {

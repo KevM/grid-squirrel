@@ -21,7 +21,8 @@ The maintainer coordinates release, engineering owns safeguards, operations owns
 - [x] 2026-12-18. [Controlled drill](../operations/observability.md#controlled-alert-and-recovery-drill) in Service failures. All times UTC. The synthetic group opened at 23:43:22 and Axiom recorded the trigger at 23:43:27. The recipient confirmed it arrived. The group cleared at 23:48:22 and Axiom recorded the recovery notification at 23:48:36. Restored the original configuration and verified a clean watchdog run without the drill group at 23:53:22. No Powerwall commands or changes to customer data.
 - [x] 2026-12-18. The recipient confirmed that the “Resolved: pwusage - Service failures” recovery email also reached the inbox.
 - [ ] In staging simulate a missed run, repeated failures, lost authorization and an uncertain write. Verify an overdue hold pages a responder, an empty queue stays quiet, recovery clears the alert and a failed checker is detectable.
-- [ ] Verify reserve changes against Tesla state and alert on unconfirmed changes or unusual command volume. Exercise manual overrides without replaying a stale command.
+- [x] 2026-12-18. Implement [delayed Tesla reserve verification](../battery-hold-monitor-operations.md#verify-the-reported-reserve). Simulate failures and overrides with disposable PostgreSQL and mocked Tesla reads. Dry-run the two proposed Axiom rules.
+- [ ] Deploy and verify real readbacks, then enable [reserve alerts](../operations/observability.md#reserve-verification-alerts) inside Service failures. Review the initial command threshold after the pilot.
 - [ ] Inventory and rehearse separate pauses for rate plan writes, registration, AI grants and other integrations. Document scope, operator, activation, rollback and what remains available in read-only mode.
 
 ### 2. Security and continuity · Engineering and operations

@@ -177,3 +177,19 @@ FROM "BatteryHold" WHERE status = 'active';
 5. After the incident lead approves resumption, run the update with `starts_paused = false` and confirm one false row. Check the next legitimate start and subsequent restore. A pause has no automatic expiry.
 
 Rehearse on disposable PostgreSQL with `bash scripts/test-site-membership.sh` from the web app. Run `npm test -- --run battery-hold-start-safety.test.ts battery-hold-service.test.ts battery-hold/route.test.ts` for the mocked command paths.
+
+## Verify the reported reserve
+
+A start changes the expected reserve to the target. A restore changes it back to the original. Each transition queues a read on the same hold in the same database transaction. The API still acknowledges the command immediately. A later match confirms what Tesla reports at that time, without proving which actor changed it. A quick stop can supersede the start before the first read.
+
+After five minutes, the next gated cron run can read site info. It runs restoration and Live Activity delivery first. If at least eight seconds remain in the 55-second budget, the verifier claims up to three due rows for one minute and reads them concurrently with four-second deadlines. Failed or mismatched reads become eligible after four minutes, normally on the next five-minute tick. Three completed failures end verification and emit an alert event. A crashed worker can be retried when its claim expires. An empty queue adds no scheduled HTTP requests.
+
+Verification never sends a command. It ignores superseded work, including a newer hold on another site row for the same hardware. A restore in progress takes precedence over start verification. Cancellation clears pending work. Uncertain restores still follow the existing reconciliation and 15-minute retry guard. A start that times out before a hold exists generates an immediate warning and needs operator investigation. It has no durable hold to check.
+
+For triage, inspect the latest hold privately. Compare status, target, original reserve, verify_result, verify_attempts and verify_due_at with the current Tesla app reading and the owner's intent. An unavailable connection may need reauthorization. A mismatch can reflect an owner override or cached data. Do not replay a write based on these diagnostics. Follow the [incident guide](operations/incident-response.md#battery-saver) and [alert instructions](operations/observability.md#reserve-verification-alerts).
+
+### Rehearsal and rollout
+
+Run `bash scripts/test-battery-hold.sh` from the web app. The isolated PostgreSQL suites exercise the scheduler gate and forced due times with mocked Tesla responses. They cover a missed check, late and overlapping results, transient stale data, persistent mismatch, missing access, invalid readings, timeout, lost acknowledgement and a later homeowner override.
+
+Apply both migrations in order before deploying the server. On staging use synthetic homes and a Tesla test double with outbound commands disabled. Repeat the cases above, confirm queue and alert recovery, and ensure empty queues stay quiet. Never seed simulated overdue holds against real grants. For a rollback to a server without verification, restore the prior restore-reserve-trigger definition from the November 23 cron migration to avoid repeated idle requests. Retain the schema and restore scheduler.
