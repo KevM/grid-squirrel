@@ -99,6 +99,14 @@ describe('POST /api/auth/email/verify', () => {
         expect(JSON.stringify(mocks.logEvent.mock.calls)).toContain('unknown');
     });
 
+    it('does not issue a session when the database blocks account creation', async () => {
+        mocks.accountForConfirmedEmail.mockRejectedValueOnce({ code: 'GS001' });
+        const response = await POST(post({ challengeId: ID, code: '123456' }));
+        expect(response.status).toBe(503);
+        expect(mocks.issueWebSession).not.toHaveBeenCalled();
+        expect(response.cookies.get('email_callback')?.maxAge).toBe(0);
+    });
+
     it('verify refuses an email_change challenge', async () => {
         mocks.consumeEmailChallenge.mockResolvedValue({ ok: true, purpose: 'email_change', email: ADDRESS, userId: 'u1' });
         const response = await POST(post({ challengeId: ID, code: '123456' }));

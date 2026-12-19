@@ -239,6 +239,11 @@ async function handleGET(request: NextRequest) {
         if (hasMobileCookies) clearAttempt();
         return mobileFailure('nonce_mismatch') ?? NextResponse.json({ error: 'Nonce mismatch' }, { status: 401 });
     }
+    if (result.status === 'registration-paused') {
+        clearAttempt();
+        logEvent('warn', 'emergency.blocked', { control: 'registration_paused' });
+        return mobileFailure('login_unavailable') ?? NextResponse.json({ error: 'New accounts are temporarily paused.' }, { status: 503 });
+    }
     if (result.status === 'db-error') {
         clearAttempt();
         return mobileFailure('login_unavailable') ?? NextResponse.json({ error: 'Could not finish Tesla sign-in' }, { status: 500 });

@@ -1,6 +1,6 @@
 # Production readiness
 
-Follow the [launch checklist](docs/plans/production-readiness.md). The start pause and restoration watchdog are deployed. The watchdog uses the existing Service failures monitor. Reserve verification and failure simulations are implemented locally. Beta rehearsal, staging scenarios, deployment and reserve alert activation remain open.
+Follow the [launch checklist](docs/plans/production-readiness.md). Battery Saver controls, the watchdog and reserve verification are deployed with alerts in Service failures. Verify a real readback and run the staging drills. The [remaining emergency controls](docs/operations/incident-response.md#emergency-controls) are implemented locally. Migration, deployment, monitor update and beta rehearsal remain open.
 
 # Site history onboarding
 

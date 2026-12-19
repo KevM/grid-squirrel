@@ -460,6 +460,7 @@ export type TeslaCallbackResult =
     | { status: 'token-exchange-failed'; statusCode: number }
     | { status: 'invalid-id-token' }
     | { status: 'nonce-mismatch' }
+    | { status: 'registration-paused' }
     | { status: 'db-error' }
     // The login's email belongs to an account keyed by a different Tesla
     // subject. Nothing was written and no session may be issued.
@@ -897,6 +898,7 @@ export class TeslaAuthService {
             // cannot prove) between the lookup and the write; nothing changed.
             if (persisted === 'subject-conflict') return identityConflict(trustedSubject ?? userId, userId, 'bind');
         } catch (dbError) {
+            if ((dbError as { code?: string } | null)?.code === 'GS001') return { status: 'registration-paused' };
             console.error('[TeslaAuthService] Failed to persist Tesla credentials:', dbError);
             return { status: 'db-error' };
         }

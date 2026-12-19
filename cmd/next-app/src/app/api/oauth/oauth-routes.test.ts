@@ -6,6 +6,7 @@ const mockExchangeAuthCode = vi.fn();
 const mockRotateRefreshToken = vi.fn();
 const mockRevokeOAuthToken = vi.fn();
 
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('@/lib/oauth/oauth-repo', () => ({
     registerDcrClient: (...args: unknown[]) => mockRegisterDcrClient(...args),
     exchangeAuthCode: (...args: unknown[]) => mockExchangeAuthCode(...args),

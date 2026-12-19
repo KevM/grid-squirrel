@@ -3,6 +3,8 @@
 Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC estimation & pruning, Next-2-Charges planner, MapKit JS presentation helpers, and API routes). Design:
 [`docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md`](../../../../../docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
 
+The [emergency calendar switch](../../../../../docs/operations/incident-response.md#emergency-controls) returns `paused` before new syncs, including forced refreshes. Transient map requests return no stops even on cache hits. Existing trips remain stored.
+
 ## Pipeline
 
 `calendar-sync-service.ts` syncs all of a site's calendars together (`syncSiteCalendars`), with

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     userRepoCreated: vi.fn(),
 }));
 
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('@/lib/trmnl-auth', () => ({
     verifyTrmnlToken: (token: string, expectedUuid: string) => mocks.verifyTrmnlToken(token, expectedUuid),
     safeTimingSafeEqual: (a: string | null | undefined, b: string | null | undefined) => mocks.safeTimingSafeEqual(a, b),

@@ -8,6 +8,7 @@ const mockRefreshTodayData = vi.fn();
 const mockVerifyCsrf = vi.fn();
 const mockVerifySameOrigin = vi.fn();
 
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('@/lib/auth-checks', () => ({
     getCurrentSession: () => mockGetCurrentUser(),
     getAuthorizedSiteIds: () => mockGetAuthorizedSiteIds(),

@@ -9,6 +9,36 @@ Use a restricted case record. Keep the public tracker free of customer details, 
 3. Preserve minimal evidence in restricted storage. Record request references, sanitized event names, timestamps and deployment changes. Limit access, record who handled evidence and set a review date for disposal. Never copy raw authentication material into a ticket.
 4. Pause rollout. Assign containment and communication owners. Record each intervention, expected effect, rollback and actual result. Confirm incident scope independently of the original report.
 
+## Emergency controls
+
+The incident lead assigns an admin to open **Admin → Emergency controls** on the intended host. Confirm the database and serving builds first. All homes and deployments sharing that database are affected. Apply the emergency controls migration before the app release. It preserves the Battery Saver setting and leaves new switches enabled for normal traffic. Older builds can bypass application checks even after migration. Account creation is enforced in the database.
+
+1. Refresh settings and record the prior state privately. Select **Pause** for the affected capability, confirm the host and check the refreshed setting and recent changes. A stale revision requires a fresh decision.
+2. Verify a blocked request and an unaffected path using a controlled account. Check in-flight work separately. A pause does not cancel sent commands, erase cached data or invalidate credentials.
+3. Investigate the cause. Revoke compromised grants or tokens before resuming. After the incident lead approves, restore only the settings changed for this incident, refresh, verify a successful operation and record the result. Rehearse both directions on beta with isolated test data and simulated Tesla writes.
+
+| Switch | What stops | What remains available |
+| --- | --- | --- |
+| `starts_paused` | New Battery Saver starts | [Stop and restore](../battery-hold-monitor-operations.md#pause-new-battery-saver-starts), verification and watchdog |
+| `tariff_paused` | Sending rate plans to Tesla | Local rates, previews and bills |
+| `registration_paused` | New accounts through email or Tesla | Existing sign-in and reconnect. A consumed email code needs replacing after resume. |
+| `ai_paused` | MCP requests, client registration, approval and token exchange or refresh | Denial, grant listing and revocation |
+| `billing_paused` | Integration token creation and external bill reads | First-party billing, listing and revocation |
+| `trmnl_paused` | Device site lookup, setup, management, webhook and display updates | Uninstall and normal user sessions |
+| `calendars_paused` | New calendar syncs and transient map stops | Saved trips, settings and removal |
+
+If the admin page is unavailable, a database operator can read the singleton and run a guarded update. Substitute the chosen column and observed revision for this example. Require exactly one returned row. If none returns, investigate before retrying. To resume, use the new revision and set the same column to false. Never delete or recreate the row to reset a pause.
+
+```sql
+SELECT * FROM "BatterySaverControl" WHERE singleton;
+UPDATE "BatterySaverControl" SET tariff_paused = true
+WHERE singleton AND revision = 42 AND NOT tariff_paused
+RETURNING revision, tariff_paused;
+SELECT changed_at, actor, control, paused FROM "EmergencyControlAudit" ORDER BY id DESC LIMIT 20;
+```
+
+The audit records an admin fingerprint or SQL role. Keep individual attribution for shared roles in the restricted case record. See [control events](observability.md#emergency-controls).
+
 ## Contain and verify
 
 | Signal | First response | Evidence before resuming |

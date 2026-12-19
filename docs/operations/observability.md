@@ -431,6 +431,12 @@ with status 1 before any writes if the segment has more than 10 contacts and ove
 Check the segment ID and compare the number of active, confirmed accounts in production with the segment
 size before running the workflow again.
 
+## Emergency controls
+
+The [operator guide](incident-response.md#emergency-controls) lists the switches. Check `emergency.changed` for admin updates with actor fingerprint, control and paused state under data. Compare with the database audit, which also includes direct SQL. A rejected stale update returns 409. Check `emergency.blocked` for a deliberate pause and `emergency.read-failed` for an unavailable setting. Both include the control name. For Battery Saver starts see the separate event below.
+
+Pending activation in **Service failures** after deployment, within the three-monitor limit. The [proposed branch](service-failures.apl) cleared on baseline data and breached on a query-only synthetic failure. Alert on any production `emergency.read-failed` in ten minutes. First check migration status, the singleton and database connectivity. Verify recovery with a fresh request. Expected integration 503s during a pause may appear in service error counts.
+
 ## Battery Saver start pause
 
 Filter on `event == "battery-hold.start-blocked"`. The warning's `['data']['stage']` is `entry` before claiming or `dispatch` when the final lease renewal failed and the pause was observed. No Tesla write is initiated by either rejection. Check the [switch and outstanding claims](../battery-hold-monitor-operations.md#pause-new-battery-saver-starts) first. An unavailable database may produce a request failure instead.
@@ -461,7 +467,7 @@ The rule evaluates the latest sample in 15 minutes. A failed or overdue sample o
 
 ## Reserve verification alerts
 
-Pending rollout. After deploying the verifier, merge the first two union branches in [service-failures.apl](service-failures.apl) into **Service failures**. Keep the remaining branches, schedule, notifier and grouping intact. The three-monitor limit still applies. Both new rules cleared on baseline data and breached with query-only synthetic input.
+The two reserve rules in [service-failures.apl](service-failures.apl) are active in **Service failures** following PR #661. The three-monitor limit still applies. Both new rules cleared on baseline data and breached with query-only synthetic input.
 
 - `battery-hold.reserve-command` counts application dispatches for start, restore and compensation. The initial threshold is ten across all homes in ten minutes. Compare with normal usage and investigate loops before tuning. Internal HTTP retries are not counted separately.
 - `battery-hold.reserve-confirmed` records a matching Tesla reading. `battery-hold.reserve-retry` marks a transient mismatch, invalid reading or unavailable connection. Inspect operation, attempt and result under data. See [reserve verification](../battery-hold-monitor-operations.md#verify-the-reported-reserve).

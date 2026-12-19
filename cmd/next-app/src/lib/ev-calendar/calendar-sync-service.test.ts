@@ -104,6 +104,7 @@ function setup(
 
 const tripsOf = (trips: PlannedTrip[] | null | undefined) => (trips ?? []).map(t => [t.localDate, t.displayTitle, t.distanceMiles, t.chainedFromPrevious]);
 
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 describe('syncSiteCalendars', () => {
     it('turns a calendar into stored trips and records the new validators', async () => {
         const { deps, records, saved, fetchIcs } = setup([subscription('family')], () => ok(FAMILY_ICS));

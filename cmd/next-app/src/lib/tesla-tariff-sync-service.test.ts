@@ -1,3 +1,4 @@
+import { isPaused } from './emergency-controls';
 import { describe, expect, it, vi } from 'vitest';
 import type { PoolClient } from 'pg';
 import fixtureJson from './__fixtures__/tesla-tariff-two-season.json';
@@ -173,6 +174,7 @@ async function reasonOf(promise: Promise<unknown>): Promise<string> {
   throw new Error('expected the preview to throw');
 }
 
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 describe('previewTeslaSync', () => {
   it('returns current, proposed, adjustments and estimated for a public plan', async () => {
     const publicSeasons = plan(0.04, 0.05); // ON_PEAK buy below export: Tesla raises it
@@ -284,6 +286,18 @@ describe('commitTeslaSync', () => {
     const result = await commitTeslaSync('s1', 'u1', 'fp', h.deps);
     expect(result.outcome).toBe('needs_reauth');
     expect(h.client.setTimeOfUseSettings).not.toHaveBeenCalled();
+  });
+
+  it('blocks dispatch when paused after preview or during preparation, and leaves no sending attempt', async () => {
+    const h = harness();
+    const fingerprint = await previewFingerprint(h);
+    vi.mocked(isPaused).mockResolvedValueOnce(true);
+    expect((await commitTeslaSync('s1','u1',fingerprint,h.deps)).outcome).toBe('unavailable');
+    expect(h.syncRepo.beginAttempt).not.toHaveBeenCalled();
+    vi.mocked(isPaused).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    expect((await commitTeslaSync('s1','u1',fingerprint,h.deps)).outcome).toBe('unavailable');
+    expect(h.client.setTimeOfUseSettings).not.toHaveBeenCalled();
+    expect(h.syncRepo.finishAttempt).toHaveBeenCalledWith(expect.any(Number), 'not_allowed', expect.anything());
   });
 
   it('returns unavailable and never writes when the plan is day-specific', async () => {

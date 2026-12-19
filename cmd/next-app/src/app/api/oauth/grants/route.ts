@@ -1,3 +1,4 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentSession, getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { readBoundedRequestText } from '@/lib/oauth/bounded-body';
@@ -31,6 +32,7 @@ export const GET = observeRoute('/api/oauth/grants', async (request: NextRequest
  * Shared by the web settings page and the iOS app, which sends no Origin header.
  */
 export const POST = observeRoute('/api/oauth/grants', async (request: NextRequest): Promise<Response> => {
+    if (await isPaused('billing_paused')) return pausedResponse();
     if (isCrossOriginRequest(request)) {
         return NextResponse.json({ error: 'Cross-origin request rejected' }, { status: 403, headers: PRIVATE });
     }

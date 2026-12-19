@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => {
     };
 });
 
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('next/headers', () => ({
     cookies: mocks.cookies
 }));

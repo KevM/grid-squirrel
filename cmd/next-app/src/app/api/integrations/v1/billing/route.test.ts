@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     refresh: vi.fn(), user: vi.fn(), siteIds: vi.fn(), log: vi.fn(), setLogContext: vi.fn(), rateLimit: vi.fn(), tariffs: vi.fn(),
 }));
 
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('@/lib/db', () => ({ pool: { query: mocks.query } }));
 vi.mock('@/lib/site-repo', () => ({
     SiteRepo: class {

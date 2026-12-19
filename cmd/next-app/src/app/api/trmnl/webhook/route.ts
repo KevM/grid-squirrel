@@ -1,3 +1,4 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
 import { TrmnlService } from '@/lib/trmnl-service';
 import {
@@ -13,6 +14,7 @@ import type { LoosePendingClaim } from '@/lib/trmnl-installation-repo';
 const LOOSE_PENDING_MAX_AGE_MS = 15 * 60 * 1000;
 
 export async function POST(request: Request) {
+    if (await isPaused('trmnl_paused')) return pausedResponse();
     try {
         const body = await request.json();
         const { user } = body;

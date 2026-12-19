@@ -6,6 +6,8 @@ This document describes the current authentication and authorization workflows i
 
 It is a code-driven review of current behavior on the current branch, not an aspirational design.
 
+The [registration pause](docs/operations/incident-response.md#emergency-controls) applies to actual inserts into `User`. The database raises `GS001` after an insert so returning Tesla users can still take the conflict-update path. Email and Tesla callbacks decline new accounts without issuing a session. Existing sessions remain valid.
+
 ## Scope and Sources
 
 Primary implementation files:

@@ -1,3 +1,4 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { after, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentSession } from '@/lib/auth-checks';
 import { resolveOAuthClient } from '@/lib/oauth/client-resolver';
@@ -43,6 +44,7 @@ export const POST = observeRoute('/oauth/authorize/decision', async (request: Re
     const rawResource = form.get('resource')?.trim() ?? null;
     const scopeParam = form.get('scope');
     const decision = form.get('decision');
+    if (decision === 'allow' && await isPaused('ai_paused')) return pausedResponse();
 
     const origin = getAppBaseUrl(request);
     const resource = resolveMcpResource(rawResource, origin);

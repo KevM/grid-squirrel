@@ -5,6 +5,7 @@ const mockGetSite = vi.fn();
 const mockCheckGrantRateLimit = vi.fn();
 const mockCreateServer = vi.fn();
 
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('@/lib/oauth/oauth-repo', () => ({
     authenticateGrantToken: (...args: unknown[]) => mockAuthenticateGrantToken(...args),
 }));

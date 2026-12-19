@@ -1,3 +1,4 @@
+import { isPaused } from './emergency-controls';
 import { createHash } from 'crypto';
 import type { PoolClient } from 'pg';
 import { pool as defaultPool } from './db';
@@ -459,6 +460,8 @@ export async function commitTeslaSync(
   deps?: TeslaTariffSyncDeps
 ): Promise<TeslaSyncResult> {
   const d = resolveDeps(deps);
+  const paused = { outcome: 'unavailable', message: 'Sync to Tesla is paused. Your saved rate plan is still available.' } as const;
+  if (await isPaused('tariff_paused')) return paused;
   const startedAtMs = d.now().getTime();
   const client = await d.clientFor(siteId, userId);
   if (!client) return { outcome: 'needs_reauth', message: UNAVAILABLE_COPY.needs_reauth };
@@ -489,6 +492,10 @@ export async function commitTeslaSync(
   if ('stop' in locked) return locked.stop;
   const { attemptId } = locked;
 
+  if (await isPaused('tariff_paused')) {
+    await recordAttempt(d, attemptId, 'not_allowed', { error: paused.message });
+    return paused;
+  }
   const writeStartedAtMs = d.now().getTime();
   let written: Awaited<ReturnType<TeslaClient['setTimeOfUseSettings']>> | undefined;
   try {
