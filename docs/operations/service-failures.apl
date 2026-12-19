@@ -1,5 +1,14 @@
 union
 (['pwusage']
+| where _time >= ago(15m) and environment == 'production'
+| where event in ('battery-hold.reserve-unconfirmed', 'battery-hold.verification-failed')
+| summarize failures = count()
+| project rule = 'Battery Saver reserve unconfirmed or verification failed', hit = iff(failures > 0, 1, 0)),
+(['pwusage']
+| where _time >= ago(10m) and environment == 'production' and event == 'battery-hold.reserve-command'
+| summarize commands = count()
+| project rule = 'Battery Saver command burst', hit = iff(commands >= 10, 1, 0)),
+(['pwusage']
 | where _time >= ago(15m)
 | where environment == 'production' and route == '/api/health'
 | where event in ('battery-hold.watchdog.ok', 'battery-hold.watchdog.overdue', 'battery-hold.watchdog.failed')

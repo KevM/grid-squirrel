@@ -47,6 +47,11 @@ describe.skipIf(!safeSocket)('Battery Saver cron migration (isolated PostgreSQL)
     const sql = await readFile(`db-migrations/${migration}`, 'utf8');
     await pool.query(sql);
     await pool.query(sql); // idempotent
+    for (const file of ['20261218181607_battery_reserve_verification.sql', '20261218181626_battery_reserve_check_schedule.sql']) {
+      const migration = await readFile(`db-migrations/${file}`, 'utf8');
+      await pool.query(migration);
+      await pool.query(migration);
+    }
   });
   afterAll(async () => { await pool?.end(); });
   beforeEach(async () => {
@@ -75,6 +80,14 @@ describe.skipIf(!safeSocket)('Battery Saver cron migration (isolated PostgreSQL)
     await activity('ended', `now() + interval '6 hours'`);
     await activity('disabled', `now() - interval '1 hour'`);
     expect(await runRestoreTrigger()).toEqual([]);
+  });
+
+  it('wakes for a due restore readback even after the last active hold ends', async () => {
+    await pool.query(`UPDATE "BatteryHold" SET status='active'`);
+    await pool.query(`UPDATE "BatteryHold" SET status='restored'`);
+    expect(await runRestoreTrigger()).toEqual([]);
+    await pool.query(`UPDATE "BatteryHold" SET verify_due_at=now()-interval '1 second'`);
+    expect(await runRestoreTrigger()).toHaveLength(1);
   });
 
   it('calls the route while a hold is active', async () => {

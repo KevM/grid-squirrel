@@ -25,8 +25,8 @@ export interface HealthChecks {
 async function checkBatteryRestoration() {
     try {
         const counts = await new BatteryHoldRepo().restoreHealth();
-        if (counts.expired || counts.stale || counts.uncertain) {
-            logEvent('warn', 'battery-hold.watchdog.overdue', counts);
+        if (counts.expired || counts.stale || counts.uncertain || counts.verificationLate) {
+            logEvent('warn', 'battery-hold.watchdog.overdue', { ...counts });
         } else {
             logEvent('info', 'battery-hold.watchdog.ok');
         }

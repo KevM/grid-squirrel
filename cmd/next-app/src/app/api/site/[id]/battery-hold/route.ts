@@ -6,6 +6,7 @@ import { BatteryHoldRepo } from '@/lib/battery-hold-repo';
 import { createSiteTeslaClient, parkBattery, restoreBattery } from '@/lib/battery-hold-service';
 import { createTeslaClientForSiteMember } from '@/lib/tesla-client-factory';
 import { siteMembershipEnabled } from '@/lib/site-membership-flag';
+import { observeRoute } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -18,7 +19,11 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   return NextResponse.json({ hold, notice });
 }
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  return observeRoute('/api/site/[id]/battery-hold', () => handlePost(req, context))(req);
+}
+
+async function handlePost(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   if (isCrossOriginRequest(req)) {
     return NextResponse.json({ error: 'Cross-origin requests are not allowed' }, { status: 403 });
   }

@@ -41,15 +41,73 @@ export const START_LEASE_MS = 90 * 1000;
 // No row means no permission to start. Never cache across requests or live reads.
 const startsAllowedSql = 'EXISTS (SELECT 1 FROM "BatterySaverControl" WHERE NOT starts_paused)';
 
+interface RestoreHealth {
+  expired: number;
+  stale: number;
+  uncertain: number;
+  verificationLate: number;
+}
+
+export interface ReserveCheck {
+  id: string;
+  site_id: string;
+  status: 'active' | 'restored';
+  expected: number;
+  owner: string;
+  attempt: number;
+}
+
+export type ReserveResult = 'confirmed' | 'mismatch' | 'unavailable' | 'invalid';
+
+// A replacement can be on another site row representing the same Powerwall.
+const superseded = `EXISTS (
+  SELECT 1 FROM "BatteryHold" newer
+  JOIN "Site" n ON n.id = newer.site_id JOIN "Site" s ON s.id = h.site_id
+  WHERE newer.id > h.id AND (n.id = s.id OR n.tesla_hardware_id = s.tesla_hardware_id)
+)`;
+
 export class BatteryHoldRepo {
+  async claimReserveChecks(): Promise<ReserveCheck[]> {
+    const { rows } = await pool.query<ReserveCheck>(`
+      WITH due AS (
+        SELECT h.id, (h.status = 'active' AND h.restore_attempted_at IS NOT NULL) OR ${superseded} AS obsolete FROM "BatteryHold" h
+        WHERE h.verify_due_at <= now() ORDER BY h.verify_due_at, h.id
+        LIMIT 3 FOR UPDATE OF h SKIP LOCKED
+      ), claimed AS (
+        UPDATE "BatteryHold" h SET
+          verify_due_at = CASE WHEN NOT due.obsolete THEN now() + interval '1 minute' END,
+          verify_owner = CASE WHEN NOT due.obsolete THEN gen_random_uuid() END
+        FROM due WHERE h.id = due.id
+        RETURNING h.id::text, h.site_id, h.status, h.verify_owner AS owner,
+          h.verify_attempts + 1 AS attempt,
+          CASE WHEN h.status = 'active' THEN h.target_reserve ELSE h.original_reserve END AS expected
+      ) SELECT * FROM claimed WHERE owner IS NOT NULL
+    `);
+    return rows;
+  }
+
+  async finishReserveCheck(check: ReserveCheck, result: ReserveResult): Promise<boolean> {
+    const saved = await pool.query(`
+      UPDATE "BatteryHold" h SET verify_owner = NULL, verify_result = $3,
+        verify_attempts = verify_attempts + 1,
+        verify_due_at = CASE WHEN $3 <> 'confirmed' AND verify_attempts < 2
+          THEN now() + interval '4 minutes' END
+      WHERE h.id = $1 AND verify_owner = $2::uuid AND NOT ${superseded}
+        AND (h.status = 'restored' OR h.restore_attempted_at IS NULL)
+    `, [check.id, check.owner, result]);
+    return saved.rowCount === 1;
+  }
+
   /** Read-only snapshot independent of the restore scheduler. Counts may overlap. */
-  async restoreHealth(): Promise<{ expired: number; stale: number; uncertain: number }> {
-    const { rows } = await pool.query<{ expired: number; stale: number; uncertain: number }>(`
+  async restoreHealth(): Promise<RestoreHealth> {
+    const { rows } = await pool.query<RestoreHealth>(`
       SELECT
         count(*) FILTER (WHERE safety_expires_at <= now() - interval '10 minutes')::int AS expired,
         count(*) FILTER (WHERE COALESCE((monitoring->>'checked_at')::timestamptz, created_at)
           <= now() - interval '15 minutes')::int AS stale,
-        count(*) FILTER (WHERE restore_attempted_at <= now() - interval '10 minutes')::int AS uncertain
+        count(*) FILTER (WHERE restore_attempted_at <= now() - interval '10 minutes')::int AS uncertain,
+        (SELECT count(*)::int FROM "BatteryHold"
+         WHERE verify_due_at <= now() - interval '10 minutes') AS "verificationLate"
       FROM "BatteryHold" WHERE status = 'active'
     `);
     return rows[0];

@@ -6,7 +6,7 @@ const { getAllMock, rawMock, evalMock, refreshMock, createClientMock, restoreMoc
   order: [] as string[],
 }));
 
-vi.mock('@/lib/battery-hold-repo', () => ({ BatteryHoldRepo: class { getAllActiveHolds = getAllMock; recordMonitoring = recordMock;
+vi.mock('@/lib/battery-hold-repo', () => ({ BatteryHoldRepo: class { claimReserveChecks = async () => { order.push('verify'); return []; }; getAllActiveHolds = getAllMock; recordMonitoring = recordMock;
   getActiveHold = async (siteId: string) => (await getAllMock()).find((hold: { site_id: string }) => hold.site_id === siteId);
   claimHold = async () => true; releaseHold = async () => undefined; } }));
 vi.mock('@/lib/energy-repo-factory', () => ({ createEnergyRepo: () => ({ getRawEnergyData: rawMock }) }));
@@ -58,7 +58,7 @@ describe('restore-reserve cron', () => {
     getAllMock.mockResolvedValue([]);
     const res = await GET(req('Bearer secret') as never);
     expect(res.status).toBe(200);
-    expect(order).toEqual(['reconcile', 'deliver']);
+    expect(order).toEqual(['reconcile', 'deliver', 'verify']);
     expect(await res.json()).toMatchObject({ success: true, monitor: { processed: 0 }, delivery: { accepted: 1 } });
   });
 
