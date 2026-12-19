@@ -1,3 +1,4 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
 import { SiteRepo } from '@/lib/site-repo';
 import { cookies } from 'next/headers';
@@ -33,6 +34,7 @@ export async function GET(request: Request) {
                     const service = new SiteService({ siteRepo: repo, siteAuthToken });
                     sites = await service.getAuthorizedSites();
                 } else {
+                    if (await isPaused('trmnl_paused')) return pausedResponse();
                     // Trmnl Auth Fallback
                     const { verifyTrmnlToken } = await import('@/lib/trmnl-auth');
                     await verifyTrmnlToken(token, uuid);

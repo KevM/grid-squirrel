@@ -1,3 +1,4 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 
 import { NextResponse } from 'next/server';
 import { TrmnlService } from '@/lib/trmnl-service';
@@ -28,6 +29,7 @@ function extractBearerToken(request: Request): string | null {
 }
 
 export async function GET(request: Request) {
+    if (await isPaused('trmnl_paused')) return pausedResponse();
     const { searchParams } = new URL(request.url);
     const uuid = searchParams.get('uuid');
     const secret = extractBearerToken(request);
@@ -88,6 +90,7 @@ export async function GET(request: Request) {
 
 
 export async function POST(request: Request) {
+    if (await isPaused('trmnl_paused')) return pausedResponse();
     try {
         const body = await request.json();
         const { uuid, site_id, token: bodyToken, plugin_setting_id: pluginSettingIdFromBody } = body;

@@ -1,3 +1,4 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { NextResponse } from 'next/server';
 import { checkGrantRateLimit, grantRateLimitRejection, grantRateLimitResponseHeaders } from '@/lib/grant-rate-limit';
@@ -47,6 +48,7 @@ export async function DELETE(): Promise<Response> {
 }
 
 export const POST = observeRoute('/api/mcp', async (request: Request): Promise<Response> => {
+    if (await isPaused('ai_paused')) return pausedResponse(CORS_HEADERS);
     const origin = getAppBaseUrl(request);
     const resource = acceptedMcpResources(origin);
     const ctx = await authenticateGrantToken(

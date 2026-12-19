@@ -265,6 +265,7 @@ describe('GET /auth/tesla-callback', () => {
     });
 
     it.each([
+        ['registration-paused', { status: 'registration-paused' }, 503, 'New accounts are temporarily paused.'],
         ['db-error', { status: 'db-error' }, 500, 'Could not finish Tesla sign-in'],
         ['fleet-api-failed', { status: 'fleet-api-failed', reason: 'region' }, 502, 'Failed to load Tesla products'],
         ['identity-conflict', { status: 'identity-conflict' }, 409, 'This Tesla account cannot sign in to the existing Grid Squirrel account for its email'],
@@ -505,6 +506,7 @@ describe('GET /auth/tesla-callback', () => {
         ['token-exchange-failed', 'token_exchange_failed'],
         ['invalid-id-token', 'invalid_id_token'],
         ['nonce-mismatch', 'nonce_mismatch'],
+        ['registration-paused', 'login_unavailable'],
         ['db-error', 'login_unavailable'],
         ['fleet-api-failed', 'product_import_failed'],
         ['identity-conflict', 'account_conflict'],

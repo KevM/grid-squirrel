@@ -164,7 +164,9 @@ revocation (`POST /api/oauth/revoke`), and Site Settings management under
 Users find the server address and per-app setup steps on the public `/mcp` page
 (linked from the footer and the Connections card).
 
-## Battery Saver emergency control
+## Emergency controls
+
+The [operator guide](../../docs/operations/incident-response.md#emergency-controls) covers the admin dashboard, database fallback, audit history and independent pauses for registration, Tesla rate plan writes, AI apps, billing integrations, TRMNL and EV calendars.
 
 Operators can [pause new Battery Saver starts](../../docs/battery-hold-monitor-operations.md#pause-new-battery-saver-starts) across web and iOS without a redeploy. Existing holds can still restore. The external health probe checks for [overdue restorations](../../docs/operations/observability.md#battery-saver-restoration-watchdog) independently of the restore job.
 

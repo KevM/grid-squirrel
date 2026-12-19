@@ -1,5 +1,9 @@
 union
 (['pwusage']
+| where _time >= ago(10m) and environment == 'production' and event == 'emergency.read-failed'
+| summarize failures = count()
+| project rule = 'Emergency control unavailable', hit = iff(failures > 0, 1, 0)),
+(['pwusage']
 | where _time >= ago(15m) and environment == 'production'
 | where event in ('battery-hold.reserve-unconfirmed', 'battery-hold.verification-failed')
 | summarize failures = count()

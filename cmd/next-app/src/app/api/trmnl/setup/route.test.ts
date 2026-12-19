@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     withRequestContext: vi.fn((fn: () => unknown) => fn()),
 }));
 
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('@/lib/auth-checks', () => ({
     verifySiteAccess: mocks.verifySiteAccess,
     getCurrentUser: mocks.getCurrentUser,

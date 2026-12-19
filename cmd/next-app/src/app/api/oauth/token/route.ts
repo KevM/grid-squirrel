@@ -1,3 +1,4 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
 import { exchangeAuthCode, rotateRefreshToken } from '@/lib/oauth/oauth-repo';
 import { acceptedMcpResources, resolveMcpResource } from '@/lib/oauth/validation';
@@ -21,6 +22,7 @@ function tokenError(error: string, description: string, status = 400): Response 
 }
 
 export const POST = observeRoute('/api/oauth/token', async (request: Request): Promise<Response> => {
+    if (await isPaused('ai_paused')) return pausedResponse(TOKEN_HEADERS);
     const rawBody = await readBoundedRequestText(request);
     if (rawBody === null) {
         return tokenError('invalid_request', 'Request body is too large', 413);

@@ -1,3 +1,4 @@
+import { isPaused } from '../emergency-controls';
 import { Temporal } from '@js-temporal/polyfill';
 import { resolveCarDrivingSettings, type ResolvedCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
 import { SmartShiftJobsRepo } from '../smart-shift-jobs-repo';
@@ -52,6 +53,7 @@ export interface SubscriptionSyncOutcome {
 }
 
 export type SiteCalendarSyncStatus =
+    | 'paused'
     | 'ok'
     | 'not_modified'
     | 'fetch_failed'
@@ -221,6 +223,7 @@ async function runSyncSiteCalendars(
     deps: CalendarSyncDeps,
     options: CalendarSyncOptions,
 ): Promise<SiteCalendarSyncResult> {
+    if (await isPaused('calendars_paused')) return { status: 'paused', subscriptions: [] };
     // The calendars' settings revision is read before the settings themselves, so it can only be older
     // than the snapshot planned with: an edit in between makes the plan look stale, never current.
     const calendarsRevision = (await deps.repo.forecastBasis(siteId)).calendars;
@@ -467,6 +470,7 @@ export async function getTransientMapStops(
     date: string | null,
     deps?: CalendarSyncDeps,
 ): Promise<{ home: LatLng | null; stops: TransientMapStop[] }> {
+    if (await isPaused('calendars_paused')) return { home: null, stops: [] };
     const resolvedDeps = deps ?? defaultCalendarSyncDeps();
     const nowMs = resolvedDeps.now().epochMilliseconds;
     const cached = transientMapStopsBySite.get(siteId);

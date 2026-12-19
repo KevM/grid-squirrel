@@ -8,6 +8,7 @@ const mockListGrants = vi.fn();
 const mockCreateToken = vi.fn();
 const mockAuthorizedSiteIds = vi.fn();
 
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('@/lib/auth-checks', () => ({
     getCurrentUser: () => mockGetCurrentUser(),
     getCurrentSession: () => mockGetCurrentSession(),

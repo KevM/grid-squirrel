@@ -1,3 +1,4 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
 import { TrmnlService } from '@/lib/trmnl-service';
 import { getAuthorizedSiteIds, getCurrentUser, isUserAdmin, verifySiteAccess } from '@/lib/auth-checks';
@@ -10,6 +11,7 @@ import {
 } from '@/lib/trmnl-component-config';
 
 export async function POST(request: Request) {
+    if (await isPaused('trmnl_paused')) return pausedResponse();
     return withRequestContext(async () => {
         try {
         const body = await request.json();

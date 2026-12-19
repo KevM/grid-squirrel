@@ -15,6 +15,7 @@ vi.mock('./tesla-client-factory', async (importOriginal) => ({
 vi.mock('./site-membership-service', () => ({
   SiteMembershipService: class { syncLogin = daily.sync; },
 }));
+import { changeControl, readControls, isPaused } from './emergency-controls';
 import { BatteryHoldRepo } from './battery-hold-repo';
 import { BatteryHoldActivityRepo } from './battery-hold-activity-repo';
 import { SiteRepo } from './site-repo';
@@ -511,6 +512,34 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     await repo.releaseStart('hardware-1', winner);
     expect(await repo.claimStart('hardware-1', randomUUID())).toBe(false);
     await repo.releaseStart('hardware-1', next);
+  });
+
+  it('pauses only new accounts, preserves returning Tesla users and audits independent changes', async () => {
+    const migration = await readFile('db-migrations/20261218184759_emergency_controls.sql', 'utf8');
+    await local.database.query(migration);
+    const initial = (await readControls()).state.revision;
+    try {
+      expect(await changeControl('registration_paused', true, initial, 'operator')).toBe(true);
+      expect(await changeControl('tariff_paused', true, initial, 'stale')).toBe(false);
+      await local.database.query(migration);
+      expect(await isPaused('registration_paused')).toBe(true);
+      expect(await isPaused('tariff_paused')).toBe(false);
+      await expect(local.database.query(`INSERT INTO "User"(id) VALUES ('new')`)).rejects.toMatchObject({ code: 'GS001' });
+      await local.database.query(`INSERT INTO "User"(id) VALUES ('u1') ON CONFLICT (id) DO UPDATE SET is_active=true`);
+      expect(await changeControl('ai_paused', true, initial + 1, 'operator')).toBe(true);
+      expect(await isPaused('ai_paused')).toBe(true);
+      expect(await isPaused('billing_paused')).toBe(false);
+      expect((await readControls()).history).toMatchObject([
+        { control: 'ai_paused', actor: 'operator', paused: true },
+        { control: 'registration_paused', actor: 'operator', paused: true },
+      ]);
+      await local.database.query('UPDATE "BatterySaverControl" SET starts_paused=true');
+      expect((await readControls()).history[0].actor).toMatch(/^sql:/);
+      expect(await repo.startsAllowed()).toBe(false);
+    } finally {
+      await local.database.query('UPDATE "BatterySaverControl" SET starts_paused=false, registration_paused=false, ai_paused=false');
+    }
+    await local.database.query(`INSERT INTO "User"(id) VALUES ('new')`);
   });
 
   it('enforces a live pause at renewal, survives migration replay and fails closed without a row', async () => {

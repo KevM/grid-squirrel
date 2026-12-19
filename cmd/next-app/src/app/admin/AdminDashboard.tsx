@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 import { StatusPill } from '@/components/ui/StatusPill';
+import { EmergencyControls } from './EmergencyControls';
 import { SystemAnnouncementsManager } from './SystemAnnouncementsManager';
 import { SiteHistoryTable, type SiteHistoryRow } from './SiteHistoryTable';
 
@@ -42,7 +43,7 @@ interface AdminDashboardProps {
     sites: SiteHistoryRow[];
 }
 
-type AdminTab = 'users' | 'sites' | 'announcements';
+type AdminTab = 'users' | 'sites' | 'announcements' | 'controls';
 
 export function AdminDashboard({ users, sites }: AdminDashboardProps) {
     const [activeTab, setActiveTab] = useState<AdminTab>('users');
@@ -60,7 +61,10 @@ export function AdminDashboard({ users, sites }: AdminDashboardProps) {
                         <TabsTrigger value="users">Users</TabsTrigger>
                         <TabsTrigger value="sites">Sites</TabsTrigger>
                         <TabsTrigger value="announcements">System Announcements</TabsTrigger>
+                        <TabsTrigger value="controls">Emergency controls</TabsTrigger>
                     </TabsList>
+
+                    <TabsContent value="controls">{activeTab === 'controls' && <EmergencyControls />}</TabsContent>
 
                     <TabsContent value="users">
                         <SectionCard

@@ -1,3 +1,4 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { isRefreshLeaseActive, requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { accountFingerprint, errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
@@ -41,6 +42,7 @@ const LIVE_STATUS_CACHE_TTL_MS = 16 * 60 * 1000;
 const SOC_STALE_AFTER_MS = 20 * 60 * 1000;
 
 async function handleGET(request: Request) {
+    if (await isPaused('trmnl_paused')) return pausedResponse();
     return withRequestContext(async () => {
         const routeStart = Date.now();
         try {
@@ -459,6 +461,7 @@ async function handleGET(request: Request) {
 }
 
 async function handlePOST(request: Request) {
+    if (await isPaused('trmnl_paused')) return pausedResponse();
     return withRequestContext(async () => {
         let uuid = new URL(request.url).searchParams.get('uuid');
 

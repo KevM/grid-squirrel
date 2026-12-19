@@ -1,3 +1,4 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextRequest, NextResponse } from 'next/server';
 import { isCrossOriginRequest, isSecureRequest } from '@/lib/request-security';
 import { verifyTrmnlToken } from '@/lib/trmnl-auth';
@@ -8,6 +9,7 @@ import {
 } from '@/lib/trmnl-manage-handoff';
 
 export async function POST(req: NextRequest) {
+  if (await isPaused('trmnl_paused')) return pausedResponse();
   if (isCrossOriginRequest(req)) {
     return NextResponse.json({ error: 'Cross-origin requests are not allowed' }, { status: 403 });
   }

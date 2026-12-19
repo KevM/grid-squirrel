@@ -1,3 +1,4 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
 import { authenticateGrantToken } from '@/lib/oauth/oauth-repo';
 import { INTEGRATION_RESOURCE } from '@/lib/oauth/types';
@@ -21,6 +22,7 @@ function billingHeaders(etag: string) {
 }
 
 async function handleGET(request: Request) {
+    if (await isPaused('billing_paused')) return pausedResponse();
     return withRequestContext(async () => {
         try {
             const grant = await authenticateGrantToken(

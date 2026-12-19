@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
 }));
 
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('@/lib/trmnl-auth', () => ({
   verifyTrmnlToken: mocks.verifyTrmnlToken,
 }));

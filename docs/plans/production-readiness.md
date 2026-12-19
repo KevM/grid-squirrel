@@ -22,8 +22,10 @@ The maintainer coordinates release, engineering owns safeguards, operations owns
 - [x] 2026-12-18. The recipient confirmed that the “Resolved: pwusage - Service failures” recovery email also reached the inbox.
 - [ ] In staging simulate a missed run, repeated failures, lost authorization and an uncertain write. Verify an overdue hold pages a responder, an empty queue stays quiet, recovery clears the alert and a failed checker is detectable.
 - [x] 2026-12-18. Implement [delayed Tesla reserve verification](../battery-hold-monitor-operations.md#verify-the-reported-reserve). Simulate failures and overrides with disposable PostgreSQL and mocked Tesla reads. Dry-run the two proposed Axiom rules.
-- [ ] Deploy and verify real readbacks, then enable [reserve alerts](../operations/observability.md#reserve-verification-alerts) inside Service failures. Review the initial command threshold after the pilot.
-- [ ] Inventory and rehearse separate pauses for rate plan writes, registration, AI grants and other integrations. Document scope, operator, activation, rollback and what remains available in read-only mode.
+- [x] Deployed [PR #661](https://github.com/KevM/pwusage/pull/661) and activated both [reserve alerts](../operations/observability.md#reserve-verification-alerts) inside Service failures.
+- [ ] Verify a real reserve readback. Review the initial command threshold after the pilot.
+- [x] 2026-12-18. Implement [audited emergency controls](../operations/incident-response.md#emergency-controls) for rate plan writes, registration, AI, billing integrations, TRMNL and calendar sync. Local route and PostgreSQL tests cover isolation, stale changes, registration and recovery.
+- [ ] Deploy migration and app, then rehearse each pause and resume on beta. Check remaining access, in-flight work, history and rollback builds. Activate the dry-run control read failure rule in Service failures.
 
 ### 2. Security and continuity · Engineering and operations
 

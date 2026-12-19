@@ -79,7 +79,15 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
         return clearCallbackCookie(request, json({ error: 'expired' }, 400));
     }
 
-    const { userId, match } = await accountForConfirmedEmail(consumed.email);
+    const account = await accountForConfirmedEmail(consumed.email).catch((error: unknown) => {
+        if ((error as { code?: string } | null)?.code === 'GS001') return null;
+        throw error;
+    });
+    if (!account) {
+        logEvent('warn', 'emergency.blocked', { control: 'registration_paused' });
+        return clearCallbackCookie(request, json({ error: 'temporarily_unavailable' }, 503));
+    }
+    const { userId, match } = account;
     if (match === 'inactive' || !(await new UserRepo().isActive(userId))) {
         logEvent('warn', 'auth.email.verify-failed', {
             purpose: consumed.purpose, proof: proof.kind, reason: 'inactive_account', account: accountFingerprint(userId),
