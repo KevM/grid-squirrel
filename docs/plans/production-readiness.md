@@ -15,7 +15,7 @@ The maintainer coordinates release, engineering owns safeguards, operations owns
 ### 1. Powerwall controls and detection · Engineering
 
 - [x] 2026-12-18. Gate new starts on the shared web and iOS route. [Local PostgreSQL and mocked command tests](../battery-hold-monitor-operations.md#pause-new-battery-saver-starts) cover pause, resume, in-flight starts and manual and scheduled recovery.
-- [ ] Rehearse the pause on beta after migration and deployment. Verify both clients, alert delivery and rollback compatibility before relying on it in production.
+- [ ] Verify the Battery Saver pause in signed-in web and iOS clients, including stop and restoration, alert delivery and rollback compatibility. The beta drill below covered the start gate and watchdog query.
 - [x] 2026-12-18. Implement the [independent restoration check](../operations/observability.md#battery-saver-restoration-watchdog). Disposable PostgreSQL covered missed checks, overdue deadlines, uncertain attempts and recovery. Axiom dry runs covered healthy, overdue, failed, missing and recovered samples.
 - [x] 2026-12-18. Deployed [PR #660](https://github.com/KevM/pwusage/pull/660) and activated the watchdog in **Service failures** after verifying production samples.
 - [x] 2026-12-18. [Controlled drill](../operations/observability.md#controlled-alert-and-recovery-drill) in Service failures. All times UTC. The synthetic group opened at 23:43:22 and Axiom recorded the trigger at 23:43:27. The recipient confirmed it arrived. The group cleared at 23:48:22 and Axiom recorded the recovery notification at 23:48:36. Restored the original configuration and verified a clean watchdog run without the drill group at 23:53:22. No Powerwall commands or changes to customer data.
@@ -25,7 +25,24 @@ The maintainer coordinates release, engineering owns safeguards, operations owns
 - [x] Deployed [PR #661](https://github.com/KevM/pwusage/pull/661) and activated both [reserve alerts](../operations/observability.md#reserve-verification-alerts) inside Service failures.
 - [ ] Verify a real reserve readback. Review the initial command threshold after the pilot.
 - [x] 2026-12-18. Implement [audited emergency controls](../operations/incident-response.md#emergency-controls) for rate plan writes, registration, AI, billing integrations, TRMNL and calendar sync. Local route and PostgreSQL tests cover isolation, stale changes, registration and recovery.
-- [ ] Deploy migration and app, then rehearse each pause and resume on beta. Check remaining access, in-flight work, history and rollback builds. Activate the dry-run control read failure rule in Service failures.
+- [x] 2026-12-19 UTC. [PR #662](https://github.com/KevM/pwusage/pull/662) shipped with [backup, migration and deployment](https://github.com/KevM/pwusage/actions/runs/50424586937). Activated the control read failure rule inside Service failures and verified the saved configuration.
+- [x] 2026-12-19 UTC. Rehearsed all seven pauses and recoveries on the marked Dev database. See [beta drill results](#beta-emergency-control-drill).
+- [ ] Verify the signed-in admin UI, successful authorized requests, revocation during pauses, in-flight work and rollback builds.
+
+#### Beta emergency control drill
+
+Beta served commit `8925129c`. The operator used the application control service against the verified Dev project. Each change affected just one switch. Each resume restored the baseline. A separate database read confirmed revision 14, seven pause/resume pairs and all switches unpaused. No production writes or Tesla commands.
+
+| Check | Paused | Before and after |
+| --- | --- | --- |
+| Billing API and MCP on beta | Both returned 503 in their respective pauses | Unauthenticated requests returned 401 |
+| TRMNL webhook on beta | 503 | Empty payload returned 400 |
+| Registration on Dev | Database rejected insert with `GS001` | Synthetic insert succeeded and was rolled back |
+| Battery Saver | Start returned `starts_paused`. Watchdog query still worked. | Reached simulated claim |
+| Tesla rate plan | Sync returned unavailable before client lookup | Reached simulated client lookup |
+| Calendar sync | Forced sync returned paused | Synthetic site returned no subscriptions |
+
+The last three probes ran the matching application code locally against Dev. For future drills, verify the project and `pwusage_env.environment` marker before any write. The local `.env.dev` file pointed to production during this drill.
 
 ### 2. Security and continuity · Engineering and operations
 
