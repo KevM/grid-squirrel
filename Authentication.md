@@ -30,6 +30,14 @@ Reviewed on: February 16, 2026.
 
 ## Identity and Secrets Model
 
+### Authentication key isolation
+
+Use a distinct random `AUTH_SECRET` for Development, Preview and Production. Keep each Vercel entry scoped to one environment. Local processes against Dev should use their own key. Never copy the production value into test fixtures or a local development file. Vitest overrides inherited values with a synthetic key.
+
+Session signatures, email challenge hashes and OAuth consent tokens require a configured key. Missing, blank and legacy default keys fail when used. Rotation invalidates existing sessions and pending challenges in the affected environment. Users must sign in again, request fresh codes and restart consent. Diagnostic pseudonyms also change. Tesla token encryption and cron authorization use separate keys.
+
+After a change, rebuild the affected deployments, check every alias and restart local servers. Review older deployment URLs and rollback builds because they can retain historical keys. Changing Preview alone does not invalidate previously distributed copies of the production secret. Schedule a production cutover with a sign-in notice and verify web and mobile login afterward.
+
 Three auth artifacts are used for different concerns:
 
 1. `site_auth` cookie (HTTP-only JWT)

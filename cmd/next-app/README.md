@@ -11,7 +11,7 @@ For authentication alerts and independent uptime checks see the [observability r
 Create a `.env` file in the root directory (or use `env_file` in Docker) with the following variables:
 
 ### Required
-- `DATABASE_URL`: Connection string for the PostgreSQL database (Supabase recommended). 
+- `DATABASE_URL`: Use local PostgreSQL for Development, marked Dev for Preview and the production project for Production. Keep the three scopes separate. See [database isolation](../../docs/dev-database-copy.md#application-connections).
     - **Important**: Use the **Transaction Pooler (IPv4)** connection string on port `6543` to avoid connection limits and ensure IPv4 compatibility in Docker.
     - Format: `postgres://[user]:[password]@aws-0-[region].pooler.supabase.com:6543/[dbname]?sslmode=require`
     - Make sure to explicitly provide the password (do not use the placeholder).
@@ -21,7 +21,7 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 - `DEV_TESLA_CLIENT_ID`, `DEV_TESLA_CLIENT_SECRET`: Dev credentials for `tesla:pwusage`.
 - `DEV_TESLA_GRIDSQUIRREL_CLIENT_ID`, `DEV_TESLA_GRIDSQUIRREL_SECRET`: Dev credentials for `tesla:gridsquirrel`. Configure each app used for consent or refresh. See [production settings and cutover](../../Authentication.md#two-tesla-apps).
 - `TESLA_CONSENT_APP` (Optional): The Tesla app new sign-ins consent through, `tesla:pwusage` (default when unset) or `tesla:gridsquirrel`. Existing connections keep refreshing through the app they were made with.
-- `AUTH_SECRET`: A strong, random string used to sign session tokens. **Crucial for security and session persistence across deployments.**
+- `AUTH_SECRET`: Required for sign-in. Generate a unique local value with `openssl rand -hex 32` and store it in your ignored environment file. See [key isolation and rotation](../../Authentication.md#authentication-key-isolation).
 
 ### Optional / Integrations
 - `DISCORD_ANNOUNCEMENTS_WEBHOOK_URL`: Discord webhook URL for sending system announcements.
