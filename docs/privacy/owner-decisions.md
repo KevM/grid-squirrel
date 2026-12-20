@@ -6,6 +6,8 @@ Check the selected limits against regional requirements and provider capabilitie
 
 For each approval field, record the selected option or amendment, accountable operator, release owner, privacy reviewer and date. For retention, confirm the purpose, start event, maximum age, removal method and exceptions. Record verification date and sanitized evidence separately. A decision can be approved while implementation is still open. Keep public claims and release checks pending until verified.
 
+[Pilot implementation review](#pilot-implementation-review) tracks the evidence and open work separately from the selected policies.
+
 ## Accounts and homes
 
 | Decision | Observed behavior | Options and recommendation | Follow-up | Approval |
@@ -13,11 +15,11 @@ For each approval field, record the selected option or amendment, accountable op
 | 1. Account, email, sign-in methods and Tesla access | The [deletion transaction](../../cmd/next-app/src/lib/account-deletion-repo.ts) removes the user and mobile handoffs. Sign-out leaves server records. Disconnect removes stored Tesla access while Tesla-side revocation is separate. | **Owner selected 12 months of account inactivity, with advance notice before deletion.** Remove sign-in methods on removal, end access on revocation and expire temporary authentication records independently. | Define qualifying activity, including whether automatic reporting counts, when the clock resets, notice timing and recovery options. Verify shared-home and Battery Saver safeguards before enabling deletion. Review temporary record lifetimes and Tesla revocation instructions separately. | Owner choice recorded 2026-12-20 · Implementation and review pending |
 | 2. Home settings, saved location, solar layout, jobs, readings, rates, bills and battery history | The [deletion transaction](../../cmd/next-app/src/lib/account-deletion-repo.ts) removes homes left without members. History can survive a member's departure. No single age limit is established by this flow. | **Keep home energy history, rates, bills and Smart Shift results until the home is deleted.** Preserve shared history when a member leaves and the home remains. Remove superseded personal settings when no longer needed. Long-term history supports year-to-year comparisons and bill reconstruction but can reveal household routines. | Engineering to inventory raw, derived and archived records, confirm existing shorter limits and test deletion across all stores. Decision 3 governs inactive, disconnected homes. | Owner choice recorded 2026-12-20 · Implementation and review pending |
 | 3. Inactive disconnected homes | The [original proposal](../../TODO.md#tesla-disconnection-and-retention-2026-12-16) concerned readings only. One member disconnecting does not establish inactivity for the home. | **Expire raw Tesla energy readings after six continuous months of both inactivity and disconnection across all members. Expire remaining home data after 12 such months**, including calculated savings, bills, summaries, settings, rates and solar configuration. Both periods start together. Reconnection or qualifying activity resets the clock. Notify members 30 days and seven days before each expiry, offer export and block deletion while Battery Saver restoration is pending. Account inactivity is separate under decision 1. | Verify Tesla re-download coverage and fidelity, preservation of derived history after raw removal, and deletion across all stores. Define qualifying activity. Keep expiry disabled pending verification and review. | Owner choice recorded 2026-12-20 · Implementation and review pending |
-| 4. Shared-home visibility and authority | [Deletion review](../../cmd/next-app/src/app/account-delete/page.tsx) shows other members, including available emails. Account deletion removes only the departing member from a shared home. Members can see upcoming trips. | **Individual membership only.** Members can remove themselves. Preserve the home and shared history for remaining members. Delete the home automatically when the last member leaves, subject to Battery Saver safeguards. No member can delete a shared home for everyone. | Verify that older clients cannot request deletion for everyone. Test concurrent departures and last-member restoration. Confirm email masking and advance disclosure of trip visibility separately. | Owner confirmed authority model 2026-12-20 · Implementation and visibility review pending |
+| 4. Shared-home visibility and authority | [Deletion review](../../cmd/next-app/src/app/account-delete/page.tsx) shows names and masked addresses when available. Account deletion removes only the departing member from a shared home. Members can see upcoming trips. | **Individual membership only.** Members can remove themselves. Preserve the home and shared history for remaining members. Delete the home automatically when the last member leaves, subject to Battery Saver safeguards. No member can delete a shared home for everyone. | Verify that older clients cannot request deletion for everyone. Test concurrent departures and last-member restoration. Check masking across clients and advance disclosure of trip visibility. | Owner confirmed authority model 2026-12-20 · Implementation and visibility review pending |
 
 ### Administrator and shared-home permissions
 
-**Owner decisions · 2026-12-20.** These eight choices supplement privacy decisions 4, 6 and 7. Implementation and verification remain pending.
+**Owner decisions · 2026-12-20.** These eight choices supplement privacy decisions 4, 6 and 7. See the [implementation review](#pilot-implementation-review) for source and test coverage. Release verification remains pending.
 
 1. **Support access (B).** Keep administrators limited to platform operations until customer-authorized support access is available. Each grant is read-only, audited, immediately revocable and expires after 24 hours.
 2. **Tesla commands (A).** Administrator privileges never authorize Tesla commands. Keep emergency automation stops and previously authorized Battery Saver restoration separate from support access.
@@ -93,3 +95,41 @@ For each approval field, record the selected option or amendment, accountable op
 Compare the signed app, extensions and embedded dependencies with actual answers and approved copy. Record discrepancies and retest before submission.
 
 **Approval** Audit required · Submission sign-off pending ___ · Build ___ · Answer revision ___ · Unresolved differences ___
+
+## Pilot implementation review
+
+2026-12-20 · PR #683 at `b063c9c0` plus the local deletion changes. This review separates automated evidence from source inspection. All release gates remain open.
+
+[Deletion database tests](../../cmd/next-app/src/lib/account-deletion-postgres.test.ts) use a disposable local PostgreSQL cluster. The household case applies the OAuth, support and shared-home migrations to a reduced schema. Other cases exercise both tariff/archive creation orders, shared and sole accounts, concurrent departures and reserve safeguards. [Service tests](../../cmd/next-app/src/lib/account-deletion-service.test.ts) mock external effects. [Retention projections](../../cmd/next-app/src/lib/retention/README.md) and [operational tests](../../scripts/operational-retention.test.mjs) use synthetic input only.
+
+| Privacy decision | Evidence | Still needed |
+| --- | --- | --- |
+| 1 · Accounts | Confirmed requests remove the user and handoffs. Twelve-month inactivity is a dry run. | Define activity, resets, notices and recovery. Verify all sign-in records and independent Tesla revocation. |
+| 2 · Home records | Shared tariff and energy rows survive. Last-member removal clears fixture history, jobs and calendars. | Inventory every derived store, cache, shorter limit and archive version. |
+| 3 · Disconnected homes | Both clocks require continuous whole-roster evidence. Pending or unknown restoration blocks projections. No expiry worker. | Approve activity and notice rules, demonstrate export and recovery fidelity, and prove raw removal preserves derived history. Keep both stages disabled. |
+| 4 · Authority | Tests reject nonempty legacy selections and preserve other members. Database races exercise last-member safeguards. | Check deployed clients and non-account departure paths separately. |
+| 5 · Completion | Tests distinguish primary removal from pending archive work and block unsafe removal. A sweep cannot prove erasure. | Durable manifest, independent object checks within seven days, staffed one-business-day escalation and retry evidence. |
+| 6 · Trips | Tests remove owned subscriptions, trips and attributed ignored places even on former homes. Unknown owners remain on surviving homes. Ended trips can persist until reconciliation. | Resolve unattributed legacy places, physical trip-end cleanup, legacy identifiers and mapping terms. Verify estimate preservation. |
+| 7 · Integrations | PostgreSQL confirms removal of departing OAuth access and installations while preserving other members’ access. | Check in-flight requests, recipient copies and permission loss without account deletion. Review existing grant lifetimes against the renewal decision. |
+| 8 · Devices | [Offline access](../../cmd/ios-app/Packages/PWUsageCore/Sources/PWUsageCore/Accounts/OfflineAccess.swift) limits authorized sites to seven days. | Device checks for expiry, stale labels, offline commands, invalidation, widgets, activities and failed cleanup. |
+| 9 · Mail | Daily sync exists. The operational rehearsal projects contact escalation and delivery age. | Confirm provider removal, 24-hour follow-up and 30-day expiry. Decide suppression exceptions. |
+| 10 · Recovery | Backup selection uses counts. The 90-day ceiling is a rehearsal. | Verify legacy copies, recovery coverage and isolated restore reconciliation before any purge. |
+| 11 · Development | The [scrub](../../cmd/next-app/scripts/sanitize-dev-copy.sql) removes support grants, views, audits and subscriptions. | Verify display names and ignored places are sanitized, beta isolation, archive cleanup and seven-day temporary-copy removal. |
+| 12 · Operations | One-day hosting, 30-day events and 90-day closed cases are targets. | Verify provider settings, exports and exceptions. Decide separately how long to keep support audits and view categories after deletion. |
+| 13 · Diagnostics | Source provides local previews and user-controlled sharing. | Browser and device cancellation, redaction and transmission checks. |
+| 14 · Regions | US, Canada and Australia selected. | Regional terms, notices, deadlines and distribution checks. |
+| 15 · Recipients | Review approach selected. | Approve each flow and transfer. Keep unapproved optional flows out and block launch on unresolved essential flows. |
+| 16 · Store | [Source audit](ios-disclosure-audit.md) exists. | Reconcile signed artifacts, dependencies, traffic, answers and final policy before submission. |
+
+### Household decisions in #683
+
+| Choice | Evidence and remaining checks |
+| --- | --- |
+| 1 · Support | [Grant tests](../../cmd/next-app/src/lib/support-access/grants.test.ts) exercise named, read-only history status access. The migration fixes expiry at 24 hours. Verify deployment and revocation across instances. |
+| 2 · Commands | Source separates platform controls from member commands. Verify emergency stops and authorized restoration independently of support. |
+| 3 · Members | Member reads and caller-specific Tesla checks are separate. Verify control denial and revoked mappings on each command path. |
+| 4 · Identity | Deletion tests verify masked labels. [Household summaries](../../cmd/next-app/src/lib/shared-home.ts) use the same formatter. Check older clients. |
+| 5 · Trips | Summary selects only future departure, vehicle and estimated energy. Verify disclosure before connecting and every client rendering. |
+| 6 · Calendars | Owner-scoped management and membership cascades exist. Explicit account cleanup covers attributed records outside current memberships. Check legacy ownership and concurrent sync. |
+| 7 · Integrations | Household summaries expose connection labels. Membership triggers remove affected grant links and pending authorizations. Verify owner-only management and revocation during concurrent authorization. |
+| 8 · Transparency | [Audit tests](../../cmd/next-app/src/lib/support-access/audit.test.ts) mock notification and history. PostgreSQL closes departing access while retaining identifiers and reason. Confirm receipt, customer history and separately audited emergency notices. |

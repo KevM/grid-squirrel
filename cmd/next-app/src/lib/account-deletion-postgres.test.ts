@@ -74,6 +74,8 @@ async function applyMigrationsTwice(): Promise<void> {
     await local.database.query(sql);
     await local.database.query(sql);
   }
+  // Model pre-constraint rows too, including places without a current membership.
+  await local.database.query('ALTER TABLE "SiteIgnoredLocation" ADD COLUMN created_by_user_id text');
 }
 
 /** A car job, a calendar the user subscribed, one trip, one ignored place and one charge snapshot. */
@@ -97,9 +99,9 @@ async function seedCalendar(userId: string, siteId: string): Promise<string> {
     [siteId, subscriptionId, `uid-${subscriptionId}`],
   );
   await db.query(
-    `INSERT INTO "SiteIgnoredLocation" (site_id, normalized_location_hash, label) VALUES ($1, $2, 'Office')
+    `INSERT INTO "SiteIgnoredLocation" (site_id, created_by_user_id, normalized_location_hash, label) VALUES ($1, $2, $3, 'Office')
      ON CONFLICT DO NOTHING`,
-    [siteId, `h-${siteId}`],
+    [siteId, userId, `h-${userId}`],
   );
   await db.query(
     `INSERT INTO "VehicleSocSnapshot" (site_id, vehicle_job_id, soc_pct, source, confidence, recorded_at)
@@ -150,6 +152,52 @@ const insertActiveHold = (siteId: string, startedBy = 'leaving') => local.databa
 describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
   afterAll(async () => { await local.database?.end(); });
 
+  it('closes support and removes only departing grants after the household migrations', async () => {
+    const db = local.database = await createActivityTestDatabase('account_deletion_household');
+    await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
+    await applyMigrationsTwice();
+    await seedAccount('leaver', 'shared');
+    await seedAccount('keeper', 'other');
+    await db.query(`INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id)
+      VALUES ('shared', 'keeper', 'second')`);
+    await db.query(`INSERT INTO "SiteIgnoredLocation" (site_id, created_by_user_id, normalized_location_hash, label)
+      VALUES ('other', 'leaver', 'former', 'Former')`);
+    for (const migration of [
+      '20261125111815_oauth_mcp', '20261220154901_support_access_audit',
+      '20261220154918_support_access_grants', '20261220183000_shared_home_privacy',
+    ]) {
+      await db.query(await readFile(`db-migrations/${migration}.sql`, 'utf8'));
+    }
+    await seedCalendar('leaver', 'shared');
+    await seedCalendar('keeper', 'shared');
+    await db.query(`INSERT INTO "User" (id) VALUES ('operator')`);
+    await db.query(`WITH grants AS (
+      INSERT INTO "SupportAccessGrant" (site_id, customer_id, admin_id, reason, started)
+      SELECT site_id, user_id, 'operator', 'History', true FROM "SiteMember" WHERE site_id = 'shared'
+      RETURNING *
+    ) INSERT INTO "SupportAccessAudit" (grant_id, site_id, customer_id, admin_id, reason, started_at, notified)
+      SELECT id::text, site_id, customer_id, admin_id, reason, created_at, true FROM grants`);
+    await db.query(`WITH grants AS (
+      INSERT INTO "OAuthGrant" (id, user_id, client_id, client_name, resource, scopes, max_expires_at, session_version)
+      SELECT gen_random_uuid(), user_id, 'app', 'App', 'fixture', ARRAY['read'], now() + interval '1 day', 1
+      FROM "SiteMember" WHERE site_id = 'shared' RETURNING id
+    ) INSERT INTO "OAuthGrantSite" (grant_id, site_id) SELECT id, 'shared' FROM grants`);
+
+    await new AccountDeletionRepo().deleteAccount('leaver');
+    expect(await countFor('SupportAccessGrant', 'customer_id', 'leaver')).toBe(0);
+    expect(await countFor('SupportAccessGrant', 'customer_id', 'keeper')).toBe(1);
+    expect((await db.query(`SELECT customer_id, ended_at IS NOT NULL AS closed
+      FROM "SupportAccessAudit" ORDER BY customer_id`)).rows).toEqual([
+      { customer_id: 'keeper', closed: false }, { customer_id: 'leaver', closed: true },
+    ]);
+    expect(await countFor('OAuthGrant', 'user_id', 'leaver')).toBe(0);
+    expect(await countFor('OAuthGrantSite', 'site_id', 'shared')).toBe(1);
+    for (const table of ['SiteIgnoredLocation', 'SiteCalendarSubscription']) {
+      expect(await countFor(table, 'created_by_user_id', 'leaver')).toBe(0);
+      expect(await countFor(table, 'created_by_user_id', 'keeper')).toBe(1);
+    }
+  });
+
   // Trigger firing order follows creation order, and the plain Site cascade fails when
   // Tariff fires before EnergyDayArchive. Production has that order; both must work.
   describe.each([
@@ -191,6 +239,8 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       const departingCalendar = await seedCalendar('member-1', 'site-shared');
       const remainingCalendar = await seedCalendar('member-2', 'site-shared');
 
+      await db.query(`INSERT INTO "SiteIgnoredLocation" (site_id, created_by_user_id, normalized_location_hash, label)
+        VALUES ('site-shared', NULL, 'legacy', 'Unknown'), ('site-b', 'member-1', 'former', 'Former')`);
       const overview = await new AccountDeletionRepo().getSitesForDeletion('member-1');
       expect(overview).toEqual([
         { id: 'site-shared', name: 'Shared Home', shared: true, hasOtherUsableMember: true, otherMembers: ['t***@e***'], activeHoldOriginalReserve: null },
@@ -218,7 +268,9 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       // Its trips may have been chained through the departing calendar's stops: the next sync re-plans.
       expect((await db.query('SELECT last_parsed_at FROM "SiteCalendarSubscription" WHERE id = $1', [remainingCalendar])).rows[0])
         .toEqual({ last_parsed_at: null });
-      expect(await countFor('SiteIgnoredLocation', 'site_id', 'site-shared')).toBe(1);
+      expect(await countFor('SiteIgnoredLocation', 'created_by_user_id', 'member-1')).toBe(0);
+      expect(await countFor('SiteIgnoredLocation', 'created_by_user_id', 'member-2')).toBe(1);
+      expect(await countFor('SiteIgnoredLocation', 'site_id', 'site-shared')).toBe(2);
       expect(await countFor('VehicleSocSnapshot', 'site_id', 'site-shared')).toBe(2);
       const siteRow = (await db.query('SELECT user_id, tesla_connection_user_id FROM "Site" WHERE id = \'site-shared\'')).rows[0];
       expect(siteRow).toEqual({ user_id: null, tesla_connection_user_id: null });

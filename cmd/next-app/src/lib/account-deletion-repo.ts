@@ -138,6 +138,9 @@ export class AccountDeletionRepo {
             // Everything this user installed, whatever their current memberships: the installation
             // token works without the account, so it must not outlive it.
             await client.query('DELETE FROM "TrmnlInstallation" WHERE installed_by_user_id = $1', [userId]);
+            // Legacy attributed places may predate the membership constraint. Remove
+            // them even on former homes, leaving unattributed and other members’ places alone.
+            await client.query('DELETE FROM "SiteIgnoredLocation" WHERE created_by_user_id = $1', [userId]);
             // Calendars this user subscribed, on every site: the secret .ics URL is theirs, so it goes
             // with them even when a shared site stays. Their trip forecasts cascade.
             // Other calendars on those sites may have trips chained through the removed stops: clear their
