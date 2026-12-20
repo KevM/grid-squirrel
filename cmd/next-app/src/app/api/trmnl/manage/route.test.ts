@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
     verifyTrmnlToken: vi.fn(),
     verifySiteToken: vi.fn(),
     getInstallationByUuid: vi.fn(),
+    findByUuidWithSite: vi.fn(),
     upsertSettings: vi.fn(),
     validateSiteAccess: vi.fn(),
     getTokens: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock('@/lib/trmnl-service', () => ({
 
 vi.mock('@/lib/trmnl-installation-repo', () => ({
     TrmnlInstallationRepo: class {
+        findByUuidWithSite = mocks.findByUuidWithSite;
         upsertSettings = mocks.upsertSettings;
     }
 }));
@@ -89,6 +91,11 @@ describe('/api/trmnl/manage', () => {
                 plugin_setting_id: 12,
                 json: { component_screens: ['solar_overview'] }
             });
+            mocks.findByUuidWithSite.mockResolvedValue({
+                installation: { site_id: 'site-1' },
+                site: { id: 'site-1' },
+                installerEmailVerified: true,
+            });
 
             const req = new Request('http://localhost/api/trmnl/manage?uuid=dev-1', {
                 headers: { Authorization: 'Bearer valid-trmnl-token' }
@@ -98,6 +105,22 @@ describe('/api/trmnl/manage', () => {
             const data = await res.json();
             expect(data.site_id).toBe('site-1');
             expect(data.plugin_setting_id).toBe(12);
+        });
+
+        it('rejects GET with TRMNL token when installer is inactive or no longer a site member', async () => {
+            mocks.verifyTrmnlToken.mockResolvedValue({ sub: 'dev-1' });
+            mocks.getInstallationByUuid.mockResolvedValue({
+                site_id: 'site-1',
+                plugin_setting_id: 12,
+                json: { component_screens: ['solar_overview'] }
+            });
+            mocks.findByUuidWithSite.mockResolvedValue(undefined);
+
+            const req = new Request('http://localhost/api/trmnl/manage?uuid=dev-1', {
+                headers: { Authorization: 'Bearer valid-trmnl-token' }
+            });
+            const res = await GET(req);
+            expect(res.status).toBe(401);
         });
 
         it('rejects GET when TRMNL token is only supplied in the query string', async () => {
