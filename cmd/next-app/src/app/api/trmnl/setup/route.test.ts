@@ -90,6 +90,7 @@ describe('POST /api/trmnl/setup', () => {
 
     it('returns 404 when site does not exist', async () => {
         mocks.verifySiteAccess.mockResolvedValue(true);
+        mocks.getAuthorizedSiteIds.mockResolvedValue(['nonexistent-site']);
         mocks.getSite.mockResolvedValue(null);
 
         const req = new Request('http://localhost/api/trmnl/setup', {

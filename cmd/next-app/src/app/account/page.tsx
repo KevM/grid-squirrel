@@ -29,7 +29,7 @@ export const metadata: Metadata = {
     robots: { index: false, follow: false },
 };
 
-export default observePage('/account', async function AccountPage({ searchParams }: { searchParams?: Promise<{ callback?: string }> } = {}) {
+export default observePage('/account', async function AccountPage({ searchParams }: { searchParams?: Promise<{ callback?: string }> }) {
     if (!accountsSignInEnabled()) notFound();
 
     // A session is enough here: an account with no Tesla connection can still manage how it signs in.

@@ -99,7 +99,6 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         warmPWUsageCoreWasm();
     }
 
-    const viewer = await getCurrentUser();
     const siteAuthToken = cookieStore.get('site_auth')?.value;
     const siteRepo = new SiteRepo();
     const siteService = new SiteService({
@@ -239,7 +238,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 site={site}
                 section={settingsSection}
                 date={queryDate}
-                installations={memberInstallations(installations ?? [], viewer?.id)}
+                installations={memberInstallations(installations ?? [], (await getCurrentUser())?.id)}
                 memberEmails={memberEmails}
                 tariffTimeline={tariffTimeline}
                 historyAccess={historyAccess}
@@ -277,7 +276,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 jobPick: parseSmartShiftJobPick(cookieStore.get(smartShiftJobCookieName(id))?.value),
             }),
             getEvCalendarForecastForSite(id, {
-                memberId: viewer?.id,
+                memberId: (await getCurrentUser())?.id,
                 now,
                 site,
                 syncIfStale: true,
@@ -351,7 +350,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             const [solarForecastResult, loadedEvForecast] = await Promise.all([
                 solarForecastPromise,
                 getEvCalendarForecastForSite(id, {
-                    memberId: viewer?.id,
+                    memberId: (await getCurrentUser())?.id,
                     site,
                     syncIfStale: false,
                     includeChargeDetection: false,

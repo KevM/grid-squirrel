@@ -52,8 +52,7 @@ export const POST = observeRoute('/api/oauth/grants', async (request: NextReques
     }
     const body = parseBody(rawBody);
     const siteId = typeof body?.siteId === 'string' ? body.siteId.trim() : '';
-    // Membership, not verifySiteAccess: admins pass that for any home, but a
-    // token only authenticates for a home its user is a member of.
+    // Only current household members can create a grant for this site.
     if (!siteId || !(await getAuthorizedSiteIds()).includes(siteId)) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: PRIVATE });
     }
