@@ -99,6 +99,18 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         `);
     });
 
+    it('shows routed trips without efficiency until the car plan is invalidated', async () => {
+        const sub = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        await replace('s1', sub.id, [planned('distance-only', { estimatedWallKwh: null })]);
+        const now = new Date('2026-12-07T00:00:00Z');
+        const trips = await repo.listTripForecasts('s1', undefined, now);
+        expect(trips.length).toBe(1);
+        expect(trips[0].distanceMiles).toBe(12.5);
+        expect(trips[0].estimatedWallKwh).toBeNull();
+        await repo.invalidateCarForecasts('s1', now);
+        expect((await repo.listTripForecasts('s1', undefined, now)).length).toBe(0);
+    });
+
     it('invalidates future estimates for both owners and rejects in-flight stale plans', async () => {
         const other = new EvCalendarRepo(pool, undefined, 'u2');
         const first = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
@@ -381,7 +393,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         const now = new Date('2026-12-07T17:05:00Z');
         const arrival = new Date('2026-12-07T17:45:00Z');
         await replace('s1', id, [
-            planned('stop', { start: end.subtract({ hours: 1 }), end, returnAt: end.add({ minutes: 45 }) }),
+            planned('stop', { start: end.subtract({ hours: 1 }), end, estimatedWallKwh: null, returnAt: end.add({ minutes: 45 }) }),
             planned('excluded', { start: end.subtract({ hours: 1 }), end, excluded: true, returnAt: end.add({ hours: 2 }) }),
         ]);
         expect((await repo.vehicleUnavailability('s1', now)).get('ioniq')?.getTime()).toBe(arrival.getTime());
