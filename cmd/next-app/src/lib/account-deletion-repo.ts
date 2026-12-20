@@ -1,3 +1,4 @@
+import { recordErasure, transferTombstones } from './history-archive/erasure';
 import { memberLabel, type MemberIdentity } from './member-identity';
 import { isSafeDeletionSelection } from '@/lib/account-deletion-request';
 import { RESERVE_CHECK_SUPERSEDED } from './battery-hold-repo';
@@ -173,13 +174,13 @@ export class AccountDeletionRepo {
             const survivingSiteIds = allSiteIds.filter(id => !deletedSet.has(id));
 
             if (deletedSiteIds.length > 0) {
+                await recordErasure(client, deletedSiteIds);
                 // EnergyDaySummary has NO ACTION keys to Tariff and TariffSchedule. Removing
                 // archives first removes the summaries, so the Site cascade cannot fail on
                 // them whichever order its triggers fire in.
-                // Flags the freed R2 objects for immediate deletion (see track_archive_object_refs).
-                await client.query("SELECT set_config('pwusage.archive_delete_now', 'on', true)");
                 await client.query('DELETE FROM "EnergyDayArchive" WHERE site_id = ANY($1::text[])', [deletedSiteIds]);
                 await client.query('DELETE FROM "Site" WHERE id = ANY($1::text[])', [deletedSiteIds]);
+                await transferTombstones(client, deletedSiteIds);
             }
 
             await client.query('DELETE FROM "User" WHERE id = $1', [userId]);

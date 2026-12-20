@@ -40,7 +40,7 @@ vi.mock('./account-deletion-repo', () => {
         },
     };
 });
-vi.mock('./history-archive/post-delete-sweep', () => ({ sweepAfterDeletion: mocks.sweep }));
+vi.mock('./history-archive/post-delete-sweep', () => ({ verifyAfterAccountDeletion: mocks.sweep }));
 vi.mock('./observability', () => ({
     accountFingerprint: (userId: string) => `hash-of-${userId}`,
     logEvent: mocks.logEvent,

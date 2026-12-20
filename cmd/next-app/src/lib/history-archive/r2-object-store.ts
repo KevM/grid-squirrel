@@ -110,7 +110,7 @@ export class R2ObjectStore implements ArchiveObjectStore {
       const res = await this.send<HeadObjectCommandOutput>(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
       return { size: res.ContentLength ?? 0 };
     } catch (err) {
-      if (httpStatus(err) === 404 || (err as { name?: string })?.name === 'NotFound') return null;
+      if (httpStatus(err) === 404) return null;
       throw new ArchiveReadError(`Failed to head ${key}`, { cause: err });
     }
   }
@@ -121,8 +121,10 @@ export class R2ObjectStore implements ArchiveObjectStore {
         { client: this.client },
         { Bucket: this.bucket, Prefix: prefix },
       )) {
+        if (page.IsTruncated && !page.NextContinuationToken) throw new Error('Incomplete listing');
         for (const obj of page.Contents ?? []) {
-          if (obj.Key) yield obj.Key;
+          if (!obj.Key) throw new Error('Missing object key');
+          yield obj.Key;
         }
       }
     } catch (err) {

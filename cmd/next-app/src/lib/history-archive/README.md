@@ -42,11 +42,28 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   `delete_now` tombstones at once, others after `TOMBSTONE_DELAY_DAYS` (90). References are re-checked in
   SQL before each delete (a referenced object only loses its tombstone); the object is deleted before its
   tombstone row so a crash retries. `post-delete-sweep.ts` (`sweepAfterDeletion`) is the best-effort
-  post-commit call from account deletion and `purgeOrphanedSites`, which set
+  post-commit call from `purgeOrphanedSites`, which sets
   `pwusage.archive_delete_now = 'on'` (transaction-local) before deleting the archive rows; it also lists
   and deletes every object under each deleted site's `{HISTORY_ARCHIVE_KEY_PREFIX}v1/{siteId}/` prefix in the
   environment's own bucket (`purgeSiteObjects`), tombstoned or not. On Dev that is only `dev/v1/{siteId}/`;
   copied prod-named objects there are removed through their `delete_now` tombstones. It skips when R2 is unconfigured and logs, never throws, on failure.
+- `erasure.ts` — account deletion records each last-member home's archive references, year files,
+  matching tombstones and prefix in `ArchiveErasure` before deleting primary data. The transaction
+  transfers matching tombstones out of the general sweep. Apply the archive erasure migration first.
+  `verifyAfterAccountDeletion` attempts cleanup after commit. It saves listed orphans before removal,
+  checks each key independently with HEAD and requires a fresh empty prefix listing. A sweep,
+  delete acknowledgement, missing configuration or failed read cannot establish removal.
+  Verification clears the locators. Compare `verified_at` with `verify_by` (168 hours) to detect late work.
+  This evidence covers current objects only. Check versions, backups and in-flight writes separately.
+- **Operator follow-up** — review unresolved rows by `escalate_at` and `verify_by`, using only the
+  random id, times and attempt count. Escalation is due immediately on failure or after 15 minutes
+  without completion, including a crash. Route to staffed support within one business day.
+  After checking the database and bucket, use `attemptErasure` with the id and matching store when
+  `retry_at` is due. Three total attempts, at least an hour apart. Exhaustion leaves the case open
+  for manual investigation. A missing bucket at capture or a legacy key outside the configured
+  prefix requires manual reconciliation. Never infer scope from a replacement bucket.
+  No scheduled retries, notifications or new monitors are enabled. Staffing, delivery, evidence
+  retention and a live rehearsal remain open. Exclude pending locators from development copies.
 - `bucket-guard.ts` — `assertBucketMatchesDatabase`, called before any work by the cron route and
   `scripts/archive-history.ts`: a dev-marked database (`pwusage_env.environment`) needs the dev bucket
   (`R2_DEV_BUCKET`, default `pwusage-history-dev`) and the `dev/` prefix, and never the prod bucket by name

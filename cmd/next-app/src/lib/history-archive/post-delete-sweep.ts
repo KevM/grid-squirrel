@@ -1,3 +1,4 @@
+import { attemptErasure } from './erasure';
 import { pool } from '../db';
 import { logEvent } from '../observability';
 import { assertBucketMatchesDatabase } from './bucket-guard';
@@ -60,5 +61,21 @@ export async function sweepAfterDeletion(deletedSiteIds: string[] = []): Promise
     logEvent('info', 'history-archive.site-purge', { siteIds: deletedSiteIds, purged });
   } catch (error) {
     logEvent('warn', 'history-archive.site-purge.failed', { error });
+  }
+}
+
+/** Account deletion has its own manifest. Only start new work here, never schedule retries. */
+export async function verifyAfterAccountDeletion(siteIds: string[]) {
+  const jobs = await pool.query<{ id: string }>(
+    'SELECT id FROM "ArchiveErasure" WHERE site_id = ANY($1::text[]) AND attempts = 0', [siteIds],
+  );
+  const store = objectStoreFromEnv();
+  for (const { id } of jobs.rows) {
+    const outcome = await attemptErasure(pool, id, store);
+    if (outcome === 'escalate') {
+      logEvent('error', 'history-archive.erasure.blocked', { escalateWithinBusinessDays: 1 });
+    } else if (outcome === 'verified') {
+      logEvent('info', 'history-archive.erasure.verified', {});
+    }
   }
 }
