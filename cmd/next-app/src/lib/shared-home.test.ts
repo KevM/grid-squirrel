@@ -24,6 +24,8 @@ it('projects shared trips to exactly three fields and excludes ended trips', asy
     expect(summary.integrations).toEqual(['Calendar']);
     expect(summary.members).toEqual(['Rae · r***@e***']);
     const sql = query.mock.calls[2][0] as string;
+    expect(sql.includes('t.distance_miles IS NOT NULL')).toBe(true);
+    expect(sql.includes('t.estimated_wall_kwh IS NOT NULL')).toBe(false);
     expect(sql.includes('s.created_by_user_id <> $2 AND t.end_at > now()')).toBe(true);
 });
 
