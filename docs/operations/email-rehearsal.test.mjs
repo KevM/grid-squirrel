@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import test from 'node:test';
+import vm from 'node:vm';
+import { sharedQuota } from '../../cmd/next-app/src/lib/email/shared-quota.ts';
+
+const now = new Date('2030-12-20T12:00:00Z');
+const asOfMs = now.getTime();
+const usage = {
+    source: 'split', asOfMs,
+    production: { day: 50, month: 2000 },
+    beta: { day: 5, month: 100 },
+    other: { day: 5, month: 50 },
+};
+
+// Drill policy only. Demand includes today's remaining sends in the monthly estimate.
+function forecast(snapshot, demand) {
+    const current = sharedQuota(snapshot, now);
+    if (current.status === 'unknown') return current;
+    const additional = sharedQuota({ source: 'provider', asOfMs, total: demand }, now);
+    if (additional.status === 'unknown') return additional;
+    return sharedQuota({ source: 'provider', asOfMs, total: {
+        day: current.day.used + demand.day,
+        month: current.month.used + demand.month,
+    } }, now);
+}
+
+test('shared forecast holds at either warning, exhaustion or incomplete coverage', () => {
+    const clear = forecast(usage, { day: 19, month: 249 });
+    assert.ok(!clear.warn && clear.day.remaining === 21 && clear.month.remaining === 601);
+    for (const [day, month, window, status] of [
+        [20, 249, 'day', 'warning'], [19, 250, 'month', 'warning'],
+        [40, 250, 'day', 'exhausted'], [19, 850, 'month', 'exhausted'],
+    ]) {
+        const result = forecast(usage, { day, month });
+        assert.ok(result.warn && result[window].status === status);
+    }
+    for (const snapshot of [null, { ...usage, beta: undefined },
+        { ...usage, asOfMs: asOfMs - 900001 }, { ...usage, asOfMs: asOfMs + 1 }]) {
+        assert.equal(forecast(snapshot, { day: 0, month: 0 }).status, 'unknown');
+    }
+    assert.equal(forecast(usage, { day: 1, month: 0 }).status, 'unknown');
+});
+
+test('simulated independent sink records warning, loss of coverage and confirmed recovery', () => {
+    const sink = [];
+    let previous = 'ok/ok';
+    for (const [day, month] of [[79, 2398], [80, 2399], [80, 2399], [100, 2419],
+        [null], [0, 2419], [0, 0]]) {
+        // Advance through a missed poll, midnight and then the next month.
+        const at = day !== 0 ? now : new Date(month ? '2030-12-21T00:00Z' : '2031-01-01T00:00Z');
+        const sample = sharedQuota(day === null ? null : {
+            source: 'provider', asOfMs: at.getTime(), total: { day, month },
+        }, at);
+        const state = sample.status === 'unknown' ? 'unknown'
+            : [sample.day.status, sample.month.status].join('/');
+        if (state !== previous) sink.push(state);
+        previous = state;
+    }
+    assert.equal(sink.join(','), 'warning/ok,exhausted/warning,unknown,ok/warning,ok/ok');
+});
+
+// Load only these sources. No app bootstrap, SDK, real config, logger or repository.
+async function exercise(responses, allowed = true) {
+    const events = [];
+    const waits = [];
+    let attempts = 0;
+    const context = vm.createContext({
+        URL, AbortController, setTimeout, clearTimeout,
+        process: { env: { RESEND_API_KEY: 'synthetic' } },
+    });
+    function source(path) {
+        const file = new URL('../../cmd/next-app/src/lib/' + path + '.ts', import.meta.url);
+        return new vm.SourceTextModule(stripTypeScriptTypes(readFileSync(file, 'utf8')), { context });
+    }
+    function stub(exports) {
+        return new vm.SyntheticModule(Object.keys(exports), function () {
+            for (const [name, value] of Object.entries(exports)) this.setExport(name, value);
+        }, { context });
+    }
+    const sender = source('email/send-email');
+    const delivery = source('email/delivery-events');
+    const signin = source('accounts/email-sign-in-service');
+    const config = stub({
+        EMAIL_FROM: 'test@example.invalid', EMAIL_REPLY_TO: 'test@example.invalid',
+        normalizeEmailAddress: value => value, mayEmail: () => allowed,
+    });
+    const logger = stub({ errorFields: () => ({}), logEvent: (_, name) => events.push(name) });
+    const modules = new Map([
+        ['../observability', logger], ['@/lib/observability', logger],
+        ['./email-config', config], ['@/lib/email/email-config', config],
+        ['./send-email', sender],
+        ['resend', stub({ Resend: class {
+            emails = { send: async () => responses[attempts++] };
+        } })],
+        ['@/lib/auth-rate-limit', stub({ checkAuthRateLimit: () => ({ allowed: true }) })],
+        ['./email-challenge-repo', stub({ createEmailChallenge: () => ({ challengeId: 'fixture' }) })],
+        ['./sign-in-email', stub({ buildChallengeEmail: () => ({ subject: 'Drill' }) })],
+        ['@/lib/email/send-email', stub({
+            sendEmail: message => sender.namespace.sendEmail(message, now, ms => waits.push(ms)),
+        })],
+    ]);
+    for (const module of [sender, delivery, signin]) {
+        await module.link(name => modules.get(name));
+        await module.evaluate();
+    }
+    const result = await signin.namespace.startEmailChallenge({
+        purpose: 'sign_in', email: 'pilot@example.invalid', ip: '192.0.2.1', appUrl: 'https://example.invalid',
+    });
+    return { result, attempts, waits, events, delivery: delivery.namespace };
+}
+
+const throttle = { error: { name: 'rate_limit_exceeded' } };
+test('one retry, one acceptance, bounce recorded separately', async () => {
+    const run = await exercise([throttle, { data: { id: 'fixture' } }]);
+    assert.equal(run.attempts, 2);
+    assert.equal(run.waits.join(','), '1100');
+    assert.equal(run.result.status, 'sent');
+    run.delivery.logDeliveryEvent({ type: 'email.bounced' });
+    assert.equal(run.events.join(','), 'email.send.sent,auth.email.requested,email.delivery.bounced');
+});
+
+test('persistent throttle and suppression give the same generic sign-in answer', async () => {
+    const failed = await exercise([throttle, throttle]);
+    const suppressed = await exercise([], false);
+    assert.ok(failed.attempts === 2 && failed.waits.length === 1 && suppressed.attempts === 0);
+    assert.ok(failed.events.includes('email.send.failed') && suppressed.events.includes('email.send.suppressed'));
+    assert.ok(failed.result.status === 'sent' && suppressed.result.status === 'sent');
+});
+
+test('quota stops immediately and returns the correct UTC retry boundary', async () => {
+    for (const [period, date] of [['daily', '2030-12-21'], ['monthly', '2031-01-01']]) {
+        const run = await exercise([{ error: { name: period + '_quota_exceeded' } }]);
+        assert.ok(run.attempts === 1 && !run.waits.length && run.events.includes('email.send.quota-exceeded'));
+        assert.ok(run.result.status === 'retry_later' && run.result.reason === 'quota');
+        assert.equal(run.result.retryAfter.toISOString(), date + 'T00:00:00.000Z');
+    }
+});

@@ -1,7 +1,7 @@
 // Synthetic model only. No storage, provider, worker or external input adapters.
 import { isDeepStrictEqual } from 'node:util';
 
-export function fixture() {
+function controllerManifest() {
   return {
     snapshot: {
       sequence: 40,
@@ -11,6 +11,21 @@ export function fixture() {
         { id: 'withdrawn', account: 'member' },
         { id: 'shared-home', account: 'owner' },
       ],
+      memberships: [
+        { id: 'old-home', account: 'former' },
+        { id: 'removed-home', account: 'member' },
+        { id: 'kept-home', account: 'owner' },
+      ],
+      sessions: [
+        { id: 'old-login', account: 'former' },
+        { id: 'invalid-login', account: 'member' },
+        { id: 'kept-login', account: 'owner' },
+      ],
+      jobs: [
+        { id: 'scheduled', account: 'owner', state: 'pending' },
+        { id: 'lease', account: 'former', state: 'claimed' },
+        { id: 'retry', account: 'member', state: 'retry' },
+      ],
       queue: [
         { id: 'reserve', account: 'former', state: 'uncertain' },
         { id: 'rate', account: 'member', state: 'pending' },
@@ -18,12 +33,20 @@ export function fixture() {
     },
     evidence: {
       independent: true,
-      through: 42,
+      through: 44,
       changes: [
         { sequence: 41, kind: 'delete', id: 'former' },
         { sequence: 42, kind: 'revoke', id: 'withdrawn' },
+        { sequence: 43, kind: 'removeMembership', id: 'removed-home' },
+        { sequence: 44, kind: 'invalidateSession', id: 'invalid-login' },
       ],
-      // Include a command sent after the snapshot, absent from its queue.
+      // Include later work absent from both snapshot queues.
+      jobDecisions: [
+        { id: 'scheduled', outcome: 'cancelled' },
+        { id: 'lease', outcome: 'completed' },
+        { id: 'retry', outcome: 'superseded' },
+        { id: 'later-job', outcome: 'cancelled' },
+      ],
       decisions: [
         { id: 'reserve', outcome: 'already-applied' },
         { id: 'rate', outcome: 'superseded' },
@@ -35,53 +58,71 @@ export function fixture() {
 
 // Controller's independent expectations at the simulated write freeze.
 // Never infer completeness from the surviving rows or the last event received.
-const freeze = 42;
+const freeze = 44;
 const expected = {
   accounts: ['owner', 'member'],
   grants: [{ id: 'shared-home', account: 'owner' }],
+  memberships: [{ id: 'kept-home', account: 'owner' }],
+  sessions: [{ id: 'kept-login', account: 'owner' }],
   queue: [],
+  jobs: [],
   retired: ['reserve', 'rate', 'later'],
+  retiredJobs: ['scheduled', 'lease', 'retry', 'later-job'],
 };
-const queuedAtSnapshot = [
-  { id: 'reserve', account: 'former', state: 'uncertain' },
-  { id: 'rate', account: 'member', state: 'pending' },
-];
 const hold = Object.freeze({ simulatedRestart: false });
+
+export function fixture() {
+  return controllerManifest();
+}
+
+// The mock worker permits only the controller's fresh, read-only check.
+// A delayed delivery must stay blocked even when its lease expires.
+export function canRunCheck(restored, delivery) {
+  return isDeepStrictEqual(restored, expected) &&
+    isDeepStrictEqual(delivery, { id: 'next-check', kind: 'read', sequence: freeze + 1 });
+}
 
 export function rehearse(input) {
   const { snapshot, evidence } = input ?? {};
-  if (snapshot?.sequence !== 40 || evidence?.independent !== true ||
-      evidence.through !== freeze || !Array.isArray(evidence.changes) ||
-      !Array.isArray(evidence.decisions) ||
-      !Array.isArray(snapshot.accounts) || !Array.isArray(snapshot.grants) ||
-      !isDeepStrictEqual(snapshot.queue, queuedAtSnapshot)) return hold;
+  const manifest = controllerManifest();
+  // Check the complete ordered image before cleanup can hide missing or extra rows.
+  if (!isDeepStrictEqual(snapshot, manifest.snapshot) ||
+      evidence?.independent !== true || evidence.through !== freeze ||
+      !isDeepStrictEqual(evidence.changes, manifest.evidence.changes) ||
+      !isDeepStrictEqual(evidence.decisions, manifest.evidence.decisions) ||
+      !isDeepStrictEqual(evidence.jobDecisions, manifest.evidence.jobDecisions)) return hold;
 
+  // Inventory both queues before deletion, including work issued after restore point.
+  const retired = new Set(evidence.decisions.map(d => d.id));
+  const retiredJobs = new Set(evidence.jobDecisions.map(d => d.id));
   const deleted = new Set();
   const revoked = new Set();
+  const removed = new Set();
+  const invalidated = new Set();
   let cursor = snapshot.sequence;
   for (const change of evidence.changes) {
-    if (change?.sequence !== ++cursor || typeof change.id !== 'string') return hold;
-    if (change.kind === 'delete') deleted.add(change.id);
-    else if (change.kind === 'revoke') revoked.add(change.id);
-    else return hold;
+    if (change.sequence !== ++cursor) return hold;
+    switch (change.kind) {
+      case 'delete': deleted.add(change.id); break;
+      case 'revoke': revoked.add(change.id); break;
+      case 'removeMembership': removed.add(change.id); break;
+      case 'invalidateSession': invalidated.add(change.id); break;
+      default: return hold;
+    }
   }
   if (cursor !== freeze) return hold;
 
-  // Inventory commands before removing accounts. Never retry a recovered write.
-  const retired = new Set();
-  for (const decision of evidence.decisions) {
-    if (!['already-applied', 'superseded', 'cancelled'].includes(decision?.outcome) ||
-        retired.has(decision.id)) return hold;
-    retired.add(decision.id);
-  }
-  if (snapshot.queue.some(command => !retired.has(command?.id)) ||
-      snapshot.grants.some(grant => !grant?.id || !grant.account)) return hold;
-
+  const retain = (rows, excluded) =>
+    rows.filter(row => !deleted.has(row.account) && !excluded.has(row.id));
   const restored = {
     accounts: snapshot.accounts.filter(id => !deleted.has(id)),
-    grants: snapshot.grants.filter(g => !deleted.has(g.account) && !revoked.has(g.id)),
+    grants: retain(snapshot.grants, revoked),
+    memberships: retain(snapshot.memberships, removed),
+    sessions: retain(snapshot.sessions, invalidated),
     queue: snapshot.queue.filter(command => !retired.has(command.id)),
+    jobs: snapshot.jobs.filter(job => !retiredJobs.has(job.id)),
     retired: [...retired],
+    retiredJobs: [...retiredJobs],
   };
   if (!isDeepStrictEqual(restored, expected)) return hold;
   return { simulatedRestart: true, restored };
