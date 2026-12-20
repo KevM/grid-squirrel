@@ -153,6 +153,19 @@ describe('syncSiteCalendars', () => {
         expect(tripsOf(saved.get('work'))).toEqual([['2026-12-08', 'Team dinner', 12, true]]);
     });
 
+    it('keeps the remaining leg when syncing between chained stops without saving the completed stop', async () => {
+        const { deps, saved } = setup(
+            [subscription('family'), subscription('work', { maxRoundTripMiles: 100 })],
+            url => ok(url.includes('work') ? WORK_ICS : FAMILY_ICS),
+            { now: () => Temporal.Instant.from('2026-12-09T02:00:00Z') },
+        );
+        expect((await syncSiteCalendars('s1', deps)).status).toBe('ok');
+        expect(saved.get('family')?.some(t => t.localDate === '2026-12-08')).toBe(false);
+        const dinner = saved.get('work')?.[0];
+        expect(dinner?.distanceMiles).toBe(12);
+        expect(dinner?.chainedFromPrevious).toBe(true);
+    });
+
     it('re-reads an unchanged calendar when another one changed, so the day is chained with both', async () => {
         const parsedToday = '2026-12-07T16:00:00.000Z';
         const { deps, saved, fetchIcs, records } = setup(

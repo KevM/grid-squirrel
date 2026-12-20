@@ -49,7 +49,10 @@ injected dependencies:
    prorated `dailyBaselineMiles`) into `VehicleSocSnapshot` (`estimated`, only when newer than the
    latest anchor), deletes finished trip rows (`end_at <= now`) so `SiteCalendarTripForecast` holds only
    the rolling 10-day forecast. Only previously stored trips contribute to the estimate. This avoids
-   retaining processed identifiers or charging a replayed event to another car. Reads hide ended
+   retaining processed identifiers. Replanning uses completed stops from the current feed transiently
+   to route remaining legs for that car and day. An in-progress trip that started before the car's
+   last drift estimate must still be in the live forecast. This prevents double counting an extended
+   appointment but can omit a newly discovered trip already in progress. Reads hide ended
    trips immediately. Physical cleanup runs on sync, forecast reconciliation or unsubscribe. Sync replaces future trips and records each fetch if
    `forecastBasis` is unchanged; otherwise re-plans (Maps results cached in memory), up to 3 times.
 7. **Plan** (`charge-planner.ts`, `ev-calendar-forecast-service.ts`, `ev-charge-detection.ts`):

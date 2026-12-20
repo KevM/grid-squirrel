@@ -688,6 +688,29 @@ export class EvCalendarRepo {
                 await this.pruneAndDeductInTx(client, siteId, pruning.now, pruning.cars, earliestCreated, plannedFinished);
             }
 
+            // After pruning, an event spanning a prior deduction may be an extension
+            // of an already consumed trip. Only carry it forward if it was still live
+            // in this subscription. Never keep a ledger of completed appointments.
+            const driftAt = new Map<string, number>();
+            const stillLive = new Map<string, Set<string>>();
+            if (pruning && forecasts.some(f => f.trips?.some(t =>
+                t.start.epochMilliseconds < pruning.now.getTime() && t.end.epochMilliseconds > pruning.now.getTime()))) {
+                const estimates = await client.query<{ vehicle_job_id: string; recorded_at: Date }>(
+                    `SELECT vehicle_job_id, max(recorded_at) AS recorded_at FROM "VehicleSocSnapshot"
+                     WHERE site_id = $1 AND source = 'estimated_drift' GROUP BY vehicle_job_id`, [siteId],
+                );
+                for (const row of estimates.rows) driftAt.set(row.vehicle_job_id, row.recorded_at.getTime());
+                const live = await client.query<{ subscription_id: string; vehicle_job_id: string; event_uid_hash: string }>(
+                    `SELECT subscription_id, vehicle_job_id, event_uid_hash FROM "SiteCalendarTripForecast"
+                     WHERE site_id = $1 AND end_at > $2`, [siteId, pruning.now],
+                );
+                for (const row of live.rows) {
+                    const keys = stillLive.get(row.subscription_id) ?? new Set<string>();
+                    keys.add(tripKey({ vehicleJobId: row.vehicle_job_id, eventUidHash: row.event_uid_hash }));
+                    stillLive.set(row.subscription_id, keys);
+                }
+            }
+
             const ownedIds = new Set(owned.rows.map(row => row.id));
             const stored = new Map<string, TripForecast[]>();
             for (const { subscriptionId, trips, fetch } of forecasts) {
@@ -702,7 +725,9 @@ export class EvCalendarRepo {
                     );
                 } else {
                     const activeTrips = pruning
-                        ? trips.filter(trip => trip.end.epochMilliseconds > pruning.now.getTime())
+                        ? trips.filter(trip => trip.end.epochMilliseconds > pruning.now.getTime()
+                            && (trip.start.epochMilliseconds >= (driftAt.get(trip.vehicleJobId) ?? -Infinity)
+                                || stillLive.get(subscriptionId)?.has(tripKey(trip))))
                         : trips;
                     await client.query('DELETE FROM "SiteCalendarTripForecast" WHERE subscription_id = $1', [subscriptionId]);
                     await insertTrips(client, siteId, subscriptionId, activeTrips);

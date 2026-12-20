@@ -320,7 +320,7 @@ async function runSyncSiteCalendars(
                 ignoredLocationHashes: basis.ignoredLocationHashes,
                 ownerEmails,
             });
-            trips.push(...attribution.trips.filter(trip => trip.end.epochMilliseconds > fetchedAt.getTime()));
+            trips.push(...attribution.trips);
             stats.set(subscription.id, {
                 events: parsed.events.length,
                 instances: expansion.instances.length,
@@ -330,9 +330,13 @@ async function runSyncSiteCalendars(
             });
         }
 
+        // A completed stop can still be the origin of the next leg. Use the feed
+        // transiently only for car-days with remaining stops, then discard ended rows.
+        const dayKey = (trip: CalendarTrip) => `${trip.vehicleJobId}\0${trip.localDate}`;
+        const remainingDays = new Set(trips.filter(t => t.end.epochMilliseconds > fetchedAt.getTime()).map(dayKey));
         let planned: PlannedTrip[];
         try {
-            planned = await chainDailyTrips(trips, {
+            planned = await chainDailyTrips(trips.filter(t => remainingDays.has(dayKey(t))), {
                 home: context.home,
                 router,
                 maxRoundTripMiles: trip => limits.get(trip.subscriptionId)!,
@@ -351,7 +355,8 @@ async function runSyncSiteCalendars(
                 const result = fetched.get(subscription.id)!;
                 return {
                     subscriptionId: subscription.id,
-                    trips: planned.filter(trip => trip.subscriptionId === subscription.id),
+                    trips: planned.filter(trip => trip.subscriptionId === subscription.id
+                        && trip.end.epochMilliseconds > fetchedAt.getTime()),
                     // Stored with the trips, so a later edit's invalidation is never overwritten.
                     fetch: result.kind === 'body'
                         ? { status: 'ok' as const, fetchedAt, parsedAt: fetchedAt, etag: result.etag, lastModified: result.lastModified }

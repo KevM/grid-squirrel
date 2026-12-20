@@ -349,6 +349,22 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect((await jobs.list('s1')).map(job => job.id)).toEqual(['ioniq', 'm3', 'dishes']);
     });
 
+    it('keeps a cached trip in progress across an intervening drift estimate', async () => {
+        const { id } = await repo.createSubscription('s1', {
+            url: 'https://x.example/live.ics', label: 'Family', createdByUserId: 'u1',
+        });
+        const trip = planned('ongoing');
+        await replace('s1', id, [trip]);
+        const now = new Date(trip.start.add({ minutes: 30 }).epochMilliseconds);
+        await soc.record('s1', 'ioniq', {
+            socPct: 75, source: 'estimated_drift', confidence: 'estimated', recordedAt: now,
+        });
+        const stored = await repo.replaceSiteTripForecasts('s1', await repo.forecastBasis('s1'), [
+            { subscriptionId: id, trips: [trip] },
+        ], { now, cars: [] });
+        expect(stored?.get(id)?.length).toBe(1);
+    });
+
     it('folds finished trips into VehicleSocSnapshot and prunes them in one transaction', async () => {
         const sub = await repo.createSubscription('s1', {
             url: 'https://x.example/a.ics', label: 'Family', createdByUserId: 'u1',
@@ -416,6 +432,24 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect(latest?.source).toBe('estimated_drift');
         expect(latest?.confidence).toBe('estimated');
         expect(latest?.socPct).toBeCloseTo(68.31, 1);
+
+        // Extending the consumed appointment must not re-admit it to the forecast.
+        const revised = await repo.replaceSiteTripForecasts('s1', await repo.forecastBasis('s1'), [{
+            subscriptionId: sub.id,
+            trips: [
+                planned('finished-1', {
+                    localDate: '2026-12-07', start: finishedStart, end: finishedStart.add({ hours: 5 }),
+                    estimatedWallKwh: 10,
+                }),
+                planned('future-1', {
+                    localDate: '2026-12-07', start: futureStart, end: futureStart.add({ hours: 1 }),
+                    estimatedWallKwh: 5,
+                }),
+            ],
+        }], { now, cars: pruneCars });
+        expect(revised?.get(sub.id)?.length).toBe(1);
+        expect(await repo.pruneFinishedTrips('s1', new Date('2026-12-07T15:00:00Z'), pruneCars)).toBe(0);
+        expect((await soc.latest('s1', 'ioniq'))?.socPct).toBeCloseTo(68.31, 1);
 
         // When time advances past future-1 and a 304 Not Modified prune runs, it folds & deletes future-1 too.
         const later = new Date('2026-12-07T22:00:00Z');
