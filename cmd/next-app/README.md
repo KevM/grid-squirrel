@@ -118,6 +118,10 @@ Administrator roles grant platform operations only. Battery Saver starts and rat
 signed-in member’s own Tesla mapping, checked again before each request. Tesla enforces command
 permission. Emergency pauses and restoration of an existing hold remain independent.
 
+Account → Manage support access lists active grants for each current home. Enter the ID provided
+by support and a short reason, review the details and confirm to start access. Any member can
+revoke a grant. Support access history shows only sessions the signed-in member started.
+
 Members can POST to `/api/site/[id]/support-access` with `adminId`, `reason` and the explicit
 `category` of `history_status`. GET lists current grants and DELETE accepts `grantId` from any
 current member. Only the named administrator can GET `/api/admin/support-access/[grantId]`,
