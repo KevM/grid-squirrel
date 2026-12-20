@@ -80,7 +80,7 @@ struct SolarAutomaticSettingsTests {
         #expect(SolarLocationInvitation.kind(status: nil) == nil)
         #expect(SolarLocationInvitation.kind(status: missing) == .missing)
         #expect(SolarLocationInvitation.Kind.estimated.message
-            == "Your forecast uses an approximate location. Share your exact home location for a better one.")
+            == "Your forecast uses an estimated location. Choose your home on a map to refine it.")
     }
 
     @Test("A dismissed invitation stays dismissed after relaunch, per account and site")
