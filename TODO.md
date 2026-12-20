@@ -49,7 +49,9 @@ Production launch (piece 6):
 
 - [ ] Remove the old `/profile` page, point `GlobalHeader` directly at `/account` and make the `/profile` redirect permanent.
 - [ ] Set `LEGACY_APP_URL=https://pwusage.fm.rodeo` and flip `NEXT_PUBLIC_APP_URL=https://gridsquirrel.app`, `WEBAUTHN_RP_ID=gridsquirrel.app` and `TESLA_CONSENT_APP=tesla:gridsquirrel` together (partner registration done first; see above).
+- [ ] **Rotate the production session signing key at the auth launch.** Set a fresh random `AUTH_SECRET` scoped to Vercel Production for the same deployment as the domain and sign-in changes. Warn users they’ll need to sign in again because pre-launch sessions cannot carry over to the new domain.
 - [ ] Alias the production deployment to both hosts.
+- [ ] Verify both hosts reject pre-launch session cookies. Confirm users can sign back in on web and iOS and that working Tesla connections remain linked.
 - [ ] **Enable email sign-in and passkeys.** After the email cleanup check above, deploy with `ACCOUNTS_SIGN_IN=on` and confirm passkeys are available on `gridsquirrel.app`.
 - [ ] **Verify production sign-in end to end.** Request and receive a sign-in email, verify the code and open the dashboard. Register a passkey, sign out, then sign back in with it. Confirm both flows appear in Axiom’s Security & Authentication dashboard.
 - [ ] **Monitor sign-in with UptimeRobot.** Add a five-minute keyword check for the sign-in heading at `https://gridsquirrel.app/sign-in`. Enable email and Discord outage and recovery alerts and confirm the first check is UP.
