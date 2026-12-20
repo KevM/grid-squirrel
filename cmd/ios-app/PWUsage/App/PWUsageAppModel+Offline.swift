@@ -69,19 +69,20 @@ extension PWUsageAppModel {
     func finishHomeCleanup() async {
         guard !isDemo, solarCleanupPending else { return }
         while solarCleanupPending {
-            if let cleanupTask {
-                await cleanupTask.value
+            let generation = cleanupGeneration
+            if let existing = cleanupTask {
+                await existing.value
+                if generation == cleanupGeneration { break }
                 continue
             }
-            let generation = cleanupGeneration
             let task = Task {
+                defer { cleanupTask = nil }
                 await liveActivities?.sessionInvalidated()
                 await EvChargeNotificationScheduler.shared.clearAllNotifications()
                 await retrySolarCleanup(generation: generation)
             }
             cleanupTask = task
             await task.value
-            cleanupTask = nil
             if generation == cleanupGeneration { break }
         }
     }
