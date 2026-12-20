@@ -286,6 +286,12 @@ Each union branch keeps its own lookback and threshold. The outer range must cov
 | [Auth and account health](auth-and-account-health.apl) | 15 min | 2 h | Auth abuse, application health, account changes, connect tickets, carry-over, passkeys, code guessing, email delivery, Tesla disconnect and refresh by app |
 | [Cron heartbeat and daily email cap](heartbeat-and-email-cap.apl) | 60 min | 26 h | Missing scheduled jobs and daily sends |
 
+**Pending verification and activation.** The Service failures query includes a proposed
+Archive erasure blocked rule. Check that no matching events produce zero breaches and
+one simulated production failure produces one breach before updating the existing monitor.
+An interrupted deletion may emit no event. Continue reviewing outstanding erasure records
+by escalation deadline even when the monitor is quiet.
+
 Verify both normal and simulated failure results in Explore before saving a change.
 Keep the email notifier and monitor IDs so the Production Health dashboard stays connected.
 Check query compute after edits. The Personal plan includes 10 GB-hours per month.

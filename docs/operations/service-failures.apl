@@ -1,5 +1,9 @@
 union
 (['pwusage']
+| where _time >= ago(10m) and environment == 'production' and event == 'history-archive.erasure.blocked'
+| summarize blocked = count()
+| project rule = 'Archive erasure blocked', hit = iff(blocked > 0, 1, 0)),
+(['pwusage']
 | where _time >= ago(10m) and environment == 'production' and event == 'emergency.read-failed'
 | summarize failures = count()
 | project rule = 'Emergency control unavailable', hit = iff(failures > 0, 1, 0)),
