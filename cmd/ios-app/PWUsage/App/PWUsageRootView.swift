@@ -141,7 +141,8 @@ struct PWUsageRootView: View {
             AccountSignInView(
                 model: makeEmailCodeModel(.signIn, api: api),
                 passkeys: model.passkeyService(api: api),
-                passkeysAvailable: passkeysAvailable
+                passkeysAvailable: passkeysAvailable,
+                message: model.signInMessage
             )
         case .confirmEmail:
             ConfirmEmailView(

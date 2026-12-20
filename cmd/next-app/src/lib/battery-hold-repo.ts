@@ -69,19 +69,28 @@ export const RESERVE_CHECK_SUPERSEDED = `EXISTS (
 export class BatteryHoldRepo {
   async claimReserveChecks(): Promise<ReserveCheck[]> {
     const { rows } = await pool.query<ReserveCheck>(`
-      WITH due AS (
-        SELECT h.id, (h.status = 'active' AND h.restore_attempted_at IS NOT NULL) OR ${RESERVE_CHECK_SUPERSEDED} AS obsolete FROM "BatteryHold" h
-        WHERE h.verify_due_at <= now() ORDER BY h.verify_due_at, h.id
+      WITH obsolete AS (
+        SELECT h.id FROM "BatteryHold" h
+        WHERE h.verify_due_at <= now()
+          AND ((h.status = 'active' AND h.restore_attempted_at IS NOT NULL) OR ${RESERVE_CHECK_SUPERSEDED})
+        FOR UPDATE OF h SKIP LOCKED
+      ), cleared AS (
+        UPDATE "BatteryHold" h SET verify_due_at = NULL, verify_owner = NULL
+        FROM obsolete WHERE h.id = obsolete.id
+      ), due AS (
+        SELECT h.id FROM "BatteryHold" h
+        WHERE h.verify_due_at <= now()
+          AND NOT ((h.status = 'active' AND h.restore_attempted_at IS NOT NULL) OR ${RESERVE_CHECK_SUPERSEDED})
+        ORDER BY h.verify_due_at, h.id
         LIMIT 3 FOR UPDATE OF h SKIP LOCKED
-      ), claimed AS (
-        UPDATE "BatteryHold" h SET
-          verify_due_at = CASE WHEN NOT due.obsolete THEN now() + interval '1 minute' END,
-          verify_owner = CASE WHEN NOT due.obsolete THEN gen_random_uuid() END
-        FROM due WHERE h.id = due.id
-        RETURNING h.id::text, h.site_id, h.status, h.verify_owner AS owner,
-          h.verify_attempts + 1 AS attempt,
-          CASE WHEN h.status = 'active' THEN h.target_reserve ELSE h.original_reserve END AS expected
-      ) SELECT * FROM claimed WHERE owner IS NOT NULL
+      )
+      UPDATE "BatteryHold" h SET
+        verify_due_at = now() + interval '1 minute',
+        verify_owner = gen_random_uuid()
+      FROM due WHERE h.id = due.id
+      RETURNING h.id::text, h.site_id, h.status, h.verify_owner AS owner,
+        h.verify_attempts + 1 AS attempt,
+        CASE WHEN h.status = 'active' THEN h.target_reserve ELSE h.original_reserve END AS expected
     `);
     return rows;
   }
