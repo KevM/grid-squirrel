@@ -174,6 +174,19 @@ describe('site jobs API routes', () => {
         expect(deleteMock).toHaveBeenCalledWith('s1', 'j1');
     });
 
+    it.each(['create', 'duplicate'])('returns success after committed car %s even if calendar sync fails', async action => {
+        const car = { id: 'car', kind: 'car' };
+        createMock.mockResolvedValue(car);
+        duplicateMock.mockResolvedValue([car]);
+        syncHookMock.mockRejectedValueOnce(new Error('offline'));
+        const response = await POST(new NextRequest('https://example.test/api/site/s1/jobs', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(action === 'create' ? car : { duplicateFromId: 'car' }),
+        }), { params: Promise.resolve({ id: 's1' }) });
+        expect(response.status).toBe(201);
+        expect(syncHookMock).toHaveBeenCalledTimes(1);
+    });
+
     it('invalidates shared calendar attribution when duplicating a car', async () => {
         duplicateMock.mockResolvedValue([{ id: 'car', kind: 'car' }, { id: 'copy', kind: 'car' }]);
         const response = await POST(new NextRequest('https://example.test/api/site/s1/jobs', {
