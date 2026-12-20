@@ -29,8 +29,8 @@ As of 2026-12-20, [Tesla credentials](Authentication.md#two-tesla-apps) are sepa
 - [x] Register the Dev app in North America and Europe. Verify beta sign-in, site discovery and the eight-hour token expiry after reconnect (#665).
 - [ ] **Verify automatic Tesla refresh on beta.** The Dev database refresh cleared the test connection. Reconnect and confirm the expiry advances without another sign-in before the next database copy. The simulated 401 retry passed (#665).
 - [x] Partner registration for `tesla:gridsquirrel` on `gridsquirrel.app`, `na` and `eu`: done 2026-12-15 (register 200; the lookup still answers 403). To serve the key, `gridsquirrel.app` is a proxied CNAME to Vercel and the Cloudflare redirect rule skips `/.well-known/appspecific/` and `/.well-known/acme-challenge/`; every other path still 302s to `pwusage.fm.rodeo`.
-- [ ] At launch, flip production `TESLA_CONSENT_APP=tesla:gridsquirrel` with the domain move below. The production login origin follows it (`DesignDecisions.md`). Until then production stays on `tesla:pwusage`.
-- [ ] Retire the old app once no `connection_client = 'tesla:pwusage'` users remain (or the rest are told to reconnect); remove its env vars and key afterwards.
+- [ ] **At the domain launch**, set production `TESLA_CONSENT_APP=tesla:gridsquirrel` as planned in the [auth migration](docs/superpowers/specs/2026-12-14-accounts-email-passkeys-design.md#tesla-two-apps-lazy-migration). New Tesla connections and reconnects then use Grid Squirrel. Existing connections keep refreshing through PWUsage until users reconnect.
+- [ ] **After launch**, count remaining `connection_client = 'tesla:pwusage'` connections and notify anyone who still needs to reconnect before retiring PWUsage. Then remove its credentials and public key.
 
 ## Domain move (piece 4b, 2026-12-15)
 
