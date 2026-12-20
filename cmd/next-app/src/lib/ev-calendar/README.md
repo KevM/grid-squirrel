@@ -5,6 +5,8 @@ Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC e
 
 The [emergency calendar switch](../../../../../docs/operations/incident-response.md#emergency-controls) returns `paused` before new syncs, including forced refreshes. Transient map requests return no stops while paused. Map coordinates live only during the request. Recheck current trips after geocoding.
 
+Shared car changes invalidate upcoming energy estimates for all owners and reject in-flight plans. Only the editor’s feeds refresh immediately. Other owners replan on their next sync, even if their calendar provider has no new events.
+
 ## Pipeline
 
 `calendar-sync-service.ts` syncs the connecting member’s calendars together (`syncSiteCalendars`), with

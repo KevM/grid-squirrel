@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const {
     recordSocMock,
     latestSocMock,
+    invalidateMock,
     hasSubscriptionsMock,
     pruneFinishedTripsMock,
     syncSiteCalendarsMock,
 } = vi.hoisted(() => ({
     recordSocMock: vi.fn(),
     latestSocMock: vi.fn(),
+    invalidateMock: vi.fn(),
     hasSubscriptionsMock: vi.fn(),
     pruneFinishedTripsMock: vi.fn(),
     syncSiteCalendarsMock: vi.fn(),
@@ -27,6 +29,7 @@ vi.mock('./vehicle-soc-repo', async () => {
 
 vi.mock('./ev-calendar-repo', () => ({
     EvCalendarRepo: class {
+        invalidateCarForecasts = invalidateMock;
         hasSubscriptions = hasSubscriptionsMock;
         pruneFinishedTrips = pruneFinishedTripsMock;
     },
@@ -109,6 +112,8 @@ describe('syncEvCalendarAfterJobChange', () => {
             patch: { carSettings: updated.carSettings },
         });
 
+        expect(invalidateMock).toHaveBeenCalledWith('site-1', expect.any(Date));
+        expect(invalidateMock.mock.invocationCallOrder[0]).toBeLessThan(syncSiteCalendarsMock.mock.invocationCallOrder[0]);
         expect(syncSiteCalendarsMock).toHaveBeenCalledWith('site-1', { memberId: 'u1' }, { force: true });
     });
 

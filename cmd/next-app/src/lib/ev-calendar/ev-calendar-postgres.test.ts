@@ -99,6 +99,24 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         `);
     });
 
+    it('invalidates future estimates for both owners and rejects in-flight stale plans', async () => {
+        const other = new EvCalendarRepo(pool, undefined, 'u2');
+        const first = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        const second = await other.createSubscription('s1', { url: 'https://b.example/x.ics', label: 'B', createdByUserId: 'u2' });
+        await replace('s1', first.id, [planned('one')]);
+        await replace('s1', second.id, [planned('two', { chainOverride: true })]);
+        await pool.query('UPDATE "SiteCalendarSubscription" SET last_parsed_at = now()');
+        const prior = await repo.forecastBasis('s1');
+        const now = new Date('2026-12-07T00:00:00Z');
+        await repo.invalidateCarForecasts('s1', now);
+        for (const owner of [repo, other]) {
+            expect((await owner.listSubscriptions('s1'))[0].lastParsedAt).toBeNull();
+            expect((await owner.listTripForecasts('s1', undefined, now)).length).toBe(0);
+        }
+        expect((await repo.forecastBasis('s1')).chainOverrides?.size).toBe(1);
+        expect((await repo.forecastBasis('s1')).calendars === prior.calendars).toBe(false);
+    });
+
     it('enables RLS and grants only service_role on every new table', async () => {
         for (const table of TABLES) {
             const rls = await pool.query<{ rowsecurity: boolean }>(
