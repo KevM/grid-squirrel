@@ -94,11 +94,28 @@ export class AccountDeletionRepo {
             // The status transition schedules readback in the same transaction. A prior
             // start confirmation cannot stand in for the restore. Historical holds
             // predating verification have neither a scheduled check nor an outcome.
+            // Exhausted checks only retry within 24 hours and while the site still has
+            // a usable Tesla grant, so an old manual reserve change or disconnected
+            // Tesla account cannot permanently block account deletion.
             if (sitesNeedingRestore.length > 0) {
                 const pending = await client.query<{ id: string }>(`
                     SELECT h.id FROM "BatteryHold" h
                     WHERE h.site_id = ANY($1::text[]) AND h.status = 'restored'
-                      AND (h.verify_due_at IS NOT NULL OR h.verify_attempts > 0 OR h.verify_result IS NOT NULL)
+                      AND (
+                        h.verify_due_at IS NOT NULL
+                        OR (
+                          (h.verify_attempts > 0 OR h.verify_result IS NOT NULL)
+                          AND h.restored_at >= now() - interval '24 hours'
+                          AND EXISTS (
+                            SELECT 1 FROM "SiteMember" m JOIN "User" u ON u.id = m.user_id
+                            WHERE m.site_id = h.site_id AND u.is_active = true
+                              AND NULLIF(u.refresh_token, '') IS NOT NULL
+                              AND u.auth_status IS DISTINCT FROM 'revoked'
+                              AND u.tesla_refresh_state IS DISTINCT FROM 'uncertain'
+                              AND u.tesla_refresh_state IS DISTINCT FROM 'reconnect_required'
+                          )
+                        )
+                      )
                       AND h.verify_result IS DISTINCT FROM 'confirmed'
                       AND NOT ${RESERVE_CHECK_SUPERSEDED}
                     ORDER BY h.id FOR UPDATE OF h

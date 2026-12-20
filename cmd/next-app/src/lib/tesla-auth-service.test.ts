@@ -3072,4 +3072,38 @@ describe('Tesla app of the login attempt', () => {
         expect(posted).toMatchObject({ client_id: 'old-id', client_secret: 'old-secret' });
         expect(mockUserRepo.upsertOnTeslaAuth).toHaveBeenCalledWith(expect.objectContaining({ connectionClient: 'tesla:pwusage' }));
     });
+
+    it('aborts before persisting tokens or importing sites when beforePersist returns false', async () => {
+        const service = new TeslaAuthService({
+            userRepo: mockUserRepo as unknown as UserRepo,
+            siteRepo: mockSiteRepo as unknown as SiteRepo,
+            teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
+            teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
+            tokenExchange: vi.fn().mockResolvedValue({
+                access_token: 'new-access',
+                refresh_token: 'new-refresh',
+                id_token: 'id-token',
+                expires_in: 3600,
+            }),
+            verifyIdToken: vi.fn().mockResolvedValue({ sub: 'sub-existing', nonce: 'good-nonce' }),
+        });
+        mockTeslaClient.getUserInfo.mockResolvedValue({ email: 'existing@example.com' });
+        mockUserRepo.getByTeslaSubject.mockResolvedValue({ id: 'user-existing', tesla_subject: 'sub-existing' });
+        mockUserRepo.getById.mockResolvedValue({ id: 'user-existing', roles: [] });
+
+        const beforePersist = vi.fn().mockResolvedValue(false);
+        const result = await service.handleTeslaCallback({
+            code: 'code',
+            state: 's',
+            savedState: 's',
+            savedNonce: 'good-nonce',
+            callbackUrl: 'http://localhost/callback',
+            beforePersist,
+        });
+
+        expect(result).toEqual({ status: 'refused', userId: 'user-existing' });
+        expect(beforePersist).toHaveBeenCalledWith({ userId: 'user-existing', accountExists: true });
+        expect(mockUserRepo.upsertOnTeslaAuth).not.toHaveBeenCalled();
+        expect(mockTeslaClient.getProducts).not.toHaveBeenCalled();
+    });
 });
