@@ -71,7 +71,8 @@ extension PWUsageAppModel {
         do {
             let sites = try await backgroundAPI.fetchSites()
             guard isCurrent() else { return false }
-            guard sites.contains(where: { $0.id == siteID }) else {
+            let authorized = Set(sites.map(\.id))
+            guard authorized.contains(siteID), offlineAccess?.siteIDs.isSubset(of: authorized) != false else {
                 if offlineAccess != nil {
                     discardHome()
                     await finishHomeCleanup()

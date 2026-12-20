@@ -143,13 +143,19 @@ extension PWUsageAppModel {
     func retrySolarCleanup(generation: Int) async {
         guard solarCleanupPending else { return }
         do {
-            try await solarSessionCleanup.signOut()
+            try await HomeCleanup(
+                clearWidgets: { self.clearSharedHome() },
+                endActivities: { await self.liveActivities?.sessionInvalidated() },
+                clearNotifications: { await EvChargeNotificationScheduler.shared.clearAllNotifications() },
+                clearHistory: { try await self.solarSessionCleanup.signOut() }
+            ).run()
             guard generation == siteInstallGeneration else { return }
             solarCleanupPending = false
+            signInMessage = nil
             userDefaults.removeObject(forKey: Self.cleanupKey)
         } catch {
             guard generation == siteInstallGeneration else { return }
-            signInMessage = "Could not clear local solar forecast data. Try again."
+            signInMessage = "Could not clear saved home data. Try again."
         }
     }
 

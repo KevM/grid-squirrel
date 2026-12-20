@@ -6,6 +6,7 @@ import WidgetKit
 /// App Group file persistence for `SiteStoreSnapshot`, shared by the iOS app and widgets.
 struct SiteStoreFile: Sendable {
     let fileURL: URL
+    var accessFile: OfflineAccessFile { OfflineAccessFile(url: fileURL.appendingPathExtension("access")) }
 
     static func persistent(apiOrigin: URL, fileManager: FileManager = .default) -> SiteStoreFile {
         let key = SHA256.hash(data: Data(apiOrigin.absoluteString.utf8))
@@ -88,6 +89,11 @@ final class SiteStore {
 
     func metadata(siteID: String) -> SiteStoreSnapshot.Metadata? {
         snapshot.entries[siteID]?.metadata
+    }
+
+    func latestSavedReading(siteID: String) -> Date? {
+        [today(siteID: siteID)?.savedAt, power(siteID: siteID)?.savedAt,
+         bill(siteID: siteID)?.savedAt].compactMap(\.self).max()
     }
 
     func today(siteID: String) -> SiteStoreSnapshot.TodayRecord? {
@@ -207,6 +213,11 @@ final class SiteStore {
         solarForecastBySite[siteID] = intervals
         guard widgetSiteID == siteID else { return }
         publishWidget()
+    }
+
+    var hasSavedFiles: Bool {
+        [file.fileURL, accessFile.url, widgetStore?.fileURL, widgetStore?.refreshFileURL]
+            .compactMap(\.self).contains { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     func persistSnapshot() {

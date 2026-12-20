@@ -41,7 +41,7 @@ extension PWUsageAppModelTests {
         try #require(model.signInMessage == nil)
         await model.signOut()
 
-        #expect(model.signInMessage?.contains("Could not clear local solar forecast data") == true)
+        #expect(model.signInMessage?.contains("Could not clear saved home data") == true)
         #expect(model.screenState == .signedOut)
     }
 
@@ -72,7 +72,7 @@ extension PWUsageAppModelTests {
         #expect(gate.runs == 2)
         #expect(model.screenState == .unavailable)
         #expect(model.coordinator == nil)
-        #expect(model.signInMessage?.contains("Could not clear local solar forecast data") == true)
+        #expect(model.signInMessage?.contains("Could not clear saved home data") == true)
 
         gate.shouldFail = false
         await model.installAuthorizedSites([site], generation: model.claimSiteInstall())
