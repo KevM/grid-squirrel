@@ -2,6 +2,8 @@
 
 Grid Squirrel (code name PWUsage).
 
+On /support, Preview diagnostics reads the browser family and browser-reported online status locally. It makes no connectivity probe. Cancel clears the preview. Copy diagnostics writes only the displayed text to the clipboard. Grid Squirrel does not save or send the report.
+
 This application helps you track your Powerwall usage and monitor your energy production and consumption. The main goal is for users who have time of use (TOU) rates and want to optimize their energy usage. 
 
 For authentication alerts and independent uptime checks see the [observability runbook](../../docs/operations/observability.md#auth-abuse-and-production-health).
