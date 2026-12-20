@@ -30,6 +30,8 @@ function parseTokenErrorCode(body: string): TeslaOAuthErrorCode | null {
 interface RefreshedTokens {
     access_token: string;
     refresh_token: string;
+    /** Unix milliseconds, when the exchange supplies a usable lifetime. */
+    tokenExpiresAt?: number;
 }
 
 export type { RefreshedTokens };
@@ -112,8 +114,13 @@ export async function refreshAccessToken(refreshToken: string, app: TeslaAppId, 
         const expiresIn = (payload as Record<string, unknown>).expires_in;
         const expiryMs = typeof expiresIn === 'number' && Number.isFinite(expiresIn) && expiresIn >= 0
             ? Date.now() + expiresIn * 1000 : NaN;
-        const expiry = Number.isFinite(expiryMs) && expiryMs <= 8640000000000000
-            ? { accessExpiresInSeconds: expiresIn, accessExpiresAt: new Date(expiryMs).toISOString() } : {};
+        // Keep the rotated grant even when Tesla omits or malforms the lifetime.
+        if (Number.isFinite(expiryMs) && expiryMs <= 8640000000000000) {
+            next.tokenExpiresAt = Math.trunc(expiryMs);
+        }
+        const expiry = next.tokenExpiresAt === undefined ? {} : {
+            accessExpiresInSeconds: expiresIn, accessExpiresAt: new Date(next.tokenExpiresAt).toISOString(),
+        };
         logEvent('info', 'tesla.refresh.credentials-parsed', { ...context, host, durationMs: Date.now() - startedAt, ...expiry });
         return next;
     } catch (error) {

@@ -297,7 +297,10 @@ missing value never falls back to the other column.
 - **Refresh.** A refresh uses the credentials of the app in the row's
   `connection_client`, never the current consent app, because a refresh token only
   works with the client that issued it. A `TeslaClient` without a refresh lease
-  handler does not refresh at all.
+  handler does not refresh at all. Login, reconnect and refresh save
+  `token_expires_at` (Unix milliseconds) with the access token. A rotation
+  without a usable lifetime clears the old expiry. Fleet HTTP 401 still
+  triggers the automatic refresh and one retry.
 - **Production flip.** Production `TESLA_CONSENT_APP=tesla:gridsquirrel` ships
   together with the canonical-origin move to `gridsquirrel.app` (launch plan), never
   alone: `teslaLoginBaseUrl()` always sends production callbacks to the old origin,
