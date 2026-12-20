@@ -19,7 +19,7 @@ export BATTERY_HOLD_TEST_SOCKET="$hold_socket"
 # The APNs timeout test measures monitor latency while delivery is blocked.
 # Keep unrelated migration and query load out of that timing window.
 npm test -- --run src/lib/battery-hold-activity-delivery-postgres.test.ts "$@"
-npm test -- --run src/lib/battery-hold-postgres.test.ts src/lib/battery-hold-activity-postgres.test.ts \
+npm test -- --run src/lib/emergency-rehearsal-postgres.test.ts src/lib/battery-hold-postgres.test.ts src/lib/battery-hold-activity-postgres.test.ts \
   scripts/credential-boundaries.test.ts src/lib/battery-hold-cron-postgres.test.ts src/lib/battery-hold-activity-test-db.test.ts src/lib/account-deletion-postgres.test.ts \
   src/lib/tariff-timeline-repo-postgres.test.ts src/lib/tariff-selection-audit-postgres.test.ts \
   src/lib/tesla-tariff-sync-repo-postgres.test.ts src/lib/tesla-tariff-sync-postgres.test.ts \

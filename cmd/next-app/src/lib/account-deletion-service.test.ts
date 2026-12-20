@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+    currentUser: vi.fn(),
     invalidateCache: vi.fn(),
     repairConnection: vi.fn(),
     createClient: vi.fn(),
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     sweep: vi.fn(),
 }));
 
+vi.mock('./auth-checks', () => ({ getCurrentUser: mocks.currentUser }));
 vi.mock('./site-repo', () => ({
     SiteRepo: class {
         invalidateCache = mocks.invalidateCache;
@@ -42,8 +44,12 @@ vi.mock('./history-archive/post-delete-sweep', () => ({ sweepAfterDeletion: mock
 vi.mock('./observability', () => ({
     accountFingerprint: (userId: string) => `hash-of-${userId}`,
     logEvent: mocks.logEvent,
+    observeRoute: (_path: string, handler: unknown) => handler,
 }));
 
+import { NextRequest } from 'next/server';
+import { DELETE } from '@/app/api/user/route';
+import { requestAccountDeletion } from './account-deletion-request';
 import { ActiveBatterySaverError } from './account-deletion-repo';
 import { deleteAccount, getAccountDeletionSites } from './account-deletion-service';
 
@@ -57,6 +63,70 @@ describe('account deletion service', () => {
         mocks.createMemberClient.mockResolvedValue(null);
         mocks.repoDelete.mockResolvedValue({ deletedSiteIds: ['site-1'], survivingSiteIds: [] });
         mocks.repairConnection.mockResolvedValue(null);
+    });
+
+    function submit(body: unknown = { confirm: 'DELETE' }) {
+        return DELETE(new NextRequest('https://example.test/api/user', {
+            method: 'DELETE', body: JSON.stringify(body),
+        }));
+    }
+
+    it('rejects an expired session and an older whole-home request before any restore', async () => {
+        mocks.currentUser.mockResolvedValueOnce(null).mockResolvedValue({ id: 'user-1' });
+        expect((await submit()).status).toBe(401);
+        expect((await submit({ confirm: 'DELETE', deleteSiteIds: ['shared'] })).status).toBe(400);
+        expect(mocks.getSitesForDeletion.mock.calls.length).toBe(0);
+        expect(mocks.restoreBattery.mock.calls.length).toBe(0);
+        expect(mocks.repoDelete.mock.calls.length).toBe(0);
+    });
+
+    it('accepts an older empty selection and leaves a usable shared home running', async () => {
+        mocks.currentUser.mockResolvedValue({ id: 'user-1' });
+        mocks.getSitesForDeletion.mockResolvedValue([{
+            id: 'shared', shared: true, hasOtherUsableMember: true, activeHoldOriginalReserve: 20,
+        }]);
+        mocks.repoDelete.mockResolvedValue({ deletedSiteIds: [], survivingSiteIds: ['shared'] });
+        const response = await submit({ confirm: 'DELETE', deleteSiteIds: [] });
+        expect(response.status).toBe(200);
+        expect((await response.json()).archive === 'not_needed').toBe(true);
+        expect(mocks.restoreBattery.mock.calls.length).toBe(0);
+        expect(mocks.repairConnection.mock.calls.length).toBe(1);
+        expect(mocks.sweep.mock.calls.length).toBe(0);
+    });
+
+    it.each([false, true])('keeps the session until confirmed recovery, shared=%s', async shared => {
+        mocks.currentUser.mockResolvedValue({ id: 'user-1' });
+        mocks.getSitesForDeletion.mockResolvedValue([{
+            id: 'home', shared, hasOtherUsableMember: false, activeHoldOriginalReserve: 20,
+        }]);
+        mocks.restoreBattery.mockResolvedValueOnce({ status: 'error' }).mockResolvedValue({ status: 'ok' });
+        mocks.repoDelete.mockResolvedValueOnce('awaiting_readback').mockResolvedValue({
+            deletedSiteIds: shared ? [] : ['home'], survivingSiteIds: shared ? ['home'] : [],
+        });
+
+        for (const attempts of [0, 1]) {
+            const response = await submit();
+            expect(response.status).toBe(409);
+            expect(response.headers.has('set-cookie')).toBe(false);
+            expect((await response.json()).code === 'BATTERY_SAVER_PENDING').toBe(true);
+            expect(mocks.repoDelete.mock.calls.length).toBe(attempts);
+            expect(mocks.invalidateCache.mock.calls.length + mocks.sweep.mock.calls.length
+                + mocks.repairConnection.mock.calls.length).toBe(0);
+        }
+
+        mocks.getSitesForDeletion.mockResolvedValue([{ id: 'home', shared, activeHoldOriginalReserve: null }]);
+        let cleared = false;
+        const result = await requestAccountDeletion(async (_url, init) => {
+            const response = await submit(JSON.parse(String(init?.body)));
+            cleared = response.cookies.get('site_auth')?.maxAge === 0;
+            return response;
+        });
+        expect(cleared).toBe(true);
+        expect(result.ok && result.archive).toBe(shared ? 'not_needed' : 'pending');
+        expect(mocks.restoreBattery.mock.calls.length).toBe(2);
+        expect(mocks.invalidateCache.mock.calls.length).toBe(1);
+        expect(mocks.repairConnection.mock.calls.length).toBe(shared ? 1 : 0);
+        expect(mocks.sweep.mock.calls.length).toBe(shared ? 0 : 1);
     });
 
     it('sweeps freed archive objects after the delete commits, not when nothing was deleted', async () => {

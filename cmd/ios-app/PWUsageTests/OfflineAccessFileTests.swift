@@ -23,4 +23,26 @@ struct OfflineAccessFileTests {
         file.clear()
         #expect(file.read() == nil)
     }
+
+    @Test("Restoring stale cache bytes after cleanup cannot reopen a revoked home")
+    func cleanupAndRecovery() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("access")
+        let file = OfflineAccessFile(url: url)
+        let start = Date(timeIntervalSince1970: 1700000000)
+        let old = OfflineAccess(scope: "first", siteIDs: ["shared", "private"], verifiedAt: start)
+        file.save(old)
+        let cached = try Data(contentsOf: url)
+        file.clear()
+        try cached.write(to: url, options: .atomic)
+
+        let relaunched = OfflineAccessFile(url: url)
+        #expect(relaunched.read() == nil)
+        let now = start.addingTimeInterval(60)
+        relaunched.save(OfflineAccess(scope: "second", siteIDs: ["shared"], verifiedAt: now))
+        file.revoke(old)
+        #expect(file.read()?.permits("shared", at: now) == true)
+        #expect(file.read()?.permits("private", at: now) == false)
+    }
 }
