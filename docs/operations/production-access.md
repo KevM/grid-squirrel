@@ -1,0 +1,68 @@
+# Production access and infrastructure evidence
+
+**HOLD · All owner checks are unverified.** Use this worksheet for C1 of
+[launch verification](launch-verification.md), with B6 for recovery and C5 for alerts.
+It grants no access or change approval. The release owner keeps registration limited
+until the [readiness plan](../plans/production-readiness.md) gates pass.
+
+## What the repository establishes
+
+| Source | Evidence and boundary |
+| --- | --- |
+| [CI](../../.github/workflows/ci.yml) | Defines Run Tests and Build App, conditional backup and migration on main, and separate preview deployment and Prod → Dev verification jobs. Some jobs skip documentation changes. Workflow conditions cannot establish effective branch rules or who can run privileged code. |
+| [Dependabot](../../.github/dependabot.yml) | Schedules weekly npm and GitHub Actions updates. This does not establish vulnerability alerts, secret scanning or notification delivery. |
+| [Application connections](../dev-database-copy.md#application-connections) and [authentication isolation](../../Authentication.md#authentication-key-isolation) | Describe local Development, marked Dev for Preview, separate Production and distinct signing scopes. Pool checks exclude independent clients, dumps and migrations. Current deployment bindings remain unknown. |
+| [Database backups](../database-backups.md#what-runs) and [recovery gates](recovery-rehearsal.md#owner-only-recovery-gates) | Describe private daily and pre-migration backups and an isolated rehearsal. Neither proves current permissions, point-in-time coverage or measured recovery. |
+| [Pilot monitoring](pilot-monitoring.md) and [launch verification](launch-verification.md) | Specify independent checks and escalation. Prior drills in the readiness plan cannot confirm current recipients, fallback access or delivery. |
+
+## Owner-only verification
+
+Security coordinates the access review. Assign a primary and backup privately for
+each row. Apply **P1, P2, P5 and P9 to every row** and record each environment
+separately. The last column identifies the authority to check and the outcome to
+record alongside the general checks. These are acceptance criteria for review.
+
+| Service | Accountable owner | Scope and required outcome |
+| --- | --- | --- |
+| GitHub and Actions | Repository maintainer | Only approved roles can change rules, workflows and release environments. Untrusted changes cannot grant themselves production access. |
+| Vercel | Hosting owner | Production deployment, rollback and alias changes require release authority. Preview contributors cannot promote themselves. |
+| Registrar and DNS | Domain owner | Registration, delegation and production record changes are restricted. Beta changes cannot redirect production. |
+| Supabase and private Blob storage | Database owner | Runtime, migration, backup, retention and restore rights match separate duties. Verify P6–P7. |
+| Tesla | Integration owner | Partner administration and production callback changes are restricted. Beta uses its intended registration and cannot authorize production changes. |
+| Email and inbound support | Mail owner | Sender administration, webhook changes and mailbox access are limited by duty. Beta delivery stays restricted even with shared quota. |
+| Apple Developer and App Store Connect | iOS release owner | Signing, app association, tester management and release rights match duties. Test builds target the intended service. |
+| Axiom, external uptime and status | Operations | Log access, routing, muting and publishing are restricted. Responders retain independent access during failure. Verify P8. |
+
+| Check | Owner | Accept only when | Sanitized evidence |
+| --- | --- | --- | --- |
+| P1 · MFA | Security and service owner | Every privileged human path including direct, federated and emergency access enforces MFA. No unreviewed bypass remains. | Covered / total privileged users, enforcement result and bypass count |
+| P2 · Least privilege | Service owner | Human, automation and integration grants match approved duties. Remove stale or unexplained access and independently confirm revocation. Ordinary roles lack administrative rights. | Role classes, reviewed count, excess grants remaining and denial result |
+| P3 · Protected branches | Repository maintainer | Effective rules cover main and any release branches. Require reviewed pull requests and applicable passing checks. Verify failed checks block merge, skipped jobs match intended scope, and direct pushes, force pushes, deletion and bypass are restricted to approved exceptions. | Branch class, required check names, blocked outcomes and reviewed exception count |
+| P4 · Scanning and alerts | Security and repository maintainer | Verify secret scanning coverage and push protection where supported, dependency alerts for shipped ecosystems, private routing, receipt and triage ownership. Review exclusions and unresolved critical alerts. Require reviewed equivalent coverage for any unsupported control. | Separate coverage, last successful signal, receipt and outstanding critical count per control |
+| P5 · Environment separation | Engineering and service owner | Confirm effective project, origin, data target and privilege boundaries for Development, Preview and Production. Verify Dev marker where required and independent target checks outside pools. Confirm production access is denied to ordinary preview code, including during PR verification. Review privileged Prod → Dev execution, approvals and scrub boundary separately. Verify obsolete previews are retired or isolated. | Environment class, expected versus observed target class, denial, scrub and retirement outcomes |
+| P6 · Backup permissions | Database and storage owners | Confirm private storage, authorized backup reads from source and writes to storage, restricted retention and deletion, and explicit restore approval. Public, preview and ordinary app roles cannot retrieve backups or restore. Verify any bundled excess rights are constrained and reviewed. | Allowed and denied operations by role class, privacy result and latest successful backup age |
+| P7 · Restore readiness | Operations and independent reviewer | Agree targets and verify actual point-in-time coverage. Pass B6 in isolation with synthetic data, blocked egress, reconciled deletions and revocations, all seven controls verified, zero unresolved or replayed commands and verified disposal. Both measured gaps meet agreed targets. | Coverage window, agreed and measured data loss and recovery time, unresolved and replay counts, disposal verdict |
+| P8 · Independent alerts | Operations and support | Pass C5 with exactly three existing Axiom monitors. Verify five-minute external home, health and sign-in coverage. On a disposable target confirm outage and recovery receipt over email and Discord, backup escalation and a route independent of the failed provider. Verify fallback status access during DNS failure. | Monitor count, coverage by host role, trigger and clear receipt times per channel, backup acknowledgement and fallback result |
+| P9 · Recovery access | Service owner and backup responder | Demonstrate approved recovery without the primary device or an unavailable dependency. Verify identity checks, required access, audit trail, MFA continuity and removal of temporary access. | Scenario, elapsed time, backup role, access regained and cleanup verdict |
+| P10 · Rotation handoff | Credential owner and release owner | Obtain separate attestation of isolated test rotation, replacement accepted and prior test access rejected, plus disposition of shared access, older checkouts, signing changes and sign-in notice under C1. | Test outcome, disposition status, notice readiness and remaining blockers only |
+
+One hour of data loss and four hours to restore are proposals. Daily completion
+alone cannot establish either target. Use the [measurement record](recovery-rehearsal.md#measurement-record).
+Keep credential review and historical cleanup with the credential owner. Do not
+collect values, inventories or historical copies here.
+
+## Private decision record
+
+Copy one row per check and service into the private release record. Use existing
+approved evidence or separately authorized owner drills only. Never exercise real
+Tesla commands. Exclude identities, contacts, settings, raw output, screenshots,
+customer data and incident details.
+
+| Check / service / environment / build | UTC / owner / reviewer | Expected / observed summary | Result | Gap / owner / due UTC / retest |
+| --- | --- | --- | --- | --- |
+| P1 / hosting / production / candidate | Pending | MFA coverage pending | Unverified | Hosting owner to supply evidence |
+
+Missing evidence, uncertain scope or a failed expectation keeps the release on
+**HOLD**. Record the gap privately and repeat affected checks after changes.
+Security and operations require independent review before recommending PASS to
+the release owner. Passing this worksheet alone does not authorize cutover.
