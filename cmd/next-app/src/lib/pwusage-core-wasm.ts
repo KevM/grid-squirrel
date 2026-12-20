@@ -104,16 +104,24 @@ async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
         throw new Error('pwusage-core.wasm not found on disk and no VERCEL_URL or NEXT_PUBLIC_APP_URL is configured');
     }
     const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-    const headers: Record<string, string> = bypassSecret
-        ? { 'x-vercel-protection-bypass': bypassSecret }
-        : {};
     const errors: string[] = [];
 
     for (const url of urls) {
         try {
-            const response = await fetch(url, { headers });
+            const headers: Record<string, string> = {};
+            if (bypassSecret && new URL(url).origin === `https://${process.env.VERCEL_URL}`) {
+                headers['x-vercel-protection-bypass'] = bypassSecret;
+            }
+            // Deployment protection can redirect to a login page that returns HTTP 200.
+            const response = await fetch(url, { headers, redirect: 'manual' });
             if (response.ok) {
-                return new Uint8Array(await response.arrayBuffer());
+                const bytes = new Uint8Array(await response.arrayBuffer());
+                // Check the magic number before committing to this origin. Compile only once.
+                if (bytes[0] === 0 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d) {
+                    return bytes;
+                }
+                errors.push(`${url} -> invalid Wasm header`);
+                continue;
             }
             errors.push(`${url} -> HTTP ${response.status}`);
         } catch (error: unknown) {
