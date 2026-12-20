@@ -178,7 +178,7 @@ export class TeslaTokenRepo {
         const encryptedAccess = encryptToken(next.access_token, 'access_token', userId);
         const encryptedRefresh = encryptToken(next.refresh_token, 'refresh_token', userId);
         const save = () => pool.query(`
-            UPDATE "User" SET access_token = $1, refresh_token = $2, refresh_token_fp = $7,
+            UPDATE "User" SET access_token = $1, refresh_token = $2, refresh_token_fp = $7, token_expires_at = $9,
                 tesla_credential_generation = tesla_credential_generation + 1,
                 tesla_refresh_state = 'ready', tesla_refresh_attempt_id = NULL,
                 auth_status = 'active', tesla_refresh_retry_after = 0,
@@ -186,7 +186,7 @@ export class TeslaTokenRepo {
             WHERE id = $3 AND ${grantMatches('$4', '$8')}
               AND tesla_credential_generation = $5 AND tesla_refresh_attempt_id = $6
         `, [encryptedAccess, encryptedRefresh, userId, tokenFingerprint(previousRefresh), generation, exchangeId,
-            tokenFingerprint(next.refresh_token), previousRefresh]);
+            tokenFingerprint(next.refresh_token), previousRefresh, next.tokenExpiresAt ?? null]);
         let lastError: unknown;
         for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
             try {

@@ -283,6 +283,49 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
         expect(await new UserRepo().getAuthState('owner')).toMatchObject({ isActive: true, sessionVersion });
     });
 
+    it('replaces a stale expiry when an existing account reconnects', async () => {
+        await pool.query('UPDATE "User" SET token_expires_at = 1');
+        const tokenExpiresAt = Date.now() + 3600000;
+        await new UserRepo().upsertOnTeslaAuth({
+            userId: 'owner', teslaSubject: 'owner', teslaEmail: null, accessToken: 'login-A',
+            refreshToken: 'login-R', tokenExpiresAt, connectionClient: 'tesla:gridsquirrel',
+        });
+        expect((await storedUser()).token_expires_at).toBe(String(tokenExpiresAt));
+    });
+
+    it('automatically rotates on a Fleet 401 and retries with the saved Grid Squirrel token', async () => {
+        await pool.query(`UPDATE "User" SET token_expires_at = 1, connection_client = 'tesla:gridsquirrel'`);
+        const realAuth = await vi.importActual<typeof import('./tesla-auth')>('./tesla-auth');
+        exchange.mockImplementation(realAuth.refreshAccessToken);
+        vi.stubEnv('VERCEL_ENV', 'preview');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_CLIENT_ID', 'dev-client');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_SECRET', 'dev-secret');
+        const fetchMock = vi.spyOn(globalThis, 'fetch')
+            .mockRejectedValue(new Error('Unexpected request'))
+            .mockResolvedValueOnce(new Response(null, { status: 401 }))
+            .mockResolvedValueOnce(Response.json({ ...rotated, expires_in: 3600 }))
+            .mockResolvedValueOnce(Response.json({ response: [] }));
+        const client = await createTeslaClientForUser('owner');
+        const before = Date.now();
+        await expect(client?.getProducts()).resolves.toEqual([]);
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        const [initial, grant, retry] = fetchMock.mock.calls;
+        expect(initial[1]?.headers).toMatchObject({ Authorization: 'Bearer access-A' });
+        expect(new URLSearchParams(String(grant[1]?.body)).get('client_id')).toBe('dev-client');
+        expect(retry[0]).toEqual(initial[0]);
+        expect(retry[1]?.headers).toMatchObject({ Authorization: 'Bearer access-B' });
+        const saved = await storedUser();
+        expect(saved).toMatchObject({ ...rotated, tesla_refresh_state: 'ready', is_refreshing: 0 });
+        expect(Number(saved.token_expires_at)).toBeGreaterThanOrEqual(before + 3600000);
+        expect(Number(saved.token_expires_at)).toBeLessThanOrEqual(Date.now() + 3600000);
+    });
+
+    it('clears the old expiry when Tesla rotates without a lifetime', async () => {
+        await pool.query('UPDATE "User" SET token_expires_at = 1');
+        await repo.getLockedUserRefreshHandler('owner').refreshHandler('refresh-A');
+        expect(await storedUser()).toMatchObject({ ...rotated, token_expires_at: null });
+    });
+
     it('OAuth replaces the credential generation without reactivating a suspended account', async () => {
         await pool.query(`UPDATE "User" SET is_active = false, tesla_refresh_state = 'uncertain'`);
         await new UserRepo().upsertOnTeslaAuth({ userId: 'owner', teslaSubject: 'owner', teslaEmail: null, accessToken: 'login-A', refreshToken: 'login-R', tokenExpiresAt: Date.now(), connectionClient: 'tesla:pwusage' });

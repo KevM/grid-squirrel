@@ -265,7 +265,7 @@ describe('UserRepo new commands', () => {
         const repo = new UserRepo();
         await repo.updateTokens('u1', 'newA', 'newR');
         const [sql, params] = queryMock.mock.calls[0];
-        expect(sql).toBe('UPDATE "User" SET access_token = $1, refresh_token = $2, refresh_token_fp = $4 WHERE id = $3');
+        expect(sql).toBe('UPDATE "User" SET access_token = $1, refresh_token = $2, refresh_token_fp = $4, token_expires_at = NULL WHERE id = $3');
         expect(decryptToken(params[0], 'access_token', 'u1')).toBe('newA');
         expect(decryptToken(params[1], 'refresh_token', 'u1')).toBe('newR');
         expect(isEncryptedToken(params[0]) && isEncryptedToken(params[1])).toBe(true);

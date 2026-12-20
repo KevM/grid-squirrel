@@ -262,7 +262,7 @@ export class UserRepo {
             await lockBatterySaverSites(client, userId, [], siteMembershipEnabled());
             await client.query(`
                 UPDATE "User" SET
-                    access_token = NULL, refresh_token = NULL, refresh_token_fp = NULL,
+                    access_token = NULL, refresh_token = NULL, refresh_token_fp = NULL, token_expires_at = NULL,
                     auth_status = 'revoked', tesla_refresh_state = 'reconnect_required',
                     tesla_refresh_attempt_id = NULL, is_refreshing = 0, refresh_lock_expires = 0,
                     tesla_credential_generation = tesla_credential_generation + 1,
@@ -377,6 +377,7 @@ export class UserRepo {
             ON CONFLICT (id) DO UPDATE SET
                 access_token = EXCLUDED.access_token,
                 refresh_token = EXCLUDED.refresh_token,
+                token_expires_at = EXCLUDED.token_expires_at,
                 refresh_token_fp = EXCLUDED.refresh_token_fp,
                 tesla_email = COALESCE(EXCLUDED.tesla_email, "User".tesla_email),
                 email = CASE WHEN "User".email_verified_at IS NULL THEN NULL ELSE "User".email END,
@@ -419,7 +420,7 @@ export class UserRepo {
 
     async updateTokens(userId: string, accessToken: string, refreshToken: string): Promise<void> {
         await pool.query(
-            'UPDATE "User" SET access_token = $1, refresh_token = $2, refresh_token_fp = $4 WHERE id = $3',
+            'UPDATE "User" SET access_token = $1, refresh_token = $2, refresh_token_fp = $4, token_expires_at = NULL WHERE id = $3',
             [encryptToken(accessToken, 'access_token', userId), encryptToken(refreshToken, 'refresh_token', userId), userId, tokenFingerprint(refreshToken)]
         );
     }
