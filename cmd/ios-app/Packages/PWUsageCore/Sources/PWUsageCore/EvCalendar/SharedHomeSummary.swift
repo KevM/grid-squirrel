@@ -16,4 +16,8 @@ public struct SharedHomeSummary: Codable, Equatable, Sendable {
     public let members: [String]
     public let integrations: [String]
     public let trips: [Trip]
+
+    public func updateDates(from now: Date) -> [Date] {
+        [now] + Set(trips.compactMap(\.departureDate).filter { $0 > now }).sorted()
+    }
 }

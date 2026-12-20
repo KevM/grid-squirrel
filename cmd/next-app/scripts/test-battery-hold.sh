@@ -25,4 +25,4 @@ npm test -- --run src/lib/emergency-rehearsal-postgres.test.ts src/lib/battery-h
   src/lib/tesla-tariff-sync-repo-postgres.test.ts src/lib/tesla-tariff-sync-postgres.test.ts \
   src/lib/history-onboarding-postgres.test.ts src/lib/solar-forecast-postgres.test.ts \
   src/lib/smart-shift-jobs-postgres.test.ts src/lib/trmnl-installation-postgres.test.ts src/lib/session-revocation-postgres.test.ts \
-  src/lib/ev-calendar/ev-calendar-postgres.test.ts "$@"
+  src/lib/shared-home-postgres.test.ts src/lib/ev-calendar/ev-calendar-postgres.test.ts "$@"

@@ -50,7 +50,7 @@ export async function startGrant(siteId: string, customerId: string, adminId: st
 }
 
 export async function listGrants(siteId: string) {
-    const result = await pool.query(`SELECT g.id AS "grantId", g.admin_id AS "adminId",
+    const result = await pool.query(`SELECT g.id AS "grantId",
         g.expires_at AS "expiresAt" FROM "SupportAccessGrant" g WHERE g.site_id = $1 AND ${active} AND ${eligible}`, [siteId]);
     return result.rows;
 }

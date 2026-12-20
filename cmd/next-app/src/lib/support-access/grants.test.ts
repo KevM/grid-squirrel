@@ -31,6 +31,7 @@ beforeEach(() => {
 
 it('lists only grants with an eligible administrator and customer', async () => {
     await listGrants('home');
+    expect(query.mock.calls[0][0].split('FROM')[0]).not.toMatch(/admin_id|customer_id|reason|\*/);
     expect(query.mock.calls[0][0]).toContain('ANY(a.roles)');
     expect(query.mock.calls[0][0]).toContain('c.is_active');
 });

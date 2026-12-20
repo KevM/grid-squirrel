@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import { SupportAccess } from './support-access';
 
-const grant = { grantId: 'example', adminId: 'helper', expiresAt: new Date(Date.now() + 3600000).toISOString() };
+const grant = { grantId: 'example', expiresAt: new Date(Date.now() + 3600000).toISOString() };
 const url = '/api/site/lake/support-access';
 
 afterEach(() => {
@@ -44,7 +44,7 @@ it('requires a separate confirmation, allows cancellation and refreshes after gr
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ adminId: 'helper', reason: 'Missing day', category: 'history_status' }),
     });
-    const revoke = await screen.findByRole('button', { name: /Revoke access for helper at Lake home/ });
+    const revoke = await screen.findByRole('button', { name: /Revoke access at Lake home expiring/ });
     expect(document.querySelector('time')?.dateTime).toBe(grant.expiresAt);
     request.mockResolvedValueOnce(new Response(null, { status: 204 })).mockResolvedValueOnce(Response.json([]));
     fireEvent.click(revoke);
