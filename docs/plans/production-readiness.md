@@ -56,7 +56,7 @@ The last three probes ran the matching application code locally against Dev. For
 - [ ] Verify fresh web and iOS sign-in and Tesla connection on beta and production. Review old previews and coordinate production signing key rotation with a sign-in notice.
 - [ ] Verify privileged MFA, least privilege, protected branches, secret scanning, dependency alerts and production isolation across source control, hosting, DNS, database, Tesla, email, Apple and logs. Rehearse recovery without the primary device and rotate a test secret.
 - [ ] Assign responders and run the [incident exercises](../operations/incident-response.md#practice-and-close). Verify a second alert route independent of the affected provider.
-- [ ] Agree recovery targets. Assess one hour of data loss and four hours to restore against actual point-in-time recovery coverage. Restore into isolation, reconcile deletions, revoked grants and pending commands before enabling jobs, and record elapsed time and data loss.
+- [ ] Measure the [owner-approved recovery targets](../operations/recovery-rehearsal.md#service-recovery-targets) against actual point-in-time recovery coverage. Restore into isolation, reconcile deletions, revoked grants and pending commands before enabling jobs, and record elapsed time and data loss.
 - [ ] Verify transactional email headroom against expected sign-ins, retries and shared beta usage. Test domain authentication, throttling, quota exhaustion, bounce handling and an independent alert using the [email guide](../operations/email.md).
 
 ### 3. Privacy and support · Support and release owner

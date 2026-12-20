@@ -118,8 +118,7 @@ real Tesla commands** in any phase. If read-only operation cannot be assured, st
   preview retirement and environment isolation across source control, hosting, DNS, database, Tesla,
   email, Apple and logs. Require evidence of recovery without the primary device, test rotation and the
   separate credential owner's disposition of shared credentials, older checkouts, signing changes and
-  sign-in notice. Confirm actual point-in-time coverage against agreed objectives and B6. One hour of
-  loss and four hours to restore are proposals. Daily backup success alone cannot establish coverage.
+  sign-in notice. Confirm actual point-in-time coverage against [service recovery targets](recovery-rehearsal.md#service-recovery-targets) and B6. Daily backup success alone cannot establish coverage.
 - [ ] **C2 · Email owner** —
   Verify [sender and delivery](email.md) authentication, current limits and fresh account-wide usage
   including beta and other senders. Budget for cohort sign-ins, retries and other mail in both windows.

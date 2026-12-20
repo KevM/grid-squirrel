@@ -46,7 +46,7 @@ backups into it. Test runtime measures only the simulation.
 1. Start the clock at disruption. Record detection and write freeze separately.
    Confirm actual point-in-time coverage, retention and the latest clean recoverable
    transaction. [Daily backups](../database-backups.md#what-runs) alone cannot
-   guarantee one hour of data loss. Agree objectives before scoring the exercise.
+   establish the [service recovery targets](#service-recovery-targets).
 2. Rehearse cold provisioning and [restore](../database-backups.md#restoring) in a
    disposable isolated target with synthetic data. Independently confirm the target.
    Block outbound traffic, user access, schedulers, callbacks and workers before
@@ -92,14 +92,29 @@ Use UTC timestamps with dates. Keep evidence private and report only sanitized r
 | Recovery time = independent acceptance minus disruption | |
 | Hold or pass, exceptions, owner, due date, retest and cleanup | |
 
-One hour of data loss and four hours to restore are **proposed**. Record unknown
+## Service recovery targets
+
+Owner selected 2026-12-20. These are internal objectives pending measurement.
+Score each service separately, including the dependencies needed to use it safely.
+
+| Service | Maximum data loss (RPO) | Time to restore (RTO) |
+| --- | --- | --- |
+| Active Battery Saver state | 5 minutes | 30 minutes |
+| Accounts, authentication and permissions | 1 hour | 4 hours |
+| Settings, rates and jobs | 1 hour | 4 hours |
+| Historical energy readings | 24 hours | 48 hours |
+| Derived reports and forecasts | Rebuild from verified inputs | 48 hours |
+
+A recent snapshot can still miss a reserve change. Keep automation paused until
+the current reserve and pending operations are reconciled. Use mocks in drills.
+Record unknown
 coverage as unverified and incomplete recovery as a hold. Separate simulated
 measurements from independently verified service recovery. Never shorten the
 reconciliation checks to meet a time target.
 
 ## Evidence still required
 
-Both targets remain unverified until the owner approves them and an independent
+These targets remain unverified until an independent
 reviewer records a timed exercise. Attach private references to coverage and
 retention evidence, a successful isolated restore with a verified transaction
 boundary, the independent through-freeze inventory, access denials and retained

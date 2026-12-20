@@ -64,7 +64,8 @@ it('requires confirmed customer notification before activation and audits only t
         .mockResolvedValueOnce({ rows: [{ latestDayStatus: 'complete' }] });
     expect(await (await read()).json()).toEqual({ latestDayStatus: 'complete' });
     expect(query.mock.calls[5][0]).toContain('INSERT INTO "SupportAccessView"');
-    expect(query.mock.calls[5][1][6]).toEqual(['history_status']);
+    expect(query.mock.calls[5][0]).toContain('clock_timestamp()');
+    expect(query.mock.calls[5][1][5]).toEqual(['history_status']);
     expect(query.mock.calls[6][1]).toEqual([grant.grantId, 'elm']);
     expect(query.mock.calls[6][0]).toContain('g.revoked_at IS NULL');
     expect(query.mock.calls[6][0]).toContain('g.expires_at > clock_timestamp()');
@@ -87,11 +88,12 @@ it('lets a second member revoke, then retries failed end auditing without a seco
     expect(query.mock.calls[0][0]).toContain('SET revoked_at');
     session.id = 'elm';
     expect((await read()).status).toBe(404);
-    query.mockResolvedValueOnce(found).mockResolvedValueOnce({ rowCount: 1 });
+    query.mockResolvedValueOnce(found).mockResolvedValueOnce({ rowCount: 1 }).mockResolvedValueOnce({ rowCount: 1 });
     await reconcileGrantEnds();
-    expect(query.mock.calls[4][1]).toEqual(query.mock.calls[1][1]);
-    expect(query.mock.calls[4][1][5]).toEqual(grant.endedAt);
-    expect(query.mock.calls[5][0]).toContain('SET end_recorded = true');
+    expect(query.mock.calls[4][0]).toContain('SET end_attempted_at');
+    expect(query.mock.calls[5][1]).toEqual(query.mock.calls[1][1]);
+    expect(query.mock.calls[5][1][5]).toEqual(grant.endedAt);
+    expect(query.mock.calls[6][0]).toContain('SET end_recorded = true');
     expect(sendEmail).not.toHaveBeenCalled();
 });
 
