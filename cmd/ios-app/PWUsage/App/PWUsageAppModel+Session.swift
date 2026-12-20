@@ -41,6 +41,8 @@ extension PWUsageAppModel {
         // First, while the session cookie can still unregister this device's pushes.
         screenState = .signedOut
         var cleanupFailed = !teardownCoordinator()
+        cleanupGeneration += 1
+        await cleanupTask?.value
         await liveActivities?.signOut()
         pendingBatteryHoldSiteID = nil
         batteryHoldNavigationMessage = nil
@@ -58,7 +60,6 @@ extension PWUsageAppModel {
         screenState = .signedOut
         userDefaults.set(cleanupFailed, forKey: Self.cleanupKey)
         solarCleanupPending = cleanupFailed
-        if cleanupFailed { cleanupGeneration += 1 }
         signInMessage = cleanupFailed ? "Could not clear saved home data. Try again." : nil
         await routeToAccountSignInIfNeeded()
     }
@@ -86,6 +87,8 @@ extension PWUsageAppModel {
         defer { isSigningOut = false }
         screenState = .signedOut
         var cleanupFailed = !teardownCoordinator()
+        cleanupGeneration += 1
+        await cleanupTask?.value
         await EvChargeNotificationScheduler.shared.clearAllNotifications()
         await liveActivities?.sessionInvalidated()
         do {
@@ -98,7 +101,6 @@ extension PWUsageAppModel {
         passkeys?.reset()
         userDefaults.set(cleanupFailed, forKey: Self.cleanupKey)
         solarCleanupPending = cleanupFailed
-        if cleanupFailed { cleanupGeneration += 1 }
         signInMessage = cleanupFailed
             ? "Could not clear saved home data. Try again."
             : message

@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { readdir, readFile } from 'node:fs/promises';
+import { retryArchiveErasure } from '../../scripts/retry-archive-erasure';
 import { attemptErasure } from './history-archive/erasure';
 import { MemoryObjectStore } from './history-archive/memory-object-store';
 import { randomUUID } from 'node:crypto';
@@ -52,6 +53,7 @@ const OTHER_TABLES = `
     ADD COLUMN IF NOT EXISTS refresh_token text,
     ADD COLUMN IF NOT EXISTS auth_status text,
     ADD COLUMN IF NOT EXISTS email text,
+    ADD COLUMN IF NOT EXISTS email_verified_at timestamptz,
     ADD COLUMN IF NOT EXISTS tesla_email text,
     ADD COLUMN IF NOT EXISTS display_name text,
     ADD COLUMN IF NOT EXISTS tesla_refresh_state text DEFAULT 'ready';
@@ -188,7 +190,8 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       FROM "SiteMember" WHERE site_id = 'shared' RETURNING id
     ) INSERT INTO "OAuthGrantSite" (grant_id, site_id) SELECT id, 'shared' FROM grants`);
 
-    await db.query(`UPDATE "User" SET email = 'Leaver@example.test', tesla_email = 'car@example.test' WHERE id = 'leaver';
+    await db.query(`UPDATE "User" SET email = 'Leaver@example.test', email_verified_at = now(), tesla_email = 'car@example.test' WHERE id = 'leaver';
+      UPDATE "User" SET email = 'car@example.test', email_verified_at = now() WHERE id = 'keeper';
       INSERT INTO "TeslaTariffSyncAttempt" (site_id, user_id, fingerprint, sent_content, status)
         VALUES ('shared', 'leaver', 'first', '{}', 'sending'), ('shared', 'keeper', 'second', '{}', 'confirmed');
       INSERT INTO "EmailChallenge" (id, purpose, email, user_id, link_hash, code_hash, expires_at)
@@ -201,7 +204,8 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     expect(await countFor('TeslaTariffSyncAttempt', 'user_id', 'keeper')).toBe(1);
     expect((await db.query(`SELECT 1 FROM "TeslaTariffSyncAttempt" WHERE status = 'sending' AND user_id IS NULL`)).rowCount).toBe(1);
     expect(await countFor('EmailChallenge', 'user_id', 'keeper')).toBe(1);
-    expect(await countFor('EmailChallenge', 'purpose', 'sign_in')).toBe(1);
+    expect(await countFor('EmailChallenge', 'purpose', 'sign_in')).toBe(2);
+    expect(await countFor('EmailChallenge', 'email', 'CAR@example.test')).toBe(1);
     expect(await countFor('EmailChallenge', 'email', 'keeper@example.test')).toBe(1);
     expect(await countFor('EmailChallenge', 'user_id', 'leaver')).toBe(0);
     expect(await countFor('SupportAccessGrant', 'customer_id', 'leaver')).toBe(0);
@@ -231,6 +235,9 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await applyMigrationsTwice();
       await seedAccount('leaving', 'site-a');
       await seedAccount('staying', 'site-b');
+      await local.database.query(`UPDATE "User" SET tesla_email = 'fallback@example.test' WHERE id = 'leaving';
+        INSERT INTO "EmailChallenge" (id, purpose, email, link_hash, code_hash, expires_at)
+        VALUES (gen_random_uuid(), 'sign_in', 'Fallback@example.test', 'fixture', 'fixture', now() + interval '10 minutes')`);
       await seedCalendar('leaving', 'site-a');
       await seedCalendar('staying', 'site-b');
       // Also verify a legacy TRMNL row with installed_by_user_id IS NULL cascades with a deleted site.
@@ -264,7 +271,10 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       });
       expect(await attemptErasure(db, job.id, store)).toBe('escalate');
       expect(calls).toBe(2);
-      expect(await attemptErasure(db, job.id, store)).toBe('skipped');
+      const run = (args: string[]) => retryArchiveErasure(args, id => attemptErasure(db, id, store));
+      expect(await run(['--retry', 'not-a-case'])).toBe('invalid');
+      expect(await run(['--retry', job.id, job.id])).toBe('invalid');
+      expect(await run(['--retry', job.id])).toBe('skipped');
       const retry = async () => db.query(`UPDATE "ArchiveErasure" SET retry_at = now() WHERE id = $1`, [job.id]);
       await retry();
       store.failNext('head', new Error('unavailable'));
@@ -272,7 +282,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect((await db.query(`SELECT verified_at, jsonb_array_length(objects) AS pending, escalate_at <= now() AS blocked
         FROM "ArchiveErasure" WHERE id = $1`, [job.id])).rows).toEqual([{ verified_at: null, pending: 3, blocked: true }]);
       await retry();
-      expect((await Promise.all([attemptErasure(db, job.id, store), attemptErasure(db, job.id, store)])).sort())
+      expect((await Promise.all([run(['--retry', job.id]), attemptErasure(db, job.id, store)])).sort())
         .toEqual(['skipped', 'verified']);
       expect(await attemptErasure(db, job.id, store)).toBe('skipped');
       expect((await db.query(`SELECT checked_count, attempts, site_id, objects, verified_at <= verify_by AS timely
@@ -281,6 +291,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(await store.head('v1/site-ab/month')).not.toBeNull();
 
       expect(result).toEqual({ deletedSiteIds: ['site-a'], survivingSiteIds: [] });
+      expect(await countFor('EmailChallenge', 'email', 'Fallback@example.test')).toBe(0);
       expect(await countFor('User', 'id', 'leaving')).toBe(0);
       expect(await countFor('Site', 'id', 'site-a')).toBe(0);
       for (const table of ['SiteMember', 'Tariff', 'TariffEffectivePeriod', 'SiteTariffReattribution', 'EnergyDayArchive', 'EnergyDaySummary', 'TrmnlInstallation', ...CALENDAR_TABLES]) {
@@ -309,6 +320,26 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect((await db.query(`SELECT attempts, retry_at, verified_at, escalate_at <= now() AS blocked
         FROM "ArchiveErasure" WHERE id = $1`, [job.id])).rows)
         .toEqual([{ attempts: 3, retry_at: null, verified_at: null, blocked: true }]);
+    });
+
+    it('erases only manifest-listed production-named copies in the guarded Dev bucket', async () => {
+      const db = local.database;
+      const store = new MemoryObjectStore('pwusage-history-dev');
+      await db.query("CREATE SCHEMA pwusage_env; CREATE TABLE pwusage_env.environment AS SELECT 'dev' AS name");
+      try {
+        for (const key of ['v1/gone/copied', 'v1/gone/unlisted', 'dev/v1/gone/day', 'v1/other/day']) {
+          await store.put(key, Buffer.from('fixture'));
+        }
+        const { rows: [job] } = await db.query(`INSERT INTO "ArchiveErasure" (site_id, bucket, key_prefix, objects)
+          VALUES ('gone', $1, 'dev/', $2) RETURNING id`, [store.bucket, JSON.stringify([{ bucket: store.bucket, key: 'v1/gone/copied' }])]);
+        expect(await attemptErasure(db, job.id, store)).toBe('verified');
+        expect(await store.head('v1/gone/copied') === null).toBe(true);
+        expect(await store.head('dev/v1/gone/day') === null).toBe(true);
+        expect(await store.head('v1/gone/unlisted') !== null).toBe(true);
+        expect(await store.head('v1/other/day') !== null).toBe(true);
+      } finally {
+        await db.query('DROP TABLE pwusage_env.environment; DROP SCHEMA pwusage_env');
+      }
     });
 
     it('protects a surviving reference and rejects a different bucket', async () => {

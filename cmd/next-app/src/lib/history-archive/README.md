@@ -49,7 +49,9 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   copied prod-named objects there are removed through their `delete_now` tombstones. It skips when R2 is unconfigured and logs, never throws, on failure.
 - `erasure.ts` — account deletion records each last-member home's archive references, year files,
   matching tombstones and prefix in `ArchiveErasure` before deleting primary data. The transaction
-  transfers matching tombstones out of the general sweep. Apply the archive erasure migration first.
+  transfers matching tombstones out of the general sweep. On a verified Dev database and Dev
+  bucket, explicitly recorded day copies under `v1/{siteId}/` are also eligible. Listing remains
+  confined to the configured prefix. Apply the archive erasure migration first.
   `verifyAfterAccountDeletion` attempts cleanup after commit. It saves listed orphans before removal,
   checks each key independently with HEAD and requires a fresh empty prefix listing. A sweep,
   delete acknowledgement, missing configuration or failed read cannot establish removal.
@@ -58,8 +60,10 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
 - **Operator follow-up** — review unresolved rows by `escalate_at` and `verify_by`, using only the
   random id, times and attempt count. Escalation is due immediately on failure or after 15 minutes
   without completion, including a crash. Route to staffed support within one business day.
-  After checking the database and bucket, use `attemptErasure` with the id and matching store when
-  `retry_at` is due. Three total attempts, at least an hour apart. Exhaustion leaves the case open
+  After checking the database and bucket, run `npx tsx scripts/retry-archive-erasure.ts --retry <case-uuid>`
+  from the web app in an authorized operator session when `retry_at` is due. This deletes the
+  selected case’s unreferenced current objects and checks removal. Only `verified` exits successfully.
+  A skipped case may be early, exhausted, already verified or absent. Three total attempts, at least an hour apart. Exhaustion leaves the case open
   for manual investigation. A missing bucket at capture or a legacy key outside the configured
   prefix requires manual reconciliation. Never infer scope from a replacement bucket.
   No scheduled retries, notifications or new monitors are enabled. Staffing, delivery, evidence

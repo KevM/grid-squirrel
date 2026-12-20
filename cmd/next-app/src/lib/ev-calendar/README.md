@@ -92,8 +92,8 @@ trips are cleared.
 
 The calendar-retention trigger checks every minute, including while calendar fetching is paused.
 It calls the authenticated route only when work is due. No owner session, feed fetch or routing
-request is needed. Each pass starts up to 50 homes within 40 seconds. A failed transaction leaves
-the appointment due for retry. Physical deletion can lag the end time by the polling interval,
+request is needed. Each pass starts up to 50 homes within 40 seconds. After a failed transaction the sweep defers that home’s
+expired trips for 15 minutes. Other homes remain eligible. Physical deletion can lag the end time by the polling interval,
 backlog or outages. Reads filter by end time independently.
 
 The same locked transaction consumes the cached drive into the vehicle estimate, preserves an

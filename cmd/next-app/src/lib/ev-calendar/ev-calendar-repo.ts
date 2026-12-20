@@ -513,11 +513,11 @@ export class EvCalendarRepo {
             // Bump the basis to reject plans already in flight, and force a full owner refresh.
             await client.query(`UPDATE "SiteCalendarSubscription"
                 SET last_parsed_at = NULL, last_status = 'pending', updated_at = clock_timestamp() WHERE site_id = $1`, [siteId]);
-            // Retain exclusion and chaining choices for replanning. Clear distance too.
+            // Keep exclusion and chaining choices, but clear estimates even for excluded trips so restoring one forces replanning.
             // Routed trips have a distance even when efficiency and energy are unknown.
             await client.query(`UPDATE "SiteCalendarTripForecast"
                 SET distance_miles = NULL, estimated_wall_kwh = NULL, return_wall_kwh = NULL, skip_reason = NULL
-                WHERE site_id = $1 AND end_at > $2 AND NOT excluded`, [siteId, now]);
+                WHERE site_id = $1 AND end_at > $2`, [siteId, now]);
         });
     }
 

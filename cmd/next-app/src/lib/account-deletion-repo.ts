@@ -183,11 +183,20 @@ export class AccountDeletionRepo {
                 await transferTombstones(client, deletedSiteIds);
             }
 
-            // Sign-in challenges have no user FK. Leave other accounts' email changes alone.
+            // Mirror accountForConfirmedEmail: a confirmed address takes precedence.
+            // Tesla can claim an address only when there is no confirmed owner.
             await client.query(`
                 DELETE FROM "EmailChallenge" c USING "User" u
                 WHERE u.id = $1 AND c.purpose = 'sign_in' AND c.user_id IS NULL
-                  AND lower(c.email) IN (lower(u.email), lower(u.tesla_email))
+                  AND (
+                      (u.email_verified_at IS NOT NULL AND lower(c.email) = lower(u.email))
+                      OR ((u.email IS NULL OR u.email_verified_at IS NULL)
+                          AND lower(c.email) = lower(u.tesla_email)
+                          AND NOT EXISTS (
+                              SELECT 1 FROM "User" owner
+                              WHERE owner.email_verified_at IS NOT NULL AND lower(owner.email) = lower(c.email)
+                          ))
+                  )
             `, [userId]);
             await client.query('DELETE FROM "User" WHERE id = $1', [userId]);
             await client.query('COMMIT');

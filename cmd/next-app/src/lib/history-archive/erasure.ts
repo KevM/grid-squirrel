@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
-import { assertBucketMatchesDatabase } from './bucket-guard';
+import { assertBucketMatchesDatabase, DEV_KEY_PREFIX, isDevDatabase } from './bucket-guard';
 import type { ArchiveObjectStore } from './object-store';
 
 type Locator = { bucket: string; key: string };
@@ -56,9 +56,13 @@ export async function attemptErasure(pool: Pool, id: string, store: Store | null
     }
     await assertBucketMatchesDatabase(pool, store, job.key_prefix);
     const prefix = job.key_prefix + 'v1/' + job.site_id + '/';
+    // Dev copies retain their original day keys. Never list outside the configured
+    // prefix or expand the exception beyond explicitly recorded keys for this home.
+    const copiedPrefix = job.key_prefix === DEV_KEY_PREFIX && await isDevDatabase(pool)
+      ? 'v1/' + job.site_id + '/' : null;
     const keys = new Set<string>();
     for (const { bucket, key } of job.objects) {
-      if (bucket !== store.bucket || !key.startsWith(prefix)) throw new Error('Unexpected locator');
+      if (bucket !== store.bucket || !(key.startsWith(prefix) || (copiedPrefix && key.startsWith(copiedPrefix)))) throw new Error('Unexpected locator');
       keys.add(key);
     }
     for await (const key of store.list(prefix)) {

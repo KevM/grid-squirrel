@@ -12,7 +12,7 @@ export async function runCalendarRetention(db = pool, clock = () => Date.now()) 
     // Randomize the bounded batch so a failing home cannot block the queue.
     const due = await db.query<{ site_id: string }>(
         `SELECT site_id FROM "SiteCalendarTripForecast"
-         WHERE end_at <= $1 GROUP BY site_id ORDER BY random() LIMIT 50`, [now],
+         WHERE end_at <= $1 GROUP BY site_id HAVING max(prune_retry_at) IS NULL OR max(prune_retry_at) <= $1 ORDER BY random() LIMIT 50`, [now],
     );
     let deleted = 0;
     let failed = 0;
@@ -24,7 +24,9 @@ export async function runCalendarRetention(db = pool, clock = () => Date.now()) 
             deleted += await repo.pruneFinishedTrips(site_id, now, async client =>
                 calendarCars(await jobs.list(site_id, client)).pruneCars);
         } catch {
-            // Rollback leaves this site's work due for the next tick.
+            // A failed home should not page the cron monitor every minute.
+            await db.query(`UPDATE "SiteCalendarTripForecast" SET prune_retry_at = $2::timestamptz + interval '15 minutes'
+                WHERE site_id = $1 AND end_at <= $2`, [site_id, now]);
             failed++;
         }
     }

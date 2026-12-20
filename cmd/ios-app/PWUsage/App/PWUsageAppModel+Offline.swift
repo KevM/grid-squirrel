@@ -88,7 +88,7 @@ extension PWUsageAppModel {
 
     func finishHomeCleanup() async {
         guard !isDemo, solarCleanupPending else { return }
-        while solarCleanupPending {
+        while solarCleanupPending, !isSigningOut {
             let generation = cleanupGeneration
             if let existing = cleanupTask {
                 await existing.value

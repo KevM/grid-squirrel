@@ -77,6 +77,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         await applyMigration(pool, '_add_processed_calendar_trips.sql');
         await applyMigration(pool, '_vehicle_unavailable_until.sql');
         await pool.query(`
+            ALTER TABLE "SiteCalendarTripForecast" ADD COLUMN prune_retry_at timestamptz;
             ALTER TABLE "SiteIgnoredLocation" ADD COLUMN created_by_user_id text;
             ALTER TABLE "SiteIgnoredLocation" DROP CONSTRAINT "SiteIgnoredLocation_site_id_normalized_location_hash_key";
             CREATE UNIQUE INDEX ignored_place_owner ON "SiteIgnoredLocation"(site_id, created_by_user_id, normalized_location_hash);
@@ -110,6 +111,22 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect(trips[0].estimatedWallKwh).toBeNull();
         await repo.invalidateCarForecasts('s1', now);
         expect((await repo.listTripForecasts('s1', undefined, now)).length).toBe(0);
+    });
+
+    it('keeps excluded trips restorable without reusing estimates after another member edits the car', async () => {
+        const sub = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        const [trip] = await replace('s1', sub.id, [planned('solo', { returnWallKwh: 1, chainOverride: false })]);
+        expect(await repo.setTripExcluded('s1', trip.id, true)).toBe(true);
+        const other = new EvCalendarRepo(pool, undefined, 'u2');
+        await other.invalidateCarForecasts('s1', new Date('2026-12-07T00:00:00Z'));
+        const [excluded] = await repo.listTripForecasts('s1');
+        expect(excluded.excluded).toBe(true);
+        expect(excluded.chainOverride).toBe(false);
+        expect(excluded.distanceMiles).toBeNull();
+        expect(excluded.estimatedWallKwh).toBeNull();
+        expect(excluded.returnWallKwh).toBeNull();
+        expect(await repo.setTripExcluded('s1', trip.id, false)).toBe(true);
+        expect((await repo.listTripForecasts('s1')).length).toBe(0);
     });
 
     it('invalidates future estimates for both owners and rejects in-flight stale plans', async () => {
@@ -389,6 +406,24 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         const quick = await jobs.update('s1', 'ioniq', { quickEditCarCharge: { current: 60 } });
         expect(quick.carSettings).toMatchObject({ initialStateOfCharge: 60, calendarTags: ['ioniq5'] });
         expect((await jobs.list('s1')).map(job => job.id)).toEqual(['ioniq', 'm3', 'dishes']);
+    });
+
+    it('backs off a failed home before retrying its expired trips', async () => {
+        const { id } = await repo.createSubscription('s1', {
+            url: 'https://x.example/retry.ics', label: 'Work', createdByUserId: 'u1',
+        });
+        await replace('s1', id, [planned('retry')]);
+        const now = Date.parse('2026-12-08T18:05:00Z');
+        await pool.query(`CREATE FUNCTION fail_prune() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'fixture'; END $$;
+            CREATE TRIGGER fail_prune BEFORE DELETE ON "SiteCalendarTripForecast" FOR EACH ROW EXECUTE FUNCTION fail_prune()`);
+        try {
+            expect((await runCalendarRetention(pool, () => now)).failed).toBe(1);
+        } finally {
+            await pool.query('DROP TRIGGER fail_prune ON "SiteCalendarTripForecast"; DROP FUNCTION fail_prune()');
+        }
+        expect((await runCalendarRetention(pool, () => now + 60_000)).checked).toBe(0);
+        expect((await runCalendarRetention(pool, () => now + 15 * 60_000)).deleted).toBe(1);
     });
 
     it('expires a completed trip without owner sync and rejects a stale replacement', async () => {
