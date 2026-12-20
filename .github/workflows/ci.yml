@@ -282,7 +282,6 @@ jobs:
       
       - name: Prepare Migrations
         env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
           BATTERY_RESTORE_CRON_TARGET_URL: "https://pwusage.fm.rodeo/api/cron/restore-reserve"
         run: |
           if [ -d "db-migrations" ]; then
@@ -296,9 +295,6 @@ jobs:
               files.forEach(file => {
                 const filepath = path.join('supabase/migrations', file);
                 let content = fs.readFileSync(filepath, 'utf8');
-                if (process.env.CRON_SECRET) {
-                  content = content.split('{{CRON_SECRET}}').join(process.env.CRON_SECRET);
-                }
                 if (process.env.BATTERY_RESTORE_CRON_TARGET_URL) {
                   content = content.split('{{BATTERY_RESTORE_CRON_TARGET_URL}}').join(process.env.BATTERY_RESTORE_CRON_TARGET_URL);
                 }
@@ -458,14 +454,27 @@ jobs:
           # drops it; TrmnlManageHandoff holds raw provider JWTs.
           supabase db dump --db-url "$DATABASE_URL" -f data.sql --data-only --use-copy --schema public -x public.EnergyData,public.TrmnlManageHandoff
           
-          # Dump Migration History (using Supabase CLI for reliability)
-          # We use "|| true" to prevent failure if the schema doesn't exist yet (soft fail)
-          supabase db dump --db-url "$DATABASE_URL" --data-only --schema supabase_migrations > migration_history.sql || echo "Warning: Failed to dump migration history. Proceeding with empty history."
-          
-          # Ensure file exists even if dump failed
-          if [ ! -s migration_history.sql ]; then
-            touch migration_history.sql
-          fi
+          # Applied versions only. Historical SQL may contain credentials.
+          # Use the runner's psql before installing PR dependencies. Keep the URL out of argv.
+          python3 -I - <<'PY'
+          import os, subprocess, sys
+          from urllib.parse import unquote, urlsplit
+          try:
+              url = urlsplit(os.environ['DATABASE_URL'])
+              env = dict(PATH=os.environ['PATH'], PGHOST=url.hostname, PGPORT=str(url.port or 5432),
+                         PGUSER=unquote(url.username), PGPASSWORD=unquote(url.password),
+                         PGDATABASE=unquote(url.path.lstrip('/')) or 'postgres', PGSSLMODE='require')
+              sql = 'COPY (SELECT version FROM supabase_migrations.schema_migrations ORDER BY version) TO STDOUT'
+              versions = subprocess.check_output(['psql', '-Xqw', '-v', 'ON_ERROR_STOP=1', '-c', sql],
+                                                 env=env, stderr=subprocess.DEVNULL)
+              if not versions or not all(line.isdigit() for line in versions.splitlines()):
+                  raise ValueError()
+              with open('migration_versions.txt', 'wb') as output:
+                  output.write(versions)
+          except Exception:
+              sys.exit('Could not export migration versions.')
+          PY
+          test -s migration_versions.txt
 
       - name: Restore to Dev DB
         env:
@@ -481,17 +490,14 @@ jobs:
           # (a sign-in there once created a User row the COPY then collided with)
           # or unscrubbed rows. Any error rolls back to the previous copy.
           psql -X --single-transaction -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" \
+            -f scripts/assert-dev-database.sql \
+            -c "TRUNCATE supabase_migrations.schema_migrations" \
+            -c "\\copy supabase_migrations.schema_migrations(version) FROM 'migration_versions.txt'" \
             -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO postgres; GRANT ALL ON SCHEMA public TO public;" \
             -f schema.sql -f data.sql -f scripts/sanitize-dev-copy.sql
-          
-          # Restore Migration History
-          # (We truncate first to remove any stale Dev history, then apply Prod's history)
-          psql "$DEV_DATABASE_URL" -c "TRUNCATE supabase_migrations.schema_migrations"
-          psql "$DEV_DATABASE_URL" -f migration_history.sql
 
       - name: Prepare Local Migrations
         env:
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
           BATTERY_RESTORE_CRON_TARGET_URL: "https://pwusagebeta.fm.rodeo/api/cron/restore-reserve"
         run: |
           if [ -d "db-migrations" ]; then
@@ -505,9 +511,6 @@ jobs:
               files.forEach(file => {
                 const filepath = path.join('supabase/migrations', file);
                 let content = fs.readFileSync(filepath, 'utf8');
-                if (process.env.CRON_SECRET) {
-                  content = content.split('{{CRON_SECRET}}').join(process.env.CRON_SECRET);
-                }
                 if (process.env.BATTERY_RESTORE_CRON_TARGET_URL) {
                   content = content.split('{{BATTERY_RESTORE_CRON_TARGET_URL}}').join(process.env.BATTERY_RESTORE_CRON_TARGET_URL);
                 }
@@ -625,41 +628,29 @@ jobs:
     if: always() && github.ref == 'refs/heads/main' && needs.deploy.result == 'success'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Fetch PR Description
-        id: pr_info
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Fetch PR body associated with the merged commit
-          PR_JSON=$(gh api repos/${{ github.repository }}/commits/${{ github.sha }}/pulls --jq '.[0] | {body: .body, html_url: .html_url}' || echo "null")
-          PR_BODY=$(echo "$PR_JSON" | jq -r '.body // "No description provided."')
-          PR_URL=$(echo "$PR_JSON" | jq -r '.html_url // ""')
-          
-          # Extract first image URL: ![alt](url)
-          IMG_URL=$(echo "$PR_BODY" | grep -oE '!\[[^]]*\]\(https?://[^)]+\)' | head -n 1 | sed -E 's/!\[.*\]\((.*)\)/\1/' || echo "")
-          
-          # Clean body (strip images, truncate to 1000 chars)
-          CLEAN_BODY=$(echo "$PR_BODY" | sed -E 's/!\[[^]]*\]\(https?://[^)]+\)//g' | tr -s '\n' | head -c 1000)
-          
-          echo "PR_BODY<<EOF" >> $GITHUB_ENV
-          echo "$CLEAN_BODY" >> $GITHUB_ENV
-          echo "EOF" >> $GITHUB_ENV
-          
-          echo "IMG_URL=$IMG_URL" >> $GITHUB_ENV
-          echo "PR_URL=$PR_URL" >> $GITHUB_ENV
+          # PR text is data, never runner environment directives.
+          gh api repos/${{ github.repository }}/commits/${{ github.sha }}/pulls --jq '.[0] | {body, html_url}' \
+            > pr.json 2>/dev/null || echo 'null' > pr.json
 
       - name: Send Discord Webhook
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-          PR_BODY: ${{ env.PR_BODY }}
-          IMG_URL: ${{ env.IMG_URL }}
-          PR_URL: ${{ env.PR_URL }}
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
           ACTOR: ${{ github.actor }}
           COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
-          # Use jq to safely construct the JSON
+          PR_BODY=$(jq -r '.body // "No description provided."' pr.json)
+          PR_URL=$(jq -r '.html_url // ""' pr.json)
+          IMG_URL=$(printf '%s' "$PR_BODY" | grep -oE '!\[[^]]*\]\(https?://[^)]+\)' | head -n 1 | sed -E 's/!\[.*\]\((.*)\)/\1/' || true)
+          PR_BODY=$(printf '%s' "$PR_BODY" | sed -E 's/!\[[^]]*\]\(https?:\/\/[^)]+\)//g' | cut -c1-1000)
           jq -n \
             --arg repo "$REPO" \
             --arg branch "$BRANCH" \
@@ -677,13 +668,11 @@ jobs:
                   { name: "Branch", value: $branch, inline: true },
                   { name: "Author", value: $actor, inline: true },
                   { name: "Commit", value: ($commit | if . == "" then "N/A" else . end), inline: false },
-                  { name: "Description", value: (if $body == "" then "No description provided." else $body end), inline: false }
+                  { name: "Description", value: (if $body == "" then "No description provided." else $body[:1000] end), inline: false }
                 ],
                 image: (if $img != "" then { url: $img } else null end),
                 footer: { text: "Powered by GitHub Actions" }
               }]
             }' > discord_payload.json
 
-          curl -H "Content-Type: application/json" \
-               -d @discord_payload.json \
-               "$DISCORD_WEBHOOK"
+          node cmd/next-app/scripts/send-discord.mjs < discord_payload.json

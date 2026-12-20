@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     isUserAdmin: vi.fn(),
@@ -18,6 +18,14 @@ import { POST } from './route';
 describe('POST /api/upload', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.stubEnv('VERCEL_ENV', 'preview');
+        vi.stubEnv('PROD_ANNOUNCEMENTS_BLOB_READ_WRITE_TOKEN', 'prod-fixture');
+        vi.stubEnv('DEV_ANNOUNCEMENTS_BLOB_READ_WRITE_TOKEN', 'dev-fixture');
+    });
+
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.restoreAllMocks();
     });
 
     it('returns 401 when non-admin attempts upload', async () => {
@@ -67,7 +75,8 @@ describe('POST /api/upload', () => {
         }
     });
 
-    it('successfully uploads valid file for admin user', async () => {
+    it.each(['production', 'preview', 'development', undefined])('scopes admin uploads to %s', async scope => {
+        vi.stubEnv('VERCEL_ENV', scope);
         mocks.isUserAdmin.mockResolvedValue(true);
         mocks.put.mockResolvedValue({ url: 'https://blob.vercel-storage.com/system-announcements/chart.png' });
 
@@ -79,6 +88,31 @@ describe('POST /api/upload', () => {
         expect(res.status).toBe(200);
         const data = await res.json();
         expect(data.url).toContain('chart.png');
-        expect(mocks.put).toHaveBeenCalledWith('system-announcements/chart.png', expect.anything(), { access: 'public' });
+        const [name, , options] = mocks.put.mock.calls[0];
+        expect(name === 'system-announcements/chart.png').toBe(true);
+        expect(options.access === 'public').toBe(true);
+        expect(options.token === (scope === 'production' ? 'prod-fixture' : 'dev-fixture')).toBe(true);
+    });
+
+    it.each(['production', 'preview'])('never falls back to ambient or backup credentials on %s', async scope => {
+        mocks.isUserAdmin.mockResolvedValue(true);
+        vi.stubEnv('VERCEL_ENV', scope);
+        vi.stubEnv('BLOB_READ_WRITE_TOKEN', 'ambient');
+        vi.stubEnv('BACKUP_BLOB_READ_WRITE_TOKEN', 'backup');
+        vi.stubEnv(scope === 'production' ? 'PROD_ANNOUNCEMENTS_BLOB_READ_WRITE_TOKEN'
+            : 'DEV_ANNOUNCEMENTS_BLOB_READ_WRITE_TOKEN', ' ');
+        const res = await POST(new Request('http://localhost/api/upload?filename=file', { method: 'POST', body: 'x' }));
+        expect(res.status).toBe(503);
+        expect(mocks.put.mock.calls.length).toBe(0);
+    });
+
+    it('keeps provider errors out of output', async () => {
+        mocks.isUserAdmin.mockResolvedValue(true);
+        mocks.put.mockRejectedValueOnce(new Error('private-detail'));
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const res = await POST(new Request('http://localhost/api/upload?filename=file', { method: 'POST', body: 'x' }));
+        expect(res.status).toBe(500);
+        expect((await res.text()).includes('private-detail')).toBe(false);
+        expect(log.mock.calls.every(args => args.length === 1 && args[0] === 'Announcement image upload failed.')).toBe(true);
     });
 });

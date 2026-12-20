@@ -23,8 +23,8 @@ export async function GET(request: Request) {
             const announcements = await repo.getAll();
             return NextResponse.json(announcements);
         }
-    } catch (error) {
-        console.error('Failed to fetch announcements:', error);
+    } catch {
+        console.error('Failed to fetch announcements');
         return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
     }
 }
@@ -69,13 +69,13 @@ export async function POST(request: Request) {
                     announcement = updated;
                 }
             }
-        } catch (err) {
-            console.error('Failed to send/save Discord notification:', err);
+        } catch {
+            console.error('Failed to send/save Discord notification');
         }
 
         return NextResponse.json(announcement, { status: 201 });
-    } catch (error) {
-        console.error('Failed to create announcement:', error);
+    } catch {
+        console.error('Failed to create announcement');
         return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
     }
 }
@@ -102,7 +102,7 @@ export async function PUT(request: Request) {
         if (existing?.discord_message_id) {
             // Update Discord message in background
             updateDiscordAnnouncement(existing.discord_message_id, { ...existing, title, content })
-                .catch(err => console.error('Failed to update Discord message:', err));
+                .catch(() => console.error('Failed to update Discord message'));
         }
 
         const updated = await repo.update(id, title, content, undefined, createdAt ? new Date(createdAt) : undefined);
@@ -111,8 +111,8 @@ export async function PUT(request: Request) {
         }
 
         return NextResponse.json(updated);
-    } catch (error) {
-        console.error('Failed to update announcement:', error);
+    } catch {
+        console.error('Failed to update announcement');
         return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
     }
 }
@@ -137,13 +137,13 @@ export async function DELETE(request: Request) {
         const existing = await repo.getById(id);
         if (existing?.discord_message_id) {
             deleteDiscordAnnouncement(existing.discord_message_id)
-                .catch(err => console.error('Failed to delete Discord message:', err));
+                .catch(() => console.error('Failed to delete Discord message'));
         }
 
         await repo.delete(id);
         return NextResponse.json({ success: true });
-    } catch (error) {
-        console.error('Failed to delete announcement:', error);
+    } catch {
+        console.error('Failed to delete announcement');
         return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
     }
 }

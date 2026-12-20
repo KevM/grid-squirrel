@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import { createReadStream } from 'node:fs';
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -21,8 +20,8 @@ export async function uploadDatabaseBackup(filename: string, token: string | und
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     uploadDatabaseBackup(process.argv[2], process.env.BACKUP_BLOB_READ_WRITE_TOKEN, process.argv[3] ?? '')
         .then((pathname) => console.log(`Private database backup uploaded to ${pathname}`))
-        .catch((error: unknown) => {
-            console.error(error instanceof Error ? error.message : 'Private database backup upload failed');
+        .catch(() => {
+            console.error('Private database backup upload failed');
             process.exitCode = 1;
         });
 }

@@ -4,8 +4,6 @@
 // the positive dev marker (pwusage_env.environment = 'dev'). Never runs against prod.
 //
 //   npx tsx scripts/check-pg-stat-statements.ts [--top <n>] [--order rows|total_time|calls]
-import dotenv from 'dotenv';
-import path from 'node:path';
 import {
     formatStatReport,
     guardStatStatementsEnv,
@@ -16,8 +14,6 @@ import {
     type StatStatementsArgsResult,
 } from '../src/lib/pg-stat-statements';
 
-dotenv.config({ path: path.resolve(process.cwd(), '.env'), quiet: true });
-
 const args = parseStatStatementsArgs(process.argv.slice(2));
 const env = guardStatStatementsEnv(process.env);
 if (!env.ok) {
@@ -25,12 +21,12 @@ if (!env.ok) {
     process.exitCode = 1;
 } else if (!args.ok) {
     console.error('Usage: npx tsx scripts/check-pg-stat-statements.ts [--top <n>] [--order rows|total_time|calls]');
-    console.error(`${args.error} No database connection was opened.`);
+    console.error('Invalid arguments. No database connection was opened.');
     process.exitCode = 1;
 } else {
     process.env.DATABASE_URL = env.devDatabaseUrl;
-    void startCheck(args).catch((error: unknown) => {
-        console.error(`Egress check failed: ${error instanceof Error ? error.message : String(error)}`);
+    void startCheck(args).catch(() => {
+        console.error('Egress check failed. Check the Dev connection and marker.');
         process.exitCode = 1;
     });
 }
@@ -51,15 +47,12 @@ async function startCheck(args: Extract<StatStatementsArgsResult, { ok: true }>)
         let rows: Array<Record<string, unknown>>;
         try {
             const result = await pool.query<Record<string, unknown>>(
-                `SELECT query, calls, rows, total_exec_time AS total_time, mean_exec_time AS mean_time, max_exec_time AS max_time, stddev_exec_time AS stddev_time FROM pg_stat_statements ORDER BY ${orderColumn(args.order)} DESC LIMIT $1`,
+                `SELECT queryid::text AS query, calls, rows, total_exec_time AS total_time, mean_exec_time AS mean_time, max_exec_time AS max_time, stddev_exec_time AS stddev_time FROM pg_stat_statements ORDER BY ${orderColumn(args.order)} DESC LIMIT $1`,
                 [args.top]
             );
             rows = result.rows;
-        } catch (error) {
-            console.error(
-                `pg_stat_statements is unavailable in this database: ${error instanceof Error ? error.message : String(error)}\n` +
-                'Enable the pg_stat_statements extension on the dev database to get this signal.'
-            );
+        } catch {
+            console.error('Could not read pg_stat_statements on Dev.');
             process.exitCode = 1;
             return;
         }
