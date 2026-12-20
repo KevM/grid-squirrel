@@ -73,10 +73,11 @@ async function persist(event: SupportAccessEvent) {
     // Lock the session through insertion so an end cannot race past this check.
     const viewed = await pool.query(`
         INSERT INTO "SupportAccessView" (grant_id, viewed_at, categories)
-        SELECT grant_id, $6, $7 FROM "SupportAccessAudit"
+        SELECT grant_id, stamp.at, $6 FROM "SupportAccessAudit"
+        CROSS JOIN (SELECT clock_timestamp() AS at) stamp
         WHERE ${scope} AND notified AND ended_at IS NULL
-            AND started_at <= $6 AND $6 < started_at + interval '24 hours'
-        FOR UPDATE`, [...values, categories]);
+            AND started_at <= stamp.at AND stamp.at < started_at + interval '24 hours'
+        FOR UPDATE OF "SupportAccessAudit"`, [...values.slice(0, 5), categories]);
     if (viewed.rowCount !== 1) throw new Error();
 }
 

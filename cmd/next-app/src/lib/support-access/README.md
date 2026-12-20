@@ -16,8 +16,9 @@ Repeated end events preserve the first recorded end time. End authorization imme
 on revocation even if recording the end fails. Retry failed audit writes.
 History counts an unclosed session as ended after 24 hours.
 
-Account → Support access history shows only the signed-in customer's sessions
-for current homes. Platform switches use the existing EmergencyControlAudit
+Only the granting member receives the start email and sees that session in
+Account → Support access history while still a member. Other current members
+can see and revoke active grants without seeing the reason or personal history. Platform switches use the existing EmergencyControlAudit
 trigger and admin history. They have no individual household target and send
 no support email. Site-specific operational notices belong with the affected
 operation and must never broadcast to unrelated homes.

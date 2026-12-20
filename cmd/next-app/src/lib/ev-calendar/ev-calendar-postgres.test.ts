@@ -119,13 +119,18 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         await replace('s1', second.id, [planned('two', { chainOverride: true })]);
         await pool.query('UPDATE "SiteCalendarSubscription" SET last_parsed_at = now()');
         const prior = await repo.forecastBasis('s1');
+        await pool.query('UPDATE "SiteCalendarSubscription" SET updated_at = clock_timestamp() WHERE id = $1', [second.id]);
+        expect((await repo.forecastBasis('s1')).calendars === prior.calendars).toBe(true);
         const now = new Date('2026-12-07T00:00:00Z');
         await repo.invalidateCarForecasts('s1', now);
+        const stale = await repo.replaceSiteTripForecasts('s1', prior, [{ subscriptionId: first.id, trips: [planned('one')] }]);
+        expect(stale === null).toBe(true);
         for (const owner of [repo, other]) {
+            expect((await owner.listSubscriptions('s1'))[0].lastStatus).toBe('pending');
             expect((await owner.listSubscriptions('s1'))[0].lastParsedAt).toBeNull();
             expect((await owner.listTripForecasts('s1', undefined, now)).length).toBe(0);
         }
-        expect((await repo.forecastBasis('s1')).chainOverrides?.size).toBe(1);
+        expect((await other.forecastBasis('s1')).chainOverrides?.size).toBe(1);
         expect((await repo.forecastBasis('s1')).calendars === prior.calendars).toBe(false);
     });
 

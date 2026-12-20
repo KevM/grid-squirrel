@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { GET as view } from '@/app/api/admin/support-access/[grantId]/route';
 import { POST, DELETE } from '@/app/api/site/[id]/support-access/route';
-import { reconcileGrantEnds } from './grants';
+import { listGrants, reconcileGrantEnds } from './grants';
 
 const { query, audit, member, admin } = vi.hoisted(() => ({
     query: vi.fn(), audit: vi.fn(), member: vi.fn(), admin: vi.fn(),
@@ -27,6 +27,21 @@ beforeEach(() => {
     member.mockReturnValue(true);
     admin.mockReturnValue(false);
     query.mockResolvedValue({ rows: [], rowCount: 0 });
+});
+
+it('lists only grants with an eligible administrator and customer', async () => {
+    await listGrants('home');
+    expect(query.mock.calls[0][0]).toContain('ANY(a.roles)');
+    expect(query.mock.calls[0][0]).toContain('c.is_active');
+});
+
+it('continues end reconciliation after an audit failure and reports partial failure', async () => {
+    query.mockResolvedValueOnce({ rows: [grant, { ...grant, grantId: 'second' }] });
+    audit.mockRejectedValueOnce(new Error());
+    await expect(reconcileGrantEnds()).rejects.toThrow();
+    expect(audit).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[3][1][0]).toBe('second');
+    expect(query.mock.calls[3][0]).toContain('end_recorded = true');
 });
 
 it('requires membership, explicit scope and a distinct administrator', async () => {
@@ -91,7 +106,7 @@ it('revokes first and retries failed end audits with the original end time', asy
     expect(query.mock.calls[0][1]).toEqual(['home', grantId]);
     await reconcileGrantEnds();
     expect(audit.mock.calls[1][0].occurredAt).toEqual(ended.endedAt);
-    expect(query.mock.calls[2][0]).toContain('end_recorded = true');
+    expect(query.mock.calls[3][0]).toContain('end_recorded = true');
 });
 
 it('discards a pending grant if eligibility changes during notification', async () => {

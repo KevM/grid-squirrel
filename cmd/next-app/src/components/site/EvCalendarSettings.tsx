@@ -61,12 +61,21 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
     useEffect(() => {
         const first = shared?.trips[0];
         if (!first) return;
-        const timer = setTimeout(() => {
-            setShared(current => current && ({
-                ...current,
-                trips: current.trips.filter(trip => Date.parse(trip.departure) > Date.now()),
-            }));
-        }, Math.max(0, Date.parse(first.departure) - Date.now()));
+        const departure = Date.parse(first.departure);
+        let timer: ReturnType<typeof setTimeout>;
+        function expire() {
+            const now = Date.now();
+            if (departure > now) {
+                timer = setTimeout(expire, Math.min(departure - now, 2_147_483_647));
+                return;
+            }
+            setShared(current => {
+                if (!current) return current;
+                const trips = current.trips.filter(trip => Date.parse(trip.departure) > now);
+                return trips.length === current.trips.length ? current : { ...current, trips };
+            });
+        }
+        timer = setTimeout(expire, 0);
         return () => clearTimeout(timer);
     }, [shared]);
 

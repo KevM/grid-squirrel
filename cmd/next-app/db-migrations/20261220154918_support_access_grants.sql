@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS "SupportAccessGrant" (
     CHECK (customer_id <> admin_id),
     CHECK (expires_at = created_at + interval '24 hours')
 );
+ALTER TABLE "SupportAccessGrant" ADD COLUMN IF NOT EXISTS end_attempted_at timestamptz;
 CREATE INDEX IF NOT EXISTS support_access_customer ON "SupportAccessGrant"(site_id, customer_id);
 CREATE INDEX IF NOT EXISTS support_access_admin ON "SupportAccessGrant"(admin_id);
 ALTER TABLE "SupportAccessGrant" ENABLE ROW LEVEL SECURITY;

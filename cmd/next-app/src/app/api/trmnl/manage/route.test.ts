@@ -42,8 +42,8 @@ describe('installer-only settings', () => {
     });
     it.each(['other', ''])('denies a different or absent member', async viewer => {
         state.viewer = viewer;
-        expect((await read()).status).toBe(403);
-        expect((await write()).status).toBe(403);
+        expect((await read()).status).toBe(viewer ? 403 : 401);
+        expect((await write()).status).toBe(viewer ? 403 : 401);
         expect(state.save).not.toHaveBeenCalled();
     });
     it('rejects reassignment outside membership and recreation after cleanup', async () => {

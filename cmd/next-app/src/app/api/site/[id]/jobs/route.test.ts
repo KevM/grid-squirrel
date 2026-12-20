@@ -174,6 +174,15 @@ describe('site jobs API routes', () => {
         expect(deleteMock).toHaveBeenCalledWith('s1', 'j1');
     });
 
+    it('invalidates shared calendar attribution when duplicating a car', async () => {
+        duplicateMock.mockResolvedValue([{ id: 'car', kind: 'car' }, { id: 'copy', kind: 'car' }]);
+        const response = await POST(new NextRequest('https://example.test/api/site/s1/jobs', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ duplicateFromId: 'car' }),
+        }), { params: Promise.resolve({ id: 's1' }) });
+        expect(response.status).toBe(201);
+        expect(syncHookMock).toHaveBeenCalledWith(expect.objectContaining({ siteId: 's1', memberId: 'u1', carCountDelta: true }));
+    });
+
     it('invokes EV calendar sync hook when patching a car job', async () => {
         const prevCar = {
             id: 'car-1',
