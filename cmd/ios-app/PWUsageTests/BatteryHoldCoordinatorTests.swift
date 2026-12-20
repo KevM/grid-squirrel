@@ -109,6 +109,38 @@ struct BatteryHoldCoordinatorTests {
         #expect(coordinator.batteryHold.isSubmitting == false)
     }
 
+    @Test("Failed revalidation releases Battery Saver work and keeps saved status", arguments: [false, true])
+    func suspendedRequest(command: Bool) async throws {
+        let api = BatteryHoldAPISpy()
+        api.response = .init(hold: try Self.hold(), notice: nil)
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
+        await coordinator.refreshBatteryHold()
+        api.response = .init(hold: nil, notice: nil)
+        api.pauseCommand = command
+        api.pauseRead = !command
+        let pending = Task {
+            if command {
+                await coordinator.sendBatteryHoldCommand(.restore)
+            } else {
+                await coordinator.refreshBatteryHold()
+            }
+        }
+        await api.waitForCommand()
+        #expect(coordinator.batteryHold.isBusy)
+        coordinator.launchSiteCheckFailed()
+        #expect(!coordinator.batteryHold.isBusy)
+        #expect(!coordinator.batteryHold.isCurrent)
+        coordinator.authenticationRestored()
+        api.resume()
+        await pending.value
+        #expect(coordinator.batteryHold.response?.hold != nil)
+        #expect(!coordinator.batteryHold.isCurrent)
+        api.pauseRead = false
+        await coordinator.refreshBatteryHold()
+        #expect(coordinator.batteryHold.isCurrent)
+        #expect(coordinator.batteryHold.response?.hold == nil)
+    }
+
     @Test("Session expiry clears hold state and disallows new requests")
     func signInRequired() async {
         let api = BatteryHoldAPISpy()
