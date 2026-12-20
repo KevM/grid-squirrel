@@ -200,7 +200,7 @@ export function EvTripsMapKitView({
                 ) : null}
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Planned stops for {selectedDate} via Apple Maps. Coordinates stay in memory and are never saved.
+                Planned stops for {selectedDate} via Apple Maps. We keep stop coordinates in memory for the map. Your home location is saved separately.
             </p>
         </div>
     );
