@@ -44,7 +44,7 @@ struct TodayEnergyMetricProvider: AppIntentTimelineProvider {
         return TodayEnergyMetricEntry(date: now,
                                       snapshot: context.isPreview
                                           ? .sample(at: now)
-                                          : TodayEnergySnapshotStore.shared()?.load(),
+                                          : OfflineAccessFile.visibleSnapshot(),
                                       metric: configuration.metric)
     }
 
@@ -52,8 +52,8 @@ struct TodayEnergyMetricProvider: AppIntentTimelineProvider {
                   in context: Context) async -> Timeline<TodayEnergyMetricEntry> {
         let snapshot = await TodayEnergyWidgetRefresh.current()
         let now = Date()
-        let entries = TodayEnergySnapshot.timelineDates(for: snapshot, at: now).map {
-            TodayEnergyMetricEntry(date: $0, snapshot: snapshot, metric: configuration.metric)
+        let entries = OfflineAccessFile.entries(for: snapshot, at: now).map {
+            TodayEnergyMetricEntry(date: $0.0, snapshot: $0.1, metric: configuration.metric)
         }
         return Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60)))
     }

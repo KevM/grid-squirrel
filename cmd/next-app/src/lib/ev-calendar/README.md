@@ -3,7 +3,7 @@
 Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC estimation & pruning, Next-2-Charges planner, MapKit JS presentation helpers, and API routes). Design:
 [`docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md`](../../../../../docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
 
-The [emergency calendar switch](../../../../../docs/operations/incident-response.md#emergency-controls) returns `paused` before new syncs, including forced refreshes. Transient map requests return no stops even on cache hits. Existing trips remain stored.
+The [emergency calendar switch](../../../../../docs/operations/incident-response.md#emergency-controls) returns `paused` before new syncs, including forced refreshes. Transient map requests return no stops while paused. Map coordinates live only during the request. Recheck current trips after geocoding.
 
 ## Pipeline
 
@@ -48,7 +48,9 @@ injected dependencies:
 6. **Store & prune** (`ev-calendar-repo.ts`): in one transaction, folds finished trips' wall kWh (and
    prorated `dailyBaselineMiles`) into `VehicleSocSnapshot` (`estimated`, only when newer than the
    latest anchor), deletes finished trip rows (`end_at <= now`) so `SiteCalendarTripForecast` holds only
-   the rolling 10-day forecast (Attachment 6 §2.5), replaces future trips, and records each fetch if
+   the rolling 10-day forecast. Only previously stored trips contribute to the estimate. This avoids
+   retaining processed identifiers or charging a replayed event to another car. Reads hide ended
+   trips immediately. Physical cleanup runs on sync, forecast reconciliation or unsubscribe. Sync replaces future trips and records each fetch if
    `forecastBasis` is unchanged; otherwise re-plans (Maps results cached in memory), up to 3 times.
 7. **Plan** (`charge-planner.ts`, `ev-calendar-forecast-service.ts`, `ev-charge-detection.ts`):
    walks up to 10 days of daily driving + `dailyBaselineMiles` from the resolved `VehicleSocSnapshot`,

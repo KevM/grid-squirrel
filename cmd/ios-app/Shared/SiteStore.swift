@@ -50,6 +50,7 @@ struct SiteStoreFile: Sendable {
 final class SiteStore {
     private(set) var snapshot: SiteStoreSnapshot
     private let file: SiteStoreFile
+    var accessFile: OfflineAccessFile { file.accessFile }
     private let widgetStore: TodayEnergySnapshotStore?
     private var widgetSiteID: String?
     private var solarForecastBySite: [String: [SolarForecastInterval]] = [:]

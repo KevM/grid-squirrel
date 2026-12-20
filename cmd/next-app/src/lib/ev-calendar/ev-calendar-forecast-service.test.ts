@@ -3,6 +3,8 @@ import { loadTimingHorizonEnd } from '../mobile-bill-summary';
 import type { SiteLoadProfile } from '../smart-shift-jobs';
 import { getEvCalendarForecastForSite, type EvCalendarForecastOptions } from './ev-calendar-forecast-service';
 
+vi.mock('../db', () => ({ pool: {} }));
+
 function scenario() {
     const now = new Date('2026-12-07T16:00:00Z');
     const syncCalendars = vi.fn().mockResolvedValue({ status: 'ok', subscriptions: [] });
@@ -312,11 +314,12 @@ describe('calendar feedback', () => {
     });
 
     it('does not claim success from cached trips during pauses or failures', async () => {
-        const { options, syncCalendars } = scenario();
+        const { options, syncCalendars, pruneFinishedTrips } = scenario();
         options.forceSync = true;
         syncCalendars.mockResolvedValueOnce({ status: 'paused', subscriptions: [] });
         expect((await getEvCalendarForecastForSite('site-1', options))?.calendarSummary).toContain('paused');
         syncCalendars.mockRejectedValueOnce(new Error('offline'));
         expect((await getEvCalendarForecastForSite('site-1', options))?.calendarSummary).toContain('Could not sync');
+        expect(pruneFinishedTrips).toHaveBeenCalledTimes(2);
     });
 });

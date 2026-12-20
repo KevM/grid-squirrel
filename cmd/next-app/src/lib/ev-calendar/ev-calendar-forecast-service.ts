@@ -311,6 +311,8 @@ export async function getEvCalendarForecastForSite(
                 }
             });
         }
+    }
+    if (!shouldBlockForSync || syncFailed || syncResult?.status === 'paused') {
         if (typeof calendarRepo.pruneFinishedTrips === 'function') {
             // Reconcile any completed cached trips into VehicleSocSnapshot even on cached-only reads
             // (e.g. Bill Outlook with `syncIfStale: false`) so finished driving is never dropped silently.
@@ -321,9 +323,7 @@ export async function getEvCalendarForecastForSite(
                 driving: resolveCarDrivingSettings(j.carSettings!),
                 createdAt: j.createdAt ?? null,
             }));
-            if (pruneCars.length > 0) {
-                await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars);
-            }
+            await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars);
         }
     }
 
@@ -343,7 +343,7 @@ export async function getEvCalendarForecastForSite(
             socRepo.latestConfirmedAnchorsBySite
                 ? socRepo.latestConfirmedAnchorsBySite(siteId)
                 : Promise.resolve(new Map()),
-            subscriptions.length > 0 ? calendarRepo.listTripForecasts(siteId) : Promise.resolve<TripForecast[]>([]),
+            subscriptions.length > 0 ? calendarRepo.listTripForecasts(siteId, undefined, now) : Promise.resolve<TripForecast[]>([]),
             needRecentEnergy ? socRepo.getDismissedChargeEndedAt(siteId) : Promise.resolve(null),
             options.billing ?? readBilling(siteId, EV_FORECAST_BILLING_OPTIONS),
             options.householdPattern ?? loadPattern({ id: site.id, timezone: site.timezone }, now),

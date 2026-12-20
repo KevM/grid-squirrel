@@ -74,7 +74,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         await applyMigration(pool, '_add_trip_return_wall_kwh.sql');
         await applyMigration(pool, '_add_trip_chain_override.sql');
         await applyMigration(pool, '_add_processed_calendar_trips.sql');
-        repo = new EvCalendarRepo(pool);
+        repo = new EvCalendarRepo(pool, () => new Date('2026-12-06T00:00:00Z'));
         soc = new VehicleSocRepo(pool);
     });
 
@@ -376,6 +376,14 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
             },
         }];
 
+        // The forecast was present before the event ended.
+        await repo.replaceSiteTripForecasts('s1', await repo.forecastBasis('s1'), [{
+            subscriptionId: sub.id,
+            trips: [planned('finished-1', {
+                localDate: '2026-12-07', start: finishedStart, end: finishedStart.add({ hours: 1 }),
+                estimatedWallKwh: 10,
+            })],
+        }]);
         await repo.replaceSiteTripForecasts(
             's1',
             await repo.forecastBasis('s1'),
@@ -399,7 +407,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
             { now, cars: pruneCars },
         );
 
-        // Finished row was never kept in SiteCalendarTripForecast; only future row remains.
+        // Finished row was consumed in SiteCalendarTripForecast; only future row remains.
         const remaining = await repo.listTripForecasts('s1');
         expect(remaining.map(t => t.eventUidHash)).toEqual(['future-1']);
 

@@ -1,7 +1,8 @@
+import { isSafeDeletionSelection } from '@/lib/account-deletion-request';
 import { RESERVE_CHECK_SUPERSEDED } from './battery-hold-repo';
 import { pool } from './db';
 
-import { lockBatterySaverSites, OTHER_USABLE_MEMBER_EXISTS } from './battery-saver-guard';
+import { ActiveBatterySaverError, lockBatterySaverSites, OTHER_USABLE_MEMBER_EXISTS } from './battery-saver-guard';
 export { ActiveBatterySaverError } from './battery-saver-guard';
 
 export interface SiteDeletionOverview {
@@ -70,16 +71,15 @@ export class AccountDeletionRepo {
 
     /**
      * Removes the account, its memberships, its TRMNL installations, and any site
-     * where this user was the last member. Sites listed in `deleteSiteIds` are also
-     * removed for every other member (their memberships and TRMNL installations go
-     * with the site; their accounts stay). Ids the user does not belong to are ignored.
+     * where this user was the last member.
      *
      * Returns awaiting_readback without removing data when a restoration still
      * needs confirmation. Only an exhausted readback may be rescheduled.
      * Locking User and Site rows in deterministic id order serializes concurrent
      * member deletions and blocks new holds or memberships until commit.
      */
-    async deleteAccount(userId: string, deleteSiteIds: string[] = []): Promise<AccountDeletionCommitResult | 'awaiting_readback'> {
+    async deleteAccount(userId: string, legacySelection?: unknown): Promise<AccountDeletionCommitResult | 'awaiting_readback'> {
+        if (!isSafeDeletionSelection(legacySelection)) throw new Error('Invalid deletion selection');
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -89,7 +89,7 @@ export class AccountDeletionRepo {
                 return { deletedSiteIds: [], survivingSiteIds: [] };
             }
 
-            const { allSiteIds, forcedDelete, sitesNeedingRestore } = await lockBatterySaverSites(client, userId, deleteSiteIds);
+            const { allSiteIds, sitesNeedingRestore } = await lockBatterySaverSites(client, userId, []);
 
             // The status transition schedules readback in the same transaction. A prior
             // start confirmation cannot stand in for the restore. Historical holds
@@ -132,8 +132,8 @@ export class AccountDeletionRepo {
             );
             await client.query('DELETE FROM "SiteCalendarSubscription" WHERE created_by_user_id = $1', [userId]);
             await client.query(
-                'DELETE FROM "SiteMember" WHERE user_id = $1 OR site_id = ANY($2::text[])',
-                [userId, [...forcedDelete]],
+                'DELETE FROM "SiteMember" WHERE user_id = $1',
+                [userId],
             );
 
             const goneRes = await client.query<{ id: string }>(`
@@ -143,6 +143,11 @@ export class AccountDeletionRepo {
                 ORDER BY s.id
             `, [allSiteIds]);
             const deletedSiteIds = goneRes.rows.map(row => row.id);
+            // A membership removal outside this lock protocol could invalidate a
+            // handoff. Retry with a fresh safety check instead of skipping readback.
+            if (deletedSiteIds.some(id => !sitesNeedingRestore.includes(id))) {
+                throw new ActiveBatterySaverError();
+            }
             const deletedSet = new Set(deletedSiteIds);
             const survivingSiteIds = allSiteIds.filter(id => !deletedSet.has(id));
 

@@ -8,18 +8,19 @@ extension PWUsageAppModel {
     }
 
     func retryAfterUpdateRequired() async {
+        let generation = claimSiteInstall()
         do {
             let availableSites = try await api.fetchSites()
+            guard !Task.isCancelled, generation == siteInstallGeneration else { return }
             requiredUpdate = nil
+            await installAuthorizedSites(availableSites, generation: generation)
             if screenState == .signedIn, sessionVerified, let coordinator {
                 await coordinator.refreshAll(trigger: .userGesture)
-            } else {
-                let generation = claimSiteInstall()
-                await installAuthorizedSites(availableSites, generation: generation)
             }
         } catch PWUsageAPIError.updateRequired(let requirement) {
             requireAppUpdate(requirement)
         } catch let error as PWUsageAPIError where error == .signInRequired {
+            guard generation == siteInstallGeneration else { return }
             requiredUpdate = nil
             await invalidateSession(message: "Your session expired. Sign in to continue.")
         } catch {
@@ -38,13 +39,14 @@ extension PWUsageAppModel {
         isSigningOut = true
         defer { isSigningOut = false }
         // First, while the session cookie can still unregister this device's pushes.
+        screenState = .signedOut
+        teardownCoordinator()
         await liveActivities?.signOut()
         pendingBatteryHoldSiteID = nil
         batteryHoldNavigationMessage = nil
         screenState = .signedOut
         signInMessage = nil
         passkeys?.reset()
-        teardownCoordinator()
         await EvChargeNotificationScheduler.shared.clearAllNotifications()
         var cleanupFailed = false
         do {
@@ -55,6 +57,7 @@ extension PWUsageAppModel {
             // A remote logout failure does not prevent local sign-out.
         }
         screenState = .signedOut
+        userDefaults.set(cleanupFailed, forKey: Self.cleanupKey)
         solarCleanupPending = cleanupFailed
         signInMessage = cleanupFailed ? "Could not clear local solar forecast data. Try again." : nil
         await routeToAccountSignInIfNeeded()
@@ -79,6 +82,9 @@ extension PWUsageAppModel {
 
     func invalidateSession(message: String?, refreshStatus: Bool = true) async {
         guard !isSigningOut else { return }
+        isSigningOut = true
+        defer { isSigningOut = false }
+        screenState = .signedOut
         teardownCoordinator()
         await EvChargeNotificationScheduler.shared.clearAllNotifications()
         await liveActivities?.sessionInvalidated()
@@ -91,6 +97,7 @@ extension PWUsageAppModel {
         await clearSignedInState()
         screenState = .signedOut
         passkeys?.reset()
+        userDefaults.set(cleanupFailed, forKey: Self.cleanupKey)
         solarCleanupPending = cleanupFailed
         signInMessage = cleanupFailed
             ? "Could not clear local solar forecast data. Try again."
@@ -103,6 +110,10 @@ extension PWUsageAppModel {
     /// polling timer, which otherwise keeps a strong reference and keeps asking
     /// for authenticated data after the user has signed out.
     func teardownCoordinator() {
+        gateRequestSerial += 1
+        offlineAccess = nil
+        siteStore?.accessFile.clear()
+        if !isDemo { userDefaults.set(true, forKey: Self.cleanupKey) }
         siteHistory?.stop()
         solarProgress.stop()
         siteInstallGeneration += 1

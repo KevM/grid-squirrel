@@ -61,12 +61,15 @@ extension PWUsageAppModelTests {
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: fileURL) }
         let siteStore = SiteStore(fileURL: fileURL)
+        let defaults = makeDefaults()
         siteStore.storeSites([Self.site("site-1"), Self.site("site-2")])
+        defaults.set("fixture", forKey: PWUsageAppModel.accountScopeDefaultsKey)
+        siteStore.accessFile.save(OfflineAccess(scope: "fixture", siteIDs: ["site-1", "site-2"], verifiedAt: Date()))
         let api = ApplicationAPISpy(sites: [Self.site("site-1"), Self.site("site-2")],
                                     sitesError: URLError(.notConnectedToInternet))
         let forecast = ForecastServiceSpy()
         let model = PWUsageAppModel(
-            configuration: try Self.makeConfiguration(), api: api, userDefaults: makeDefaults(),
+            configuration: try Self.makeConfiguration(), api: api, userDefaults: defaults,
             forecastService: forecast, siteStore: siteStore
         )
         let coordinator = try #require(model.coordinator)

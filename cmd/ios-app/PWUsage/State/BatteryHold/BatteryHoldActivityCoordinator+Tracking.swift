@@ -52,7 +52,8 @@ extension BatteryHoldActivityCoordinator {
         guard host.activitiesEnabled else { return }
         let attributes = BatteryHoldActivityAttributes(
             siteID: siteID, siteName: siteName, holdID: hold.id, registrationID: UUID(),
-            timeZoneIdentifier: timeZone ?? TimeZone.current.identifier, activityStartedAt: now()
+            timeZoneIdentifier: timeZone ?? TimeZone.current.identifier, activityStartedAt: now(),
+            accessScope: OfflineAccessFile.shared?.read()?.scope
         )
         do {
             track(try host.start(attributes: attributes, state: state))

@@ -11,7 +11,7 @@ struct BatteryHoldControlSite: AppEntity, Codable, Equatable {
 
 struct BatteryHoldControlSiteQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [BatteryHoldControlSite] {
-        let sites = BatteryHoldControlSiteStore.shared()?.load() ?? []
+        let sites = BatteryHoldControlSiteStore.authorizedSites()
         // Retain saved identifiers after logout/removal so a tap reaches the app's
         // sign-in/access checks instead of silently substituting another site.
         return identifiers.map { id in
@@ -19,7 +19,7 @@ struct BatteryHoldControlSiteQuery: EntityQuery {
         }
     }
     func suggestedEntities() async throws -> [BatteryHoldControlSite] {
-        BatteryHoldControlSiteStore.shared()?.load() ?? []
+        BatteryHoldControlSiteStore.authorizedSites()
     }
 }
 
@@ -32,6 +32,11 @@ struct BatteryHoldControlSiteStore {
                   forSecurityApplicationGroupIdentifier: group) else { return nil }
         return Self(fileURL: directory.appendingPathComponent("battery-hold-control-sites.json"))
     }
+    static func authorizedSites() -> [BatteryHoldControlSite] {
+        guard let access = OfflineAccessFile.shared?.read() else { return [] }
+        return shared()?.load().filter { access.permits($0.id, at: Date()) } ?? []
+    }
+
     func load() -> [BatteryHoldControlSite] {
         guard let data = try? Data(contentsOf: fileURL),
               let sites = try? JSONDecoder().decode([BatteryHoldControlSite].self, from: data) else { return [] }

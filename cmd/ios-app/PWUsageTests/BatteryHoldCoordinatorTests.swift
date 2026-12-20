@@ -28,6 +28,17 @@ struct BatteryHoldCoordinatorTests {
         #expect(api.commands.count == 3)
     }
 
+    @Test("A fresh cached hold cannot authorize a command without connectivity")
+    func offlineCommand() async throws {
+        let api = BatteryHoldAPISpy()
+        api.response = .init(hold: try Self.hold(), notice: nil)
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
+        await coordinator.refreshBatteryHold()
+        coordinator.verifyCommandAccess = { _ in throw URLError(.notConnectedToInternet) }
+        await coordinator.sendBatteryHoldCommand(.restore)
+        #expect(api.commands.isEmpty)
+    }
+
     @Test("Failed refresh preserves saved state but prevents commands")
     func failedRefresh() async throws {
         let api = BatteryHoldAPISpy()

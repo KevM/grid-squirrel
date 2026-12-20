@@ -70,7 +70,11 @@ final class PWUsageAppModel: ObservableObject {
     /// The In Demo Mode sheet: the bar opens it, and so does anything that
     /// would leave the sample home (an external launch, an account action).
     @Published var isDemoSheetPresented = false
-    var sessionVerified = false
+    @Published var sessionVerified = false
+    @Published var offlineAccess: OfflineAccess?
+    var checkStartedAt: Date?
+    let accessNow: () -> Date
+    var cleanupTask: Task<Void, Never>?
     var hasBootstrapAttempted = false
     @Published var siteRequestCount = 0
     var isBatteryHoldNavigationLoading: Bool { pendingBatteryHoldSiteID != nil && siteRequestCount > 0 }
@@ -128,6 +132,7 @@ final class PWUsageAppModel: ObservableObject {
         sessionCleanup: SolarSessionCleanup? = nil,
         isDemo: Bool = false
     ) {
+        accessNow = now
         self.isDemo = isDemo
         self.controlSiteStore = controlSiteStore
         self.liveActivities = liveActivities
@@ -166,7 +171,7 @@ final class PWUsageAppModel: ObservableObject {
             configuration: configuration, api: api, forecastCleanup: cleanup
         )
         observeSolarSetup(solarSetup)
-        restoreCachedSession()
+        if restoreAccess() { restoreCachedSession() }
     }
 
     /// Retries until a terminal state is reached. The `.task` that drives this is
@@ -176,6 +181,9 @@ final class PWUsageAppModel: ObservableObject {
     /// instead: a retry is free to run alongside the attempt it supersedes, and
     /// the older one cannot publish.
     func bootstrap() async {
+        guard !isSigningOut else { return }
+        enforceAccess()
+        await finishHomeCleanup()
         hasBootstrapAttempted = true
         // A held-back screen (a gate, a verified session) only re-reads the gate.
         guard canBootstrap else {
@@ -233,11 +241,15 @@ final class PWUsageAppModel: ObservableObject {
 
     func scenePhaseChanged(isActive: Bool) {
         sceneIsActive = isActive
+        if isActive, enforceAccess() {
+            Task { await bootstrap() }
+            return
+        }
         defer { updateSiteHistory() }
         if isActive, hasBootstrapAttempted { Task { await refreshGateAfterForeground() } }
-        if sessionVerified {
-            coordinator?.scenePhaseChanged(isActive: isActive)
-            guard isActive else { return }
+        if !isActive { coordinator?.scenePhaseChanged(isActive: false) }
+        if sessionVerified, isActive {
+            coordinator?.scenePhaseChanged(isActive: true)
             liveActivities?.reconcileInBackground()
             if selectedSiteNeedsBillingDay { Task { await refreshBillingDays() } }
         } else if isActive, hasBootstrapAttempted, coordinator != nil, siteRequestCount == 0, !isGated {
@@ -255,10 +267,7 @@ final class PWUsageAppModel: ObservableObject {
         defer { siteRequestCount -= 1 }
         let generation = claimSiteInstall()
         do {
-            try await authService.signIn()
-            let availableSites = try await api.fetchSites()
-            await installAuthorizedSites(availableSites, generation: generation)
-            _ = await refreshGate()
+            try await completeSignIn(generation: generation)
         } catch let error as PWUsageAPIError {
             guard generation == siteInstallGeneration else { return }
             if case .updateRequired(let requirement) = error {
@@ -283,6 +292,19 @@ final class PWUsageAppModel: ObservableObject {
             screenState = .signedOut
             signInMessage = "Could not connect to \(Brand.name). Try again."
         }
+    }
+
+    private func completeSignIn(generation: Int) async throws {
+        try await authService.signIn()
+        guard generation == siteInstallGeneration, !Task.isCancelled else { return }
+        if offlineAccess != nil {
+            discardHome()
+            await bootstrap()
+            return
+        }
+        let availableSites = try await api.fetchSites()
+        await installAuthorizedSites(availableSites, generation: generation)
+        _ = await refreshGate()
     }
 
     static func signInMessage(for error: MobileAuthService.AuthError) -> String? {
@@ -360,21 +382,12 @@ final class PWUsageAppModel: ObservableObject {
         } catch {
             guard generation == siteInstallGeneration else { return }
             if coordinator == nil { screenState = keepsSession ? .unavailable : .signedOut }
+            sessionVerified = false
             coordinator?.launchSiteCheckFailed()
             if pendingBatteryHoldSiteID != nil {
                 batteryHoldNavigationMessage =
                     "Could not verify this control’s site. Check your connection and try again."
             }
         }
-    }
-
-    private func restoreCachedSession() {
-        guard let cachedSites = siteStore?.snapshot.sites, !cachedSites.isEmpty else { return }
-        sites = cachedSites
-        let savedID = userDefaults.string(forKey: Self.selectedSiteDefaultsKey)
-        let chosen = cachedSites.first(where: { $0.id == savedID }) ?? cachedSites[0]
-        selectedSiteID = chosen.id
-        installCoordinator(siteID: chosen.id, accountScopeID: ensureAccountScopeID())
-        screenState = .signedIn
     }
 }

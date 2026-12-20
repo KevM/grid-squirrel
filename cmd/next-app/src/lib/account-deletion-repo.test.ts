@@ -1,0 +1,55 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
+
+const db = vi.hoisted(() => ({ connect: vi.fn(), query: vi.fn(), release: vi.fn() }));
+vi.mock('./db', () => ({ pool: { connect: db.connect } }));
+vi.mock('./battery-hold-repo', () => ({ RESERVE_CHECK_SUPERSEDED: 'false' }));
+
+describe('account deletion transaction', () => {
+    beforeEach(() => {
+        vi.resetAllMocks();
+        db.connect.mockResolvedValue(db);
+    });
+
+    it('rejects a nonempty legacy selection before acquiring a connection', async () => {
+        await expect(new AccountDeletionRepo().deleteAccount('leaver', ['home'])).rejects.toThrow('Invalid deletion selection');
+        expect(db.connect).not.toHaveBeenCalled();
+    });
+
+    it.each(['shared', 'handoff lost', 'pending readback', 'last member'])('checks %s under the site lock', async scenario => {
+        const statements: string[] = [];
+        db.query.mockImplementation(async (sql: string) => {
+            statements.push(sql.trim());
+            if (sql.includes('AS has_other_usable_member')) {
+                return { rows: [{
+                    id: 'home', claim_key: 'home',
+                    has_other_usable_member: scenario === 'shared' || scenario === 'handoff lost',
+                }] };
+            }
+            if (sql.includes("status = 'restored'") && scenario === 'pending readback') return { rows: [{ id: '1' }] };
+            if (sql.includes('NOT EXISTS') && scenario !== 'shared') return { rows: [{ id: 'home' }] };
+            return { rowCount: 1, rows: [] };
+        });
+        const result = new AccountDeletionRepo().deleteAccount('leaver');
+        if (scenario === 'handoff lost') {
+            await expect(result).rejects.toBeInstanceOf(ActiveBatterySaverError);
+            expect(statements.at(-1)).toBe('ROLLBACK');
+        } else if (scenario === 'pending readback') {
+            expect(await result).toBe('awaiting_readback');
+            expect(statements.some(sql => sql.startsWith('DELETE'))).toBe(false);
+        } else {
+            const last = scenario === 'last member';
+            expect(await result).toEqual({
+                deletedSiteIds: last ? ['home'] : [],
+                survivingSiteIds: last ? [] : ['home'],
+            });
+            expect(statements).toContain('DELETE FROM "SiteMember" WHERE user_id = $1');
+            expect(statements.at(-1)).toBe('COMMIT');
+        }
+        const lock = statements.findIndex(sql => sql.includes('FROM "Site" s') && sql.includes('FOR UPDATE'));
+        expect(lock).toBeGreaterThan(0);
+        expect(statements.findIndex(sql => sql.includes('AS has_other_usable_member'))).toBeGreaterThan(lock);
+        expect(statements.some(sql => sql.startsWith('DELETE FROM "EnergyDayArchive"'))).toBe(scenario === 'last member');
+        expect(statements.some(sql => sql.startsWith('DELETE FROM "Site"'))).toBe(scenario === 'last member');
+    });
+});

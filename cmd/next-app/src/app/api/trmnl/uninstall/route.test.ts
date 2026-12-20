@@ -24,6 +24,15 @@ describe('POST /api/trmnl/uninstall', () => {
         vi.clearAllMocks();
     });
 
+    it('does not look up malformed installation identifiers', async () => {
+        const response = await POST(new Request('https://example.test', {
+            method: 'POST', body: JSON.stringify({ user_uuid: ['fixture'] }),
+        }));
+        expect(response.status).toBe(400);
+        expect(mocks.getInstallationByUuid.mock.calls.length).toBe(0);
+        expect(mocks.deleteInstallation.mock.calls.length).toBe(0);
+    });
+
     it('returns 400 when user_uuid is missing in body', async () => {
         const req = new Request('http://localhost/api/trmnl/uninstall', {
             method: 'POST',

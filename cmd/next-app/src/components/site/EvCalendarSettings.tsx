@@ -303,6 +303,10 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
 
                     <form onSubmit={handleAdd} className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
                         <h3 className="text-sm font-medium text-slate-900 dark:text-slate-100">Add a calendar</h3>
+                        <p className="text-sm text-muted-foreground">
+                            Everyone who shares this home can see upcoming trip titles, times and map locations.
+                            Choose a calendar you’re comfortable sharing.
+                        </p>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div>
                                 <Label htmlFor={`${fieldId}-label`}>Name</Label>

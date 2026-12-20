@@ -134,6 +134,7 @@ describe('everything stays in the tab order', () => {
         ['sign-in email', <EmailSignInForm key="sa2" passkeysAvailable />],
         ['passkey offer', <PasskeyOffer key="po2" next="/account" />],
         ['passkey list', <PasskeyList key="pl2" initialPasskeys={[{ id: 'p', createdAt: '2026-11-02T12:00:00.000Z', lastUsedAt: null }]} />],
+        ['account deletion', <AccountDeleteForm key="c" />],
         ['sign-in code', <CodeField key="sc" label="Sign-in code" onComplete={noop} />],
         ['sign-in link', <EmailLinkConfirm key="sl2" challengeId="c" token="t" />],
         ...rateEditors,
@@ -146,7 +147,6 @@ describe('everything stays in the tab order', () => {
     it.each([
         ['Battery Saver', <ConfirmHoldModal key="a" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />, 4],
         ['timezone', <TimezoneDisplayForm key="b" siteId="1" initialMode="SITE" />, 2],
-        ['account deletion', <AccountDeleteForm key="c" sharedSites={[{ id: '1', name: 'Home', otherMembers: ['a@b.c'] }]} />, 2],
         ['rate plan end and method', <RatePlanChangeDialog key="d" timeline={outsideUs} intent={{ kind: 'change', scope: 'actual' }} client={rateClient} now={rateNow} onClose={noop} onApplied={noop} onTimelineUpdated={noop} />, 4],
     ])('Tab reaches every %s radio', (_name, element, count) => {
         const radios = html(element).match(/<input[^>]*type="radio"[^>]*>/g) ?? [];

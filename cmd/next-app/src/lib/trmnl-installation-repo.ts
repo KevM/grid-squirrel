@@ -1,4 +1,5 @@
 import { pool, TrmnlInstallation } from './db';
+import { siteMembershipEnabled } from './site-membership-flag';
 import { SiteRepo } from './site-repo';
 import { decryptSecret, encryptSecret, isEncryptedToken, tokenFingerprint } from './token-crypto';
 
@@ -34,7 +35,7 @@ export class TrmnlInstallationRepo {
 
     /**
      * `installerEmailVerified` is whether the account that installed this device has a confirmed email.
-     * It falls back to the site owner when `installed_by_user_id` is null, and is null when neither resolves.
+     * Require the original installer to retain access. Never transfer a legacy grant to a new owner.
      */
     async findByUuidWithSite(
         uuid: string,
@@ -45,8 +46,11 @@ export class TrmnlInstallationRepo {
                    (u.email_verified_at IS NOT NULL) AS installer_email_verified,
                    (u.id IS NOT NULL) AS installer_found
             FROM "TrmnlInstallation" t
-            LEFT JOIN "Site" s ON s.id = t.site_id
-            LEFT JOIN "User" u ON u.id = COALESCE(t.installed_by_user_id, s.user_id)
+            INNER JOIN "Site" s ON s.id = t.site_id
+            INNER JOIN "User" u ON u.id = t.installed_by_user_id AND u.is_active = true
+            ${siteMembershipEnabled()
+                ? 'INNER JOIN "SiteMember" sm ON sm.site_id = t.site_id AND sm.user_id = u.id'
+                : 'AND s.user_id = u.id'}
             WHERE t.uuid = $1
         `, [uuid]);
         const row = rows[0] as (TrmnlInstallation & { installer_email_verified?: boolean; installer_found?: boolean }) | undefined;

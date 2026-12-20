@@ -3,6 +3,7 @@
 The pure contracts for native sign-in: the gate from `GET /api/auth/status`, the one-time email code
 and the WebAuthn JSON for passkeys. Foundation only; no networking, UI or platform authorization.
 
+- `OfflineAccess` bounds cached home viewing and widget timelines after a successful site check.
 - `AuthGate` and `AuthStatus` map a status response to where the owner goes next. The
   `X-Accounts-Sign-In` header, not the body's `reason`, says whether accounts are on.
 - `OneTimeCode` normalizes the typed six-digit code.

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Temporal } from '@js-temporal/polyfill';
 import type { SiteLoadProfile } from '../smart-shift-jobs';
 import { AppleMapsError } from './apple-maps-client';
-import { syncSiteCalendars, type CalendarSyncDeps } from './calendar-sync-service';
+import { getTransientMapStops, syncSiteCalendars, type CalendarSyncDeps } from './calendar-sync-service';
 import {
     computeFinishedDriveDeductions,
     mergeFinishedTripsForDeduction,
@@ -104,8 +104,25 @@ function setup(
 
 const tripsOf = (trips: PlannedTrip[] | null | undefined) => (trips ?? []).map(t => [t.localDate, t.displayTitle, t.distanceMiles, t.chainedFromPrevious]);
 
+vi.mock('@/lib/db', () => ({ pool: {} }));
 vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 describe('syncSiteCalendars', () => {
+    it('drops map pins at event end and rechecks unsubscribe during lookup', async () => {
+        const { deps, saved } = setup([subscription('family', { maxRoundTripMiles: 2000 })], () => ok(FAMILY_ICS));
+        await syncSiteCalendars('s1', deps);
+        const trip = saved.get('family')![0];
+        const active = { ...trip, endAt: trip.end.toInstant().toString() } as unknown as TripForecast;
+        deps.repo.listTripForecasts = async () => [active];
+        const load = async () => (await getTransientMapStops('s1', null, deps)).stops.length;
+        expect(await load()).toBe(1);
+        deps.repo.listTripForecasts = async () => [{ ...active, endAt: NOW.toString() }];
+        expect(await load()).toBe(0);
+        let reads = 0;
+        deps.repo.listTripForecasts = async () => ++reads === 1 ? [active] : [];
+        expect(await load()).toBe(0);
+        expect(reads).toBe(2);
+    });
+
     it('turns a calendar into stored trips and records the new validators', async () => {
         const { deps, records, saved, fetchIcs } = setup([subscription('family')], () => ok(FAMILY_ICS));
         const result = await syncSiteCalendars('s1', deps);
@@ -719,7 +736,7 @@ describe('syncSiteCalendars', () => {
             recordedAt: now,
         }]);
 
-        // Stage 2: after event-1 is pruned and recorded as processed for car-a, re-planning with an empty cache
+        // Stage 2: after event-1 is pruned for car-a, re-planning with an empty cache
         // under car-b must not deduct event-1 from car-b either.
         const stage2Trips = mergeFinishedTripsForDeduction(
             [],
@@ -732,7 +749,6 @@ describe('syncSiteCalendars', () => {
                 excluded: false,
                 skipReason: null,
             }],
-            [{ eventUidHash: 'event-1', vehicleJobId: 'car-a' }],
         );
         expect(stage2Trips).toEqual([]);
     });
@@ -776,7 +792,6 @@ describe('syncSiteCalendars', () => {
                     skipReason: null,
                 },
             ],
-            [{ eventUidHash: 'shared-event', vehicleJobId: 'car-a' }],
         );
 
         expect(merged).toHaveLength(1);

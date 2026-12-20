@@ -34,13 +34,16 @@ extension PWUsageAppModel {
         }
         guard let status else { return .unreadable }
         // A read that began earlier but finished later describes an older moment; the newer one stands.
-        guard serial > appliedGateSerial else { return .superseded }
+        guard !Task.isCancelled, serial == gateRequestSerial, serial > appliedGateSerial else { return .superseded }
         appliedGateSerial = serial
         authStatus = status
         if case let .signIn(passkeysAvailable) = status.gate { passkeysAvailableHint = passkeysAvailable }
         let wasGated = isGated
         // A session the server no longer accepts ends here the way an expired one does; the sites
         // fetch of a cold launch cannot, because this read bumps the install generation past it.
+        if status.gate == .teslaSignIn, offlineAccess != nil {
+            await invalidateSession(message: nil, refreshStatus: false)
+        }
         if status.accountsSignIn, case .signIn = status.gate, hasLocalSessionToEnd {
             await invalidateSession(message: nil, refreshStatus: false)
             guard serial == appliedGateSerial else { return .superseded }
@@ -117,7 +120,8 @@ extension PWUsageAppModel {
             if isGated { screenState = .signedOut }
         case .signIn, .confirmEmail, .connectTesla, .reconnectTesla:
             if screenState == .signedIn {
-                teardownCoordinator()
+                discardHome()
+                Task { await finishHomeCleanup() }
                 // Teardown cancels the expiry observer. Build a new coordinator even for the same site.
                 coordinator = nil
             }
@@ -132,7 +136,14 @@ extension PWUsageAppModel {
     /// A gate that cleared while the app was away loads the sites the earlier gate held back.
     func refreshGateAfterForeground() async {
         let result = await readGate()
-        guard awaitingDeletionCheck, !isDemo, !isSigningOut, result != .superseded else { return }
+        guard !isDemo, !isSigningOut, result != .superseded else { return }
+        if sessionVerified, !isGated, siteRequestCount == 0 {
+            if case .applied(reloadedSites: true) = result { return }
+            await reloadSitesAfterSignIn()
+            if sessionVerified { awaitingDeletionCheck = false }
+            return
+        }
+        guard awaitingDeletionCheck else { return }
         if case .applied = result, accountsSignIn {
             awaitingDeletionCheck = false
             return

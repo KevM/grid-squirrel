@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 
 const { query, connect, getSite } = vi.hoisted(() => ({ query: vi.fn(), connect: vi.fn(), getSite: vi.fn() }));
 vi.mock('@/lib/db', () => ({ pool: { query, connect } }));
+vi.mock('@/lib/site-membership-flag', () => ({ siteMembershipEnabled: () => true }));
 // Only the installation query is under test; the site lookup is stubbed.
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = getSite; } }));
 import { TrmnlInstallationRepo } from '@/lib/trmnl-installation-repo';
@@ -19,7 +20,8 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('TrmnlInstallationRepo
         pool = new Pool({ host: process.env.COMPACT_HISTORY_TEST_SOCKET, port: 55439, database: 'postgres',
             user: process.env.USER, max: 2, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA}`);
-        await pool.query(`CREATE TABLE IF NOT EXISTS "User" (id text PRIMARY KEY, email_verified_at timestamptz)`);
+        await pool.query(`CREATE TABLE IF NOT EXISTS "User" (id text PRIMARY KEY, is_active boolean DEFAULT true, email_verified_at timestamptz)`);
+        await pool.query(`CREATE TABLE IF NOT EXISTS "SiteMember" (site_id text, user_id text)`);
         await pool.query(`CREATE TABLE IF NOT EXISTS "Site" (id text PRIMARY KEY, user_id text)`);
         await pool.query(`CREATE TABLE IF NOT EXISTS "TrmnlInstallation" (
             id serial PRIMARY KEY,
@@ -42,9 +44,11 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('TrmnlInstallationRepo
         await pool?.end();
     });
     beforeEach(async () => {
-        await pool.query('TRUNCATE "TrmnlInstallation", "Site", "User"');
+        await pool.query('TRUNCATE "TrmnlInstallation", "Site", "User", "SiteMember"');
         await pool.query(`INSERT INTO "User" (id, email_verified_at) VALUES
             ('installer-verified', now()), ('installer-unverified', NULL), ('owner-verified', now()), ('owner-unverified', NULL)`);
+        await pool.query(`INSERT INTO "SiteMember" (site_id, user_id) VALUES
+            ('site-1', 'installer-verified'), ('site-1', 'installer-unverified'), ('site-2', 'installer-verified')`);
         await pool.query(`INSERT INTO "Site" (id, user_id) VALUES ('site-1', 'owner-verified'), ('site-2', 'owner-unverified'), ('site-3', 'gone')`);
     });
 
@@ -64,11 +68,23 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('TrmnlInstallationRepo
         expect(await verifiedFor('dev-1')).toBe(false);
     });
 
-    it('falls back to the site owner when installed_by_user_id is null', async () => {
+    it('denies access when installed_by_user_id is null', async () => {
         await install('dev-owner-ok', 'site-1', null);
         await install('dev-owner-unverified', 'site-2', null);
-        expect(await verifiedFor('dev-owner-ok')).toBe(true);
-        expect(await verifiedFor('dev-owner-unverified')).toBe(false);
+        expect(await verifiedFor('dev-owner-ok')).toBeUndefined();
+        expect(await verifiedFor('dev-owner-unverified')).toBeUndefined();
+    });
+
+    it('denies access after the installer loses membership', async () => {
+        await install('dev-1', 'site-1', 'installer-verified');
+        await pool.query(`DELETE FROM "SiteMember" WHERE site_id = 'site-1'`);
+        expect(await verifiedFor('dev-1')).toBeUndefined();
+    });
+
+    it('denies access after the installer is deactivated', async () => {
+        await install('dev-1', 'site-1', 'installer-verified');
+        await pool.query(`UPDATE "User" SET is_active = false WHERE id = 'installer-verified'`);
+        expect(await verifiedFor('dev-1')).toBeUndefined();
     });
 
     it('lets only the installing account decide, even when the owner is unverified', async () => {
@@ -76,11 +92,11 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('TrmnlInstallationRepo
         expect(await verifiedFor('dev-1')).toBe(true);
     });
 
-    it('reports null when neither the installer nor the site owner resolves to a user', async () => {
+    it('denies access for missing accounts', async () => {
         await install('dev-orphan-owner', 'site-3', null);
         await install('dev-orphan-installer', 'site-1', 'deleted-user');
-        expect(await verifiedFor('dev-orphan-owner')).toBeNull();
-        expect(await verifiedFor('dev-orphan-installer')).toBeNull();
+        expect(await verifiedFor('dev-orphan-owner')).toBeUndefined();
+        expect(await verifiedFor('dev-orphan-installer')).toBeUndefined();
     });
 
     it('returns no installation fields beyond the stored row, without tokens', async () => {

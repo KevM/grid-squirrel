@@ -20,6 +20,16 @@ struct BatteryHoldActivityAttributes: ActivityAttributes {
     let registrationID: UUID
     let timeZoneIdentifier: String
     let activityStartedAt: Date
+    var accessScope: String?
+
+    var canDisplay: Bool {
+        canDisplay(using: OfflineAccessFile.shared?.read(), at: Date())
+    }
+
+    func canDisplay(using access: OfflineAccess?, at now: Date) -> Bool {
+        guard let access, access.scope == accessScope else { return false }
+        return access.permits(siteID, at: now)
+    }
 
     typealias ContentState = BatteryHoldActivityContentState
 }

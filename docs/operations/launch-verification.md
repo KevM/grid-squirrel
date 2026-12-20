@@ -61,8 +61,8 @@ automatic restoration during deletion.
   Follow the [deletion cases](../privacy/launch-review.md#owner-verification-with-disposable-accounts)
   and [server contract](../../Authentication.md#6-account-deletion). Open deletion directly from iOS
   Settings and sign-in gates and from web. Check demo exclusion, browser identity, expired session and
-  cancellation before confirming. Use separate fixtures for sole home, default shared departure and
-  explicit deletion for everyone. Verify intended membership, archive cleanup, calendars, forecasts,
+  cancellation before confirming. Use separate fixtures for sole home, shared departure and
+  rejection of legacy requests to delete a home for everyone. Verify intended membership, archive cleanup, calendars, forecasts,
   displays and connected apps. Simulate active Battery Saver with and without another usable member.
   Where restoration is required, failed or uncertain confirmation must keep account and session intact
   with 409. Verify safe completion after mocked recovery.
