@@ -76,7 +76,7 @@ The tag must match `MARKETING_VERSION` in `project.yml`. The workflow runs nativ
 
 The lane queries TestFlight for the latest build of the marketing version and uses the larger of the checked-in build number or that number plus one. It applies this only to the archive, keeping `project.yml` as the version source. The About page shows the marketing version with that build number appended (`1.0.0.14` for TestFlight's `1.0.0 (14)`); App Store Connect allows at most three integers in `CFBundleShortVersionString`, so the four-part form is composed for display (`AppVersion`) rather than stored. Avoid simultaneous local and CI releases; the workflow serializes its own uploads. After archive/export, it regenerates the development project to restore automatic signing.
 
-Uploads use the **Release production API**, `https://pwusage.fm.rodeo`, and skip beta submission and processing waits. Assign processed builds to internal testers in App Store Connect. External testing requires Apple's beta review and completed test information. Uploading does not publish to the App Store or automatically distribute to external groups. See the [Fastlane TestFlight guide](https://docs.fastlane.tools/getting-started/ios/beta-deployment/).
+Uploads use the [Release production API](#api-origin) and skip beta submission and processing waits. Assign processed builds to internal testers in App Store Connect. External testing requires Apple's beta review and completed test information. Uploading does not publish to the App Store or automatically distribute to external groups. See the [Fastlane TestFlight guide](https://docs.fastlane.tools/getting-started/ios/beta-deployment/).
 
 To hand a CI build to testers, write the What to Test notes to a text file and run `./release-beta.sh NOTES_FILE [RUN_ID] [GROUP]` right after starting the workflow. It waits for the run (default: the latest one) to pass and the build to finish processing, sets the en-US notes, and submits the build to the group (default: Beta, which goes through Apple's beta review). It needs `gh` and `asc` signed in, and it never picks a build uploaded before the run started.
 
@@ -104,7 +104,21 @@ Replaces the screenshots on the App Store version being prepared with those file
 
 ## API origin
 
-Release builds use `https://pwusage.fm.rodeo` (Prod). Debug builds use `PWUSAGE_DEBUG_API_ORIGIN` in `project.yml`, which defaults to `https://beta.gridsquirrel.app` (Beta, backed by the Dev database, the host that has the accounts sign-in); set it to `https://pwusage.fm.rodeo` (Prod) when a Debug build must talk to production, then run `./generate.sh`. A Debug build signed in to Prod is a real production client, with real Tesla tokens. `AppConfiguration` accepts an injected origin for tests and local development; Release requires HTTPS. To override a Debug build for a local server, set `PWUSAGE_API_ORIGIN` in the Xcode build environment or scheme. Do not commit credentials.
+Release defaults to `https://pwusage.fm.rodeo`. Both app and widget inherit
+`PWUSAGE_RELEASE_API_ORIGIN` from the project settings in `project.yml`. Run
+`ruby release-origin.rb` to check the specification and `ruby release-origin-test.rb`
+for offline regression tests. The archive lane checks the specification before signing
+and both archived Info.plists before upload.
+
+Only after the release owner verifies both production hosts, legacy API and callback
+routing, Apple association, sign-in and rollback, change that single setting to
+`https://gridsquirrel.app` in a reviewed release change. Regenerate the project.
+Verify a clean install, an upgrade, widget refresh and physical-device passkeys.
+Keep both hosts serving installed clients through rollback. Reverting the setting
+only changes future builds. Keep the minimum version unchanged until a tested
+replacement is available.
+
+Debug builds use `PWUSAGE_DEBUG_API_ORIGIN` in `project.yml`, which defaults to `https://beta.gridsquirrel.app` (Beta, backed by the Dev database, the host that has the accounts sign-in); set it to `https://pwusage.fm.rodeo` (Prod) when a Debug build must talk to production, then run `./generate.sh`. A Debug build signed in to Prod is a real production client, with real Tesla tokens. `AppConfiguration` accepts an injected origin for tests and local development; Release requires HTTPS. To override a Debug build for a local server, set `PWUSAGE_API_ORIGIN` in the Xcode build environment or scheme. Do not commit credentials.
 
 When checking a server-side problem by hand, match the host to the build. Check `PWUSAGE_DEBUG_API_ORIGIN` before assuming which host a Debug build talks to: a `curl` against one host says nothing about what a build pointed at the other sees. Note that a `401` means the route exists but rejected the unauthenticated request, while a `404` means the route is not deployed at that host. The two are easy to conflate when only one host is checked.
 
