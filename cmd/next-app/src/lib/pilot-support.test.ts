@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { POST, DELETE } from '@/app/api/site/[id]/support-access/route';
+import { POST, DELETE, GET as list } from '@/app/api/site/[id]/support-access/route';
 import { GET } from '@/app/api/admin/support-access/[grantId]/route';
 import { reconcileGrantEnds } from './support-access/grants';
 import { supportHistory } from './support-access/audit';
@@ -118,4 +118,24 @@ it('withholds history if authorization disappears during the view audit', async 
     expect(query.mock.calls[2][0]).toContain('g.admin_id = $2');
     expect(query.mock.calls[2][0]).toContain('g.revoked_at IS NULL');
     expect(sendEmail).not.toHaveBeenCalled();
+});
+
+it('shares only active grant details with other members and keeps history personal', async () => {
+    const url = 'https://example.test/';
+    session.id = 'elm';
+    expect((await list(new Request(url), ctx)).status).toBe(403);
+    session.id = 'ash';
+    expect((await list(new Request(url, { headers: { Origin: 'https://other.test' } }), ctx)).status).toBe(403);
+    expect(query).not.toHaveBeenCalled();
+    const { grantId, adminId, expiresAt } = grant;
+    query.mockResolvedValueOnce({ rows: [{ grantId, adminId, expiresAt }] });
+    const response = await list(new Request(url), ctx);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(Object.keys((await response.json())[0]).sort()).toEqual(['adminId', 'expiresAt', 'grantId']);
+    expect(query.mock.calls[0][0].split('FROM')[0]).not.toMatch(/customer_id|reason|\*/);
+    expect(query.mock.calls[0][1]).toEqual(['grove']);
+    expect((await supportHistory('ash')).length).toBe(0);
+    expect(query.mock.calls[1][0]).toContain('a.customer_id = $1');
+    expect(query.mock.calls[1][1]).toEqual(['ash']);
 });

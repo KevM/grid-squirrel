@@ -95,3 +95,22 @@ it('rechecks the server at expiry without issuing a write', async () => {
     expect(request).toHaveBeenCalledTimes(2);
     expect(request).toHaveBeenLastCalledWith(url, { cache: 'no-store' });
 });
+
+it('keeps multiline consent within the 300-character limit after form serialization', async () => {
+    const request = mount();
+    await screen.findByText('No active access.');
+    const reason = 'x'.repeat(298) + '\ny';
+    const original = FormData.prototype.get;
+    const get = vi.spyOn(FormData.prototype, 'get').mockImplementation(function (this: FormData, name) {
+        return name === 'reason' ? reason.replace('\n', '\r\n') : original.call(this, name);
+    });
+    try {
+        review();
+    } finally {
+        get.mockRestore();
+    }
+    request.mockResolvedValueOnce(Response.json({}, { status: 201 })).mockResolvedValueOnce(Response.json([]));
+    fireEvent.click(screen.getByText(/Grant read-only access for 24 hours/));
+    await screen.findByText(/accepted for delivery/);
+    expect(JSON.parse(request.mock.calls[1][1].body).reason.length).toBe(300);
+});

@@ -96,7 +96,7 @@ warning, exhaustion, stale input and recovery with synthetic counts before relyi
 
 ### Capacity rehearsal and decision
 
-Run from the repository root with Node 26 in a clean shell. No installation or app
+Run from the repository root with Node 24+ in a clean shell. No installation or app
 startup is needed. The VM links the sender, challenge service and event handler
 to in-memory substitutes. The forecast uses the app evaluator. The independent
 sink is a drill fixture only. No provider, webhook signature, UI or real route is tested.

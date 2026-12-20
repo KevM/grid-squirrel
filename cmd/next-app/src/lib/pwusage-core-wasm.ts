@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { WASI } from 'node:wasi';
@@ -106,6 +107,8 @@ async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
     const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
     const errors: string[] = [];
 
+    const expectedSha256 = process.env.PWUSAGE_CORE_WASM_SHA256?.trim().toLowerCase();
+
     for (const url of urls) {
         try {
             const headers: Record<string, string> = {};
@@ -116,12 +119,19 @@ async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
             const response = await fetch(url, { headers, redirect: 'manual' });
             if (response.ok) {
                 const bytes = new Uint8Array(await response.arrayBuffer());
-                // Check the magic number before committing to this origin. Compile only once.
-                if (bytes[0] === 0 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d) {
-                    return bytes;
+                // Check the magic number and build digest before committing to this origin.
+                if (bytes[0] !== 0 || bytes[1] !== 0x61 || bytes[2] !== 0x73 || bytes[3] !== 0x6d) {
+                    errors.push(`${url} -> invalid Wasm header`);
+                    continue;
                 }
-                errors.push(`${url} -> invalid Wasm header`);
-                continue;
+                if (expectedSha256) {
+                    const actualSha256 = createHash('sha256').update(bytes).digest('hex');
+                    if (actualSha256 !== expectedSha256) {
+                        errors.push(`${url} -> Wasm SHA-256 mismatch`);
+                        continue;
+                    }
+                }
+                return bytes;
             }
             errors.push(`${url} -> HTTP ${response.status}`);
         } catch (error: unknown) {

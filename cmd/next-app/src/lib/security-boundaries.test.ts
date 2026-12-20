@@ -18,7 +18,7 @@ vi.mock('./auth-secret', () => ({ getAuthSecret: vi.fn() }));
 vi.mock('./auth-jwt', async importOriginal => ({
     ...await importOriginal<typeof import('./auth-jwt')>(),
     verifySiteToken: () => ({
-        sub: 'river', sid: 'browser', sv: 2, orig_iat: 100, roles: ['admin'], sites: ['former'],
+        sub: 'river', sid: 'browser', sv: 2, orig_iat: Math.floor(Date.now() / 1000), roles: ['admin'], sites: ['former'],
     }),
 }));
 vi.mock('./session-revocation-repo', () => ({ isSessionRevoked: fake.revoked }));

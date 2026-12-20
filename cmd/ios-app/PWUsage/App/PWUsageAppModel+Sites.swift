@@ -149,12 +149,12 @@ extension PWUsageAppModel {
                 clearNotifications: { await EvChargeNotificationScheduler.shared.clearAllNotifications() },
                 clearHistory: { try await self.solarSessionCleanup.signOut() }
             ).run()
-            guard generation == siteInstallGeneration else { return }
+            guard generation == cleanupGeneration else { return }
             solarCleanupPending = false
             signInMessage = nil
             userDefaults.removeObject(forKey: Self.cleanupKey)
         } catch {
-            guard generation == siteInstallGeneration else { return }
+            guard generation == cleanupGeneration else { return }
             signInMessage = "Could not clear saved home data. Try again."
         }
     }

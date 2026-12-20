@@ -82,17 +82,27 @@ extension PWUsageAppModel {
         userDefaults.removeObject(forKey: Self.accountScopeDefaultsKey)
         accountScopeID = nil
         solarCleanupPending = true
+        cleanupGeneration += 1
         userDefaults.set(true, forKey: Self.cleanupKey)
     }
 
     func finishHomeCleanup() async {
         guard !isDemo, solarCleanupPending else { return }
-        if let cleanupTask { return await cleanupTask.value }
-        let generation = siteInstallGeneration
-        let task = Task { await retrySolarCleanup(generation: generation) }
-        cleanupTask = task
-        await task.value
-        cleanupTask = nil
+        while solarCleanupPending {
+            let generation = cleanupGeneration
+            if let existing = cleanupTask {
+                await existing.value
+                if generation == cleanupGeneration { break }
+                continue
+            }
+            let task = Task {
+                defer { cleanupTask = nil }
+                await retrySolarCleanup(generation: generation)
+            }
+            cleanupTask = task
+            await task.value
+            if generation == cleanupGeneration { break }
+        }
     }
 
     @discardableResult

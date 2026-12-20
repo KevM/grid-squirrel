@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
     save: vi.fn(async () => 1),
     installed: true,
 }));
+vi.mock('@/lib/trmnl-auth', () => ({ verifyTrmnlToken: async () => ({ sub: 'device' }) }));
 vi.mock('@/lib/emergency-controls', () => ({ isPaused: async () => false }));
 vi.mock('@/lib/auth-checks', () => ({
     getCurrentUser: async () => state.viewer ? { id: state.viewer } : null,
@@ -34,6 +35,13 @@ describe('installer-only settings', () => {
         state.installed = true;
         state.homes = ['home'];
         state.save.mockClear();
+    });
+    it('denies device-only reads even when the device still exists', async () => {
+        state.viewer = '';
+        const request = new Request('https://example.test/manage?uuid=device', {
+            headers: { Authorization: `Bearer ${crypto.randomUUID()}` },
+        });
+        expect((await GET(request)).status).toBe(401);
     });
     it('allows the installer to read and update an existing device', async () => {
         expect((await read()).status).toBe(200);

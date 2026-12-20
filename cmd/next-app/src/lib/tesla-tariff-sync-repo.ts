@@ -10,7 +10,7 @@ const STALE_SENDING_INTERVAL = '2 minutes';
 export interface TeslaSyncAttempt {
   id: number;
   siteId: string;
-  userId: string;
+  userId: string | null;
   fingerprint: string;
   selectionId: number | null;
   replacedTeslaTariffId: number | null;
@@ -35,7 +35,7 @@ export type BeginAttemptResult = { id: number } | { inFlight: TeslaSyncAttempt }
 interface AttemptRow {
   id: string;
   site_id: string;
-  user_id: string;
+  user_id: string | null;
   fingerprint: string;
   selection_id: string | null;
   replaced_tesla_tariff_id: string | null;
