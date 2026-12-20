@@ -95,7 +95,9 @@ describe('support transparency', () => {
         expect(sql).toContain('a.customer_id = $1 AND a.notified');
         expect(sql).toContain(enabled ? 'm.site_id = s.id AND m.user_id = $1' : 's.user_id = $1');
         expect(sql).toContain('v.grant_id = a.grant_id');
-        expect(sql).not.toMatch(/EmergencyControl|admin_id|SupportAccessGrant/);
+        expect(sql).not.toMatch(/EmergencyControl|admin_id/);
+        expect(sql).toContain('COALESCE(a.ended_at, g.revoked_at,');
+        expect(sql).toContain('LEFT JOIN "SupportAccessGrant" g ON g.id::text = a.grant_id');
         expect(mocks.send).not.toHaveBeenCalled();
     });
 });

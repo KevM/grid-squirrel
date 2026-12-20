@@ -64,24 +64,11 @@ export function PATCH(
         }
         if (!updated) return json({ error: 'Trip not found.' }, 404);
 
-        const needsFullResync = (() => {
-            if (hasChainOverride || !targetTrip) return true;
-            if (targetTrip.chainedFromPrevious) return true;
-            if (body.excluded === false && (targetTrip.distanceMiles === null || targetTrip.estimatedWallKwh === null)) {
-                return true;
-            }
-            const sameDayActiveSiblings = beforeTrips.filter(
-                t => t.id !== targetTrip.id
-                    && t.vehicleJobId === targetTrip.vehicleJobId
-                    && t.date === targetTrip.date
-                    && !t.excluded
-                    && t.skipReason === null,
-            );
-            // Re-routing is needed if a sibling was chained from this trip, or if re-including on a day
-            // with another active trip that might auto-chain with it.
-            return sameDayActiveSiblings.some(t => t.chainedFromPrevious)
-                || (body.excluded === false && sameDayActiveSiblings.length > 0);
-        })();
+        // A restored trip always needs a fresh route, even if an older client retained estimates.
+        const needsFullResync = hasChainOverride || body.excluded === false || !targetTrip
+            || targetTrip.chainedFromPrevious || beforeTrips.some(t =>
+                t.id !== targetTrip.id && t.vehicleJobId === targetTrip.vehicleJobId
+                && t.date === targetTrip.date && !t.excluded && t.skipReason === null && t.chainedFromPrevious);
 
         if (needsFullResync) {
             clearTransientMapStops(siteId);

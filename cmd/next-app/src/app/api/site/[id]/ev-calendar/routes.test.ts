@@ -390,6 +390,15 @@ describe('ev-calendar site API routes', () => {
         expect(fastRes.status).toBe(200);
         expect(syncSiteCalendarsMock).not.toHaveBeenCalled();
 
+        listTripForecastsMock.mockResolvedValue([{ ...standaloneTrip, excluded: true }]);
+        const restored = await PATCH_TRIP(new NextRequest('https://example.test/api/site/s1/ev-calendar/trips/42', {
+            method: 'PATCH', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ excluded: false }),
+        }), { params: Promise.resolve({ id: 's1', tripId: '42' }) });
+        expect(restored.status).toBe(200);
+        expect(syncSiteCalendarsMock).toHaveBeenCalledTimes(1);
+        syncSiteCalendarsMock.mockClear();
+
         listTripForecastsMock.mockResolvedValue([{ ...standaloneTrip, chainedFromPrevious: true }]);
         const chainedRes = await PATCH_TRIP(new NextRequest('https://example.test/api/site/s1/ev-calendar/trips/42', {
             method: 'PATCH',

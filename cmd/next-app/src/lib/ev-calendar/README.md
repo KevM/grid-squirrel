@@ -5,7 +5,10 @@ Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC e
 
 The [emergency calendar switch](../../../../../docs/operations/incident-response.md#emergency-controls) returns `paused` before new syncs, including forced refreshes. Transient map requests return no stops while paused. Map coordinates live only during the request. Recheck current trips after geocoding.
 
-A routed trip remains visible without an energy estimate when efficiency is unknown. Shared car changes clear the route distance and upcoming energy estimates for all owners and reject in-flight plans. Only the editor’s feeds refresh immediately. Other owners replan on their next sync, even if their calendar provider has no new events.
+A routed trip remains visible without an energy estimate when efficiency is unknown. Shared car changes reject in-flight plans. Active trips keep their saved distances and return times.
+Energy is recalculated from distance and current efficiency when available, preserving the estimated
+return share. Otherwise the previous estimate remains until the owner refreshes. Restoring an
+excluded trip requires a fresh route. Only the editor’s feeds refresh immediately. Other owners replan on their next sync, even if their calendar provider has no new events.
 
 ## Pipeline
 
@@ -75,7 +78,7 @@ injected dependencies:
 Plan edits (excluding a trip, ignoring a place, changing or deleting a calendar, and account
 deletion removing a user's calendars from a shared site) lock the site's
 calendar rows so they serialize with replacement. Member edits invalidate only that member’s
-calendars. Personal trip rows, ignored places, map stops and calendar settings stay with the
+calendars. The privacy migration removes calendars and trips without a current member owner and drops ignored places whose owner cannot be established. Personal trip rows, ignored places, map stops and calendar settings stay with the
 connecting member. The subscriptions endpoint also returns a read-only household summary.
 Other members see only future departures, vehicle names and estimated energy. Shared charging
 plans still account for all vehicles’ energy requirements. Car settings live on Smart Shift jobs; after changing a
@@ -83,8 +86,9 @@ car's efficiency or tags, sync with `{ force: true }`.
 
 The first sync of each site-local day ignores the validators (the window moved); later syncs that
 day get a 304 and cost no parsing or Maps calls. When any calendar changed, the unchanged ones are
-re-read too, since chaining needs every calendar's events. Stored trips always come from one
-route calculation: if a calendar read earlier today fails, the site's previous forecast is kept and
+re-read for that member. Each member’s routes are calculated separately to keep addresses private.
+Overlapping trips for the same car across members can overestimate energy because each route starts
+from home. If a calendar read earlier today fails, the member’s previous forecast is kept and
 the next run retries; if one not read today fails, the others are planned without it and its stale
 trips are cleared.
 
