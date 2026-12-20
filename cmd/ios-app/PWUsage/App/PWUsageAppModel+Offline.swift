@@ -16,7 +16,11 @@ extension PWUsageAppModel {
         let current = try await api.fetchSites()
         guard !Task.isCancelled, generation == siteInstallGeneration, sessionVerified,
               !isSigningOut, commandWindowIsOpen else { throw CancellationError() }
-        guard current.contains(where: { $0.id == siteID }) else { throw PWUsageAPIError.signInRequired }
+        guard current.contains(where: { $0.id == siteID }) else {
+            discardHome()
+            Task { await bootstrap() }
+            throw CancellationError()
+        }
     }
 
     private var commandWindowIsOpen: Bool {
@@ -58,21 +62,28 @@ extension PWUsageAppModel {
         userDefaults.removeObject(forKey: Self.accountScopeDefaultsKey)
         accountScopeID = nil
         solarCleanupPending = true
+        cleanupGeneration += 1
         userDefaults.set(true, forKey: Self.cleanupKey)
     }
 
     func finishHomeCleanup() async {
         guard !isDemo, solarCleanupPending else { return }
-        if let cleanupTask { return await cleanupTask.value }
-        let generation = siteInstallGeneration
-        let task = Task {
-            await liveActivities?.sessionInvalidated()
-            await EvChargeNotificationScheduler.shared.clearAllNotifications()
-            await retrySolarCleanup(generation: generation)
+        while solarCleanupPending {
+            if let cleanupTask {
+                await cleanupTask.value
+                continue
+            }
+            let generation = cleanupGeneration
+            let task = Task {
+                await liveActivities?.sessionInvalidated()
+                await EvChargeNotificationScheduler.shared.clearAllNotifications()
+                await retrySolarCleanup(generation: generation)
+            }
+            cleanupTask = task
+            await task.value
+            cleanupTask = nil
+            if generation == cleanupGeneration { break }
         }
-        cleanupTask = task
-        await task.value
-        cleanupTask = nil
     }
 
     @discardableResult

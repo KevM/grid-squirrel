@@ -1,11 +1,20 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { NextConfig } from "next";
 
 // The dev server's address as the browser sees it, when something else fronts it.
 // See DEV_PUBLIC_ORIGIN in the README.
 const devPublicOrigin = process.env.DEV_PUBLIC_ORIGIN?.trim();
 
+const wasmFilePath = join(process.cwd(), "wasm/pwusage-core.wasm");
+const wasmSha256 = existsSync(wasmFilePath)
+  ? createHash("sha256").update(readFileSync(wasmFilePath)).digest("hex")
+  : undefined;
+
 const nextConfig: NextConfig = {
   output: "standalone",
+  ...(wasmSha256 ? { env: { PWUSAGE_CORE_WASM_SHA256: wasmSha256 } } : {}),
   outputFileTracingExcludes: {
     '*': ['wasm/**', 'public/wasm/**'],
   },

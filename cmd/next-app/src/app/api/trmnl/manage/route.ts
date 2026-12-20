@@ -57,6 +57,14 @@ export async function GET(request: Request) {
         }
     }
 
+    if (isDeviceAuthorized && installation?.site_id) {
+        const { TrmnlInstallationRepo } = await import('@/lib/trmnl-installation-repo');
+        const bound = await new TrmnlInstallationRepo().findByUuidWithSite(uuid);
+        if (!bound) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+    }
+
     if (!isDeviceAuthorized) {
         // Site auth fallback is only valid if the user owns the currently linked site.
         // verifySiteAccess is DB-backed (session_version, active status, roles,

@@ -39,16 +39,12 @@ export async function GET(request: Request) {
                     const { verifyTrmnlToken } = await import('@/lib/trmnl-auth');
                     await verifyTrmnlToken(token, uuid);
 
-                    // If verified, find the site linked to this UUID
-                    const { TrmnlService } = await import('@/lib/trmnl-service');
-                    const trmnlService = new TrmnlService();
-                    const installation = await trmnlService.getInstallationByUuid(uuid);
+                    // If verified, require the original installer to remain active and a member of the site.
+                    const { TrmnlInstallationRepo } = await import('@/lib/trmnl-installation-repo');
+                    const bound = await new TrmnlInstallationRepo().findByUuidWithSite(uuid);
 
-                    if (installation && installation.site_id) {
-                        const site = await repo.getSite(installation.site_id);
-                        if (site) {
-                            sites = [site];
-                        }
+                    if (bound?.site) {
+                        sites = [bound.site];
                     }
                 }
             } catch {

@@ -26,6 +26,9 @@ or acceptance. Hold if required behavior or evidence is missing.
 | #677 | | | |
 | #678 | | | |
 | #679 | | | |
+| #680 | | | |
+| #681 | | | |
+| #682 | | | |
 
 ## Evidence index
 

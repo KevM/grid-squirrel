@@ -850,6 +850,8 @@ export function planVehicleCharges(params: {
         const prev = awayIntervals[awayIntervals.length - 1];
         if (prev && (interval.chainedFromPrevious || interval.startSec <= prev.endSec)) {
             prev.endSec = Math.max(prev.endSec, interval.endSec);
+        } else if (!prev && interval.chainedFromPrevious && interval.startSec > nowSec) {
+            awayIntervals.push({ startSec: nowSec, endSec: interval.endSec });
         } else {
             awayIntervals.push({ startSec: interval.startSec, endSec: interval.endSec });
         }

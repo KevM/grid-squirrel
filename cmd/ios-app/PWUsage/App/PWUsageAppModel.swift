@@ -93,6 +93,7 @@ final class PWUsageAppModel: ObservableObject {
     let solarSessionCleanup: SolarSessionCleanup
     /// The last sign-out could not remove every account file; the next authorization tries again.
     var solarCleanupPending = false
+    var cleanupGeneration = 0
     let coordinatorFactory: CoordinatorFactory
     var coordinatorAuthSubscription: AnyCancellable?
     var sceneIsActive = false
