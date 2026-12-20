@@ -122,8 +122,8 @@ Members can POST to `/api/site/[id]/support-access` with `adminId`, `reason` and
 `category` of `history_status`. GET lists current grants and DELETE accepts `grantId` from any
 current member. Only the named administrator can GET `/api/admin/support-access/[grantId]`,
 which returns the latest archived day’s status. Access expires in SQL after 24 hours. The daily
-user check reconciles expired grants and retries end audits. The audit sink must deduplicate
-end events by grant ID. Support stays disabled until the audit adapter is integrated.
+user check reconciles expired grants and retries end audits. The [audit service](src/lib/support-access/README.md)
+requires confirmed notification before activation and preserves the first recorded end time.
 
 ## Site Settings
 

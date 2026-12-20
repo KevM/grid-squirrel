@@ -13,6 +13,9 @@
 
 DO $$
 BEGIN
+    IF to_regclass('public."SupportAccessGrant"') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public."SupportAccessGrant"';
+    END IF;
     IF to_regclass('public."SupportAccessView"') IS NOT NULL THEN
         EXECUTE 'DELETE FROM public."SupportAccessView"';
     END IF;

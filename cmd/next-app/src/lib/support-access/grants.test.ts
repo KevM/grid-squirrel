@@ -93,3 +93,10 @@ it('revokes first and retries failed end audits with the original end time', asy
     expect(audit.mock.calls[1][0].occurredAt).toEqual(ended.endedAt);
     expect(query.mock.calls[2][0]).toContain('end_recorded = true');
 });
+
+it('discards a pending grant if eligibility changes during notification', async () => {
+    query.mockResolvedValueOnce({ rows: [grant] }).mockResolvedValueOnce({ rowCount: 0 });
+    expect((await POST(request(consent), ctx)).status).toBe(403);
+    expect(query.mock.calls[2][0]).toContain('DELETE FROM "SupportAccessGrant" WHERE id = $1 AND NOT started');
+    expect(query.mock.calls[2][1][0]).toBe(grantId);
+});

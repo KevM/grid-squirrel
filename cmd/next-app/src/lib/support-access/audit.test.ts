@@ -70,7 +70,7 @@ describe('support transparency', () => {
         const [sql, args] = mocks.query.mock.calls[0];
         expect(sql).toContain('customer_id = $1 AND site_id = $2 AND grant_id = $3 AND admin_id = $4 AND reason = $5');
         expect(args.slice(0, 4)).toEqual(['customer', 'home', 'grant', 'operator']);
-        expect(sql).toContain('ended_at IS NULL');
+        expect(sql).toContain(action === 'viewed' ? 'ended_at IS NULL' : 'COALESCE(ended_at,');
         expect(sql).toContain("interval '24 hours'");
         expect(mocks.send).not.toHaveBeenCalled();
     });

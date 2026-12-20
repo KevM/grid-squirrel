@@ -34,7 +34,7 @@ export default observePage('/account/support-history', async function SupportHis
                         <p>Reason — {reason}</p>
                         <p>Started — {started.toUTCString()}</p>
                         <p>{ended ? `Ended — ${ended.toUTCString()}` : 'Access is active'}</p>
-                        <p>Data viewed — {categories.join(', ') || 'None'}</p>
+                        <p>Data viewed — {categories.map(label => label === 'history_status' ? 'Archive status' : label).join(', ') || 'None'}</p>
                     </CardContent>
                 </Card>
             ))}

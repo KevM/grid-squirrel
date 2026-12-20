@@ -10,8 +10,9 @@ Never treat an audit row as authorization.
 An unconfirmed start stays internal. A missing verified address, suppressed
 message, quota error, delivery failure or storage error rejects the call. A
 successful send means provider acceptance. A failure after acceptance can leave
-a customer with an email and no active access. Deny access and retry the same
-pending start with the provider idempotency key. End authorization immediately
+a customer with an email and no active access. The grant service discards failed starts. A new request requires fresh consent.
+Deleting a grant, including through membership removal, closes its audit history.
+Repeated end events preserve the first recorded end time. End authorization immediately
 on revocation even if recording the end fails. Retry failed audit writes.
 History counts an unclosed session as ended after 24 hours.
 

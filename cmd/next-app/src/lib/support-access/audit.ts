@@ -62,8 +62,8 @@ async function persist(event: SupportAccessEvent) {
     if (action === 'ended') {
         // Revocation can follow membership removal or an interrupted start.
         const ended = await pool.query(`
-            UPDATE "SupportAccessAudit" SET ended_at = LEAST($6, started_at + interval '24 hours')
-            WHERE ${scope} AND started_at <= $6 AND ended_at IS NULL`, values);
+            UPDATE "SupportAccessAudit" SET ended_at = COALESCE(ended_at, LEAST($6, started_at + interval '24 hours'))
+            WHERE ${scope} AND started_at <= $6`, values);
         if (ended.rowCount !== 1) throw new Error();
         return;
     }

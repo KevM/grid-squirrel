@@ -42,7 +42,11 @@ export async function startGrant(siteId: string, customerId: string, adminId: st
     }
     const result = await pool.query(`UPDATE "SupportAccessGrant" g SET started = true
         WHERE g.id = $1 AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp() AND ${eligible}`, [grant.grantId]);
-    return result.rowCount ? { grantId: grant.grantId, expiresAt: grant.expiresAt } : null;
+    if (!result.rowCount) {
+        await pool.query('DELETE FROM "SupportAccessGrant" WHERE id = $1 AND NOT started', [grant.grantId]);
+        return null;
+    }
+    return { grantId: grant.grantId, expiresAt: grant.expiresAt };
 }
 
 export async function listGrants(siteId: string) {
