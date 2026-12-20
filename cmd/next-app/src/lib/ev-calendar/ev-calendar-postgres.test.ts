@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { Temporal } from '@js-temporal/polyfill';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from '../battery-hold-activity-test-db';
 import { SmartShiftJobsRepo } from '../smart-shift-jobs-repo';
+import { runCalendarRetention } from './calendar-retention';
 import { locationHash } from './calendar-trips';
 import { EvCalendarRepo } from './ev-calendar-repo';
 import { CalendarUrlError } from './ics-fetch';
@@ -388,6 +389,24 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         const quick = await jobs.update('s1', 'ioniq', { quickEditCarCharge: { current: 60 } });
         expect(quick.carSettings).toMatchObject({ initialStateOfCharge: 60, calendarTags: ['ioniq5'] });
         expect((await jobs.list('s1')).map(job => job.id)).toEqual(['ioniq', 'm3', 'dishes']);
+    });
+
+    it('expires a completed trip without owner sync and rejects a stale replacement', async () => {
+        const { id } = await repo.createSubscription('s1', {
+            url: 'https://x.example/expiry.ics', label: 'Work', createdByUserId: 'u1',
+        });
+        const now = new Date('2026-12-08T18:05:00Z');
+        const stop = planned('expired');
+        stop.returnAt = stop.end.add({ minutes: 45 });
+        await replace('s1', id, [stop]);
+        const prior = await repo.forecastBasis('s1');
+        const result = await runCalendarRetention(pool, () => now.getTime());
+        expect(result.failed).toBe(0);
+        expect(result.deleted).toBe(1);
+        expect((await repo.vehicleUnavailability('s1', now)).get('ioniq')?.getTime()).toBe(stop.returnAt.epochMilliseconds);
+        const replay = await repo.replaceSiteTripForecasts('s1', prior, [{ subscriptionId: id, trips: [stop] }]);
+        expect(replay === null).toBe(true);
+        expect((await runCalendarRetention(pool, () => now.getTime())).checked).toBe(0);
     });
 
     it('retains only vehicle unavailability until arrival after pruning a completed stop', async () => {

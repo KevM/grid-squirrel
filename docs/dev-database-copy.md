@@ -150,6 +150,7 @@ does not exist.
 | `OAuthGrant` | All rows deleted (cascades `OAuthGrantSite`) | AI app grants and integration tokens are scoped to their original environment |
 | `OAuthClient` | All rows deleted | Dynamic client registrations are scoped to their original environment |
 | `TrmnlInstallation` | `access_token` and `refresh_token` set to NULL | Production installation credentials must not authenticate against Dev |
+| `ArchiveErasure` | All rows deleted | Production object locations and deletion evidence stay out of Dev |
 | `ArchiveObjectTombstone` | All rows deleted | Prod's R2 deletion queue; nothing on Dev may name a prod object for deletion |
 | `BatteryHoldActivity` | All rows deleted | Live Activity push tokens; beta must never push to copied prod registrations |
 | `SiteCalendarSubscription` | All rows deleted (cascades `SiteCalendarTripForecast`) | The encrypted `.ics` URL is a bearer secret for a prod user's calendar |

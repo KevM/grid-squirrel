@@ -5,7 +5,7 @@ import { DELETE } from '@/app/api/user/route';
 import { requestAccountDeletion } from './account-deletion-request';
 
 const mocks = vi.hoisted(() => ({
-    commandClient: vi.fn(), overview: vi.fn(), remove: vi.fn(), repair: vi.fn(), sweep: vi.fn(),
+    commandClient: vi.fn(), overview: vi.fn(), remove: vi.fn(), repair: vi.fn(), verifyArchive: vi.fn(),
     membership: vi.fn(), memberClient: vi.fn(), connectionClient: vi.fn(),
     candidates: vi.fn(), attempt: vi.fn(), restored: vi.fn(), release: vi.fn(),
     active: vi.fn(), command: vi.fn(), read: vi.fn(),
@@ -28,7 +28,7 @@ vi.mock('./site-repo', () => ({
         invalidateCache = vi.fn();
     },
 }));
-vi.mock('./history-archive/post-delete-sweep', () => ({ sweepAfterDeletion: mocks.sweep }));
+vi.mock('./history-archive/post-delete-sweep', () => ({ verifyAfterAccountDeletion: mocks.verifyArchive }));
 vi.mock('./site-membership-flag', () => ({ siteMembershipEnabled: mocks.membership }));
 vi.mock('./tesla-client-factory', () => ({
     createMemberCommandClient: mocks.commandClient,
@@ -82,7 +82,7 @@ it('rejects a legacy whole-home selection before attempting restoration or remov
     expect(mocks.remove).not.toHaveBeenCalled();
 });
 
-it('retains an active shared home with another usable member and sweeps only the sole home', async () => {
+it('retains an active shared home with another usable member and verifies archive removal only for the sole home', async () => {
     mocks.overview.mockResolvedValue([
         { ...home, hasOtherUsableMember: true },
         { ...home, id: 'pond', shared: false, activeHoldOriginalReserve: null },
@@ -92,7 +92,7 @@ it('retains an active shared home with another usable member and sweeps only the
     expect(mocks.memberClient).not.toHaveBeenCalled();
     expect(mocks.remove).toHaveBeenCalledWith('fern');
     expect(mocks.repair).toHaveBeenCalledWith('grove');
-    expect(mocks.sweep).toHaveBeenCalledExactlyOnceWith(['pond']);
+    expect(mocks.verifyArchive).toHaveBeenCalledExactlyOnceWith(['pond']);
 });
 
 it('keeps deletion pending after restore until readback clears, including a legacy retry', async () => {
@@ -111,7 +111,7 @@ it('keeps deletion pending after restore until readback clears, including a lega
     expect((await legacy([])).status).toBe(200);
     expect(mocks.command).toHaveBeenCalledTimes(1);
     expect(mocks.repair).toHaveBeenCalledWith('grove');
-    expect(mocks.sweep).not.toHaveBeenCalled();
+    expect(mocks.verifyArchive).not.toHaveBeenCalled();
 });
 
 it('reconciles an uncertain command after membership rollback without issuing a second write', async () => {
