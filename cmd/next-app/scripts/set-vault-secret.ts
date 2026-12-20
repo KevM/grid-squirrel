@@ -26,7 +26,10 @@ export async function provisionCron(client: Pick<Client, 'query'>, target: keyof
             [targets[target]],
         );
         if (destination.rowCount !== 1) throw new Error('Wrong cron destination.');
-        const existing = await client.query("SELECT id FROM vault.secrets WHERE name = 'cron_secret' FOR UPDATE");
+        // Supabase grants SELECT on vault.secrets and writes through Vault functions.
+        // Serialize both creation and rotation without requiring table UPDATE privileges.
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('pwusage:vault:cron_secret', 0))");
+        const existing = await client.query("SELECT id FROM vault.secrets WHERE name = 'cron_secret'");
         if (existing.rowCount === 0) {
             await client.query("SELECT vault.create_secret($1, 'cron_secret')", [value]);
         } else if (existing.rowCount === 1) {

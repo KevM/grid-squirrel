@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { createActivityTestDatabase, safeActivityTestSocket } from '../src/lib/battery-hold-activity-test-db';
+import { createActivityTestDatabase, ensureRoles, safeActivityTestSocket } from '../src/lib/battery-hold-activity-test-db';
 import { provisionCron } from './set-vault-secret';
 
 describe('cron provisioning boundaries', () => {
@@ -20,15 +20,16 @@ describe('cron provisioning boundaries', () => {
 
     it.skipIf(!safeActivityTestSocket)('provisions only the marked database and matching destination', async () => {
         const pool = await createActivityTestDatabase('cron_provisioning');
+        await ensureRoles(pool, ['cron_provisioner']);
         const client = await pool.connect();
         try {
             await client.query(`
                 CREATE SCHEMA vault;
                 CREATE TABLE vault.secrets (id serial PRIMARY KEY, name text UNIQUE, value text);
                 CREATE VIEW vault.decrypted_secrets AS SELECT name, value AS decrypted_secret FROM vault.secrets;
-                CREATE FUNCTION vault.create_secret(text, text) RETURNS void LANGUAGE sql AS $$
+                CREATE FUNCTION vault.create_secret(text, text) RETURNS void LANGUAGE sql SECURITY DEFINER AS $$
                     INSERT INTO vault.secrets (name, value) VALUES ($2, $1) $$;
-                CREATE FUNCTION vault.update_secret(integer, text) RETURNS void LANGUAGE sql AS $$
+                CREATE FUNCTION vault.update_secret(integer, text) RETURNS void LANGUAGE sql SECURITY DEFINER AS $$
                     UPDATE vault.secrets SET value = $2 WHERE id = $1 $$;
                 INSERT INTO vault.secrets (name, value) VALUES
                   ('battery_restore_cron_target_url', 'https://pwusagebeta.fm.rodeo/api/cron/restore-reserve');
@@ -39,19 +40,23 @@ describe('cron provisioning boundaries', () => {
             expect(await refused('production')).toBe(true);
             await client.query(`CREATE SCHEMA pwusage_env;
                 CREATE TABLE pwusage_env.environment (name text);
-                INSERT INTO pwusage_env.environment VALUES ('dev')`);
+                INSERT INTO pwusage_env.environment VALUES ('dev');
+                GRANT USAGE ON SCHEMA vault, pwusage_env TO cron_provisioner;
+                GRANT SELECT ON vault.secrets, vault.decrypted_secrets, pwusage_env.environment TO cron_provisioner;
+                SET ROLE cron_provisioner`);
             await provisionCron(client, 'dev', 'synthetic-first');
             await provisionCron(client, 'dev', "synthetic-'second");
             const matches = async (value: string) => (await client.query(
                 "SELECT 1 FROM vault.secrets WHERE name = 'cron_secret' AND value = $1", [value],
             )).rowCount === 1;
             expect(await matches("synthetic-'second")).toBe(true);
+            await client.query('RESET ROLE');
             await client.query(`UPDATE vault.secrets SET value = 'https://pwusage.fm.rodeo/api/cron/restore-reserve'
                 WHERE name = 'battery_restore_cron_target_url'`);
             expect(await refused('production')).toBe(true);
             expect(await refused('dev')).toBe(true);
             expect(await matches("synthetic-'second")).toBe(true);
-            await client.query('DROP TABLE pwusage_env.environment');
+            await client.query('DROP TABLE pwusage_env.environment; SET ROLE cron_provisioner');
             await provisionCron(client, 'production', 'synthetic-final');
             expect(await matches('synthetic-final')).toBe(true);
         } finally {
