@@ -91,6 +91,8 @@ describe('DELETE /api/user', () => {
         const response = await DELETE(makeRequest());
         expect(response.status).toBe(500);
         expect(response.cookies.get('site_auth')).toBeUndefined();
-        expect(JSON.stringify(await response.json())).not.toContain('connection lost');
+        const message = (await response.json()).error;
+        expect(message.includes('connection lost')).toBe(false);
+        expect(message.includes('could not confirm')).toBe(true);
     });
 });

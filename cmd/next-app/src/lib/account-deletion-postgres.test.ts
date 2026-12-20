@@ -66,7 +66,7 @@ async function applyMigrationsTwice(): Promise<void> {
   await local.database.query(siteMemberSql);
 
   const files = await readdir('db-migrations');
-  for (const suffix of ['_user_account_deletion_cascades.sql', '_add_site_load_profile.sql', '_add_calendar_ev_forecast.sql']) {
+  for (const suffix of ['_battery_reserve_verification.sql', '_user_account_deletion_cascades.sql', '_add_site_load_profile.sql', '_add_calendar_ev_forecast.sql']) {
     const file = files.find(name => name.endsWith(suffix));
     if (!file) throw new Error(`Migration ${suffix} not found`);
     const sql = await readFile(`db-migrations/${file}`, 'utf8');
@@ -243,6 +243,68 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(await countFor('BatteryHold', 'site_id', 'site-shared-hold')).toBe(1);
       await db.query('DELETE FROM "BatteryHold" WHERE site_id = \'site-shared-hold\'');
       await new AccountDeletionRepo().deleteAccount('member-hold-2');
+    });
+
+    it('keeps the recovery path until the latest restoration has confirmed readback', async () => {
+      const db = local.database;
+      const repo = new AccountDeletionRepo();
+      await seedAccount('restore-owner', 'restore-home');
+      await insertActiveHold('restore-home', 'restore-owner');
+      await db.query(`UPDATE "BatteryHold" SET verify_result = 'confirmed' WHERE site_id = 'restore-home'`);
+      await db.query(`UPDATE "BatteryHold" SET status = 'restored', restored_at = now() WHERE site_id = 'restore-home'`);
+      expect(await repo.deleteAccount('restore-owner')).toBe('awaiting_readback');
+      expect(await countFor('User', 'id', 'restore-owner')).toBe(1);
+      expect(await countFor('SiteMember', 'site_id', 'restore-home')).toBe(1);
+
+      for (const result of ['mismatch', 'unavailable', 'invalid']) {
+        await db.query(`UPDATE "BatteryHold" SET verify_result = $1, verify_due_at = NULL, verify_attempts = 3
+          WHERE site_id = 'restore-home'`, [result]);
+        expect(await repo.deleteAccount('restore-owner')).toBe('awaiting_readback');
+        const retry = await db.query(`SELECT 1 FROM "BatteryHold" WHERE site_id = 'restore-home'
+          AND verify_due_at IS NOT NULL AND status = 'restored' AND verify_result = $1`, [result]);
+        expect(retry.rowCount).toBe(1);
+      }
+      const holds = new BatteryHoldRepo();
+      const check = (await holds.claimReserveChecks()).find(row => row.site_id === 'restore-home');
+      if (!check) throw new Error('Expected a queued restore check');
+      expect(check.expected).toBe(20);
+      expect(await repo.deleteAccount('restore-owner')).toBe('awaiting_readback');
+      expect(await holds.finishReserveCheck(check, 'confirmed')).toBe(true);
+      expect(await repo.deleteAccount('restore-owner')).not.toBe('awaiting_readback');
+      expect(await countFor('User', 'id', 'restore-owner')).toBe(0);
+    });
+
+    it('ignores historical restorations and checks superseded by a newer hold', async () => {
+      for (const kind of ['historical', 'superseded']) {
+        const db = local.database;
+        await seedAccount(kind, kind);
+        await insertActiveHold(kind, kind);
+        await db.query(`UPDATE "BatteryHold" SET status = 'restored', restored_at = now() WHERE site_id = $1`, [kind]);
+        if (kind === 'historical') {
+          await db.query(`UPDATE "BatteryHold" SET verify_due_at = NULL WHERE site_id = $1`, [kind]);
+        } else {
+          await insertActiveHold(kind, kind);
+          await db.query(`UPDATE "BatteryHold" SET status = 'cancelled', restored_at = now(),
+            restore_reason = 'reserve_changed', cancelled_observed_reserve = 45 WHERE site_id = $1 AND status = 'active'`, [kind]);
+        }
+        expect(await new AccountDeletionRepo().deleteAccount(kind)).not.toBe('awaiting_readback');
+        expect(await countFor('User', 'id', kind)).toBe(0);
+      }
+    });
+
+    it('blocks forced shared deletion but permits a handoff to a usable member', async () => {
+      const db = local.database;
+      const repo = new AccountDeletionRepo();
+      await seedAccount('handoff-owner', 'handoff-home');
+      await seedAccount('handoff-member', 'second-home');
+      await db.query(`INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id)
+        VALUES ('handoff-home', 'handoff-member', 'shared-handoff')`);
+      await insertActiveHold('handoff-home', 'handoff-owner');
+      await db.query(`UPDATE "BatteryHold" SET status = 'restored', restored_at = now() WHERE site_id = 'handoff-home'`);
+      expect(await repo.deleteAccount('handoff-owner', ['handoff-home'])).toBe('awaiting_readback');
+      expect(await repo.deleteAccount('handoff-owner')).not.toBe('awaiting_readback');
+      expect(await countFor('SiteMember', 'site_id', 'handoff-home')).toBe(1);
+      expect(await repo.deleteAccount('handoff-member')).toBe('awaiting_readback');
     });
 
     it('refuses while Battery Saver is active with no other usable member and rolls everything back', async () => {

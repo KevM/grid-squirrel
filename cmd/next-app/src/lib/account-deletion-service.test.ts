@@ -49,7 +49,7 @@ import { deleteAccount, getAccountDeletionSites } from './account-deletion-servi
 
 describe('account deletion service', () => {
     beforeEach(() => {
-        vi.clearAllMocks();
+        vi.resetAllMocks();
         mocks.getSitesForDeletion.mockResolvedValue([
             { id: 'site-1', name: 'Home', shared: false, hasOtherUsableMember: false, otherMembers: [], activeHoldOriginalReserve: null },
         ]);
@@ -67,6 +67,28 @@ describe('account deletion service', () => {
         mocks.repoDelete.mockResolvedValue({ deletedSiteIds: [], survivingSiteIds: ['site-1'] });
         await deleteAccount('user-1');
         expect(mocks.sweep).not.toHaveBeenCalled();
+    });
+
+    it('returns pending after a restore acknowledgement without confirmed readback', async () => {
+        mocks.getSitesForDeletion.mockResolvedValue([{ id: 'a', activeHoldOriginalReserve: 20, hasOtherUsableMember: false }]);
+        mocks.restoreBattery.mockResolvedValue({ status: 'ok' });
+        mocks.repoDelete.mockResolvedValue('awaiting_readback');
+        expect((await deleteAccount('user-1')).status).toBe('battery_saver_pending');
+        expect(mocks.sweep.mock.calls.length).toBe(0);
+        expect(mocks.invalidateCache.mock.calls.length).toBe(0);
+    });
+
+    it('preserves committed success and continues independent cleanup after failures', async () => {
+        mocks.repoDelete.mockResolvedValue({ deletedSiteIds: ['gone'], survivingSiteIds: ['first', 'second'] });
+        mocks.repairConnection.mockRejectedValueOnce(new Error('repair'));
+        mocks.invalidateCache.mockImplementationOnce(() => { throw new Error('cache'); });
+        mocks.sweep.mockRejectedValueOnce(new Error('archive'));
+        expect((await deleteAccount('user-1')).status).toBe('deleted');
+        expect(mocks.repoDelete.mock.calls.length).toBe(1);
+        expect(mocks.repairConnection.mock.calls.length).toBe(2);
+        expect(mocks.invalidateCache.mock.calls.length).toBe(3);
+        expect(mocks.sweep.mock.calls.length).toBe(1);
+        expect(mocks.logEvent.mock.calls.filter(call => call[1] === 'user.account-deletion.cleanup-failed').length).toBe(3);
     });
 
     it('lists sites with members and Battery Saver state', async () => {
