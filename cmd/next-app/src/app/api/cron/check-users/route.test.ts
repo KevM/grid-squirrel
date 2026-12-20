@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   cleanupExpiredOAuthRecords: vi.fn(async () => ({})),
 }));
 
+vi.mock('@/lib/support-access/grants', () => ({ reconcileGrantEnds: vi.fn() }));
 vi.mock('@/lib/db', () => ({ pool: {} }));
 vi.mock('@/lib/history-archive/bucket-guard', () => ({ isDevDatabase: mocks.isDevDatabase }));
 vi.mock('@/lib/user-repo', () => ({

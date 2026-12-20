@@ -1,3 +1,4 @@
+import { reconcileGrantEnds } from '@/lib/support-access/grants';
 import { authorizeCron } from '@/lib/cron-auth';
 import { flushLogEvents, logEvent, observeRoute } from '@/lib/observability';
 export const dynamic = 'force-dynamic';
@@ -33,6 +34,12 @@ async function handleGET(request: NextRequest) {
         if (shared) await new SiteRepo().repairAllConnections();
         const memberships = shared ? await reconcileDueMemberships(deadline) : null;
         const result = await userRepo.verifyAllUserStatuses(deadline);
+
+        try {
+            await reconcileGrantEnds();
+        } catch {
+            logEvent('error', 'support-access.end-audit.failed');
+        }
 
         let oauthCleanup: OAuthCleanupCounts | null = null;
         try {

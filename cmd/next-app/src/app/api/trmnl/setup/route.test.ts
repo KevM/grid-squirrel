@@ -122,7 +122,8 @@ describe('POST /api/trmnl/setup', () => {
         expect(mocks.createInstallation).not.toHaveBeenCalled();
     });
 
-    it('rejects reassignment of an existing device owned by another site and enforces ownership at the write', async () => {
+    it.each([true, false])('rejects cross-home reassignment even with admin role %s', async admin => {
+        mocks.isUserAdmin.mockResolvedValue(admin);
         mocks.verifySiteAccess.mockImplementation(async (siteId: string) => siteId === 'site-attacker');
         mocks.getAuthorizedSiteIds.mockResolvedValue(['site-attacker']);
         mocks.getSite.mockResolvedValue({ id: 'site-attacker' });

@@ -56,7 +56,7 @@ describe('Admin Authorization', () => {
             await expect(service.getAuthorizedSites()).rejects.toThrow('Revoked session');
         });
 
-        it('should allow admin to access any site via validateSiteAccess', async () => {
+        it('denies an admin outside their own sites', async () => {
             const token = signSiteToken(['site1'], ['admin'], 'u1');
             siteService = new SiteService({
                 getAuthState: activeAdmin,
@@ -64,9 +64,8 @@ describe('Admin Authorization', () => {
                 siteAuthToken: token
             });
 
-            // Admin does not have 'site2' in sites list, but is admin
             const hasAccess = await siteService.validateSiteAccess('site2');
-            expect(hasAccess).toBe(true);
+            expect(hasAccess).toBe(false);
         });
 
         it('should NOT allow non-admin to access other sites', async () => {

@@ -1,0 +1,89 @@
+import { pool } from '../db';
+import { recordSupportAccess } from './audit';
+
+interface Grant {
+    grantId: string;
+    siteId: string;
+    adminId: string;
+    customerId: string;
+    reason: string;
+    createdAt: Date;
+    expiresAt: Date;
+    endedAt: Date;
+}
+
+const columns = `g.id AS "grantId", g.site_id AS "siteId", g.admin_id AS "adminId",
+    g.customer_id AS "customerId", g.reason, g.created_at AS "createdAt",
+    g.expires_at AS "expiresAt", least(g.revoked_at, g.expires_at) AS "endedAt"`;
+
+const active = `g.started AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp()`;
+const eligible = `EXISTS (SELECT 1 FROM "User" a WHERE a.id = g.admin_id AND a.is_active AND 'admin' = ANY(a.roles))
+    AND EXISTS (SELECT 1 FROM "User" c WHERE c.id = g.customer_id AND c.is_active)`;
+
+function audit({ grantId, siteId, adminId, customerId, reason }: Grant,
+    action: 'started' | 'viewed' | 'ended', occurredAt: Date) {
+    return recordSupportAccess({ grantId, siteId, adminId, customerId, reason, action,
+        occurredAt, categories: action === 'viewed' ? ['history_status'] : [] });
+}
+
+export async function startGrant(siteId: string, customerId: string, adminId: string, reason: string) {
+    const { rows: [grant] } = await pool.query<Grant>(`
+        INSERT INTO "SupportAccessGrant" AS g (site_id, customer_id, admin_id, reason)
+        SELECT m.site_id, m.user_id, a.id, $4 FROM "SiteMember" m
+        JOIN "User" a ON a.id = $3 AND a.is_active AND 'admin' = ANY(a.roles)
+        WHERE m.site_id = $1 AND m.user_id = $2 AND m.user_id <> a.id
+        RETURNING ${columns}`, [siteId, customerId, adminId, reason]);
+    if (!grant) return null;
+    try {
+        await audit(grant, 'started', grant.createdAt);
+    } catch (error) {
+        await pool.query('DELETE FROM "SupportAccessGrant" WHERE id = $1 AND NOT started', [grant.grantId]);
+        throw error;
+    }
+    const result = await pool.query(`UPDATE "SupportAccessGrant" g SET started = true
+        WHERE g.id = $1 AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp() AND ${eligible}`, [grant.grantId]);
+    return result.rowCount ? { grantId: grant.grantId, expiresAt: grant.expiresAt } : null;
+}
+
+export async function listGrants(siteId: string) {
+    const result = await pool.query(`SELECT g.id AS "grantId", g.admin_id AS "adminId",
+        g.expires_at AS "expiresAt" FROM "SupportAccessGrant" g WHERE g.site_id = $1 AND ${active}`, [siteId]);
+    return result.rows;
+}
+
+async function recordEnd(grant: Grant) {
+    await audit(grant, 'ended', grant.endedAt);
+    await pool.query('UPDATE "SupportAccessGrant" SET end_recorded = true WHERE id = $1', [grant.grantId]);
+}
+
+// Any current member may stop access. Never roll back revocation on audit failure.
+export async function revokeGrant(siteId: string, grantId: string) {
+    const { rows: [grant] } = await pool.query<Grant>(`
+        UPDATE "SupportAccessGrant" g SET revoked_at = clock_timestamp()
+        WHERE g.site_id = $1 AND g.id = $2 AND ${active} RETURNING ${columns}`, [siteId, grantId]);
+    if (!grant) return false;
+    await recordEnd(grant);
+    return true;
+}
+
+// The audit sink must deduplicate ended events by grant ID across retries.
+export async function reconcileGrantEnds() {
+    const { rows } = await pool.query<Grant>(`SELECT ${columns} FROM "SupportAccessGrant" g
+        WHERE g.started AND NOT g.end_recorded AND (g.revoked_at IS NOT NULL OR g.expires_at <= now())
+        ORDER BY g.expires_at LIMIT 50`);
+    for (const grant of rows) await recordEnd(grant);
+}
+
+export async function readHistoryStatus(grantId: string, adminId: string) {
+    const predicate = `g.id = $1 AND g.admin_id = $2 AND ${active} AND ${eligible}`;
+    const { rows: [grant] } = await pool.query<Grant>(`
+        SELECT ${columns} FROM "SupportAccessGrant" g WHERE ${predicate}`, [grantId, adminId]);
+    if (!grant) return null;
+    await audit(grant, 'viewed', new Date());
+    // Reauthorize after the asynchronous audit, in the statement that reads the data.
+    const { rows: [status] } = await pool.query(`
+        SELECT (SELECT a.status FROM "EnergyDayArchive" a WHERE a.site_id = g.site_id
+            ORDER BY a.day_start DESC LIMIT 1) AS "latestDayStatus"
+        FROM "SupportAccessGrant" g WHERE ${predicate}`, [grantId, adminId]);
+    return status ?? null;
+}

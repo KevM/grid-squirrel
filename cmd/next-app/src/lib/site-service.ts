@@ -368,10 +368,6 @@ export class SiteService {
                 logSessionRejection(rejection ?? 'missing-account', decoded.sub);
                 return false;
             }
-            // Close stale claims: authorize from DB roles + DB site membership.
-            if (authState.roles.includes('admin')) {
-                return true;
-            }
             const userSites = await this.deps.siteRepo.getSitesForUser(decoded.sub);
             const allowed = userSites.some(s => s.id === siteId);
             if (!allowed) logSessionRejection('site-not-assigned', decoded.sub);

@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { BatteryHoldRepo } from '@/lib/battery-hold-repo';
 import { createSiteTeslaClient, parkBattery, restoreBattery } from '@/lib/battery-hold-service';
-import { createTeslaClientForSiteMember } from '@/lib/tesla-client-factory';
+import { createMemberCommandClient } from '@/lib/tesla-client-factory';
 import { siteMembershipEnabled } from '@/lib/site-membership-flag';
 import { observeRoute } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
@@ -70,21 +70,22 @@ async function handlePost(req: NextRequest, { params }: { params: Promise<{ id: 
     }
   }
 
-  const user = siteMembershipEnabled() && action === 'park' ? await getCurrentUser() : null;
-  if (siteMembershipEnabled() && action === 'park' && !user) {
+  const user = await getCurrentUser();
+  if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   }
-  const client = user && action === 'park'
-    ? await createTeslaClientForSiteMember(id, user.id)
+  // Only restoration can use the existing hold's recovery path.
+  const client = action === 'park'
+    ? await createMemberCommandClient(id, user.id)
     : await createSiteTeslaClient(id);
   if (!client) {
     return NextResponse.json({ error: 'needs_reauth' }, { status: 409 });
   }
 
   const result = action === 'park'
-    ? await parkBattery({ client, repo, siteId: id, userId: user?.id, mode, durationHours, reserveChoice })
+    ? await parkBattery({ client, repo, siteId: id, userId: user.id, mode, durationHours, reserveChoice })
     : await restoreBattery({ client, repo, siteId: id, reason: 'manual',
-        actorUserId: siteMembershipEnabled() ? (await getCurrentUser())?.id : undefined });
+        actorUserId: siteMembershipEnabled() ? user.id : undefined });
 
   switch (result.status) {
     case 'ok':
