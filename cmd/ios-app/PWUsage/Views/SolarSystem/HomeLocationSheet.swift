@@ -46,7 +46,7 @@ struct HomeLocationSheet: View {
                 } header: {
                     Text("I’m at home now")
                 } footer: {
-                    Text("\(Brand.name) reads your location once. Choose Allow Once if you prefer.")
+                    Text("\(Brand.name) reads your location once. You can also search or choose a point on the map.")
                 }
                 Section {
                     TextField("Address or ZIP code", text: $search.query)
@@ -82,7 +82,8 @@ struct HomeLocationSheet: View {
                     Text("Searches go to Apple to find matching places. Latitude and longitude are rounded to "
                         + "two decimals (about 1 km) and saved with your home, so everyone with access to it "
                         + "sees the same location. "
-                        + "The app sends the rounded coordinates to Open-Meteo for forecasts and weather history.")
+                        + "Grid Squirrel sends the rounded location to Open-Meteo for forecasts and weather history."
+                        + " If you use EV trip planning, Apple Maps helps plan routes from home.")
                 }
             }
             .navigationTitle("Home Location")

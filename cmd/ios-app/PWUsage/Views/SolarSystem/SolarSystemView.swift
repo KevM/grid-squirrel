@@ -320,7 +320,7 @@ struct SolarSystemView: View {
             Button("Add Location") { isConfirmingLocation = true }
                 .emphasisProminentButton()
         case .useExactLocation:
-            Button("Use My Exact Home Location") { isConfirmingLocation = true }
+            Button("Set Home Location") { isConfirmingLocation = true }
         }
     }
 
@@ -356,8 +356,8 @@ struct SolarSystemView: View {
         } header: {
             Text("Home Location")
         } footer: {
-            Text("Used to work out which way your panels face. Rounded to about 1 km and saved with your home, "
-                + "so everyone with access to it sees the same location.")
+            Text("We use this location for panel direction, solar forecasts and optional EV trip planning. "
+                + "Everyone with access to your home sees the location rounded to about 1 km.")
         }
     }
 
@@ -371,7 +371,7 @@ struct SolarSystemView: View {
         switch locationState {
         case .none: "Not set"
         case .estimated: "Estimated"
-        case .exact: "Exact"
+        case .exact: "Provided"
         }
     }
 
@@ -379,7 +379,7 @@ struct SolarSystemView: View {
     private var locationButtonTitle: String {
         switch locationState {
         case .none: "Add Location"
-        case .estimated: "Use My Exact Home Location"
+        case .estimated: "Set Home Location"
         case .exact: "Update Home Location"
         }
     }

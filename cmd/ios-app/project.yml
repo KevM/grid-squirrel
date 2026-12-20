@@ -47,7 +47,7 @@ targets:
         UIBackgroundModes:
           - fetch
           - remote-notification
-        NSLocationWhenInUseUsageDescription: "Grid Squirrel uses your home’s approximate location once to work out which way your solar panels face."
+        NSLocationWhenInUseUsageDescription: "Grid Squirrel reads your location once to estimate panel direction, forecast solar power and help plan EV trips if you choose. Everyone with access to your home can see the saved, rounded location."
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false

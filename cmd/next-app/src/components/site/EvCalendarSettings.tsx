@@ -305,7 +305,7 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
                         <h3 className="text-sm font-medium text-slate-900 dark:text-slate-100">Add a calendar</h3>
                         <p className="text-sm text-muted-foreground">
                             Everyone who shares this home can see upcoming trip titles, times and map locations.
-                            Choose a calendar you’re comfortable sharing.
+                            Choose a calendar you’re comfortable sharing. Apple Maps uses your saved home location and event locations to estimate drives.
                         </p>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div>
@@ -365,7 +365,7 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
                 <CardHeader>
                     <CardTitle>Ignored Places</CardTitle>
                     <CardDescription>
-                        Events at these places are skipped automatically (stored as salted hashes without keeping raw addresses).
+                        We skip events at these places. Your home keeps the label and a code derived from the address even if you remove the calendar. Choose Stop Ignoring to remove a place.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>

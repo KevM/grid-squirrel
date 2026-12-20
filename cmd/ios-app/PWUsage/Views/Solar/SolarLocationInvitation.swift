@@ -14,7 +14,7 @@ enum SolarLocationInvitation {
             case .missing:
                 "Share your home location to add a solar forecast to Smart Shift."
             case .estimated:
-                "Your forecast uses an approximate location. Share your exact home location for a better one."
+                "Your forecast uses an estimated location. Choose your home on a map to refine it."
             }
         }
     }
@@ -60,7 +60,7 @@ struct SolarLocationInvitationCard: View {
                     SolarLocationOutcomeView(outcome: outcome)
                 }
                 HStack {
-                    Button(kind == .estimated ? "Use My Exact Home Location" : "Use My Home Location") {
+                    Button(kind == .estimated ? "Set Home Location" : "Use My Home Location") {
                         isConfirming = true
                     }
                     .emphasisProminentButton()

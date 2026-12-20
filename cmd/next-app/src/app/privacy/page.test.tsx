@@ -13,6 +13,47 @@ describe('/privacy', () => {
         expect(html).toContain('check your session online');
     });
 
+    it('describes passkey records without implying we receive biometrics', () => {
+        const html = renderToStaticMarkup(<PrivacyPage />);
+        expect(html).toContain('identifier and public key');
+        expect(html).toContain('use counter, creation and last-use dates');
+        expect(html).toContain('supported ways to connect and whether it’s backed up');
+        expect(html).toContain('don’t receive the private key');
+    });
+
+    it('separates shared setup, search providers, local forecasts and server analysis', () => {
+        const html = renderToStaticMarkup(<PrivacyPage />);
+        expect(html).toContain('search with Apple Maps or drop a pin');
+        expect(html).toContain('Open-Meteo receives your place searches');
+        expect(html).toContain('two decimal places');
+        expect(html).toContain('including the location and panel layout');
+        expect(html).toContain('estimate solar production on your device');
+        expect(html).toContain('Our server calculates Solar Health and Savings');
+        expect(html).toContain('Both the app and our server request weather from Open-Meteo');
+    });
+
+    it('explains what can outlast a trip and how to remove ignored places', () => {
+        const html = renderToStaticMarkup(<PrivacyPage />);
+        expect(html).toContain('upcoming trip titles, times and map locations');
+        expect(html).toContain('directions between stops');
+        expect(html).toContain('Details can remain if processing is delayed');
+        expect(html).toContain('expected return time');
+        expect(html).toContain('code derived from the address can remain');
+        expect(html).toContain('Stop Ignoring');
+    });
+
+    it('distinguishes offline visibility from erasure and describes system displays', () => {
+        const html = renderToStaticMarkup(<PrivacyPage />);
+        expect(html).toContain('up to seven days from the last successful check');
+        expect(html).toContain('app hides home data');
+        expect(html).toContain('Cleanup can fail');
+        expect(html).toContain('request updates independently');
+        expect(html).toContain('push address for that activity');
+        expect(html).toContain('Apple Push Notification service');
+        expect(html).toContain('EV charging reminders on your device');
+        expect(html).toContain('Lock Screen');
+    });
+
     it('distinguishes shared home history from calendars removed with the account', () => {
         const html = renderToStaticMarkup(<PrivacyPage />);
         expect(html).toContain('email addresses of other members');
@@ -40,7 +81,8 @@ describe('/privacy', () => {
 
     it('names Resend and the unsubscribe terms', () => {
         const html = renderToStaticMarkup(<PrivacyPage />);
-        expect(html).toContain('Resend');
+        expect(html).toContain('contact list at Resend');
+        expect(html).toContain('Previewing it sends nothing to support');
         expect(html).toContain('unsubscribe');
     });
 
