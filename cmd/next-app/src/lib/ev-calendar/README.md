@@ -57,7 +57,7 @@ injected dependencies:
    appointment but can omit a newly discovered trip already in progress. During a return drive,
    pruning keeps only the vehicle's unavailable-until time on its load profile. The planner respects
    that boundary until arrival and reconciliation clears it once expired. Reads hide ended
-   trips immediately. Physical cleanup runs on sync, forecast reconciliation or unsubscribe. Sync replaces future trips and records each fetch if
+   trips immediately. Physical cleanup runs on sync, forecast reconciliation, unsubscribe or the [scheduled sweep](#retention). Sync replaces future trips and records each fetch if
    `forecastBasis` is unchanged; otherwise re-plans (Maps results cached in memory), up to 3 times.
 7. **Plan** (`charge-planner.ts`, `ev-calendar-forecast-service.ts`, `ev-charge-detection.ts`):
    walks up to 10 days of daily driving + `dailyBaselineMiles` from the resolved `VehicleSocSnapshot`,
@@ -87,6 +87,21 @@ re-read too, since chaining needs every calendar's events. Stored trips always c
 route calculation: if a calendar read earlier today fails, the site's previous forecast is kept and
 the next run retries; if one not read today fails, the others are planned without it and its stale
 trips are cleared.
+
+## Retention
+
+The calendar-retention trigger checks every minute, including while calendar fetching is paused.
+It calls the authenticated route only when work is due. No owner session, feed fetch or routing
+request is needed. Each pass starts up to 50 homes within 40 seconds. A failed transaction leaves
+the appointment due for retry. Physical deletion can lag the end time by the polling interval,
+backlog or outages. Reads filter by end time independently.
+
+The same locked transaction consumes the cached drive into the vehicle estimate, preserves an
+active return boundary, deletes ended rows (including excluded or unrouted stops) and advances
+the calendar revision to reject older plans. Future legs remain intact. The sweep separately clears
+elapsed return boundaries and up to 1,000 obsolete processed hashes per pass, even without a
+subscription. Unattributed ignored places remain outside member views pending an owner decision.
+The route reports aggregate counts only. Check for HTTP 503 and remaining due work after retries.
 
 ## Privacy and Apple Maps terms
 

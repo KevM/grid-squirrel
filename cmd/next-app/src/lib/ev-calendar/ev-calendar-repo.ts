@@ -781,7 +781,11 @@ export class EvCalendarRepo {
      * Folds any finished trips (`end_at <= now`) and prorated daily baseline drift into
      * `VehicleSocSnapshot`, then deletes finished rows in one transaction (used on 304 Not Modified).
      */
-    async pruneFinishedTrips(siteId: string, now: Date, cars: readonly VehiclePruneCar[]): Promise<number> {
+    async pruneFinishedTrips(
+        siteId: string,
+        now: Date,
+        cars: readonly VehiclePruneCar[] | ((client: PoolClient) => Promise<readonly VehiclePruneCar[]>),
+    ): Promise<number> {
         const client = await this.db.connect();
         try {
             await client.query('BEGIN');
@@ -793,7 +797,17 @@ export class EvCalendarRepo {
                 (min, row) => (!min || row.created_at < min ? row.created_at : min),
                 null,
             );
-            const deleted = await this.pruneAndDeductInTx(client, siteId, now, cars, earliestCreated, []);
+            // The scheduled reader resolves jobs under the same locks as replacement.
+            const pruneCars = typeof cars === 'function' ? await cars(client) : cars;
+            const deleted = await this.pruneAndDeductInTx(client, siteId, now, pruneCars, earliestCreated, []);
+            if (deleted > 0) {
+                // Reject a sync whose cutoff predates this deletion, even for trips
+                // without exclusions or chain overrides. Keep fetch validators intact.
+                await client.query(
+                    'UPDATE "SiteCalendarSubscription" SET updated_at = clock_timestamp() WHERE site_id = $1',
+                    [siteId],
+                );
+            }
             await client.query('COMMIT');
             return deleted;
         } catch (error) {
