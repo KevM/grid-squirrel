@@ -92,6 +92,7 @@ describe('support transparency', () => {
         await supportHistory('customer');
         const [sql, args] = mocks.query.mock.calls[0];
         expect(args).toEqual(['customer']);
+        expect(sql).toContain('g.started IS DISTINCT FROM false');
         expect(sql).toContain('a.customer_id = $1 AND a.notified');
         expect(sql).toContain(enabled ? 'm.site_id = s.id AND m.user_id = $1' : 's.user_id = $1');
         expect(sql).toContain('v.grant_id = a.grant_id');
