@@ -164,6 +164,8 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     await db.query(`INSERT INTO "User" (id, roles) VALUES ('first', ARRAY['admin']), ('second', ARRAY['admin']), ('former', NULL)`);
     const grant = (admin: string, started: boolean) => db.query(`INSERT INTO "SupportAccessGrant"
       (site_id, customer_id, admin_id, reason, started) VALUES ('home', 'customer', $1, 'History', $2)`, [admin, started]);
+    await db.query(`INSERT INTO "User" (id, roles, is_active) VALUES ('disabled', ARRAY['admin'], false)`);
+    await grant('disabled', true);
     await grant('former', true);
     await grant('first', true);
     await grant('first', false);
@@ -174,6 +176,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     const open = async (admin: string) => (await db.query(`SELECT 1 FROM "SupportAccessGrant"
       WHERE admin_id = $1 AND revoked_at IS NULL`, [admin])).rowCount;
     expect(await open('former')).toBe(0);
+    expect(await open('disabled')).toBe(0);
     await db.query(`UPDATE "User" SET roles = ARRAY['admin', 'other'] WHERE id = 'first'`);
     expect(await open('first')).toBe(2);
     // A pending demotion must prevent a concurrent grant from slipping past the trigger.
@@ -203,6 +206,14 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     expect((await db.query(`SELECT 1 FROM "SupportAccessGrant" WHERE admin_id = 'first'
       AND started AND revoked_at IS NOT NULL AND NOT end_recorded`)).rowCount).toBe(1);
     await grant('first', true);
+    expect(await open('first')).toBe(1);
+    await grant('second', false);
+    await db.query(`UPDATE "User" SET is_active = false WHERE id = 'second'`);
+    expect(await open('second')).toBe(0);
+    expect((await grant('second', false)).rowCount).toBe(0);
+    await db.query(`UPDATE "User" SET is_active = true WHERE id = 'second'`);
+    expect(await open('second')).toBe(0);
+    expect((await grant('second', false)).rowCount).toBe(1);
     expect(await open('first')).toBe(1);
   });
 
