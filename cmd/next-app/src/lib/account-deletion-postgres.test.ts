@@ -47,6 +47,7 @@ const OTHER_TABLES = `
     ADD COLUMN IF NOT EXISTS refresh_token text,
     ADD COLUMN IF NOT EXISTS auth_status text,
     ADD COLUMN IF NOT EXISTS email text,
+    ADD COLUMN IF NOT EXISTS email_verified_at timestamptz,
     ADD COLUMN IF NOT EXISTS tesla_email text,
     ADD COLUMN IF NOT EXISTS display_name text,
     ADD COLUMN IF NOT EXISTS tesla_refresh_state text DEFAULT 'ready';
@@ -183,7 +184,8 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       FROM "SiteMember" WHERE site_id = 'shared' RETURNING id
     ) INSERT INTO "OAuthGrantSite" (grant_id, site_id) SELECT id, 'shared' FROM grants`);
 
-    await db.query(`UPDATE "User" SET email = 'Leaver@example.test', tesla_email = 'car@example.test' WHERE id = 'leaver';
+    await db.query(`UPDATE "User" SET email = 'Leaver@example.test', email_verified_at = now(), tesla_email = 'car@example.test' WHERE id = 'leaver';
+      UPDATE "User" SET email = 'car@example.test', email_verified_at = now() WHERE id = 'keeper';
       INSERT INTO "TeslaTariffSyncAttempt" (site_id, user_id, fingerprint, sent_content, status)
         VALUES ('shared', 'leaver', 'first', '{}', 'sending'), ('shared', 'keeper', 'second', '{}', 'confirmed');
       INSERT INTO "EmailChallenge" (id, purpose, email, user_id, link_hash, code_hash, expires_at)
@@ -196,7 +198,8 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     expect(await countFor('TeslaTariffSyncAttempt', 'user_id', 'keeper')).toBe(1);
     expect((await db.query(`SELECT 1 FROM "TeslaTariffSyncAttempt" WHERE status = 'sending' AND user_id IS NULL`)).rowCount).toBe(1);
     expect(await countFor('EmailChallenge', 'user_id', 'keeper')).toBe(1);
-    expect(await countFor('EmailChallenge', 'purpose', 'sign_in')).toBe(1);
+    expect(await countFor('EmailChallenge', 'purpose', 'sign_in')).toBe(2);
+    expect(await countFor('EmailChallenge', 'email', 'CAR@example.test')).toBe(1);
     expect(await countFor('EmailChallenge', 'email', 'keeper@example.test')).toBe(1);
     expect(await countFor('EmailChallenge', 'user_id', 'leaver')).toBe(0);
     expect(await countFor('SupportAccessGrant', 'customer_id', 'leaver')).toBe(0);
@@ -226,6 +229,9 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await applyMigrationsTwice();
       await seedAccount('leaving', 'site-a');
       await seedAccount('staying', 'site-b');
+      await local.database.query(`UPDATE "User" SET tesla_email = 'fallback@example.test' WHERE id = 'leaving';
+        INSERT INTO "EmailChallenge" (id, purpose, email, link_hash, code_hash, expires_at)
+        VALUES (gen_random_uuid(), 'sign_in', 'Fallback@example.test', 'fixture', 'fixture', now() + interval '10 minutes')`);
       await seedCalendar('leaving', 'site-a');
       await seedCalendar('staying', 'site-b');
       // Also verify a legacy TRMNL row with installed_by_user_id IS NULL cascades with a deleted site.
@@ -234,6 +240,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       const result = await new AccountDeletionRepo().deleteAccount('leaving');
 
       expect(result).toEqual({ deletedSiteIds: ['site-a'], survivingSiteIds: [] });
+      expect(await countFor('EmailChallenge', 'email', 'Fallback@example.test')).toBe(0);
       expect(await countFor('User', 'id', 'leaving')).toBe(0);
       expect(await countFor('Site', 'id', 'site-a')).toBe(0);
       for (const table of ['SiteMember', 'Tariff', 'TariffEffectivePeriod', 'SiteTariffReattribution', 'EnergyDayArchive', 'EnergyDaySummary', 'TrmnlInstallation', ...CALENDAR_TABLES]) {
