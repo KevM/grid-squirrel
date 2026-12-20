@@ -111,6 +111,22 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect((await repo.listTripForecasts('s1', undefined, now)).length).toBe(0);
     });
 
+    it('keeps excluded trips restorable without reusing estimates after another member edits the car', async () => {
+        const sub = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        const [trip] = await replace('s1', sub.id, [planned('solo', { returnWallKwh: 1, chainOverride: false })]);
+        expect(await repo.setTripExcluded('s1', trip.id, true)).toBe(true);
+        const other = new EvCalendarRepo(pool, undefined, 'u2');
+        await other.invalidateCarForecasts('s1', new Date('2026-12-07T00:00:00Z'));
+        const [excluded] = await repo.listTripForecasts('s1');
+        expect(excluded.excluded).toBe(true);
+        expect(excluded.chainOverride).toBe(false);
+        expect(excluded.distanceMiles).toBeNull();
+        expect(excluded.estimatedWallKwh).toBeNull();
+        expect(excluded.returnWallKwh).toBeNull();
+        expect(await repo.setTripExcluded('s1', trip.id, false)).toBe(true);
+        expect((await repo.listTripForecasts('s1')).length).toBe(0);
+    });
+
     it('invalidates future estimates for both owners and rejects in-flight stale plans', async () => {
         const other = new EvCalendarRepo(pool, undefined, 'u2');
         const first = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
