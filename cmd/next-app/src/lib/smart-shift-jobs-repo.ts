@@ -527,6 +527,14 @@ export class SmartShiftJobsRepo {
                 );
             }
 
+            const copiedCarSettings = source.carSettings
+                ? (() => {
+                    const copy = { ...source.carSettings };
+                    delete copy.isDefaultCalendarCar;
+                    return JSON.stringify(copy);
+                })()
+                : null;
+
             await client.query(
                 `INSERT INTO "SiteLoadProfile" (
                    id, site_id, name, kind, energy_kwh, duration_hours,
@@ -540,7 +548,7 @@ export class SmartShiftJobsRepo {
                     source.kind,
                     source.energyKwh,
                     source.durationHours,
-                    source.carSettings ? JSON.stringify({ ...source.carSettings, isDefaultCalendarCar: false }) : null,
+                    copiedCarSettings,
                     source.size ?? null,
                     source.actionVerb ?? null,
                     source.symbol ?? null,

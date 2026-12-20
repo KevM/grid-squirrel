@@ -1,15 +1,45 @@
 import { BatteryHoldRepo, type ReserveCheck, type ReserveResult } from './battery-hold-repo';
-import { createSiteTeslaClient } from './battery-hold-service';
+import { createSiteTeslaClient, isNotAppliedFailure } from './battery-hold-service';
 import { checkIoDeadline, withIoDeadline } from './io-deadline';
 import { logEvent } from './observability';
+import { siteMembershipEnabled } from './site-membership-flag';
+import type { TeslaClient } from './tesla-client';
+import { createTeslaClientForSiteMember } from './tesla-client-factory';
 
-async function readReserve(check: ReserveCheck): Promise<ReserveResult> {
-  const client = await createSiteTeslaClient(check.site_id);
-  if (!client) return 'unavailable';
-  checkIoDeadline();
-  const { backup_reserve_percent: reserve } = await client.getEnergySiteInfo(check.site_id);
-  if (!Number.isInteger(reserve) || reserve < 0 || reserve > 100) return 'invalid';
-  return reserve === check.expected ? 'confirmed' : 'mismatch';
+async function readReserve(check: ReserveCheck, repo: BatteryHoldRepo): Promise<ReserveResult> {
+  const makers: Array<() => Promise<TeslaClient | null>> = [
+    () => createSiteTeslaClient(check.site_id),
+  ];
+  if (siteMembershipEnabled()) {
+    const holdId = Number(check.id);
+    if (Number.isInteger(holdId) && holdId > 0) {
+      const candidates = await repo.getRestoreCandidates(holdId);
+      for (const memberId of candidates) {
+        makers.push(() => createTeslaClientForSiteMember(check.site_id, memberId));
+      }
+    }
+  }
+  for (const make of makers) {
+    checkIoDeadline();
+    let client: TeslaClient | null;
+    try {
+      client = await make();
+    } catch (error) {
+      if (isNotAppliedFailure(error)) continue;
+      throw error;
+    }
+    if (!client) continue;
+    checkIoDeadline();
+    try {
+      const { backup_reserve_percent: reserve } = await client.getEnergySiteInfo(check.site_id);
+      if (!Number.isInteger(reserve) || reserve < 0 || reserve > 100) return 'invalid';
+      return reserve === check.expected ? 'confirmed' : 'mismatch';
+    } catch (error) {
+      if (isNotAppliedFailure(error)) continue;
+      throw error;
+    }
+  }
+  return 'unavailable';
 }
 
 // A mismatch could be a stale read or an intentional change. Never issue a write.
@@ -19,7 +49,7 @@ export async function verifyBatteryReserves(repo = new BatteryHoldRepo()): Promi
   const outcomes = await Promise.allSettled(checks.map(async check => {
     let result: ReserveResult;
     try {
-      result = await withIoDeadline(4000, () => readReserve(check));
+      result = await withIoDeadline(4000, () => readReserve(check, repo));
     } catch {
       result = 'unavailable';
     }

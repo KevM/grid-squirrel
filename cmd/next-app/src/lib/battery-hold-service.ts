@@ -239,7 +239,7 @@ export async function restoreBattery(deps: RestoreDeps): Promise<RestoreResult> 
 /** Failures that prove the command (or read) was never accepted: Tesla rejected the member's access,
  * or their refresh was rejected/backed off/unavailable before or right after a 401. Unlike a timeout,
  * these leave the outcome known, so another member can safely be tried. */
-function isNotAppliedFailure(e: unknown): boolean {
+export function isNotAppliedFailure(e: unknown): boolean {
   return (e instanceof TeslaAuthError && (e.status === 401 || e.status === 403))
     || e instanceof TeslaRefreshError || e instanceof TeslaRefreshBackoffError || isTeslaConnectionRequired(e);
 }

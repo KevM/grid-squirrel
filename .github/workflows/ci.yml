@@ -120,6 +120,9 @@ jobs:
           cache-dependency-path: ./cmd/next-app/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - name: Run repository script and status page tests
+        working-directory: .
+        run: node --test status-page/status.test.mjs scripts/recovery-rehearsal.test.mjs .github/workflows/beta-aliases.test.mjs
 
   test-suite:
     name: Run Web Test Suite (${{ matrix.suite }})

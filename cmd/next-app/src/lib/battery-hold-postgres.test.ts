@@ -138,6 +138,24 @@ describe.skipIf(!safeSocket)('BatteryHold isolated PostgreSQL claims', () => {
     expect(await repo.claimReserveChecks()).toEqual([]);
   });
 
+  it('clears obsolete due checks without starving live due checks behind LIMIT 3', async () => {
+    const db = local.database;
+    for (let i = 0; i < 4; i += 1) {
+      await db.query(`INSERT INTO "BatteryHold" (site_id, original_reserve, target_reserve, parked_soc, baseline_load_w, status, safety_expires_at, restored_at)
+        VALUES ('s', 20, 100, 50, 500, 'restored', now() + interval '1 hour', now())`);
+    }
+    // Insert a newer hold on the same site so the 4 older rows (plus beforeEach's active row) are superseded and this row is live.
+    const live = await db.query<{ id: string }>(`INSERT INTO "BatteryHold" (site_id, original_reserve, target_reserve, parked_soc, baseline_load_w, status, safety_expires_at, restored_at)
+      VALUES ('s', 30, 100, 50, 500, 'restored', now() + interval '1 hour', now())
+      RETURNING id::text`);
+    await db.query(`UPDATE "BatteryHold" SET verify_due_at = now() - interval '10 minutes'`);
+
+    const claimed = await repo.claimReserveChecks();
+    expect(claimed.map(row => row.id)).toEqual([live.rows[0].id]);
+    const staleDue = await db.query(`SELECT count(*)::int AS count FROM "BatteryHold" WHERE id <> $1 AND verify_due_at IS NOT NULL`, [live.rows[0].id]);
+    expect(staleDue.rows[0].count).toBe(0);
+  });
+
   it('only one of ten competing instances can own a hold', async () => {
     const wins = await Promise.all(Array.from({ length: 10 }, () => repo.claimHold(id, randomUUID())));
     expect(wins.filter(Boolean)).toHaveLength(1);
