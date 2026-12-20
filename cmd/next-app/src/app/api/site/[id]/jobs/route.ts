@@ -1,16 +1,16 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
-import { logEvent, observeRoute, setLogContext } from '@/lib/observability';
+import { verifySiteAccess } from '@/lib/auth-checks';
+import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import {
     SmartShiftJobsNotFoundError,
     SmartShiftJobsRepo,
     SmartShiftJobsValidationError,
 } from '@/lib/smart-shift-jobs-repo';
-import type { CreateJobInput, SiteLoadProfile } from '@/lib/smart-shift-jobs';
-import { syncEvCalendarAfterJobChange } from '@/lib/ev-calendar/job-sync-hook';
+import type { CreateJobInput } from '@/lib/smart-shift-jobs';
+import { refreshCalendar } from './refresh-calendar';
 
 const json = (body: unknown, status = 200) =>
     NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
@@ -32,16 +32,6 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
         const jobs = await repo.listOrSeed(siteId);
         return json({ jobs }, 200);
     })(req);
-}
-
-// The car already exists. A refresh failure must not invite a second creation.
-async function refreshAfterCarAdded(siteId: string, updatedJob?: SiteLoadProfile) {
-    try {
-        const memberId = (await getCurrentUser())?.id;
-        await syncEvCalendarAfterJobChange({ memberId, siteId, updatedJob, carCountDelta: true });
-    } catch {
-        logEvent('warn', 'calendar.job_refresh_failed', { siteId });
-    }
 }
 
 export function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -72,7 +62,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 const jobs = await repo.duplicate(siteId, body.duplicateFromId.trim());
                 const sourceId = body.duplicateFromId.trim();
                 if (jobs.some(job => job.id === sourceId && job.kind === 'car')) {
-                    await refreshAfterCarAdded(siteId);
+                    await refreshCalendar(siteId, { carCountDelta: true });
                 }
                 return json({ jobs }, 201);
             }
@@ -88,7 +78,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 symbol: body.symbol ?? null,
             });
             if (created.kind === 'car') {
-                await refreshAfterCarAdded(siteId, created);
+                await refreshCalendar(siteId, { updatedJob: created, carCountDelta: true });
             }
             const jobs = await repo.listOrSeed(siteId);
             return json({ job: created, jobs }, 201);

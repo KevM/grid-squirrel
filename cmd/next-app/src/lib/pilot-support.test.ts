@@ -84,7 +84,7 @@ it.each(['suppressed', 'failed', 'quota_exceeded', 'sent'])('discards an unconfi
 it('lets a second member revoke, then retries failed end auditing without a second notice', async () => {
     session.id = 'ash';
     query.mockResolvedValueOnce(found).mockRejectedValueOnce(new Error('offline'));
-    expect((await DELETE(request('DELETE', { grantId: grant.grantId }), ctx)).status).toBe(503);
+    expect((await DELETE(request('DELETE', { grantId: grant.grantId }), ctx)).status).toBe(204);
     expect(query.mock.calls[0][0]).toContain('SET revoked_at');
     session.id = 'elm';
     expect((await read()).status).toBe(404);

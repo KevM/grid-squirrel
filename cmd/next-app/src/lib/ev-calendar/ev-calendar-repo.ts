@@ -6,7 +6,7 @@ import { calendarUrlContext } from './calendar-secret-backfill';
 import { locationHash } from './calendar-trips';
 import { normalizeCalendarUrl } from './ics-fetch';
 import { tripKey, type LatLng, type PlannedTrip, type TripSkipReason } from './trip-chainer';
-import type { ResolvedCarDrivingSettings } from '../smart-shift-jobs';
+import { drivingWallKwh, resolveCarDrivingSettings, type ResolvedCarDrivingSettings } from '../smart-shift-jobs';
 import {
     insertVehicleSocSnapshot,
     type VehicleSocSnapshot,
@@ -513,11 +513,28 @@ export class EvCalendarRepo {
             // Bump the basis to reject plans already in flight, and force a full owner refresh.
             await client.query(`UPDATE "SiteCalendarSubscription"
                 SET last_parsed_at = NULL, last_status = 'pending', updated_at = clock_timestamp() WHERE site_id = $1`, [siteId]);
-            // Keep exclusion and chaining choices, but clear estimates even for excluded trips so restoring one forces replanning.
-            // Routed trips have a distance even when efficiency and energy are unknown.
+            // Excluded routes must be replanned on restore. Active routes remain usable
+            // until each owner refreshes, including for deduction and return timing.
             await client.query(`UPDATE "SiteCalendarTripForecast"
                 SET distance_miles = NULL, estimated_wall_kwh = NULL, return_wall_kwh = NULL, skip_reason = NULL
-                WHERE site_id = $1 AND end_at > $2`, [siteId, now]);
+                WHERE site_id = $1 AND end_at > $2 AND excluded`, [siteId, now]);
+            const cars = await client.query<{ id: string; car_settings: Parameters<typeof resolveCarDrivingSettings>[0] }>(
+                `SELECT id, car_settings FROM "SiteLoadProfile" WHERE site_id = $1 AND kind = 'car' AND car_settings IS NOT NULL`,
+                [siteId],
+            );
+            for (const car of cars.rows) {
+                const perMile = drivingWallKwh(1, resolveCarDrivingSettings(car.car_settings));
+                if (perMile === null || !Number.isFinite(perMile)) continue;
+                // Only total distance is cached. Preserve the prior return leg's share.
+                await client.query(`UPDATE "SiteCalendarTripForecast"
+                    SET estimated_wall_kwh = round((distance_miles * $4::float8)::numeric, 2),
+                        return_wall_kwh = CASE WHEN estimated_wall_kwh > 0
+                            THEN round((distance_miles * $4::float8 * return_wall_kwh / estimated_wall_kwh)::numeric, 2)
+                            ELSE return_wall_kwh END
+                    WHERE site_id = $1 AND end_at > $2 AND vehicle_job_id = $3
+                      AND NOT excluded AND skip_reason IS NULL AND distance_miles IS NOT NULL`,
+                [siteId, now, car.id, perMile]);
+            }
         });
     }
 
@@ -990,7 +1007,10 @@ export class EvCalendarRepo {
         if (!key) return false;
         return this.withSiteEditLock(siteId, async client => {
             const res = await client.query(
-                `UPDATE "SiteCalendarTripForecast" SET excluded = $5, updated_at = now()
+                `UPDATE "SiteCalendarTripForecast" SET excluded = $5, updated_at = now(),
+                    distance_miles = CASE WHEN excluded AND NOT $5 THEN NULL ELSE distance_miles END,
+                    estimated_wall_kwh = CASE WHEN excluded AND NOT $5 THEN NULL ELSE estimated_wall_kwh END,
+                    return_wall_kwh = CASE WHEN excluded AND NOT $5 THEN NULL ELSE return_wall_kwh END
                  WHERE site_id = $1 AND subscription_id = $2 AND event_uid_hash = $3 AND vehicle_job_id = $4`,
                 [siteId, key.subscription_id, key.event_uid_hash, key.vehicle_job_id, excluded],
             );

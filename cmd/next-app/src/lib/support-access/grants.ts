@@ -1,3 +1,4 @@
+import { logEvent } from '../observability';
 import { pool } from '../db';
 import { recordSupportAccess } from './audit';
 
@@ -66,7 +67,12 @@ export async function revokeGrant(siteId: string, grantId: string) {
         UPDATE "SupportAccessGrant" g SET revoked_at = clock_timestamp()
         WHERE g.site_id = $1 AND g.id = $2 AND ${active} RETURNING ${columns}`, [siteId, grantId]);
     if (!grant) return false;
-    await recordEnd(grant);
+    try {
+        await recordEnd(grant);
+    } catch {
+        // The grant is already closed. Reconciliation retries the original end time.
+        logEvent('warn', 'support.end_audit.pending', {});
+    }
     return true;
 }
 

@@ -102,7 +102,7 @@ it('revokes first and retries failed end audits with the original end time', asy
     const ended = { ...grant, endedAt: new Date(1000) };
     query.mockResolvedValueOnce({ rows: [ended] }).mockResolvedValueOnce({ rows: [ended] });
     audit.mockRejectedValueOnce(new Error());
-    expect((await DELETE(request({ grantId }, 'DELETE'), ctx)).status).toBe(503);
+    expect((await DELETE(request({ grantId }, 'DELETE'), ctx)).status).toBe(204);
     expect(query.mock.calls[0][0]).toContain('SET revoked_at');
     expect(query.mock.calls[0][1]).toEqual(['home', grantId]);
     await reconcileGrantEnds();

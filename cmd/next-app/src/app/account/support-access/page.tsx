@@ -23,7 +23,9 @@ export default observePage('/account/support-access', async function SupportAcce
                 View my support access history
             </Link>
             {sites.length === 0 && <p>You have no homes to manage.</p>}
-            {sites.map(({ id, name }) => <SupportAccess key={id} siteId={id} home={name || id} />)}
+            {sites.map(({ id, name }, index) => (
+                <SupportAccess key={id} siteId={id} home={name?.trim() || (sites.length === 1 ? 'Your home' : `Home ${index + 1}`)} />
+            ))}
         </PageShell>
     );
 });
