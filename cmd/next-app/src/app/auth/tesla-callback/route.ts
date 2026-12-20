@@ -194,6 +194,56 @@ async function handleGET(request: NextRequest) {
         return mobileCallbackResponse({ error: 'connect_unavailable', state: mobileState });
     };
 
+    let prePersistResponse: (() => NextResponse) | undefined;
+    const beforePersist = async ({ userId: resolvedUserId, accountExists }: { userId: string; accountExists: boolean }): Promise<boolean> => {
+        if (connectingFrom) {
+            if (mobileConnect && (!await isSessionLive(mobileConnect)
+                || !await sessionBoundAccount(mobileConnect.userId, mobileConnect.sessionVersion))) {
+                prePersistResponse = connectSessionEnded;
+                return false;
+            }
+            if (accountExists) {
+                const resolved = await getConnectAccountSummary(resolvedUserId);
+                if (!resolved) {
+                    prePersistResponse = () => refuseConnect({ reason: 'resolved_account_inactive' }, { resolved: resolvedUserId });
+                    return false;
+                }
+                const decision = decideProviderConnect(connectingFrom, resolved);
+                if (decision.kind === 'refuse') {
+                    const notice: ConnectNotice = {
+                        reason: decision.reason,
+                        ...(decision.maskedEmail ? { maskedEmail: decision.maskedEmail } : {}),
+                    };
+                    prePersistResponse = () => refuseConnect(notice, { resolved: resolvedUserId });
+                    return false;
+                }
+            }
+        }
+        if (deletingSignedOut) {
+            const resolved = await getConnectAccountSummary(resolvedUserId);
+            if (!resolved?.isActive) {
+                prePersistResponse = () => rejectWebAttempt('inactive_account', signInFor('/account-delete'));
+                return false;
+            }
+            if (resolved.confirmedEmail) {
+                prePersistResponse = () => rejectWebAttempt('confirmed_account', signInFor('/account-delete'));
+                return false;
+            }
+        }
+        if (accountsSignInEnabled() && mobileAttemptId && mobileState && !mobileConnect) {
+            const resolved = await getConnectAccountSummary(resolvedUserId);
+            if (resolved?.confirmedEmail) {
+                prePersistResponse = () => {
+                    logEvent('warn', 'tesla.sign-in.mobile-rejected', { loginId: attempt?.loginId, reason: 'confirmed_account' });
+                    clearAttempt();
+                    return mobileCallbackResponse({ error: 'account_sign_in_required', state: mobileState });
+                };
+                return false;
+            }
+        }
+        return true;
+    };
+
     const authService = new TeslaAuthService();
     let result: Awaited<ReturnType<TeslaAuthService['handleTeslaCallback']>>;
     try {
@@ -204,6 +254,7 @@ async function handleGET(request: NextRequest) {
             savedNonce: savedNonce || '',
             callbackUrl,
             teslaApp,
+            beforePersist,
             // A connect creates an account only for an empty signed-in one; deleting never creates one.
             ...(connectingFrom ? { createAccount: connectingFrom.isEmpty } : deletingSignedOut ? { createAccount: false } : {}),
         });
@@ -287,6 +338,11 @@ async function handleGET(request: NextRequest) {
         cookieStore.delete('site_auth');
         const callbackParam = savedCallback ? `&callback=${encodeURIComponent(savedCallback)}` : '';
         redirect(`/no-sites?reason=no-products${callbackParam}`);
+    }
+    if (result.status === 'refused') {
+        if (prePersistResponse) return prePersistResponse();
+        clearAttempt();
+        return mobileFailure('login_unavailable') ?? NextResponse.json({ error: 'Could not finish Tesla sign-in' }, { status: 403 });
     }
     if (result.status === 'fleet-api-failed') {
         clearAttempt();

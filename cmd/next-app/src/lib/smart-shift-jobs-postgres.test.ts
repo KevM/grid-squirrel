@@ -140,10 +140,17 @@ describe.skipIf(!safeSocket)('SiteLoadProfile (isolated PostgreSQL)', () => {
         ).rejects.toThrow();
     });
 
-    it('keeps only the original car as default on duplicate', async () => {
+    it('keeps only the original car as default on duplicate and leaves the copy unset if it becomes the sole car', async () => {
         await repo.listOrSeed('s1');
         const jobs = await repo.duplicate('s1', 'car');
         expect(jobs.filter(job => job.carSettings?.isDefaultCalendarCar).map(job => job.id)).toEqual(['car']);
+        const copy = jobs.find(job => job.kind === 'car' && job.id !== 'car');
+        expect(copy?.carSettings?.isDefaultCalendarCar).toBeUndefined();
+
+        const remaining = await repo.delete('s1', 'car');
+        const loneCar = remaining.find(job => job.kind === 'car');
+        expect(loneCar?.id).toBe(copy?.id);
+        expect(loneCar?.carSettings?.isDefaultCalendarCar).toBeUndefined();
     });
 
     it('preserves a legacy single car when adding a second and honors a new default', async () => {

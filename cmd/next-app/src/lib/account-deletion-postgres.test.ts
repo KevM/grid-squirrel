@@ -274,6 +274,32 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(await countFor('User', 'id', 'restore-owner')).toBe(0);
     });
 
+    it('does not permanently block deletion on stale or disconnected exhausted readbacks', async () => {
+      const db = local.database;
+      const repo = new AccountDeletionRepo();
+
+      await seedAccount('stale-mismatch', 'stale-mismatch-home');
+      await insertActiveHold('stale-mismatch-home', 'stale-mismatch');
+      await db.query(`UPDATE "BatteryHold" SET status = 'restored', restored_at = now() - interval '25 hours'
+        WHERE site_id = 'stale-mismatch-home'`);
+      await db.query(`UPDATE "BatteryHold" SET verify_result = 'mismatch', verify_due_at = NULL, verify_attempts = 3
+        WHERE site_id = 'stale-mismatch-home'`);
+      expect(await repo.deleteAccount('stale-mismatch')).not.toBe('awaiting_readback');
+      expect(await countFor('User', 'id', 'stale-mismatch')).toBe(0);
+
+      await seedAccount('disconnected-readback', 'disconnected-readback-home');
+      await insertActiveHold('disconnected-readback-home', 'disconnected-readback');
+      await db.query(`UPDATE "BatteryHold" SET status = 'restored', restored_at = now()
+        WHERE site_id = 'disconnected-readback-home'`);
+      await db.query(`UPDATE "BatteryHold" SET verify_result = 'unavailable', verify_due_at = NULL, verify_attempts = 3
+        WHERE site_id = 'disconnected-readback-home'`);
+      await db.query(`UPDATE "User"
+        SET refresh_token = NULL, auth_status = 'revoked', tesla_refresh_state = 'reconnect_required'
+        WHERE id = 'disconnected-readback'`);
+      expect(await repo.deleteAccount('disconnected-readback')).not.toBe('awaiting_readback');
+      expect(await countFor('User', 'id', 'disconnected-readback')).toBe(0);
+    });
+
     it('ignores historical restorations and checks superseded by a newer hold', async () => {
       for (const kind of ['historical', 'superseded']) {
         const db = local.database;

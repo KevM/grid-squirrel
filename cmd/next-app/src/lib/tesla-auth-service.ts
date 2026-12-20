@@ -384,6 +384,8 @@ export interface TeslaCallbackParams {
     teslaApp?: TeslaAppId;
     /** Defaults to true. When false, a login with no existing account returns `no-account` and writes nothing. */
     createAccount?: boolean;
+    /** Optional gate called after resolving `userId` and before writing tokens or syncing sites. Return false to abort with `refused`. */
+    beforePersist?: (resolved: { userId: string; accountExists: boolean }) => Promise<boolean>;
 }
 
 // The documented /token response. Declared once so the injected `tokenExchange`
@@ -471,6 +473,9 @@ export type TeslaCallbackResult =
     // `createAccount: false` and no account exists for this login. Nothing was
     // written and no session may be issued.
     | { status: 'no-account' }
+    // Caller's `beforePersist` gate refused the resolved account. Nothing was
+    // written and no session may be issued.
+    | { status: 'refused'; userId: string }
     | {
         status: 'fleet-api-failed';
         reason: 'region' | 'upstream' | 'sites';
@@ -874,6 +879,12 @@ export class TeslaAuthService {
             }
         }
 
+        // Check caller refusal rules before writing tokens or syncing sites so a
+        // refused callback cannot reconnect a disconnected Tesla account.
+        if (params.beforePersist && !await params.beforePersist({ userId, accountExists })) {
+            return { status: 'refused', userId };
+        }
+
         // Persist before any product import: a Fleet failure must not discard a
         // rotated refresh token, and it must not be reported as a successful login.
         try {
@@ -892,6 +903,9 @@ export class TeslaAuthService {
                     existingAccountId: accountFingerprint(reconciled.userId)
                 });
                 userId = reconciled.userId;
+                if (params.beforePersist && !await params.beforePersist({ userId, accountExists: true })) {
+                    return { status: 'refused', userId };
+                }
                 persisted = await persistCredentials(userId);
             }
             // The row was bound to another subject (or to one this login

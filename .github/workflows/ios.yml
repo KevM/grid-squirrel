@@ -158,6 +158,9 @@ jobs:
       - name: Test runner checks
         run: ./test-run-tests.sh
 
+      - name: Test release origin checks
+        run: ruby ./release-origin-test.rb
+
       # A fresh checkout stamps every file with the checkout time, so Xcode would rebuild everything.
       # Giving each file its last commit time lets the cached build products below stay valid.
       - name: Restore source file times
