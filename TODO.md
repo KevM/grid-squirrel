@@ -22,15 +22,15 @@ Keep production sign-in off until the [piece 6 launch checks](#domain-move-piece
 
 - [ ] Implement [Home sharing, conditional Tesla membership and disconnected browsing](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md) using the [implementation plan](docs/superpowers/plans/2026-12-16-disconnected-tesla.md). Six-month expiry is proposed for inactive, disconnected homes’ readings only. Keep deletion off pending policy review.
 
-## Second Tesla app (Grid Squirrel) setup and old app retirement (2026-12-14)
+## Tesla production migration and old app retirement
 
-Code is in place (`Authentication.md` "Two Tesla apps"); these manual steps remain:
+As of 2026-12-20, [Tesla credentials](Authentication.md#two-tesla-apps) are separate for Production and Preview (#664). Beta uses the Dev registration and serves its own public key. The production `TESLA_GRIDSQUIRREL_*` pair is reserved for launch. Announcement uploads and cron now also use separate credentials in each environment (#666, #668).
 
-- [ ] 2026-12-18 · `fix/auth-secret-isolation` · [Split Dev and production Tesla credentials](Authentication.md#two-tesla-apps). Before deploying Preview, provision a separate Dev registration and set the Dev Grid Squirrel pair. Restrict production credentials to Production, remove local copies, reconnect affected accounts and retire the exposed registration.
-- [x] `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` are on Vercel. Beta (Preview) runs `TESLA_CONSENT_APP=tesla:gridsquirrel` since 2026-12-15, after registration (before it, every Fleet API call returned 412 "must be registered in the current region").
+- [x] Register the Dev app in North America and Europe. Verify beta sign-in, site discovery and the eight-hour token expiry after reconnect (#665).
+- [ ] **Verify automatic Tesla refresh on beta.** The Dev database refresh cleared the test connection. Reconnect and confirm the expiry advances without another sign-in before the next database copy. The simulated 401 retry passed (#665).
 - [x] Partner registration for `tesla:gridsquirrel` on `gridsquirrel.app`, `na` and `eu`: done 2026-12-15 (register 200; the lookup still answers 403). To serve the key, `gridsquirrel.app` is a proxied CNAME to Vercel and the Cloudflare redirect rule skips `/.well-known/appspecific/` and `/.well-known/acme-challenge/`; every other path still 302s to `pwusage.fm.rodeo`.
-- [ ] At launch, flip production `TESLA_CONSENT_APP=tesla:gridsquirrel` with the domain move below. The production login origin follows it (`DesignDecisions.md`). Until then production stays on `tesla:pwusage`.
-- [ ] Retire the old app once no `connection_client = 'tesla:pwusage'` users remain (or the rest are told to reconnect); remove its env vars and key afterwards.
+- [ ] **At the domain launch**, set production `TESLA_CONSENT_APP=tesla:gridsquirrel` as planned in the [auth migration](docs/superpowers/specs/2026-12-14-accounts-email-passkeys-design.md#tesla-two-apps-lazy-migration). New Tesla connections and reconnects then use Grid Squirrel. Existing connections keep refreshing through PWUsage until users reconnect.
+- [ ] **After launch**, count remaining `connection_client = 'tesla:pwusage'` connections and notify anyone who still needs to reconnect before retiring PWUsage. Then remove its credentials and public key.
 
 ## Domain move (piece 4b, 2026-12-15)
 
@@ -41,7 +41,7 @@ Beta setup (before testing the branch):
 
 - [x] Cloudflare: `beta.gridsquirrel.app` CNAME to `cname.vercel-dns.com`, DNS only (not proxied).
 - [x] Vercel: add `beta.gridsquirrel.app` to the project, leaving the Preview env unchanged (move off), and alias it to the beta deployment, so the host serves a real site.
-- [x] Tesla developer portal: add `https://beta.gridsquirrel.app/auth/tesla-callback` as a redirect URI on both Tesla apps (beta consents through the PWUsage app until the Grid Squirrel app is registered). Tesla needs the host to be live first, and the env must not flip before this, or beta Tesla sign-in breaks.
+- [x] Verify the Dev Tesla app redirects back to `https://beta.gridsquirrel.app/auth/tesla-callback` after consent.
 - [x] Turn the move on: Preview env `NEXT_PUBLIC_APP_URL=https://beta.gridsquirrel.app`, `LEGACY_APP_URL=https://pwusagebeta.fm.rodeo`, `WEBAUTHN_RP_ID=beta.gridsquirrel.app`, then re-run CI (it aliases both beta hosts; a dashboard redeploy alone moves neither alias).
 - [x] On beta also check (2026-12-15: sign-out found a sid fork on Tesla reconnect, fixed in #634 and rechecked; Tesla sign-in during the flip skipped, covered by tests): sign out on the new host, then visit the old host and it stays signed out; start a Tesla sign-in just before the env flip completes and it still finishes; restore two old-host tabs together and both land signed in.
 - [x] Try it end to end on beta (done 2026-12-15: carry-over from the old host, Tesla connect on the new host, passkeys on the new host, a new AI app connection, iOS sign-in through the old host's `/login` forwarding; skipped: an AI app connected before the move refreshing, none on beta, covered by tests): carry-over from the old host, passkeys on the new host, Tesla connect, TRMNL "Confirm your email" screen, iOS sign-in through `/login` forwarding, a connected AI app refreshing its token.
