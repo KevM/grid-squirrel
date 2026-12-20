@@ -28,6 +28,7 @@ record alongside the general checks. These are acceptance criteria for review.
 | Vercel | Hosting owner | Production deployment, rollback and alias changes require release authority. Preview contributors cannot promote themselves. |
 | Registrar and DNS | Domain owner | Registration, delegation and production record changes are restricted. Beta changes cannot redirect production. |
 | Supabase and private Blob storage | Database owner | Runtime, migration, backup, retention and restore rights match separate duties. Verify P6–P7. |
+| Cloudflare R2 | Storage owner | Production and development energy history archive buckets use separate credentials. Preview/dev roles cannot write or delete production archives; `verify-db` read-only prod copy keys remain restricted. Verify P6. |
 | Tesla | Integration owner | Partner administration and production callback changes are restricted. Beta uses its intended registration and cannot authorize production changes. |
 | Email and inbound support | Mail owner | Sender administration, webhook changes and mailbox access are limited by duty. Beta delivery stays restricted even with shared quota. |
 | Apple Developer and App Store Connect | iOS release owner | Signing, app association, tester management and release rights match duties. Test builds target the intended service. |

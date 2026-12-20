@@ -59,6 +59,7 @@ extension PWUsageAppModel {
         screenState = .signedOut
         userDefaults.set(cleanupFailed, forKey: Self.cleanupKey)
         solarCleanupPending = cleanupFailed
+        if cleanupFailed { cleanupGeneration += 1 }
         signInMessage = cleanupFailed ? "Could not clear local solar forecast data. Try again." : nil
         await routeToAccountSignInIfNeeded()
     }
@@ -99,6 +100,7 @@ extension PWUsageAppModel {
         passkeys?.reset()
         userDefaults.set(cleanupFailed, forKey: Self.cleanupKey)
         solarCleanupPending = cleanupFailed
+        if cleanupFailed { cleanupGeneration += 1 }
         signInMessage = cleanupFailed
             ? "Could not clear local solar forecast data. Try again."
             : message

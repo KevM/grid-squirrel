@@ -144,11 +144,11 @@ extension PWUsageAppModel {
         guard solarCleanupPending else { return }
         do {
             try await solarSessionCleanup.signOut()
-            guard generation == siteInstallGeneration else { return }
+            guard generation == cleanupGeneration else { return }
             solarCleanupPending = false
             userDefaults.removeObject(forKey: Self.cleanupKey)
         } catch {
-            guard generation == siteInstallGeneration else { return }
+            guard generation == cleanupGeneration else { return }
             signInMessage = "Could not clear local solar forecast data. Try again."
         }
     }

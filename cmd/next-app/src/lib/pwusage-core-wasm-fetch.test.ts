@@ -40,3 +40,12 @@ it.each([200, 302])('falls back after HTTP %i from login and initializes the pub
         ['https://app.example/wasm/pwusage-core.wasm?v=test', { headers: {}, redirect: 'manual' }],
     ]);
 });
+
+it('rejects a fallback Wasm binary whose SHA-256 does not match the build digest', async () => {
+    const moduleBytes = Buffer.from('0061736d010000000503010001070a01066d656d6f72790200', 'hex');
+    vi.stubEnv('PWUSAGE_CORE_WASM_SHA256', '0'.repeat(64));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(moduleBytes)));
+
+    const { ensurePWUsageCoreWasm } = await import('./pwusage-core-wasm');
+    await expect(ensurePWUsageCoreWasm()).rejects.toThrow(/Wasm SHA-256 mismatch/);
+});
