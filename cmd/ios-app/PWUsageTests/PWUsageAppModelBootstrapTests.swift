@@ -131,10 +131,14 @@ extension PWUsageAppModelTests {
         let cancelled = Task { await model.bootstrap() }
         cancelled.cancel()
         await cancelled.value
-        #expect(model.screenState == .noSites)
+        #expect(model.screenState == .bootstrapping)
+        #expect(!model.sessionVerified)
+        #expect(api.siteFetchCount == 1)
 
         await model.bootstrap()
 
+        #expect(model.screenState == .noSites)
+        #expect(model.sessionVerified)
         #expect(api.siteFetchCount == 2, "A bootstrap that never reached a terminal state must be retried.")
     }
 
