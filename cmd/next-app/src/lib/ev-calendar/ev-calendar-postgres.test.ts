@@ -74,6 +74,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         await applyMigration(pool, '_add_trip_return_wall_kwh.sql');
         await applyMigration(pool, '_add_trip_chain_override.sql');
         await applyMigration(pool, '_add_processed_calendar_trips.sql');
+        await applyMigration(pool, '_vehicle_unavailable_until.sql');
         repo = new EvCalendarRepo(pool, () => new Date('2026-12-06T00:00:00Z'));
         soc = new VehicleSocRepo(pool);
     });
@@ -347,6 +348,24 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         const quick = await jobs.update('s1', 'ioniq', { quickEditCarCharge: { current: 60 } });
         expect(quick.carSettings).toMatchObject({ initialStateOfCharge: 60, calendarTags: ['ioniq5'] });
         expect((await jobs.list('s1')).map(job => job.id)).toEqual(['ioniq', 'm3', 'dishes']);
+    });
+
+    it('retains only vehicle unavailability until arrival after pruning a completed stop', async () => {
+        const { id } = await repo.createSubscription('s1', {
+            url: 'https://x.example/return.ics', label: 'Family', createdByUserId: 'u1',
+        });
+        const end = Temporal.ZonedDateTime.from('2026-12-07T17:00:00Z[UTC]');
+        const now = new Date('2026-12-07T17:05:00Z');
+        const arrival = new Date('2026-12-07T17:45:00Z');
+        await replace('s1', id, [
+            planned('stop', { start: end.subtract({ hours: 1 }), end, returnAt: end.add({ minutes: 45 }) }),
+            planned('excluded', { start: end.subtract({ hours: 1 }), end, excluded: true, returnAt: end.add({ hours: 2 }) }),
+        ]);
+        expect((await repo.vehicleUnavailability('s1', now)).get('ioniq')?.getTime()).toBe(arrival.getTime());
+        await repo.pruneFinishedTrips('s1', now, []);
+        expect((await repo.listTripForecasts('s1')).length).toBe(0);
+        expect((await repo.vehicleUnavailability('s1', now)).get('ioniq')?.getTime()).toBe(arrival.getTime());
+        expect((await repo.vehicleUnavailability('s1', arrival)).size).toBe(0);
     });
 
     it('keeps a cached trip in progress across an intervening drift estimate', async () => {

@@ -91,7 +91,7 @@ export interface EvCalendarForecastOptions {
         siteRepo?: Pick<SiteRepo, 'getSite'>;
         jobsRepo?: Pick<SmartShiftJobsRepo, 'listOrSeed'>;
         calendarRepo?: Pick<EvCalendarRepo, 'listSubscriptions' | 'listTripForecasts'>
-            & Partial<Pick<EvCalendarRepo, 'pruneFinishedTrips'>>;
+            & Partial<Pick<EvCalendarRepo, 'pruneFinishedTrips' | 'vehicleUnavailability'>>;
         socRepo?: Pick<VehicleSocRepo, 'latestBySite' | 'getDismissedChargeEndedAt'>
             & Partial<Pick<VehicleSocRepo, 'latestConfirmedAnchorsBySite'>>;
         syncCalendars?: (siteId: string, deps?: CalendarSyncDeps, options?: { force?: boolean }) => Promise<SiteCalendarSyncResult>;
@@ -332,6 +332,7 @@ export async function getEvCalendarForecastForSite(
         snapshotsByJob,
         confirmedAnchorsByJob,
         trips,
+        unavailableUntil,
         dismissedEndedAt,
         billingResult,
         patternEntry,
@@ -344,6 +345,7 @@ export async function getEvCalendarForecastForSite(
                 ? socRepo.latestConfirmedAnchorsBySite(siteId)
                 : Promise.resolve(new Map()),
             subscriptions.length > 0 ? calendarRepo.listTripForecasts(siteId, undefined, now) : Promise.resolve<TripForecast[]>([]),
+            subscriptions.length > 0 ? calendarRepo.vehicleUnavailability?.(siteId, now) : undefined,
             needRecentEnergy ? socRepo.getDismissedChargeEndedAt(siteId) : Promise.resolve(null),
             options.billing ?? readBilling(siteId, EV_FORECAST_BILLING_OPTIONS),
             options.householdPattern ?? loadPattern({ id: site.id, timezone: site.timezone }, now),
@@ -417,6 +419,7 @@ export async function getEvCalendarForecastForSite(
             car,
             estimatedSoc: socByJob.get(car.id)!,
             trips,
+            unavailableUntil: unavailableUntil?.get(car.id),
             timing,
             context: planningContext,
             intervals,

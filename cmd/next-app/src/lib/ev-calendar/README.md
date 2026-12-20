@@ -52,7 +52,9 @@ injected dependencies:
    retaining processed identifiers. Replanning uses completed stops from the current feed transiently
    to route remaining legs for that car and day. An in-progress trip that started before the car's
    last drift estimate must still be in the live forecast. This prevents double counting an extended
-   appointment but can omit a newly discovered trip already in progress. Reads hide ended
+   appointment but can omit a newly discovered trip already in progress. During a return drive,
+   pruning keeps only the vehicle's unavailable-until time on its load profile. The planner respects
+   that boundary until arrival and reconciliation clears it once expired. Reads hide ended
    trips immediately. Physical cleanup runs on sync, forecast reconciliation or unsubscribe. Sync replaces future trips and records each fetch if
    `forecastBasis` is unchanged; otherwise re-plans (Maps results cached in memory), up to 3 times.
 7. **Plan** (`charge-planner.ts`, `ev-calendar-forecast-service.ts`, `ev-charge-detection.ts`):
