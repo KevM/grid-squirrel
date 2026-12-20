@@ -14,6 +14,9 @@ a customer with an email and no active access. The grant service discards failed
 Deleting a grant, including through membership removal, closes its audit history.
 Repeated end events preserve the first recorded end time. End authorization immediately
 on revocation even if recording the end fails. Retry failed audit writes.
+Removing the administrator role permanently revokes pending and active grants in
+the role-change transaction. Restoring the role requires new consent. The grant
+insert locks the operator row so a concurrent demotion cannot miss it.
 History counts an unclosed session as ended after 24 hours.
 
 Only the granting member receives the start email and sees that session in

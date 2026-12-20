@@ -21,7 +21,7 @@ For each approval field, record the selected option or amendment, accountable op
 
 **Owner decisions · 2026-12-20.** These eight choices supplement privacy decisions 4, 6 and 7. See the [implementation review](#pilot-implementation-review) for source and test coverage. Release verification remains pending.
 
-1. **Support access (B).** Keep administrators limited to platform operations until customer-authorized support access is available. Each grant is read-only, audited, immediately revocable and expires after 24 hours.
+1. **Support access (B).** Keep administrators limited to platform operations until customer-authorized support access is available. Each grant is read-only, audited, immediately revocable and expires after 24 hours. Removing the administrator role permanently ends active and pending grants. Restoring the role requires fresh customer consent.
 2. **Tesla commands (A).** Administrator privileges never authorize Tesla commands. Keep emergency automation stops and previously authorized Battery Saver restoration separate from support access.
 3. **Household control (B).** All members can view home energy data. Each person controlling the Powerwall must have their own verified Tesla control authorization for that home, including administrators acting as members.
 4. **Member identity (B).** Show other members’ names and masked email addresses, including during account deletion review.
