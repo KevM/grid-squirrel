@@ -27,7 +27,8 @@ export async function GET(request: Request) {
     const installation = await service.getInstallationByUuid(uuid);
 
     const viewer = await getCurrentUser();
-    if (!viewer || installation?.installed_by_user_id !== viewer.id) {
+    if (!viewer) return NextResponse.json({ error: 'Sign in required' }, { status: 401 });
+    if (installation?.installed_by_user_id !== viewer.id) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
 
@@ -62,7 +63,8 @@ export async function POST(request: Request) {
         const existingInstallation = await trmnlService.getInstallationByUuid(uuid);
         const viewer = await getCurrentUser();
         const homes = await getAuthorizedSiteIds();
-        if (!viewer || existingInstallation?.installed_by_user_id !== viewer.id
+        if (!viewer) return NextResponse.json({ error: 'Sign in required' }, { status: 401 });
+        if (existingInstallation?.installed_by_user_id !== viewer.id
             || !homes.includes(existingInstallation.site_id) || !homes.includes(site_id)) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
         }

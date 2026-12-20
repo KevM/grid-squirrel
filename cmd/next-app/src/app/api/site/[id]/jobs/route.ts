@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic';
 
-import { after, NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
@@ -60,6 +60,11 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
         try {
             if (typeof body.duplicateFromId === 'string' && body.duplicateFromId.trim().length > 0) {
                 const jobs = await repo.duplicate(siteId, body.duplicateFromId.trim());
+                const sourceId = body.duplicateFromId.trim();
+                if (jobs.some(job => job.id === sourceId && job.kind === 'car')) {
+                    const memberId = (await getCurrentUser())?.id;
+                    await syncEvCalendarAfterJobChange({ memberId, siteId, carCountDelta: true });
+                }
                 return json({ jobs }, 201);
             }
 
@@ -75,12 +80,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
             });
             if (created.kind === 'car') {
                 const memberId = (await getCurrentUser())?.id;
-                const runSync = () => syncEvCalendarAfterJobChange({ memberId, siteId, updatedJob: created, carCountDelta: true }).catch(() => undefined);
-                try {
-                    after(runSync);
-                } catch {
-                    void runSync();
-                }
+                await syncEvCalendarAfterJobChange({ memberId, siteId, updatedJob: created, carCountDelta: true });
             }
             const jobs = await repo.listOrSeed(siteId);
             return json({ job: created, jobs }, 201);

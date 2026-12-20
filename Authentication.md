@@ -1025,27 +1025,8 @@ Page: `/trmnl/manage?uuid=...&token=...` (provider launch format)
 - Immediately strips `token`, `jwt`, and `handoff` from the visible browser URL
   via `history.replaceState` and keeps the credential out of subsequent API URLs
   and login return URLs.
-- Fetches current install and sites via `GET /api/trmnl/manage?uuid=...`
-  (passing any TRMNL JWT in the `Authorization: Bearer` header) and `GET /api/sites`.
-- If unauthorized (`401`) while holding a TRMNL JWT, exchanges it via
-  `POST /api/trmnl/manage/handoff` for a short-lived server-side
-  `TrmnlManageHandoff` ID bound to an HttpOnly `trmnl_manage_binding` cookie and
-  `uuid`, then redirects to `/login?callback=/trmnl/manage?uuid=...&handoff=...`.
-  On return, `POST /api/trmnl/manage/handoff/consume` atomically redeems the
-  one-time handoff.
-
-Route: `GET /api/trmnl/manage`
-- Authorizes with either:
-  1. Valid Trmnl JWT (`Authorization: Bearer` / `X-Trmnl-Token` header) for UUID, or
-  2. Valid `site_auth` ownership fallback for an existing installation (user must belong to the currently linked site).
-- Returns current linked `site_id` and `plugin_setting_id`.
-
-Route: `POST /api/trmnl/manage`
-- Requires `{ uuid, site_id }`.
-- Primary auth: verify Trmnl JWT (`token`) for UUID.
-- Fallback auth: if no valid Trmnl JWT, allow re-auth only for existing installation when `site_auth` user owns currently linked site.
-- Always validates access to target `site_id` before relinking.
-- Upserts `TrmnlInstallation(uuid, site_id)`.
+- Fetches the installation and sites using the signed-in web session. A 401 redirects to login with the UUID and optional plugin setting ID. A 403 blocks editing. The client does not request a provider credential handoff.
+- Both GET and POST on `/api/trmnl/manage` require the original installer to remain a member of the linked home. POST also requires membership of the target home. Provider credentials alone grant no management access.
 
 ### 5. Markup rendering and uninstall protection
 

@@ -41,7 +41,7 @@ BEGIN
     JOIN public."OAuthGrant" g ON g.user_id = m.user_id
     WHERE g.id = NEW.grant_id AND m.site_id = NEW.site_id FOR KEY SHARE OF m;
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Home membership required' USING ERRCODE = '23503';
+        RAISE EXCEPTION 'Home membership required' USING ERRCODE = '23503', CONSTRAINT = 'oauth_grant_membership';
     END IF;
     RETURN NEW;
 END $$;

@@ -1,6 +1,5 @@
 export interface ManageInitialLoadResult {
     redirecting: boolean;
-    token: string | null;
     sites: { id: string; name: string; utility: string }[];
     installData: {
         site_id?: string | null;
@@ -35,14 +34,10 @@ export function stripManageCredentialsFromUrl(
 export function buildManageLoginRedirectUrl(params: {
     uuid: string;
     pluginSettingId?: string | null;
-    handoffId?: string | null;
 }): string {
     const callbackParams = new URLSearchParams({ uuid: params.uuid });
     if (params.pluginSettingId) {
         callbackParams.set('plugin_setting_id', params.pluginSettingId);
-    }
-    if (params.handoffId) {
-        callbackParams.set('handoff', params.handoffId);
     }
     const callbackUrl = encodeURIComponent(`/trmnl/manage?${callbackParams.toString()}`);
     return `/login?callback=${callbackUrl}`;
@@ -50,86 +45,26 @@ export function buildManageLoginRedirectUrl(params: {
 
 export async function loadManageInitialData(params: {
     uuid: string;
-    initialToken: string | null;
-    handoffId: string | null;
     pluginSettingId?: string | null;
     fetchImpl: typeof fetch;
     onRedirect: (loginUrl: string) => void;
     isCancelled?: () => boolean;
 }): Promise<ManageInitialLoadResult> {
-    let activeToken = params.initialToken;
-
-    if (params.handoffId && !activeToken) {
-        const consumeRes = await params.fetchImpl('/api/trmnl/manage/handoff/consume', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({ handoffId: params.handoffId, uuid: params.uuid }),
-        });
-        if (params.isCancelled?.()) {
-            return { redirecting: false, token: null, sites: [], installData: null };
-        }
-        if (consumeRes.ok) {
-            const consumed = await consumeRes.json() as { token?: string };
-            if (typeof consumed.token === 'string' && consumed.token) {
-                activeToken = consumed.token;
-            }
-        }
-    }
-
-    const manageHeaders: HeadersInit | undefined = activeToken
-        ? { Authorization: `Bearer ${activeToken}` }
-        : undefined;
-
     const [sitesRes, installRes] = await Promise.all([
         params.fetchImpl('/api/sites', { credentials: 'include' }),
-        params.fetchImpl(`/api/trmnl/manage?uuid=${encodeURIComponent(params.uuid)}`, {
-            credentials: 'include',
-            headers: manageHeaders,
-        }),
+        params.fetchImpl(`/api/trmnl/manage?uuid=${encodeURIComponent(params.uuid)}`, { credentials: 'include' }),
     ]);
-    if (params.isCancelled?.()) {
-        return { redirecting: false, token: activeToken, sites: [], installData: null };
-    }
-
+    const empty = { redirecting: false, sites: [], installData: null };
+    if (params.isCancelled?.()) return empty;
     if (installRes.status === 401 || sitesRes.status === 401) {
-        let handoffId: string | null = null;
-        if (activeToken) {
-            const handoffRes = await params.fetchImpl('/api/trmnl/manage/handoff', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ uuid: params.uuid, token: activeToken }),
-            });
-            if (params.isCancelled?.()) {
-                return { redirecting: false, token: activeToken, sites: [], installData: null };
-            }
-            if (handoffRes.ok) {
-                const handoffData = await handoffRes.json() as { handoffId?: string };
-                if (typeof handoffData.handoffId === 'string' && handoffData.handoffId) {
-                    handoffId = handoffData.handoffId;
-                }
-            }
-        }
-
-        if (!params.isCancelled?.()) {
-            params.onRedirect(buildManageLoginRedirectUrl({
-                uuid: params.uuid,
-                pluginSettingId: params.pluginSettingId,
-                handoffId,
-            }));
-        }
-        return { redirecting: true, token: activeToken, sites: [], installData: null };
+        params.onRedirect(buildManageLoginRedirectUrl(params));
+        return { ...empty, redirecting: true };
     }
-
-    const sites = sitesRes.ok
-        ? (await sitesRes.json()) as { id: string; name: string; utility: string }[]
-        : [];
-    const installData = installRes.ok
-        ? (await installRes.json()) as ManageInitialLoadResult['installData']
-        : null;
-
-    return { redirecting: false, token: activeToken, sites, installData };
+    if (installRes.status === 403) throw new Error('Only the installer with access to this home can manage this display.');
+    if (!sitesRes.ok || !installRes.ok) throw new Error('Could not load display settings.');
+    const installData = await installRes.json();
+    if (!installData?.site_id) throw new Error('This display is not linked to a home.');
+    return { redirecting: false, sites: await sitesRes.json(), installData };
 }
 
 export interface ManageLaunchEntry {
@@ -152,8 +87,6 @@ export function createManageLaunchController() {
         },
         launch(params: {
             uuid: string;
-            initialToken: string | null;
-            handoffId: string | null;
             pluginSettingId: string | null;
             fetchImpl: typeof fetch;
             onBeforeStart?: () => void;
@@ -167,12 +100,10 @@ export function createManageLaunchController() {
                 uuid: params.uuid,
                 pluginSettingId: params.pluginSettingId,
                 redirected: false,
-                promise: Promise.resolve({ redirecting: false, token: null, sites: [], installData: null }),
+                promise: Promise.resolve({ redirecting: false, sites: [], installData: null }),
             };
             entry.promise = loadManageInitialData({
                 uuid: params.uuid,
-                initialToken: params.initialToken,
-                handoffId: params.handoffId,
                 pluginSettingId: params.pluginSettingId,
                 fetchImpl: params.fetchImpl,
                 isCancelled: () => !active,

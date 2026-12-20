@@ -62,6 +62,9 @@ export const POST = observeRoute('/api/oauth/grants', async (request: NextReques
     }
 
     const result = await createIntegrationToken(user.id, siteId, name, user.sessionVersion);
+    if (result.status === 'forbidden') {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: PRIVATE });
+    }
     if (result.status === 'session-ended') {
         return NextResponse.json(
             { error: 'Your session ended. Sign in again to create a token.' },

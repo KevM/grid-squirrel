@@ -51,7 +51,7 @@ export async function startGrant(siteId: string, customerId: string, adminId: st
 
 export async function listGrants(siteId: string) {
     const result = await pool.query(`SELECT g.id AS "grantId", g.admin_id AS "adminId",
-        g.expires_at AS "expiresAt" FROM "SupportAccessGrant" g WHERE g.site_id = $1 AND ${active}`, [siteId]);
+        g.expires_at AS "expiresAt" FROM "SupportAccessGrant" g WHERE g.site_id = $1 AND ${active} AND ${eligible}`, [siteId]);
     return result.rows;
 }
 
@@ -74,8 +74,18 @@ export async function revokeGrant(siteId: string, grantId: string) {
 export async function reconcileGrantEnds() {
     const { rows } = await pool.query<Grant>(`SELECT ${columns} FROM "SupportAccessGrant" g
         WHERE g.started AND NOT g.end_recorded AND (g.revoked_at IS NOT NULL OR g.expires_at <= now())
-        ORDER BY g.expires_at LIMIT 50`);
-    for (const grant of rows) await recordEnd(grant);
+        ORDER BY g.end_attempted_at NULLS FIRST, g.expires_at LIMIT 50`);
+    let failed = false;
+    for (const grant of rows) {
+        try {
+            await pool.query('UPDATE "SupportAccessGrant" SET end_attempted_at = clock_timestamp() WHERE id = $1', [grant.grantId]);
+            await recordEnd(grant);
+        } catch {
+            // Leave this grant retryable and let the cron report a partial failure.
+            failed = true;
+        }
+    }
+    if (failed) throw new Error('Some support end audits failed');
 }
 
 export async function readHistoryStatus(grantId: string, adminId: string) {

@@ -124,6 +124,12 @@ describe('POST /api/oauth/grants', () => {
         expect(mockCreateToken).toHaveBeenCalledWith('user-1', 'site-1', 'Script', 7);
     });
 
+    it('returns 403 if membership ends during grant creation', async () => {
+        mockCreateToken.mockResolvedValue({ status: 'forbidden' });
+        const res = await post({ siteId: 'site-1', name: 'Script' });
+        expect(res.status).toBe(403);
+    });
+
     it('returns 401 when the session ended before the token was written', async () => {
         mockCreateToken.mockResolvedValue({ status: 'session-ended' });
         const res = await post({ siteId: 'site-1', name: 'Script' });

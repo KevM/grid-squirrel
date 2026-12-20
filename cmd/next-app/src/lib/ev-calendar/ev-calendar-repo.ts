@@ -366,18 +366,20 @@ export interface SiteForecastBasis {
 
 type Queryable = Pick<Pool, 'query'> | PoolClient;
 
-async function readForecastBasis(db: Queryable, siteId: string): Promise<SiteForecastBasis> {
+async function readForecastBasis(db: Queryable, siteId: string, memberId?: string): Promise<SiteForecastBasis> {
     // Sequential on purpose: lockForecastBasis passes a transaction client.
     const tripFlags = await db.query<{ event_uid_hash: string; vehicle_job_id: string; excluded: boolean; chain_override: boolean | null }>(
         `SELECT event_uid_hash, vehicle_job_id, excluded, chain_override
          FROM "SiteCalendarTripForecast"
-         WHERE site_id = $1 AND (excluded OR chain_override IS NOT NULL)`,
-        [siteId],
+         WHERE site_id = $1 AND ($2::text IS NULL OR subscription_id IN (
+             SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 AND created_by_user_id = $2
+         )) AND (excluded OR chain_override IS NOT NULL)`,
+        [siteId, memberId ?? null],
     );
     const ignored = await db.query<{ id: string; normalized_location_hash: string }>(
         `SELECT s.id, i.normalized_location_hash FROM "SiteIgnoredLocation" i
-         JOIN "SiteCalendarSubscription" s USING (site_id, created_by_user_id) WHERE i.site_id = $1`,
-        [siteId],
+         JOIN "SiteCalendarSubscription" s USING (site_id, created_by_user_id) WHERE i.site_id = $1 AND ($2::text IS NULL OR s.created_by_user_id = $2)`,
+        [siteId, memberId ?? null],
     );
     const ignoredBySubscription = new Map<string, Set<string>>();
     for (const row of ignored.rows) {
@@ -387,8 +389,8 @@ async function readForecastBasis(db: Queryable, siteId: string): Promise<SiteFor
     }
     const calendars = await db.query<{ revision: string }>(
         `SELECT id || ':' || to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS revision
-         FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id`,
-        [siteId],
+         FROM "SiteCalendarSubscription" WHERE site_id = $1 AND ($2::text IS NULL OR created_by_user_id = $2) ORDER BY id`,
+        [siteId, memberId ?? null],
     );
     const excludedKeys = new Set<string>();
     const chainOverrides = new Map<string, boolean>();
@@ -510,7 +512,7 @@ export class EvCalendarRepo {
         await this.withSiteEditLock(siteId, async client => {
             // Bump the basis to reject plans already in flight, and force a full owner refresh.
             await client.query(`UPDATE "SiteCalendarSubscription"
-                SET last_parsed_at = NULL, updated_at = clock_timestamp() WHERE site_id = $1`, [siteId]);
+                SET last_parsed_at = NULL, last_status = 'pending', updated_at = clock_timestamp() WHERE site_id = $1`, [siteId]);
             // Retain exclusion and chaining choices for replanning. Clear distance too.
             // Routed trips have a distance even when efficiency and energy are unknown.
             await client.query(`UPDATE "SiteCalendarTripForecast"
@@ -653,7 +655,7 @@ export class EvCalendarRepo {
      * ignored. Pass it back to `replaceSiteTripForecasts`, which refuses to store a stale plan.
      */
     async forecastBasis(siteId: string): Promise<SiteForecastBasis> {
-        return readForecastBasis(this.db, siteId);
+        return readForecastBasis(this.db, siteId, this.memberId);
     }
 
     /**
@@ -677,7 +679,7 @@ export class EvCalendarRepo {
                 'SELECT id, created_at FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id FOR UPDATE',
                 [siteId],
             );
-            const current = await readForecastBasis(client, siteId);
+            const current = await readForecastBasis(client, siteId, this.memberId);
             if (
                 current.calendars !== basis.calendars
                 || !sameSet(current.excludedKeys, basis.excludedKeys)

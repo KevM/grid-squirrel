@@ -156,11 +156,12 @@ struct EvCalendarSettingsView: View {
 
     @ViewBuilder private func sharedTrips(_ shared: SharedHomeSummary) -> some View {
         if !shared.trips.isEmpty {
-            Section("Shared trips") {
-                TimelineView(.explicit([Date.now] + shared.trips.compactMap(\.departureDate))) { context in
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(Array(shared.trips.enumerated()), id: \.offset) { _, trip in
-                            if let date = trip.departureDate, date > context.date {
+            TimelineView(.explicit([Date.now] + shared.trips.compactMap(\.departureDate))) { context in
+                let upcoming = shared.trips.filter { ($0.departureDate ?? .distantPast) > context.date }
+                if !upcoming.isEmpty {
+                    Section("Shared trips") {
+                        ForEach(Array(upcoming.enumerated()), id: \.offset) { _, trip in
+                            if let date = trip.departureDate {
                                 VStack(alignment: .leading) {
                                     Text(trip.vehicle)
                                     Text(date.formatted(date: .abbreviated, time: .shortened))

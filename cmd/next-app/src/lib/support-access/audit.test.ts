@@ -28,6 +28,9 @@ describe('support transparency', () => {
         mocks.send.mockResolvedValue({ status: 'sent' });
         await recordSupportAccess(start);
         const sql = mocks.query.mock.calls[0][0];
+        expect(mocks.send).toHaveBeenCalledTimes(1);
+        expect(sql).toContain('WHERE u.id = $1');
+        expect(mocks.query.mock.calls[0][1][0]).toBe(start.customerId);
         expect(sql).toContain('u.email_verified_at IS NOT NULL');
         expect(sql).toContain('m.site_id = s.id AND m.user_id = $1');
         expect(sql).toContain('NOT a.notified');
@@ -80,7 +83,8 @@ describe('support transparency', () => {
         await recordSupportAccess({ ...start, action: 'viewed', categories: ['Energy', ' Energy '] });
         const [sql, args] = mocks.query.mock.calls[0];
         expect(sql).toContain('AND notified');
-        expect(args[6]).toEqual(['Energy']);
+        expect(sql).toContain('clock_timestamp()');
+        expect(args[5]).toEqual(['Energy']);
     });
 
     it.each([true, false])('separates personal history from operations, membership flag %s', async enabled => {
