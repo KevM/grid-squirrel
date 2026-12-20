@@ -113,7 +113,7 @@ export function SupportAccess({ siteId, home }: { siteId: string; home: string }
                         if (!grants || saving) return;
                         const data = new FormData(event.currentTarget);
                         const adminId = String(data.get('adminId')).trim();
-                        const reason = String(data.get('reason')).trim();
+                        const reason = String(data.get('reason')).replace(/\r\n/g, '\n').trim();
                         if (!adminId || !reason) {
                             setFailure('Enter a support ID and a reason.');
                             return;

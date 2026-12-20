@@ -67,7 +67,7 @@ async function applyMigrationsTwice(): Promise<void> {
   await local.database.query(siteMemberSql);
 
   const files = await readdir('db-migrations');
-  for (const suffix of ['_battery_reserve_verification.sql', '_user_account_deletion_cascades.sql', '_add_site_load_profile.sql', '_add_calendar_ev_forecast.sql']) {
+  for (const suffix of ['_tesla_tariff_sync_attempt.sql', '_email_sign_in_challenge.sql', '_tariff_attempt_account_erasure.sql', '_battery_reserve_verification.sql', '_user_account_deletion_cascades.sql', '_add_site_load_profile.sql', '_add_calendar_ev_forecast.sql']) {
     const file = files.find(name => name.endsWith(suffix));
     if (!file) throw new Error(`Migration ${suffix} not found`);
     const sql = await readFile(`db-migrations/${file}`, 'utf8');
@@ -183,7 +183,22 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       FROM "SiteMember" WHERE site_id = 'shared' RETURNING id
     ) INSERT INTO "OAuthGrantSite" (grant_id, site_id) SELECT id, 'shared' FROM grants`);
 
+    await db.query(`UPDATE "User" SET email = 'Leaver@example.test', tesla_email = 'car@example.test' WHERE id = 'leaver';
+      INSERT INTO "TeslaTariffSyncAttempt" (site_id, user_id, fingerprint, sent_content, status)
+        VALUES ('shared', 'leaver', 'first', '{}', 'sending'), ('shared', 'keeper', 'second', '{}', 'confirmed');
+      INSERT INTO "EmailChallenge" (id, purpose, email, user_id, link_hash, code_hash, expires_at)
+        SELECT gen_random_uuid(), purpose, email, owner, 'fixture', 'fixture', now() + interval '10 minutes'
+        FROM (VALUES ('sign_in', 'leaver@example.test', NULL), ('sign_in', 'CAR@example.test', NULL),
+          ('sign_in', 'keeper@example.test', NULL), ('email_change', 'new@example.test', 'leaver'),
+          ('email_change', 'leaver@example.test', 'keeper')) AS challenges(purpose, email, owner)`);
     await new AccountDeletionRepo().deleteAccount('leaver');
+    expect(await countFor('TeslaTariffSyncAttempt', 'user_id', 'leaver')).toBe(0);
+    expect(await countFor('TeslaTariffSyncAttempt', 'user_id', 'keeper')).toBe(1);
+    expect((await db.query(`SELECT 1 FROM "TeslaTariffSyncAttempt" WHERE status = 'sending' AND user_id IS NULL`)).rowCount).toBe(1);
+    expect(await countFor('EmailChallenge', 'user_id', 'keeper')).toBe(1);
+    expect(await countFor('EmailChallenge', 'purpose', 'sign_in')).toBe(1);
+    expect(await countFor('EmailChallenge', 'email', 'keeper@example.test')).toBe(1);
+    expect(await countFor('EmailChallenge', 'user_id', 'leaver')).toBe(0);
     expect(await countFor('SupportAccessGrant', 'customer_id', 'leaver')).toBe(0);
     expect(await countFor('SupportAccessGrant', 'customer_id', 'keeper')).toBe(1);
     expect((await db.query(`SELECT customer_id, ended_at IS NOT NULL AS closed

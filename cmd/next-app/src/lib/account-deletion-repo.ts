@@ -182,6 +182,12 @@ export class AccountDeletionRepo {
                 await client.query('DELETE FROM "Site" WHERE id = ANY($1::text[])', [deletedSiteIds]);
             }
 
+            // Sign-in challenges have no user FK. Leave other accounts' email changes alone.
+            await client.query(`
+                DELETE FROM "EmailChallenge" c USING "User" u
+                WHERE u.id = $1 AND c.purpose = 'sign_in' AND c.user_id IS NULL
+                  AND lower(c.email) IN (lower(u.email), lower(u.tesla_email))
+            `, [userId]);
             await client.query('DELETE FROM "User" WHERE id = $1', [userId]);
             await client.query('COMMIT');
             return { deletedSiteIds, survivingSiteIds };
