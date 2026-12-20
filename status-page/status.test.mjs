@@ -64,3 +64,20 @@ test("every component supports independent updates and expires on an open page",
     }
   }
 });
+
+test("partial recovery preserves a concurrent outage through independent expiry", () => {
+  const notices = Object.fromEntries(ids.map(id => [id, { ...notice, message: id }]));
+  for (const id of ids) {
+    const snapshot = { ...notices, [id]: {
+      ...notice, state: "recovered", message: "Checked", until: "2030-01-01T12:30:00Z"
+    } };
+    const { rows, advance } = load(snapshot);
+    const recovered = rows.find(row => row.id === id);
+    assert.equal(recovered.span.textContent, "Recovered");
+    assert.equal(recovered.p.textContent, "Checked");
+    advance(snapshot[id].until);
+    assert.equal(recovered.span.textContent, "Unverified");
+    assert.ok(rows.filter(row => row !== recovered).every(row =>
+      row.span.textContent === "Outage" && row.p.textContent === row.id));
+  }
+});

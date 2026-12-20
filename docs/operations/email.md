@@ -94,6 +94,52 @@ aggregate source, and arrange checks more often than every 15 minutes and after 
 rollover. Route warnings and missed checks through an independent channel. Rehearse
 warning, exhaustion, stale input and recovery with synthetic counts before relying on it.
 
+### Capacity rehearsal and decision
+
+Run from the repository root with Node 26 in a clean shell. No installation or app
+startup is needed. The VM links the sender, challenge service and event handler
+to in-memory substitutes. The forecast uses the app evaluator. The independent
+sink is a drill fixture only. No provider, webhook signature, UI or real route is tested.
+
+```sh
+env -i PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin HOME=/var/empty node --experimental-vm-modules --test docs/operations/email-rehearsal.test.mjs
+```
+
+For each remaining UTC window add expected first sends, accepted resends, account
+notices, beta and other traffic to current usage. Include today's forecast once
+in the month. Separately check peak request rate including rejected retries.
+Use an upper estimate covering the invitation burst. Record assumptions and
+remaining counts privately. Example drill with 60 daily and 2,150 monthly used:
+
+| Remaining demand today / month | Projected remaining today / month | Decision |
+| --- | --- | --- |
+| 12 first sends + 3 resends + 4 other / 249 total | 21 / 601 | Below warnings, continue checks |
+| 20 / 249 | 20 / 601 | HOLD daily warning |
+| 19 / 250 | 21 / 600 | HOLD monthly warning |
+| 40 / 850 | 0 / 0 | HOLD both exhausted |
+
+Use both warning thresholds as conservative rehearsal limits pending owner
+approval. On warning, missing poll or exhaustion, freeze invitations and notify
+operations independently of mail. Reduce cohort or defer discretionary sends.
+Escalate widespread lockout under [triage](incident-response.md#triage).
+A daily reset cannot clear a monthly warning. Require a fresh forecast below both
+thresholds, restored delivery and acknowledged recovery before recommending GO.
+
+Inject a throttle then acceptance and require one 1.1-second wait and one accepted
+message. Repeat the throttle and require failure after two attempts. Suppression
+and failure both return generic sign-in feedback. Quota rejection must stop
+immediately with the correct UTC retry time. Inject a bounce after acceptance,
+confirm separate delivery failure and retain the acceptance count. Investigate
+delivery privately without repeated resends. Exercise a missed poll and both
+resets with the mail route unavailable.
+
+**Owner checks remain open.** With separate approval confirm actual plan and
+burst limits, sender verification, SPF and DKIM results and DMARC alignment on
+an allowlisted test message. Time inbox arrival, sign-in and verified webhook
+receipt. Verify the active webhook destination through cutover. Test primary
+and backup warning and clear receipt on an independent route with synthetic
+signals. Keep the three Axiom monitors. Never force live throttling or exhaustion.
+
 ## Test send
 
 From `cmd/next-app`:

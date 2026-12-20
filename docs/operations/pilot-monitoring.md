@@ -93,3 +93,28 @@ retention monthly. Engineering and operations rehearse restores and incidents
 quarterly. Security rehearses secret recovery twice yearly. Release commissions
 an independent security review annually. Engineering verifies rollback and
 security regressions every release.
+
+## Independent publishing drill
+
+Start with the [empty static page](../../status-page/README.md). From the repo root
+run `env -i PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin HOME=/var/empty node --test status-page/status.test.mjs`.
+The simulated page checks all six services, invalid notices, concurrent incidents
+and independent expiry. It cannot verify hosting, accessibility or delivery.
+
+**Pending owner authorization.** Use a private staging audience and fictional
+incidents only. Record one row per service and transition with UTC publish,
+independent reload, customer test receipt, responder acknowledgement, expiry,
+reviewer and outcome. Use the service table above for impact and recovery proof.
+
+1. With app sign-in and primary DNS unavailable to the test client, have the backup
+   independently access the host and publish maintenance at the fallback address.
+   Verify HTTPS and revalidation of both files from a second connection.
+2. Stage overlapping outages. Withhold primary acknowledgement and time backup
+   escalation. Recover one service only after the reviewer confirms its evidence.
+   Reload and verify the other outage still appears. Repeat for all six services.
+3. Let a notice expire on an open page. Require Unverified within one refresh
+   interval. Simulate a missing notices file and check the fallback text. If the
+   status host fails, rehearse the separate customer channel and verify receipt.
+4. Withdraw drill notices and verify the empty page independently. HOLD for stale
+   claims, missed deadlines, inaccessible fallback, missing receipts or inability
+   to publish without the app. Require a repeat pass before release review.
