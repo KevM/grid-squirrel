@@ -34,7 +34,7 @@ To configure CI/CD, set the following secrets in your GitHub repository (**Setti
 |---|---|---|
 | `DATABASE_URL` | Production Migrations & Backups | The production PostgreSQL database connection string. Used to run migrations and perform backups before migrations. |
 | `DEV_DATABASE_URL` | Migration Verification & Previews | The development/preview PostgreSQL database connection string. Used to verify migrations on PRs and configure preview deployments. |
-| `CRON_SECRET` | Migrations | The API secret used to authorize sub-daily cron triggers. The migration job replaces the `{{CRON_SECRET}}` placeholder in SQL migration files with this secret at deploy time. |
+| `DEV_CRON_SECRET`, `PROD_CRON_SECRET` | Manual cron provisioning | Scope each to its own GitHub environment. Follow the [cron rollout instructions](cmd/next-app/README.md#cron-authorization) before changing either value. |
 | `BACKUP_BLOB_READ_WRITE_TOKEN` | Database Backups | Read-write token for a **private** Vercel Blob store. Used to upload database backups before migrations run. Never use a public store: backups contain user data and Tesla tokens. |
 | `VERCEL_TOKEN` | Vercel Deployment | Vercel Personal Access Token used to authenticate deployments. |
 | `VERCEL_ORG_ID` | Vercel Deployment | Vercel Organization ID. |

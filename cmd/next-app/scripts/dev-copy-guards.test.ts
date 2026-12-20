@@ -101,9 +101,22 @@ describe('dev-only database scripts stay away from prod', () => {
         // instead of writing rows into an empty schema that the COPY then
         // collides with.
         const restore = stepNamed(verifyDb, 'Restore to Dev DB');
-        expect(restore).toMatch(
-            /psql -X --single-transaction -v ON_ERROR_STOP=1 "\$DEV_DATABASE_URL" \\\n\s+-c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO postgres; GRANT ALL ON SCHEMA public TO public;" \\\n\s+-f schema\.sql -f data\.sql -f scripts\/sanitize-dev-copy\.sql$/m,
-        );
+        const transaction = restore.slice(restore.indexOf('psql -X --single-transaction'));
+        const operations = [
+            'psql -X --single-transaction -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL"',
+            '-f scripts/assert-dev-database.sql',
+            '-c "TRUNCATE supabase_migrations.schema_migrations"',
+            'copy supabase_migrations.schema_migrations(version)',
+            '-c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO postgres; GRANT ALL ON SCHEMA public TO public;"',
+            '-f schema.sql -f data.sql -f scripts/sanitize-dev-copy.sql',
+        ];
+        const command = transaction.replace(/\\\n\s*/g, ' ').split('\n')[0];
+        let previous = -1;
+        for (const operation of operations) {
+            const offset = command.indexOf(operation);
+            expect(offset).toBeGreaterThan(previous);
+            previous = offset;
+        }
         expect(restore.match(/DROP SCHEMA public CASCADE/g)).toHaveLength(1);
         expect(restore).not.toMatch(/^\s*psql "\$DEV_DATABASE_URL" -f schema\.sql$/m);
     });
@@ -127,7 +140,11 @@ describe('dev-only database scripts stay away from prod', () => {
         const dump = stepNamed(verifyDb, 'Dump Production DB');
         const data = dump.split('\n').find((line) => line.includes('-f data.sql'));
         expect(data).toMatch(/--schema public(?:\s|$)/);
-        expect(dump).toContain('--schema supabase_migrations');
+        expect(dump.includes('--schema supabase_migrations')).toBe(false);
+        expect(dump.includes('COPY (SELECT version FROM supabase_migrations.schema_migrations')).toBe(true);
+        expect(dump.includes('test -s migration_versions.txt')).toBe(true);
+        const restore = stepNamed(verifyDb, 'Restore to Dev DB');
+        expect(restore.includes('schema_migrations(version) FROM')).toBe(true);
     });
 
     it('also excludes managed Supabase tables from backup data', () => {

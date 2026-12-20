@@ -1,8 +1,11 @@
 
-import { SystemAnnouncement } from './announcement-repo';
+import type { SystemAnnouncement } from './announcement-repo';
 import { getAppBaseUrl } from './url-utils';
 
-const WEBHOOK_URL = process.env.DISCORD_ANNOUNCEMENTS_WEBHOOK_URL;
+function announcementWebhook() {
+    if (process.env.VERCEL_ENV !== 'production') return;
+    return process.env.DISCORD_ANNOUNCEMENTS_WEBHOOK_URL?.trim();
+}
 const APP_URL = getAppBaseUrl();
 
 function extractFirstImage(content: string): string | undefined {
@@ -15,10 +18,8 @@ function stripImages(content: string): string {
 }
 
 export async function sendDiscordAnnouncement(announcement: SystemAnnouncement): Promise<string | undefined> {
-    if (!WEBHOOK_URL) {
-        console.warn('DISCORD_ANNOUNCEMENTS_WEBHOOK_URL is not set. Skipping Discord notification.');
-        return;
-    }
+    const webhook = announcementWebhook();
+    if (!webhook) return;
 
     const newsUrl = `${APP_URL}/news`;
 
@@ -51,10 +52,11 @@ export async function sendDiscordAnnouncement(announcement: SystemAnnouncement):
     };
 
     try {
-        const url = new URL(WEBHOOK_URL);
+        const url = new URL(webhook);
         url.searchParams.append('wait', 'true');
 
         const response = await fetch(url.toString(), {
+            redirect: 'error',
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -63,20 +65,21 @@ export async function sendDiscordAnnouncement(announcement: SystemAnnouncement):
         });
 
         if (!response.ok) {
-            console.error(`Failed to send Discord notification: ${response.status} ${response.statusText}`);
+            console.error(`Failed to send Discord notification: ${response.status}`);
             return undefined;
         }
 
         const data = await response.json();
         return data.id;
-    } catch (error) {
-        console.error('Error sending Discord notification:', error);
+    } catch {
+        console.error('Error sending Discord notification');
         return undefined;
     }
 }
 
 export async function updateDiscordAnnouncement(messageId: string, announcement: SystemAnnouncement): Promise<void> {
-    if (!WEBHOOK_URL) return;
+    const webhook = announcementWebhook();
+    if (!webhook) return;
 
     const newsUrl = `${APP_URL}/news`;
     const imageUrl = extractFirstImage(announcement.content);
@@ -107,7 +110,8 @@ export async function updateDiscordAnnouncement(messageId: string, announcement:
     };
 
     try {
-        const response = await fetch(`${WEBHOOK_URL}/messages/${messageId}`, {
+        const response = await fetch(`${webhook}/messages/${messageId}`, {
+            redirect: 'error',
             method: 'PATCH',
             headers: {
                 'Content-Type': 'application/json',
@@ -116,25 +120,27 @@ export async function updateDiscordAnnouncement(messageId: string, announcement:
         });
 
         if (!response.ok) {
-            console.error(`Failed to update Discord notification: ${response.status} ${response.statusText}`);
+            console.error(`Failed to update Discord notification: ${response.status}`);
         }
-    } catch (error) {
-        console.error('Error updating Discord notification:', error);
+    } catch {
+        console.error('Error updating Discord notification');
     }
 }
 
 export async function deleteDiscordAnnouncement(messageId: string): Promise<void> {
-    if (!WEBHOOK_URL) return;
+    const webhook = announcementWebhook();
+    if (!webhook) return;
 
     try {
-        const response = await fetch(`${WEBHOOK_URL}/messages/${messageId}`, {
+        const response = await fetch(`${webhook}/messages/${messageId}`, {
+            redirect: 'error',
             method: 'DELETE',
         });
 
         if (!response.ok) {
-            console.error(`Failed to delete Discord notification: ${response.status} ${response.statusText}`);
+            console.error(`Failed to delete Discord notification: ${response.status}`);
         }
-    } catch (error) {
-        console.error('Error deleting Discord notification:', error);
+    } catch {
+        console.error('Error deleting Discord notification');
     }
 }

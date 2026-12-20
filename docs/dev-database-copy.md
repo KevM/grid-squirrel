@@ -35,16 +35,19 @@ reintroduce a slice in the dump step rather than pruning after the restore.
    The data dump explicitly selects `--schema public`: only application tables
    are copied. Supabase-managed `auth` and `storage` tables stay untouched;
    protected tables such as `storage.buckets_vectors` cannot be restored by
-   `postgres`. Migration history is dumped separately from `supabase_migrations`.
+   `postgres`. The ledger export selects only numeric migration versions from
+   `supabase_migrations.schema_migrations`. Empty or malformed results stop the copy.
+   Historical statements can contain credentials and must stay out of Dev.
    The data dump skips only raw `EnergyData` (listed for a production copy taken
    before `20261027120000_drop_energy_data` dropped it) and `TrmnlManageHandoff`.
    Day records and summaries come in the same dump, so they share one snapshot
    with every `Site`, `Tariff` and `TariffSchedule` they reference.
 3. **Restores to dev.** The first command is the dev guard
    (`scripts/assert-dev-database.sql`). Only then, in one transaction that stops
-   on the first error, does it drop and recreate the `public` schema, load the
-   schema and the data, and scrub them:
-   `psql --single-transaction -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; …" -f schema.sql -f data.sql -f scripts/sanitize-dev-copy.sql`.
+   on the first error, it rechecks the marker, replaces the migration ledger with
+   those versions, recreates the `public` schema, loads the schema and data, and
+   scrubs them. The public restore portion uses
+   `schema.sql`, `data.sql` and `scripts/sanitize-dev-copy.sql` in that order.
    Beta, iOS dev builds and the dev pg_cron jobs block on its locks until it
    commits, so they never see an empty schema or unscrubbed rows. (When the
    schema reset ran on its own, a sign-in during the restore created a `User`

@@ -24,7 +24,8 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 - `AUTH_SECRET`: Required for sign-in. Generate a unique local value with `openssl rand -hex 32` and store it in your ignored environment file. See [key isolation and rotation](../../Authentication.md#authentication-key-isolation).
 
 ### Optional / Integrations
-- `DISCORD_ANNOUNCEMENTS_WEBHOOK_URL`: Discord webhook URL for sending system announcements.
+- `DISCORD_ANNOUNCEMENTS_WEBHOOK_URL` sends, edits and deletes announcements only when Vercel identifies the deployment as Production. Keep it out of Preview and Development. The manual notification test takes only a commit SHA and uses a separate `DISCORD_TEST_WEBHOOK` for a test channel.
+- Configure `PROD_ANNOUNCEMENTS_BLOB_READ_WRITE_TOKEN` only in Production and `DEV_ANNOUNCEMENTS_BLOB_READ_WRITE_TOKEN` only in Preview and Development. Use distinct public stores. Missing configuration disables new admin image uploads (503). Existing URLs keep pointing to their original stores. Keep those assets available. The app does not fall back to the generic Blob token, managed store identity or private backup token.
 - `RESEND_API_KEY`: Resend key for sending email. Use a sending-only, domain-restricted key; never a full-access key on Vercel. Unset means sends fail. See [Email](../../docs/operations/email.md).
 - `EMAIL_ALLOWLIST`: Comma-separated addresses that non-production environments (beta preview, local) may email. Outside production every other address is suppressed. Set on Preview and locally; see [Email](../../docs/operations/email.md).
 - `RESEND_WEBHOOK_SECRET`: Signing secret for the Resend delivery webhook (`/api/webhooks/resend`). Production only. Unset means the endpoint answers 503. See [Email](../../docs/operations/email.md).
@@ -36,7 +37,7 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 - `TRMNL_CLIENT_SECRET`: Client Secret for Trmnl integration.
 - `JWT_EXPIRY_DAYS`: Session duration in days (default: `7`).
 - `JWT_REFRESH_THRESHOLD_HOURS`: Refresh token if expiration is within this many hours (default: `24`).
-- `CRON_SECRET`: Secret key used to authorize Vercel Cron Job requests.
+- `CRON_SECRET`: Per-environment bearer credential for requests from Supabase schedules. See [cron authorization](#cron-authorization).
 - `DATA_RETENTION_DAYS`: Number of days of raw energy data kept before it becomes eligible for archival (default: `365`). It controls archive/trim eligibility, not automatic deletion.
 - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_HISTORY_BUCKET`: Cloudflare R2 credentials and bucket (`pwusage-history-prod` in prod, `pwusage-history-dev` in Dev/beta) for the history archive. Without all four the archive cron does nothing.
 - `HISTORY_ARCHIVE_ENABLED`: set to `true` to let the daily archive cron run (unset in Dev and beta, where the copied job is a no-op).
@@ -53,8 +54,8 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 These variables are set as Secrets in your GitHub repository for automated deployments, backups, and migrations:
 - `DATABASE_URL`: The production database connection string. Used for running production migrations and creating pre-migration backups.
 - `DEV_DATABASE_URL`: Connection string for the preview/staging database (used for migration verification on PRs).
-- `CRON_SECRET`: Secret key used to authorize sub-daily cron triggers. The migration job replaces the `{{CRON_SECRET}}` placeholder in SQL migration files with this secret at deploy time.
-- `BLOB_READ_WRITE_TOKEN`: Vercel Blob token used for uploading daily/pre-migration database backups.
+- `DEV_CRON_SECRET` and `PROD_CRON_SECRET` are manual provisioning inputs. Keep them in separate GitHub environments.
+- `BACKUP_BLOB_READ_WRITE_TOKEN` is for the private backup store only. Only the backup workflow needs it for daily and pre-migration uploads and retention.
 - `VERCEL_TOKEN`: Vercel Personal Access Token for CLI-based deployments.
 - `VERCEL_ORG_ID`: Your Vercel Organization/Team ID.
 - `VERCEL_PROJECT_ID`: Your Vercel Project ID.
@@ -169,6 +170,15 @@ The [operator guide](../../docs/operations/incident-response.md#emergency-contro
 
 Operators can [pause new Battery Saver starts](../../docs/battery-hold-monitor-operations.md#pause-new-battery-saver-starts) across web and iOS without a redeploy. Existing holds can still restore. The external health probe checks for [overdue restorations](../../docs/operations/observability.md#battery-saver-restoration-watchdog) independently of the restore job.
 
+## Cron authorization
+
+Existing schedules read the bearer credential from Vault at request time. Migrations install the schedules and destination only. Replaying the bootstrap no longer embeds a credential in SQL. This change leaves existing Vault values and historical records in place. Review earlier copies separately with authorization.
+
+1. Use independent credentials for Dev and Production. Set up the GitHub environments `cron-dev` and `cron-production` with main-only deployment rules and approval for Production. Scope `DEV_CRON_SECRET` to the former and `PROD_CRON_SECRET` to the latter. The manual [provisioning workflow](../../.github/workflows/provision-cron.yml) pairs each with its own database connection. It checks the Dev marker and the exact restore endpoint before updating only `cron_secret`.
+2. Coordinate each Vault change with the matching Vercel `CRON_SECRET` deployment. Rehearse Preview first. A mismatch returns 401 on all ten routes. Before Production, check for pending Battery Saver restorations and defer rotation while a hold needs recovery. Keep the previous working deployment and matching Vault configuration available for rollback.
+3. For a new database, provision after bootstrap and before enabling dependent workloads. For rotation, dispatch **Provision cron authorization** on main for the intended target during the coordinated cutover. This writes Vault immediately. No routine push or PR runs it.
+4. Check actual scheduled requests, unauthorized events and the existing Battery Saver watchdog. A gated job can succeed without sending a request. If authorization fails, restore the matching pair and verify recovery. Do not issue a Tesla command as a probe.
+
 ## Cron Jobs
 
 Every schedule is a Supabase `pg_cron` + `pg_net` job created by a migration (search `db-migrations/` for `cron.schedule`) and authorized with `CRON_SECRET`. Most call the app only when their work queue has something due; pg_cron "succeeded" therefore means the gate ran, not that a request was sent: in `cron.job_run_details`, `return_message` is `1 row` when a request went out and `0 rows` when the gate held it. Outcomes are in Axiom (`route startswith '/api/cron/'`) and, for 6 hours, in `net._http_response`.
@@ -195,7 +205,7 @@ requires `DEV_DATABASE_URL`, and verifies the positive dev marker
 DEV_DATABASE_URL=... npx tsx scripts/check-pg-stat-statements.ts [--top <n>] [--order rows|total_time|calls]
 ```
 
-The weekly job also posts the report to the **#egress** Discord channel via the
+The report uses query IDs and aggregate metrics to keep SQL text out of logs and Discord. The weekly job also posts the report to the **#egress** Discord channel via the
 `DISCORD_EGRESS_WEBHOOK_URL` repo secret (embed: OK/FAILED title, report as description,
 truncated to Discord's embed limit). If the secret is unset the post is skipped with a
 warning and the report only appears in the workflow log. The job fails (and GitHub emails

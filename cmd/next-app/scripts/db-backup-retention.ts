@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import { pathToFileURL } from 'node:url';
 import { del, list } from '@vercel/blob';
 import { backupKind } from './db-backup-kinds';
@@ -100,8 +99,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             console.log(deleted.length === 0 ? 'No backups past retention' : `Deleted ${deleted.length} expired backups:`);
             for (const pathname of deleted) console.log(`  ${pathname}`);
         })
-        .catch((error: unknown) => {
-            console.error(error instanceof Error ? error.message : 'Backup pruning failed');
+        .catch(() => {
+            console.error('Backup pruning failed');
             process.exitCode = 1;
         });
 }

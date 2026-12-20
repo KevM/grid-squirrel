@@ -1,0 +1,44 @@
+name: Provision cron authorization
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Update only this database after coordinating the matching web deployment
+        type: choice
+        required: true
+        options: [dev, production]
+
+permissions:
+  contents: read
+
+jobs:
+  provision:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: cron-${{ inputs.target }}
+    concurrency: provision-cron-${{ inputs.target }}
+    defaults:
+      run:
+        working-directory: cmd/next-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - name: Provision Dev only
+        if: inputs.target == 'dev'
+        env:
+          CRON_TARGET: dev
+          CRON_DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}
+          CRON_VALUE: ${{ secrets.DEV_CRON_SECRET }}
+        run: node --import tsx scripts/set-vault-secret.ts
+      - name: Provision Production only
+        if: inputs.target == 'production'
+        env:
+          CRON_TARGET: production
+          CRON_DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CRON_VALUE: ${{ secrets.PROD_CRON_SECRET }}
+        run: node --import tsx scripts/set-vault-secret.ts

@@ -21,13 +21,21 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Invalid filename' }, { status: 400 });
         }
 
+        const token = (process.env.VERCEL_ENV === 'production'
+            ? process.env.PROD_ANNOUNCEMENTS_BLOB_READ_WRITE_TOKEN
+            : process.env.DEV_ANNOUNCEMENTS_BLOB_READ_WRITE_TOKEN)?.trim();
+        if (!token) {
+            return NextResponse.json({ error: 'Image uploads are unavailable.' }, { status: 503 });
+        }
+
         const blob = await put(`system-announcements/${filename}`, request.body, {
             access: 'public',
+            token,
         });
 
-        return NextResponse.json(blob);
-    } catch (error) {
-        console.error('Upload error:', error);
+        return NextResponse.json({ url: blob.url });
+    } catch {
+        console.error('Announcement image upload failed.');
         return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
     }
 }

@@ -36,10 +36,9 @@ jobs:
         env:
           DEV_DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}
         run: |
-          set +e
-          npx tsx scripts/check-pg-stat-statements.ts --top 15 > egress-report.txt 2>&1
-          code=$?
-          set -e
+          code=0
+          npx tsx scripts/check-pg-stat-statements.ts --top 15 > egress-report.txt 2>/dev/null || code=$?
+          if [ "$code" != 0 ]; then echo "Dev egress check failed." > egress-report.txt; fi
           cat egress-report.txt
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
           exit 0
@@ -69,7 +68,7 @@ jobs:
             --arg repo "$REPO" \
             --argjson color $color \
             '{embeds: [{title: $title, description: $description, color: $color, footer: {text: $repo}}]}' > payload.json
-          curl -sf -H "Content-Type: application/json" -d @payload.json "$DISCORD_WEBHOOK"
+          node scripts/send-discord.mjs < payload.json
 
       - name: Fail the job if the check failed
         if: steps.check.outputs.exit_code != '0'
