@@ -5,7 +5,7 @@ import { Button } from './ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/Card';
 import { Input, Label, Textarea } from './ui/Form';
 
-type Grant = { grantId: string; adminId: string; expiresAt: string };
+type Grant = { grantId: string; expiresAt: string };
 type Consent = { adminId: string; reason: string };
 
 async function loadGrants(url: string): Promise<Grant[]> {
@@ -13,7 +13,7 @@ async function loadGrants(url: string): Promise<Grant[]> {
     if (!response.ok) throw new Error();
     const rows = await response.json();
     if (!Array.isArray(rows) || !rows.every(row => row && typeof row.grantId === 'string'
-        && typeof row.adminId === 'string' && Number.isFinite(Date.parse(row.expiresAt)))) throw new Error();
+        && Number.isFinite(Date.parse(row.expiresAt)))) throw new Error();
     return rows;
 }
 
@@ -89,11 +89,10 @@ export function SupportAccess({ siteId, home }: { siteId: string; home: string }
                 {grants?.length === 0 && <p>No active access.</p>}
                 {grants?.map(grant => (
                     <div key={grant.grantId} className="space-y-2 break-words">
-                        <p>Support ID — {grant.adminId}</p>
                         <p>Expires <time dateTime={grant.expiresAt}>{new Date(grant.expiresAt).toLocaleString(undefined,
                             { dateStyle: 'medium', timeStyle: 'long' })}</time></p>
                         <Button variant="danger-outline" disabled={saving} onClick={() => change({ grantId: grant.grantId })}
-                            aria-label={`Revoke access for ${grant.adminId} at ${home}`}>Revoke access</Button>
+                            aria-label={`Revoke access at ${home} expiring ${new Date(grant.expiresAt).toLocaleString()}`}>Revoke access</Button>
                     </div>
                 ))}
                 <Button variant="outline" disabled={saving || grants === undefined} onClick={refresh}>Refresh access</Button>

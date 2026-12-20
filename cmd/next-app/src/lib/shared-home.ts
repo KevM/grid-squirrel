@@ -6,13 +6,15 @@ export async function sharedHome(siteId: string, memberId: string) {
     const [members, integrations, trips] = await Promise.all([
         pool.query<MemberIdentity>(`
             SELECT u.display_name AS name, COALESCE(u.email, u.tesla_email) AS email
-            FROM "SiteMember" m JOIN "User" u ON m.user_id = u.id
+            FROM "SiteMember" m JOIN "User" u ON m.user_id = u.id AND u.is_active
             WHERE m.site_id = $1 AND m.user_id <> $2 ORDER BY m.joined_at, u.id`, params),
         sharedIntegrations(siteId, memberId),
         pool.query<{ departure: Date; vehicle: string; energy: number | null }>(`
             SELECT t.depart_at AS departure, j.name AS vehicle, t.estimated_wall_kwh AS energy
             FROM "SiteCalendarTripForecast" t
             JOIN "SiteCalendarSubscription" s ON s.site_id = t.site_id AND s.id = t.subscription_id
+            JOIN "SiteMember" m ON m.site_id = s.site_id AND m.user_id = s.created_by_user_id
+            JOIN "User" u ON u.id = m.user_id AND u.is_active
             JOIN "SiteLoadProfile" j ON j.site_id = t.site_id AND j.id = t.vehicle_job_id
             WHERE t.site_id = $1 AND s.created_by_user_id <> $2 AND t.end_at > now()
               AND t.depart_at > now() AND t.distance_miles IS NOT NULL AND NOT t.excluded AND t.skip_reason IS NULL
@@ -31,13 +33,18 @@ export async function sharedHome(siteId: string, memberId: string) {
 
 export async function sharedIntegrations(siteId: string, memberId: string) {
     const result = await pool.query<{ label: string }>(`
-            SELECT 'Calendar' AS label FROM "SiteCalendarSubscription"
-            WHERE site_id = $1 AND created_by_user_id <> $2
-            UNION SELECT 'TRMNL' FROM "TrmnlInstallation"
-            WHERE site_id = $1 AND installed_by_user_id <> $2 AND uuid IS NOT NULL
+            WITH active_members AS (
+                SELECT m.user_id, u.session_version FROM "SiteMember" m
+                JOIN "User" u ON u.id = m.user_id AND u.is_active
+                WHERE m.site_id = $1 AND m.user_id <> $2
+            )
+            SELECT 'Calendar' AS label FROM "SiteCalendarSubscription" s
+            JOIN active_members a ON a.user_id = s.created_by_user_id WHERE s.site_id = $1
+            UNION SELECT 'TRMNL' FROM "TrmnlInstallation" t
+            JOIN active_members a ON a.user_id = t.installed_by_user_id WHERE t.site_id = $1 AND t.uuid IS NOT NULL
             UNION SELECT CASE WHEN g.kind = 'token' THEN 'Integration token' ELSE g.client_name END
             FROM "OAuthGrantSite" gs JOIN "OAuthGrant" g ON g.id = gs.grant_id
-            JOIN "User" u ON u.id = g.user_id
+            JOIN active_members u ON u.user_id = g.user_id
             WHERE gs.site_id = $1 AND g.user_id <> $2 AND g.revoked_at IS NULL
               AND g.max_expires_at > now() AND g.session_version = u.session_version
             ORDER BY label`, [siteId, memberId]);

@@ -4,6 +4,16 @@ import Testing
 
 @Suite("EV calendar API contracts")
 struct EvCalendarContractsTests {
+    @Test("Shared trip updates start now and include each future departure once")
+    func tripSchedule() throws {
+        let trips = ["12", "09", "11", "12", "10"].map { hour in
+            SharedHomeSummary.Trip(departure: "2030-01-01T\(hour):00:00.000Z", vehicle: "Car", energy: nil)
+        }
+        let shared = SharedHomeSummary(members: [], integrations: [], trips: trips)
+        let now = try #require(trips[4].departureDate)
+        #expect(shared.updateDates(from: now) == [now, now.addingTimeInterval(3600), now.addingTimeInterval(7200)])
+    }
+
     @Test("Shared trips decode separately from editable calendar subscriptions")
     func sharedTrips() throws {
         let data = Data("""

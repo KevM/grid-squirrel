@@ -127,13 +127,13 @@ it('shares only active grant details with other members and keeps history person
     session.id = 'ash';
     expect((await list(new Request(url, { headers: { Origin: 'https://other.test' } }), ctx)).status).toBe(403);
     expect(query).not.toHaveBeenCalled();
-    const { grantId, adminId, expiresAt } = grant;
-    query.mockResolvedValueOnce({ rows: [{ grantId, adminId, expiresAt }] });
+    const { grantId, expiresAt } = grant;
+    query.mockResolvedValueOnce({ rows: [{ grantId, expiresAt }] });
     const response = await list(new Request(url), ctx);
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('private, no-store');
-    expect(Object.keys((await response.json())[0]).sort()).toEqual(['adminId', 'expiresAt', 'grantId']);
-    expect(query.mock.calls[0][0].split('FROM')[0]).not.toMatch(/customer_id|reason|\*/);
+    expect(Object.keys((await response.json())[0]).sort()).toEqual(['expiresAt', 'grantId']);
+    expect(query.mock.calls[0][0].split('FROM')[0]).not.toMatch(/admin_id|customer_id|reason|\*/);
     expect(query.mock.calls[0][1]).toEqual(['grove']);
     expect((await supportHistory('ash')).length).toBe(0);
     expect(query.mock.calls[1][0]).toContain('a.customer_id = $1');

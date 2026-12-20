@@ -1229,7 +1229,7 @@ AI assistants (Claude, ChatGPT, Cursor, VS Code, Antigravity) connect to the sta
 
 - Human user auth: `site_auth` JWT in cookie, verified per request against DB state (active status, `session_version`, roles, site memberships). Revocation via `POST /api/auth/sign-out-everywhere` bumps `session_version` and invalidates all outstanding JWTs.
 - Human user site-level authorization: DB site memberships (or `SiteService` Tesla API fallback on specific server paths that instantiate a Tesla client).
-- Device/plugin auth: Trmnl JWT validation (`/api/trmnl/manage`) or installation bearer token (`/api/trmnl/markup`, `/api/trmnl/uninstall`).
+- Device/plugin auth: The signed-in installer must retain home membership for `/api/trmnl/manage`. Device requests use Trmnl JWT validation for the linked site (`/api/sites`) or an installation bearer token (`/api/trmnl/markup`, `/api/trmnl/uninstall`).
 - Integration auth: `pwu_int_` integration tokens, stored as `OAuthGrant` kind `token` for one home with resource `urn:pwusage:integrations:v1`. `/api/integrations/v1/billing` requires `billing:read`.
 - MCP OAuth 2.1 auth: opaque `pwu_oat_` access tokens bound to `OAuthGrant` + `OAuthGrantSite` and intersected with live `SiteMember` on `POST /api/mcp` (`billing:read`, `usage:read`).
 - Tesla backend API auth: tokens from `User` table, auto-refreshed server-side.

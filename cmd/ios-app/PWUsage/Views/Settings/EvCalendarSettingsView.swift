@@ -156,7 +156,7 @@ struct EvCalendarSettingsView: View {
 
     @ViewBuilder private func sharedTrips(_ shared: SharedHomeSummary) -> some View {
         if !shared.trips.isEmpty {
-            TimelineView(.explicit([Date.now] + shared.trips.compactMap(\.departureDate))) { context in
+            TimelineView(.explicit(shared.updateDates(from: .now))) { context in
                 let upcoming = shared.trips.filter { ($0.departureDate ?? .distantPast) > context.date }
                 if !upcoming.isEmpty {
                     Section("Shared trips") {
