@@ -46,13 +46,13 @@ describe('/api/announcements', () => {
     describe('GET', () => {
         it('returns all announcements or latest based on query param', async () => {
             mocks.getAll.mockResolvedValue([{ id: '1', title: 'Test' }]);
-            const req = new Request('http://localhost/api/announcements');
+            const req = adminRequest('http://localhost/api/announcements');
             const res = await GET(req);
             expect(res.status).toBe(200);
             expect(await res.json()).toEqual([{ id: '1', title: 'Test' }]);
 
             mocks.getLatest.mockResolvedValue({ id: '2', title: 'Latest' });
-            const reqLatest = new Request('http://localhost/api/announcements?latest=true');
+            const reqLatest = adminRequest('http://localhost/api/announcements?latest=true');
             const resLatest = await GET(reqLatest);
             expect(resLatest.status).toBe(200);
             expect(await resLatest.json()).toEqual({ id: '2', title: 'Latest' });
@@ -63,7 +63,7 @@ describe('/api/announcements', () => {
         it('returns 401 when non-admin attempts to create announcement', async () => {
             mocks.isUserAdmin.mockResolvedValue(false);
 
-            const req = new Request('http://localhost/api/announcements', {
+            const req = adminRequest('http://localhost/api/announcements', {
                 method: 'POST',
                 body: JSON.stringify({ title: 'T', content: 'C' })
             });
@@ -76,7 +76,7 @@ describe('/api/announcements', () => {
             mocks.getCurrentUser.mockResolvedValue({ id: 'admin-user-1' });
 
             // Missing title
-            const reqBad = new Request('http://localhost/api/announcements', {
+            const reqBad = adminRequest('http://localhost/api/announcements', {
                 method: 'POST',
                 body: JSON.stringify({ content: 'Only content' })
             });
@@ -87,7 +87,7 @@ describe('/api/announcements', () => {
             mocks.create.mockResolvedValue({ id: 'ann-1', title: 'Title', content: 'Content', author_id: 'admin-user-1' });
             mocks.sendDiscordAnnouncement.mockResolvedValue(null);
 
-            const reqOk = new Request('http://localhost/api/announcements', {
+            const reqOk = adminRequest('http://localhost/api/announcements', {
                 method: 'POST',
                 body: JSON.stringify({ title: 'Title', content: 'Content' })
             });
@@ -102,7 +102,7 @@ describe('/api/announcements', () => {
             mocks.create.mockResolvedValue({ id: 'ann-1', title: 'Title', content: 'Content' });
             mocks.sendDiscordAnnouncement.mockRejectedValue(new Error('Discord Webhook Failed'));
 
-            const req = new Request('http://localhost/api/announcements', {
+            const req = adminRequest('http://localhost/api/announcements', {
                 method: 'POST',
                 body: JSON.stringify({ title: 'Title', content: 'Content' })
             });
@@ -116,7 +116,7 @@ describe('/api/announcements', () => {
     describe('PUT', () => {
         it('returns 401 for non-admin', async () => {
             mocks.isUserAdmin.mockResolvedValue(false);
-            const req = new Request('http://localhost/api/announcements', {
+            const req = adminRequest('http://localhost/api/announcements', {
                 method: 'PUT',
                 body: JSON.stringify({ id: 'ann-1', title: 'T', content: 'C' })
             });
@@ -129,7 +129,7 @@ describe('/api/announcements', () => {
             mocks.getById.mockResolvedValue(null);
             mocks.update.mockResolvedValue(null);
 
-            const req = new Request('http://localhost/api/announcements', {
+            const req = adminRequest('http://localhost/api/announcements', {
                 method: 'PUT',
                 body: JSON.stringify({ id: 'nonexistent-id', title: 'T', content: 'C' })
             });
@@ -143,7 +143,7 @@ describe('/api/announcements', () => {
             mocks.updateDiscordAnnouncement.mockRejectedValue(new Error('Discord API Error'));
             mocks.update.mockResolvedValue({ id: 'ann-1', title: 'Updated Title', content: 'C' });
 
-            const req = new Request('http://localhost/api/announcements', {
+            const req = adminRequest('http://localhost/api/announcements', {
                 method: 'PUT',
                 body: JSON.stringify({ id: 'ann-1', title: 'Updated Title', content: 'C' })
             });
@@ -156,14 +156,14 @@ describe('/api/announcements', () => {
     describe('DELETE', () => {
         it('returns 401 for non-admin', async () => {
             mocks.isUserAdmin.mockResolvedValue(false);
-            const req = new Request('http://localhost/api/announcements?id=1', { method: 'DELETE' });
+            const req = adminRequest('http://localhost/api/announcements?id=1', { method: 'DELETE' });
             const res = await DELETE(req);
             expect(res.status).toBe(401);
         });
 
         it('returns 400 when id query parameter is missing', async () => {
             mocks.isUserAdmin.mockResolvedValue(true);
-            const req = new Request('http://localhost/api/announcements', { method: 'DELETE' });
+            const req = adminRequest('http://localhost/api/announcements', { method: 'DELETE' });
             const res = await DELETE(req);
             expect(res.status).toBe(400);
         });
@@ -174,10 +174,27 @@ describe('/api/announcements', () => {
             mocks.deleteDiscordAnnouncement.mockRejectedValue(new Error('Discord API Error'));
             mocks.delete.mockResolvedValue(undefined);
 
-            const req = new Request('http://localhost/api/announcements?id=ann-1', { method: 'DELETE' });
+            const req = adminRequest('http://localhost/api/announcements?id=ann-1', { method: 'DELETE' });
             const res = await DELETE(req);
             expect(res.status).toBe(200);
             expect(mocks.delete).toHaveBeenCalledWith('ann-1');
         });
     });
+});
+
+function adminRequest(url: string, init?: RequestInit) {
+    const headers = new Headers(init?.headers);
+    headers.set('origin', 'http://localhost');
+    return new Request(url, { ...init, headers });
+}
+
+it('requires a trusted browser origin for every announcement write', async () => {
+    for (const handler of [POST, PUT, DELETE]) {
+        for (const origin of ['', 'https://other.test']) {
+            const request = new Request('http://localhost/api/announcements', {
+                method: handler.name, headers: origin ? { origin } : {},
+            });
+            expect((await handler(request)).status).toBe(403);
+        }
+    }
 });

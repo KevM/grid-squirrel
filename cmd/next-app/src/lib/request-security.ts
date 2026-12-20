@@ -1,5 +1,3 @@
-import type { NextRequest } from 'next/server';
-
 /**
  * Whether a cookie set in response to this request must carry `Secure`.
  *
@@ -30,14 +28,19 @@ export function isOwnOrigin(origin: string, requestOrigin: string): boolean {
  * CSRF defense in depth for cookie-authenticated writes. An absent Origin is allowed
  * because URLSession requests from the iOS app may omit it.
  */
-export function isCrossOriginRequest(request: NextRequest): boolean {
+export function isCrossOriginRequest(request: Request & { nextUrl?: { origin: string } }): boolean {
     const origin = request.headers.get('origin');
     if (origin) {
         try {
-            if (!isOwnOrigin(new URL(origin).origin, request.nextUrl.origin)) return true;
+            if (!isOwnOrigin(new URL(origin).origin, request.nextUrl?.origin ?? new URL(request.url).origin)) return true;
         } catch {
             return true;
         }
     }
     return request.headers.get('sec-fetch-site')?.toLowerCase() === 'cross-site';
+}
+
+/** Browser-only administrative writes must include an explicit trusted origin. */
+export function isTrustedAdminWrite(request: Request): boolean {
+    return !!request.headers.get('origin') && !isCrossOriginRequest(request);
 }

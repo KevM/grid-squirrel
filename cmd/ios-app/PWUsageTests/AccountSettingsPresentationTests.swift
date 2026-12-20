@@ -13,6 +13,13 @@ struct AccountSettingsPresentationTests {
         #expect(AccountSettingsPresentation.accountURL(accountsOn: false, isDemo: false, apiOrigin: origin) == nil)
     }
 
+    @Test("Deletion uses the configured origin even without account sign-in and excludes demo")
+    func deletionURL() {
+        #expect(AccountSettingsPresentation.deletionURL(isDemo: false, apiOrigin: origin)
+            == URL(string: "https://beta.gridsquirrel.app/account-delete"))
+        #expect(AccountSettingsPresentation.deletionURL(isDemo: true, apiOrigin: origin) == nil)
+    }
+
     @Test("The demo has no account")
     func demoHasNoAccount() {
         #expect(AccountSettingsPresentation.accountURL(accountsOn: true, isDemo: true, apiOrigin: origin) == nil)

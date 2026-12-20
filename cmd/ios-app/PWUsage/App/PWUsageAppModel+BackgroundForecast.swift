@@ -30,8 +30,8 @@ extension PWUsageAppModel {
                 && self.userDefaults.string(forKey: Self.selectedSiteDefaultsKey) == siteID
         }
         do {
-            let authorized = try await backgroundAPI.fetchSites()
-            guard isCurrent(), authorized.contains(where: { $0.id == siteID }) else { return false }
+            guard await backgroundSessionAllows(siteID, using: backgroundAPI, isCurrent: isCurrent),
+                  isCurrent() else { return false }
             let scope = SolarForecastSiteScope(accountScopeID: account, siteID: siteID)
             let isEnabled = try? await solarHistory.isEnabled(scope: scope)
             let isSynced = (try? await solarHistory.isSynced(scope: scope, within: 86_400, now: now)) == true
@@ -57,6 +57,20 @@ extension PWUsageAppModel {
             guard isCurrent() else { return false }
             let publication = await service.publication(for: request, actuals: hours)
             return isCurrent() && publication != nil
+        } catch {
+            return false
+        }
+    }
+
+    /// A rejected session ends access. A missing site or an offline request only skips this refresh.
+    private func backgroundSessionAllows(
+        _ siteID: String, using backgroundAPI: any PWUsageApplicationAPI, isCurrent: () -> Bool
+    ) async -> Bool {
+        do {
+            return try await backgroundAPI.fetchSites().contains { $0.id == siteID }
+        } catch PWUsageAPIError.signInRequired {
+            if isCurrent() { await invalidateSession(message: nil, refreshStatus: false) }
+            return false
         } catch {
             return false
         }

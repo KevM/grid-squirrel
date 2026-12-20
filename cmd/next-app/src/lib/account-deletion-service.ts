@@ -73,24 +73,39 @@ export async function deleteAccount(userId: string, deleteSiteIds: string[] = []
     let deletedSiteIds: string[];
     let survivingSiteIds: string[];
     try {
-        ({ deletedSiteIds, survivingSiteIds } = await deletionRepo.deleteAccount(userId, deleteSiteIds));
+        const result = await deletionRepo.deleteAccount(userId, deleteSiteIds);
+        if (result === 'awaiting_readback') {
+            logEvent('warn', 'user.account-deletion.blocked', { accountId, reason: 'awaiting_readback' });
+            return { status: 'battery_saver_pending' };
+        }
+        ({ deletedSiteIds, survivingSiteIds } = result);
     } catch (error) {
         if (error instanceof ActiveBatterySaverError) {
             logEvent('warn', 'user.account-deletion.blocked', { accountId, reason: 'battery_saver_started' });
             return { status: 'battery_saver_pending' };
         }
-        logEvent('error', 'user.account-deletion.failed', { accountId, error });
+        logEvent('error', 'user.account-deletion.failed', { accountId });
         throw error;
     }
 
+    // The account is gone. Isolate each follow-up so one failure cannot
+    // suppress the rest or turn success into an invitation to repeat deletion.
+    // Connection repair and archive tombstone sweeps also run on cron.
+    async function cleanup(step: 'connection' | 'cache' | 'archive', run: () => unknown) {
+        try {
+            await run();
+        } catch {
+            logEvent('warn', 'user.account-deletion.cleanup-failed', { accountId, step });
+        }
+    }
+
     for (const siteId of survivingSiteIds) {
-        await siteRepo.repairConnection(siteId);
-        siteRepo.invalidateCache(siteId);
+        await cleanup('connection', () => siteRepo.repairConnection(siteId));
     }
-    for (const siteId of deletedSiteIds) {
-        siteRepo.invalidateCache(siteId);
+    for (const siteId of [...survivingSiteIds, ...deletedSiteIds]) {
+        await cleanup('cache', () => siteRepo.invalidateCache(siteId));
     }
-    if (deletedSiteIds.length > 0) await sweepAfterDeletion(deletedSiteIds);
+    if (deletedSiteIds.length > 0) await cleanup('archive', () => sweepAfterDeletion(deletedSiteIds));
 
     logEvent('info', 'user.account-deletion.completed', {
         accountId,

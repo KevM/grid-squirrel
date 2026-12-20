@@ -382,6 +382,8 @@ sign in again normally once the signature verifies.
 
 ### 3. Runtime authorization checks
 
+Session verification and refresh require a nonempty account subject (`sub`). Older sessions without one require sign-in again. An invalid session cannot fall back to Tesla site discovery.
+
 Common checks (all DB-derived after JWT verification via `validateSessionAgainstAuthState`):
 - `verifySiteAccess(siteId)` in `auth-checks.ts`: verifies the `site_auth` JWT,
   then checks the user is active, that the token's `sv` is not behind the DB

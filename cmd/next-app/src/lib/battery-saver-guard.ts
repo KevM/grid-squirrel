@@ -86,5 +86,5 @@ export async function lockBatterySaverSites(
         if (activeHolds.rows.length > 0) throw new ActiveBatterySaverError();
     }
 
-    return { allSiteIds, forcedDelete };
+    return { allSiteIds, forcedDelete, sitesNeedingRestore };
 }

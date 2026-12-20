@@ -42,7 +42,7 @@ async function handleDELETE(request: NextRequest): Promise<NextResponse> {
     try {
         result = await deleteAccount(user.id, (requested as string[] | undefined) ?? []);
     } catch {
-        return jsonError('Could not delete your account. Your account was not changed. Try again.', 500);
+        return jsonError('We could not confirm whether your account was deleted. Check your account before trying again.', 500);
     }
 
     if (result.status === 'needs_reconnect') {

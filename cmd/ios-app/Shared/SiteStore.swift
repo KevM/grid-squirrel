@@ -215,8 +215,14 @@ final class SiteStore {
     func clear() {
         snapshot = SiteStoreSnapshot()
         solarForecastBySite = [:]
-        selectWidgetSite(nil)
+        widgetSiteID = nil
         file.clear()
+        // A separate widget refresh can survive a missing or unreadable selection file.
+        guard let widgetStore else { return }
+        widgetStore.clear()
+        lastPublishedAt = nil
+        reloadTimelines(TodayEnergySnapshot.widgetKind)
+        reloadTimelines(TodayEnergySnapshot.metricWidgetKind)
     }
 
     private func isAuthorizedSite(_ siteID: String) -> Bool {

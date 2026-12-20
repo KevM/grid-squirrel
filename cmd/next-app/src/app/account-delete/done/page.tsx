@@ -1,3 +1,4 @@
+import { DeletionDataNotice } from '../deletion-data-notice';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
@@ -51,7 +52,7 @@ export default async function AccountDeleteDonePage({ searchParams }: {
                 ) : (
                     <SectionCard title="What happens next" bodyClassName="space-y-4 text-sm">
                         <p>Backups can keep deleted data for up to about 8 weeks, until they expire.</p>
-                        <p>If you use the iPhone app, its saved data clears the next time it opens. Any solar layout saved to your private iCloud stays there until you remove it in your iPhone&apos;s iCloud settings.</p>
+                        <DeletionDataNotice />
                         <p>If you use TRMNL, remove the Grid Squirrel plugin in TRMNL.</p>
                         <p>
                             Questions? Visit the <Link tabIndex={0} href="/support" className="text-primary underline">support page</Link>.

@@ -78,12 +78,12 @@ describe('SiteService Security', () => {
         seedSites([mockSite, mockUnauthorizedSite]);
 
         // Mock verify to return authorized object
-        vi.mocked(authJwt.verifySiteToken).mockReturnValue({ sites: ['12345'], roles: [] });
+        vi.mocked(authJwt.verifySiteToken).mockReturnValue({ sites: ['12345'], roles: [], sub: 'u1' });
 
         const service = new SiteService({
             teslaClient: mockTeslaClient as unknown as TeslaClient,
             siteRepo: mockEnergyRepo as unknown as SiteRepo,
-            siteAuthToken: 'valid_token'
+            siteAuthToken: 'valid_token', getAuthState: async () => ({ isActive: true, sessionVersion: 0, roles: [] })
         });
 
         const sites = await service.getAuthorizedSites();
@@ -94,7 +94,7 @@ describe('SiteService Security', () => {
         expect(mockTeslaClient.getProducts).not.toHaveBeenCalled();
     });
 
-    it('should fall back to API if JWT is invalid', async () => {
+    it('never falls back to API if JWT is invalid', async () => {
         mockTeslaClient.getProducts.mockClear();
         mockTeslaClient.getProducts.mockResolvedValue([mockProduct]);
         seedSites([mockSite]);
@@ -108,12 +108,9 @@ describe('SiteService Security', () => {
             siteAuthToken: 'invalid_token'
         });
 
-        const sites = await service.getAuthorizedSites();
-
-        expect(sites).toHaveLength(1);
-        expect(sites[0].id).toBe('12345');
-        // Should call API
-        expect(mockTeslaClient.getProducts).toHaveBeenCalled();
+        await expect(service.getAuthorizedSites()).rejects.toThrow('Invalid site token');
+        expect(await service.validateSiteAccess('12345')).toBe(false);
+        expect(mockTeslaClient.getProducts).not.toHaveBeenCalled();
     });
 
     describe('validateSiteAccess', () => {
@@ -126,12 +123,12 @@ describe('SiteService Security', () => {
         });
         it('should return true if JWT validates site', async () => {
             mockTeslaClient.getProducts.mockClear();
-            vi.mocked(authJwt.verifySiteToken).mockReturnValue({ sites: ['12345'], roles: [] });
+            vi.mocked(authJwt.verifySiteToken).mockReturnValue({ sites: ['12345'], roles: [], sub: 'u1' });
 
             const service = new SiteService({
                 teslaClient: mockTeslaClient as unknown as TeslaClient,
                 siteRepo: mockEnergyRepo as unknown as SiteRepo,
-                siteAuthToken: 'valid_token'
+                siteAuthToken: 'valid_token', getAuthState: async () => ({ isActive: true, sessionVersion: 0, roles: [] })
             });
 
             const isValid = await service.validateSiteAccess('12345');
@@ -141,12 +138,12 @@ describe('SiteService Security', () => {
 
         it('should return false if JWT does not contain site and not fall back to API', async () => {
             // Mock verify to return authorized object
-            vi.mocked(authJwt.verifySiteToken).mockReturnValue({ sites: ['12345'], roles: [] });
+            vi.mocked(authJwt.verifySiteToken).mockReturnValue({ sites: ['12345'], roles: [], sub: 'u1' });
 
             const service = new SiteService({
                 teslaClient: mockTeslaClient as unknown as TeslaClient,
                 siteRepo: mockEnergyRepo as unknown as SiteRepo,
-                siteAuthToken: 'valid_token'
+                siteAuthToken: 'valid_token', getAuthState: async () => ({ isActive: true, sessionVersion: 0, roles: [] })
             });
 
             mockTeslaClient.getProducts.mockResolvedValue([{ energy_site_id: 12345 }]);
@@ -735,14 +732,13 @@ describe('SiteService.getAuthorizedSites query scoping', () => {
         expect(repo.getSites).not.toHaveBeenCalled();
     });
 
-    it('fetches only the claimed IDs for a legacy token without a user ID, dropping stale ones', async () => {
+    it('rejects subjectless sessions before accessing sites', async () => {
         const repo = makeRepo();
-        vi.mocked(authJwt.verifySiteToken).mockReturnValue({ sites: ['owned', 'deleted-site'], roles: [] });
+        vi.mocked(authJwt.verifySiteToken).mockReturnValue({ sites: ['owned'], roles: ['admin'] });
         const service = new SiteService({ siteRepo: repo as unknown as SiteRepo, siteAuthToken: 't' });
-
-        expect(await service.getAuthorizedSites({ includeJson: true })).toEqual([owned]);
-        expect(repo.getSitesByIds).toHaveBeenCalledWith(['owned', 'deleted-site'], { includeJson: true });
-        expect(repo.getSites).not.toHaveBeenCalled();
+        await expect(service.getAuthorizedSites()).rejects.toThrow('Invalid site token');
+        expect(await service.validateSiteAccess('owned')).toBe(false);
+        expect(repo.getSitesByIds).not.toHaveBeenCalled();
     });
 
     it('fetches only the Tesla-authorized IDs on the API fallback', async () => {
@@ -764,7 +760,7 @@ describe('SiteService.getAuthorizedSites query scoping', () => {
 
         vi.mocked(authJwt.verifySiteToken).mockReturnValue({ sites: [], roles: [] });
         const legacy = new SiteService({ siteRepo: repo as unknown as SiteRepo, siteAuthToken: 't' });
-        expect(await legacy.getAuthorizedSites()).toEqual([]);
+        await expect(legacy.getAuthorizedSites()).rejects.toThrow('Invalid site token');
 
         expect(repo.getSitesByIds).not.toHaveBeenCalled();
         expect(repo.getSites).not.toHaveBeenCalled();

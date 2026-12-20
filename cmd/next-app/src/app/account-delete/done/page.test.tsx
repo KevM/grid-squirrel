@@ -21,6 +21,14 @@ describe('/account-delete/done', () => {
         expect(await render(undefined, app)).toContain('revoke_client_id=grid-id');
     });
 
+    it('explains offline data, shared homes and connected apps after deletion', async () => {
+        const html = await render();
+        expect(html).toContain('Offline devices');
+        expect(html).toContain('shared homes');
+        expect(html).toContain('Connected apps');
+        expect(html).not.toContain('next time it opens');
+    });
+
     it('tells people Tesla lists the app under its earlier name', async () => {
         const html = await render();
         expect(html).toContain('Your Grid Squirrel account has been deleted.');

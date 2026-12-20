@@ -55,12 +55,12 @@ describe('getAuthorizedSites', () => {
         expect(mocks.getSiteSummariesByIds).not.toHaveBeenCalled();
     });
 
-    it('reads a legacy token\'s claimed sites in claim order and drops stale IDs', async () => {
-        mocks.verifySiteToken.mockReturnValue({ sites: ['z-site', 'gone', 'a-site'], roles: ['user'] });
-        mocks.getSiteSummariesByIds.mockResolvedValue([{ id: 'a-site', name: 'A' }, { id: 'z-site', name: 'Z' }]);
-
-        expect(await getAuthorizedSites()).toEqual([{ id: 'z-site', name: 'Z' }, { id: 'a-site', name: 'A' }]);
-        expect(mocks.getSiteSummariesByIds).toHaveBeenCalledWith(['z-site', 'gone', 'a-site']);
+    it('denies subjectless admin and site claims', async () => {
+        mocks.verifySiteToken.mockReturnValue({ sites: ['a'], roles: ['admin'] });
+        expect(await getAuthorizedSites()).toEqual([]);
+        expect(await isUserAdmin()).toBe(false);
+        expect(await verifySiteAccess('a')).toBe(false);
+        expect(await getCurrentSession()).toBeNull();
         expect(mocks.getAuthState).not.toHaveBeenCalled();
     });
 
