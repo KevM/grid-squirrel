@@ -803,6 +803,25 @@ export class EvCalendarRepo {
             [siteId, now],
         );
 
+        // Keep one scheduling boundary per car, never the stop that produced it.
+        // Clear stale boundaries during reconciliation even if no more trips ended.
+        await client.query(
+            `WITH returning_cars AS (
+                SELECT vehicle_job_id, max(return_at) AS available_at
+                FROM "SiteCalendarTripForecast"
+                WHERE site_id = $1 AND end_at <= $2 AND return_at > $2 AND NOT excluded AND skip_reason IS NULL
+                GROUP BY vehicle_job_id
+            )
+            UPDATE "SiteLoadProfile" p
+            SET vehicle_unavailable_until = GREATEST(
+                CASE WHEN p.vehicle_unavailable_until > $2 THEN p.vehicle_unavailable_until END,
+                (SELECT available_at FROM returning_cars WHERE vehicle_job_id = p.id)
+            )
+            WHERE p.site_id = $1 AND (p.vehicle_unavailable_until <= $2
+                OR p.id IN (SELECT vehicle_job_id FROM returning_cars))`,
+            [siteId, now],
+        );
+
         const deletedRes = await client.query(
             'DELETE FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND end_at <= $2',
             [siteId, now],
@@ -902,6 +921,21 @@ export class EvCalendarRepo {
         }
 
         return deletedRes.rowCount ?? 0;
+    }
+
+    /** Include returns not yet reconciled as well as those whose appointment has been removed. */
+    async vehicleUnavailability(siteId: string, now: Date): Promise<Map<string, Date>> {
+        const result = await this.db.query<{ job_id: string; available_at: Date }>(
+            `SELECT job_id, max(available_at) AS available_at FROM (
+                SELECT id AS job_id, vehicle_unavailable_until AS available_at FROM "SiteLoadProfile"
+                WHERE site_id = $1 AND vehicle_unavailable_until > $2
+                UNION ALL
+                SELECT vehicle_job_id, return_at FROM "SiteCalendarTripForecast"
+                WHERE site_id = $1 AND end_at <= $2 AND return_at > $2 AND NOT excluded AND skip_reason IS NULL
+            ) AS returns GROUP BY job_id`,
+            [siteId, now],
+        );
+        return new Map(result.rows.map(row => [row.job_id, row.available_at]));
     }
 
     /** Trips across every subscription on the site, from `fromDate` (site-local) on. */

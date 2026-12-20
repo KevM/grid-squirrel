@@ -703,6 +703,7 @@ export function planVehicleCharges(params: {
     car: SiteLoadProfile;
     estimatedSoc: VehicleCurrentSoc;
     trips: readonly TripForecast[];
+    unavailableUntil?: Date;
     timing: SmartShiftLoadTimingDTO | null;
     context: SmartShiftPlanningContextDTO | null;
     intervals: readonly SolarForecastIntervalDTO[] | null;
@@ -842,6 +843,9 @@ export function planVehicleCharges(params: {
         .filter(interval => Number.isFinite(interval.startSec) && Number.isFinite(interval.endSec) && interval.endSec > interval.startSec)
         .sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
     const awayIntervals: AwayInterval[] = [];
+    if (params.unavailableUntil && params.unavailableUntil > params.now) {
+        awayIntervals.push({ startSec: nowSec, endSec: Math.ceil(params.unavailableUntil.getTime() / 1000) });
+    }
     for (const interval of rawAway) {
         const prev = awayIntervals[awayIntervals.length - 1];
         if (prev && (interval.chainedFromPrevious || interval.startSec <= prev.endSec)) {

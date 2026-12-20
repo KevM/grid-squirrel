@@ -161,7 +161,23 @@ extension DashboardCoordinator {
     /// and the estimate stops waiting for readings that can't arrive. Recovery comes with `authenticationRestored`.
     /// After sign-out this does nothing.
     func launchSiteCheckFailed() {
-        guard !requiresSignIn, !sessionVerified else { return }
+        guard !requiresSignIn else { return }
+        if sessionVerified {
+            // Foreground revalidation can fail while a previously authorized dashboard is polling.
+            // Invalidate outstanding responses without clearing the permitted offline snapshot.
+            sessionVerified = false
+            isForeground = false
+            batteryHold.isCurrent = false
+            // The generation change prevents pending requests from clearing their own flags.
+            batteryHold.isRefreshing = false
+            batteryHold.isSubmitting = false
+            stopTimer()
+            siteGeneration += 1
+            _ = beginForecastOperation()
+            cancelInFlightRequests()
+            cancelLayoutRevalidation()
+            historySync?.cancel()
+        }
         launchSiteCheckHasFailed = true
         refreshSettled = true
         // No bill and none coming: the screen says so rather than staying gray.
