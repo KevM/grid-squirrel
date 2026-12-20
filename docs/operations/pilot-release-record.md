@@ -16,11 +16,11 @@ This record grants no authority to make changes. Never issue real Tesla commands
 | Last compatible commit and deployment, installed client builds, migration and scheduler constraints | |
 | D1 round trip evidence, rollback authority and stop conditions | |
 
-Reconcile each open PR against the exact candidate. Record included revisions or excluded scope,
+Reconcile each PR below against the exact candidate, including any merged changes. Record included revisions or excluded scope,
 affected checks and any remaining gap. A branch, merge or earlier drill cannot establish deployment
 or acceptance. Hold if required behavior or evidence is missing.
 
-| Pending work | Candidate disposition and revision | Checks to repeat | Owner and blocker |
+| Pull request | Candidate disposition and revision | Checks to repeat | Owner and blocker |
 | --- | --- | --- | --- |
 | #676 | | | |
 | #677 | | | |
@@ -39,7 +39,7 @@ incident details out. Use PASS, HOLD or unverified. Blank, skipped or stale evid
 | A1–A4 | Release, engineering, security and operations · builds, review, [recovery](recovery-rehearsal.md) and [mail capacity](email.md) | | |
 | B1–B3 | Web, iOS and privacy · access, [deletion and device cleanup](../privacy/launch-review.md) | | |
 | B4–B6 | Admin, engineering, operations and independent reviewer · [controls and restoration](emergency-control-rehearsal.md), [incident exercises](incident-response.md#practice-and-close) and measured restore | | |
-| C1–C5 | Service owners · access and credential owner attestation, recovery coverage, mail, support, [privacy approval](../privacy/owner-decisions.md) and [monitoring](pilot-monitoring.md) within three Axiom monitors | | |
+| C1–C5 | Service owners · [production access](production-access.md) and credential owner attestation, recovery coverage, mail, support, [privacy decisions](../privacy/owner-decisions.md), [app and widget disclosures](../privacy/ios-disclosure-audit.md) and [monitoring](pilot-monitoring.md) within three Axiom monitors | | |
 | Beta C6–C8 | Web, iOS and account owners · both hosts and clients | | |
 | Production C9 | Operations and consenting owner · existing read-only sample, absent sample stays unverified | | |
 | D1 | Release and engineering · candidate → fallback → candidate, controls and both hosts per [rollback guide](domain-cutover.md#rollback-and-follow-through) | | |
