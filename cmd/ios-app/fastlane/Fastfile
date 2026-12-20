@@ -87,6 +87,8 @@ platform :ios do
 
   desc "Archive and export a signed production IPA without uploading"
   lane :archive do
+    preflight = File.join(PWUSAGE_ROOT, "release-origin.rb")
+    sh("ruby", preflight)
     setup_ci if is_ci
     api_key = connect_key
     spec = YAML.load_file(File.join(PWUSAGE_ROOT, "project.yml"))
@@ -144,6 +146,7 @@ platform :ios do
           },
         },
       )
+      sh("ruby", preflight, File.join(PWUSAGE_ROOT, "build", "PWUsage.xcarchive"))
     ensure
       # Release signing changes only the generated project; restore device development.
       sh(File.join(PWUSAGE_ROOT, "generate.sh"))

@@ -93,6 +93,19 @@ struct AppConfigurationTests {
         }
     }
 
+    @Test("Release supports the cutover host while excluding beta")
+    func releaseCutoverOrigin() throws {
+        let configuration = try AppConfiguration.fromBundle(
+            environment: ["PWUSAGE_API_ORIGIN": "https://gridsquirrel.app"],
+            isDebug: false
+        )
+
+        #expect(configuration.apiOrigin.host == "gridsquirrel.app")
+        #expect(throws: AppConfiguration.ValidationError.invalidOrigin) {
+            try AppConfiguration(apiOriginString: "https://beta.gridsquirrel.app")
+        }
+    }
+
     @Test("Release accepts the production origin")
     func releaseAcceptsProductionAPIOrigin() throws {
         let configuration = try AppConfiguration.fromBundle(

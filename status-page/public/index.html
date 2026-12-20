@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Grid Squirrel service status</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; color: #18392f; background: #f6f7ef; font: 1rem/1.55 system-ui, sans-serif }
+main { margin: auto; max-width: 47rem; padding: clamp(1rem, 5vw, 3rem); overflow-wrap: anywhere }
+header { border-top: .35rem solid #196047; padding-top: 1rem }
+strong { letter-spacing: .04em }
+h1 { font-size: clamp(2rem, 7vw, 3rem); margin: .25rem 0; line-height: 1.2 }
+p { margin: .5rem 0; color: #40564d }
+section { margin: 2rem 0; border: 1px solid #c4d2c9; border-radius: 1rem; background: white }
+article { padding: 1.25rem }
+article + article { border-top: 1px solid #d8e1dc }
+h2 { font-size: 1.08rem; display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; margin: 0 }
+span { background: #edf0f0; color: #394744; padding: .15rem .7rem; font-size: .9rem; border-radius: 1rem }
+[data-state="outage"] { background: #ffe6dd; color: #84280e }
+[data-state="maintenance"] { background: #fff1bf; color: #684200 }
+[data-state="recovered"], [data-state="operational"] { background: #def6e8; color: #145637 }
+small { display: block; margin-top: .5rem }
+</style>
+</head>
+<body>
+<main>
+<header>
+<strong>Grid Squirrel</strong>
+<h1>Service status</h1>
+<p>These updates come from our team. Unverified means we don’t have a current update for that service.</p>
+</header>
+<noscript>Turn on JavaScript to see published updates.</noscript>
+<section aria-label="Services" aria-live="polite" aria-atomic="false">
+  <article id="app"><h2>App and website <span>Unverified</span></h2><p></p><small></small></article>
+  <article id="signin"><h2>Sign-in and email <span>Unverified</span></h2><p></p><small></small></article>
+  <article id="tesla"><h2>Tesla connection <span>Unverified</span></h2><p></p><small></small></article>
+  <article id="readings"><h2>Energy readings and history <span>Unverified</span></h2><p></p><small></small></article>
+  <article id="battery"><h2>Battery Saver <span>Unverified</span></h2><p></p><small></small></article>
+  <article id="integrations"><h2>Integrations <span>Unverified</span></h2><p></p><small></small></article>
+</section>
+<footer>Reload for the latest update. If Battery Saver was running during a disruption, check your backup reserve in the Tesla app.</footer>
+</main>
+<script src="notices.js"></script>
+<script>
+"use strict";
+const labels = new Map([
+  ["maintenance", "Maintenance"], ["outage", "Outage"],
+  ["recovered", "Recovered"], ["operational", "Operational"]
+]);
+
+function utc(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:00Z$/.test(value)) return NaN;
+  const time = Date.parse(value);
+  return Number.isFinite(time) && new Date(time).toISOString() === value.slice(0, -1) + ".000Z" ? time : NaN;
+}
+
+function stamp(value) {
+  return value.slice(0, 16).replace("T", " ") + " UTC";
+}
+
+function render() {
+  const now = Date.now();
+  for (const row of document.querySelectorAll("article")) {
+    const item = window.notices?.[row.id];
+    const current = labels.has(item?.state) && typeof item.message === "string"
+      && item.message.trim() && utc(item.updated) <= now && now < utc(item.until);
+    const badge = row.querySelector("span");
+    const state = current ? item.state : "unverified";
+    if (badge.dataset.state === state) continue;
+    badge.dataset.state = state;
+    badge.textContent = labels.get(state) ?? "Unverified";
+    row.querySelector("p").textContent = current ? item.message : "";
+    row.querySelector("small").textContent = current
+      ? "Updated " + stamp(item.updated) + " · Valid until " + stamp(item.until) : "";
+  }
+}
+
+render();
+setInterval(render, 30000);
+window.addEventListener("pageshow", render);
+document.addEventListener("visibilitychange", render);
+</script>
+</body>
+</html>

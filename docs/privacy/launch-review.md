@@ -1,0 +1,42 @@
+# Privacy and App Store launch review
+
+Internal draft based on 5bb05f4f. The [readiness checks](../plans/production-readiness.md#3-privacy-and-support--support-and-release-owner) remain open. The [privacy page](../../cmd/next-app/src/app/privacy/page.tsx) is proposed copy. Confirm its date before publication. No production configuration, provider inventory or App Store submission was inspected.
+
+## Retention decisions
+
+The release owner and privacy reviewer should record the approved purpose, retention trigger, maximum duration, exceptions, removal method, responsible operator and verification date for each row. Counts and schedules below describe documented behavior. They do not establish a deadline for deletion.
+
+| Records | Evidence and current behavior | Open decision or owner check |
+| --- | --- | --- |
+| Account, sign-in methods and Tesla access | [Account removal](../../cmd/next-app/src/lib/account-deletion-repo.ts#L119) deletes the user. Signing out, disconnecting Tesla and revoking Tesla access have different effects. | Confirm inactive account handling, sign-in record cleanup, independent Tesla revocation and ownership checks for support requests. |
+| Energy, solar setup, location, jobs, rates and battery history | [Review form](../../cmd/next-app/src/components/account/AccountDeleteForm.tsx#L49) defaults to leaving a shared home. Members can see one another’s available email addresses during review. Sole homes and shared homes selected for deletion lose their history. | Approve email visibility, who can delete for everyone and any advance notice. Keep disconnected-home expiry disabled. The [six-month proposal](../../TODO.md#tesla-disconnection-and-retention-2026-12-16) concerns readings only. |
+| Battery Saver and archive cleanup | [Deletion service](../../cmd/next-app/src/lib/account-deletion-service.ts#L59) may require reserve restoration and confirmation. A surviving home with another usable member can retain an active session. Archive cleanup can finish after account deletion. | Assign escalation and retry checks for blocked deletion and failed archive cleanup. Confirm completion before promising a timeline. |
+| Calendar subscriptions and trip forecasts | [Calendar cleanup](../../cmd/next-app/src/lib/account-deletion-repo.ts#L123) removes the departing user’s subscriptions and related trips and marks affected remaining calendars for reprocessing. Members see upcoming trips. Completed trips can affect estimated charge. | Decide retention for derived estimates and identifiers. Review calendar host access, Apple Maps processing and location handling, including temporary route data. |
+| Third-party connections and email | [TRMNL cleanup](../../cmd/next-app/src/lib/account-deletion-repo.ts#L119) covers installations created by the user. [Resend contact sync](../operations/email.md#L34) runs daily. Other apps may keep previously received copies. | Verify surviving and revoked AI, bill and display access separately. Check contact sync failures, message history and unsubscribe records. |
+| Device data | [Foreground verification](../../cmd/ios-app/PWUsage/App/PWUsageAppModel+Gate.swift#L132) can wait for connectivity. [Session cleanup](../../cmd/ios-app/PWUsage/App/PWUsageAppModel+Session.swift#L80) can report a local cleanup failure. | Verify offline visibility, retries, app and widget storage, notifications, Live Activities, reinstall and legacy iCloud layouts on separate devices. |
+| Backups and development copies | [Backup guide](../database-backups.md#L11) describes 14 daily copies, a weekly representative for eight earlier weeks and ten pre-migration copies. Some legacy groups require manual cleanup. [Development copies](../dev-database-copy.md#L159) retain emails and can include energy history. | Inventory actual copies, including separately stored archives. Set maximum ages and access limits. Verify deletions and revoked access are reconciled before restored jobs resume. |
+| Support and operational records | [Operational events](../../cmd/next-app/AGENTS.md#L81) go to Axiom. Hosting logs and support submissions may include identifiers and error details. | Confirm fields, access, deletion exceptions and retention separately for Vercel, Axiom and support. Keep any future opt-in diagnostics separate and require a sanitized preview and redaction tests. |
+
+Before approval, confirm processing purposes, regions, transfer terms, deletion handling and notification obligations for launch regions. Include Tesla, Vercel, Supabase, Cloudflare R2, Axiom, Resend, Apple Maps and push delivery, Open-Meteo, calendar hosts, TRMNL, authorized apps and support providers. Review terms separately. No duration or legal conclusion is approved here.
+
+## App Store disclosure reconciliation
+
+The [app manifest](../../cmd/ios-app/PWUsage/PrivacyInfo.xcprivacy#L5) declares email address, user ID and other data linked to the user for app functionality, with tracking disabled. The [widget manifest](../../cmd/ios-app/PWUsageWidgets/PrivacyInfo.xcprivacy#L5) declares no collected data and tracking disabled. The release owner must compare both with the signed release and actual App Store Connect answers.
+
+| Candidate disclosure | Check before selecting categories |
+| --- | --- |
+| Contact information and identifiers | Match sign-in and Tesla account data to email and user ID. Review site, installation and push identifiers separately for device linkage. |
+| Location | Distinguish rounded saved home coordinates and weather requests from event locations sent for routing. Check actual precision, recipients and persistence for each path. |
+| User content and other data | Map calendar titles, trip times, custom jobs, home details, energy readings, rate plans and bill estimates individually. Confirm what members can read and what leaves the device. |
+| Diagnostics, usage and support | Verify request metadata, errors, account linkage and support content. Distinguish existing operational events from any future voluntary report. |
+| Widget and Live Activities | Verify whether each extension reads local data or sends data independently. Check server registration, push delivery and end-of-session cleanup. |
+
+For each flow record collection, purpose, linkage, tracking, optionality and supporting evidence. Separate web-only activity, device-only computation, server storage and third-party processing. Resolve differences before submitting answers or changing manifests.
+
+### Owner verification with disposable accounts
+
+1. Open deletion from Settings and each sign-in gate. Test demo exclusion, different browser account, expired browser session and cancellation.
+2. Check a sole home and both shared-home choices with two members. Verify removal of the departing member’s calendar and displays, surviving forecasts, connected app access and eventual archive cleanup.
+3. Simulate active Battery Saver with and without another usable member. Cover reconnection, delayed confirmation and retry without real hardware commands.
+4. Return offline, force-quit, reconnect and switch accounts. Inspect a second device, widget, notifications and Live Activities. Check both sign-in modes and local cleanup failure recovery.
+5. Record build, scenario, outcome, reviewer and date without personal data. Obtain owner and privacy review before publication.

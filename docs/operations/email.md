@@ -62,6 +62,38 @@ Resend free plan: 100 transactional emails per UTC day and 3,000 per month.
 
 Quota results are logged as `email.send.quota-exceeded`. Callers should show a retry time, not a generic failure.
 
+### Shared production and beta capacity
+
+The [daily Axiom query](heartbeat-and-email-cap.apl#L13) counts production sends only.
+The [sharedQuota evaluator](../../cmd/next-app/src/lib/email/shared-quota.ts) is offline
+until an owner wires in aggregate usage and routes its warnings. It does not change
+send permissions, retry behavior, or the three existing monitors.
+
+Use one complete snapshot per evaluation. Set `asOfMs` to the observation time in Unix
+milliseconds. Each count pair contains UTC day-to-date and month-to-date totals through
+that same instant. Choose one source per snapshot.
+
+- Prefer `source: 'provider'` with one account-wide `total`. Include every sender sharing the allowance.
+- For `source: 'split'`, supply disjoint `production`, `beta` and `other` totals. Use explicit
+  zeroes only for verified zero usage. If any source is missing, delayed or overlaps,
+  pass `null`. Keep databases isolated and exchange only aggregate counts.
+
+Count each unique accepted message once upstream. A throttled attempt followed by acceptance
+uses one message. A new accepted user resend uses another. Exclude locally suppressed sends,
+rejected attempts and delivery events. Replace snapshots on refresh. Never add observations
+from successive polls or add local counts to a provider total.
+
+For example, 75 production and 5 beta sends with no other sends reach the daily warning.
+The evaluator returns `warn: true` at 80 daily or 2,400 monthly, and marks each window
+exhausted at its limit. Missing, invalid, future, previous UTC day or over 15-minute-old
+snapshots return `unknown` with a warning and no headroom estimate. Hold pilot expansion
+until fresh totals confirm capacity.
+
+Before rollout, the owner must verify plan limits and counting rules, select a trusted
+aggregate source, and arrange checks more often than every 15 minutes and after UTC
+rollover. Route warnings and missed checks through an independent channel. Rehearse
+warning, exhaustion, stale input and recovery with synthetic counts before relying on it.
+
 ## Test send
 
 From `cmd/next-app`:

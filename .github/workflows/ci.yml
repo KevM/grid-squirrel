@@ -604,23 +604,18 @@ jobs:
       # DATABASE_URL (Dev DB) and NEXT_PUBLIC_APP_URL (beta origin) come from Vercel's
       # Preview environment variables, so manual preview deploys get the same config.
       # Keep preview-url as the deployment URL; the action swallows alias errors.
-      - name: Assign beta hostname
+      - name: Test beta alias checks offline
+        run: node --test .github/workflows/beta-aliases.test.mjs
+      # Alias changes are sequential. On failure, inspect both mappings and reassign
+      # both to the last compatible preview before resuming the rehearsal. Never
+      # auto-revert here, as a newer PR may already own the aliases.
+      - name: Assign and verify both beta hostnames
         env:
           DEPLOYMENT_URL: ${{ steps.deploy_preview.outputs.preview-url }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-        run: |
-          if [ -z "$DEPLOYMENT_URL" ]; then
-            echo "::error::Vercel did not return a deployment URL"
-            exit 1
-          fi
-          npx --yes vercel@65.17.0 alias set "$DEPLOYMENT_URL" pwusagebeta.fm.rodeo \
-            --scope "$VERCEL_ORG_ID" --token "$VERCEL_TOKEN"
-          # Second beta host (domain-move rehearsal). Warn only, so the PR stays green until the
-          # domain is added to Vercel (TODO.md "Domain move").
-          npx --yes vercel@65.17.0 alias set "$DEPLOYMENT_URL" beta.gridsquirrel.app \
-            --scope "$VERCEL_ORG_ID" --token "$VERCEL_TOKEN" \
-            || echo "::warning::beta.gridsquirrel.app alias failed (domain not added to Vercel yet?)"
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: node .github/workflows/beta-aliases.mjs
 
   notify:
     name: Discord Notification
