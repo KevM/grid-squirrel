@@ -31,7 +31,8 @@ describe('/account-delete/done', () => {
 
     it('tells people Tesla lists the app under its earlier name', async () => {
         const html = await render();
-        expect(html).toContain('Your Grid Squirrel account has been deleted.');
+        expect(html).toContain('This page can’t verify deletion');
+        expect(html).toContain('Archive cleanup is separate');
         expect(html).toContain(TRANSITION_COPY.teslaAppListing);
     });
 

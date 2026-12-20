@@ -5,7 +5,7 @@ import { decryptSecret, encryptSecret } from '../token-crypto';
 import { calendarUrlContext } from './calendar-secret-backfill';
 import { locationHash } from './calendar-trips';
 import { normalizeCalendarUrl } from './ics-fetch';
-import type { LatLng, PlannedTrip, TripSkipReason } from './trip-chainer';
+import { tripKey, type LatLng, type PlannedTrip, type TripSkipReason } from './trip-chainer';
 import type { ResolvedCarDrivingSettings } from '../smart-shift-jobs';
 import {
     insertVehicleSocSnapshot,
@@ -245,42 +245,15 @@ const TRIP_COLUMNS = `id, subscription_id, vehicle_job_id, event_uid_hash, to_ch
 const MS_PER_DAY = 86_400_000;
 const roundTwo = (value: number) => Math.round(value * 100) / 100;
 
-/**
- * Merges cached finished DB trips with newly planned finished trips for SoC deduction.
- * - Cached rows are only skipped if that exact `(eventUidHash, vehicleJobId)` was already processed,
- *   so when two cars share an event and finish at different times (e.g. one chained, one returning
- *   home), pruning the first car never suppresses the second car's still-cached deduction.
- * - Planned rows for an event already owned in the cache or already processed for another car are
- *   skipped so switching default car or editing tags never deducts a historical event from a newly
- *   assigned vehicle.
- */
+// A completed event reappears in later feed windows, possibly reassigned to a
+// different car. Only a previously stored trip can be charged. Deleting that
+// row in the snapshot transaction consumes it without retaining an event ID.
 export function mergeFinishedTripsForDeduction(
     cached: readonly FinishedTripForDeduction[],
     planned: readonly FinishedTripForDeduction[],
-    processedTrips?: ReadonlyArray<{ eventUidHash: string; vehicleJobId: string }>,
 ): FinishedTripForDeduction[] {
-    const processedKeys = new Set<string>();
-    const processedEvents = new Set<string>();
-    for (const p of processedTrips ?? []) {
-        processedKeys.add(`${p.eventUidHash}:${p.vehicleJobId}`);
-        processedEvents.add(p.eventUidHash);
-    }
-    const merged = new Map<string, FinishedTripForDeduction>();
-    const cachedEventHashes = new Set<string>();
-    for (const trip of cached) {
-        const key = `${trip.eventUidHash}:${trip.vehicleJobId}`;
-        if (processedKeys.has(key)) continue;
-        merged.set(key, trip);
-        cachedEventHashes.add(trip.eventUidHash);
-    }
-    for (const trip of planned) {
-        const key = `${trip.eventUidHash}:${trip.vehicleJobId}`;
-        if (processedKeys.has(key)) continue;
-        if (merged.has(key) || (!cachedEventHashes.has(trip.eventUidHash) && !processedEvents.has(trip.eventUidHash))) {
-            merged.set(key, trip);
-        }
-    }
-    return [...merged.values()];
+    const updates = new Map(planned.map(trip => [tripKey(trip), trip]));
+    return cached.map(trip => updates.get(tripKey(trip)) ?? trip);
 }
 
 /**
@@ -493,7 +466,7 @@ async function insertTrips(client: PoolClient, siteId: string, subscriptionId: s
 }
 
 export class EvCalendarRepo {
-    constructor(private readonly db: Pool = defaultPool) {}
+    constructor(private readonly db: Pool = defaultPool, private readonly clock = () => new Date()) {}
 
     /** Validates and stores a new subscription; throws CalendarUrlError for an unusable link. */
     async createSubscription(siteId: string, input: CreateCalendarSubscriptionInput): Promise<CalendarSubscription> {
@@ -590,7 +563,7 @@ export class EvCalendarRepo {
             );
             if ((existsRes.rowCount ?? 0) === 0) return false;
 
-            if (pruning && pruning.cars.length > 0) {
+            if (pruning) {
                 const subRes = await client.query<{ created_at: Date | null }>(
                     'SELECT MIN(created_at) AS created_at FROM "SiteCalendarSubscription" WHERE site_id = $1',
                     [siteId],
@@ -694,12 +667,12 @@ export class EvCalendarRepo {
                 for (const forecast of forecasts) {
                     if (!forecast.trips) continue;
                     for (const trip of forecast.trips) {
-                        if (trip.returnAt.epochMilliseconds <= pruning.now.getTime()) {
+                        if (trip.end.epochMilliseconds <= pruning.now.getTime()) {
                             plannedFinished.push({
                                 eventUidHash: trip.eventUidHash,
                                 vehicleJobId: trip.vehicleJobId,
                                 startAt: new Date(trip.start.epochMilliseconds),
-                                endAt: new Date(trip.returnAt.epochMilliseconds),
+                                endAt: new Date(trip.end.epochMilliseconds),
                                 estimatedWallKwh: trip.estimatedWallKwh,
                                 returnWallKwh: trip.returnWallKwh,
                                 excluded: trip.excluded,
@@ -713,6 +686,29 @@ export class EvCalendarRepo {
                     null,
                 );
                 await this.pruneAndDeductInTx(client, siteId, pruning.now, pruning.cars, earliestCreated, plannedFinished);
+            }
+
+            // After pruning, an event spanning a prior deduction may be an extension
+            // of an already consumed trip. Only carry it forward if it was still live
+            // in this subscription. Never keep a ledger of completed appointments.
+            const driftAt = new Map<string, number>();
+            const stillLive = new Map<string, Set<string>>();
+            if (pruning && forecasts.some(f => f.trips?.some(t =>
+                t.start.epochMilliseconds < pruning.now.getTime() && t.end.epochMilliseconds > pruning.now.getTime()))) {
+                const estimates = await client.query<{ vehicle_job_id: string; recorded_at: Date }>(
+                    `SELECT vehicle_job_id, max(recorded_at) AS recorded_at FROM "VehicleSocSnapshot"
+                     WHERE site_id = $1 AND source = 'estimated_drift' GROUP BY vehicle_job_id`, [siteId],
+                );
+                for (const row of estimates.rows) driftAt.set(row.vehicle_job_id, row.recorded_at.getTime());
+                const live = await client.query<{ subscription_id: string; vehicle_job_id: string; event_uid_hash: string }>(
+                    `SELECT subscription_id, vehicle_job_id, event_uid_hash FROM "SiteCalendarTripForecast"
+                     WHERE site_id = $1 AND end_at > $2`, [siteId, pruning.now],
+                );
+                for (const row of live.rows) {
+                    const keys = stillLive.get(row.subscription_id) ?? new Set<string>();
+                    keys.add(tripKey({ vehicleJobId: row.vehicle_job_id, eventUidHash: row.event_uid_hash }));
+                    stillLive.set(row.subscription_id, keys);
+                }
             }
 
             const ownedIds = new Set(owned.rows.map(row => row.id));
@@ -729,7 +725,9 @@ export class EvCalendarRepo {
                     );
                 } else {
                     const activeTrips = pruning
-                        ? trips.filter(trip => trip.returnAt.epochMilliseconds > pruning.now.getTime())
+                        ? trips.filter(trip => trip.end.epochMilliseconds > pruning.now.getTime()
+                            && (trip.start.epochMilliseconds >= (driftAt.get(trip.vehicleJobId) ?? -Infinity)
+                                || stillLive.get(subscriptionId)?.has(tripKey(trip))))
                         : trips;
                     await client.query('DELETE FROM "SiteCalendarTripForecast" WHERE subscription_id = $1', [subscriptionId]);
                     await insertTrips(client, siteId, subscriptionId, activeTrips);
@@ -790,7 +788,7 @@ export class EvCalendarRepo {
             event_uid_hash: string;
             vehicle_job_id: string;
             start_at: Date;
-            return_at: Date;
+            end_at: Date;
             estimated_wall_kwh: number | string | null;
             return_wall_kwh: number | string | null;
             excluded: boolean;
@@ -798,17 +796,39 @@ export class EvCalendarRepo {
         }>(
             `SELECT event_uid_hash, vehicle_job_id,
                     start_at,
-                    COALESCE(return_at, end_at) AS return_at,
+                    end_at,
                     estimated_wall_kwh, return_wall_kwh, excluded, skip_reason
              FROM "SiteCalendarTripForecast"
-             WHERE site_id = $1 AND COALESCE(return_at, end_at) <= $2`,
+             WHERE site_id = $1 AND end_at <= $2`,
+            [siteId, now],
+        );
+
+        // Keep one scheduling boundary per car, never the stop that produced it.
+        // Clear stale boundaries during reconciliation even if no more trips ended.
+        await client.query(
+            `WITH returning_cars AS (
+                SELECT vehicle_job_id, max(return_at) AS available_at
+                FROM "SiteCalendarTripForecast"
+                WHERE site_id = $1 AND end_at <= $2 AND return_at > $2 AND NOT excluded AND skip_reason IS NULL
+                GROUP BY vehicle_job_id
+            )
+            UPDATE "SiteLoadProfile" p
+            SET vehicle_unavailable_until = GREATEST(
+                CASE WHEN p.vehicle_unavailable_until > $2 THEN p.vehicle_unavailable_until END,
+                (SELECT available_at FROM returning_cars WHERE vehicle_job_id = p.id)
+            )
+            WHERE p.site_id = $1 AND (p.vehicle_unavailable_until <= $2
+                OR p.id IN (SELECT vehicle_job_id FROM returning_cars))`,
             [siteId, now],
         );
 
         const deletedRes = await client.query(
-            'DELETE FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND COALESCE(return_at, end_at) <= $2',
+            'DELETE FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND end_at <= $2',
             [siteId, now],
         );
+
+        // Clear identifiers left by older versions, including on unsubscribe.
+        await client.query('DELETE FROM "SiteProcessedCalendarTrip" WHERE site_id = $1', [siteId]);
 
         if (cars.length > 0) {
             const snapRes = await client.query<{
@@ -869,25 +889,17 @@ export class EvCalendarRepo {
                 ]),
             );
 
-            const processedRes = await client.query<{ event_uid_hash: string; vehicle_job_id: string }>(
-                'SELECT event_uid_hash, vehicle_job_id FROM "SiteProcessedCalendarTrip" WHERE site_id = $1',
-                [siteId],
-            );
-            const processedTrips = processedRes.rows.map(row => ({
-                eventUidHash: row.event_uid_hash,
-                vehicleJobId: row.vehicle_job_id,
-            }));
             const cachedFinished: FinishedTripForDeduction[] = finishedRes.rows.map(row => ({
                 eventUidHash: row.event_uid_hash,
                 vehicleJobId: row.vehicle_job_id,
                 startAt: row.start_at,
-                endAt: row.return_at,
+                endAt: row.end_at,
                 estimatedWallKwh: numberOrNull(row.estimated_wall_kwh),
                 returnWallKwh: numberOrNull(row.return_wall_kwh),
                 excluded: row.excluded,
                 skipReason: row.skip_reason,
             }));
-            const finishedTrips = mergeFinishedTripsForDeduction(cachedFinished, plannedFinished, processedTrips);
+            const finishedTrips = mergeFinishedTripsForDeduction(cachedFinished, plannedFinished);
 
             const deductions = computeFinishedDriveDeductions({
                 cars,
@@ -906,40 +918,33 @@ export class EvCalendarRepo {
                     recordedAt: deduction.recordedAt,
                 });
             }
-            const newlyProcessed = [
-                ...new Map(finishedTrips.map(t => [`${t.eventUidHash}:${t.vehicleJobId}`, t] as const)).values(),
-            ];
-            if (newlyProcessed.length > 0) {
-                await client.query(
-                    `INSERT INTO "SiteProcessedCalendarTrip" (site_id, event_uid_hash, vehicle_job_id, processed_at)
-                     SELECT $1, hash, job_id, $4
-                     FROM unnest($2::text[], $3::text[]) AS t(hash, job_id)
-                     ON CONFLICT (site_id, event_uid_hash, vehicle_job_id) DO NOTHING`,
-                    [
-                        siteId,
-                        newlyProcessed.map(t => t.eventUidHash),
-                        newlyProcessed.map(t => t.vehicleJobId),
-                        now,
-                    ],
-                );
-            }
-            const retentionCutoff = new Date(now.getTime() - 7 * MS_PER_DAY);
-            await client.query(
-                'DELETE FROM "SiteProcessedCalendarTrip" WHERE site_id = $1 AND processed_at < $2',
-                [siteId, retentionCutoff],
-            );
         }
 
         return deletedRes.rowCount ?? 0;
     }
 
+    /** Include returns not yet reconciled as well as those whose appointment has been removed. */
+    async vehicleUnavailability(siteId: string, now: Date): Promise<Map<string, Date>> {
+        const result = await this.db.query<{ job_id: string; available_at: Date }>(
+            `SELECT job_id, max(available_at) AS available_at FROM (
+                SELECT id AS job_id, vehicle_unavailable_until AS available_at FROM "SiteLoadProfile"
+                WHERE site_id = $1 AND vehicle_unavailable_until > $2
+                UNION ALL
+                SELECT vehicle_job_id, return_at FROM "SiteCalendarTripForecast"
+                WHERE site_id = $1 AND end_at <= $2 AND return_at > $2 AND NOT excluded AND skip_reason IS NULL
+            ) AS returns GROUP BY job_id`,
+            [siteId, now],
+        );
+        return new Map(result.rows.map(row => [row.job_id, row.available_at]));
+    }
+
     /** Trips across every subscription on the site, from `fromDate` (site-local) on. */
-    async listTripForecasts(siteId: string, fromDate?: string): Promise<TripForecast[]> {
+    async listTripForecasts(siteId: string, fromDate?: string, now = this.clock()): Promise<TripForecast[]> {
         const res = await this.db.query<RawTripRow>(
             `SELECT ${TRIP_COLUMNS} FROM "SiteCalendarTripForecast"
-             WHERE site_id = $1 AND ($2::date IS NULL OR trip_date >= $2::date)
+             WHERE site_id = $1 AND end_at > $3 AND ($2::date IS NULL OR trip_date >= $2::date)
              ORDER BY start_at, vehicle_job_id`,
-            [siteId, fromDate ?? null],
+            [siteId, fromDate ?? null, now],
         );
         return res.rows.map(mapTrip);
     }
@@ -950,8 +955,8 @@ export class EvCalendarRepo {
      */
     async setTripExcluded(siteId: string, tripId: number, excluded: boolean): Promise<boolean> {
         const trip = await this.db.query<{ subscription_id: string; event_uid_hash: string; vehicle_job_id: string }>(
-            'SELECT subscription_id, event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2',
-            [siteId, tripId],
+            'SELECT subscription_id, event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2 AND end_at > $3',
+            [siteId, tripId, this.clock()],
         );
         const key = trip.rows[0];
         if (!key) return false;
@@ -971,8 +976,8 @@ export class EvCalendarRepo {
      */
     async setTripChainOverride(siteId: string, tripId: number, chainOverride: boolean | null): Promise<boolean> {
         const trip = await this.db.query<{ subscription_id: string; event_uid_hash: string; vehicle_job_id: string }>(
-            'SELECT subscription_id, event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2',
-            [siteId, tripId],
+            'SELECT subscription_id, event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2 AND end_at > $3',
+            [siteId, tripId, this.clock()],
         );
         const key = trip.rows[0];
         if (!key) return false;
@@ -998,8 +1003,8 @@ export class EvCalendarRepo {
     /** Ignores the place a forecast trip goes to; null when the trip is gone. */
     async ignoreTripLocation(siteId: string, tripId: number, label: string): Promise<IgnoredLocation | null> {
         const res = await this.db.query<{ location_hash: string }>(
-            'SELECT location_hash FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2',
-            [siteId, tripId],
+            'SELECT location_hash FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2 AND end_at > $3',
+            [siteId, tripId, this.clock()],
         );
         if (!res.rows[0]) return null;
         return this.insertIgnored(siteId, res.rows[0].location_hash, label);

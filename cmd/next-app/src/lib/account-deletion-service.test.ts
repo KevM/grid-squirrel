@@ -67,6 +67,7 @@ describe('account deletion service', () => {
         mocks.repoDelete.mockResolvedValue({ deletedSiteIds: [], survivingSiteIds: ['site-1'] });
         await deleteAccount('user-1');
         expect(mocks.sweep).not.toHaveBeenCalled();
+        expect(mocks.logEvent.mock.calls.at(-1)?.[2].archiveVerificationDueAt).toBeUndefined();
     });
 
     it('returns pending after a restore acknowledgement without confirmed readback', async () => {
@@ -129,9 +130,16 @@ describe('account deletion service', () => {
     });
 
     it('logs a fingerprint and site counts, never the raw user id', async () => {
-        await deleteAccount('user-1');
-        expect(mocks.logEvent).toHaveBeenCalledWith('info', 'user.account-deletion.completed', {
+        const now = Date.UTC(2026, 11, 20);
+        vi.spyOn(Date, 'now').mockReturnValue(now);
+        try {
+            await deleteAccount('user-1');
+        } finally {
+            vi.restoreAllMocks();
+        }
+        expect(mocks.logEvent).toHaveBeenCalledWith('info', 'user.account-deletion.primary-removed', {
             accountId: 'hash-of-user-1',
+            archiveVerificationDueAt: '2026-12-27T00:00:00.000Z',
             sitesDeleted: 1,
             sitesRetained: 0,
         });
@@ -151,16 +159,11 @@ describe('account deletion service', () => {
         }));
     });
 
-    it('restores Battery Saver and passes the choice through when a shared site is deleted for everyone', async () => {
-        mocks.getSitesForDeletion.mockResolvedValue([
-            { id: 'site-shared', name: 'Home', shared: true, hasOtherUsableMember: true, otherMembers: ['a@x.test'], activeHoldOriginalReserve: 20 },
-        ]);
-        mocks.restoreBattery.mockResolvedValue({ status: 'ok' });
-        mocks.repoDelete.mockResolvedValue({ deletedSiteIds: ['site-shared'], survivingSiteIds: [] });
-
-        await expect(deleteAccount('user-1', ['site-shared'])).resolves.toMatchObject({ status: 'deleted', sitesDeleted: 1 });
-        expect(mocks.restoreBattery).toHaveBeenCalledWith(expect.objectContaining({ siteId: 'site-shared' }));
-        expect(mocks.repoDelete).toHaveBeenCalledWith('user-1', ['site-shared']);
+    it('rejects legacy requests before reading homes or restoring a reserve', async () => {
+        await expect(deleteAccount('user-1', ['site-shared'])).rejects.toThrow('Invalid deletion selection');
+        expect(mocks.getSitesForDeletion).not.toHaveBeenCalled();
+        expect(mocks.restoreBattery).not.toHaveBeenCalled();
+        expect(mocks.repoDelete).not.toHaveBeenCalled();
     });
 
     it('restores with the departing member\'s own grant before the site connection', async () => {
@@ -206,6 +209,9 @@ describe('account deletion service', () => {
     it('reports a session that started during deletion', async () => {
         mocks.repoDelete.mockRejectedValue(new ActiveBatterySaverError());
         await expect(deleteAccount('user-1')).resolves.toEqual({ status: 'battery_saver_pending' });
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'user.account-deletion.blocked',
+            expect.objectContaining({ escalateWithinBusinessDays: 1, reason: 'battery_saver_started' }));
+        expect(mocks.sweep).not.toHaveBeenCalled();
     });
 
     it('rethrows database failures', async () => {

@@ -70,12 +70,14 @@ extension PWUsageAppModelTests {
 
         await model.installAuthorizedSites([site], generation: model.claimSiteInstall())
         #expect(gate.runs == 2)
-        #expect(model.screenState == .signedIn)
+        #expect(model.screenState == .unavailable)
+        #expect(model.coordinator == nil)
         #expect(model.signInMessage?.contains("Could not clear local solar forecast data") == true)
 
         gate.shouldFail = false
         await model.installAuthorizedSites([site], generation: model.claimSiteInstall())
         #expect(gate.runs == 3)
+        #expect(model.screenState == .signedIn)
         // Cleaned up: a later authorization has nothing left to retry.
         await model.installAuthorizedSites([site], generation: model.claimSiteInstall())
         #expect(gate.runs == 3)

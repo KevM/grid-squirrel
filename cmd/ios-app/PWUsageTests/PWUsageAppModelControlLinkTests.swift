@@ -31,6 +31,8 @@ extension PWUsageAppModelTests {
         defer { try? FileManager.default.removeItem(at: cacheURL.deletingLastPathComponent()) }
         let siteStore = SiteStore(fileURL: cacheURL)
         siteStore.storeSites([Self.site("site-1"), Self.site("site-2")])
+        defaults.set("fixture", forKey: PWUsageAppModel.accountScopeDefaultsKey)
+        siteStore.accessFile.save(OfflineAccess(scope: "fixture", siteIDs: ["site-1", "site-2"], verifiedAt: Date()))
 
         let api = ApplicationAPISpy(sites: [Self.site("site-1"), Self.site("site-2")])
         api.holdSites = true
@@ -71,6 +73,8 @@ extension PWUsageAppModelTests {
         defer { try? FileManager.default.removeItem(at: cacheURL.deletingLastPathComponent()) }
         let siteStore = SiteStore(fileURL: cacheURL)
         siteStore.storeSites([Self.site("site-1"), Self.site("site-2")])
+        defaults.set("fixture", forKey: PWUsageAppModel.accountScopeDefaultsKey)
+        siteStore.accessFile.save(OfflineAccess(scope: "fixture", siteIDs: ["site-1", "site-2"], verifiedAt: Date()))
 
         let api = ApplicationAPISpy(sites: [Self.site("site-1"), Self.site("site-2")])
         api.holdSites = true

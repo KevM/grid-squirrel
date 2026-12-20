@@ -187,7 +187,7 @@ export function Connections({ siteId }: { siteId: string }) {
         <Card>
             <CardHeader>
                 <CardTitle>AI apps and integration tokens</CardTitle>
-                <CardDescription>AI apps and integration tokens that can read this home’s data.</CardDescription>
+                <CardDescription>Disconnect an AI app or revoke a billing token to stop future reads. Apps may keep data they already received. Contact the app provider to delete those copies.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
                 {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}

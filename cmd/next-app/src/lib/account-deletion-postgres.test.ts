@@ -327,7 +327,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
         VALUES ('handoff-home', 'handoff-member', 'shared-handoff')`);
       await insertActiveHold('handoff-home', 'handoff-owner');
       await db.query(`UPDATE "BatteryHold" SET status = 'restored', restored_at = now() WHERE site_id = 'handoff-home'`);
-      expect(await repo.deleteAccount('handoff-owner', ['handoff-home'])).toBe('awaiting_readback');
+      await expect(repo.deleteAccount('handoff-owner', ['handoff-home'])).rejects.toThrow('Invalid deletion selection');
       expect(await repo.deleteAccount('handoff-owner')).not.toBe('awaiting_readback');
       expect(await countFor('SiteMember', 'site_id', 'handoff-home')).toBe(1);
       expect(await repo.deleteAccount('handoff-member')).toBe('awaiting_readback');
@@ -369,7 +369,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(await countFor('User', 'id', 'claimer')).toBe(1);
     });
 
-    it('deletes a shared site for every member when chosen, keeping the other accounts and their other sites', async () => {
+    it('rejects a legacy selection without removing members or history', async () => {
       const db = local.database;
       await seedAccount('owner', 'site-everyone', 'Shared');
       await seedAccount('other', 'site-other-own', 'Other Own');
@@ -378,13 +378,12 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await insertActiveHold('site-everyone', 'owner');
       await db.query('DELETE FROM "BatteryHold" WHERE site_id = \'site-everyone\'');
 
-      const result = await new AccountDeletionRepo().deleteAccount('owner', ['site-everyone', 'not-mine']);
-
-      expect(result).toEqual({ deletedSiteIds: ['site-everyone'], survivingSiteIds: [] });
-      expect(await countFor('Site', 'id', 'site-everyone')).toBe(0);
-      expect(await countFor('SiteMember', 'site_id', 'site-everyone')).toBe(0);
-      expect(await countFor('TrmnlInstallation', 'site_id', 'site-everyone')).toBe(0);
-      expect(await countFor('EnergyDaySummary', 'site_id', 'site-everyone')).toBe(0);
+      await expect(new AccountDeletionRepo().deleteAccount('owner', ['site-everyone', 'not-mine']))
+        .rejects.toThrow('Invalid deletion selection');
+      expect(await countFor('User', 'id', 'owner')).toBe(1);
+      expect(await countFor('SiteMember', 'site_id', 'site-everyone')).toBe(2);
+      expect(await countFor('TrmnlInstallation', 'site_id', 'site-everyone')).toBe(2);
+      expect(await countFor('EnergyDaySummary', 'site_id', 'site-everyone')).toBe(1);
       expect(await countFor('User', 'id', 'other')).toBe(1);
       expect(await countFor('Site', 'id', 'site-other-own')).toBe(1);
     });
@@ -396,7 +395,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await db.query('INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id) VALUES (\'site-everyone-hold\', \'m2\', \'tesla-m2\')');
       await insertActiveHold('site-everyone-hold', 'o2');
 
-      await expect(new AccountDeletionRepo().deleteAccount('o2', ['site-everyone-hold'])).rejects.toBeInstanceOf(ActiveBatterySaverError);
+      await expect(new AccountDeletionRepo().deleteAccount('o2', ['site-everyone-hold'])).rejects.toThrow('Invalid deletion selection');
       expect(await countFor('Site', 'id', 'site-everyone-hold')).toBe(1);
       expect(await countFor('SiteMember', 'site_id', 'site-everyone-hold')).toBe(2);
     });

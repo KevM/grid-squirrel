@@ -16,8 +16,8 @@ describe('/privacy', () => {
     it('distinguishes shared home history from calendars removed with the account', () => {
         const html = renderToStaticMarkup(<PrivacyPage />);
         expect(html).toContain('email addresses of other members');
-        expect(html).toContain('keep its history available to the other members');
-        expect(html).toContain('delete it for everyone');
+        expect(html).toContain('Other members keep the home and its history');
+        expect(html).not.toContain('delete it for everyone');
         expect(html).toContain('calendars you added and their upcoming trips, even when other members keep the home');
         expect(html).toContain('does not delete events from your original calendar');
     });

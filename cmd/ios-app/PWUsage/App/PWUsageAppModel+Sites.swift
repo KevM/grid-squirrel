@@ -9,6 +9,7 @@ extension PWUsageAppModel {
     /// §3.2 requires it to run to completion while the older attempt is still parked —
     /// so the guard is on publishing, not on entry.
     func claimSiteInstall() -> Int {
+        checkStartedAt = accessNow()
         siteInstallGeneration += 1
         return siteInstallGeneration
     }
@@ -29,14 +30,53 @@ extension PWUsageAppModel {
     /// a superseded attempt reaching them has already lost a race the newer
     /// attempt wins again immediately afterwards.
     func installAuthorizedSites(_ availableSites: [MobileSite], generation: Int) async {
-        guard !isGated, generation == siteInstallGeneration else { return }
+        guard !Task.isCancelled, !isSigningOut, !isGated, generation == siteInstallGeneration else { return }
+        let verifiedAt = checkStartedAt ?? accessNow()
+        let ids = Set(availableSites.map(\.id))
+        if let access = offlineAccess, !access.siteIDs.isSubset(of: ids) || enforceAccess() {
+            if offlineAccess != nil { discardHome() }
+            await bootstrap()
+            return
+        }
         sites = availableSites
         authService.restoreAuthenticatedSession()
         let accountScopeID = ensureAccountScopeID()
-        await retrySolarCleanup(generation: generation)
+        await finishHomeCleanup()
+        guard !solarCleanupPending else {
+            if generation == siteInstallGeneration { screenState = .unavailable }
+            return
+        }
         guard generation == siteInstallGeneration else { return }
         await forecastService?.activateAccountScope(accountScopeID)
         guard generation == siteInstallGeneration else { return }
+        guard !Task.isCancelled, !isSigningOut, !isGated else { return }
+        guard !enforceAccess() else {
+            await bootstrap()
+            return
+        }
+        saveVerification(availableSites, scope: accountScopeID, verifiedAt: verifiedAt)
+    }
+
+    private func saveVerification(_ availableSites: [MobileSite], scope: String, verifiedAt: Date) {
+        if !isDemo, let siteStore {
+            let access = OfflineAccess(scope: scope, siteIDs: Set(availableSites.map(\.id)), verifiedAt: verifiedAt)
+            guard accessNow() >= verifiedAt, accessNow() < access.expiresAt else {
+                if coordinator == nil { screenState = .unavailable }
+                return
+            }
+            siteStore.accessFile.save(access)
+            guard siteStore.accessFile.read() == access else {
+                discardHome()
+                screenState = .unavailable
+                Task { await finishHomeCleanup() }
+                return
+            }
+            offlineAccess = access
+        }
+        publishSites(availableSites, accountScopeID: scope)
+    }
+
+    private func publishSites(_ availableSites: [MobileSite], accountScopeID: String) {
         siteStore?.storeSites(availableSites)
         sessionVerified = true
         controlSiteStore?.save(availableSites.map { BatteryHoldControlSite(id: $0.id, name: $0.name) })
@@ -98,7 +138,7 @@ extension PWUsageAppModel {
     }
 
     /// A sign-out that could not remove every account file is retried before the next account's
-    /// data loads. If it fails again, the dashboard still publishes and says so; a later
+    /// data loads. If it fails again, the dashboard stays hidden and a later
     /// authorization tries once more.
     func retrySolarCleanup(generation: Int) async {
         guard solarCleanupPending else { return }
@@ -106,6 +146,7 @@ extension PWUsageAppModel {
             try await solarSessionCleanup.signOut()
             guard generation == siteInstallGeneration else { return }
             solarCleanupPending = false
+            userDefaults.removeObject(forKey: Self.cleanupKey)
         } catch {
             guard generation == siteInstallGeneration else { return }
             signInMessage = "Could not clear local solar forecast data. Try again."
@@ -119,6 +160,12 @@ extension PWUsageAppModel {
         }
         nextCoordinator.restoreLaunchCache(siteStore, sessionVerified: sessionVerified)
         nextCoordinator.batteryHoldActivityObserver = liveActivities
+        if !isDemo {
+            nextCoordinator.verifyCommandAccess = { [weak self] siteID in
+                guard let self else { throw CancellationError() }
+                try await verifyCommandAccess(for: siteID)
+            }
+        }
         nextCoordinator.onTeslaReconnectRequired = { [weak self] in
             guard let self, accountsSignIn else { return }
             Task { @MainActor in await self.refreshGate() }

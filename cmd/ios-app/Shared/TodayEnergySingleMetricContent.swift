@@ -16,7 +16,7 @@ struct TodayEnergySingleMetricContent: View {
                 if let snapshot, availability != .missing,
                    let source = snapshot.energy.energyDataThrough {
                     let stale = availability == .stale
-                    Label(stale ? "Stale" : time(source, timezone: snapshot.timezone),
+                    Label(time(source, timezone: snapshot.timezone),
                           systemImage: stale ? "clock.badge.exclamationmark" : "clock")
                         .font(.system(size: 9)).foregroundStyle(.white.opacity(stale ? 1 : secondaryOpacity))
                         .lineLimit(1).minimumScaleFactor(0.8)

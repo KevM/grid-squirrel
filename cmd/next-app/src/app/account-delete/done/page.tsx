@@ -12,7 +12,7 @@ import { BRAND_NAME, TRANSITION_COPY } from '@/lib/brand';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-    title: `Account Deleted | ${BRAND_NAME}`,
+    title: `After Account Deletion | ${BRAND_NAME}`,
     robots: { index: false, follow: false },
 };
 
@@ -28,15 +28,15 @@ export default async function AccountDeleteDonePage({ searchParams }: {
     return (
         <PageShell maxWidth="lg">
             <PageHeader
-                title={noAccount ? 'Nothing to Delete' : 'Account Deleted'}
+                title={noAccount ? 'Nothing to Delete' : 'After Account Deletion'}
                 description={noAccount
                     ? "There's no Grid Squirrel account for this Tesla login, so there's nothing to delete."
-                    : 'Your Grid Squirrel account has been deleted.'}
+                    : 'This page can’t verify deletion. Check the confirmation shown when you submitted your request.'}
                 className="mb-6"
             />
             <div className="space-y-6">
                 <SectionCard title="Optional: remove Grid Squirrel from your Tesla account" bodyClassName="space-y-4 text-sm">
-                    <p>Grid Squirrel no longer has your Tesla sign-in details, but your Tesla account may still list Grid Squirrel as an app you approved. {TRANSITION_COPY.teslaAppListing} You can remove it at any time.</p>
+                    <p>Your Tesla account may still list Grid Squirrel as an app you approved. {TRANSITION_COPY.teslaAppListing} You can remove it at any time.</p>
                     {revokeUrl ? (
                         <a tabIndex={0} href={revokeUrl}>
                             <Button renderAs="span" variant="outline">Remove Grid Squirrel from Tesla</Button>
@@ -51,7 +51,7 @@ export default async function AccountDeleteDonePage({ searchParams }: {
                     </p>
                 ) : (
                     <SectionCard title="What happens next" bodyClassName="space-y-4 text-sm">
-                        <p>Backups can keep deleted data for up to about 8 weeks, until they expire.</p>
+                        <p>Archive cleanup is separate from account removal. Our target is seven days. Backup copies may remain until they expire.</p>
                         <DeletionDataNotice />
                         <p>If you use TRMNL, remove the Grid Squirrel plugin in TRMNL.</p>
                         <p>

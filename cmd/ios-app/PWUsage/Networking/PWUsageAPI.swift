@@ -36,7 +36,10 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
     }
 
     func fetchSites() async throws -> [MobileSite] {
-        let data = try await request(path: "/api/sites")
+        let request = URLRequest(url: try makeURL(path: "/api/sites"), cachePolicy: .reloadIgnoringLocalCacheData)
+        let (data, response) = try await send(request)
+        if response.statusCode == 403 { throw PWUsageAPIError.signInRequired }
+        _ = try check(response, data: data)
         do {
             return try MobileContractDecoder.make().decode([MobileSite].self, from: data)
         } catch {

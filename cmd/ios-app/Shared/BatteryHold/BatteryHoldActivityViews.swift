@@ -114,7 +114,8 @@ struct BatteryHoldSmallView: View {
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)
             }
-            Text(BatteryHoldActivityPresentation.headline(state))
+            Text(isStale ? "Updated \((state.sampledAt ?? state.dataTime).formatted(date: .omitted, time: .shortened))"
+                : BatteryHoldActivityPresentation.headline(state))
                 .font(.headline)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -176,6 +177,7 @@ struct BatteryHoldActivitySummary: View {
                 HStack(spacing: 4) {
                     if status.isWarning { Image(systemName: "exclamationmark.triangle.fill") }
                     Text(status.text)
+                    if isStale { Text(state.sampledAt ?? state.dataTime, style: .time) }
                 }
                 .font(.caption.weight(status.isWarning ? .semibold : .regular))
                 .foregroundStyle(status.isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))

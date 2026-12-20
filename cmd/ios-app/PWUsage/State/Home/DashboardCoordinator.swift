@@ -55,6 +55,7 @@ final class DashboardCoordinator: ObservableObject {
     @Published var presentedSheet: DashboardSheet?
     @Published var batteryHold = BatteryHoldState()
     /// Told about confirmed hold state only; it can never change the hold.
+    var verifyCommandAccess: (@MainActor (String) async throws -> Void)?
     weak var batteryHoldActivityObserver: (any BatteryHoldActivityObserving)?
     @Published var evForecastState: EvForecastState = .unsupported
     @Published var evTrips: [EvSavedTrip] = []

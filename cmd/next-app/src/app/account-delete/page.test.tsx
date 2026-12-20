@@ -94,8 +94,8 @@ describe('/account-delete', () => {
         expect(html).toContain('stay available to the other members');
         expect(html).toContain('Main Home is shared');
         expect(html).toContain('Also has access: sam@example.com, lee@example.com');
-        expect(html).toContain('Remove me from this site');
-        expect(html).toContain('Delete this site for everyone');
+        expect(html).not.toContain('type="radio"');
+        expect(html).not.toContain('for everyone');
         expect(html).not.toContain('Lake House is shared');
     });
 
@@ -114,7 +114,7 @@ describe('/account-delete', () => {
         ]);
         const html = await render();
         expect(html).toContain('keeps running for the other members');
-        expect(html).toContain('If you delete the site for everyone');
+        expect(html).not.toContain('for everyone');
     });
 
     it('explains an account with no sites', async () => {

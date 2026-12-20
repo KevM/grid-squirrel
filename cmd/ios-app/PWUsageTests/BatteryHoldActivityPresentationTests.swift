@@ -23,6 +23,19 @@ struct BatteryHoldActivityPresentationTests {
               timeZoneIdentifier: "UTC", activityStartedAt: startedAt)
     }
 
+    @Test("A Live Activity cannot cross account changes, revocation or expiry")
+    func offlineAccess() {
+        var activity = attributes(startedAt: start)
+        let access = OfflineAccess(scope: "first", siteIDs: ["site-1"], verifiedAt: start)
+        #expect(!activity.canDisplay(using: access, at: start))
+        activity.accessScope = "first"
+        #expect(activity.canDisplay(using: access, at: start))
+        #expect(!activity.canDisplay(using: nil, at: start))
+        #expect(!activity.canDisplay(using: access, at: start.addingTimeInterval(604800)))
+        activity.accessScope = "second"
+        #expect(!activity.canDisplay(using: access, at: start))
+    }
+
     @Test("The Live Activity is branded with the pwusage glyph; Control Center keeps its own symbol")
     func glyph() {
         #expect(Presentation.glyphName == "pwusage-glyph")

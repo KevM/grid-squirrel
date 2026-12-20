@@ -1226,6 +1226,21 @@ describe('planVehicleCharges', () => {
         expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(dayEnd.getTime());
     });
 
+    it('blocks home charging during a return drive without retaining the ended appointment', () => {
+        const now = new Date('2026-12-07T17:05:00Z');
+        const params = {
+            car: makeCar({ capacityKwh: 60, targetStateOfCharge: 30, comfortFloorPct: 20 }),
+            estimatedSoc: { socPct: 25, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [makeTrip(62, '2026-12-07', 10, 5)],
+            timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400, timeZone: TZ,
+        } as const;
+        const unavailableUntil = new Date('2026-12-07T17:45:00Z');
+        expect(Date.parse(planVehicleCharges(params).charge1!.startAt)).toBeLessThan(unavailableUntil.getTime());
+        const plan = planVehicleCharges({ ...params, unavailableUntil });
+        expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(unavailableUntil.getTime());
+    });
+
     it('keeps the car marked away after an earlier chained stop is pruned', () => {
         // Chained 09:00-10:00 and 11:00-12:00 events; at 10:00 the first stop has been pruned,
         // leaving only the second stop carrying the chain's original home departure (08:40).

@@ -54,6 +54,9 @@ extension DashboardCoordinator {
         batteryHold.failure = nil
         defer { if generation == siteGeneration { batteryHold.isSubmitting = false } }
         do {
+            try await verifyCommandAccess?(siteID)
+            guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,
+                  !requiresTeslaReconnect, batteryHold.statusIsCurrent(at: now()) else { return }
             let result = try await holdAPI.sendBatteryHoldCommand(siteID: siteID, command: command)
                 .validating(siteID: siteID, command: command)
             guard generation == siteGeneration, canRequestAccountData else { return }
