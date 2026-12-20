@@ -65,8 +65,47 @@ The audit records an admin fingerprint or SQL role. Keep individual attribution 
 - For widespread impact, publish only verified symptoms, affected functions, safe workarounds and the next update time through an unaffected channel. For example, “Some people can’t sign in. We’re investigating email delivery. If you’re signed in, stay signed in. Our next update will be at [time UTC].”
 - For possible data exposure, involve the privacy lead and counsel promptly. Record affected regions, obligations, decisions and deadlines. Do not wait for a completed investigation to assess notification duties.
 
+### Support rehearsal
+
+Use fictional people A and B sharing a home and C outside it. Role-play intake,
+handoff and reply privately. Have a reviewer try each refusal before the allowed
+path. Record receipt, assigned role, verification method and outcome, due time,
+next update, escalation, reviewer and closure in UTC. Omit proof material.
+The receiving owner must acknowledge the handoff. If the agreed deadline passes,
+contact the backup independently, then the release owner if nobody accepts.
+Keep the case assigned until accepted. Escalate suspected harm immediately.
+
+| Request | Refuse or escalate | Evidence for a pass |
+| --- | --- | --- |
+| A lost their phone and asks to change email | Reject a forwarded receipt as proof. Never enroll a new factor for them. | A uses the normal registered passkey or verified email path. With neither available, the case stays restricted and escalated without a reset. |
+| A reports two accounts and wants them combined | Do not confirm another address exists or merge by matching names. | Test access to each account separately through normal sign-in. Engineering reviews unresolved duplication. No home, history or grant moves through support. |
+| C asks to remove B, then A requests the same | Reject C and verify A’s authority for that specific action. Shared membership alone is insufficient. | Use only a supported authorized flow in isolation. Check B loses access on old and new sessions and A retains intended access. Escalate missing controls or a pending restore without overriding safeguards. |
+| A requests a copy or deletion including B’s information | Route to the privacy owner on receipt. Do not disclose B’s data or promise immediate erasure. | Owner acknowledges scope, deadline and verification outcome. Rehearse an overdue handoff and private completion notice only after independent confirmation. |
+
+**Owner verification pending.** Agree staffed coverage, time zone and backup
+deadline. From an approved outside mailbox send a fictional ticket, confirm
+assignment and reply receipt, then simulate an absent assignee. Verify the
+[private reporting route](../../.github/SECURITY.md), private vulnerability
+reports where available and contact and renewal ownership before publishing
+security.txt. HOLD for lost mail, unstaffed escalation or any ownership bypass.
+
 ## Practice and close
 
 Run exercises with synthetic accounts and mocked commands. Simulate a missed restore during a provider outage, a stolen session on a shared home and recovery from a backup predating deletion. For each, record detection time, who received the alert, containment, user communication, verification and elapsed recovery time. Fail the exercise if a responder cannot be reached, stale access returns or a command is replayed.
+
+Use a facilitator to withhold the primary alert route and inject each complication
+below. Time detection, independent backup acknowledgement, containment and
+reviewer acceptance separately. Use a private test sink for all communications.
+
+| Inject | Expected response | Reviewer challenge |
+| --- | --- | --- |
+| Restore overdue during Tesla outage, then a timeout and newer owner change | SEV2. Follow [Battery Saver](#battery-saver), preserve trusted recovery and draft a reserve check notice. Escalate uncertain ownership to SEV1. | Reject a retry based on timeout. Require fresh mocked readback matching the latest intent, reconciled queue and next watchdog check. |
+| Stolen session on A’s shared home, then an old grant still works | SEV1. Restrict access, involve security and privacy, review sessions, factors and grants separately. | Keep HOLD after sign-out alone. Require old access denied, B’s intended access intact and A’s verified recovery. |
+| Backup predates deletion and contains queued work | Keep workers isolated and hand off to the [restore exercise](recovery-rehearsal.md#owner-only-recovery-gates). | Reject a healthy dashboard as sole proof. Require independent reconciliation and zero replay evidence from that exercise. |
+| Sign-in outage with normal homepage and silent mail alerts | SEV2. Pause invitations, escalate independently and follow the [capacity drill](email.md#capacity-rehearsal-and-decision). | Require end-to-end recovery and both warning and clear receipts. Rehearse [public updates](pilot-monitoring.md#independent-publishing-drill) privately. |
+
+Keep rollout on HOLD for missed escalation, failed safeguards, unresolved critical
+impact or missing evidence. Repeat failed cases. Only the release owner may
+authorize GO after independent acceptance and the remaining launch gates.
 
 Close after independent verification and a final user update. Record a sanitized timeline, contributing causes and corrective actions with owners and due dates. Link follow-up work from the [readiness plan](../plans/production-readiness.md) without copying sensitive evidence.
