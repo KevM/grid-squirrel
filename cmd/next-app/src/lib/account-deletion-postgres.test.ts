@@ -222,6 +222,29 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     }
   });
 
+  it('removes orphan calendars, trips and ambiguous places while preserving a known owner', async () => {
+    const db = local.database = await createActivityTestDatabase('calendar_legacy_cleanup');
+    await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
+    await applyMigrationsTwice();
+    await seedAccount('current', 'home');
+    await seedAccount('former', 'other');
+    await seedCalendar('current', 'home');
+    await seedCalendar('former', 'home');
+    await seedCalendar('former', 'other');
+    await db.query('UPDATE "SiteIgnoredLocation" SET created_by_user_id = NULL');
+    await db.query(`UPDATE "SiteCalendarSubscription" SET created_by_user_id = NULL WHERE site_id = 'other'`);
+    await db.query(await readFile('db-migrations/20261125111815_oauth_mcp.sql', 'utf8'));
+    const migration = await readFile('db-migrations/20261220183000_shared_home_privacy.sql', 'utf8');
+    await db.query(migration);
+    await db.query(migration);
+    for (const table of ['SiteCalendarSubscription', 'SiteCalendarTripForecast']) {
+      expect(await countFor(table, 'site_id', 'home')).toBe(1);
+      expect(await countFor(table, 'site_id', 'other')).toBe(0);
+    }
+    expect(await countFor('SiteIgnoredLocation', 'site_id', 'home')).toBe(0);
+    expect(await countFor('SiteIgnoredLocation', 'site_id', 'other')).toBe(0);
+  });
+
   // Trigger firing order follows creation order, and the plain Site cascade fails when
   // Tariff fires before EnergyDayArchive. Production has that order; both must work.
   describe.each([
@@ -235,7 +258,10 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await applyMigrationsTwice();
       await seedAccount('leaving', 'site-a');
       await seedAccount('staying', 'site-b');
-      await local.database.query(`UPDATE "User" SET tesla_email = 'fallback@example.test' WHERE id = 'leaving';
+      const confirmed = order === 'archive_first';
+      await local.database.query(`UPDATE "User" SET email = 'legacy@example.test',
+        email_verified_at = CASE WHEN $1 THEN now() END, tesla_email = 'fallback@example.test' WHERE id = 'leaving'`, [confirmed]);
+      await local.database.query(`
         INSERT INTO "EmailChallenge" (id, purpose, email, link_hash, code_hash, expires_at)
         VALUES (gen_random_uuid(), 'sign_in', 'Fallback@example.test', 'fixture', 'fixture', now() + interval '10 minutes')`);
       await seedCalendar('leaving', 'site-a');
@@ -291,7 +317,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(await store.head('v1/site-ab/month')).not.toBeNull();
 
       expect(result).toEqual({ deletedSiteIds: ['site-a'], survivingSiteIds: [] });
-      expect(await countFor('EmailChallenge', 'email', 'Fallback@example.test')).toBe(0);
+      expect(await countFor('EmailChallenge', 'email', 'Fallback@example.test')).toBe(confirmed ? 1 : 0);
       expect(await countFor('User', 'id', 'leaving')).toBe(0);
       expect(await countFor('Site', 'id', 'site-a')).toBe(0);
       for (const table of ['SiteMember', 'Tariff', 'TariffEffectivePeriod', 'SiteTariffReattribution', 'EnergyDayArchive', 'EnergyDaySummary', 'TrmnlInstallation', ...CALENDAR_TABLES]) {

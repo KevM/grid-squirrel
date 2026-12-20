@@ -27,3 +27,10 @@ it('links to personal history and offers controls only for current homes', async
     expect(page).toContain('Lake home');
     expect(page).toContain('Review access');
 });
+
+it('labels an unnamed home without displaying its internal ID', async () => {
+    mocks.sites.mockResolvedValueOnce([{ id: 'internal-site', name: '' }]);
+    const page = renderToStaticMarkup(await SupportAccessPage());
+    expect(page.includes('Your home')).toBe(true);
+    expect(page.includes('internal-site')).toBe(false);
+});

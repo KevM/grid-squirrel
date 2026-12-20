@@ -101,11 +101,12 @@ export interface SupportHistoryEntry {
 export async function supportHistory(customerId: string): Promise<SupportHistoryEntry[]> {
     const result = await pool.query<SupportHistoryEntry>(`
         SELECT s.name AS home, a.reason, a.started_at AS started,
-            COALESCE(a.ended_at, CASE WHEN now() >= a.started_at + interval '24 hours'
+            COALESCE(a.ended_at, g.revoked_at, CASE WHEN now() >= a.started_at + interval '24 hours'
                 THEN a.started_at + interval '24 hours' END) AS ended,
             ARRAY(SELECT DISTINCT category FROM "SupportAccessView" v,
                 unnest(v.categories) AS category WHERE v.grant_id = a.grant_id ORDER BY category) AS categories
         FROM "SupportAccessAudit" a JOIN "Site" s ON s.id = a.site_id
+        LEFT JOIN "SupportAccessGrant" g ON g.id::text = a.grant_id
         WHERE a.customer_id = $1 AND a.notified AND ${memberSql()}
         ORDER BY a.started_at DESC`, [customerId]);
     return result.rows;
