@@ -1,3 +1,4 @@
+import { isTrustedAdminWrite } from '@/lib/request-security';
 
 import { NextResponse } from 'next/server';
 import { AnnouncementRepo } from '@/lib/announcement-repo';
@@ -42,6 +43,7 @@ import { sendDiscordAnnouncement, updateDiscordAnnouncement, deleteDiscordAnnoun
  * POST: Create announcement (Admin only)
  */
 export async function POST(request: Request) {
+    if (!isTrustedAdminWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     const isAdmin = await isUserAdmin();
     if (!isAdmin) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -84,6 +86,7 @@ export async function POST(request: Request) {
  * PUT: Update announcement (Admin only)
  */
 export async function PUT(request: Request) {
+    if (!isTrustedAdminWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     const isAdmin = await isUserAdmin();
     if (!isAdmin) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -121,6 +124,7 @@ export async function PUT(request: Request) {
  * DELETE: Delete announcement (Admin only)
  */
 export async function DELETE(request: Request) {
+    if (!isTrustedAdminWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     const isAdmin = await isUserAdmin();
     if (!isAdmin) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

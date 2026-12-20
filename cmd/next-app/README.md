@@ -25,6 +25,7 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 
 ### Optional / Integrations
 - `DISCORD_ANNOUNCEMENTS_WEBHOOK_URL` sends, edits and deletes announcements only when Vercel identifies the deployment as Production. Keep it out of Preview and Development. The manual notification test takes only a commit SHA and uses a separate `DISCORD_TEST_WEBHOOK` for a test channel.
+- Announcement writes and uploads require an administrator and a trusted browser origin. Uploads accept single-frame PNG, JPEG and WebP images up to 4 MiB and 16 million pixels. The server re-encodes images before publication.
 - Configure `PROD_ANNOUNCEMENTS_BLOB_READ_WRITE_TOKEN` only in Production and `DEV_ANNOUNCEMENTS_BLOB_READ_WRITE_TOKEN` only in Preview and Development. Use distinct public stores. Missing configuration disables new admin image uploads (503). Existing URLs keep pointing to their original stores. Keep those assets available. The app does not fall back to the generic Blob token, managed store identity or private backup token.
 - `RESEND_API_KEY`: Resend key for sending email. Use a sending-only, domain-restricted key; never a full-access key on Vercel. Unset means sends fail. See [Email](../../docs/operations/email.md).
 - `EMAIL_ALLOWLIST`: Comma-separated addresses that non-production environments (beta preview, local) may email. Outside production every other address is suppressed. Set on Preview and locally; see [Email](../../docs/operations/email.md).

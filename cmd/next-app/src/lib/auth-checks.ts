@@ -11,14 +11,13 @@ const SITE_AUTH_COOKIE = 'site_auth';
 const RESOLVED_AUTH_CONTEXT_KEY = Symbol('pwusage.resolvedAuth');
 
 interface ResolvedAuth {
-    userId?: string;
+    userId: string;
     roles: string[];
     siteIds: string[];
     /**
      * id + name rows from the same membership read that produced `siteIds`.
-     * Absent for legacy tokens, whose claimed IDs may name deleted sites.
      */
-    sites?: SiteSummary[];
+    sites: SiteSummary[];
     /** The session_version this session was validated at (DB-checked tokens only). */
     sessionVersion?: number;
     sessionId?: string;
@@ -34,16 +33,7 @@ async function resolveAuthUncached(): Promise<ResolvedAuth | null> {
     }
 
     const decoded = verifySiteToken(token);
-    if (!decoded) return null;
-
-    if (!decoded.sub) {
-        if (decoded.sid && await isSessionRevoked(decoded.sid)) {
-            logSessionRejection('revoked-session');
-            return null;
-        }
-        // Legacy token without a subject claim: no DB identity to check.
-        return { roles: decoded.roles, siteIds: decoded.sites };
-    }
+    if (!decoded?.sub) return null;
 
     const [revoked, authState] = await Promise.all([
         decoded.sid ? isSessionRevoked(decoded.sid) : Promise.resolve(false),
@@ -60,11 +50,6 @@ async function resolveAuthUncached(): Promise<ResolvedAuth | null> {
     );
     if (rejection) {
         logSessionRejection(rejection, decoded.sub);
-        if (rejection === 'inactive-account' || rejection === 'missing-account') {
-            console.warn(`[AuthChecks] Blocking access for revoked/inactive user: ${decoded.sub}`);
-        } else if ((decoded.sv ?? 0) < (authState?.sessionVersion ?? 0)) {
-            console.warn(`[AuthChecks] Blocking revoked session for user ${decoded.sub} (token sv=${decoded.sv ?? 0} < db sv=${authState?.sessionVersion})`);
-        }
         return null;
     }
     if (!authState) return null;
@@ -153,19 +138,9 @@ export const getAuthorizedSiteIds = cache(async (): Promise<string[]> => {
     return auth ? auth.siteIds : [];
 });
 
-/**
- * The signed-in user's sites as id + name, for lists and redirects that need
- * nothing heavier. DB-backed sessions reuse the membership read auth already
- * made (no extra query); a legacy token's claimed IDs are read once, in claim
- * order, and IDs with no site row are dropped. Empty when signed out or revoked.
- */
+// Reuse the current membership read from resolveAuth.
 export const getAuthorizedSites = cache(async (): Promise<SiteSummary[]> => {
-    const auth = await resolveAuth();
-    if (!auth) return [];
-    if (auth.sites) return auth.sites;
-    if (auth.siteIds.length === 0) return [];
-    const found = new Map((await new SiteRepo().getSiteSummariesByIds(auth.siteIds)).map(s => [s.id, s]));
-    return auth.siteIds.flatMap(id => found.get(id) ?? []);
+    return (await resolveAuth())?.sites ?? [];
 });
 
 export async function getDefaultSiteId(): Promise<string | null> {

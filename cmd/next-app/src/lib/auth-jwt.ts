@@ -56,7 +56,7 @@ export function validateSessionAgainstAuthState(
     return null;
 }
 
-export function signSiteToken(siteIds: string[], roles: string[] = [], userId?: string, originalIat?: number, sessionVersion: number = 0, sessionId: string = randomUUID()): string {
+export function signSiteToken(siteIds: string[], roles: string[], userId: string, originalIat?: number, sessionVersion: number = 0, sessionId: string = randomUUID()): string {
     const now = Math.floor(Date.now() / 1000);
     const origin = originalIat ?? now;
     const lifetime = Math.min(COOKIE_MAX_AGE_SECONDS, origin + MAX_SESSION_SECONDS - now);
@@ -68,7 +68,8 @@ export function signSiteToken(siteIds: string[], roles: string[] = [], userId?: 
         sv: sessionVersion,
         orig_iat: origin
     };
-    if (userId) payload.sub = userId;
+    if (!userId.trim()) throw new Error('Missing session subject');
+    payload.sub = userId;
 
     return jwt.sign(payload, getAuthSecret(), {
         expiresIn: lifetime
@@ -94,7 +95,7 @@ export function verifySiteToken(token: string): { sites: string[], roles: string
             logSessionRejection('expired-session');
             return null;
         }
-        if (decoded && Array.isArray(decoded.sites)) {
+        if (typeof decoded.sub === 'string' && decoded.sub.trim() && Array.isArray(decoded.sites)) {
             return {
                 sites: decoded.sites,
                 sid: sessionId(decoded, token),
@@ -119,7 +120,7 @@ export function verifySiteToken(token: string): { sites: string[], roles: string
 export async function checkRefreshNeeded(token: string): Promise<string | null> {
     try {
         const decoded = jwt.verify(token, getAuthSecret(), { algorithms: [SITE_TOKEN_ALGORITHM] }) as SiteAuthClaims;
-        if (!decoded || !decoded.exp || !Array.isArray(decoded.sites)) return null;
+        if (typeof decoded?.sub !== 'string' || !decoded.sub.trim() || !decoded.exp || !Array.isArray(decoded.sites)) return null;
         const origin = sessionOrigin(decoded);
         if (origin === null) return null;
 
@@ -130,62 +131,41 @@ export async function checkRefreshNeeded(token: string): Promise<string | null> 
             const { isSessionRevoked } = await import('./session-revocation-repo');
             const sid = sessionId(decoded, token);
             if (await isSessionRevoked(sid)) return null;
-            let refreshedSites = decoded.sites;
-            let refreshedRoles = decoded.roles || [];
-            let refreshedSessionVersion = decoded.sv ?? 0;
+            const { UserRepo } = await import('./user-repo');
+            const { SiteRepo } = await import('./site-repo');
 
-            // Don't extend a session for a revoked/deactivated user and re-derive fresh
-            // roles/sites from DB. Authorization paths (e.g. SiteService.validateSiteAccess)
-            // trust JWT claims directly, so re-deriving roles and sites on refresh ensures
-            // role demotions and site unassignments take effect on the next refresh window
-            // rather than persisting until the 30-day absolute session cap.
-            // (Safe here: Next 16 proxy runs on the Node.js runtime, so the
-            // user-repo / site-repo / pg import works.)
-            if (decoded.sub) {
-                const { UserRepo } = await import('./user-repo');
-                const { SiteRepo } = await import('./site-repo');
+            const userRepo = new UserRepo();
+            const user = await userRepo.getById(decoded.sub);
 
-                const userRepo = new UserRepo();
-                const user = await userRepo.getById(decoded.sub);
-
-                // Match UserRepo.isActive() semantics (is_active === true): the
-                // column is a nullable BOOLEAN, so treat NULL/undefined as
-                // inactive too. Refusing here must be at least as strict as the
-                // JWT-only authz paths, never more permissive.
-                if (!user || user.is_active !== true) {
-                    console.warn(`[AuthJWT] Refusing to refresh token for revoked/inactive user ${decoded.sub}`);
-                    return null;
-                }
-
-                // Refuse to refresh a session revoked by sign-out-everywhere (or any
-                // session_version bump). Legacy tokens without `sv` are treated as 0,
-                // so they refresh (and migrate to the current sv) only while the DB
-                // version is still 0. Once the version is bumped, old tokens are
-                // blocked here permanently — re-stamping the new sv here would
-                // auto-un-revoke a stolen/revoked session on its next refresh window.
-                const dbSessionVersion = user.session_version ?? 0;
-                const tokenSessionVersion = decoded.sv ?? 0;
-                if (tokenSessionVersion < dbSessionVersion) {
-                    console.warn(`[AuthJWT] Refusing to refresh revoked session for user ${decoded.sub} (token sv=${tokenSessionVersion} < db sv=${dbSessionVersion})`);
-                    return null;
-                }
-
-                const createdAt = user.created_at ? new Date(user.created_at).getTime() / 1000 : null;
-                if (tokenPredatesAccount(origin, createdAt)) {
-                    console.warn(`[AuthJWT] Refusing to refresh a token issued before account ${decoded.sub} was created`);
-                    return null;
-                }
-
-                refreshedRoles = user.roles || [];
-                refreshedSessionVersion = dbSessionVersion;
-
-                const siteRepo = new SiteRepo();
-                const userSites = await siteRepo.getSitesForUser(decoded.sub);
-                refreshedSites = userSites.map(s => s.id);
+            // Match UserRepo.isActive() semantics (is_active === true): the
+            // column is a nullable BOOLEAN, so treat NULL/undefined as
+            // inactive too.
+            if (!user || user.is_active !== true) {
+                logSessionRejection(user ? 'inactive-account' : 'missing-account', decoded.sub);
+                return null;
             }
 
-            // Token is valid but expiring soon -> Refresh with updated claims
-            return signSiteToken(refreshedSites, refreshedRoles, decoded.sub, origin, refreshedSessionVersion, sid);
+            // Refuse to refresh a session revoked by sign-out-everywhere (or any
+            // session_version bump). Legacy tokens without `sv` are treated as 0,
+            // so they refresh (and migrate to the current sv) only while the DB
+            // version is still 0. Once the version is bumped, old tokens are
+            // blocked here permanently — re-stamping the new sv here would
+            // auto-un-revoke a stolen/revoked session on its next refresh window.
+            const dbSessionVersion = user.session_version ?? 0;
+            const tokenSessionVersion = decoded.sv ?? 0;
+            if (tokenSessionVersion < dbSessionVersion) {
+                logSessionRejection('revoked-session', decoded.sub);
+                return null;
+            }
+
+            const createdAt = user.created_at ? new Date(user.created_at).getTime() / 1000 : null;
+            if (tokenPredatesAccount(origin, createdAt)) {
+                logSessionRejection('revoked-session', decoded.sub);
+                return null;
+            }
+
+            const userSites = await new SiteRepo().getSitesForUser(decoded.sub);
+            return signSiteToken(userSites.map(s => s.id), user.roles || [], decoded.sub, origin, dbSessionVersion, sid);
         }
 
         return null;

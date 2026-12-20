@@ -102,12 +102,14 @@ export function SystemAnnouncementsManager() {
         setUploading(true);
 
         try {
-            const res = await fetch(`/api/upload?filename=${file.name}`, {
+            const res = await fetch(`/api/upload?filename=${encodeURIComponent(file.name)}`, {
                 method: 'POST',
                 body: file,
             });
 
             if (!res.ok) {
+                if (res.status === 413) return alert('Choose an image smaller than 4 MiB.');
+                if (res.status === 415) return alert('Choose a PNG, JPEG or WebP image.');
                 throw new Error('Upload failed');
             }
 
@@ -140,8 +142,7 @@ export function SystemAnnouncementsManager() {
             } else {
                 setContent(prev => prev + markdownImage);
             }
-        } catch (error) {
-            console.error('Upload error:', error);
+        } catch {
             alert('Failed to upload image');
         } finally {
             setUploading(false);
@@ -207,7 +208,7 @@ export function SystemAnnouncementsManager() {
                                     type="file"
                                     ref={fileInputRef}
                                     className="hidden"
-                                    accept="image/*"
+                                    accept="image/png,image/jpeg,image/webp"
                                     onChange={handleUpload}
                                 />
                                 {!previewMode && (
