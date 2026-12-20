@@ -61,7 +61,10 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   random id, times and attempt count. Escalation is due immediately on failure or after 15 minutes
   without completion, including a crash. Route to staffed support within one business day.
   After checking the database and bucket, run `npx tsx scripts/retry-archive-erasure.ts --retry <case-uuid>`
-  from the web app in an authorized operator session when `retry_at` is due. This deletes the
+  from the web app when `retry_at` is due. By default the operator session must already supply
+  database and storage configuration. Only when explicitly authorized to read the web app’s local
+  configuration files, add `--load-operator-env` before `--retry` to run the repository bootstrap
+  before connecting. Confirm the intended database and bucket first. This deletes the
   selected case’s unreferenced current objects and checks removal. Only `verified` exits successfully.
   A skipped case may be early, exhausted, already verified or absent. Three total attempts, at least an hour apart. Exhaustion leaves the case open
   for manual investigation. A missing bucket at capture or a legacy key outside the configured
