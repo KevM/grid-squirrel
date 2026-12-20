@@ -15,7 +15,7 @@ export async function sharedHome(siteId: string, memberId: string) {
             JOIN "SiteCalendarSubscription" s ON s.site_id = t.site_id AND s.id = t.subscription_id
             JOIN "SiteLoadProfile" j ON j.site_id = t.site_id AND j.id = t.vehicle_job_id
             WHERE t.site_id = $1 AND s.created_by_user_id <> $2 AND t.end_at > now()
-              AND t.depart_at > now() AND NOT t.excluded AND t.skip_reason IS NULL
+              AND t.depart_at > now() AND t.estimated_wall_kwh IS NOT NULL AND NOT t.excluded AND t.skip_reason IS NULL
             ORDER BY t.depart_at`, params),
     ]);
     return {

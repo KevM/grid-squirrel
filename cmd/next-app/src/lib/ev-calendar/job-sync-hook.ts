@@ -98,7 +98,9 @@ export async function syncEvCalendarAfterJobChange(params: {
         || (updatedJob?.kind === 'car'
             && carDrivingSettingsChanged(previousJob?.carSettings ?? null, updatedJob.carSettings ?? null));
 
-    if (!shouldResync || !params.memberId) return;
+    if (!shouldResync) return;
     if (!(await calendarRepo.hasSubscriptions(siteId))) return;
+    await calendarRepo.invalidateCarForecasts(siteId, now);
+    if (!params.memberId) return;
     await syncSiteCalendars(siteId, defaultCalendarSyncDeps(params.memberId), { force: true }).catch(() => undefined);
 }

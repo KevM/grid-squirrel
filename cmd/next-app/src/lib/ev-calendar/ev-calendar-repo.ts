@@ -505,6 +505,20 @@ export class EvCalendarRepo {
         return res.rows.map(mapSubscription);
     }
 
+    /** Shared car edits invalidate every owner’s plan without opening any private feed. */
+    async invalidateCarForecasts(siteId: string, now: Date): Promise<void> {
+        await this.withSiteEditLock(siteId, async client => {
+            // Bump the basis to reject plans already in flight, and force a full owner refresh.
+            await client.query(`UPDATE "SiteCalendarSubscription"
+                SET last_parsed_at = NULL, updated_at = clock_timestamp() WHERE site_id = $1`, [siteId]);
+            // Retain exclusion and chaining choices for replanning. A cleared estimate
+            // without a skip reason is unplanned and must not enter forecasts or SoC.
+            await client.query(`UPDATE "SiteCalendarTripForecast"
+                SET estimated_wall_kwh = NULL, return_wall_kwh = NULL, skip_reason = NULL
+                WHERE site_id = $1 AND end_at > $2 AND NOT excluded`, [siteId, now]);
+        });
+    }
+
     async hasSubscriptions(siteId: string): Promise<boolean> {
         const res = await this.db.query<{ exists: boolean }>(
             'SELECT EXISTS (SELECT 1 FROM "SiteCalendarSubscription" WHERE site_id = $1) AS exists',
@@ -811,7 +825,7 @@ export class EvCalendarRepo {
                     end_at,
                     estimated_wall_kwh, return_wall_kwh, excluded, skip_reason
              FROM "SiteCalendarTripForecast"
-             WHERE site_id = $1 AND end_at <= $2`,
+             WHERE site_id = $1 AND end_at <= $2 AND estimated_wall_kwh IS NOT NULL`,
             [siteId, now],
         );
 
@@ -821,7 +835,7 @@ export class EvCalendarRepo {
             `WITH returning_cars AS (
                 SELECT vehicle_job_id, max(return_at) AS available_at
                 FROM "SiteCalendarTripForecast"
-                WHERE site_id = $1 AND end_at <= $2 AND return_at > $2 AND NOT excluded AND skip_reason IS NULL
+                WHERE site_id = $1 AND end_at <= $2 AND return_at > $2 AND estimated_wall_kwh IS NOT NULL AND NOT excluded AND skip_reason IS NULL
                 GROUP BY vehicle_job_id
             )
             UPDATE "SiteLoadProfile" p
@@ -943,7 +957,7 @@ export class EvCalendarRepo {
                 WHERE site_id = $1 AND vehicle_unavailable_until > $2
                 UNION ALL
                 SELECT vehicle_job_id, return_at FROM "SiteCalendarTripForecast"
-                WHERE site_id = $1 AND end_at <= $2 AND return_at > $2 AND NOT excluded AND skip_reason IS NULL
+                WHERE site_id = $1 AND end_at <= $2 AND return_at > $2 AND estimated_wall_kwh IS NOT NULL AND NOT excluded AND skip_reason IS NULL
             ) AS returns GROUP BY job_id`,
             [siteId, now],
         );
@@ -954,7 +968,7 @@ export class EvCalendarRepo {
     async listTripForecasts(siteId: string, fromDate?: string, now = this.clock()): Promise<TripForecast[]> {
         const res = await this.db.query<RawTripRow>(
             `SELECT ${TRIP_COLUMNS} FROM "SiteCalendarTripForecast"
-             WHERE site_id = $1 AND ($4::text IS NULL OR subscription_id IN (SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 AND created_by_user_id = $4)) AND end_at > $3 AND ($2::date IS NULL OR trip_date >= $2::date)
+             WHERE site_id = $1 AND ($4::text IS NULL OR subscription_id IN (SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 AND created_by_user_id = $4)) AND end_at > $3 AND (excluded OR skip_reason IS NOT NULL OR estimated_wall_kwh IS NOT NULL) AND ($2::date IS NULL OR trip_date >= $2::date)
              ORDER BY start_at, vehicle_job_id`,
             [siteId, fromDate ?? null, now, this.memberId ?? null],
         );
