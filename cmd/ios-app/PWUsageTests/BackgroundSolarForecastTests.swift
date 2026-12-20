@@ -117,6 +117,21 @@ struct BackgroundSolarForecastTests {
         #expect(await harness.provider.refreshes == 0)
     }
 
+    @Test("A rejected background session clears the saved account, an offline check keeps it")
+    func backgroundSessionCheck() async throws {
+        let harness = try await BackgroundForecastHarness()
+        harness.api.sitesError = URLError(.notConnectedToInternet)
+        let model = harness.model
+        let now = harness.api.clock.now()
+        #expect(await !model.refreshBackgroundForecast(using: harness.api, now: now, lowPowerMode: false))
+        #expect(harness.defaults.string(forKey: PWUsageAppModel.accountScopeDefaultsKey) != nil)
+        harness.api.sitesError = PWUsageAPIError.signInRequired
+        #expect(await !model.refreshBackgroundForecast(using: harness.api, now: now, lowPowerMode: false))
+        #expect(harness.defaults.string(forKey: PWUsageAppModel.accountScopeDefaultsKey) == nil)
+        #expect(harness.defaults.string(forKey: PWUsageAppModel.selectedSiteDefaultsKey) == nil)
+        #expect(await harness.provider.refreshes == 0)
+    }
+
     @Test("Cancelled work never requests weather")
     func cancellation() async throws {
         let harness = try await BackgroundForecastHarness()
@@ -193,7 +208,13 @@ private final class BackgroundForecastAPI: PWUsageApplicationAPI {
     private(set) var planningContextFetches = 0
     private var planningContinuations: [CheckedContinuation<Void, Never>] = []
 
-    func fetchSites() async throws -> [MobileSite] { siteFetches += 1; return sites }
+    var sitesError: (any Error)?
+
+    func fetchSites() async throws -> [MobileSite] {
+        siteFetches += 1
+        if let sitesError { throw sitesError }
+        return sites
+    }
     func fetchBill(siteID: String) async throws -> MobileBillResponse { throw PWUsageAPIError.invalidResponse }
     func fetchLoadPlanningContext(siteID: String) async throws -> MobileLoadPlanningContextResponse {
         planningContextFetches += 1

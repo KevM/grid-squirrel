@@ -97,6 +97,7 @@ final class PWUsageAppModel: ObservableObject {
     /// publishes sites claims one, and a superseded attempt discards its own result
     /// rather than overwriting a newer one. See `installAuthorizedSites`.
     var siteInstallGeneration = 0
+    var awaitingDeletionCheck = false
 
     /// Orders gate reads: each `refreshGate` takes the next number, and an answer older than one
     /// already applied is dropped, so a slow stale read cannot undo a newer one.

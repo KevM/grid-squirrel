@@ -131,6 +131,24 @@ extension PWUsageAppModel {
 
     /// A gate that cleared while the app was away loads the sites the earlier gate held back.
     func refreshGateAfterForeground() async {
-        await refreshGate()
+        let result = await readGate()
+        guard awaitingDeletionCheck, !isDemo, !isSigningOut, result != .superseded else { return }
+        if case .applied = result, accountsSignIn {
+            awaitingDeletionCheck = false
+            return
+        }
+        // Legacy sign-in has no account gate. Only a rejected session ends local access.
+        // A network failure keeps the check pending for the next foreground.
+        let generation = siteInstallGeneration
+        do {
+            _ = try await api.fetchSites()
+            guard generation == siteInstallGeneration else { return }
+            awaitingDeletionCheck = false
+        } catch PWUsageAPIError.signInRequired {
+            guard generation == siteInstallGeneration, awaitingDeletionCheck else { return }
+            await sessionExpired()
+        } catch {
+            return
+        }
     }
 }

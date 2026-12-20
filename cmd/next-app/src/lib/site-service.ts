@@ -98,61 +98,32 @@ export class SiteService {
     constructor(private deps: SiteServiceDeps) { }
 
     async getAuthorizedSites(options?: AuthorizedSitesOptions): Promise<Site[]> {
-        let authorizedSiteIds: Set<string>;
-
-        // 1. Try to use cached JWT source of truth
         if (this.deps.siteAuthToken) {
             const decoded = verifySiteToken(this.deps.siteAuthToken);
-            if (decoded) {
-                // The JWT claims are trusted offline, so a revoked/deactivated user
-                // or a session revoked by sign-out-everywhere would otherwise keep
-                // access until the token expires. Re-check against the DB.
-                if (decoded.sub) {
-                    const [revoked, authState] = await Promise.all([
-                        decoded.sid ? isSessionRevoked(decoded.sid) : Promise.resolve(false),
-                        this.getAuthState(decoded.sub),
-                    ]);
-                    if (revoked) throw new Error('Unauthorized: Revoked session');
-                    const rejection = validateSessionAgainstAuthState(
-                        { sub: decoded.sub, sv: decoded.sv, orig_iat: decoded.orig_iat },
-                        authState
-                    );
-                    if (rejection) {
-                        logSessionRejection(rejection, decoded.sub);
-                        if (rejection === 'revoked-session') {
-                            console.warn(`[SiteService] getAuthorizedSites blocked revoked session for user ${decoded.sub}`);
-                            throw new Error('Unauthorized: Revoked session');
-                        }
-                        console.warn(`[SiteService] getAuthorizedSites blocked for revoked/inactive user: ${decoded.sub}`);
-                        throw new Error('Unauthorized: Revoked or inactive user');
-                    }
-                    // Close stale claims: derive site membership from the DB, not the JWT.
-                    // The user-scoped query already returns the rows, so no second read.
-                    return this.deps.siteRepo.getSitesForUser(decoded.sub, { includeJson: options?.includeJson });
-                } else {
-                    if (decoded.sid && await isSessionRevoked(decoded.sid)) throw new Error('Unauthorized: Revoked session');
-                    authorizedSiteIds = new Set(decoded.sites);
+            if (!decoded?.sub) throw new Error('Unauthorized: Invalid site token');
+            const [revoked, authState] = await Promise.all([
+                decoded.sid ? isSessionRevoked(decoded.sid) : Promise.resolve(false),
+                this.getAuthState(decoded.sub),
+            ]);
+            if (revoked) throw new Error('Unauthorized: Revoked session');
+            const rejection = validateSessionAgainstAuthState(
+                { sub: decoded.sub, sv: decoded.sv, orig_iat: decoded.orig_iat },
+                authState
+            );
+            if (rejection) {
+                logSessionRejection(rejection, decoded.sub);
+                if (rejection === 'revoked-session') {
+                    throw new Error('Unauthorized: Revoked session');
                 }
-            } else {
-                console.warn('[SiteService] Invalid or expired siteAuthToken');
-                // If we have a client (e.g. legacy/preview flow), we could fallback, but for strict JWT mode we might fail.
-                // For smooth migration, if client exists, try it.
-                if (this.deps.teslaClient) {
-                    authorizedSiteIds = await this.fetchSitesFromApi();
-                } else {
-                    throw new Error('Unauthorized: Invalid site token');
-                }
+                throw new Error('Unauthorized: Revoked or inactive user');
             }
-        } else {
-            if (this.deps.teslaClient) {
-                console.log('[SiteService] No siteAuthToken provided, falling back to API');
-                authorizedSiteIds = await this.fetchSitesFromApi();
-            } else {
-                throw new Error('Unauthorized: No authentication provided');
-            }
+            // Close stale claims: derive site membership from the DB, not the JWT.
+            // The user-scoped query already returns the rows, so no second read.
+            return this.deps.siteRepo.getSitesForUser(decoded.sub, { includeJson: options?.includeJson });
         }
 
-        // Legacy tokens and the Tesla fallback: read only the authorized rows.
+        if (!this.deps.teslaClient) throw new Error('Unauthorized: No authentication provided');
+        const authorizedSiteIds = await this.fetchSitesFromApi();
         if (authorizedSiteIds.size === 0) return [];
         return this.deps.siteRepo.getSitesByIds([...authorizedSiteIds], { includeJson: options?.includeJson });
     }
@@ -381,48 +352,32 @@ export class SiteService {
     }
 
     async validateSiteAccess(siteId: string): Promise<boolean> {
-        // 1. Fast, offline check
         if (this.deps.siteAuthToken) {
             const decoded = verifySiteToken(this.deps.siteAuthToken);
-            if (decoded) {
-                if (decoded.sub) {
-                    // The JWT claims are trusted offline, so a revoked/deactivated
-                    // user, a session revoked by sign-out-everywhere, or a token
-                    // predating a recreated account would otherwise keep access.
-                    const [revoked, authState] = await Promise.all([
-                        decoded.sid ? isSessionRevoked(decoded.sid) : Promise.resolve(false),
-                        this.getAuthState(decoded.sub),
-                    ]);
-                    if (revoked) return false;
-                    const rejection = validateSessionAgainstAuthState(
-                        { sub: decoded.sub, sv: decoded.sv, orig_iat: decoded.orig_iat },
-                        authState
-                    );
-                    if (rejection || !authState) {
-                        logSessionRejection(rejection ?? 'missing-account', decoded.sub);
-                        console.warn(`[SiteService] validateSiteAccess blocked session for user ${decoded.sub}: ${rejection}`);
-                        return false;
-                    }
-                    // Close stale claims: authorize from DB roles + DB site membership.
-                    if (authState.roles.includes('admin')) {
-                        return true;
-                    }
-                    const userSites = await this.deps.siteRepo.getSitesForUser(decoded.sub);
-                    const allowed = userSites.some(s => s.id === siteId);
-                    if (!allowed) logSessionRejection('site-not-assigned', decoded.sub);
-                    return allowed;
-                }
-                if (decoded.sid && await isSessionRevoked(decoded.sid)) return false;
-                if (decoded.roles.includes('admin')) {
-                    return true;
-                }
-                const allowed = decoded.sites.includes(siteId);
-                if (!allowed) logSessionRejection('site-not-assigned');
-                return allowed;
+            if (!decoded?.sub) return false;
+            const [revoked, authState] = await Promise.all([
+                decoded.sid ? isSessionRevoked(decoded.sid) : Promise.resolve(false),
+                this.getAuthState(decoded.sub),
+            ]);
+            if (revoked) return false;
+            const rejection = validateSessionAgainstAuthState(
+                { sub: decoded.sub, sv: decoded.sv, orig_iat: decoded.orig_iat },
+                authState
+            );
+            if (rejection || !authState) {
+                logSessionRejection(rejection ?? 'missing-account', decoded.sub);
+                return false;
             }
+            // Close stale claims: authorize from DB roles + DB site membership.
+            if (authState.roles.includes('admin')) {
+                return true;
+            }
+            const userSites = await this.deps.siteRepo.getSitesForUser(decoded.sub);
+            const allowed = userSites.some(s => s.id === siteId);
+            if (!allowed) logSessionRejection('site-not-assigned', decoded.sub);
+            return allowed;
         }
 
-        // 2. Fallback to API (source of truth) only if we have a client and no valid JWT was verified
         if (this.deps.teslaClient) {
             console.log(`[SiteService] Validating access for ${siteId} against API...`);
             try {

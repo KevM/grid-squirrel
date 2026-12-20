@@ -1,3 +1,4 @@
+import { RESERVE_CHECK_SUPERSEDED } from './battery-hold-repo';
 import { pool } from './db';
 
 import { lockBatterySaverSites, OTHER_USABLE_MEMBER_EXISTS } from './battery-saver-guard';
@@ -73,10 +74,12 @@ export class AccountDeletionRepo {
      * removed for every other member (their memberships and TRMNL installations go
      * with the site; their accounts stay). Ids the user does not belong to are ignored.
      *
+     * Returns awaiting_readback without removing data when a restoration still
+     * needs confirmation. Only an exhausted readback may be rescheduled.
      * Locking User and Site rows in deterministic id order serializes concurrent
      * member deletions and blocks new holds or memberships until commit.
      */
-    async deleteAccount(userId: string, deleteSiteIds: string[] = []): Promise<AccountDeletionCommitResult> {
+    async deleteAccount(userId: string, deleteSiteIds: string[] = []): Promise<AccountDeletionCommitResult | 'awaiting_readback'> {
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -86,7 +89,32 @@ export class AccountDeletionRepo {
                 return { deletedSiteIds: [], survivingSiteIds: [] };
             }
 
-            const { allSiteIds, forcedDelete } = await lockBatterySaverSites(client, userId, deleteSiteIds);
+            const { allSiteIds, forcedDelete, sitesNeedingRestore } = await lockBatterySaverSites(client, userId, deleteSiteIds);
+
+            // The status transition schedules readback in the same transaction. A prior
+            // start confirmation cannot stand in for the restore. Historical holds
+            // predating verification have neither a scheduled check nor an outcome.
+            if (sitesNeedingRestore.length > 0) {
+                const pending = await client.query<{ id: string }>(`
+                    SELECT h.id FROM "BatteryHold" h
+                    WHERE h.site_id = ANY($1::text[]) AND h.status = 'restored'
+                      AND (h.verify_due_at IS NOT NULL OR h.verify_attempts > 0 OR h.verify_result IS NOT NULL)
+                      AND h.verify_result IS DISTINCT FROM 'confirmed'
+                      AND NOT ${RESERVE_CHECK_SUPERSEDED}
+                    ORDER BY h.id FOR UPDATE OF h
+                `, [sitesNeedingRestore]);
+                if (pending.rows.length > 0) {
+                    // A user retry after exhausted checks requests one more read, never
+                    // another write. Leave existing deadlines, owners and evidence intact.
+                    await client.query(`
+                        UPDATE "BatteryHold" SET verify_due_at = clock_timestamp()
+                        WHERE id = ANY($1::bigint[]) AND verify_due_at IS NULL AND verify_owner IS NULL
+                    `, [pending.rows.map(row => row.id)]);
+                    // Only the retry schedule can have changed at this point.
+                    await client.query('COMMIT');
+                    return 'awaiting_readback';
+                }
+            }
 
             await client.query('DELETE FROM "MobileLoginHandoff" WHERE user_id = $1', [userId]);
             // Everything this user installed, whatever their current memberships: the installation

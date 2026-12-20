@@ -9,14 +9,14 @@ afterEach(() => vi.unstubAllEnvs());
 it.each([undefined, '', '   ', 'default-dev-secret-do-not-use-in-prod'])('refuses an unset or placeholder key in development (%s)', value => {
     vi.stubEnv('NODE_ENV', 'development');
     vi.stubEnv('AUTH_SECRET', value);
-    expect(() => signSiteToken([])).toThrow('AUTH_SECRET');
+    expect(() => signSiteToken([], [], 'u1')).toThrow('AUTH_SECRET');
     expect(() => createOAuthCsrfToken('user', request)).toThrow('AUTH_SECRET');
     expect(() => hashChallengeSecret('challenge', 'code')).toThrow('AUTH_SECRET');
 });
 
 it('isolates sessions, consent forms and email challenges between keys', async () => {
     vi.stubEnv('AUTH_SECRET', 'a'.repeat(64));
-    const session = signSiteToken(['site']);
+    const session = signSiteToken(['site'], [], 'u1');
     const csrf = createOAuthCsrfToken('user', request);
     const digest = hashChallengeSecret('challenge', 'code');
     expect(await verifySiteToken(session)).toBeTruthy();

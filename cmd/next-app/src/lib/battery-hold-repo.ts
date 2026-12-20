@@ -60,7 +60,7 @@ export interface ReserveCheck {
 export type ReserveResult = 'confirmed' | 'mismatch' | 'unavailable' | 'invalid';
 
 // A replacement can be on another site row representing the same Powerwall.
-const superseded = `EXISTS (
+export const RESERVE_CHECK_SUPERSEDED = `EXISTS (
   SELECT 1 FROM "BatteryHold" newer
   JOIN "Site" n ON n.id = newer.site_id JOIN "Site" s ON s.id = h.site_id
   WHERE newer.id > h.id AND (n.id = s.id OR n.tesla_hardware_id = s.tesla_hardware_id)
@@ -70,7 +70,7 @@ export class BatteryHoldRepo {
   async claimReserveChecks(): Promise<ReserveCheck[]> {
     const { rows } = await pool.query<ReserveCheck>(`
       WITH due AS (
-        SELECT h.id, (h.status = 'active' AND h.restore_attempted_at IS NOT NULL) OR ${superseded} AS obsolete FROM "BatteryHold" h
+        SELECT h.id, (h.status = 'active' AND h.restore_attempted_at IS NOT NULL) OR ${RESERVE_CHECK_SUPERSEDED} AS obsolete FROM "BatteryHold" h
         WHERE h.verify_due_at <= now() ORDER BY h.verify_due_at, h.id
         LIMIT 3 FOR UPDATE OF h SKIP LOCKED
       ), claimed AS (
@@ -92,7 +92,7 @@ export class BatteryHoldRepo {
         verify_attempts = verify_attempts + 1,
         verify_due_at = CASE WHEN $3 <> 'confirmed' AND verify_attempts < 2
           THEN now() + interval '4 minutes' END
-      WHERE h.id = $1 AND verify_owner = $2::uuid AND NOT ${superseded}
+      WHERE h.id = $1 AND verify_owner = $2::uuid AND NOT ${RESERVE_CHECK_SUPERSEDED}
         AND (h.status = 'restored' OR h.restore_attempted_at IS NULL)
     `, [check.id, check.owner, result]);
     return saved.rowCount === 1;

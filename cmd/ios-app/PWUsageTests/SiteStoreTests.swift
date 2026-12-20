@@ -111,6 +111,21 @@ struct SiteStoreTests {
         #expect(reloadedKinds == [TodayEnergySnapshot.widgetKind, TodayEnergySnapshot.metricWidgetKind])
     }
 
+    @Test("Session cleanup removes an orphan widget refresh and reloads both timelines")
+    func clearOrphanRefresh() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let widget = TodayEnergySnapshotStore(fileURL: dir.appendingPathComponent("widget.json"))
+        try Data("{}".utf8).write(to: widget.refreshFileURL)
+        var kinds: [String] = []
+        let store = SiteStore(fileURL: dir.appendingPathComponent("sites.json"), widgetStore: widget,
+                              reloadTimelines: { kinds.append($0) })
+        store.clear()
+        #expect(!FileManager.default.fileExists(atPath: widget.refreshFileURL.path))
+        #expect(kinds == [TodayEnergySnapshot.widgetKind, TodayEnergySnapshot.metricWidgetKind])
+    }
+
     private static func makeDay(at dayStart: Date) -> SiteDayRecord {
         var solarWh = [Double?](repeating: nil, count: 288)
         var loadWh = [Double?](repeating: nil, count: 288)

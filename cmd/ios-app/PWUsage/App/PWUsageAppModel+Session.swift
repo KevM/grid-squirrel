@@ -61,6 +61,7 @@ extension PWUsageAppModel {
     }
 
     private func clearSignedInState() async {
+        awaitingDeletionCheck = false
         coordinator = nil
         coordinatorAuthSubscription = nil
         sites = []
