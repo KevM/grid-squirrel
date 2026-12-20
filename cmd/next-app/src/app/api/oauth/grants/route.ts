@@ -1,12 +1,13 @@
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthorizedSiteIds, getCurrentSession, getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
+import { getAuthorizedSiteIds, getCurrentSession, getCurrentUser } from '@/lib/auth-checks';
 import { readBoundedRequestText } from '@/lib/oauth/bounded-body';
 import {
     createIntegrationToken,
     listUserOAuthGrantsForSite,
     MAX_ACTIVE_INTEGRATION_TOKENS_PER_SITE,
 } from '@/lib/oauth/oauth-repo';
+import { sharedIntegrations } from '@/lib/shared-home';
 import { observeRoute } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 
@@ -19,12 +20,15 @@ export const GET = observeRoute('/api/oauth/grants', async (request: NextRequest
     }
 
     const siteId = request.nextUrl.searchParams.get('siteId')?.trim() ?? '';
-    if (!siteId || !(await verifySiteAccess(siteId))) {
+    if (!siteId || !(await getAuthorizedSiteIds()).includes(siteId)) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: PRIVATE });
     }
 
-    const grants = await listUserOAuthGrantsForSite(user.id, siteId);
-    return NextResponse.json({ grants }, { status: 200, headers: PRIVATE });
+    const [grants, shared] = await Promise.all([
+        listUserOAuthGrantsForSite(user.id, siteId),
+        sharedIntegrations(siteId, user.id),
+    ]);
+    return NextResponse.json({ grants, shared }, { status: 200, headers: PRIVATE });
 });
 
 /**

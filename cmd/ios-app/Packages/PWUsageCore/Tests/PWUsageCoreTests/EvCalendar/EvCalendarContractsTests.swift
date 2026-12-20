@@ -4,6 +4,19 @@ import Testing
 
 @Suite("EV calendar API contracts")
 struct EvCalendarContractsTests {
+    @Test("Shared trips decode separately from editable calendar subscriptions")
+    func sharedTrips() throws {
+        let data = Data("""
+        {"subscriptions":[],"ignoredLocations":[],"shared":{"members":["Rae"],"integrations":["Calendar"],
+        "trips":[{"departure":"2030-01-01T10:00:00.000Z","vehicle":"Car","energy":3.5}]}}
+        """.utf8)
+        let response = try JSONDecoder().decode(EvCalendarSubscriptionsResponse.self, from: data)
+        let trip = try #require(response.shared?.trips.first)
+        #expect(trip.departureDate != nil)
+        #expect(trip.energy == 3.5)
+        #expect(response.subscriptions.isEmpty)
+    }
+
     @Test("The starter car keeps untagged events when another car joins")
     func starterCarIsDefault() {
         let cars = LoadProfileDefaults.defaultProfiles.filter { $0.kind == .car }

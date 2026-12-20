@@ -12,7 +12,7 @@ vi.mock('next/server', async importOriginal => ({
     ...(await importOriginal<typeof import('next/server')>()),
     after: (fn: () => Promise<void>) => void fn,
 }));
-vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: mocks.access }));
+vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: async () => ({ id: 'u1' }), verifySiteAccess: mocks.access }));
 vi.mock('@/lib/observability', () => ({
     observeRoute: (_name: string, handler: () => Promise<Response>) => () => handler(),
     setLogContext: vi.fn(),

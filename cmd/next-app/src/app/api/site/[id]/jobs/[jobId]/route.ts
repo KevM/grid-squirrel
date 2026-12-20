@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse, after } from 'next/server';
-import { verifySiteAccess } from '@/lib/auth-checks';
+import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import {
@@ -61,6 +61,7 @@ export function PATCH(req: NextRequest, context: { params: Promise<{ id: string;
             const job = await repo.update(siteId, jobId, patch);
             if (job.kind === 'car') {
                 await syncEvCalendarAfterJobChange({
+                    memberId: (await getCurrentUser())?.id,
                     siteId,
                     previousJob,
                     previousJobs: beforeJobs,
@@ -108,7 +109,7 @@ export function DELETE(req: NextRequest, context: { params: Promise<{ id: string
             const deletedCar = beforeJobs.find(j => j.id === jobId)?.kind === 'car';
             const jobs = await repo.delete(siteId, jobId);
             if (deletedCar) {
-                await syncEvCalendarAfterJobChange({ siteId, carCountDelta: true }).catch(() => undefined);
+                await syncEvCalendarAfterJobChange({ memberId: (await getCurrentUser())?.id, siteId, carCountDelta: true }).catch(() => undefined);
             }
             return json({ jobs }, 200);
         } catch (error) {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifySiteAccess } from '@/lib/auth-checks';
+import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
-import { getTransientMapStops } from '@/lib/ev-calendar/calendar-sync-service';
+import { defaultCalendarSyncDeps, getTransientMapStops } from '@/lib/ev-calendar/calendar-sync-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,11 +12,12 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
     return observeRoute('/api/site/[id]/ev-calendar/map-stops', async () => {
         const { id: siteId } = await context.params;
         setLogContext({ siteId });
-        if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+        const user = await getCurrentUser();
+        if (!user?.id || !(await getAuthorizedSiteIds()).includes(siteId)) return json({ error: 'Unauthorized' }, 401);
 
         const rawDate = req.nextUrl.searchParams.get('date');
         const date = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
-        const result = await getTransientMapStops(siteId, date);
+        const result = await getTransientMapStops(siteId, date, defaultCalendarSyncDeps(user.id));
         return json(result, 200);
     })(req);
 }

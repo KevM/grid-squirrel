@@ -14,7 +14,7 @@ import {
     type SolarForecastResult,
 } from '../solar-forecast-service';
 import { planVehicleCharges, type VehicleChargePlanDTO } from './charge-planner';
-import { syncSiteCalendars, type CalendarSyncDeps, type SiteCalendarSyncResult } from './calendar-sync-service';
+import { defaultCalendarSyncDeps, syncSiteCalendars, type CalendarSyncDeps, type SiteCalendarSyncResult } from './calendar-sync-service';
 import { EvCalendarRepo, type CalendarSubscription, type TripForecast } from './ev-calendar-repo';
 import { detectCompletedEvCharge, type DetectedEvChargePrompt } from './ev-charge-detection';
 import { resolveVehicleCurrentSoc, VehicleSocRepo, type VehicleCurrentSoc } from './vehicle-soc-repo';
@@ -61,6 +61,7 @@ export const EV_FORECAST_BILLING_OPTIONS = {
 } as const;
 
 export interface EvCalendarForecastOptions {
+    memberId?: string;
     now?: Date;
     syncIfStale?: boolean;
     /**
@@ -90,6 +91,7 @@ export interface EvCalendarForecastOptions {
     deps?: {
         siteRepo?: Pick<SiteRepo, 'getSite'>;
         jobsRepo?: Pick<SmartShiftJobsRepo, 'listOrSeed'>;
+        viewerRepo?: Pick<EvCalendarRepo, 'listSubscriptions'>;
         calendarRepo?: Pick<EvCalendarRepo, 'listSubscriptions' | 'listTripForecasts'>
             & Partial<Pick<EvCalendarRepo, 'pruneFinishedTrips' | 'vehicleUnavailability'>>;
         socRepo?: Pick<VehicleSocRepo, 'latestBySite' | 'getDismissedChargeEndedAt'>
@@ -205,7 +207,7 @@ export async function getEvCalendarForecastForSite(
     const jobsRepo = options.deps?.jobsRepo ?? new SmartShiftJobsRepo();
     const calendarRepo = options.deps?.calendarRepo ?? new EvCalendarRepo();
     const socRepo = options.deps?.socRepo ?? new VehicleSocRepo();
-    const syncFn = options.deps?.syncCalendars ?? ((id, deps, opts) => syncSiteCalendars(id, deps, opts));
+    const syncFn = options.deps?.syncCalendars ?? ((id, deps, opts) => syncSiteCalendars(id, deps ?? (options.memberId ? defaultCalendarSyncDeps(options.memberId) : undefined), opts));
     const readBilling = options.deps?.readBilling ?? readCurrentBilling;
     const loadPattern = options.deps?.loadPattern ?? loadHouseholdPatternForSite;
     const getForecast = options.deps?.getForecast ?? getSolarForecastForSite;
@@ -225,6 +227,9 @@ export async function getEvCalendarForecastForSite(
     const siteJson = site.json as { tariff_content_v2?: { currency?: string } } | null | undefined;
     const fallbackCurrencyCode = siteJson?.tariff_content_v2?.currency || 'USD';
 
+    // Plan against the home's aggregate demand. Only the viewer's calendars can
+    // trigger a fetch or contribute settings, sync status and troubleshooting.
+    const viewerRepo = options.deps?.viewerRepo ?? (options.memberId ? new EvCalendarRepo(undefined, undefined, options.memberId) : null);
     let subscriptions = initialSubscriptions;
     if (subscriptions.length === 0 && !includeChargeDetection) {
         return {
@@ -285,9 +290,10 @@ export async function getEvCalendarForecastForSite(
         };
     }
 
-    const needsStaleSync = options.syncIfStale !== false && shouldSyncSubscriptions(subscriptions, now, site.timezone);
+    let visible = viewerRepo ? await viewerRepo.listSubscriptions(siteId) : [];
+    const needsStaleSync = options.syncIfStale !== false && shouldSyncSubscriptions(visible, now, site.timezone);
     const shouldBlockForSync = Boolean(
-        options.forceSync || (needsStaleSync && (options.allowBlockingSync !== false || !options.scheduleBackground)),
+        (options.forceSync && visible.length > 0) || (needsStaleSync && (options.allowBlockingSync !== false || !options.scheduleBackground)),
     );
     const syncPending = Boolean(needsStaleSync && !shouldBlockForSync);
 
@@ -297,6 +303,7 @@ export async function getEvCalendarForecastForSite(
         try {
             syncResult = await syncFn(siteId, undefined, options.forceSync ? { force: true } : undefined);
             subscriptions = await calendarRepo.listSubscriptions(siteId);
+            visible = viewerRepo ? await viewerRepo.listSubscriptions(siteId) : [];
         } catch {
             syncFailed = true;
             // Transient sync failures still serve the latest cached forecast.
@@ -431,13 +438,14 @@ export async function getEvCalendarForecastForSite(
         }))
         : [];
 
-    const latestFetched = subscriptions
+    const visibleIds = new Set(visible.map(sub => sub.id));
+    const latestFetched = visible
         .map(s => s.lastFetchedAt)
         .filter((v): v is string => Boolean(v))
         .sort()
         .pop() ?? null;
-    const storedStatus = subscriptions.find(s => s.lastStatus && s.lastStatus !== 'ok' && s.lastStatus !== 'not_modified')?.lastStatus
-        ?? subscriptions[0]?.lastStatus
+    const storedStatus = visible.find(s => s.lastStatus && s.lastStatus !== 'ok' && s.lastStatus !== 'not_modified')?.lastStatus
+        ?? visible[0]?.lastStatus
         ?? null;
     const syncStatus = syncFailed ? 'sync_failed'
         : syncResult && syncResult.status !== 'ok' && syncResult.status !== 'not_modified'
@@ -445,10 +453,10 @@ export async function getEvCalendarForecastForSite(
     const calendarSummary = calendarFeedback({
         status: syncPending ? 'pending' : syncStatus,
         needsDefault: carJobs.length > 1 && !carJobs.some(job => job.carSettings?.isDefaultCalendarCar)
-            && subscriptions.some(sub => !sub.taggedOnly),
-        taggedOnly: subscriptions.every(sub => sub.taggedOnly),
+            && visible.some(sub => !sub.taggedOnly),
+        taggedOnly: visible.every(sub => sub.taggedOnly),
         multipleCars: carJobs.length > 1,
-        upcoming: trips.filter(trip => Date.parse(trip.endAt) > now.getTime()),
+        upcoming: trips.filter(trip => visibleIds.has(trip.subscriptionId) && Date.parse(trip.endAt) > now.getTime()),
         syncResult,
     });
 
@@ -457,10 +465,10 @@ export async function getEvCalendarForecastForSite(
         timeZone: site.timezone,
         currencyCode,
         hasCalendars: subscriptions.length > 0,
-        subscriptions,
+        subscriptions: visible,
         lastSyncedAt: latestFetched,
         syncStatus,
-        calendarSummary,
+        calendarSummary: visible.length ? calendarSummary : undefined,
         detectedCharge,
         vehicles,
         billSummary: summarizeBillImpact(vehicles, currencyCode),

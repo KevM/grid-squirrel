@@ -33,6 +33,7 @@ vi.mock('./ev-calendar-repo', () => ({
 }));
 
 vi.mock('./calendar-sync-service', () => ({
+    defaultCalendarSyncDeps: (id: string) => ({ memberId: id }),
     syncSiteCalendars: syncSiteCalendarsMock,
 }));
 
@@ -79,6 +80,7 @@ describe('syncEvCalendarAfterJobChange', () => {
         };
 
         await syncEvCalendarAfterJobChange({
+            memberId: "u1",
             siteId: 'site-1',
             previousJob: baseCar,
             updatedJob: updated,
@@ -100,13 +102,14 @@ describe('syncEvCalendarAfterJobChange', () => {
         };
 
         await syncEvCalendarAfterJobChange({
+            memberId: "u1",
             siteId: 'site-1',
             previousJob: baseCar,
             updatedJob: updated,
             patch: { carSettings: updated.carSettings },
         });
 
-        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('site-1', undefined, { force: true });
+        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('site-1', { memberId: 'u1' }, { force: true });
     });
 
     it('skips calendar sync when no subscriptions exist', async () => {
@@ -117,6 +120,7 @@ describe('syncEvCalendarAfterJobChange', () => {
         };
 
         await syncEvCalendarAfterJobChange({
+            memberId: "u1",
             siteId: 'site-1',
             previousJob: baseCar,
             updatedJob: updated,
@@ -151,6 +155,7 @@ describe('syncEvCalendarAfterJobChange', () => {
         };
 
         await syncEvCalendarAfterJobChange({
+            memberId: "u1",
             siteId: 'site-1',
             previousJob: previous,
             previousJobs: [previous, otherCar],
@@ -172,7 +177,7 @@ describe('syncEvCalendarAfterJobChange', () => {
             source: 'estimated_drift',
             confidence: 'estimated',
         }));
-        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('site-1', undefined, { force: true });
+        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('site-1', { memberId: 'u1' }, { force: true });
     });
 
     it('preserves negative unclampedSocPct across driving-settings boundary snapshots', async () => {
@@ -195,6 +200,7 @@ describe('syncEvCalendarAfterJobChange', () => {
         };
 
         await syncEvCalendarAfterJobChange({
+            memberId: "u1",
             siteId: 'site-1',
             previousJob: previous,
             previousJobs: [previous],

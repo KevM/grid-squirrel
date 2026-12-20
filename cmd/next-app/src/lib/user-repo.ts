@@ -1,3 +1,4 @@
+import { memberLabel, type MemberIdentity } from './member-identity';
 import { ActiveBatterySaverError, lockBatterySaverSites } from './battery-saver-guard';
 import type { TeslaAppId } from './tesla-apps';
 import { type TeslaConnectionState, isRefreshLeaseActive, requiresTeslaReconnect, TRANSIENT_BACKOFF_MS } from './tesla-refresh-outcome';
@@ -232,17 +233,24 @@ export class UserRepo {
         return usersWithSites;
     }
 
-    /** Emails of the people Tesla currently grants access to this shared site. */
+    async rememberMemberName(userId: string, name: string): Promise<void> {
+        await pool.query(
+            'UPDATE "User" SET display_name = $2 WHERE id = $1 AND display_name IS DISTINCT FROM $2',
+            [userId, name],
+        );
+    }
+
+    /** Display names and masked addresses for the shared home. */
     async getSiteMemberEmails(siteId: string): Promise<string[]> {
         if (!siteMembershipEnabled()) return [];
-        const { rows } = await pool.query<{ email: string }>(`
-            SELECT COALESCE(u.email, u.tesla_email) AS email
+        const { rows } = await pool.query<MemberIdentity>(`
+            SELECT u.display_name AS name, COALESCE(u.email, u.tesla_email) AS email
             FROM "User" u
             JOIN "SiteMember" m ON m.user_id = u.id
-            WHERE m.site_id = $1 AND COALESCE(u.email, u.tesla_email) IS NOT NULL
+            WHERE m.site_id = $1
             ORDER BY lower(COALESCE(u.email, u.tesla_email)), u.id
         `, [siteId]);
-        return rows.map(row => row.email);
+        return rows.map(memberLabel);
     }
 
     // === Commands ===

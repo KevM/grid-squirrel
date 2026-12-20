@@ -75,7 +75,12 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         await applyMigration(pool, '_add_trip_chain_override.sql');
         await applyMigration(pool, '_add_processed_calendar_trips.sql');
         await applyMigration(pool, '_vehicle_unavailable_until.sql');
-        repo = new EvCalendarRepo(pool, () => new Date('2026-12-06T00:00:00Z'));
+        await pool.query(`
+            ALTER TABLE "SiteIgnoredLocation" ADD COLUMN created_by_user_id text;
+            ALTER TABLE "SiteIgnoredLocation" DROP CONSTRAINT "SiteIgnoredLocation_site_id_normalized_location_hash_key";
+            CREATE UNIQUE INDEX ignored_place_owner ON "SiteIgnoredLocation"(site_id, created_by_user_id, normalized_location_hash);
+        `);
+        repo = new EvCalendarRepo(pool, () => new Date('2026-12-06T00:00:00Z'), 'u1');
         soc = new VehicleSocRepo(pool);
     });
 
@@ -283,14 +288,14 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         const office = await repo.addIgnoredLocation('s1', '1 Office Park, Suite 2', 'Office');
         await repo.addIgnoredLocation('s1', '1 office park suite 2', 'Work');
         expect(await repo.listIgnoredLocations('s1')).toEqual([{ id: office.id, label: 'Work', createdAt: office.createdAt }]);
-        expect((await repo.forecastBasis('s1')).ignoredLocationHashes).toEqual(new Set([locationHash('s1', '1 Office Park, Suite 2')]));
+        expect((await repo.forecastBasis('s1')).ignoredBySubscription?.get(id)).toEqual(new Set([locationHash('s1', '1 Office Park, Suite 2')]));
         const stored = await pool.query('SELECT * FROM "SiteIgnoredLocation"');
         expect(JSON.stringify(stored.rows)).not.toMatch(/office park/i);
 
         const [trip] = await replace('s1', id, [planned('e1', { locationHash: 'trip-loc' })]);
         expect(await repo.ignoreTripLocation('s1', trip.id, 'Gym')).toMatchObject({ label: 'Gym' });
         expect(await repo.ignoreTripLocation('s2', trip.id, 'Gym')).toBeNull();
-        expect((await repo.forecastBasis('s1')).ignoredLocationHashes.has('trip-loc')).toBe(true);
+        expect((await repo.forecastBasis('s1')).ignoredBySubscription?.get(id)?.has('trip-loc')).toBe(true);
         expect(await repo.removeIgnoredLocation('s1', office.id)).toBe(true);
         expect(await repo.listIgnoredLocations('s1')).toHaveLength(1);
     });

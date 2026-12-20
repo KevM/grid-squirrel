@@ -1,0 +1,45 @@
+import { pool } from './db';
+import { memberLabel, type MemberIdentity } from './member-identity';
+
+export async function sharedHome(siteId: string, memberId: string) {
+    const params = [siteId, memberId];
+    const [members, integrations, trips] = await Promise.all([
+        pool.query<MemberIdentity>(`
+            SELECT u.display_name AS name, COALESCE(u.email, u.tesla_email) AS email
+            FROM "SiteMember" m JOIN "User" u ON m.user_id = u.id
+            WHERE m.site_id = $1 AND m.user_id <> $2 ORDER BY m.joined_at, u.id`, params),
+        sharedIntegrations(siteId, memberId),
+        pool.query<{ departure: Date; vehicle: string; energy: number | null }>(`
+            SELECT t.depart_at AS departure, j.name AS vehicle, t.estimated_wall_kwh AS energy
+            FROM "SiteCalendarTripForecast" t
+            JOIN "SiteCalendarSubscription" s ON s.site_id = t.site_id AND s.id = t.subscription_id
+            JOIN "SiteLoadProfile" j ON j.site_id = t.site_id AND j.id = t.vehicle_job_id
+            WHERE t.site_id = $1 AND s.created_by_user_id <> $2 AND t.end_at > now()
+              AND t.depart_at > now() AND NOT t.excluded AND t.skip_reason IS NULL
+            ORDER BY t.depart_at`, params),
+    ]);
+    return {
+        members: members.rows.map(memberLabel),
+        integrations,
+        trips: trips.rows.map(row => ({
+            departure: row.departure.toISOString(),
+            vehicle: row.vehicle,
+            energy: row.energy === null ? null : Number(row.energy),
+        })),
+    };
+}
+
+export async function sharedIntegrations(siteId: string, memberId: string) {
+    const result = await pool.query<{ label: string }>(`
+            SELECT 'Calendar' AS label FROM "SiteCalendarSubscription"
+            WHERE site_id = $1 AND created_by_user_id <> $2
+            UNION SELECT 'TRMNL' FROM "TrmnlInstallation"
+            WHERE site_id = $1 AND installed_by_user_id <> $2 AND uuid IS NOT NULL
+            UNION SELECT CASE WHEN g.kind = 'token' THEN 'Integration token' ELSE g.client_name END
+            FROM "OAuthGrantSite" gs JOIN "OAuthGrant" g ON g.id = gs.grant_id
+            JOIN "User" u ON u.id = g.user_id
+            WHERE gs.site_id = $1 AND g.user_id <> $2 AND g.revoked_at IS NULL
+              AND g.max_expires_at > now() AND g.session_version = u.session_version
+            ORDER BY label`, [siteId, memberId]);
+    return result.rows.map(row => row.label);
+}

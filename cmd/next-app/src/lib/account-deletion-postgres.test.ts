@@ -48,6 +48,7 @@ const OTHER_TABLES = `
     ADD COLUMN IF NOT EXISTS auth_status text,
     ADD COLUMN IF NOT EXISTS email text,
     ADD COLUMN IF NOT EXISTS tesla_email text,
+    ADD COLUMN IF NOT EXISTS display_name text,
     ADD COLUMN IF NOT EXISTS tesla_refresh_state text DEFAULT 'ready';
   ALTER TABLE "Site"
     ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT 'Home',
@@ -192,7 +193,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
 
       const overview = await new AccountDeletionRepo().getSitesForDeletion('member-1');
       expect(overview).toEqual([
-        { id: 'site-shared', name: 'Shared Home', shared: true, hasOtherUsableMember: true, otherMembers: ['two@example.com'], activeHoldOriginalReserve: null },
+        { id: 'site-shared', name: 'Shared Home', shared: true, hasOtherUsableMember: true, otherMembers: ['t***@e***'], activeHoldOriginalReserve: null },
       ]);
 
       // The surviving calendar was parsed today, so a sync would otherwise get a 304 and keep its old plan.

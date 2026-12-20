@@ -9,6 +9,7 @@ const mockCreateToken = vi.fn();
 const mockAuthorizedSiteIds = vi.fn();
 
 vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
+vi.mock('@/lib/shared-home', () => ({ sharedIntegrations: async () => ['Calendar'] }));
 vi.mock('@/lib/auth-checks', () => ({
     getCurrentUser: () => mockGetCurrentUser(),
     getCurrentSession: () => mockGetCurrentSession(),
@@ -31,6 +32,7 @@ describe('GET /api/oauth/grants', () => {
         vi.clearAllMocks();
         mockGetCurrentUser.mockResolvedValue({ id: 'user-1' });
         mockVerifySiteAccess.mockResolvedValue(true);
+        mockAuthorizedSiteIds.mockResolvedValue(['site-1']);
         mockListGrants.mockResolvedValue([]);
     });
 

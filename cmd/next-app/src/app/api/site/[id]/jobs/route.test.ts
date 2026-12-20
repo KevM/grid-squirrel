@@ -25,7 +25,7 @@ const {
     syncHookMock: vi.fn(),
 }));
 
-vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: verifySiteAccessMock }));
+vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: async () => ({ id: "u1" }), verifySiteAccess: verifySiteAccessMock }));
 vi.mock('@/lib/request-security', () => ({ isCrossOriginRequest: isCrossOriginMock }));
 vi.mock('@/lib/ev-calendar/job-sync-hook', () => ({ syncEvCalendarAfterJobChange: syncHookMock }));
 vi.mock('@/lib/smart-shift-jobs-repo', async () => {

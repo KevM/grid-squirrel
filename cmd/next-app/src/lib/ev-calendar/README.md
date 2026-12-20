@@ -7,7 +7,7 @@ The [emergency calendar switch](../../../../../docs/operations/incident-response
 
 ## Pipeline
 
-`calendar-sync-service.ts` syncs all of a site's calendars together (`syncSiteCalendars`), with
+`calendar-sync-service.ts` syncs the connecting member’s calendars together (`syncSiteCalendars`), with
 injected dependencies:
 
 1. **Fetch** (`ics-fetch.ts`): `webcal://` → `https://`, HTTPS only, no embedded credentials, every
@@ -38,7 +38,7 @@ injected dependencies:
    Web and iOS show this summary across all cars, counting unfinished, included, routable trips.
    Declined: owner email(s) are passed to `attributeTrips` so the calendar owner's `ATTENDEE`
    line decides when present (falling back to all-declined otherwise).
-5. **Chain** (`trip-chainer.ts`): per car and site-local day, across all of the site's calendars,
+5. **Chain** (`trip-chainer.ts`): per car and site-local day, across the member’s calendars,
    Home → events → Home. Two events chain (A → B) when the gap is under 90 minutes or shorter than driving home and back; otherwise
    A → Home → B. Events whose home round trip exceeds their calendar's driving limit are kept with
    `over_driving_limit`; unresolvable places with `location_not_found`. Wall kWh =
@@ -72,9 +72,11 @@ injected dependencies:
 
 Plan edits (excluding a trip, ignoring a place, changing or deleting a calendar, and account
 deletion removing a user's calendars from a shared site) lock the site's
-calendar rows, so they serialize with the replacement, and clear every calendar's
-`last_parsed_at`: the next sync re-reads all of them (no 304) and re-chains the site, so no trip
-stays routed around a stop that changed. Car settings live on Smart Shift jobs; after changing a
+calendar rows so they serialize with replacement. Member edits invalidate only that member’s
+calendars. Personal trip rows, ignored places, map stops and calendar settings stay with the
+connecting member. The subscriptions endpoint also returns a read-only household summary.
+Other members see only future departures, vehicle names and estimated energy. Shared charging
+plans still account for all vehicles’ energy requirements. Car settings live on Smart Shift jobs; after changing a
 car's efficiency or tags, sync with `{ force: true }`.
 
 The first sync of each site-local day ignores the validators (the window moved); later syncs that

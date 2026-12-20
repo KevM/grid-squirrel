@@ -184,6 +184,7 @@ describe('POST /api/trmnl/setup', () => {
         });
         mocks.getInstallationByUuid.mockResolvedValue({
             id: 10,
+            installed_by_user_id: 'installer-1',
             uuid: 'uuid-from-token',
             site_id: 'site-1'
         });

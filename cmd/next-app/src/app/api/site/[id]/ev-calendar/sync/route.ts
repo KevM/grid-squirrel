@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from 'next/server';
-import { verifySiteAccess } from '@/lib/auth-checks';
+import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { getEvCalendarForecastForSite } from '@/lib/ev-calendar/ev-calendar-forecast-service';
@@ -15,7 +15,8 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
 
         const { id: siteId } = await context.params;
         setLogContext({ siteId });
-        if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+        const user = await getCurrentUser();
+        if (!user?.id || !(await getAuthorizedSiteIds()).includes(siteId)) return json({ error: 'Unauthorized' }, 401);
 
         const body = (await req.json().catch(() => ({}))) as { force?: unknown } | null;
         const force = Boolean(body && typeof body === 'object' && body.force === true);
@@ -23,6 +24,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
         const forecast = await getEvCalendarForecastForSite(siteId, {
             syncIfStale: true,
             forceSync: force,
+            memberId: user.id,
             scheduleBackground: fn => {
                 try { after(fn); } catch { /* Outside request lifecycle */ }
             },

@@ -49,7 +49,12 @@ public struct EvCalendarSubscriptionsResponse: Codable, Equatable, Sendable {
     public let subscriptions: [EvCalendarSubscription]
     public let ignoredLocations: [EvIgnoredLocation]
 
-    public init(subscriptions: [EvCalendarSubscription], ignoredLocations: [EvIgnoredLocation]) {
+    public let shared: SharedHomeSummary?
+
+    public init(
+        subscriptions: [EvCalendarSubscription], ignoredLocations: [EvIgnoredLocation], shared: SharedHomeSummary? = nil
+    ) {
+        self.shared = shared
         self.subscriptions = subscriptions
         self.ignoredLocations = ignoredLocations
     }
