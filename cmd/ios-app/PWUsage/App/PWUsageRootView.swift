@@ -95,6 +95,9 @@ struct PWUsageRootView: View {
                 actionTitle: "Sign out",
                 action: { Task { await model.signOut() } }
             )
+            .safeAreaInset(edge: .bottom) {
+                if !model.isDemo { DeleteAccountButton() }
+            }
         case .unavailable:
             errorState
         case let .accountGate(gate):

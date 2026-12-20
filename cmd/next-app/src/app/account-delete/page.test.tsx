@@ -4,13 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
     getCurrentUser: vi.fn(),
     getSites: vi.fn(),
+    details: vi.fn(),
     reauth: vi.fn(),
     redirect: vi.fn((url: string) => { throw new Error(`redirect:${url}`); }),
 }));
 
 vi.mock('@/lib/user-repo', () => ({
     UserRepo: class {
-        async getConnectionClient() { return 'tesla:gridsquirrel'; }
+        getAccountDetails = mocks.details;
     },
 }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
@@ -28,6 +29,7 @@ describe('/account-delete', () => {
         vi.clearAllMocks();
         mocks.reauth.mockImplementation(async (options?: { requireTesla?: boolean }) => options?.requireTesla === false ? null : 'tesla-reconnect');
         mocks.getCurrentUser.mockResolvedValue({ id: 'user-1' });
+        mocks.details.mockResolvedValue({ email: 'browser@example.com', connection_client: 'tesla:gridsquirrel' });
         mocks.getSites.mockResolvedValue([
             { id: 's1', name: 'Lake House', shared: false, otherMembers: [], batterySaverReserve: null, restoredOnLeave: true },
         ]);
@@ -51,6 +53,22 @@ describe('/account-delete', () => {
         mocks.getCurrentUser.mockResolvedValue(null);
         const tree = await AccountDeletePage();
         expect(tree).toMatchObject({ type: SignInRequired, props: { reason: 'session-expired', callbackPath: '/account-delete' } });
+    });
+
+    it('identifies the browser account before confirmation and explains data retention', async () => {
+        const html = await render();
+        expect(html).toContain('browser@example.com');
+        expect(html.indexOf('browser@example.com')).toBeLessThan(html.indexOf('account-delete-confirmation'));
+        expect(html).toContain('different account');
+        expect(html).toContain('Offline devices');
+        expect(html).toContain('calendars you added');
+        expect(html).toContain('Connected apps');
+        expect(html).not.toContain('next time it opens');
+    });
+
+    it('uses the Tesla email for legacy accounts', async () => {
+        mocks.details.mockResolvedValue({ tesla_email: 'legacy@example.com' });
+        expect(await render()).toContain('legacy@example.com');
     });
 
     it('stays out of search results', () => {

@@ -1,3 +1,4 @@
+import { DeletionDataNotice } from './deletion-data-notice';
 import type { Metadata } from 'next';
 import { AccountDeleteForm } from '@/components/account/AccountDeleteForm';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
@@ -28,10 +29,12 @@ export default observePage('/account-delete', async function AccountDeletePage()
     const user = await getCurrentUser();
     if (!user) return <SignInRequired reason="session-expired" callbackPath="/account-delete" />;
 
-    const [sites, connectionClient] = await Promise.all([
+    const [sites, account] = await Promise.all([
         getAccountDeletionSites(user.id),
-        new UserRepo().getConnectionClient(user.id),
+        new UserRepo().getAccountDetails(user.id),
     ]);
+    if (!account) return <SignInRequired reason="session-expired" callbackPath="/account-delete" />;
+    const email = account.email?.trim() || account.tesla_email?.trim();
     const soleSites = sites.filter(site => !site.shared);
     const sharedSites = sites.filter(site => site.shared);
     const batterySaverSites = sites.filter(site => site.batterySaverReserve !== null);
@@ -51,6 +54,13 @@ export default observePage('/account-delete', async function AccountDeletePage()
                 className="mb-6"
             />
             <div className="space-y-6">
+                <Alert variant="warning">
+                    <AlertTitle>{email ? <>Signed in as <bdi className="break-all">{email}</bdi></> : 'Check your browser account'}</AlertTitle>
+                    <AlertDescription>
+                        Deletion applies to the account signed in here. Your iPhone may be using a different account.
+                        If you’re unsure, cancel and sign in to the account you want to delete.
+                    </AlertDescription>
+                </Alert>
                 {batterySaverSites.map(site => (
                     <Alert key={site.id} variant="warning">
                         <AlertTitle>Battery Saver is on for {site.name}</AlertTitle>
@@ -86,16 +96,16 @@ export default observePage('/account-delete', async function AccountDeletePage()
                         </>
                     )}
                 </SectionCard>
-                <SectionCard title="What deleting does not change" bodyClassName="space-y-4 text-sm">
+                <SectionCard title="Your data and connected apps" bodyClassName="space-y-4 text-sm">
                     <p>Your Powerwall and your Tesla account keep working as they do now.</p>
                     <p>Backups can keep deleted data for up to about 8 weeks, until they expire. Service logs can keep technical details until they expire.</p>
-                    <p>If you use the iPhone app, its saved data clears the next time it opens. Any solar layout saved to your private iCloud stays there until you remove it in your iPhone&apos;s iCloud settings.</p>
+                    <DeletionDataNotice />
                     <p>If you use TRMNL, remove the Grid Squirrel plugin in TRMNL. It stops receiving data once your account is deleted.</p>
-                    <p>Signing in with Tesla later creates a new, empty Grid Squirrel account.</p>
+                    <p>Creating a new account later won’t restore deleted history.</p>
                 </SectionCard>
                 <SectionCard title="Confirm">
                     <AccountDeleteForm
-                        teslaApp={parseTeslaAppId(connectionClient)}
+                        teslaApp={parseTeslaAppId(account.connection_client)}
                         sharedSites={sharedSites.map(({ id, name, otherMembers }) => ({ id, name, otherMembers }))}
                     />
                 </SectionCard>

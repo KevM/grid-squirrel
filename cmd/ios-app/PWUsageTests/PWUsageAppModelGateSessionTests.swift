@@ -102,6 +102,58 @@ extension PWUsageAppModelTests {
         #expect(cache.snapshot.sites.isEmpty)
     }
 
+    @Test("Returning from deletion offline keeps the dashboard until the session is rejected")
+    func deletionCheckRetriesAfterOfflineReturn() async throws {
+        let accounts = AccountsAPIGateFake([nil])
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeSessionModel(api: api, accounts: accounts)
+        await model.bootstrap()
+        model.awaitingDeletionCheck = true
+        api.sitesError = URLError(.notConnectedToInternet)
+        await model.refreshGateAfterForeground()
+        #expect(model.awaitingDeletionCheck)
+        #expect(model.screenState == .signedIn)
+        #expect(api.cookieClearCount == 0)
+
+        api.sitesError = PWUsageAPIError.signInRequired
+        await model.refreshGateAfterForeground()
+        #expect(!model.awaitingDeletionCheck)
+        #expect(model.screenState == .signedOut)
+        #expect(model.sites.isEmpty)
+        #expect(model.accountScopeID == nil)
+        #expect(api.cookieClearCount == 1)
+    }
+
+    @Test("A late deletion check cannot invalidate a replacement session")
+    func staleDeletionCheckIsIgnored() async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeSessionModel(api: api, accounts: AccountsAPIGateFake([nil]))
+        await model.bootstrap()
+        model.awaitingDeletionCheck = true
+        api.holdSites = true
+        let count = api.siteFetchCount
+        let check = Task { await model.refreshGateAfterForeground() }
+        try await waitUntil { api.siteFetchCount > count }
+        _ = model.claimSiteInstall()
+        api.sitesError = PWUsageAPIError.signInRequired
+        api.resumeSites()
+        await check.value
+        #expect(model.screenState == .signedIn)
+        #expect(api.cookieClearCount == 0)
+    }
+
+    @Test("Returning without deleting keeps the session")
+    func cancelledDeletionPreservesSession() async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeSessionModel(api: api, accounts: AccountsAPIGateFake([nil]))
+        await model.bootstrap()
+        model.awaitingDeletionCheck = true
+        await model.refreshGateAfterForeground()
+        #expect(!model.awaitingDeletionCheck)
+        #expect(model.screenState == .signedIn)
+        #expect(api.cookieClearCount == 0)
+    }
+
     @Test("A sign-in gate on foreground ends the local session")
     func foregroundSignInGateInvalidates() async throws {
         let accounts = AccountsAPIGateFake([Self.accountsOn(.ready)])

@@ -18,6 +18,8 @@ struct ConfirmEmailView: View {
             subtitle: "Confirm an email address to keep using \(Brand.name). We'll send you a code."
         ) {
             EmailCodeView(model: model, emailButtonTitle: "Send code")
+            DeleteAccountButton()
+                .disabled(isSigningOut)
             Button("Sign out", action: onSignOut)
                 .frame(minHeight: 44)
                 .disabled(isSigningOut)
