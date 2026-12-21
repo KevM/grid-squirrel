@@ -1,6 +1,13 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { del, list } from '@vercel/blob';
 import { backupKind } from './db-backup-kinds';
+
+class PruneFailure extends Error {
+    constructor(message: string, readonly retryable = false) {
+        super(message);
+    }
+}
 
 export type StoredBackup = { pathname: string; url: string; uploadedAt: Date };
 type ListPage = { blobs: StoredBackup[]; hasMore: boolean; cursor?: string };
@@ -48,7 +55,7 @@ function backupsIn(blobs: StoredBackup[], folder: string, nowMs?: number): Store
         for (const backup of candidates) {
             const uploaded = backup.uploadedAt.getTime();
             if (!Number.isFinite(uploaded) || uploaded > nowMs) {
-                throw new Error('Invalid or future backup timestamp; refusing to prune');
+                throw new PruneFailure('Invalid or future backup timestamp', true);
             }
         }
     }
@@ -65,6 +72,7 @@ export async function pruneBackups(options: {
     kind: string;
     token: string | undefined;
     now?: Date;
+    expectedFilename?: string;
     keep?: number;
     keepWeekly?: number;
     freshWithinHours?: number;
@@ -79,42 +87,84 @@ export async function pruneBackups(options: {
     if (!Number.isInteger(keep) || keep < 1) throw new Error('Retention must keep at least one backup');
     const listBlobs: ListBlobs = options.listBlobs ?? ((listOptions) => list(listOptions));
     const deleteBlobs: DeleteBlobs = options.deleteBlobs ?? ((urls, deleteOptions) => del(urls, deleteOptions));
-    const nowMs = (options.now ?? new Date()).getTime();
+    const reference = options.now?.getTime();
     const freshWithinHours = options.freshWithinHours ?? 6;
 
-    if (!Number.isFinite(nowMs) || !Number.isFinite(freshWithinHours) || freshWithinHours < 0) {
+    if ((reference !== undefined && !Number.isFinite(reference)) || !Number.isFinite(freshWithinHours) || freshWithinHours < 0) {
         throw new Error('Invalid reference timestamp or freshness window; refusing to prune');
     }
 
     const blobs: StoredBackup[] = [];
+    const seen = new Set<string>();
     let cursor: string | undefined;
-    do {
-        const page = await listBlobs({ prefix: config.folder, token, cursor });
+    while (true) {
+        let page: ListPage;
+        try {
+            page = await listBlobs({ prefix: config.folder, token, cursor });
+        } catch {
+            throw new PruneFailure('Backup listing failed', true);
+        }
         blobs.push(...page.blobs);
-        if (page.hasMore && !page.cursor) throw new Error('Backup listing reported more pages without a cursor');
-        cursor = page.hasMore ? page.cursor : undefined;
-    } while (cursor);
+        if (!page.hasMore) break;
+        if (!page.cursor || seen.has(page.cursor)) throw new PruneFailure('Incomplete backup listing', true);
+        cursor = page.cursor;
+        seen.add(cursor);
+    }
 
+    // A concurrent upload may have landed while the listing was in progress.
+    const nowMs = reference ?? Date.now();
+    if (!Number.isFinite(nowMs)) throw new PruneFailure('Invalid reference clock');
     const backups = backupsIn(blobs, config.folder, nowMs);
-    if (backups.length === 0) throw new Error(`No backups found in ${config.folder}; refusing to prune`);
+    if (options.expectedFilename !== undefined
+        && !backups.some(blob => blob.pathname === config.folder + options.expectedFilename)) {
+        throw new PruneFailure('Current upload not visible', true);
+    }
+    if (backups.length === 0) throw new PruneFailure('No backups found', true);
     const newestAgeHours = (nowMs - backups[0].uploadedAt.getTime()) / 3_600_000;
     if (newestAgeHours > freshWithinHours) {
-        throw new Error(`The newest backup in ${config.folder} is ${Math.round(newestAgeHours)} hours old; refusing to prune without a fresh backup`);
+        throw new PruneFailure('The newest backup is stale', true);
     }
 
     const expired = selectExpiredBackups(backups, config.folder, keep, keepWeekly);
-    if (expired.length > 0) await deleteBlobs(expired.map((blob) => blob.url), { token });
+    if (expired.length > 0) {
+        try {
+            await deleteBlobs(expired.map((blob) => blob.url), { token });
+        } catch {
+            throw new PruneFailure('Backup deletion failed');
+        }
+    }
     return expired.map((blob) => blob.pathname);
 }
 
+// Retry only read-side failures. Each attempt rebuilds the entire listing and
+// applies the same strict timestamp checks before it can issue a deletion.
+export async function pruneAfterUpload(options: Parameters<typeof pruneBackups>[0] & {
+    expectedFilename: string;
+    wait?: (ms: number) => Promise<void>;
+}): Promise<string[]> {
+    if (!options.expectedFilename) throw new PruneFailure('Missing upload filename');
+    const wait = options.wait ?? delay;
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await pruneBackups(options);
+        } catch (error) {
+            if (!(error instanceof PruneFailure) || !error.retryable || attempt >= 2) throw error;
+            await wait(attempt === 0 ? 2000 : 5000);
+        }
+    }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-    pruneBackups({ kind: process.argv[2] ?? '', token: process.env.BACKUP_BLOB_READ_WRITE_TOKEN })
+    pruneAfterUpload({
+        kind: process.argv[2] ?? '',
+        token: process.env.BACKUP_BLOB_READ_WRITE_TOKEN,
+        expectedFilename: process.argv[3] ?? '',
+    })
         .then((deleted) => {
-            console.log(deleted.length === 0 ? 'No backups past retention' : `Deleted ${deleted.length} expired backups:`);
-            for (const pathname of deleted) console.log(`  ${pathname}`);
+            console.log(`Expired backups removed: ${deleted.length}`);
         })
-        .catch(() => {
-            console.error('Backup pruning failed');
+        .catch((error: unknown) => {
+            console.error('Backup pruning failed:', error instanceof PruneFailure ? error.message : 'Unexpected failure');
             process.exitCode = 1;
         });
 }

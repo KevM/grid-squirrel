@@ -77,7 +77,10 @@ transfer. See the [post-migration validation](plans/2026-10-27-backup-validation
   upload, and `db-backup-retention.ts` also refuses to delete anything unless the
   folder's newest backup is at most 6 hours old. An invalid reference clock or
   any invalid or future upload timestamp among that folder's backup ZIPs blocks
-  pruning. Upload freshness does not establish the recoverable transaction time.
+  pruning. The workflow requires the current upload in the listing. On a
+  listing or freshness failure it starts over after 2 seconds and then 5 seconds,
+  checking every page each time. It never retries a failed deletion automatically.
+  Upload freshness does not establish the recoverable transaction time.
 - **Restores only into an empty database.** `restore-db-backup.sh` refuses any
   target with tables in its `public` schema, so it cannot overwrite production or
   dev. It loads everything in one transaction: a failure leaves the target empty.
