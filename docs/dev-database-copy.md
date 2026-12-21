@@ -1,8 +1,10 @@
 # Development data and migration checks
 
-[Decision 11](privacy/owner-decisions.md) separates live beta, imported history and temporary migration checks. PRs now rehearse migrations in a disposable database on the runner. The required check retains its historical name, `Verify Migrations (Prod -> Dev)`, for branch protection. It never refreshes beta or copies production data. The shared queue serializes verification and Dev provisioning during rollout. Rerun cancelled checks on the current head. Never add migration scope to beta.
+## Pull request verification
 
-The [migration runner](../cmd/next-app/scripts/test-dev-migrations.sh) applies ordered SQL to an empty private PostgreSQL cluster and scrubs it. Inert cron and Vault stand-ins exercise scheduling SQL without network extensions or job execution. Separate synthetic fixtures cover earlier schemas and protected fields. This cannot establish production data compatibility, real extension behavior or preview schema readiness. Before a preview needs a new schema, verify the target schema separately. A production-derived rehearsal still requires an approved isolated target and the controls below.
+[Decision 11](privacy/owner-decisions.md) separates live beta, imported history and temporary migration checks. PRs now rehearse migrations in a disposable database on the runner. The required check retains its historical name, `Verify Migrations (Prod -> Dev)`, for branch protection. It never refreshes beta or copies production data. Each PR runs independently. Applying the `preview` label requests a deployment without updating the shared Dev schema. Rerun cancelled checks on the current head. Never add migration scope to beta.
+
+The [migration runner](../cmd/next-app/scripts/test-dev-migrations.sh) applies ordered SQL to an empty private PostgreSQL cluster and scrubs it. Inert cron and Vault stand-ins exercise scheduling SQL without network extensions or job execution. Separate synthetic fixtures cover earlier schemas and protected fields. These tests cannot establish production data compatibility, real extension behavior or preview schema readiness. Before a preview needs a new schema, verify the target schema separately. A production-derived rehearsal still requires an approved isolated target and the controls below.
 
 These are offline safeguards. No deployed isolation, cleanup, authorization continuity or historical anonymization has been verified. All readings and derived files remain protected.
 

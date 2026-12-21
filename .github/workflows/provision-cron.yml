@@ -16,11 +16,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: cron-${{ inputs.target }}
-    # Serialize Dev provisioning with the migration queue during the transition.
-    concurrency:
-      group: ${{ inputs.target == 'dev' && 'pwusage-shared-dev' || 'provision-cron-production' }}
-      cancel-in-progress: false
-      queue: max
+    concurrency: provision-cron-${{ inputs.target }}
     defaults:
       run:
         working-directory: cmd/next-app

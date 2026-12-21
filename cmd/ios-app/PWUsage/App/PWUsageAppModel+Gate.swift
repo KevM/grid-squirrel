@@ -135,7 +135,11 @@ extension PWUsageAppModel {
     func refreshGateAfterForeground() async {
         let result = await readGate()
         guard !isDemo, !isSigningOut, result != .superseded else { return }
-        if sessionVerified || coordinator != nil, !isGated, siteRequestCount == 0 {
+        // Until a new install claims this generation, any outstanding site requests
+        // predate the revocation and cannot restore the discarded dashboard.
+        let resumeBootstrap = revokedHomeGeneration == siteInstallGeneration && screenState == .bootstrapping
+        let refreshDashboard = (sessionVerified || coordinator != nil) && siteRequestCount == 0
+        if !isGated, resumeBootstrap || refreshDashboard {
             if case .applied(reloadedSites: true) = result { return }
             await reloadSitesAfterSignIn()
             if sessionVerified { awaitingDeletionCheck = false }

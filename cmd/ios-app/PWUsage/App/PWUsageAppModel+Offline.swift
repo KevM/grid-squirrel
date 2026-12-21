@@ -73,6 +73,7 @@ extension PWUsageAppModel {
         guard !isDemo else { return }
         screenState = .bootstrapping
         teardownCoordinator()
+        revokedHomeGeneration = siteInstallGeneration
         coordinator = nil
         sites = []
         selectedSiteID = nil

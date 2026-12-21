@@ -7,7 +7,7 @@ export interface ArchiveObjectStore {
   getRange(key: string, offset: number, length: number): Promise<Buffer>;
   head(key: string): Promise<{ size: number } | null>;
   /** All keys under `prefix`. */
-  list(prefix: string): AsyncIterable<string>;
+  list(prefix: string, options?: { requireErasureEvidence: boolean }): AsyncIterable<string>;
   delete(key: string): Promise<void>;
   /** A presigned GET for one key, valid `expiresInSeconds` (at most MAX_SIGNED_URL_SECONDS). Signing does no I/O. */
   signedGetUrl(key: string, expiresInSeconds: number): Promise<string>;

@@ -11,6 +11,7 @@ on:
       - 'cmd/ios-app/Packages/PWUsageCore/Sources/**'
       - '!.github/workflows/ios.yml'
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - '**'
       - '!cmd/ios-app/**'
@@ -22,15 +23,16 @@ permissions:
   contents: read
   pull-requests: read
 
-# A newer PR push may replace a pending run, never interrupt a running verification.
-# Keep same-PR previews in sequence so an older run cannot deploy after its successor.
+# Cancel obsolete PR checks without interrupting production migrations/deploys.
 # Non-PR runs have independent groups, so queued production runs also survive.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: false
+  # Unrelated label events must never cancel the PR's active checks.
+  group: ${{ github.workflow }}-${{ github.event.action == 'labeled' && github.event.label.name != 'preview' && github.run_id || github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scope:
+    if: github.event.action != 'labeled' || github.event.label.name == 'preview'
     name: Classify Changes and Prepare Wasm
     runs-on: ubuntu-latest
     outputs:
@@ -226,7 +228,7 @@ jobs:
 
   test:
     name: Run Tests
-    if: always()
+    if: always() && needs.scope.result != 'skipped'
     needs: [scope, lint, test-suite, postgres-tests]
     runs-on: ubuntu-latest
     steps:
@@ -385,7 +387,9 @@ jobs:
 
   check-db-changes:
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: |
+      (github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview')) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
     outputs:
       migrations: ${{ steps.filter.outputs.migrations }}
       dev_copy: ${{ steps.filter.outputs.dev_copy }}
@@ -396,7 +400,7 @@ jobs:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
-          # Copy safeguards require rehearsal but never trigger production migrations.
+          # Rehearse copy safeguards independently of production migration triggers.
           filters: |
             # Positive scope: root docs, agent settings and iOS tooling do not
             # change the deployed app. Keep the entire app tree, including SQL.
@@ -408,26 +412,20 @@ jobs:
             migrations:
               - 'cmd/next-app/db-migrations/**'
               - 'cmd/next-app/supabase/migrations/**'
+            # Every dev-copy script is named *-dev-* (a glob, so no other job names them).
             dev_copy:
               - 'cmd/next-app/scripts/*-dev-*'
               - 'cmd/next-app/scripts/dev-copy-policy/**'
               - 'cmd/next-app/scripts/assert-migration-copy.sql'
-              - '.github/workflows/ci.yml'
               - '.github/workflows/dev-concurrency.test.mjs'
-              - '.github/workflows/provision-cron.yml'
+              - '.github/prepare-test-postgres.sh'
+              - '.github/workflows/ci.yml'
 
   verify-db:
     name: Rehearse migrations on disposable PostgreSQL
-    # Keep the shared queue during rollout alongside legacy writers and Dev provisioning.
-    concurrency:
-      group: pwusage-shared-dev
-      cancel-in-progress: false
-      queue: max
     needs: [test, build, check-db-changes]
     if: |
       github.event_name == 'pull_request' &&
-      github.event.pull_request.user.login != 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
       (needs.check-db-changes.outputs.migrations == 'true' || needs.check-db-changes.outputs.dev_copy == 'true')
     runs-on: ubuntu-latest
     defaults:
@@ -444,20 +442,20 @@ jobs:
       - *pg-cache
       - name: Prepare PostgreSQL tools
         run: bash ../../.github/prepare-test-postgres.sh
-      - name: Exercise queue, copy policy and isolated migrations
+      - name: Exercise workflow checks, copy policy and isolated migrations
         run: |
           export PATH="$TEST_PG_BIN:$PATH"
           node --test ../../.github/workflows/dev-concurrency.test.mjs scripts/dev-copy-policy/checks.mts
           bash scripts/dev-copy-policy/check-scrub.sh
           bash scripts/test-dev-migrations.sh
 
-  # Keep the required check outside the queue so cancellation cannot look like
+  # Keep the required check separate from the worker so cancellation cannot look like
   # a successful skip. Only an explicit negative for both paths permits a skip.
   verify-db-result:
     # Retain the existing branch protection check name during the transition.
     name: Verify Migrations (Prod -> Dev)
     needs: [check-db-changes, verify-db]
-    if: always() && github.event_name == 'pull_request'
+    if: always() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview')
     runs-on: ubuntu-latest
     steps:
       - name: Require the expected verification outcome
@@ -477,15 +475,20 @@ jobs:
     name: Deploy to Vercel (Preview)
     needs: [test, build, verify-db-result, check-db-changes, scope]
     if: |
-      github.event_name == 'pull_request' && 
+      github.event_name == 'pull_request' &&
+      contains(github.event.pull_request.labels.*.name, 'preview') &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      always() && 
-      needs.test.result == 'success' && 
-      needs.build.result == 'success' && 
+      !cancelled() &&
+      needs.test.result == 'success' &&
+      needs.build.result == 'success' &&
       needs.check-db-changes.outputs.web == 'true' &&
       needs.check-db-changes.result == 'success' &&
       needs.verify-db-result.result == 'success'
+    # Both beta hostnames move together. Don't interrupt another PR mid-update.
+    concurrency:
+      group: vercel-preview-beta
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -498,7 +501,20 @@ jobs:
         with:
           node-version: '24'
       - run: test -s cmd/next-app/wasm/pwusage-core.wasm
+      # The event payload can be stale after checks, queueing, or a manual rerun.
+      - name: Check preview is still requested for this commit
+        id: request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          requested=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
+            jq -r '.state == "open" and .head.sha == env.HEAD_SHA and any(.labels[]; (.name | ascii_downcase) == "preview")')
+          echo "requested=$requested" >> "$GITHUB_OUTPUT"
       - name: Deploy to Vercel
+        if: steps.request.outputs.requested == 'true'
         id: deploy_preview
         uses: amondnet/vercel-action@de09aeac2ace6599ec9b11ef87558759a496bac4 # v42.3.0
         with:
@@ -515,6 +531,7 @@ jobs:
       # both to the last compatible preview before resuming the rehearsal. Never
       # auto-revert here, as a newer PR may already own the aliases.
       - name: Assign and verify both beta hostnames
+        if: steps.request.outputs.requested == 'true'
         env:
           DEPLOYMENT_URL: ${{ steps.deploy_preview.outputs.preview-url }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

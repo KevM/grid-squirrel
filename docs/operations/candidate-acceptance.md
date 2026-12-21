@@ -1,7 +1,9 @@
 # Final candidate acceptance
 
-**HOLD.** The comparison baseline is #687 `e3acd95e`. The later changes in #683
-`03adfb4d` and #684 `3de32b6d` were reviewed separately. The integration includes both fixes and a forward repair at `20261221002731`. No frozen candidate,
+**HOLD.** The historical upgrade fixture uses #687 `e3acd95e`. The updated stack
+includes the merged #683 and #684 changes, customer deactivation at
+`20261220185801` and a forward repair for earlier pilot schemas at
+`20261221002731`. No frozen candidate,
 deployment, signed archive or owner approval is established here. Earlier deployments and
 the beta pause drill at `8925129c` in [production readiness](../plans/production-readiness.md)
 are historical evidence only.
@@ -15,12 +17,11 @@ unverified. Reopen affected rows and their dependent decisions on any change.
 
 ## P0 · Before freezing a build
 
-Engineering must reconcile these changes by behavior. Neither lower tip alone covers both sides of
-the support flow. A green branch run cannot close these rows.
+Verify these behaviors together on the integrated candidate. A green branch run cannot close these rows.
 
-| Case | Source delta from #687 | Required regression on the integrated tree | Deployment or owner evidence still open |
+| Case | Changes since the historical fixture | Required regression on the integrated tree | Deployment or owner evidence still open |
 | --- | --- | --- | --- |
-| A1/B1 · Schema | #683 changes shared-home privacy at `20261220183000`. #684 changes support revocation at `20261220183004`. Both versions already exist on #687. | Run the focused probe below and the full migration chain on fresh and previously migrated synthetic schemas. Compare ordered versions and contents, including parallel work. Check reapplication and fallback compatibility. | Database owner must reconcile applied history. If older contents ran, require a generated forward migration and rerun upgrade tests. A matching timestamp alone cannot prove the fix ran. |
+| A1/B1 · Schema | #683 changes shared-home privacy at `20261220183000`. #684 changes support revocation at `20261220183004`. Both version numbers already existed in the historical fixture. Test customer deactivation separately at `20261220185801`. | Run the focused probe below and the full migration chain on fresh and previously migrated synthetic schemas. Compare ordered versions and contents, including parallel work. Check reapplication and fallback compatibility. | Database owner must reconcile applied history. If older contents ran, require a generated forward migration and rerun upgrade tests. A matching timestamp alone cannot prove the fix ran. |
 | B1/C3 · Consent | #683 cleans up failed activation, preserves a committed start after response loss and hides pending history. #684 checks matching, pending, unexpired, unrevoked consent before notification and ends grants on deactivation. | Combine support-access grants, audit and lifecycle PostgreSQL tests with account-deletion PostgreSQL eligibility cases. Race revocation, membership loss, demotion and deactivation before notification and during activation. Reject mismatched grants, prevent duplicate mail and views, preserve valid end history and require fresh consent after reactivation. | In isolated staging verify grantor-only mail sink and history, household revocation across instances, 24-hour expiry, named read-only access and separate emergency audit. Verify platform roles alone confer no home control. |
 | B1/B2 · Membership | #683 clears retired TRMNL handoffs and refuses merges with secondary support grants or installations. | Exercise site-membership and account-deletion PostgreSQL cases. Test handoff table present and absent, blocked merge with each dependency, uninstall and permission loss during grant exchange. Preserve unaffected installations, members and homes. | Verify old clients and pending requests cannot regain access. Check masked identity, owner-only integration management and each caller's Tesla authority with mocks. |
 | B1/B2 · Calendar jobs | #683 defers car routing after immediate forecast invalidation. #687 includes shared driving estimates, orphan cleanup and scheduled retention. | Run job-sync-hook, calendar-retention and cron route tests. Race a job edit with owner departure, unsubscribe and trip end. Require no stale repopulation or duplicate energy, including retry after failure and paused sync. | Show sharing notice before connection. Other members see only future departure, vehicle and estimate. Verify physical detail removal at deadline, retained energy, scheduler lag, legacy places and mapping approval. |

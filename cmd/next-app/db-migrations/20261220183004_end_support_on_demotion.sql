@@ -21,7 +21,7 @@ BEFORE INSERT ON public."SupportAccessGrant"
 FOR EACH ROW EXECUTE FUNCTION public.check_support_operator_on_insert();
 
 -- Pending grants must also be fenced while the notification is in flight.
--- Started grants keep their original end time for the existing audit reconciler.
+-- The reconciler records the revocation time as the end of each started grant.
 CREATE OR REPLACE FUNCTION public.end_support_on_demotion() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 BEGIN
