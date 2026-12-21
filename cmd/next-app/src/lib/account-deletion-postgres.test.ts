@@ -491,7 +491,8 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
         VALUES ('gone', 'fixture', '', '[]') RETURNING id`);
       const store = new MemoryObjectStore('fixture');
       let listings = 0;
-      store.list = async function* () {
+      store.list = async function* (_prefix: string, options?: { requireErasureEvidence: boolean }) {
+        if (!options?.requireErasureEvidence) throw new Error('Missing verification request');
         if (++listings === 2) throw new Error('Unexpected listing scope');
         yield* [];
       };

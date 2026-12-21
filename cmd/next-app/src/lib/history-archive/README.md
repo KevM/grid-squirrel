@@ -53,7 +53,7 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   bucket, explicitly recorded day copies under `v1/{siteId}/` are also eligible. Listing remains
   confined to the configured prefix. Apply the archive erasure migration first.
   `verifyAfterAccountDeletion` attempts cleanup after commit. It saves listed orphans before removal,
-  checks each key independently with HEAD and requires a fresh empty prefix listing with an explicit terminal page and consistent reported counts. A sweep,
+  checks each key independently with HEAD and requires a fresh empty prefix listing with matching bucket, prefix, pagination offsets, object counts and an explicit terminal page. A sweep,
   delete acknowledgement, missing configuration or failed read cannot establish removal.
   Verification clears the locators. Compare `verified_at` with `verify_by` (168 hours) to detect late work.
   This evidence covers current objects only. Check versions, backups and in-flight writes separately.

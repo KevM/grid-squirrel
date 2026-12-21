@@ -65,7 +65,7 @@ export async function attemptErasure(pool: Pool, id: string, store: Store | null
       if (bucket !== store.bucket || !(key.startsWith(prefix) || (copiedPrefix && key.startsWith(copiedPrefix)))) throw new Error('Unexpected locator');
       keys.add(key);
     }
-    for await (const key of store.list(prefix)) {
+    for await (const key of store.list(prefix, { requireErasureEvidence: true })) {
       if (!key.startsWith(prefix)) throw new Error('Unexpected listing');
       keys.add(key);
     }
@@ -85,7 +85,7 @@ export async function attemptErasure(pool: Pool, id: string, store: Store | null
     for (const key of keys) {
       if (await store.head(key) !== null) throw new Error('Object still present');
     }
-    const remaining = await store.list(prefix)[Symbol.asyncIterator]().next();
+    const remaining = await store.list(prefix, { requireErasureEvidence: true })[Symbol.asyncIterator]().next();
     if (!remaining.done) throw new Error('Prefix still populated');
     const result = await pool.query(`
       UPDATE "ArchiveErasure" SET verified_at = clock_timestamp(), checked_count = $3,

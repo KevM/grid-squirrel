@@ -115,7 +115,7 @@ export class R2ObjectStore implements ArchiveObjectStore {
     }
   }
 
-  async *list(prefix: string): AsyncIterable<string> {
+  async *list(prefix: string, options?: { requireErasureEvidence: boolean }): AsyncIterable<string> {
     try {
       let complete = false;
       let expectedContinuation: string | undefined;
@@ -124,6 +124,12 @@ export class R2ObjectStore implements ArchiveObjectStore {
         { client: this.client },
         { Bucket: this.bucket, Prefix: prefix },
       )) {
+        // Erasure requires affirmative scope and coverage on every page. Never
+        // infer an empty prefix from missing metadata in a successful response.
+        if (options?.requireErasureEvidence && (page.Name !== this.bucket || page.Prefix !== prefix
+          || page.ContinuationToken !== expectedContinuation || page.KeyCount === undefined)) {
+          throw new Error('Missing erasure evidence');
+        }
         // This request never groups by delimiter. Grouped keys or a different
         // reported scope cannot prove that the requested prefix is empty.
         if ((page.Name !== undefined && page.Name !== this.bucket)
