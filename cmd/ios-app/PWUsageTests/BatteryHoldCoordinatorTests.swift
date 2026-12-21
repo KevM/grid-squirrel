@@ -92,6 +92,41 @@ struct BatteryHoldCoordinatorTests {
         #expect(coordinator.batteryHold.response?.hold != nil)
     }
 
+    @Test("A temporary start pause keeps confirmed status and allows a later restore")
+    func pausedStart() async throws {
+        let api = BatteryHoldAPISpy()
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
+        await coordinator.refreshBatteryHold()
+        api.error = PWUsageAPIError.requestRejected(statusCode: 503, message: "battery_saver_starts_paused")
+        await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto)))
+        #expect(coordinator.batteryHold.failure == .startsPaused)
+        #expect(coordinator.batteryHold.failure?.message ==
+            String(localized: "Battery Saver starts are temporarily paused. Try again later."))
+        #expect(coordinator.batteryHold.isCurrent)
+        #expect(!coordinator.requiresTeslaReconnect)
+        #expect(api.commands.count == 1)
+
+        api.error = nil
+        api.response = .init(hold: try Self.hold(), notice: nil)
+        await coordinator.refreshBatteryHold()
+        #expect(coordinator.batteryHold.failure == nil)
+        api.response = .init(hold: nil, notice: nil)
+        await coordinator.sendBatteryHoldCommand(.restore)
+        #expect(api.commands.last == .restore)
+        #expect(coordinator.batteryHold.response?.hold == nil)
+    }
+
+    @Test("An unrelated service outage still requires fresh Battery Saver status")
+    func genericStartFailure() async {
+        let api = BatteryHoldAPISpy()
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
+        await coordinator.refreshBatteryHold()
+        api.error = PWUsageAPIError.recoverableServerError(statusCode: 503)
+        await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto)))
+        #expect(coordinator.batteryHold.failure == .unavailable)
+        #expect(!coordinator.batteryHold.isCurrent)
+    }
+
     @Test("Site changes discard pending state and duplicate commands are blocked")
     func siteChangeDuringCommand() async {
         let api = BatteryHoldAPISpy()

@@ -87,3 +87,21 @@ alone. B4 still needs signed-in UI evidence, including surviving operations, in-
 work and post-resume revocation for each integration. B5 still needs authorized delivery,
 recovery and reserve readback evidence. D1 requires the actual compatible build round
 trip and pending-work comparisons described above. No pilot gate was closed.
+
+### iOS pause message follow-up
+
+The 21-test run above injected a rejection into the coordinator. In the shipping source
+at that revision, the HTTP client discarded every 5xx body before the coordinator could
+see the reason. The start endpoint returns HTTP 503 with `battery_saver_starts_paused`
+in the error field when it blocks dispatch. The client now recognizes this combination
+only for a start, explains the temporary pause and keeps the existing status timestamp.
+Other server failures still require fresh status. Stop and restore use the usual response
+checks.
+
+An isolated macOS Swift package compiled the command and response checks, coordinator
+methods, presentation and contract code with synthetic HTTP responses and a dashboard
+stub. The new networking and coordinator cases failed before the fix. After the fix,
+24 tests in four suites passed, including a different 503, malformed body, wrong status,
+restore with the pause body, and successful restore after a refresh. The iOS lint
+wrapper passed. The package substituted an in-memory sender for URLSession. Full iOS
+build, simulator, signed-in UI, device and live evidence remain outstanding.

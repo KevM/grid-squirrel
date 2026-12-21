@@ -125,6 +125,8 @@ extension DashboardCoordinator {
         case .requestRejected(_, "TESLA_CONNECTION_REQUIRED"):
             requiresTeslaReconnect = true
             batteryHold.failure = .needsReauthentication
+        case .requestRejected(503, "battery_saver_starts_paused"):
+            batteryHold.failure = .startsPaused
         case .requestRejected(_, "reserve_sync_pending"):
             batteryHold.failure = .reserveSyncPending
         case .requestRejected(_, "needs_choice"):
