@@ -89,3 +89,67 @@ export. No identifiers leave the aggregate rehearsal.
 - Obtain safety, privacy and release owner sign-off on evidence and timing.
   Keep notices and both expiry stages disabled. The synthetic projection
   verifies no live storage, recovery, delivery or deletion behavior.
+
+## Decision 1 · Account inactivity
+
+Use [reviewAccount](account.ts) with the [synthetic examples](account.test.ts).
+The batch report remains a coarse count of deadlines. Its interval alone
+cannot establish eligibility. The detailed review has no executor.
+
+1. Start at the beginning of continuous evidence, no earlier than account
+   creation. Supply ordered events through the exact cutoff. Restart evidence
+   after a gap. Attribute intentional authenticated interactions to the actor,
+   Tesla sync to the account actually used, Battery Saver to the responsible
+   account and TRMNL to the owning account. Only successful automated use
+   counts. An empty poll, maintenance or another member's activity does not.
+   Unknown attribution must block review. Never infer activity from logs alone.
+2. Project 12 UTC calendar months with month-end clamping. Check email delivery
+   at 30 and seven days before that deadline. Require the same account, clock
+   start and deadline, plus sign-in and staffed account recovery instructions.
+   Test both routes, including loss of access to the original sign-in method.
+   A support request requires verified ownership. Treat timing as exact until
+   the owner approves a tolerance and missed-notice policy. Never catch up by
+   shortening the warning period. A reset invalidates both receipts.
+3. For final review pass the original account and clock start with a fresh
+   snapshot. Verify all memberships and Battery Saver state again. Preserve
+   every shared home and its history. Sole-member counts describe potential
+   scope only. Pending or unknown restoration blocks the entire account.
+4. Before enabling, demonstrate durable event coverage, retry-safe email
+   receipts and recovery, then race activity, departures and reserve changes
+   against the final check in a disposable database. A future executor must
+   lock and reread inside the existing deletion transaction, enforce its
+   restoration checks and verify sign-in removal, Tesla revocation and archive
+   cleanup separately. Obtain privacy and owner approval for a reviewed rollout
+   with independent controls for notices and deletion. No switch exists here.
+
+## Decision 10 · Recovery copies
+
+Run `node --test scripts/operational-retention.test.mjs` from the repository
+root in isolation. Use the [fixtures](../../../../../scripts/operational-retention.test.mjs)
+with `dryRun`. Inventory every original creation time, including legacy root,
+weekly, pre-migration, PITR and archive versions. Re-upload never renews age.
+At 90 elapsed days flag a copy before assigning the newest 14 daily, eight
+older Monday UTC weeks and ten pre-migration slots. Manual findings still
+require review. The existing workflow's count rotation is unchanged.
+
+Supply the required recovery window start independently of available copies.
+Each retained, verified PITR interval needs inclusive `from` and `through`
+times. Check continuity through five minutes before the cutoff, the strictest
+[loss target](../../../../../docs/operations/recovery-rehearsal.md#service-recovery-targets).
+Measure actual loss and recovery time for each service separately. A gap
+requires replacement coverage and escalation before pruning.
+
+Rehearse with jobs and outbound calls disabled. Compare a complete independent
+manifest through the cutoff with isolated readback using matching opaque
+synthetic keys. Include every deleted record and revoked access path, including
+sessions and grants. Quarantine all historical command intents including
+uncertain attempts. Verify no runnable work remains across queues and retries.
+Review active reserve obligations separately before resuming operations.
+Missing evidence or a mismatch blocks sign-off. Empty lists require verified
+empty inventories. No report authorizes restart or purge.
+
+Before a separate owner-approved implementation, restrict access to recovery
+operators, verify all inventory and restore checks against the intended
+survivors, rehearse rollback and recheck immediately before each removal.
+Review late copies and any exceptions with privacy and operations. Record only
+aggregate counts, gaps, elapsed time and reviewer disposition.

@@ -36,7 +36,11 @@ test('missing recovery evidence remains visible independently of age violations'
     pendingCommandsReviewed: true, historicalReplayBlocked: true, jobsPausedDuringRestore: true,
   };
   const backups = [copy('daily', 0.25)];
-  assert.equal(run({ backups, evidence }).recoveryGaps.length, 0);
+  assert.ok(run({ backups, evidence }).recoveryGaps.includes('restoreMismatch'));
+  const verified = run({ backups: [...backups, point(windowFrom, now)], evidence, recovery });
+  assert.equal(verified.recoveryGaps.length, 0);
+  assert.equal(verified.pruningEnabled, false);
+  assert.equal(verified.restartEnabled, false);
   for (const key of Object.keys(evidence)) {
     assert.ok(run({ backups, evidence: { ...evidence, [key]: false } }).recoveryGaps.includes(key));
   }
@@ -112,4 +116,56 @@ test('invalid evidence fails closed and arbitrary metadata never appears in the 
 test('incomplete documentation cannot hide an expired preservation deadline', () => {
   const result = run({ records: [{ kind: 'support', closedAt: now, exception: { expiresAt: now } }] });
   assert.deepEqual(result.records[0].findings, ['invalidException', 'verifyPurgeAtExpiry']);
+});
+
+const restore = {
+  completeThrough: now, isolated: true, jobsPaused: true, outboundDisabled: true,
+  deleted: ['removed'], restoredRecords: ['survivor'],
+  revoked: ['old'], usableAccess: ['current'],
+  historicalCommands: ['pending', 'uncertain'], quarantined: ['pending', 'uncertain'], runnable: [],
+};
+const windowFrom = now - day;
+const recovery = { windowFrom, restore };
+const point = (from, createdAt) => ({ kind: 'pitr', from, through: createdAt, createdAt, restoreVerified: true });
+
+test('expired reuploads cannot displace usable copies or prove freshness', () => {
+  const backups = [{ ...copy('daily', 90), uploadedAt: now },
+    ...Array.from({ length: 14 }, (_, i) => copy('daily', i + 1))];
+  const result = run({ backups });
+  assert.equal(result.backups.filter(row => !row.findings.length).length, 14);
+  assert.ok(result.recoveryGaps.includes('daily:freshVerifiedUploadMissing'));
+});
+
+test('coverage uses only retained verified intervals and enforces the five minute loss target', () => {
+  const check = backups => run({ backups, recovery }).recoveryGaps.includes('recoveryWindowIncomplete');
+  const first = point(windowFrom, now - 600000);
+  assert.ok(!check([point(first.createdAt, now - 300000), first]));
+  assert.ok(check([first, point(first.createdAt + 1, now)]));
+  assert.ok(check([point(windowFrom, now - 300001)]));
+  assert.ok(check([{ ...point(windowFrom, now), restoreVerified: false }]));
+  assert.ok(check([{ ...point(windowFrom, now), shorterLimitMs: 0 }]));
+});
+
+test('independent reconciliation catches resurrected records, access and runnable or missing commands', () => {
+  const gaps = change => run({ recovery: { ...recovery, restore: { ...restore, ...change } } }).recoveryGaps;
+  assert.ok(!gaps({}).includes('restoreMismatch'));
+  for (const change of [{ restoredRecords: ['removed'] }, { usableAccess: ['old'] },
+    { runnable: ['pending'] }, { quarantined: ['pending'] }, { completeThrough: now - 1 },
+    { outboundDisabled: false }, { jobsPaused: false }, { isolated: false }, { deleted: undefined }]) {
+    assert.ok(gaps(change).includes('restoreMismatch'));
+  }
+});
+
+test('a newly created copy cannot mask lag or missing evidence of its recovery point', () => {
+  for (const through of [undefined, now - 300001, now + 1]) {
+    const backups = [copy('daily', 0), { ...point(windowFrom, now), through }];
+    assert.ok(run({ backups, recovery }).recoveryGaps.includes('recoveryWindowIncomplete'));
+  }
+});
+
+test('an entirely expired group cannot establish freshness or consume a migration slot', () => {
+  const old = { ...copy('pre-migration', 90), uploadedAt: now };
+  assert.ok(run({ backups: [old] }).recoveryGaps.includes('pre-migration:freshVerifiedUploadMissing'));
+  const backups = [old, ...Array.from({ length: 10 }, (_, i) => copy('pre-migration', i))];
+  assert.equal(run({ backups }).backups.filter(row => !row.findings.length).length, 10);
 });

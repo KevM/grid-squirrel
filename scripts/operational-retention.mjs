@@ -48,11 +48,16 @@ function backupReport(copies, now, recovery) {
   // Mirror the workflow's upload ordering. For ties supply rows in descending
   // pathname order upstream, without including any paths in the fixture.
   for (const [kind, { keep, keepWeekly = 0 }] of Object.entries(BACKUP_KINDS)) {
-    const group = rows.filter(row => row.kind === kind)
+    const inventory = rows.filter(row => row.kind === kind);
+    // Apply the creation ceiling before allocating any count or weekly slot.
+    const group = inventory.filter(row => !row.findings.includes('ageLimitReached'))
       .sort((a, b) => copies[b.index].uploadedAt - copies[a.index].uploadedAt);
-    if (!group.length) continue;
+    if (!group.length) {
+      if (inventory.length || kind === 'daily') recovery.push(kind + ':freshVerifiedUploadMissing');
+      continue;
+    }
     const newest = copies[group[0].index];
-    if (newest.uploadVerified !== true || now - newest.uploadedAt > DAY / 4) {
+    if (newest.uploadVerified !== true || now - newest.createdAt > DAY / 4 || now - newest.uploadedAt > DAY / 4) {
       recovery.push(kind + ':freshVerifiedUploadMissing');
     }
     const weeks = new Set();
@@ -71,6 +76,41 @@ function backupReport(copies, now, recovery) {
     }
   }
   return rows;
+}
+
+// Require continuous verified PITR across the operator's required window.
+// Independent dumps cannot bridge a gap in the transaction history.
+function coversWindow(rows, copies, start, now) {
+  const latest = now - 5 * 60_000;
+  if (!Number.isSafeInteger(start) || start < 0 || start >= latest) return false;
+  const intervals = rows.filter(row => row.kind === 'pitr' && !row.findings.includes('ageLimitReached'))
+    .map(row => copies[row.index])
+    .filter(copy => copy.restoreVerified === true && Number.isSafeInteger(copy.from) &&
+      Number.isSafeInteger(copy.through) && copy.from >= 0 && copy.from <= copy.through &&
+      copy.through <= copy.createdAt)
+    .sort((a, b) => a.from - b.from);
+  let through = start;
+  for (const interval of intervals) {
+    if (interval.from > through) break;
+    through = Math.max(through, interval.through);
+  }
+  return through >= latest;
+}
+
+// Compare a complete independent manifest with isolated post-restore readback.
+// Synthetic keys only. No identifiers leave this check.
+function reconciled(state, now) {
+  if (state?.completeThrough !== now || state.isolated !== true ||
+      state.jobsPaused !== true || state.outboundDisabled !== true) return false;
+  const { deleted, restoredRecords, revoked, usableAccess, historicalCommands, quarantined, runnable } = state;
+  if (![deleted, restoredRecords, revoked, usableAccess, historicalCommands, quarantined, runnable]
+    .every(keys => Array.isArray(keys) && keys.every(key =>
+      typeof key === 'string' && key.length && key.trim() === key) && new Set(keys).size === keys.length)) return false;
+  const records = new Set(restoredRecords);
+  const access = new Set(usableAccess);
+  const blocked = new Set(quarantined);
+  return !deleted.some(key => records.has(key)) && !revoked.some(key => access.has(key)) &&
+    runnable.length === 0 && historicalCommands.every(key => blocked.has(key));
 }
 
 function contactReport(contact, now) {
@@ -138,13 +178,18 @@ function recordReport(row, now) {
 
 // Include provider copies and exports as separate rows with original timestamps.
 // Evidence flags describe a rehearsal. No report grants permission to prune or restart.
-export function dryRun({ now, backups, contacts, records, evidence = {} }) {
+export function dryRun({ now, backups, contacts, records, evidence = {}, recovery }) {
   timestamp(now);
   const recoveryGaps = recoveryChecks.filter(key => evidence[key] !== true);
+  const rows = backupReport(backups, now, recoveryGaps);
+  if (!coversWindow(rows, backups, recovery?.windowFrom, now)) recoveryGaps.push('recoveryWindowIncomplete');
+  if (!reconciled(recovery?.restore, now)) recoveryGaps.push('restoreMismatch');
   return {
     dryRun: true,
+    pruningEnabled: false,
+    restartEnabled: false,
     suppression: 'pendingPrivacyReview',
-    backups: backupReport(backups, now, recoveryGaps),
+    backups: rows,
     recoveryGaps,
     contacts: contacts.map(row => contactReport(row, now)),
     records: records.map(row => recordReport(row, now)),
