@@ -13,8 +13,9 @@ describe.skipIf(!safeActivityTestSocket)('shared home visibility', () => {
             await db.query(`
                 ALTER TABLE "User" ADD COLUMN display_name text, ADD COLUMN email text,
                     ADD COLUMN tesla_email text, ADD COLUMN session_version int DEFAULT 1;
-                INSERT INTO "User" (id) VALUES ('owner');
+                INSERT INTO "User" (id) VALUES ('owner'), ('viewer');
                 CREATE TABLE "SiteMember" AS SELECT 'home' AS site_id, 'owner' AS user_id, now() AS joined_at, NULL::timestamptz AS access_suspended_at;
+                INSERT INTO "SiteMember" VALUES ('home', 'viewer', now(), NULL);
                 CREATE TABLE "SiteCalendarSubscription" AS SELECT 'home' AS site_id, 'owner' AS created_by_user_id, 1 AS id;
                 CREATE TABLE "TrmnlInstallation" AS SELECT 'home' AS site_id, 'owner' AS installed_by_user_id, 'device' AS uuid;
                 CREATE TABLE "OAuthGrantSite" AS SELECT 'home' AS site_id, 1 AS grant_id;
@@ -23,8 +24,13 @@ describe.skipIf(!safeActivityTestSocket)('shared home visibility', () => {
                 CREATE TABLE "SiteLoadProfile" AS SELECT 'home' AS site_id, 1 AS id, 'Car' AS name;
                 CREATE TABLE "SiteCalendarTripForecast" AS SELECT 'home' AS site_id, 1 AS vehicle_job_id, 1 AS subscription_id,
                     now() + interval '1 hour' AS depart_at, now() + interval '2 hours' AS end_at,
+                    'Private appointment' AS title, 'Private address' AS location,
                     4 AS estimated_wall_kwh, 10 AS distance_miles, false AS excluded, NULL::text AS skip_reason;
             `);
+            const [trip] = (await sharedHome('home', 'viewer')).trips;
+            expect(Object.keys(trip).sort().join(',')).toBe('departure,energy,vehicle');
+            expect(trip.vehicle === 'Car' && trip.energy === 4 && Number.isFinite(Date.parse(trip.departure))).toBe(true);
+            expect((await sharedHome('home', 'owner')).trips.length).toBe(0);
             const counts = async () => {
                 const summary = await sharedHome('home', 'viewer');
                 return [summary.members.length, summary.integrations.length, summary.trips.length];

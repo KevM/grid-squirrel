@@ -46,7 +46,7 @@ describe('selectExpiredBackups', () => {
 });
 
 function listing(pages: StoredBackup[][]) {
-    return vi.fn(async ({ cursor }: { cursor?: string }) => {
+    return vi.fn(async ({ cursor }: { cursor?: string; prefix?: string }) => {
         const index = cursor ? Number(cursor) : 0;
         const hasMore = index + 1 < pages.length;
         return { blobs: pages[index], hasMore, cursor: hasMore ? String(index + 1) : undefined };
@@ -276,5 +276,67 @@ describe('workflow retention', () => {
         await expect(pruneAfterUpload({ ...options, listBlobs: listing([[daily(3, 0), daily(2, 1)]]), deleteBlobs }))
             .rejects.toThrow(/^Backup deletion failed$/);
         expect(deleteBlobs.mock.calls.length).toBe(1);
+    });
+});
+
+describe('verified recovery age limit', () => {
+    const expectedFilename = 'backup-daily-2026-10-15_11-55-00.zip';
+    const current = backup('db-backup/daily/' + expectedFilename, 0);
+    const old = [
+        'daily/backup-daily-', 'pre-migration/backup-pre-migration-', 'weekly/backup-weekly-', 'backup-',
+    ].map(prefix => backup('db-backup/' + prefix + '2026-07-17_12-00-00.zip', 1));
+    const options = {
+        kind: 'daily', now: NOW, expectedFilename, recoveryVerified: true, token: 'fixture',
+    };
+
+    it('sweeps sparse and reuploaded copies across all pages one daily interval before the ceiling', async () => {
+        const due = backup('db-backup/backup-2026-07-18_12-00-00.zip', 24);
+        const retained = [
+            backup('db-backup/backup-2026-07-18_12-00-01.zip', 24),
+            backup('db-backup/weekly/nested/backup-weekly-2026-01-01_00-00-00.zip', 24),
+            backup('db-backup/daily/notes.zip', 24),
+        ];
+        const listBlobs = listing([[current, ...retained], [...old, due]]);
+        const removed: string[] = [];
+        await pruneBackups({ ...options, listBlobs, deleteBlobs: async urls => { removed.push(...urls); } });
+        expect(listBlobs.mock.calls.every(([request]) => request.prefix === 'db-backup/')).toBe(true);
+        expect(removed.length).toBe(5);
+        expect([...old, due].every(blob => removed.includes(blob.url))).toBe(true);
+    });
+
+    it('still rotates by count without allocating a slot to an old reupload', async () => {
+        const recent = backup('db-backup/daily/backup-daily-2026-10-14_10-00-00.zip', 25);
+        const excess = backup('db-backup/daily/backup-daily-2026-10-13_10-00-00.zip', 49);
+        const deleted = await pruneBackups({ ...options, keep: 2, keepWeekly: 0,
+            listBlobs: listing([[current, old[0], recent, excess]]), deleteBlobs: async () => {} });
+        expect(deleted.length === 2 && deleted.includes(excess.pathname) && deleted.includes(old[0].pathname)).toBe(true);
+    });
+
+    it('leaves age-only candidates alone until recovery is confirmed', async () => {
+        const deleteBlobs = vi.fn();
+        await pruneBackups({ ...options, recoveryVerified: false, listBlobs: listing([[current, ...old]]), deleteBlobs });
+        expect(deleteBlobs.mock.calls.length).toBe(0);
+    });
+
+    it('limits migration runs to migration copies', async () => {
+        const name = 'backup-pre-migration-2026-10-15_11-55-00.zip';
+        const deleted = await pruneBackups({ ...options, kind: 'pre-migration', expectedFilename: name,
+            listBlobs: listing([[backup('db-backup/pre-migration/' + name, 0), ...old]]), deleteBlobs: async () => {} });
+        expect(deleted.length === 1 && deleted[0] === old[1].pathname).toBe(true);
+    });
+
+    it.each(['2026-02-30_00-00-00', '2026-10-16_00-00-00', 'unknown'])('blocks the entire batch for %s', async stamp => {
+        const deleteBlobs = vi.fn();
+        await expect(pruneBackups({ ...options, deleteBlobs,
+            listBlobs: listing([[current, ...old], [backup('db-backup/backup-' + stamp + '.zip', 0)]]) }))
+            .rejects.toThrow(/timestamp/);
+        expect(deleteBlobs.mock.calls.length).toBe(0);
+    });
+
+    it('rejects an old dump even when just uploaded alongside another fresh backup', async () => {
+        const deleteBlobs = vi.fn();
+        await expect(pruneBackups({ ...options, expectedFilename: old[0].pathname.split('/').pop(),
+            listBlobs: listing([[current, ...old]]), deleteBlobs })).rejects.toThrow(/Fresh current/);
+        expect(deleteBlobs.mock.calls.length).toBe(0);
     });
 });

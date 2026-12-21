@@ -6,7 +6,8 @@ import { EvCalendarSettings } from './EvCalendarSettings';
 it('explains shared trips and routing before calendar submission and separate place removal', () => {
     const html = renderToStaticMarkup(<EvCalendarSettings siteId="test-home" />);
     const form = html.slice(html.indexOf('<form'), html.indexOf('type="submit"'));
-    expect(form).toContain('Everyone who shares this home can see upcoming trip titles, times and map locations');
+    expect(form.includes('Other members of this home can see your departure time, vehicle and estimated energy use. Appointment details stay private.')).toBe(true);
+    expect(html.includes('trip titles')).toBe(false);
     expect(form).toContain('Apple Maps uses your saved home location and event locations');
     expect(html).toContain('even if you remove the calendar');
     expect(html).toContain('Stop Ignoring');

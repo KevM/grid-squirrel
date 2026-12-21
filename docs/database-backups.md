@@ -16,8 +16,7 @@ day records (`EnergyDayArchive` + `EnergyDaySummary`, about 20 MB on production
 on 2026-10-27), so every backup holds all of it. Daily retention keeps weekly
 copies too, so there is no separate weekly run (weeks are UTC, Monday to Sunday).
 The `db-backup/weekly/` folder holds the last weekly backups from before
-2026-10-27; retention no longer touches it, so delete them by hand once the
-daily folder has eight weeks of its own.
+2026-10-27. These copies are subject to the age limit below.
 
 Until 2026-10-27 raw 5-minute `EnergyData` held the history: daily backups then
 skipped it (keeping 3 days in `energy-recent.csv`) and only weekly and
@@ -25,8 +24,29 @@ pre-migration backups were complete. The pre-migration backup taken before
 `20261027120000_drop_energy_data` is the last one that holds `EnergyData`.
 
 Backups made before 2026-10-15 sit directly under `db-backup/` as
-`backup-<timestamp>.zip`. Retention never touches them; delete them by hand when
-they are no longer wanted.
+`backup-<timestamp>.zip`. These are also subject to the age limit.
+
+### Enable the 90-day backup limit
+
+Before enabling deletion, inventory all four locations, confirm original UTC
+creation dates and verify that the remaining copies cover the required recovery
+window. Include a restore rehearsal and check that the last raw history dump is
+no longer needed. Record the evidence, then set the GitHub repository variable
+`BACKUP_RECOVERY_VERIFIED` to exactly `true`. Until then the workflow warns
+and runs existing count limits only. Age enforcement remains a pilot blocker.
+
+After a verified daily upload the job checks daily, pre-migration, weekly and
+root backups. A migration run checks only pre-migration copies. Each run removes
+eligible ZIPs at 89 days from the UTC timestamp in the filename before allocating
+count and weekly slots. This leaves one daily interval before the 90-day ceiling.
+New filenames use dump start time. Uploading an old ZIP again under its original
+name does not extend its life. Preserve original names and review renamed or
+unrecognized files separately. Nested paths are outside the sweep.
+
+A missing or stale current dump, an invalid date on a recognized backup or an
+incomplete listing prevents deletion. Investigate failed or missed daily runs
+immediately and verify catch-up before the deadline. Inventory point-in-time
+recovery and archive versions separately. This job cannot expire those copies.
 
 The [production workflow](../.github/workflows/production.yml) checks the migration
 ledger on each release. A later web push can trigger a backup and apply pending
