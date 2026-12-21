@@ -58,6 +58,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
             CREATE TABLE IF NOT EXISTS "SiteMember" (
               site_id text NOT NULL REFERENCES "Site"(id) ON DELETE CASCADE,
               user_id text NOT NULL REFERENCES "User"(id) ON DELETE CASCADE,
+              access_suspended_at timestamptz,
               PRIMARY KEY (site_id, user_id)
             );
             CREATE TABLE "SiteSolarLayout" (site_id text PRIMARY KEY REFERENCES "Site"(id) ON DELETE CASCADE,
@@ -92,6 +93,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
     });
 
     beforeEach(async () => {
+        await pool.query(`DELETE FROM "SiteMember" WHERE site_id='s1' AND user_id='u2'`);
         await pool.query('TRUNCATE "SiteCalendarSubscription", "SiteIgnoredLocation", "VehicleSocSnapshot", "SiteProcessedCalendarTrip", "SiteLoadProfile" CASCADE');
         await pool.query(`
             INSERT INTO "SiteLoadProfile" (id, site_id, name, kind, energy_kwh, duration_hours, car_settings)
@@ -99,6 +101,46 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
                    ('m3', 's1', 'Model 3', 'car', 30, 4, '{"capacityKwh":60}'),
                    ('dishes', 's1', 'Dishes', 'appliance', 5, 2, NULL)
         `);
+    });
+
+    it('pauses only the suspended owner, rejects stale work and still expires their trips', async () => {
+        const sub = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        const trip = planned('suspended');
+        trip.returnAt = trip.end.add({ minutes: 45 });
+        await replace('s1', sub.id, [trip]);
+        const basis = await repo.forecastBasis('s1');
+        const aggregate = new EvCalendarRepo(pool, () => new Date('2026-12-06T00:00:00Z'));
+        const suspend = (value: boolean) => pool.query(`UPDATE "SiteMember"
+            SET access_suspended_at=CASE WHEN $1 THEN now() END WHERE site_id='s1' AND user_id='u1'`, [value]);
+        try {
+            await suspend(true);
+            expect((await repo.listSubscriptionsForSync('s1')).length).toBe(0);
+            expect((await aggregate.listSubscriptions('s1')).length).toBe(0);
+            expect((await aggregate.listTripForecasts('s1')).length).toBe(0);
+            const stale = await repo.replaceSiteTripForecasts('s1', basis, [{ subscriptionId: sub.id, trips: [] }]);
+            expect(stale === null).toBe(true);
+            await suspend(false);
+            expect((await repo.listSubscriptionsForSync('s1')).length).toBe(1);
+            expect((await aggregate.listTripForecasts('s1')).length).toBe(1);
+            await suspend(true);
+            const now = new Date(trip.end.epochMilliseconds + 1000);
+            expect((await aggregate.vehicleUnavailability('s1', now)).size).toBe(0);
+            await soc.record('s1', 'ioniq', {
+                socPct: 80, source: 'manual', confidence: 'anchored', recordedAt: new Date(trip.start.epochMilliseconds - 1000),
+            });
+            expect(await aggregate.pruneFinishedTrips('s1', now, [{
+                jobId: 'ioniq', capacityKwh: 80, initialStateOfCharge: 80,
+                driving: { efficiencyMiPerKwh: 3, chargingEfficiency: 0.8, calendarTags: [],
+                    isDefaultCalendarCar: true, comfortFloorPct: 20, dailyBaselineMiles: 0 },
+            }])).toBe(1);
+            expect((await soc.latest('s1', 'ioniq'))?.socPct).toBe(80);
+            expect((await aggregate.vehicleUnavailability('s1', now)).size).toBe(0);
+            await suspend(false);
+            expect((await aggregate.listSubscriptions('s1')).length).toBe(1);
+            expect((await aggregate.listTripForecasts('s1')).length).toBe(0);
+        } finally {
+            await suspend(false);
+        }
     });
 
     it('keeps routed trips visible without efficiency while a refresh is pending', async () => {
@@ -132,6 +174,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
     it('recalculates saved routes for both owners and rejects in-flight stale plans', async () => {
         const other = new EvCalendarRepo(pool, undefined, 'u2');
         const first = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        await pool.query(`INSERT INTO "SiteMember" (site_id,user_id) VALUES ('s1','u2') ON CONFLICT DO NOTHING`);
         const second = await other.createSubscription('s1', { url: 'https://b.example/x.ics', label: 'B', createdByUserId: 'u2' });
         await replace('s1', first.id, [planned('one')]);
         await replace('s1', second.id, [planned('two', { chainOverride: true })]);
@@ -393,7 +436,8 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         for (const table of TABLES) {
             expect(Number((await pool.query(`SELECT count(*) FROM "${table}"`)).rows[0].count), table).toBe(0);
         }
-        await pool.query(`INSERT INTO "Site" (id, user_id) VALUES ('s1', 'u1')`);
+        await pool.query(`INSERT INTO "Site" (id, user_id) VALUES ('s1', 'u1');
+            INSERT INTO "SiteMember" (site_id,user_id) VALUES ('s1','u1')`);
     });
 
     it('records charge snapshots for car jobs only and returns the latest', async () => {

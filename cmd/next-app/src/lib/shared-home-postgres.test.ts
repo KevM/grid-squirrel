@@ -14,7 +14,7 @@ describe.skipIf(!safeActivityTestSocket)('shared home visibility', () => {
                 ALTER TABLE "User" ADD COLUMN display_name text, ADD COLUMN email text,
                     ADD COLUMN tesla_email text, ADD COLUMN session_version int DEFAULT 1;
                 INSERT INTO "User" (id) VALUES ('owner');
-                CREATE TABLE "SiteMember" AS SELECT 'home' AS site_id, 'owner' AS user_id, now() AS joined_at;
+                CREATE TABLE "SiteMember" AS SELECT 'home' AS site_id, 'owner' AS user_id, now() AS joined_at, NULL::timestamptz AS access_suspended_at;
                 CREATE TABLE "SiteCalendarSubscription" AS SELECT 'home' AS site_id, 'owner' AS created_by_user_id, 1 AS id;
                 CREATE TABLE "TrmnlInstallation" AS SELECT 'home' AS site_id, 'owner' AS installed_by_user_id, 'device' AS uuid;
                 CREATE TABLE "OAuthGrantSite" AS SELECT 'home' AS site_id, 1 AS grant_id;
@@ -29,6 +29,10 @@ describe.skipIf(!safeActivityTestSocket)('shared home visibility', () => {
                 const summary = await sharedHome('home', 'viewer');
                 return [summary.members.length, summary.integrations.length, summary.trips.length];
             };
+            expect(await counts()).toEqual([1, 3, 1]);
+            await db.query('UPDATE "SiteMember" SET access_suspended_at=now()');
+            expect(await counts()).toEqual([0, 0, 0]);
+            await db.query('UPDATE "SiteMember" SET access_suspended_at=NULL');
             expect(await counts()).toEqual([1, 3, 1]);
             await db.query('UPDATE "User" SET is_active = false');
             expect(await counts()).toEqual([0, 0, 0]);

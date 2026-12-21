@@ -26,7 +26,7 @@ export type AccountDeletionResult =
     | { status: 'battery_saver_pending' };
 
 export async function getAccountDeletionSites(userId: string): Promise<AccountDeletionSite[]> {
-    const overview = await new AccountDeletionRepo().getSitesForDeletion(userId);
+    const overview = await new AccountDeletionRepo().getSitesForDeletion(userId, 'customer');
     return overview.map(site => ({
         id: site.id,
         name: site.name,
