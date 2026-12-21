@@ -4,7 +4,8 @@ The authorization service must await `recordSupportAccess` for every start and
 view before releasing data. Pass stable identifiers, the same customer-visible
 reason throughout a grant, and category labels for each view. Keep raw records
 and private notes out of these fields. Use the grant start time for `started`.
-Retries of an interrupted notification must reuse the same grant ID and time.
+Only a pending, unexpired, unrevoked grant can receive a start notification.
+While it remains pending, retries must reuse the same grant ID and time.
 Never treat an audit row as authorization.
 
 An unconfirmed start stays internal. A missing verified address, suppressed

@@ -30,6 +30,7 @@ function baselineDriftSettingsChanged(
 export async function syncEvCalendarAfterJobChange(params: {
     siteId: string;
     memberId?: string;
+    deferSync?: (task: () => Promise<void>) => void;
     previousJob?: SiteLoadProfile | null;
     previousJobs?: readonly SiteLoadProfile[];
     updatedJob?: SiteLoadProfile | null;
@@ -101,6 +102,11 @@ export async function syncEvCalendarAfterJobChange(params: {
     if (!shouldResync) return;
     if (!(await calendarRepo.hasSubscriptions(siteId))) return;
     await calendarRepo.invalidateCarForecasts(siteId, now);
-    if (!params.memberId) return;
-    await syncSiteCalendars(siteId, defaultCalendarSyncDeps(params.memberId), { force: true }).catch(() => undefined);
+    const { memberId, deferSync } = params;
+    if (!memberId) return;
+    const sync = async () => {
+        await syncSiteCalendars(siteId, defaultCalendarSyncDeps(memberId), { force: true }).catch(() => undefined);
+    };
+    if (deferSync) deferSync(sync);
+    else await sync();
 }
