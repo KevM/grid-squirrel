@@ -57,6 +57,24 @@ it('drops former membership and admin claims and rechecks membership on the next
     expect(await withRequestContext(() => verifySiteAccess('shared'))).toBe(false);
 });
 
+it('isolates overlapping requests when a session is revoked between authorization reads', async () => {
+    fake.state.mockResolvedValue({ ...active, roles: ['admin'] });
+    fake.sites.mockResolvedValue([{ id: 'shared' }]);
+    fake.revoked.mockResolvedValueOnce(false).mockResolvedValue(true);
+
+    const checkAccess = () => withRequestContext(async () => ({
+        admin: await isUserAdmin(),
+        member: await verifySiteAccess('shared'),
+        continuing: (await getContinuingSession()) !== null,
+    }));
+
+    const results = await Promise.all([checkAccess(), checkAccess()]);
+    expect(results).toContainEqual({ admin: true, member: true, continuing: true });
+    expect(results).toContainEqual({ admin: false, member: false, continuing: false });
+    expect(fake.revoked.mock.calls.length).toBe(2);
+    expect(fake.sites.mock.calls.length).toBe(1);
+});
+
 it.each([
     ['individual logout', true, active],
     ['global logout', false, { ...active, sessionVersion: 3 }],
