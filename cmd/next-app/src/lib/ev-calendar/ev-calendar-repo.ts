@@ -866,22 +866,23 @@ export class EvCalendarRepo {
             [siteId, now],
         );
 
-        // Keep one scheduling boundary per car, never the stop that produced it.
-        // Clear stale boundaries during reconciliation even if no more trips ended.
+        // The feed identifies whose access to check after the stop itself is gone.
+        // The existing retention schedule wakes at the earliest outstanding return.
         await client.query(
-            `WITH returning_cars AS (
-                SELECT vehicle_job_id, max(return_at) AS available_at
+            `WITH saved AS (
+                INSERT INTO "SiteCalendarReturn" AS r (site_id, vehicle_job_id, subscription_id, available_at)
+                SELECT site_id, vehicle_job_id, subscription_id, max(return_at)
                 FROM "SiteCalendarTripForecast"
                 WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND return_at > $2 AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
-                GROUP BY vehicle_job_id
+                GROUP BY site_id, vehicle_job_id, subscription_id
+                ON CONFLICT (site_id, vehicle_job_id, subscription_id) DO UPDATE
+                SET available_at = GREATEST(r.available_at, excluded.available_at)
+                RETURNING vehicle_job_id, available_at
             )
             UPDATE "SiteLoadProfile" p
-            SET vehicle_unavailable_until = GREATEST(
-                CASE WHEN p.vehicle_unavailable_until > $2 THEN p.vehicle_unavailable_until END,
-                (SELECT available_at FROM returning_cars WHERE vehicle_job_id = p.id)
-            )
-            WHERE p.site_id = $1 AND (p.vehicle_unavailable_until <= $2
-                OR p.id IN (SELECT vehicle_job_id FROM returning_cars))`,
+            SET vehicle_unavailable_until = LEAST(p.vehicle_unavailable_until, saved.next_expiry)
+            FROM (SELECT vehicle_job_id, min(available_at) AS next_expiry FROM saved GROUP BY vehicle_job_id) saved
+            WHERE p.site_id = $1 AND p.id = saved.vehicle_job_id`,
             [siteId, now],
         );
 
@@ -990,8 +991,8 @@ export class EvCalendarRepo {
     async vehicleUnavailability(siteId: string, now: Date): Promise<Map<string, Date>> {
         const result = await this.db.query<{ job_id: string; available_at: Date }>(
             `SELECT job_id, max(available_at) AS available_at FROM (
-                SELECT id AS job_id, vehicle_unavailable_until AS available_at FROM "SiteLoadProfile"
-                WHERE site_id = $1 AND vehicle_unavailable_until > $2
+                SELECT vehicle_job_id AS job_id, available_at FROM "SiteCalendarReturn"
+                WHERE site_id = $1 AND available_at > $2 AND subscription_id IN (${ACTIVE_FEEDS})
                 UNION ALL
                 SELECT vehicle_job_id, return_at FROM "SiteCalendarTripForecast"
                 WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND return_at > $2 AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL

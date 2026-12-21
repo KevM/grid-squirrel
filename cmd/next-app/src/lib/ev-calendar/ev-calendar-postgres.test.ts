@@ -14,6 +14,7 @@ import { VehicleSocRepo } from './vehicle-soc-repo';
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const TABLES = [
     'SiteCalendarSubscription',
+    'SiteCalendarReturn',
     'SiteCalendarTripForecast',
     'SiteIgnoredLocation',
     'VehicleSocSnapshot',
@@ -77,6 +78,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         await applyMigration(pool, '_add_trip_chain_override.sql');
         await applyMigration(pool, '_add_processed_calendar_trips.sql');
         await applyMigration(pool, '_vehicle_unavailable_until.sql');
+        await applyMigration(pool, '_calendar_return_owners.sql');
         await pool.query(`
             ALTER TABLE "SiteCalendarTripForecast" ADD COLUMN prune_retry_at timestamptz;
             ALTER TABLE "SiteIgnoredLocation" ADD COLUMN created_by_user_id text;
@@ -216,6 +218,32 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         }]);
         expect((await soc.latest('s1', 'ioniq'))?.socPct).toBeCloseTo(70);
         expect((await other.vehicleUnavailability('s1', now)).get('ioniq')?.getTime()).toBe(trip.returnAt.epochMilliseconds);
+    });
+
+    it('excludes a suspended owner’s pruned return while keeping another driver’s earlier return', async () => {
+        await pool.query(`INSERT INTO "SiteMember" VALUES ('s1','u2')`);
+        const other = new EvCalendarRepo(pool, () => new Date('2026-12-06T00:00:00Z'), 'u2');
+        const first = await repo.createSubscription('s1', { url: 'https://a.example/a.ics', label: 'A', createdByUserId: 'u1' });
+        const second = await other.createSubscription('s1', { url: 'https://b.example/b.ics', label: 'B', createdByUserId: 'u2' });
+        const a = planned('first'), b = planned('second');
+        a.returnAt = a.end.add({ minutes: 15 });
+        b.returnAt = b.end.add({ minutes: 45 });
+        await replace('s1', first.id, [a]);
+        await other.replaceSiteTripForecasts('s1', await other.forecastBasis('s1'), [{ subscriptionId: second.id, trips: [b] }]);
+        const now = new Date(a.end.epochMilliseconds + 1000);
+        await repo.pruneFinishedTrips('s1', now, []);
+        const arrival = async () => (await repo.vehicleUnavailability('s1', now)).get('ioniq')?.getTime();
+        expect(await arrival()).toBe(b.returnAt.epochMilliseconds);
+        await pool.query(`UPDATE "SiteMember" SET access_suspended_at=now() WHERE user_id='u2' AND site_id='s1'`);
+        expect(await arrival()).toBe(a.returnAt.epochMilliseconds);
+        const firstArrival = a.returnAt.epochMilliseconds;
+        expect((await repo.vehicleUnavailability('s1', new Date(firstArrival))).size).toBe(0);
+        expect((await runCalendarRetention(pool, () => firstArrival)).failed).toBe(0);
+        expect((await pool.query('SELECT 1 FROM "SiteCalendarReturn"')).rowCount).toBe(1);
+        await pool.query(`UPDATE "SiteMember" SET access_suspended_at=NULL WHERE user_id='u2' AND site_id='s1'`);
+        expect(await arrival()).toBe(b.returnAt.epochMilliseconds);
+        expect((await runCalendarRetention(pool, () => b.returnAt.epochMilliseconds)).clearedReturns).toBe(1);
+        expect((await pool.query('SELECT 1 FROM "SiteCalendarReturn"')).rowCount).toBe(0);
     });
 
     it('enables RLS and grants only service_role on every new table', async () => {
