@@ -36,7 +36,11 @@ export async function runCalendarRetention(db = pool, clock = () => Date.now()) 
     }
     // These can outlive the last subscription. Neither requires an energy deduction.
     const [returns, legacy] = await Promise.allSettled([
-        db.query('UPDATE "SiteLoadProfile" SET vehicle_unavailable_until = NULL WHERE vehicle_unavailable_until <= $1', [now]),
+        db.query(`WITH expired AS (DELETE FROM "SiteCalendarReturn" WHERE available_at <= $1)
+            UPDATE "SiteLoadProfile" p SET vehicle_unavailable_until = (
+                SELECT min(available_at) FROM "SiteCalendarReturn" r
+                WHERE r.site_id = p.site_id AND r.vehicle_job_id = p.id AND r.available_at > $1
+            ) WHERE p.vehicle_unavailable_until <= $1`, [now]),
         db.query(`DELETE FROM "SiteProcessedCalendarTrip" WHERE ctid IN
             (SELECT ctid FROM "SiteProcessedCalendarTrip" LIMIT 1000)`),
     ]);

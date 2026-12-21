@@ -93,7 +93,16 @@ export class SiteMembershipService {
                 }
                 siteIds.add(siteId);
             } catch (error) {
-                if (!isArchiveErasurePending(error)) throw error;
+                if (!isArchiveErasurePending(error)) {
+                    // A failed sibling import cannot undo a successful product list.
+                    // Keep omitted mappings for a possible re-invite, but deny access now.
+                    for (const member of initial) {
+                        if (!member.listed_alias && !listedIds.has(member.tesla_energy_site_id)) {
+                            await this.sites.suspendMember(member.site_id, userId, member.tesla_energy_site_id, fetchedAt);
+                        }
+                    }
+                    throw error;
+                }
                 uncertainReplacement = true;
                 if (importing) await this.sites.removePausedPlaceholder(teslaId, userId, fetchedAt);
                 onPaused?.();
@@ -118,7 +127,9 @@ export class SiteMembershipService {
             }
             if (member.suspended && siteIds.delete(member.site_id)) onPaused?.();
             if (!listedIds.has(member.tesla_energy_site_id)) {
-                if (uncertainReplacement || (pausedReplacement && member.missing_hardware)) {
+                // A late hardware match must not cancel a live hold as a last-member removal.
+                // Keep the old mapping suspended without redirecting commands to the duplicate.
+                if (member.held_replacement || uncertainReplacement || (pausedReplacement && member.missing_hardware)) {
                     await this.sites.suspendMember(member.site_id, userId, member.tesla_energy_site_id, fetchedAt);
                     continue;
                 }
@@ -188,7 +199,11 @@ export class SiteMembershipService {
                 }
                 // A live list proves this member no longer has the Powerwall in Tesla, unless it
                 // lists the same hardware under a new ID (a re-invite their own login will remap).
-                const replacement = await this.listsHardwareUnderNewId(client, member.user_id, products, hardwareId);
+                const replacement = await this.listsHardwareUnderNewId(client, member.user_id, products, hardwareId)
+                    .catch(async error => {
+                        await this.sites.suspendMember(member.site_id, member.user_id, member.tesla_energy_site_id, checkedAt);
+                        throw error;
+                    });
                 if (replacement === 'match') continue;
                 if (replacement === 'unknown') {
                     await this.sites.suspendMember(member.site_id, member.user_id, member.tesla_energy_site_id, checkedAt);
