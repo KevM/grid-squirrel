@@ -1,4 +1,4 @@
-import { PAUSED_SITE_IDS } from '../history-archive/paused-alias';
+import { memberSql } from './membership';
 import { logEvent } from '../observability';
 import { pool } from '../db';
 import { recordSupportAccess } from './audit';
@@ -22,6 +22,11 @@ const active = `g.started AND g.revoked_at IS NULL AND g.expires_at > clock_time
 const eligible = `EXISTS (SELECT 1 FROM "User" a WHERE a.id = g.admin_id AND a.is_active AND 'admin' = ANY(a.roles))
     AND EXISTS (SELECT 1 FROM "User" c WHERE c.id = g.customer_id AND c.is_active)`;
 
+function currentMember(actor: '$2' | '$3' | 'g.customer_id') {
+    return `EXISTS (SELECT 1 FROM "Site" s JOIN "User" actor ON actor.id = ${actor} AND actor.is_active
+        WHERE s.id = g.site_id AND ${memberSql(actor)})`;
+}
+
 function audit({ grantId, siteId, adminId, customerId, reason }: Grant,
     action: 'started' | 'viewed' | 'ended', occurredAt: Date) {
     return recordSupportAccess({ grantId, siteId, adminId, customerId, reason, action,
@@ -32,16 +37,19 @@ export async function startGrant(siteId: string, customerId: string, adminId: st
     const { rows: [grant] } = await pool.query<Grant>(`
         INSERT INTO "SupportAccessGrant" AS g (site_id, customer_id, admin_id, reason)
         SELECT m.site_id, m.user_id, a.id, $4 FROM "SiteMember" m
+        JOIN "Site" s ON s.id = m.site_id
+        JOIN "User" c ON c.id = m.user_id AND c.is_active
         JOIN "User" a ON a.id = $3 AND a.is_active AND 'admin' = ANY(a.roles)
-        WHERE m.site_id = $1 AND m.user_id = $2 AND m.user_id <> a.id AND m.access_suspended_at IS NULL
-          AND m.site_id NOT IN (${PAUSED_SITE_IDS})
+        WHERE m.site_id = $1 AND m.user_id = $2 AND m.user_id <> a.id
+          AND ${memberSql('$2')}
         RETURNING ${columns}`, [siteId, customerId, adminId, reason]);
     if (!grant) return null;
     const discardPending = () => pool.query('DELETE FROM "SupportAccessGrant" WHERE id = $1 AND NOT started', [grant.grantId]);
     try {
         await audit(grant, 'started', grant.createdAt);
         const result = await pool.query(`UPDATE "SupportAccessGrant" g SET started = true
-            WHERE g.id = $1 AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp() AND ${eligible}`, [grant.grantId]);
+            WHERE g.id = $1 AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp() AND ${eligible}
+              AND ${currentMember('g.customer_id')}`, [grant.grantId]);
         if (result.rowCount) return { grantId: grant.grantId, expiresAt: grant.expiresAt };
     } catch (error) {
         // A lost response may hide a committed activation. Never delete a started grant.
@@ -52,9 +60,10 @@ export async function startGrant(siteId: string, customerId: string, adminId: st
     return null;
 }
 
-export async function listGrants(siteId: string) {
+export async function listGrants(siteId: string, actorId: string) {
     const result = await pool.query(`SELECT g.id AS "grantId",
-        g.expires_at AS "expiresAt" FROM "SupportAccessGrant" g WHERE g.site_id = $1 AND ${active} AND ${eligible}`, [siteId]);
+        g.expires_at AS "expiresAt" FROM "SupportAccessGrant" g WHERE g.site_id = $1 AND ${active} AND ${eligible}
+        AND ${currentMember('$2')}`, [siteId, actorId]);
     return result.rows;
 }
 
@@ -64,10 +73,11 @@ async function recordEnd(grant: Grant) {
 }
 
 // Any current member may stop access. Never roll back revocation on audit failure.
-export async function revokeGrant(siteId: string, grantId: string) {
+export async function revokeGrant(siteId: string, grantId: string, actorId: string) {
     const { rows: [grant] } = await pool.query<Grant>(`
         UPDATE "SupportAccessGrant" g SET revoked_at = clock_timestamp()
-        WHERE g.site_id = $1 AND g.id = $2 AND ${active} RETURNING ${columns}`, [siteId, grantId]);
+        WHERE g.site_id = $1 AND g.id = $2 AND ${active}
+          AND ${currentMember('$3')} RETURNING ${columns}`, [siteId, grantId, actorId]);
     if (!grant) return false;
     try {
         await recordEnd(grant);
@@ -97,7 +107,8 @@ export async function reconcileGrantEnds() {
 }
 
 export async function readHistoryStatus(grantId: string, adminId: string) {
-    const predicate = `g.id = $1 AND g.admin_id = $2 AND ${active} AND ${eligible} AND NOT EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id=g.site_id AND m.user_id=g.customer_id AND m.access_suspended_at IS NOT NULL) AND g.site_id NOT IN (${PAUSED_SITE_IDS})`;
+    const predicate = `g.id = $1 AND g.admin_id = $2 AND ${active} AND ${eligible}
+        AND ${currentMember('g.customer_id')}`;
     const { rows: [grant] } = await pool.query<Grant>(`
         SELECT ${columns} FROM "SupportAccessGrant" g WHERE ${predicate}`, [grantId, adminId]);
     if (!grant) return null;

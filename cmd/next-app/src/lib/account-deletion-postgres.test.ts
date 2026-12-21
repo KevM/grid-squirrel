@@ -18,7 +18,7 @@ vi.mock('./email/send-email', () => ({ sendEmail: send }));
 import { recordSupportAccess, supportHistory } from './support-access/audit';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
 import { purgeSupportAudits } from './support-access/retention';
-import { revokeGrant } from './support-access/grants';
+import { listGrants, revokeGrant } from './support-access/grants';
 vi.mock('./site-membership-flag', () => ({ siteMembershipEnabled: () => true }));
 import { BatteryHoldRepo } from './battery-hold-repo';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from './battery-hold-activity-test-db';
@@ -359,8 +359,11 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       .then(() => false, error => error.code === '23503')).resolves.toBe(true);
     expect((await supportHistory('leaver')).length).toBe(0);
     expect((await supportHistory('keeper'))[0].ended === null).toBe(true);
-    expect(await revokeGrant('shared', keeperGrant)).toBe(true);
-    expect(await revokeGrant('shared', keeperGrant)).toBe(false);
+    expect((await listGrants('shared', 'leaver')).length).toBe(0);
+    expect(await revokeGrant('shared', keeperGrant, 'leaver')).toBe(false);
+    expect((await listGrants('shared', 'keeper')).length).toBe(1);
+    expect(await revokeGrant('shared', keeperGrant, 'keeper')).toBe(true);
+    expect(await revokeGrant('shared', keeperGrant, 'keeper')).toBe(false);
     const history = await supportHistory('keeper');
     expect(history.length).toBe(1);
     expect(history[0].ended instanceof Date && history[0].reason === 'History'
