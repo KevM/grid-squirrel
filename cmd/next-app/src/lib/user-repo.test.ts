@@ -283,6 +283,20 @@ describe('UserRepo.verifyUserStatus', () => {
 
     const UPDATE_STATUS_SQL = expect.stringContaining('WHERE id = $3 AND xmin::text = $4');
 
+    it('excludes suspended owners from legacy site selection and verification writes', async () => {
+        vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'false');
+        try {
+            queryMock.mockResolvedValueOnce({ rows: [{ id: 'healthy' }] })
+                .mockResolvedValueOnce({ rowCount: 1, rows: [] });
+            await new UserRepo().verifyUserStatus({ id: 'u1' }, {
+                createClient: async () => ({ getLiveStatus: async () => ({}) }) as never,
+            });
+            for (const index of [1, 2]) expect(queryMock.mock.calls[index][0].includes('access_suspended_at')).toBe(true);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
     it('checks the member row and fences the status write to that membership', async () => {
         vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
         try {

@@ -112,6 +112,14 @@ describe('battery-hold route', () => {
     expect(await res.json()).toEqual({ error: 'needs_choice', options: [80, 100] });
   });
 
+  it('lets an authorized manual restore use the claimed hold without a general connection', async () => {
+    createClientMock.mockResolvedValue(null);
+    restoreMock.mockResolvedValue({ status: 'ok' });
+    const response = await POST(req({ action: 'restore' }) as never, ctx as never);
+    expect(response.status).toBe(200);
+    expect(restoreMock.mock.calls.length).toBe(1);
+  });
+
   it('POST restore reserve_changed maps to 200 with current', async () => {
     restoreMock.mockResolvedValue({ status: 'reserve_changed', current: 50 });
     const res = await POST(req({ action: 'restore' }) as never, ctx as never);

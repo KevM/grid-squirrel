@@ -130,7 +130,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     await sites.assignSiteToUser('s1', 'u1');
     expect(await sites.removeSitesMissingFromTesla('u1', [], oldListFetchedAt)).toEqual([]);
     expect(await sites.removeSitesMissingFromTesla('u1', ['s1'], new Date(Date.now() + 1000))).toEqual([]);
-    expect(await sites.removeSitesMissingFromTesla('u1', [], new Date(Date.now() + 1000))).toEqual(['s1']);
+    expect(await sites.removeSitesMissingFromTesla('u1', [], new Date(Date.now() + 2000))).toEqual(['s1']);
     const row = (await local.database.query(`SELECT user_id, tesla_connection_user_id FROM "Site" WHERE id='s1'`)).rows[0];
     expect(row).toEqual({ user_id: null, tesla_connection_user_id: null });
     // Removing the sole member in the same statement must start the orphan clock.
@@ -149,6 +149,24 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     expect((await users.getTokensForSite('s1'))?.tesla_energy_site_id).toBe('reinvite-1');
     expect(await sites.getSiteIdsForTeslaIds(['reinvite-1'])).toEqual(['s1']);
     expect(await sites.getSiteIdsForTeslaIds(['s1'])).toEqual([]);
+  });
+
+  it('blocks new commands but preserves restoration for suspended and paused homes', async () => {
+    const users = new UserRepo();
+    const db = local.database;
+    const eligible = async (command: boolean) => Boolean(await users.getTokensForSiteMember('s1', 'u1', command));
+    try {
+      expect(await eligible(true)).toBe(true);
+      await db.query(`UPDATE "SiteMember" SET access_suspended_at=now() WHERE site_id='s1'`);
+      expect(await eligible(true)).toBe(false);
+      expect(await eligible(false)).toBe(true);
+      await db.query(`UPDATE "SiteMember" SET access_suspended_at=NULL WHERE site_id='s1';
+        INSERT INTO "ArchiveErasure" (site_id,key_prefix,objects) VALUES ('s1','','[]')`);
+      expect(await eligible(true)).toBe(false);
+      expect(await eligible(false)).toBe(true);
+    } finally {
+      await db.query('TRUNCATE "ArchiveErasure"');
+    }
   });
 
   it('authorizes every shared-site member, but not an unrelated account', async () => {
@@ -257,6 +275,35 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       expect(await code(new SiteRepo().assignSiteToUser('s1', 'u2'))).toBe('GS001');
       expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='s1' AND user_id='u1' AND tesla_energy_site_id='invite'`)).rowCount).toBe(1);
     } finally {
+      await db.query('TRUNCATE "ArchiveErasure"');
+    }
+  });
+
+  it.each(['legacy', 'shared'])('keeps a missing member suspended after verification in %s mode', async mode => {
+    const db = local.database;
+    const sites = new SiteRepo();
+    vi.stubEnv('SITE_MEMBERSHIP_ENABLED', String(mode === 'shared'));
+    try {
+      await db.query(`UPDATE "SiteMember" SET tesla_energy_site_id='20' WHERE site_id='s1';
+        INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id) VALUES ('s1','u2','30');
+        INSERT INTO "ArchiveErasure" (site_id,hardware_digest,key_prefix,objects)
+          VALUES ('old',sha256(convert_to('hardware-1','UTF8')),'','[]')`);
+      const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
+      const service = new SiteMembershipService({ getEnergySiteInfo: async () => { throw new Error('unexpected'); } },
+        { ensureSite: async () => undefined });
+      const login = (ids: number[], offset: number) => mode === 'legacy'
+        ? sites.removeSitesMissingFromTesla('u1', ids.map(String), new Date(Date.now() + offset))
+        : service.syncLogin('u1', ids.map(energy_site_id => ({ energy_site_id } as FleetProduct)), new Date(Date.now() + offset));
+      await login([], 60000);
+      await db.query(`UPDATE "ArchiveErasure" SET verified_at=now(), site_id=NULL, key_prefix=NULL,
+        hardware_digest=NULL, alias_digests=NULL, objects=NULL, retry_at=NULL, checked_count=0`);
+      expect((await sites.getSiteSummariesForUser('u1')).length).toBe(0);
+      expect((await sites.getSiteIdsForTeslaIds(['20'])).length).toBe(0);
+      expect((await sites.getSiteIdsForTeslaIds(['30'])).length).toBe(1);
+      await login([20], 120000);
+      expect((await sites.getSiteSummariesForUser('u1')).length).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
       await db.query('TRUNCATE "ArchiveErasure"');
     }
   });
@@ -376,6 +423,29 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     } finally {
       vi.unstubAllEnvs();
       await db.query('TRUNCATE "ArchiveErasure"');
+    }
+  });
+
+  it('retains the original mapping across repeated incomplete imports until a definite absence', async () => {
+    const db = local.database;
+    const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
+    await db.query(`CREATE TABLE "Tariff" (site_id text, is_current boolean);
+      UPDATE "SiteMember" SET tesla_energy_site_id='20' WHERE site_id='s1'`);
+    try {
+      const service = new SiteMembershipService({ getEnergySiteInfo: async () => ({} as EnergySiteInfo) },
+        { ensureSite: async () => undefined });
+      const login = (ids: number[], offset: number) => service.syncLogin('u1',
+        ids.map(energy_site_id => ({ energy_site_id } as FleetProduct)), new Date(Date.now() + offset));
+      const suspended = async () => (await db.query(`SELECT 1 FROM "SiteMember"
+        WHERE site_id='s1' AND user_id='u1' AND access_suspended_at IS NOT NULL`)).rowCount;
+      expect(await login([12], 1000)).toEqual(['12']);
+      expect(await suspended()).toBe(1);
+      expect(await login([12], 2000)).toEqual(['12']);
+      expect(await suspended()).toBe(1);
+      await login([], 3000);
+      expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='s1' AND user_id='u1'`)).rowCount).toBe(0);
+    } finally {
+      await db.query('DROP TABLE "Tariff"');
     }
   });
 
@@ -929,6 +999,9 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       startedByUserId: 'u2' });
     expect(await repo.getRestoreCandidates(hold.id)).toEqual(['u2', 'u1']);
     expect(await repo.getRestoreCandidates(hold.id, 'u1')).toEqual(['u1', 'u2']);
+    await local.database.query(`UPDATE "SiteMember" SET access_suspended_at=now() WHERE user_id='u2'`);
+    expect(await repo.getRestoreCandidates(hold.id, 'u2')).toEqual(['u1', 'u2']);
+    await local.database.query(`UPDATE "SiteMember" SET access_suspended_at=NULL WHERE user_id='u2'`);
     await repo.markCommandsDenied('s1', 'u2');
     expect(await repo.getRestoreCandidates(hold.id)).toEqual(['u1', 'u2']);
     await local.database.query(`UPDATE "User" SET auth_status='revoked' WHERE id='u1'`);

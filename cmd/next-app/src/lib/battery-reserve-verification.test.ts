@@ -45,6 +45,22 @@ describe('verifyBatteryReserves shared-home failover', () => {
     mocks.siteMembershipEnabled.mockReturnValue(true);
   });
 
+  it('verifies a restored reserve through the recovery member during rollback', async () => {
+    mocks.siteMembershipEnabled.mockReturnValue(false);
+    const check = makeCheck();
+    const repo = {
+      claimReserveChecks: vi.fn().mockResolvedValue([check]),
+      getRestoreCandidates: vi.fn().mockResolvedValue(['fallback']),
+      finishReserveCheck: vi.fn().mockResolvedValue(true),
+    };
+    mocks.createSiteTeslaClient.mockResolvedValue(null);
+    mocks.createTeslaClientForSiteMember.mockResolvedValueOnce({
+      getEnergySiteInfo: async () => ({ backup_reserve_percent: 20 }),
+    });
+    await verifyBatteryReserves(repo as unknown as BatteryHoldRepo);
+    expect(repo.finishReserveCheck.mock.calls[0][1]).toBe('confirmed');
+  });
+
   it('fails over to another site member when the connection client returns 403', async () => {
     const check = makeCheck();
     const repo = {

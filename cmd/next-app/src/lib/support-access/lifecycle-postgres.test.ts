@@ -32,11 +32,20 @@ it.skipIf(!safeActivityTestSocket)('audits grant retries, views, revocation and 
         }
         local.send.mockResolvedValue({ status: 'sent' });
         const start = () => startGrant('home', 'member', 'operator', 'History');
+        await db.query(`UPDATE "SiteMember" SET access_suspended_at=now()`);
+        expect(await start() === null).toBe(true);
+        await db.query(`UPDATE "SiteMember" SET access_suspended_at=NULL;
+            INSERT INTO "ArchiveErasure" (site_id) VALUES ('home')`);
+        expect(await start() === null).toBe(true);
+        await db.query('TRUNCATE "ArchiveErasure"');
         const grant = await start();
         if (!grant) throw new Error('Expected active grant');
         await db.query(`INSERT INTO "ArchiveErasure" (site_id) VALUES ('home')`);
         expect(await readHistoryStatus(grant.grantId, 'operator') === null).toBe(true);
         await db.query('TRUNCATE "ArchiveErasure"');
+        await db.query('UPDATE "SiteMember" SET access_suspended_at=now()');
+        expect(await readHistoryStatus(grant.grantId, 'operator') === null).toBe(true);
+        await db.query('UPDATE "SiteMember" SET access_suspended_at=NULL');
         expect(await readHistoryStatus(grant.grantId, 'operator') !== null).toBe(true);
         expect((await supportHistory('member'))[0].categories.includes('history_status')).toBe(true);
         expect(await revokeGrant('home', grant.grantId)).toBe(true);

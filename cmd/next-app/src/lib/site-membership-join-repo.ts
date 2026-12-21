@@ -1,4 +1,4 @@
-import { learnPausedIdentity, PAUSED_LOCAL_IDS, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
+import { learnPausedIdentity, LISTED_PAUSED_HARDWARE, PAUSED_LOCAL_IDS, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
 import { createHash } from 'node:crypto';
 import { pool } from './db';
 import { logEvent } from './observability';
@@ -19,6 +19,7 @@ interface LoginMembership {
     site_id: string;
     tesla_energy_site_id: string;
     paused: boolean;
+    listed_alias: boolean;
     missing_hardware: boolean;
     suspended: boolean;
 }
@@ -55,11 +56,12 @@ export class SiteMembershipJoinRepo {
         return rows;
     }
 
-    async membersForUser(userId: string): Promise<LoginMembership[]> {
+    async membersForUser(userId: string, listedIds: string[] = []): Promise<LoginMembership[]> {
         const { rows } = await pool.query<LoginMembership>(
-            `SELECT m.site_id, m.tesla_energy_site_id, m.site_id IN (${PAUSED_SITE_IDS}) AS paused, m.access_suspended_at IS NOT NULL AS suspended,
+            `SELECT m.site_id, m.tesla_energy_site_id, m.site_id IN (${PAUSED_SITE_IDS}) AS paused,
+                    ${LISTED_PAUSED_HARDWARE} AS listed_alias, m.access_suspended_at IS NOT NULL AS suspended,
                     NOT COALESCE(s.tesla_hardware_id ~ '[^[:space:]]', false) AS missing_hardware
-             FROM "SiteMember" m JOIN "Site" s ON s.id = m.site_id WHERE m.user_id = $1`, [userId]);
+             FROM "SiteMember" m JOIN "Site" s ON s.id = m.site_id WHERE m.user_id = $1`, [userId, listedIds]);
         return rows;
     }
 

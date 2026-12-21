@@ -201,7 +201,7 @@ export type RestoreResult =
   | { status: 'error'; message: string };
 
 export interface RestoreDeps {
-  client: TeslaClient; repo: BatteryHoldRepo; siteId: string;
+  client: TeslaClient | null; repo: BatteryHoldRepo; siteId: string;
   actorUserId?: string;
   reason: 'load_ended' | 'no_load_detected' | 'manual' | 'safety_timeout' | 'timer_elapsed';
   expectedHoldId?: number;
@@ -265,8 +265,11 @@ async function restoreClaimedBattery({ client, repo, siteId, reason, expectedHol
     }
     throw firstError ?? new Error('No usable Tesla client for this site.');
   }
-  const shared = siteMembershipEnabled();
+  // During rollback a suspended connection cannot serve general requests.
+  // Only recovery of an existing, leased hold can use its fallback members.
+  const shared = siteMembershipEnabled() || !client;
   const candidates = shared ? await repo.getRestoreCandidates(hold.id, actorUserId) : [null];
+  if (!client && !candidates.length) return { status: 'needs_reauth' };
   // Uncertain commands always reconcile via a read, including manual retries.
   if (hold.restore_attempted_at || (reason !== 'manual' && !isRecent)) {
     let current: number;
