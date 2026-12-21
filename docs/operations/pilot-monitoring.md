@@ -114,7 +114,14 @@ reviewer and outcome. Use the service table above for impact and recovery proof.
    Reload and verify the other outage still appears. Repeat for all six services.
 3. Let a notice expire on an open page. Require Unverified within one refresh
    interval. Simulate a missing notices file and check the fallback text. If the
-   status host fails, rehearse the separate customer channel and verify receipt.
+   status host fails, keep it unavailable to the test audience through both
+   transitions for an affected service. Have the backup use a customer channel
+   accessible without the app, primary DNS, status host or transactional mail.
+   Confirm the test recipient sees the correct service and outage, then the
+   matching recovery after reviewer clearance. Record both receipt times.
+   Responder alerts and a later page reload cannot establish either receipt.
+   If the backup misses the agreed deadline, escalate independently to the
+   release owner and keep HOLD.
 4. Withdraw drill notices and verify the empty page independently. HOLD for stale
    claims, missed deadlines, inaccessible fallback, missing receipts or inability
    to publish without the app. Require a repeat pass before release review.

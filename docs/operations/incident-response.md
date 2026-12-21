@@ -83,8 +83,23 @@ Keep the case assigned until accepted. Escalate suspected harm immediately.
 | A requests a copy or deletion including B’s information | Route to the privacy owner on receipt. Do not disclose B’s data or promise immediate erasure. | Owner acknowledges scope, deadline and verification outcome. Rehearse an overdue handoff and private completion notice only after independent confirmation. |
 
 **Owner verification pending.** Agree staffed coverage, time zone and backup
-deadline. From an approved outside mailbox send a fictional ticket, confirm
-assignment and reply receipt, then simulate an absent assignee. Verify the
+deadline. With separate approval, use an outside test mailbox and fictional
+references for two distinct intake paths.
+
+1. Send a new ticket directly to the published support address. Confirm it
+   reaches the restricted queue. Have the assignee accept and reply privately.
+   Verify the matching reference reaches the outside inbox. Reply once more
+   and confirm the follow-up reaches the assigned case.
+2. Use the [plain test message](email.md#test-send) to check Reply-To. Never
+   reply to a sign-in or account message, which can quote sensitive material
+   even in the subject. Check that Reply selects only the published support
+   address without editing it. Send a second fictional request with the primary
+   assignee unavailable. Verify independent backup acknowledgement and a
+   matching reply in the outside inbox under the handoff rules above.
+
+Record UTC times and roles for each leg separately. An automatic acknowledgement
+cannot establish assignment or a human reply. HOLD for misrouting or missing
+receipt. Keep message content and headers out of the evidence record. Verify the
 [private reporting route](../../.github/SECURITY.md), private vulnerability
 reports where available and contact and renewal ownership before publishing
 security.txt. HOLD for lost mail, unstaffed escalation or any ownership bypass.
