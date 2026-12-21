@@ -1,4 +1,4 @@
-import { PAUSED_LOCAL_IDS, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
+import { LISTED_PAUSED_HARDWARE, PAUSED_LOCAL_IDS, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
 import { unstable_cache } from 'next/cache';
 import { formatSiteDate } from './date-utils';
 import { effectiveTariffIdSql } from './effective-tariff-sql';
@@ -718,25 +718,28 @@ export class SiteRepo {
         const { rows } = await pool.query<{ site_id: string }>(`
             WITH candidates AS MATERIALIZED (
                 SELECT m.site_id, m.tesla_energy_site_id,
-                    EXISTS (SELECT 1 FROM unnest($2::text[]) listed(id)
+                    m.tesla_energy_site_id = ANY($2::text[]) OR ${LISTED_PAUSED_HARDWARE} AS listed,
+                    m.site_id IN (${PAUSED_SITE_IDS}) OR EXISTS (SELECT 1 FROM unnest($2::text[]) listed(id)
                         JOIN "ArchiveErasure" e ON e.verified_at IS NULL AND
                             (listed.id = e.site_id OR sha256(convert_to(listed.id, 'UTF8')) = ANY(e.alias_digests))
                         WHERE e.hardware_digest IS NULL OR NOT COALESCE(s.tesla_hardware_id ~ '[^[:space:]]', false)
                     ) AS uncertain
                 FROM "SiteMember" m JOIN "Site" s ON s.id = m.site_id
-                WHERE m.user_id = $1 AND m.site_id NOT IN (${PAUSED_SITE_IDS})
+                WHERE m.user_id = $1
             ), reconciled AS (
                 UPDATE "SiteMember" m SET access_suspended_at =
-                    CASE WHEN m.tesla_energy_site_id = ANY($2::text[]) THEN NULL ELSE $3::timestamptz END
+                    CASE WHEN c.listed THEN NULL ELSE $3::timestamptz END,
+                    last_seen_in_tesla_at = CASE WHEN c.listed THEN GREATEST(m.last_seen_in_tesla_at, $3)
+                        ELSE m.last_seen_in_tesla_at END
                 FROM candidates c WHERE m.site_id=c.site_id AND m.user_id=$1
                   AND m.tesla_energy_site_id=c.tesla_energy_site_id
-                  AND (c.uncertain OR (m.access_suspended_at IS NOT NULL AND m.tesla_energy_site_id = ANY($2::text[])))
+                  AND (c.uncertain OR c.listed)
                   AND (m.access_suspended_at IS NULL OR m.access_suspended_at < $3)
-                  AND (m.last_seen_in_tesla_at < $3 OR m.tesla_energy_site_id = ANY($2::text[]))
+                  AND (m.last_seen_in_tesla_at < $3 OR c.listed)
             ), removed AS (
                 DELETE FROM "SiteMember"
                 WHERE user_id = $1
-                  AND (site_id, tesla_energy_site_id) IN (SELECT site_id, tesla_energy_site_id FROM candidates WHERE NOT uncertain)
+                  AND (site_id, tesla_energy_site_id) IN (SELECT site_id, tesla_energy_site_id FROM candidates WHERE NOT uncertain AND NOT listed)
                   AND NOT (tesla_energy_site_id = ANY($2::text[]))
                   AND (access_suspended_at IS NULL OR access_suspended_at < $3)
                   AND last_seen_in_tesla_at < $3

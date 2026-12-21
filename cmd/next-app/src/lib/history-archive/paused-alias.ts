@@ -53,3 +53,12 @@ export const PAUSED_LOCAL_IDS = `
     SELECT id FROM paused
     UNION
     SELECT m.tesla_energy_site_id AS id FROM "SiteMember" m JOIN paused ON paused.id = m.site_id`;
+
+/** Both login modes bind the Tesla product list as $2 and the local Site as s.
+ * A different listed ID proves continued membership only with matching hardware. */
+export const LISTED_PAUSED_HARDWARE = `EXISTS (
+    SELECT 1 FROM unnest($2::text[]) listed(id)
+    JOIN "ArchiveErasure" e ON e.verified_at IS NULL
+      AND e.hardware_digest = sha256(convert_to(btrim(s.tesla_hardware_id), 'UTF8'))
+      AND (listed.id = e.site_id OR sha256(convert_to(listed.id, 'UTF8')) = ANY(e.alias_digests))
+)`;
