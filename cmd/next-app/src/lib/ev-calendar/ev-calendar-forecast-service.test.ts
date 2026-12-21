@@ -190,7 +190,29 @@ describe('getEvCalendarForecastForSite', () => {
         expect(owner.dailyTotals[1].tripCount).toBe(2);
         expect(viewer.dailyTotals[0].tripCount).toBe(0);
         expect(viewer.dailyTotals[1].tripCount).toBe(1);
+        expect(viewer.dailyTotals[0].totalWallKwh).toBeLessThan(owner.dailyTotals[0].totalWallKwh);
+        expect(viewer.dailyTotals[1].totalWallKwh).toBeLessThan(owner.dailyTotals[1].totalWallKwh);
         expect(viewer.total10DayWallKwh > 0 && viewer.total10DayWallKwh === owner.total10DayWallKwh).toBe(true);
+        expect(JSON.stringify(viewer.charge1) === JSON.stringify(owner.charge1)).toBe(true);
+    });
+
+    it('groups shared trips and energy by local departure across midnight without exposing appointment day', async () => {
+        const { options, jobs } = scenario();
+        jobs[0].carSettings!.dailyBaselineMiles = 0;
+        const repo = options.deps!.calendarRepo!;
+        const [trip] = await repo.listTripForecasts('site-1');
+        // Both timestamps are Tuesday UTC. In Los Angeles the departure is still Monday.
+        repo.listTripForecasts = async () => [{ ...trip, departAt: '2026-12-08T07:45:00Z',
+            startAt: '2026-12-08T08:15:00Z', endAt: '2026-12-08T09:00:00Z' }];
+        const owner = (await getEvCalendarForecastForSite('site-1', options))!.vehicles[0];
+        options.deps!.viewerRepo = { listSubscriptions: async () => [] };
+        const viewer = (await getEvCalendarForecastForSite('site-1', options))!.vehicles[0];
+        expect(owner.dailyTotals[1].tripCount).toBe(1);
+        expect(viewer.dailyTotals[0].tripCount).toBe(1);
+        expect(viewer.dailyTotals[1].tripCount).toBe(0);
+        expect(viewer.dailyTotals[0].totalWallKwh).toBe(28.5);
+        expect(viewer.dailyTotals[1].totalWallKwh).toBe(0);
+        expect(viewer.total10DayWallKwh).toBe(owner.total10DayWallKwh);
         expect(JSON.stringify(viewer.charge1) === JSON.stringify(owner.charge1)).toBe(true);
     });
 

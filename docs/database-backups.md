@@ -63,7 +63,12 @@ count and weekly slots. This leaves three days before the 90-day ceiling for a m
 New filenames use dump start time. Uploading an old ZIP again under its original
 name does not extend its life. Preserve original names. Inventory legacy root SQL dumps and ZIPs with random
 suffixes before activation. These require manual reconciliation and block the
-sweep rather than being deleted on a guessed creation date. Nested paths are outside the sweep.
+sweep rather than being deleted on a guessed creation date.
+
+Inspect nested paths and ZIPs with nonstandard prefixes in every folder, including
+daily and pre-migration. With age enforcement enabled these bypass both limits.
+Before activation reconcile any such backups against their original creation dates
+and document their removal or separate expiry. Repeat this check after manual uploads.
 
 A missing or stale current dump, an invalid date on a recognized backup or an
 incomplete listing prevents deletion. Investigate failed or missed daily runs

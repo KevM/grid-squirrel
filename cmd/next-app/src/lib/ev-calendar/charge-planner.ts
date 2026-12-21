@@ -248,7 +248,7 @@ function buildDailyDemands(params: {
     dailyBaselineMiles: number;
     /** Confirmed non-drift anchor (`source !== 'estimated_drift'`) so mid-trip corrections exclude the outbound leg. */
     confirmedAnchorMs?: number;
-}): { dailyDemands: DayDemand[]; planningDemands: DayDemand[] } {
+}): { dailyDemands: DayDemand[]; planningDemands: DayDemand[]; dailyTotals: DailyDrivingTotalDTO[] } {
     const nowZdt = params.now.toZonedDateTimeISO(params.timeZone);
     const today = nowZdt.toPlainDate();
     const todayStr = today.toString();
@@ -270,6 +270,9 @@ function buildDailyDemands(params: {
         return wallKwh * 0.5;
     };
 
+    // Separate the viewer's daily breakdown from household demand. Appointment
+    // dates are private even when a shared departure is just before midnight.
+    const visibleByDate = new Map<string, TripForecast[]>();
     const activeTripsByDate = new Map<string, TripForecast[]>();
     for (const trip of params.trips) {
         if (trip.vehicleJobId !== params.vehicleJobId) continue;
@@ -280,8 +283,20 @@ function buildDailyDemands(params: {
         const list = activeTripsByDate.get(effectiveDate) ?? [];
         list.push(trip);
         activeTripsByDate.set(effectiveDate, list);
+
+        let visibleDate = effectiveDate;
+        if (!params.visibleSubscriptionIds?.has(trip.subscriptionId)) {
+            const departure = Date.parse(trip.departAt ?? '');
+            if (!(departure > nowMs && Date.parse(trip.endAt) > nowMs && trip.distanceMiles !== null)) continue;
+            visibleDate = Temporal.Instant.fromEpochMilliseconds(departure)
+                .toZonedDateTimeISO(params.timeZone).toPlainDate().toString();
+        }
+        const visible = visibleByDate.get(visibleDate) ?? [];
+        visible.push(trip);
+        visibleByDate.set(visibleDate, visible);
     }
 
+    const dailyTotals: DailyDrivingTotalDTO[] = [];
     const dailyDemands: DayDemand[] = [];
     const planningDemands: DayDemand[] = [];
     for (let offset = 0; offset < FORECAST_HORIZON_DAYS; offset += 1) {
@@ -337,14 +352,13 @@ function buildDailyDemands(params: {
             firstDepartureSec,
             consumptionEvents,
         };
-        // Daily totals are public to the household. Planning blocks below still
-        // need all trips, even after a departure leaves the shared summary.
-        const visibleCount = dayTrips.filter(trip =>
-            params.visibleSubscriptionIds?.has(trip.subscriptionId)
-            || (trip.departAt && Date.parse(trip.departAt) > nowMs && Date.parse(trip.endAt) > nowMs
-                && trip.distanceMiles !== null)
-        ).length;
-        dailyDemands.push({ ...fullDay, tripCount: visibleCount });
+        dailyDemands.push(fullDay);
+        const visible = visibleByDate.get(date) ?? [];
+        dailyTotals.push({
+            date,
+            totalWallKwh: roundOne(visible.reduce((sum, trip) => sum + effectiveTripWallKwh(trip), baselineWallKwh)),
+            tripCount: visible.length,
+        });
 
         // Split a day with multiple unchained trip blocks separated by an at-home gap so a
         // same-day recharge between trips can satisfy demand without tripping exceeds_capacity.
@@ -411,7 +425,7 @@ function buildDailyDemands(params: {
             });
         }
     }
-    return { dailyDemands, planningDemands };
+    return { dailyDemands, planningDemands, dailyTotals };
 }
 
 function findFirstDeadline(
@@ -762,7 +776,7 @@ export function planVehicleCharges(params: {
         }
         return Number.NaN;
     })();
-    const { dailyDemands, planningDemands: demands } = buildDailyDemands({
+    const { dailyDemands, planningDemands: demands, dailyTotals } = buildDailyDemands({
         now: nowInstant,
         timeZone: params.timeZone,
         trips: params.trips,
@@ -774,11 +788,6 @@ export function planVehicleCharges(params: {
         confirmedAnchorMs,
     });
 
-    const dailyTotals: DailyDrivingTotalDTO[] = dailyDemands.map(d => ({
-        date: d.date,
-        totalWallKwh: roundOne(d.totalWallKwh),
-        tripCount: d.tripCount,
-    }));
     const total10DayWallKwh = roundOne(dailyDemands.reduce((sum, d) => sum + d.totalWallKwh, 0));
 
     const currentBatteryKwh = (params.estimatedSoc.socPct / 100) * settings.capacityKwh;
