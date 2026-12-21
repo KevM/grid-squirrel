@@ -27,12 +27,12 @@ permissions:
 # Non-PR runs have independent groups, so queued production runs also survive.
 concurrency:
   # Unrelated label events must never cancel the PR's active checks.
-  group: ${{ github.workflow }}-${{ github.event.action == 'labeled' && github.event.label.name != 'preview' && github.run_id || github.event.pull_request.number || github.run_id }}
+  group: ${{ github.workflow }}-${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && github.run_id || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scope:
-    if: github.event.action != 'labeled' || github.event.label.name == 'preview'
+    if: (github.event.action != 'labeled' || github.event.label.name == 'preview') && (github.event.action != 'edited' || github.event.changes.base)
     name: Classify Changes and Prepare Wasm
     runs-on: ubuntu-latest
     outputs:
@@ -284,7 +284,7 @@ jobs:
   check-db-changes:
     runs-on: ubuntu-latest
     if: |
-      (github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview')) ||
+      (github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview') && (github.event.action != 'edited' || github.event.changes.base)) ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main')
     outputs:
       migrations: ${{ steps.filter.outputs.migrations }}
@@ -359,7 +359,7 @@ jobs:
     # Retain the existing branch protection check name during the transition.
     name: Verify Migrations (Prod -> Dev)
     needs: [check-db-changes, verify-db]
-    if: always() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview')
+    if: always() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview') && (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-latest
     steps:
       - name: Reject obsolete PR checks
@@ -370,11 +370,15 @@ jobs:
             const { data: current } = await github.rest.pulls.get({
               ...context.repo, pull_number: tested.number,
             });
+            const { data: merge } = await github.rest.repos.getCommit({
+              ...context.repo, ref: context.sha,
+            });
             const { data: base } = await github.rest.git.getRef({
               ...context.repo, ref: 'heads/' + tested.base.ref,
             });
             if (current.state !== 'open' || current.head.sha !== tested.head.sha ||
-                current.base.ref !== tested.base.ref || base.object.sha !== tested.base.sha) {
+                current.base.ref !== tested.base.ref || merge.parents.length !== 2 ||
+                merge.parents[0].sha !== base.object.sha || merge.parents[1].sha !== current.head.sha) {
               core.setFailed('PR head or base changed. Update the branch and run fresh checks.');
             }
       - name: Require the expected verification outcome

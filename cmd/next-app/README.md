@@ -214,9 +214,11 @@ the ledger again before deployment. Only the two reviewed December gaps at the
 customer deactivation version can use out-of-order application. Never mark a
 version applied to bypass the gate.
 
-A superseded run fails explicitly. Let any running migration finish. Confirm the
-newest web release succeeds. If the newer commit did not trigger a web release
-(for example, a docs or iOS change), the queue filled, or a release failed,
+A later docs or iOS push can leave a release running when the candidate is a
+verified ancestor with identical web, shared Swift and release workflow inputs.
+A changed release input or unverifiable ancestry blocks the older release.
+Let any running migration finish. Confirm the newest web release succeeds.
+If no replacement runs, the queue filled, or a release failed,
 inspect the last backup and ledger outcome and dispatch CI on current `main`.
 Do not retry an obsolete SHA. Drain pre-change runs before rollout and disable
 independent production deployment paths that bypass this queue.

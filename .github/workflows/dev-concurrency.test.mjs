@@ -1,6 +1,8 @@
 import { ok } from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const workflow = name => readFileSync(new URL(name, import.meta.url), 'utf8');
@@ -58,14 +60,21 @@ test('the required check rejects stale reruns and retargeted stacks', async () =
     const script = job('verify-db-result').split('          script: |\n')[1].split('\n      - name:')[0];
     const check = new Function('context', 'github', 'core', 'return (async () => {' + script + '})()');
     const tested = { number: 1, head: { sha: 'child' }, base: { ref: 'parent', sha: 'original' } };
-    for (const [head, ref, sha, expected] of [
+    for (const [head, ref, sha, expected, parent = 'original', second = 'child'] of [
+        ['child', 'parent', 'advanced', true, 'advanced'],
+        ['child', 'parent', 'original', false, 'stale'],
+        ['child', 'parent', 'original', false, 'original', 'other'],
         ['child', 'parent', 'original', true],
         ['child', 'parent', 'advanced', false],
         ['child', 'main', 'original', false],
         ['new', 'parent', 'original', false],
     ]) {
         let passed = true;
-        await check({ payload: { pull_request: tested } }, { rest: {
+        await check({ sha: 'merge', payload: { pull_request: tested } }, { rest: {
+            repos: { getCommit: async ({ ref }) => {
+                ok(ref === 'merge');
+                return { data: { parents: [{ sha: parent }, { sha: second }] } };
+            } },
             pulls: { get: async () => ({ data: { state: 'open', head: { sha: head }, base: { ref } } }) },
             git: { getRef: async () => ({ data: { object: { sha } } }) },
         } }, { setFailed() { passed = false; } });
@@ -73,7 +82,7 @@ test('the required check rejects stale reruns and retargeted stacks', async () =
     }
 });
 
-test('push and manual releases queue together and reject out-of-order admission and mid-migration supersession', () => {
+test('push and manual releases queue together and reject out-of-order admission and mid-migration supersession', t => {
     const release = workflow('production.yml');
     ok(job('release').includes("github.event_name == 'workflow_dispatch'"));
     ok(job('release').includes("github.ref == 'refs/heads/main'"));
@@ -83,19 +92,41 @@ test('push and manual releases queue together and reject out-of-order admission 
         .map(step => step.split('        run: |\n')[1].split('\n      - ')[0]);
     ok(guards.length === 3);
     ok(guards.every(script => script === guards[0]));
-    const current = (candidate, tip) => {
-        // Stub the only Git operation. No remote or runner credentials.
-        const script = 'git() { [[ "$1" == ls-remote ]] || exit 1; printf "%s\\trefs/heads/main\\n" "$TIP"; }\n' + guards[0];
-        return spawnSync('/bin/bash', ['--noprofile', '--norc', '-e', '-c', script], {
-            env: { GITHUB_SHA: candidate, TIP: tip }, stdio: 'ignore',
-        }).status === 0;
+    const dir = mkdtempSync(join(tmpdir(), 'release-guard-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const git = (...args) => {
+        const result = spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', ...args],
+            { cwd: dir, encoding: 'utf8' });
+        ok(result.status === 0);
+        return result.stdout.trim();
     };
-    ok(current('A', 'A')); // A can start migrating.
-    ok(!current('A', 'B')); // A completes its write but cannot deploy.
-    ok(current('C', 'C')); // C acquired the lock before queued B.
-    ok(!current('B', 'C'));
-    ok(!current('A', 'C')); // delayed dispatch or failed-job retry
-    ok(!current('C', ''));
+    git('init', '-q', '-b', 'main');
+    git('remote', 'add', 'origin', dir);
+    const commit = path => {
+        mkdirSync(join(dir, path, '..'), { recursive: true });
+        writeFileSync(join(dir, path), 'fixture');
+        git('add', path);
+        git('commit', '-qm', 'fixture');
+        return git('rev-parse', 'HEAD');
+    };
+    const current = candidate => spawnSync('/bin/bash', ['-ec', guards[0]], {
+        cwd: dir, env: { GITHUB_SHA: candidate, HOME: dir, PATH: process.env.PATH }, stdio: 'ignore',
+    }).status === 0;
+    const first = commit('cmd/next-app/app.ts');
+    ok(current(first));
+    commit('docs/guide.md');
+    commit('cmd/ios-app/App.swift');
+    ok(current(first));
+    let previous = first;
+    for (const path of [...job('check-db-changes').split('web:\n')[1].split('migrations:')[0]
+        .matchAll(/- '([^']+)'/g)].map(match => match[1].replace('**', 'new'))) {
+        const next = commit(path);
+        ok(!current(previous));
+        ok(current(next));
+        previous = next;
+    }
+    git('remote', 'remove', 'origin');
+    ok(!current(previous));
 });
 
 test('a missing plan or skipped required backup cannot look like a successful release', () => {
@@ -113,5 +144,19 @@ test('a missing plan or skipped required backup cannot look like a successful re
                 ok(result.status === (expected ? 0 : 1));
             }
         }
+    }
+});
+
+test('the backup runbook distinguishes pending production migrations from isolated PR checks', () => {
+    const guide = workflow('../../docs/database-backups.md').split('## What runs')[1].split('###')[0];
+    const trigger = guide.split('\n').find(line => line.startsWith('| `pre-migration`')) ?? '';
+    ok(/pending migrations/i.test(trigger) && /manual dispatch/i.test(trigger));
+    ok(/disposable PostgreSQL/i.test(guide) && /without copying production data/i.test(guide));
+});
+
+test('metadata edits leave active checks and shared beta alone', () => {
+    ok(ci.includes("github.event.action == 'edited' && !github.event.changes.base"));
+    for (const name of ['scope', 'check-db-changes', 'verify-db-result']) {
+        ok(job(name).includes("github.event.action != 'edited' || github.event.changes.base"));
     }
 });

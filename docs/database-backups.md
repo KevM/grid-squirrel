@@ -9,7 +9,7 @@ has no automatic backups and a 5 GB monthly egress quota shared with the app.
 | Kind | When | Folder | Kept |
 |---|---|---|---|
 | `daily` | Every day, 09:23 UTC | `db-backup/daily/` | the newest 14, plus the newest of each of the 8 weeks before them |
-| `pre-migration` | Before migrations, on merges to `main` that change them | `db-backup/pre-migration/` | 10 |
+| `pre-migration` | Before applying pending migrations on a web release from `main`, including manual dispatch | `db-backup/pre-migration/` | 10 |
 
 Every backup is a complete dump of the `public` schema. Energy history is compact
 day records (`EnergyDayArchive` + `EnergyDaySummary`, about 20 MB on production
@@ -28,16 +28,21 @@ Backups made before 2026-10-15 sit directly under `db-backup/` as
 `backup-<timestamp>.zip`. Retention never touches them; delete them by hand when
 they are no longer wanted.
 
-Everything is defined in one place: `cmd/next-app/scripts/db-backup-kinds.ts`
-(folders, retention) and `.github/workflows/db-backup.yml`
-(schedule). To take a backup now: Actions → **Database Backup** → **Run workflow**.
+The [production workflow](../.github/workflows/production.yml) checks the migration
+ledger on each release. A later web push can trigger a backup and apply pending
+SQL even when that push adds no migrations.
+
+`cmd/next-app/scripts/db-backup-kinds.ts` defines folders and retention.
+`.github/workflows/db-backup.yml` sets the daily schedule. To take a backup now,
+choose Actions → **Database Backup** → **Run workflow**.
 
 Data dumps explicitly select `--schema public`. Supabase-managed `auth` and
 `storage` tables are excluded: some, such as `storage.buckets_vectors`, cannot
 be restored by the hosted `postgres` role. These backups cover application data,
 not Supabase Auth accounts or Storage metadata.
 
-The separate prod -> dev copy that CI makes for migration PRs is described in
+Migration PRs rehearse on disposable PostgreSQL without copying production data
+or refreshing shared Dev. For the separate development copy process, see
 [`dev-database-copy.md`](./dev-database-copy.md).
 
 Backups use a direct or session connection. `dump-db-backup.sh` switches hosted
