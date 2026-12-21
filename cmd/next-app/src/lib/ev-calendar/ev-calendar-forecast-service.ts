@@ -421,11 +421,13 @@ export async function getEvCalendarForecastForSite(
     // Share the site's projected export-cushion banks across vehicles so two cars never double-spend
     // the same bank in the Bill Outlook summary.
     const sharedBanksRef: { current: Map<string, number> | null } = { current: null };
+    const visibleIds = new Set(visible.map(sub => sub.id));
     const vehicles: VehicleChargePlanDTO[] = subscriptions.length > 0
         ? carJobs.map(car => planVehicleCharges({
             car,
             estimatedSoc: socByJob.get(car.id)!,
             trips,
+            visibleSubscriptionIds: visibleIds,
             unavailableUntil: unavailableUntil?.get(car.id),
             timing,
             context: planningContext,
@@ -438,7 +440,6 @@ export async function getEvCalendarForecastForSite(
         }))
         : [];
 
-    const visibleIds = new Set(visible.map(sub => sub.id));
     const latestFetched = visible
         .map(s => s.lastFetchedAt)
         .filter((v): v is string => Boolean(v))

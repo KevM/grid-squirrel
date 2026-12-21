@@ -62,9 +62,9 @@ function backupsIn(blobs: StoredBackup[], folder: string, nowMs?: number): Store
     return candidates.sort((a, b) => b.uploadedAt.getTime() - a.uploadedAt.getTime() || b.pathname.localeCompare(a.pathname));
 }
 
-// Reserve one daily interval before the 90-day ceiling, including for kinds
+// Reserve three daily intervals before the 90-day ceiling, including for kinds
 // that can go months without an upload. Re-uploading a ZIP cannot reset its age.
-const EXPIRY_MS = 89 * 86_400_000;
+const EXPIRY_MS = 87 * 86_400_000;
 const backupPrefixes = [
     'db-backup/daily/backup-daily-',
     'db-backup/pre-migration/backup-pre-migration-',
@@ -76,7 +76,9 @@ function creationTime(blob: StoredBackup, now: number): number | undefined {
     const prefix = backupPrefixes.find(value => blob.pathname.startsWith(value));
     if (!prefix) return;
     const name = blob.pathname.slice(prefix.length);
-    if (name.includes('/') || !name.endsWith('.zip')) return;
+    if (name.includes('/')) return;
+    if (name.endsWith('.sql')) throw new PruneFailure('Legacy SQL backup requires inventory before pruning');
+    if (!name.endsWith('.zip')) return;
     const match = /^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})\.zip$/.exec(name);
     if (!match) throw new PruneFailure('Unknown backup timestamp format');
     const iso = `${match[1]}T${match[2]}:${match[3]}:${match[4]}.000Z`;

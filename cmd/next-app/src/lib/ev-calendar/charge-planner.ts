@@ -241,6 +241,7 @@ function buildDailyDemands(params: {
     now: Temporal.Instant;
     timeZone: string;
     trips: readonly TripForecast[];
+    visibleSubscriptionIds?: ReadonlySet<string>;
     vehicleJobId: string;
     efficiencyMiPerKwh: number;
     chargingEfficiency: number;
@@ -336,7 +337,14 @@ function buildDailyDemands(params: {
             firstDepartureSec,
             consumptionEvents,
         };
-        dailyDemands.push(fullDay);
+        // Daily totals are public to the household. Planning blocks below still
+        // need all trips, even after a departure leaves the shared summary.
+        const visibleCount = dayTrips.filter(trip =>
+            params.visibleSubscriptionIds?.has(trip.subscriptionId)
+            || (trip.departAt && Date.parse(trip.departAt) > nowMs && Date.parse(trip.endAt) > nowMs
+                && trip.distanceMiles !== null)
+        ).length;
+        dailyDemands.push({ ...fullDay, tripCount: visibleCount });
 
         // Split a day with multiple unchained trip blocks separated by an at-home gap so a
         // same-day recharge between trips can satisfy demand without tripping exceeds_capacity.
@@ -703,6 +711,7 @@ export function planVehicleCharges(params: {
     car: SiteLoadProfile;
     estimatedSoc: VehicleCurrentSoc;
     trips: readonly TripForecast[];
+    visibleSubscriptionIds?: ReadonlySet<string>;
     unavailableUntil?: Date;
     timing: SmartShiftLoadTimingDTO | null;
     context: SmartShiftPlanningContextDTO | null;
@@ -757,6 +766,7 @@ export function planVehicleCharges(params: {
         now: nowInstant,
         timeZone: params.timeZone,
         trips: params.trips,
+        visibleSubscriptionIds: params.visibleSubscriptionIds,
         vehicleJobId: params.car.id,
         efficiencyMiPerKwh: driving.efficiencyMiPerKwh,
         chargingEfficiency: driving.chargingEfficiency,

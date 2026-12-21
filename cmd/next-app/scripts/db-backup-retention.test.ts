@@ -289,10 +289,10 @@ describe('verified recovery age limit', () => {
         kind: 'daily', now: NOW, expectedFilename, recoveryVerified: true, token: 'fixture',
     };
 
-    it('sweeps sparse and reuploaded copies across all pages one daily interval before the ceiling', async () => {
-        const due = backup('db-backup/backup-2026-07-18_12-00-00.zip', 24);
+    it('sweeps sparse and reuploaded copies across all pages three days before the ceiling', async () => {
+        const due = backup('db-backup/backup-2026-07-20_12-00-00.zip', 24);
         const retained = [
-            backup('db-backup/backup-2026-07-18_12-00-01.zip', 24),
+            backup('db-backup/backup-2026-07-20_12-00-01.zip', 24),
             backup('db-backup/weekly/nested/backup-weekly-2026-01-01_00-00-00.zip', 24),
             backup('db-backup/daily/notes.zip', 24),
         ];
@@ -302,6 +302,26 @@ describe('verified recovery age limit', () => {
         expect(listBlobs.mock.calls.every(([request]) => request.prefix === 'db-backup/')).toBe(true);
         expect(removed.length).toBe(5);
         expect([...old, due].every(blob => removed.includes(blob.url))).toBe(true);
+    });
+
+    it('survives a missed run and a delayed next sweep without reaching day 90', async () => {
+        const copy = backup('db-backup/backup-2026-07-20_12-01-00.zip', 24);
+        const deleted = await pruneBackups({ ...options, listBlobs: listing([[current, copy]]), deleteBlobs: async () => {} });
+        expect(deleted.length).toBe(0);
+        const delayed = new Date('2026-10-17T12:05:00Z');
+        const name = 'backup-daily-2026-10-17_12-00-00.zip';
+        const fresh = { ...backup('db-backup/daily/' + name, 0), uploadedAt: delayed };
+        const next = await pruneBackups({ ...options, now: delayed, expectedFilename: name,
+            listBlobs: listing([[fresh, copy]]), deleteBlobs: async () => {} });
+        expect(next.length === 1 && next[0] === copy.pathname).toBe(true);
+    });
+
+    it('flags legacy SQL dumps for inventory without deleting them', async () => {
+        const legacy = backup('db-backup/backup-2026-03-05_09-30-00.sql', 24);
+        const deleteBlobs = vi.fn();
+        await expect(pruneBackups({ ...options, deleteBlobs,
+            listBlobs: listing([[current, ...old, legacy]]) })).rejects.toThrow(/legacy SQL/i);
+        expect(deleteBlobs.mock.calls.length).toBe(0);
     });
 
     it('still rotates by count without allocating a slot to an old reupload', async () => {
