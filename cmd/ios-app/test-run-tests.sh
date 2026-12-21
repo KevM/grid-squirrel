@@ -8,6 +8,16 @@ fixture_dir="$(mktemp -d)"
 trap 'rm -rf "$fixture_dir"' EXIT
 mkdir -p "$fixture_dir/bin"
 
+# Observe termination directly. Runner setup and scheduling are outside the
+# supervisor's timeout and can take longer than the deadline under CI load.
+cat > "$fixture_dir/bin/fake-hang" <<'EOF'
+#!/usr/bin/env bash
+marker="$PWUSAGE_TEST_CALLS.$1"
+trap 'touch "$marker.stopped"; exit 143' TERM
+echo $$ > "$marker.pid"
+sleep 30 &
+wait "$!"
+EOF
 cat > "$fixture_dir/bin/xcodegen" <<'EOF'
 #!/usr/bin/env bash
 echo generated >> "$PWUSAGE_TEST_CALLS"
@@ -16,8 +26,7 @@ cat > "$fixture_dir/bin/xcrun" <<'EOF'
 #!/usr/bin/env bash
 if [[ "$1 $2" == 'simctl bootstatus' ]]; then
   echo "boot:$3 $4" >> "$PWUSAGE_TEST_CALLS"
-  echo $$ > "$PWUSAGE_TEST_CALLS.boot-pid"
-  [[ "${PWUSAGE_TEST_BOOT_HANG:-0}" == 1 ]] && sleep 30
+  [[ "${PWUSAGE_TEST_BOOT_HANG:-0}" == 1 ]] && exec fake-hang boot
   [[ "${PWUSAGE_TEST_BOOT_FAIL:-0}" == 1 ]] && exit 3
   exit 0
 fi
@@ -47,9 +56,17 @@ printf '%s\n' "$@" > "$PWUSAGE_TEST_ARGS"
 echo "xcodebuild:${*: -1}" >> "$PWUSAGE_TEST_CALLS"
 echo "env:TEST_RUNNER_PWUSAGE_SOLAR_SLOW_PARITY=${TEST_RUNNER_PWUSAGE_SOLAR_SLOW_PARITY:-}" >> "$PWUSAGE_TEST_ARGS"
 if [[ "${PWUSAGE_TEST_HANG:-0}" == 1 ]]; then
-  sleep 30
+  exec fake-hang build
 fi
 if [[ "${PWUSAGE_TEST_BUILD_FAIL:-0}" == 1 && "${*: -1}" == build-for-testing ]]; then
+  if [[ "${PWUSAGE_TEST_BOOT_HANG:-0}" == 1 ]]; then
+    # Exercise cancellation only after the boot fixture has installed its trap.
+    for ((i=0; i<200; i++)); do
+      [[ -s "$PWUSAGE_TEST_CALLS.boot.pid" ]] && break
+      sleep 0.05
+    done
+    [[ -s "$PWUSAGE_TEST_CALLS.boot.pid" ]] || { echo 'Boot fixture not ready' >&2; exit 1; }
+  fi
   echo 'BUILD FAILED'
   exit 65
 fi
@@ -128,13 +145,17 @@ if grep -qE '^xcodebuild:test-without-building$' "$PWUSAGE_TEST_CALLS"; then
   exit 1
 fi
 # A failed build stops a boot that is still running before the run exits.
-started=$SECONDS
+assert_stopped() {
+  local marker="$PWUSAGE_TEST_CALLS.$1"
+  [[ -f "$marker.stopped" ]] || { echo "$1 not stopped by SIGTERM" >&2; exit 1; }
+  if kill -0 "$(cat "$marker.pid")" 2> /dev/null; then
+    echo "$1 still running" >&2
+    exit 1
+  fi
+  rm -f "$marker.pid" "$marker.stopped"
+}
 PWUSAGE_TEST_BUILD_FAIL=1 PWUSAGE_TEST_BOOT_HANG=1 expect_failure 65 'BUILD FAILED' --
-(( SECONDS - started < 10 )) || { echo 'A failed build waited for the boot' >&2; exit 1; }
-if kill -0 "$(cat "$PWUSAGE_TEST_CALLS.boot-pid")" 2> /dev/null; then
-  echo 'The simulator boot kept running after the build failed' >&2
-  exit 1
-fi
+assert_stopped boot
 PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS=0 expect_failure 2 'PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS must be' --
 
 # A bare test-target name runs the whole bundle, not an invented suite.
@@ -245,21 +266,11 @@ fi
 grep -qE '^COMPILER_INDEX_STORE_ENABLE=NO$' "$PWUSAGE_TEST_ARGS"
 expect_failure 2 'takes no test filters' -- --build-only AppConfigurationTests
 
-export PWUSAGE_TEST_HANG=1
-export PWUSAGE_TEST_TIMEOUT_SECONDS=1
-started=$SECONDS
-set +e
-"$script_dir/run-tests.sh" > "$fixture_dir/timeout-output" 2>&1
-status=$?
-set -e
-[[ "$status" == 124 ]] || { cat "$fixture_dir/timeout-output"; echo "Expected timeout exit 124, got $status" >&2; exit 1; }
-(( SECONDS - started < 10 )) || { echo 'Timeout took too long' >&2; exit 1; }
+PWUSAGE_TEST_HANG=1 PWUSAGE_TEST_TIMEOUT_SECONDS=1 expect_failure 124 'iOS build exceeded 1s' -- --build-only
+assert_stopped build
 
 # A simulator boot that hangs is stopped at its own limit, separately from the test run's.
-unset PWUSAGE_TEST_HANG
-export PWUSAGE_TEST_TIMEOUT_SECONDS=600
-started=$SECONDS
 PWUSAGE_TEST_BOOT_HANG=1 PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS=1 expect_failure 124 'Simulator boot exceeded 1s' --
-(( SECONDS - started < 10 )) || { echo 'Boot timeout took too long' >&2; exit 1; }
+assert_stopped boot
 
 echo 'run-tests.sh checks passed'
