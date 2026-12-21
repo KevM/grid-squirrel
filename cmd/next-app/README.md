@@ -118,7 +118,9 @@ Administrator roles grant platform operations only. Battery Saver starts and rat
 signed-in member’s own Tesla mapping, checked again before each request. Tesla enforces command
 permission. Emergency pauses and restoration of an existing hold remain independent.
 A suspended membership with an active hold blocks another start on a possible replacement
-until the equipment can be distinguished or the hold ends. Account deletion checks the live
+until the equipment can be distinguished or the hold ends. This also applies when sharing
+is disabled. Battery Saver checks for missing hardware IDs before claiming a home and
+stops if the reserve read identifies different equipment. Account deletion checks the live
 reserve before restoration, including for homes that are hidden from the preview.
 
 Account → Manage support access lists active grants for each current home. Enter the ID provided

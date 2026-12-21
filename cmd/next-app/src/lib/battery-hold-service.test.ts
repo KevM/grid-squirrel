@@ -71,6 +71,15 @@ describe('computeTargetReserve', () => {
 });
 
 describe('parkBattery', () => {
+  it('stops when the reserve read identifies hardware outside the claim', async () => {
+    const client = fakeClient({
+      getEnergySiteInfo: vi.fn().mockResolvedValue({ id: 'hardware-2', backup_reserve_percent: 20 }),
+    });
+    const result = await parkBattery({ ...asDeps(fakeRepo(null), client), siteId: 's', reserveChoice: 100 });
+    expect(result.status).toBe('error');
+    expect(client.setBackupReserve.mock.calls.length).toBe(0);
+  });
+
   it('records the starter and returns commands_denied for their own Tesla 403', async () => {
     const repo = fakeRepo(null);
     const denied = fakeClient({ setBackupReserve: vi.fn().mockRejectedValue(new TeslaAuthError('Denied', 403)) });

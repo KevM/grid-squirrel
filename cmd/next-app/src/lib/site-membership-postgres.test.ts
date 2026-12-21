@@ -533,6 +533,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       identified = true;
       await login(3000);
       await login(4000);
+      await new SiteRepo().removeSitesMissingFromTesla('u1', ['12'], new Date(Date.now() + 5000));
       const { parkBattery } = await import('./battery-hold-service');
       const write = vi.fn(async () => { throw new Error('Unexpected reserve command'); });
       const client = {
@@ -1024,6 +1025,23 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       await deletion.query('ROLLBACK');
       deletion.release();
     }
+  });
+
+  it('uses hardware first reported by preflight to detect another member’s hold', async () => {
+    await local.database.query(`UPDATE "Site" SET tesla_hardware_id=NULL WHERE id='s1'`);
+    await repo.createHold({ siteId: 's2', originalReserve: 20, targetReserve: 100,
+      parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
+    const { parkBattery } = await import('./battery-hold-service');
+    const write = vi.fn(async () => { throw new Error('Unexpected reserve command'); });
+    const client = {
+      getLiveStatus: async () => ({ percentage_charged: 99, load_power: 450 }),
+      getEnergySiteInfo: async () => ({ id: 'hardware-1', backup_reserve_percent: 100 }),
+      setBackupReserve: write,
+    };
+    const result = await parkBattery({ siteId: 's1', userId: 'u1', repo, client: client as never });
+    expect(write.mock.calls.length).toBe(0);
+    expect(result.status).toBe('error');
+    expect(await repo.getStartClaimKey('s1') === 'hardware-1').toBe(true);
   });
 
   it('rechecks holds discovered on another member’s home between start and dispatch', async () => {

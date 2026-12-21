@@ -51,7 +51,27 @@ export async function parkBattery(
 ): Promise<ParkResult> {
   const { repo, siteId } = deps;
   if (!await repo.startsAllowed()) return pausedStart('entry');
-  const claimKey = await repo.getStartClaimKey(siteId);
+  let claimKey = await repo.getStartClaimKey(siteId);
+  // Discover hardware before acquiring a fallback lease. A live lease deliberately
+  // prevents changing identity, and the reserve read must happen under the final key.
+  if (claimKey === `site:${siteId}` && deps.userId) {
+    const { SiteMembershipJoinRepo } = await import('./site-membership-join-repo');
+    const memberships = new SiteMembershipJoinRepo();
+    const member = (await memberships.membersForUser(deps.userId)).find(m => m.site_id === siteId);
+    if (!member || member.suspended || member.paused) return { status: 'needs_reauth' };
+    try {
+      const info = await deps.client.getEnergySiteInfo(siteId);
+      if (typeof info?.id === 'string' && info.id.trim()) {
+        await memberships.recordMissingHardware(siteId, deps.userId, member.tesla_energy_site_id, info.id);
+        claimKey = await repo.getStartClaimKey(siteId);
+        if (claimKey !== info.id) return { status: 'error', message: 'Home details changed. Try again.' };
+      }
+    } catch (error) {
+      return isTeslaAuthError(error) || isTeslaConnectionRequired(error)
+        ? { status: 'needs_reauth' }
+        : { status: 'error', message: 'Couldn’t verify this Powerwall. Try again.' };
+    }
+  }
   const owner = randomUUID();
   if (!await repo.claimStart(claimKey, owner)) {
     return { status: 'error', message: 'Battery Saver is already updating.' };
@@ -87,7 +107,7 @@ async function parkBatteryWithClaim(
   }
 
   let live: { percentage_charged: number; load_power: number; timestamp: string };
-  let info: { backup_reserve_percent: number };
+  let info: { backup_reserve_percent: number; id?: string };
   let lastRestored: BatteryHold | null;
   try {
     [live, info, lastRestored] = await Promise.all([
@@ -97,6 +117,9 @@ async function parkBatteryWithClaim(
     return (isTeslaAuthError(e) || isTeslaConnectionRequired(e)) ? { status: 'needs_reauth' } : { status: 'error', message: errMsg(e) };
   }
 
+  if (typeof info?.id === 'string' && info.id.trim() && info.id !== claimKey) {
+    return { status: 'error', message: 'Home details changed. Try again.' };
+  }
   const originalReserve = info?.backup_reserve_percent;
   if (typeof originalReserve !== 'number' || !Number.isInteger(originalReserve)
       || originalReserve < 0 || originalReserve > 100) {
