@@ -235,6 +235,15 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
+  it('keeps known hardware when a routine site refresh supplies a blank ID', async () => {
+    const sites = new SiteRepo();
+    for (const id of ['', '   ', '\t']) {
+      await sites.upsertSite({ id: 's1', json: { id } });
+      expect((await local.database.query(`SELECT 1 FROM "Site" WHERE id='s1'
+        AND tesla_hardware_id='hardware-1'`)).rowCount).toBe(1);
+    }
+  });
+
   it('preserves a legacy owner and connection when a paused Powerwall is re-invited', async () => {
     const db = local.database;
     const sites = new SiteRepo();
@@ -244,6 +253,12 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
         INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id) VALUES ('20','u1','20');
         INSERT INTO "ArchiveErasure" (site_id, hardware_digest, alias_digests, key_prefix, objects)
         VALUES ('10', sha256(convert_to('hardware-1','UTF8')), ARRAY[sha256(convert_to('11','UTF8'))], '', '[]')`);
+      for (const id of ['', '   ', '\t', 'different-hardware']) {
+        const code = await sites.upsertSite({ id: 's1', json: { id } })
+          .then(() => 'accepted', error => error.code);
+        expect(code).toBe('GS001');
+        expect(await sites.pausedSiteIds(['s1'])).toEqual(['s1']);
+      }
       expect(await sites.removeSitesMissingFromTesla('u1', ['11', '20'], new Date(Date.now() + 1000))).toEqual([]);
       expect((await sites.pausedSiteIds(['10', '11', '20', 's1'])).sort()).toEqual(['10', '11', 's1']);
       expect(await sites.getSiteIdsForTeslaIds(['s1', '20'])).toEqual(['20']);

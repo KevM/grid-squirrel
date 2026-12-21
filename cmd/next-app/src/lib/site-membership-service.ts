@@ -46,23 +46,13 @@ export class SiteMembershipService {
                 if (known && await this.sites.touchMember(known, userId, teslaId, fetchedAt)) {
                     siteId = known;
                 } else {
-                    // Still try to learn missing hardware. A failed lookup cannot
-                    // override an existing pause or prevent access to other homes.
-                    const info = await this.client.getEnergySiteInfo(teslaId).catch(async error => {
-                        if (await this.members.isPendingErasureId(teslaId)) return null;
-                        throw error;
-                    });
-                    if (!info) {
+                    const productInfo = await this.lookupAvailableProduct(this.client, teslaId);
+                    if (!productInfo) {
                         onPaused?.();
                         continue;
                     }
-                    const hardwareId = typeof info.id === 'string' && info.id.trim() ? info.id : null;
+                    const { info, hardwareId } = productInfo;
                     if (!hardwareId) logEvent('warn', 'site.member.hardware-missing', { teslaId });
-                    // Learn the alias before contacting other members or changing their mappings.
-                    if (await this.members.isPendingErasureId(teslaId, hardwareId)) {
-                        onPaused?.();
-                        continue;
-                    }
                     const result = await this.resolveProduct(userId, teslaId, info, hardwareId, fetchedAt);
                     siteId = result.siteId;
                     fresh = result.kind === 'fresh';
@@ -98,6 +88,19 @@ export class SiteMembershipService {
         return [...siteIds];
     }
 
+    // Both login and re-invite verification can discover a missing alias.
+    // Only a confirmed pause makes a failed Tesla lookup safe to skip.
+    private async lookupAvailableProduct(client: LoginClient, teslaId: string) {
+        const info = await client.getEnergySiteInfo(teslaId).catch(async error => {
+            if (await this.members.isPendingErasureId(teslaId)) return null;
+            throw error;
+        });
+        if (!info) return null;
+        const hardwareId = typeof info.id === 'string' && info.id.trim() ? info.id : null;
+        if (await this.members.isPendingErasureId(teslaId, hardwareId)) return null;
+        return { info, hardwareId };
+    }
+
     /** True when the member's list holds an ID they have no mapping for that is this Powerwall. */
     private async listsHardwareUnderNewId(client: Pick<TeslaClient, 'getEnergySiteInfo'>, memberUserId: string,
         products: FleetProduct[], hardwareId: string | null): Promise<boolean> {
@@ -107,7 +110,7 @@ export class SiteMembershipService {
             if (!product.energy_site_id) continue;
             const id = String(product.energy_site_id);
             if (mappedIds.has(id)) continue;
-            if ((await client.getEnergySiteInfo(id)).id === hardwareId) return true;
+            if ((await this.lookupAvailableProduct(client, id))?.hardwareId === hardwareId) return true;
         }
         return false;
     }

@@ -7,6 +7,7 @@ CREATE OR REPLACE FUNCTION guard_learned_archive_alias() RETURNS trigger LANGUAG
 DECLARE
     home text;
     alias_id text;
+    previous_hardware bytea;
 BEGIN
     IF TG_TABLE_NAME = 'SiteMember' THEN
         home := NEW.site_id;
@@ -14,9 +15,11 @@ BEGIN
     ELSE
         home := NEW.id;
         alias_id := NEW.id;
+        -- A refresh must not replace the only evidence linking this home to a pending erasure.
+        previous_hardware := sha256(convert_to(btrim(OLD.tesla_hardware_id), 'UTF8'));
     END IF;
     IF EXISTS (SELECT FROM "ArchiveErasure" WHERE verified_at IS NULL AND
-        (site_id IN (home, alias_id)
+        (hardware_digest = previous_hardware OR site_id IN (home, alias_id)
          OR sha256(convert_to(home, 'UTF8')) = ANY(alias_digests)
          OR sha256(convert_to(alias_id, 'UTF8')) = ANY(alias_digests))) THEN
         RAISE EXCEPTION 'Home archive erasure pending' USING ERRCODE = 'GS001';

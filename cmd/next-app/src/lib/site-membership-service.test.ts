@@ -93,21 +93,34 @@ describe('SiteMembershipService login reconciliation', () => {
         expect(importer.ensureSite).toHaveBeenCalledWith('20');
     });
 
-    it('keeps an observed member who was re-invited under a new Tesla ID for the same hardware', async () => {
-        const reinvited = { site_id: 'old-home', user_id: 'owner', tesla_energy_site_id: '10',
-            is_active: true, refresh_token: 'r', auth_status: 'active', tesla_refresh_state: 'ready' };
-        members.membersForUser.mockImplementation(async (id: string) =>
-            id === 'owner' ? [{ site_id: 'old-home', tesla_energy_site_id: '10' }] : []);
-        members.membersForHardware.mockResolvedValue([reinvited]);
-        members.commitDecision.mockResolvedValue({ kind: 'fresh', siteId: '20' });
-        const ownerClient = { getProducts: async () => [product(30)],
-            getEnergySiteInfo: vi.fn().mockResolvedValue({ id: 'hardware-1' }) };
-        clientForUser.mockResolvedValue(ownerClient);
+    it.each(['paused failure', 'paused success', 'unrelated failure'])(
+        'checks replacement IDs after a separate product lookup (%s)', async scenario => {
+            const reinvited = { site_id: 'old-home', user_id: 'owner', tesla_energy_site_id: '10',
+                is_active: true, refresh_token: 'r', auth_status: 'active', tesla_refresh_state: 'ready' };
+            members.membersForUser.mockImplementation(async (id: string) =>
+                id === 'owner' ? [{ site_id: 'old-home', tesla_energy_site_id: '10' }] : []);
+            members.membersForHardware.mockResolvedValue([reinvited]);
+            members.commitDecision.mockResolvedValue({ kind: 'fresh', siteId: '20' });
+            members.isPendingErasureId.mockImplementation(async id => id === '25' && scenario !== 'unrelated failure');
+            const ownerClient = { getProducts: async () => [product(25), product(30)],
+                getEnergySiteInfo: vi.fn(async (id: string) => {
+                    if (id === '25' && scenario !== 'paused success') throw new Error('lookup unavailable');
+                    return { id: id === '25' ? 'paused-hardware' : 'hardware-1' };
+                }) };
+            clientForUser.mockResolvedValue(ownerClient);
 
-        await service().syncLogin('buyer', [product(20)], fetchedAt);
-        expect(ownerClient.getEnergySiteInfo).toHaveBeenCalledWith('30');
-        expect(sites.removeMemberIfMissing).not.toHaveBeenCalledWith('old-home', 'owner', '10', expect.anything());
-    });
+            const login = service().syncLogin('buyer', [product(20)], fetchedAt);
+            if (scenario === 'unrelated failure') {
+                await expect(login).rejects.toThrow('lookup unavailable');
+                return;
+            }
+            expect(await login).toEqual(['20']);
+            if (scenario === 'paused success') {
+                expect(members.isPendingErasureId).toHaveBeenCalledWith('25', 'paused-hardware');
+            }
+            expect(ownerClient.getEnergySiteInfo).toHaveBeenCalledWith('30');
+            expect(sites.removeMemberIfMissing).not.toHaveBeenCalledWith('old-home', 'owner', '10', expect.anything());
+        });
 
     it('joins only after an existing member’s own product list confirms their mapping', async () => {
         const member = { site_id: 'home', user_id: 'owner', tesla_energy_site_id: '10',
