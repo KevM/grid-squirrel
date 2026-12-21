@@ -17,7 +17,9 @@ mtime() { stat -f %m "$1" 2> /dev/null || stat -c %Y "$1"; }
 fail() { echo "restore-git-mtimes: $1" >&2; exit 1; }
 
 git_at 1000000 init -q
-mkdir sub
+mkdir -p sub/Shared.xcassets/Accent.colorset sub/AppIcon.icon/Assets
+touch sub/Shared.xcassets/Accent.colorset/Contents.json sub/AppIcon.icon/Assets/a.svg
+touch sub/AppIcon.icon/Assets/deleted.svg
 printf 'let x = 1\n' > sub/x.swift
 printf 'let y = 1\n' > sub/y.swift
 git add -A
@@ -25,6 +27,7 @@ git_at 1000000 commit -q -m base
 
 git_at 2000000 checkout -q -b feature
 printf 'let x = 2\n' > sub/x.swift
+rm sub/AppIcon.icon/Assets/deleted.svg
 git_at 2000000 commit -qam feature
 
 git_at 3000000 checkout -q main
@@ -41,4 +44,11 @@ python3 "$script" sub > /dev/null
 [[ "$(mtime sub/x.swift)" == 4000000 ]] ||
   fail "a file changed by a merge resolution must get the merge's time, got $(mtime sub/x.swift)"
 [[ "$(mtime sub/y.swift)" -ge 3000000 ]] || fail "a file changed on one side of a merge must not look older than that change"
+for folder in sub/Shared.xcassets sub/Shared.xcassets/Accent.colorset; do
+  [[ "$(mtime "$folder")" == 1000000 ]] || fail "$folder must keep its original timestamp"
+done
+for folder in sub/AppIcon.icon sub/AppIcon.icon/Assets; do
+  [[ "$(mtime "$folder")" -ge 2000000 && "$(mtime "$folder")" -le 4000000 ]] ||
+    fail "$folder must reflect the asset deletion"
+done
 echo 'restore-git-mtimes checks passed'

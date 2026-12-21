@@ -174,10 +174,8 @@ The formatter and linter now agree on trailing commas (`.swiftformat` sets
   though `xcodebuild` prints `TEST SUCCEEDED`. After changing the script, run `./test-run-tests.sh`.
 - **Tuning**: set `PWUSAGE_SIMULATOR_ID` to target a specific simulator, or
   `PWUSAGE_TEST_TIMEOUT_SECONDS` to change the deadline, which covers the build and the test run
-  together. The simulator boots in the background while the tests build (`build-for-testing`, then
-  `test-without-building`), under its own `PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS` (900 by
-  default). A failed or timed-out
-  run prints the retained test-artifact path; inspect those artifacts and the simulator state
+  together. See the [README](README.md#generate-and-build) for simulator boot timing and its separate
+  timeout. A failed or timed-out run prints the retained test-artifact path; inspect those artifacts and the simulator state
   before changing app code, and avoid overlapping runs.
 - **Framework**: Swift Testing only — `import Testing`, `@Suite`, `@Test`, `#expect`, `#require`.
   Legacy `XCTest` is prohibited.
