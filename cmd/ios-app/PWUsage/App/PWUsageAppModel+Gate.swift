@@ -135,7 +135,10 @@ extension PWUsageAppModel {
     func refreshGateAfterForeground() async {
         let result = await readGate()
         guard !isDemo, !isSigningOut, result != .superseded else { return }
-        if sessionVerified || coordinator != nil, !isGated, siteRequestCount == 0 {
+        // Background revocation clears the dashboard without recreating the root view.
+        // Resume its interrupted bootstrap only after the foreground gate check.
+        let resumeBootstrap = hasBootstrapAttempted && screenState == .bootstrapping
+        if sessionVerified || coordinator != nil || resumeBootstrap, !isGated, siteRequestCount == 0 {
             if case .applied(reloadedSites: true) = result { return }
             await reloadSitesAfterSignIn()
             if sessionVerified { awaitingDeletionCheck = false }

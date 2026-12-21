@@ -26,3 +26,25 @@ it.each([{ IsTruncated: true }, { Contents: [{}] }])('rejects incomplete listing
   pages.mockReturnValueOnce([page]);
   await expect(store.list('fixture/')[Symbol.asyncIterator]().next()).rejects.toBeInstanceOf(ArchiveReadError);
 });
+
+async function listingAccepted() {
+  try {
+    for await (const key of store.list('fixture/')) void key;
+    return true;
+  } catch (error) {
+    if (!(error instanceof ArchiveReadError)) throw error;
+    return false;
+  }
+}
+
+it('requires complete, consistent pages before certifying absence', async () => {
+  for (const listing of [[], [{}], [{ IsTruncated: false, KeyCount: 1 }],
+    [{ IsTruncated: true, NextContinuationToken: 'next' }],
+    [{ IsTruncated: false, KeyCount: 0, Contents: [{ Key: 'fixture/a' }] }]]) {
+    pages.mockReturnValueOnce(listing);
+    expect(await listingAccepted()).toBe(false);
+  }
+  pages.mockReturnValueOnce([{ IsTruncated: true, NextContinuationToken: 'next', Contents: [{ Key: 'fixture/a' }] },
+    { IsTruncated: false, KeyCount: 0 }]);
+  expect(await listingAccepted()).toBe(true);
+});

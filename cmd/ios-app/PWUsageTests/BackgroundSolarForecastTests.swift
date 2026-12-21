@@ -19,6 +19,27 @@ struct BackgroundSolarForecastTests {
         #expect(!harness.model.sessionVerified)
     }
 
+    @Test("Foreground restores the remaining home after background revocation")
+    func secondaryHomeRemoved() async throws {
+        let harness = try await BackgroundForecastHarness(cacheSites: true)
+        let model = harness.model
+        harness.api.sites.append(MobileSite(id: "site-b", name: "Cabin", utility: "Test"))
+        await model.bootstrap()
+        try #require(model.offlineAccess?.siteIDs.count == 2)
+        harness.api.sites.removeLast()
+        let refreshed = await model.refreshBackgroundForecast(
+            using: harness.api, now: harness.api.clock.now(), lowPowerMode: false
+        )
+        #expect(!refreshed)
+        #expect(model.coordinator == nil)
+        #expect(model.offlineAccess == nil)
+        await model.refreshGateAfterForeground()
+        #expect(model.screenState == .signedIn)
+        #expect(model.sessionVerified)
+        #expect(model.selectedSiteID == "site-a")
+        #expect(model.offlineAccess?.siteIDs == ["site-a"])
+    }
+
     @Test("Automatic provider refreshes background forecast")
     func automaticProviderIgnoresSavedCredentials() async throws {
         let harness = try await BackgroundForecastHarness()
@@ -155,7 +176,7 @@ private struct BackgroundForecastHarness {
     let historyStore: SolarHistoryStore
     let model: PWUsageAppModel
 
-    init() async throws {
+    init(cacheSites: Bool = false) async throws {
         guard let savedDefaults = UserDefaults(suiteName: "BackgroundForecastTests.\(UUID().uuidString)") else {
             throw PWUsageAPIError.invalidResponse
         }
@@ -194,6 +215,7 @@ private struct BackgroundForecastHarness {
         model = PWUsageAppModel(
             configuration: try AppConfiguration(apiOriginString: "https://pwusage.test", allowUnlistedHost: true),
             api: api, userDefaults: defaults, forecastService: service,
+            siteStore: cacheSites ? SiteStore(fileURL: tempDir.appendingPathComponent("sites.json")) : nil,
             solarHistory: historyStore, solarSetup: solarSetup
         )
     }

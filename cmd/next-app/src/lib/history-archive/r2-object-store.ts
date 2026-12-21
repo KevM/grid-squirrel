@@ -117,16 +117,30 @@ export class R2ObjectStore implements ArchiveObjectStore {
 
   async *list(prefix: string): AsyncIterable<string> {
     try {
+      let complete = false;
+      const seen = new Set<string>();
       for await (const page of paginateListObjectsV2(
         { client: this.client },
         { Bucket: this.bucket, Prefix: prefix },
       )) {
-        if (page.IsTruncated && !page.NextContinuationToken) throw new Error('Incomplete listing');
+        if (complete || typeof page.IsTruncated !== 'boolean'
+          || (page.KeyCount !== undefined && page.KeyCount !== (page.Contents?.length ?? 0))) {
+          throw new Error('Inconsistent listing');
+        }
+        const next = page.NextContinuationToken;
+        if (page.IsTruncated) {
+          if (!next || seen.has(next)) throw new Error('Incomplete listing');
+          seen.add(next);
+        } else {
+          if (next) throw new Error('Unexpected continuation');
+          complete = true;
+        }
         for (const obj of page.Contents ?? []) {
           if (!obj.Key) throw new Error('Missing object key');
           yield obj.Key;
         }
       }
+      if (!complete) throw new Error('Incomplete listing');
     } catch (err) {
       throw new ArchiveReadError(`Failed to list ${prefix}`, { cause: err });
     }
