@@ -1065,7 +1065,12 @@ cookies being shared between `ASWebAuthenticationSession` and the app's
    The browser is redirected only to the fixed `pwusage://auth/callback` scheme,
    host, and path. That URL contains the opaque code, attempt UUID, and app state;
    it never contains the site JWT or Tesla tokens. No `site_auth` cookie is issued
-   to the browser for this mobile flow.
+   to the browser for this mobile flow. Clients that request `archive_notice=1`
+   during login can receive `notice=archive_pending` alongside a successful handoff.
+   This only displays a retry message after exchange. It carries no home identifier
+   and never changes access. Older clients reject unknown fields, so the server
+   omits this notice for them. When erasure blocks all homes for a non-admin,
+   the callback returns `connect_refused` with reason `archive_pending`.
 4. The app POSTs the code, attempt UUID, app state, and PKCE verifier to
    `/api/mobile/session` using its own `URLSession`. One conditional SQL UPDATE
    atomically consumes only a matching, unexpired, unconsumed handoff whose

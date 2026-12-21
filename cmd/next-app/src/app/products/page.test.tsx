@@ -32,7 +32,7 @@ vi.mock('@/lib/db', async importOriginal => {
         if (sql.includes('has_refresh_token')) return { rows: [h.teslaState] };
         if (sql.includes('FROM "User"')) return { rows: h.authState ? [h.authState] : [] };
         if (sql.includes('SELECT id, name FROM "Site"')) {
-            const ids = /ANY/.test(sql) ? (params as [string[]])[0] : null;
+            const ids = Array.isArray(params?.[0]) ? (params as [string[]])[0] : null;
             return { rows: ids ? h.siteRows.filter(r => ids.includes(r.id)) : h.siteRows };
         }
         throw new Error(`unexpected query: ${sql}`);

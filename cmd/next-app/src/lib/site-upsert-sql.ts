@@ -9,7 +9,8 @@
  */
 export const UPSERT_SITE_SQL = `
     INSERT INTO "Site"(id, name, utility, updated, installed, timezone, json, tesla_hardware_id, created_by_user_id)
-    VALUES ($1, $2, $3, NOW(), $4, $5, $6, $6::jsonb ->> 'id', $8)
+    VALUES ($1, $2, $3, NOW(), $4, $5, $6,
+        CASE WHEN ($6::jsonb ->> 'id') ~ '[^[:space:]]' THEN $6::jsonb ->> 'id' END, $8)
     ON CONFLICT(id) DO UPDATE SET
         name = CASE WHEN EXCLUDED.name = 'Unnamed Site' AND "Site".name IS NOT NULL AND "Site".name != '' THEN "Site".name ELSE EXCLUDED.name END,
         utility = EXCLUDED.utility,

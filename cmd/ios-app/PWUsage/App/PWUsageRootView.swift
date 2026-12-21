@@ -18,6 +18,9 @@ struct PWUsageRootView: View {
                 screenContent
             }
         }
+        .safeAreaInset(edge: .top) {
+            PausedHomeNotice(auth: model.authService)
+        }
         .task {
             configureWindowSizeRestrictions()
             model.scenePhaseChanged(isActive: scenePhase == .active)
@@ -205,5 +208,21 @@ struct PWUsageRootView: View {
             actionTitle: "Try again",
             action: { Task { await model.reloadSitesAfterSignIn() } }
         )
+    }
+}
+
+private struct PausedHomeNotice: View {
+    @ObservedObject var auth: MobileAuthService
+
+    var body: some View {
+        if auth.hasPausedHome {
+            HStack {
+                Text("We’re deleting old energy history for a home. Try connecting it again later.")
+                    .font(.callout)
+                Button("Dismiss") { auth.hasPausedHome = false }
+            }
+            .padding()
+            .background(.regularMaterial)
+        }
     }
 }

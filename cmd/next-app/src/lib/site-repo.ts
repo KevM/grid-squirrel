@@ -1,3 +1,4 @@
+import { PAUSED_LOCAL_IDS, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
 import { unstable_cache } from 'next/cache';
 import { formatSiteDate } from './date-utils';
 import { effectiveTariffIdSql } from './effective-tariff-sql';
@@ -79,9 +80,10 @@ export type SiteSummary = Pick<Site, 'id' | 'name'>;
 
 /** Which sites user `$1` may read; the membership flag picks the source. */
 function userSitesPredicate(): string {
-    return siteMembershipEnabled()
+    const membership = siteMembershipEnabled()
         ? 'id IN (SELECT site_id FROM "SiteMember" WHERE user_id = $1)'
         : 'user_id = $1';
+    return `${membership} AND id NOT IN (SELECT site_id FROM "SiteMember" WHERE user_id = $1 AND access_suspended_at IS NOT NULL) AND id NOT IN (${PAUSED_SITE_IDS})`;
 }
 
 /** A site gap-heal checks, with its owner's last auth outage window. */
@@ -134,12 +136,25 @@ export class SiteRepo {
         return rows;
     }
 
+    async pausedSiteIds(ids: string[]): Promise<string[]> {
+        if (!ids.length) return [];
+        const { rows } = await pool.query<SiteIdRow>(
+            `SELECT id FROM (${PAUSED_LOCAL_IDS}) paused WHERE id = ANY($1::text[])
+             UNION
+             -- Failed lookups may have no local Site row yet.
+             SELECT listed.id FROM unnest($1::text[]) AS listed(id)
+             JOIN "ArchiveErasure" e ON e.verified_at IS NULL AND (
+                 e.site_id = listed.id OR sha256(convert_to(listed.id, 'UTF8')) = ANY(e.alias_digests)
+             )`, [ids]);
+        return rows.map(row => row.id);
+    }
+
     /** Legacy no-JWT callers prove access with Tesla's product list. */
     async getSiteIdsForTeslaIds(teslaIds: string[]): Promise<string[]> {
         if (teslaIds.length === 0) return [];
         const { rows } = await pool.query<SiteIdRow>(`
             SELECT DISTINCT site_id AS id FROM "SiteMember"
-            WHERE tesla_energy_site_id = ANY($1::text[])
+            WHERE tesla_energy_site_id = ANY($1::text[]) AND access_suspended_at IS NULL AND site_id NOT IN (${PAUSED_SITE_IDS})
         `, [teslaIds]);
         return rows.map(row => row.id);
     }
@@ -206,10 +221,18 @@ export class SiteRepo {
         return rows;
     }
 
+    async suspendMember(siteId: string, userId: string, teslaId: string, observed: Date) {
+        await pool.query(`UPDATE "SiteMember" SET access_suspended_at = $4
+            WHERE site_id = $1 AND user_id = $2 AND tesla_energy_site_id = $3
+              AND last_seen_in_tesla_at < $4 AND (access_suspended_at IS NULL OR access_suspended_at < $4)`,
+        [siteId, userId, teslaId, observed]);
+    }
+
     /** Record a successful product-list observation without moving an ID changed by another login. */
     async touchMember(siteId: string, userId: string, teslaId: string, fetchedAt: Date): Promise<boolean> {
         const result = await pool.query(`UPDATE "SiteMember"
-            SET last_seen_in_tesla_at = GREATEST(last_seen_in_tesla_at, $4::timestamptz)
+            SET last_seen_in_tesla_at = GREATEST(last_seen_in_tesla_at, $4::timestamptz),
+                access_suspended_at = CASE WHEN access_suspended_at >= $4 THEN access_suspended_at END
             WHERE site_id = $1 AND user_id = $2 AND tesla_energy_site_id = $3`,
         [siteId, userId, teslaId, fetchedAt]);
         return result.rowCount === 1;
@@ -225,16 +248,22 @@ export class SiteRepo {
 
     /** Remove only the membership checked by an older successful product list. Site history survives. */
     async removeMemberIfMissing(siteId: string, userId: string, teslaId: string, fetchedAt: Date): Promise<boolean> {
-        return this.removeMember(siteId, userId, teslaId, fetchedAt, false);
+        return this.removeMember(siteId, userId, teslaId, fetchedAt, 'missing');
+    }
+
+    /** Undo access committed before an initial import identified a paused home. */
+    async removePausedPlaceholder(siteId: string, userId: string, fetchedAt: Date): Promise<boolean> {
+        return this.removeMember(siteId, userId, siteId, fetchedAt, 'paused');
     }
 
     /** An old dead grant can leave only when another member was recently seen on Tesla. */
     async removeDeadMember(siteId: string, userId: string, teslaId: string): Promise<boolean> {
-        return this.removeMember(siteId, userId, teslaId, new Date(), true);
+        return this.removeMember(siteId, userId, teslaId, new Date(), 'dead');
     }
 
     private async removeMember(siteId: string, userId: string, teslaId: string,
-        fetchedAt: Date, deadGrant: boolean): Promise<boolean> {
+        fetchedAt: Date, reason: 'missing' | 'paused' | 'dead'): Promise<boolean> {
+        const deadGrant = reason === 'dead';
         const client = await pool.connect();
         let removed = false;
         let endedHold = false;
@@ -243,7 +272,7 @@ export class SiteRepo {
             await client.query('SELECT id FROM "Site" WHERE id = $1 FOR UPDATE', [siteId]);
             if (deadGrant) await client.query('SELECT id FROM "User" WHERE id = $1 FOR UPDATE', [userId]);
             const removalCondition = deadGrant
-                ? `AND last_seen_in_tesla_at < now() - interval '14 days'
+                ? `AND access_suspended_at IS NULL AND last_seen_in_tesla_at < now() - interval '14 days'
                    AND EXISTS (SELECT 1 FROM "User" u WHERE u.id = $2
                        AND u.auth_lost_at < now() - interval '14 days'
                        AND (u.is_active IS NOT TRUE OR NULLIF(u.refresh_token, '') IS NULL
@@ -261,9 +290,13 @@ export class SiteRepo {
                          AND survivor.auth_status IS DISTINCT FROM 'revoked'
                          AND survivor.tesla_refresh_state IS DISTINCT FROM 'uncertain'
                          AND survivor.tesla_refresh_state IS DISTINCT FROM 'reconnect_required')`
-                : 'AND last_seen_in_tesla_at < $4::timestamptz';
+                : reason === 'paused'
+                    ? `AND last_seen_in_tesla_at = $4::timestamptz
+                       AND NOT EXISTS (SELECT 1 FROM "Tariff" WHERE site_id = $1 AND is_current)`
+                    : 'AND last_seen_in_tesla_at < $4::timestamptz AND (access_suspended_at IS NULL OR access_suspended_at < $4)';
             const result = await client.query(`DELETE FROM "SiteMember"
                 WHERE site_id = $1 AND user_id = $2 AND tesla_energy_site_id = $3
+                  ${reason === 'paused' ? '' : `AND site_id NOT IN (${PAUSED_SITE_IDS})`}
                   ${removalCondition} RETURNING site_id`,
             deadGrant ? [siteId, userId, teslaId] : [siteId, userId, teslaId, fetchedAt]);
             if (result.rowCount === 1) {
@@ -657,6 +690,8 @@ export class SiteRepo {
             await client.query('BEGIN');
             const site = await client.query('SELECT id FROM "Site" WHERE id = $1 FOR UPDATE', [siteId]);
             if (site.rowCount !== 1) throw new Error(`Site ${siteId} not found`);
+            const pause = await client.query(`SELECT $1::text IN (${PAUSED_SITE_IDS}) AS paused`, [siteId]);
+            if (pause.rows[0]?.paused) throw Object.assign(new Error('Home archive erasure pending'), { code: 'GS001' });
             // Before the sharing cutover there is exactly one member per row.
             await client.query('DELETE FROM "SiteMember" WHERE site_id = $1 AND user_id <> $2', [siteId, userId]);
             await client.query(`INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id)
@@ -681,6 +716,7 @@ export class SiteRepo {
             WITH removed AS (
                 DELETE FROM "SiteMember"
                 WHERE user_id = $1
+                  AND site_id NOT IN (${PAUSED_SITE_IDS})
                   AND NOT (tesla_energy_site_id = ANY($2::text[]))
                   AND last_seen_in_tesla_at < $3
                 RETURNING site_id
@@ -761,7 +797,13 @@ export class SiteRepo {
         const installed = hasInstalled ? params.installed! : new Date().toISOString();
 
         const { rows } = await pool.query<{ timezone: string }>(UPSERT_SITE_SQL,
-            [params.id, name, params.utility ?? null, installed, timezone, JSON.stringify(params.json ?? {}), hasInstalled, params.createdByUserId ?? null]);
+            [params.id, name, params.utility ?? null, installed, timezone, JSON.stringify(params.json ?? {}), hasInstalled, params.createdByUserId ?? null])
+            .catch(async error => {
+                const info = params.json;
+                const hardware = info && typeof info === 'object' && 'id' in info ? info.id : null;
+                await rememberPausedAlias(pool, error, params.id, hardware);
+                throw error;
+            });
         this.invalidateCache(params.id);
         return rows?.[0]?.timezone;
     }

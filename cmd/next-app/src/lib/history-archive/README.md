@@ -44,14 +44,28 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   tombstone row so a crash retries. `post-delete-sweep.ts` (`sweepAfterDeletion`) is the best-effort
   post-commit call from `purgeOrphanedSites`, which sets
   `pwusage.archive_delete_now = 'on'` (transaction-local) before deleting the archive rows; it also lists
-  and deletes every object under each deleted site's `{HISTORY_ARCHIVE_KEY_PREFIX}v1/{siteId}/` prefix in the
+  and, under a transaction lock shared with site creation, deletes objects under each deleted site’s `{HISTORY_ARCHIVE_KEY_PREFIX}v1/{siteId}/` prefix in the
   environment's own bucket (`purgeSiteObjects`), tombstoned or not. On Dev that is only `dev/v1/{siteId}/`;
+  a reconnected site or a pending erasure skips the prefix purge. On Dev,
   copied prod-named objects there are removed through their `delete_now` tombstones. It skips when R2 is unconfigured and logs, never throws, on failure.
 - `erasure.ts` — account deletion records each last-member home's archive references, year files,
   matching tombstones and prefix in `ArchiveErasure` before deleting primary data. The transaction
   transfers matching tombstones out of the general sweep. On a verified Dev database and Dev
   bucket, explicitly recorded day copies under `v1/{siteId}/` are also eligible. Listing remains
-  confined to the configured prefix. Apply the archive erasure migration first.
+  confined to the configured prefix. Apply all five erasure migrations before deployment.
+  Pending cases block recreation by Site ID, current membership aliases or matching Powerwall
+  hardware (GS001), even after the retry cap. Verification clears the temporary alias and
+  hardware digests along with the site ID. A rejected hardware match also records the
+  newly observed ID digest after rollback, so later attempts without hardware cannot
+  reattach an unfinished site. Conversely, a known ID can supply a missing hardware
+  digest for future re-invites. An existing hardware digest is never replaced. A previously unseen ID without hardware information
+  cannot be matched to a deleted home. If a later lookup identifies an already connected
+  home, customer reads and integration requests hide it until verification. Membership,
+  grants and the Tesla connection remain in place for automatic recovery and Battery
+  Saver restoration. The access filter does not extend expired or revoked grants.
+  Late cleanup only queues tombstones. An upload uses a revision key while the plain key is queued.
+  Uploads pin the home until storage accepts the write. Late cleanup belongs to the
+  manifest alone. Verification releases the home for a new Tesla connection.
   `verifyAfterAccountDeletion` attempts cleanup after commit. It saves listed orphans before removal,
   checks each key independently with HEAD and requires a fresh empty prefix listing with matching bucket, prefix, pagination offsets, object counts and an explicit terminal page. A sweep,
   delete acknowledgement, missing configuration or failed read cannot establish removal.

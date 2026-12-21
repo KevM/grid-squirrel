@@ -11,23 +11,40 @@ import { sweepTombstones } from './sweep-tombstones';
  * any tombstones for those keys. Returns the number of objects deleted.
  */
 export async function purgeSiteObjects(
-  deps: { pool: Pick<typeof pool, 'query'>; objects: ArchiveObjectStore; prefix: string },
+  deps: { pool: Pick<typeof pool, 'connect'>; objects: ArchiveObjectStore; prefix: string },
   siteIds: string[],
 ): Promise<number> {
   const { objects } = deps;
   let deleted = 0;
   for (const siteId of siteIds) {
-    const keys: string[] = [];
-    for await (const key of objects.list(`${deps.prefix}v1/${siteId}/`)) keys.push(key);
-    for (const key of keys) {
-      await objects.delete(key);
-      deleted++;
-    }
-    if (keys.length > 0) {
-      await deps.pool.query(
-        'DELETE FROM "ArchiveObjectTombstone" WHERE bucket = $1 AND object_key = ANY($2::text[])',
-        [objects.bucket, keys],
-      );
+    if (!siteId || siteId.includes('/')) throw new Error('Invalid archive scope');
+    const client = await deps.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('archive-orphan'), hashtext($1))", [siteId]);
+      const claimed = await client.query(`
+        SELECT 1 FROM "Site" WHERE id = $1
+        UNION ALL SELECT 1 FROM "ArchiveErasure" WHERE site_id = $1 AND verified_at IS NULL`, [siteId]);
+      if (!claimed.rowCount) {
+        const prefix = `${deps.prefix}v1/${siteId}/`;
+        const keys: string[] = [];
+        for await (const key of objects.list(prefix)) {
+          if (!key.startsWith(prefix)) throw new Error('Unexpected archive listing');
+          keys.push(key);
+        }
+        for (const key of keys) await objects.delete(key);
+        if (keys.length) await client.query(
+          'DELETE FROM "ArchiveObjectTombstone" WHERE bucket = $1 AND object_key = ANY($2::text[])',
+          [objects.bucket, keys],
+        );
+        deleted += keys.length;
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
     }
   }
   return deleted;

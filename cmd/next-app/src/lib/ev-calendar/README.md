@@ -97,12 +97,12 @@ trips are cleared.
 The calendar-retention trigger checks every minute, including while calendar fetching is paused.
 It calls the authenticated route only when work is due. No owner session, feed fetch or routing
 request is needed. Each pass starts up to 50 homes within 40 seconds. After a failed transaction the sweep defers that home’s
-expired trips for 15 minutes. Other homes remain eligible. Physical deletion can lag the end time by the polling interval,
+expired trips for 15 minutes. If the retry marker fails, the home stays due and cleanup continues for other homes. Physical deletion can lag the end time by the polling interval,
 backlog or outages. Reads filter by end time independently.
 
 The same locked transaction consumes the cached drive into the vehicle estimate, preserves an
 active return boundary, deletes ended rows (including excluded or unrouted stops) and advances
-the calendar revision to reject older plans. Future legs remain intact. The sweep separately clears
+the calendar revision to reject older plans. Future legs remain intact. A failed global cleanup counts toward the cron failure total without cancelling the other cleanup. The sweep separately clears
 elapsed return boundaries and up to 1,000 obsolete processed hashes per pass, even without a
 subscription. The shared-home migration deletes ignored places without an identifiable member owner.
 The route reports aggregate counts only. Check for HTTP 503 and remaining due work after retries.

@@ -28,6 +28,7 @@ export interface TeslaLoginAttempt {
     mobileAttemptId?: string;
     mobileChallenge?: string;
     mobileState?: string;
+    archiveNotice?: boolean;
     /** The Tesla app this consent was sent through; absent on attempts that predate multi-app support. */
     teslaApp?: TeslaAppId;
     /**
@@ -73,6 +74,7 @@ export function readLoginAttempt(value: string | undefined): TeslaLoginAttempt |
         for (const key of ['callback', 'mobileAttemptId', 'mobileChallenge', 'mobileState', 'connectUserId', 'connectTicket']) {
             if (attempt[key] !== undefined && typeof attempt[key] !== 'string') return undefined;
         }
+        if (attempt.archiveNotice !== undefined && typeof attempt.archiveNotice !== 'boolean') return undefined;
         // Absent means an attempt from before multi-app support; anything else must be a known app.
         const teslaApp = parseTeslaAppId(attempt.teslaApp);
         if (attempt.teslaApp !== undefined && !teslaApp) return undefined;

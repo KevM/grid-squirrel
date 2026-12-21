@@ -1,11 +1,13 @@
+import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { pool } from './db';
 import { withIoDeadline } from './io-deadline';
 import { siteMembershipEnabled } from './site-membership-flag';
 
 function siteAccessPredicate(): string {
-  return siteMembershipEnabled()
-    ? 'EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id = u.id)'
+  const access = siteMembershipEnabled()
+    ? 'EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id = u.id AND m.access_suspended_at IS NULL)'
     : 's.user_id = u.id';
+  return `(${access}) AND s.id NOT IN (${PAUSED_SITE_IDS})`;
 }
 
 export const APNS_ENVIRONMENTS = ['sandbox', 'production'] as const;

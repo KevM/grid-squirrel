@@ -1,3 +1,4 @@
+import { PAUSED_SITE_IDS } from '../history-archive/paused-alias';
 import { logEvent } from '../observability';
 import { pool } from '../db';
 import { recordSupportAccess } from './audit';
@@ -32,7 +33,7 @@ export async function startGrant(siteId: string, customerId: string, adminId: st
         INSERT INTO "SupportAccessGrant" AS g (site_id, customer_id, admin_id, reason)
         SELECT m.site_id, m.user_id, a.id, $4 FROM "SiteMember" m
         JOIN "User" a ON a.id = $3 AND a.is_active AND 'admin' = ANY(a.roles)
-        WHERE m.site_id = $1 AND m.user_id = $2 AND m.user_id <> a.id
+        WHERE m.site_id = $1 AND m.user_id = $2 AND m.user_id <> a.id AND m.access_suspended_at IS NULL
         RETURNING ${columns}`, [siteId, customerId, adminId, reason]);
     if (!grant) return null;
     const discardPending = () => pool.query('DELETE FROM "SupportAccessGrant" WHERE id = $1 AND NOT started', [grant.grantId]);
@@ -95,7 +96,7 @@ export async function reconcileGrantEnds() {
 }
 
 export async function readHistoryStatus(grantId: string, adminId: string) {
-    const predicate = `g.id = $1 AND g.admin_id = $2 AND ${active} AND ${eligible}`;
+    const predicate = `g.id = $1 AND g.admin_id = $2 AND ${active} AND ${eligible} AND NOT EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id=g.site_id AND m.user_id=g.customer_id AND m.access_suspended_at IS NOT NULL) AND g.site_id NOT IN (${PAUSED_SITE_IDS})`;
     const { rows: [grant] } = await pool.query<Grant>(`
         SELECT ${columns} FROM "SupportAccessGrant" g WHERE ${predicate}`, [grantId, adminId]);
     if (!grant) return null;
