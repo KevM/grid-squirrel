@@ -180,6 +180,8 @@ export class SiteRepo {
                 LEFT JOIN "User" old ON old.id = s.tesla_connection_user_id
                 WHERE ($1::text IS NULL OR s.id = $1) AND (
                     s.tesla_connection_user_id IS NULL OR old.id IS NULL
+                    OR EXISTS (SELECT 1 FROM "SiteMember" held WHERE held.site_id=s.id
+                        AND held.user_id=old.id AND held.access_suspended_at IS NOT NULL)
                     OR old.is_active IS NOT TRUE OR old.refresh_token IS NULL
                     OR old.refresh_token = '' OR old.auth_status = 'revoked'
                     OR old.tesla_refresh_state IN ('uncertain', 'reconnect_required')
@@ -189,7 +191,7 @@ export class SiteRepo {
                 CROSS JOIN LATERAL (
                     SELECT m.user_id FROM "SiteMember" m
                     JOIN "User" u ON u.id = m.user_id
-                    WHERE m.site_id = state.id
+                    WHERE m.site_id = state.id AND m.access_suspended_at IS NULL
                       AND u.is_active = true AND NULLIF(u.refresh_token, '') IS NOT NULL
                       AND u.auth_status IS DISTINCT FROM 'revoked'
                       AND u.tesla_refresh_state IS DISTINCT FROM 'uncertain'
@@ -226,6 +228,7 @@ export class SiteRepo {
             WHERE site_id = $1 AND user_id = $2 AND tesla_energy_site_id = $3
               AND last_seen_in_tesla_at < $4 AND (access_suspended_at IS NULL OR access_suspended_at < $4)`,
         [siteId, userId, teslaId, observed]);
+        await this.repairConnection(siteId);
     }
 
     /** Record a successful product-list observation without moving an ID changed by another login. */
@@ -284,7 +287,7 @@ export class SiteRepo {
                                AND other_site.tesla_hardware_id = self.tesla_hardware_id)
                        JOIN "SiteMember" other ON other.site_id = other_site.id
                        JOIN "User" survivor ON survivor.id = other.user_id
-                       WHERE self.id = $1 AND other.user_id <> $2
+                       WHERE self.id = $1 AND other.user_id <> $2 AND other.access_suspended_at IS NULL
                          AND other.last_seen_in_tesla_at >= now() - interval '2 days'
                          AND survivor.is_active = true AND NULLIF(survivor.refresh_token, '') IS NOT NULL
                          AND survivor.auth_status IS DISTINCT FROM 'revoked'

@@ -137,7 +137,7 @@ export class BatteryHoldRepo {
         AND u.auth_status IS DISTINCT FROM 'revoked'
         AND u.tesla_refresh_state IS DISTINCT FROM 'uncertain'
         AND u.tesla_refresh_state IS DISTINCT FROM 'reconnect_required'
-      ORDER BY COALESCE(m.commands_denied_at >= now() - interval '7 days', false) ASC,
+      ORDER BY (m.access_suspended_at IS NOT NULL), COALESCE(m.commands_denied_at >= now() - interval '7 days', false) ASC,
         CASE WHEN m.user_id = $2 THEN 0
              WHEN m.user_id = h.started_by_user_id THEN 1
              WHEN m.user_id = s.tesla_connection_user_id THEN 2 ELSE 3 END,

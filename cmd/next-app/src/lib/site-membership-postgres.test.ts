@@ -363,6 +363,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       expect(await login([10], 60000)).toEqual([]);
       expect(await visible('u1')).toBe(false);
       expect(await visible('u2')).toBe(true);
+      expect((await db.query(`SELECT 1 FROM "Site" WHERE id='s1' AND tesla_connection_user_id='u2'`)).rowCount).toBe(1);
       expect(await sites.getSiteIdsForTeslaIds(['20'])).toEqual([]);
       expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE user_id='u1' AND site_id='s1'`)).rowCount).toBe(1);
       expect(await login([20], 0)).toEqual([]);

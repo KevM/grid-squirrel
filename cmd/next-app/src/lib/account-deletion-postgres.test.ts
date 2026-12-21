@@ -79,7 +79,7 @@ async function applyMigrationsTwice(): Promise<void> {
   await local.database.query(siteMemberSql);
 
   const files = await readdir('db-migrations');
-  for (const suffix of ['_archive_erasure_evidence.sql', '_pause_reconnection_during_archive_erasure.sql', '_pause_archive_hardware_reconnection.sql', '_guard_archive_aliases_and_orphan_purge.sql', '_tesla_tariff_sync_attempt.sql', '_email_sign_in_challenge.sql', '_tariff_attempt_account_erasure.sql', '_battery_reserve_verification.sql', '_user_account_deletion_cascades.sql', '_add_site_load_profile.sql', '_add_calendar_ev_forecast.sql']) {
+  for (const suffix of ['_archive_erasure_evidence.sql', '_pause_reconnection_during_archive_erasure.sql', '_pause_archive_hardware_reconnection.sql', '_guard_archive_aliases_and_orphan_purge.sql', '_guard_learned_archive_aliases.sql', '_tesla_tariff_sync_attempt.sql', '_email_sign_in_challenge.sql', '_tariff_attempt_account_erasure.sql', '_battery_reserve_verification.sql', '_user_account_deletion_cascades.sql', '_add_site_load_profile.sql', '_add_calendar_ev_forecast.sql']) {
     const file = files.find(name => name.endsWith(suffix));
     if (!file) throw new Error(`Migration ${suffix} not found`);
     const sql = await readFile(`db-migrations/${file}`, 'utf8');
@@ -880,6 +880,10 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await db.query(`UPDATE "SiteMember" SET commands_denied_at = now() - interval '8 days' WHERE user_id = 'cmd-readonly'`);
       const [later] = await new AccountDeletionRepo().getSitesForDeletion('cmd-leaver');
       expect(later.hasOtherUsableMember).toBe(true);
+      await db.query(`UPDATE "SiteMember" SET access_suspended_at=now() WHERE user_id='cmd-readonly'`);
+      const [suspended] = await new AccountDeletionRepo().getSitesForDeletion('cmd-leaver');
+      expect(suspended.hasOtherUsableMember).toBe(false);
+      await expect(new AccountDeletionRepo().deleteAccount('cmd-leaver')).rejects.toBeInstanceOf(ActiveBatterySaverError);
     });
 
     it('finishes without error when the account is already gone', async () => {
