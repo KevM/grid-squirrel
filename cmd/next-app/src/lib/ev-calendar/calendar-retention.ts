@@ -57,12 +57,16 @@ async function clearExpiredReturns(db: typeof pool, now: Date) {
         await client.query('BEGIN');
         const due = await client.query(`SELECT id, site_id FROM "SiteLoadProfile"
             WHERE vehicle_unavailable_until <= $1 FOR UPDATE SKIP LOCKED`, [now]);
-        await client.query('DELETE FROM "SiteCalendarReturn" WHERE available_at <= $1', [now]);
+        // Pruning may hold the return while waiting for its car. Never wait back.
+        // Include skipped expired rows in min() so their deadline stays due.
+        await client.query(`DELETE FROM "SiteCalendarReturn" WHERE ctid IN (
+            SELECT ctid FROM "SiteCalendarReturn" WHERE available_at <= $1 FOR UPDATE SKIP LOCKED
+        )`, [now]);
         const result = await client.query(`UPDATE "SiteLoadProfile" p SET vehicle_unavailable_until = (
                 SELECT min(available_at) FROM "SiteCalendarReturn" r
-                WHERE r.site_id = p.site_id AND r.vehicle_job_id = p.id AND r.available_at > $1
-            ) FROM jsonb_to_recordset($2::jsonb) AS due(site_id text, id text)
-            WHERE p.site_id = due.site_id AND p.id = due.id`, [now, JSON.stringify(due.rows)]);
+                WHERE r.site_id = p.site_id AND r.vehicle_job_id = p.id
+            ) FROM jsonb_to_recordset($1::jsonb) AS due(site_id text, id text)
+            WHERE p.site_id = due.site_id AND p.id = due.id`, [JSON.stringify(due.rows)]);
         await client.query('COMMIT');
         return result;
     } catch (error) {

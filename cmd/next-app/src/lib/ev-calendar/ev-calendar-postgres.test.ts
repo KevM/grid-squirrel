@@ -268,6 +268,30 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         }
     });
 
+    it('skips a return locked by pruning and keeps the car due until the next sweep', async () => {
+        const sub = await repo.createSubscription('s1', { url: 'https://a.example/a.ics', label: 'A', createdByUserId: 'u1' });
+        const now = Date.UTC(2026, 11, 8);
+        await pool.query(`UPDATE "SiteLoadProfile" SET vehicle_unavailable_until=$1 WHERE id='ioniq'`, [new Date(now)]);
+        await pool.query(`INSERT INTO "SiteCalendarReturn" (site_id, vehicle_job_id, subscription_id, available_at)
+            VALUES ('s1','ioniq',$1,$2)`, [sub.id, new Date(now)]);
+        const writer = await pool.connect();
+        try {
+            await writer.query('BEGIN');
+            await writer.query(`UPDATE "SiteCalendarReturn" SET available_at=available_at + interval '1 minute'`);
+            const sweep = runCalendarRetention(pool, () => now);
+            const finished = await Promise.race([sweep.then(result => result.failed === 0),
+                new Promise<boolean>(resolve => setTimeout(() => resolve(false), 1000))]);
+            expect(finished).toBe(true);
+            expect((await writer.query(`SELECT 1 FROM "SiteLoadProfile" WHERE id='ioniq' AND vehicle_unavailable_until <= $1`,
+                [new Date(now)])).rowCount).toBe(1);
+        } finally {
+            await writer.query('ROLLBACK');
+            writer.release();
+        }
+        await runCalendarRetention(pool, () => now);
+        expect((await pool.query('SELECT 1 FROM "SiteCalendarReturn"')).rowCount).toBe(0);
+    });
+
     it('enables RLS and grants only service_role on every new table', async () => {
         for (const table of TABLES) {
             const rls = await pool.query<{ rowsecurity: boolean }>(
