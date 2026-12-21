@@ -70,7 +70,8 @@ injected dependencies:
    `forecastBasis` is unchanged; otherwise re-plans (Maps results cached in memory), up to 3 times.
 7. **Plan** (`charge-planner.ts`, `ev-calendar-forecast-service.ts`, `ev-charge-detection.ts`):
    Daily trip counts and energy include the viewer’s trips and other members’ visible future departures, grouped for other members by the home-local departure date.
-   Charging and energy calculations still use all active household trips. The planner
+   Coverage labels use the same departure dates and reserve ongoing shared demand immediately.
+   Charging and aggregate energy calculations still use all active household trips. The planner
    walks up to 10 days of daily driving + `dailyBaselineMiles` from the resolved `VehicleSocSnapshot`,
    finds deadlines `D1` and `D2` before dipping below `comfortFloorPct`, compares a full pre-`D1`
    charge against an urgent split (minimum for `D1` plus a 5% margin before departure, followed by a

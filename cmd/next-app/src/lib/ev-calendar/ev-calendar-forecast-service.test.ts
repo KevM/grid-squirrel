@@ -210,6 +210,14 @@ describe('getEvCalendarForecastForSite', () => {
         expect(owner.dailyTotals[1].tripCount).toBe(1);
         expect(viewer.dailyTotals[0].tripCount).toBe(1);
         expect(viewer.dailyTotals[1].tripCount).toBe(0);
+        const [overnight] = await repo.listTripForecasts('site-1');
+        repo.listTripForecasts = async () => [{ ...overnight, date: '2026-12-07', startAt: '2026-12-08T07:55:00Z' }];
+        const sameDay = (await getEvCalendarForecastForSite('site-1', options))!.vehicles[0];
+        expect(owner.coveredDays).toBe(1);
+        expect(viewer.coveredDays).toBe(sameDay.coveredDays);
+        expect(viewer.coveredDays).toBe(0);
+        expect(viewer.charge1 !== null).toBe(true);
+        expect(viewer.charge1?.coveredThroughDate).toBe(sameDay.charge1?.coveredThroughDate);
         expect(viewer.dailyTotals[0].totalWallKwh).toBe(28.5);
         expect(viewer.dailyTotals[1].totalWallKwh).toBe(0);
         expect(viewer.total10DayWallKwh).toBe(owner.total10DayWallKwh);
