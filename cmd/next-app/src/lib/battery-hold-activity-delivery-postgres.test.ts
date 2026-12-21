@@ -18,7 +18,7 @@ import { deliverBatteryHoldActivities, type DeliveryDeps } from './battery-hold-
 import { ApnsClient, resetProviderTokenCache, type ApnsCredentials, type LiveActivityPayload } from './battery-hold-apns';
 import { monitorBatteryHolds } from './battery-hold-monitor-service';
 import { apnsReply, startMockApns, type ApnsResponder } from './apns-mock-server';
-import { createActivityTestDatabase, safeActivityTestSocket } from './battery-hold-activity-test-db';
+import { createDeliveryTestDatabase, safeActivityTestSocket } from './battery-hold-activity-test-db';
 
 const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const CREDS: ApnsCredentials = {
@@ -53,7 +53,7 @@ describe.skipIf(!safeActivityTestSocket)('Live Activity delivery against a mock 
     ...extra,
   });
 
-  beforeAll(async () => { local.database = await createActivityTestDatabase('battery_hold_activity_delivery_test'); });
+  beforeAll(async () => { local.database = await createDeliveryTestDatabase('battery_hold_activity_delivery_test'); });
   afterAll(async () => { await local.database?.end(); });
 
   beforeEach(async () => {

@@ -202,7 +202,7 @@ describe('SiteRepo site summaries', () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 'site-1', name: 'Home' }] });
         expect(await new SiteRepo().getSiteSummariesForUser('user-1')).toEqual([{ id: 'site-1', name: 'Home' }]);
         const [sql, params] = queryMock.mock.calls[0] as [string, unknown[]];
-        expect(sql).toMatch(/SELECT id, name FROM "Site" WHERE user_id = \$1 ORDER BY id/);
+        expect(sql).toMatch(/SELECT id, name FROM "Site" WHERE user_id = \$1 AND id NOT IN/);
         expect(params).toEqual(['user-1']);
     });
 
@@ -505,6 +505,7 @@ describe('SiteRepo new commands and queries', () => {
         expect(clientQueryMock.mock.calls.map(call => String(call[0]))).toEqual([
             'BEGIN',
             'SELECT id FROM "Site" WHERE id = $1 FOR UPDATE',
+            expect.stringContaining('AS paused'),
             'DELETE FROM "SiteMember" WHERE site_id = $1 AND user_id <> $2',
             expect.stringContaining('INSERT INTO "SiteMember"'),
             'UPDATE "Site" SET user_id = $1, tesla_connection_user_id = $1, orphaned_at = NULL WHERE id = $2',

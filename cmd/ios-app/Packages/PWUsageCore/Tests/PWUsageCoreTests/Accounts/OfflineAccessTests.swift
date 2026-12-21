@@ -34,4 +34,24 @@ struct OfflineAccessTests {
             #expect(saved.permits("home", at: start.addingTimeInterval(Double(day * 86400))) == (day < 7))
         }
     }
+
+    @Test(arguments: [true, false])
+    func rejectedSessionEndsViewingInBothModes(accounts: Bool) {
+        let rejected = AuthGate.from(statusCode: 401, body: nil, accountsSignIn: accounts)
+        #expect(rejected?.endsSession(accountsSignIn: accounts) == true)
+        #expect(AuthGate.from(statusCode: 204, body: nil, accountsSignIn: accounts) == .ready)
+        #expect(AuthGate.from(statusCode: 503, body: nil, accountsSignIn: accounts) == nil)
+    }
+
+    @Test
+    func relaunchRequiresExactlyTheAuthorizedHomesAndScope() {
+        let access = OfflineAccess(scope: "a", siteIDs: ["shared"], verifiedAt: start)
+        #expect(access.canRestore(scope: "a", cachedSites: ["shared"], at: start))
+        #expect(!access.canRestore(scope: "b", cachedSites: ["shared"], at: start))
+        #expect(!access.canRestore(scope: "a", cachedSites: ["shared", "removed"], at: start))
+        #expect(!access.canRestore(scope: "a", cachedSites: ["shared"], at: access.expiresAt))
+        let invalid = OfflineAccess(scope: "", siteIDs: ["shared"], verifiedAt: start)
+        #expect(!invalid.canRestore(scope: "", cachedSites: ["shared"], at: start))
+        #expect(access.timeline([start.addingTimeInterval(-1), start]) == [start, access.expiresAt])
+    }
 }

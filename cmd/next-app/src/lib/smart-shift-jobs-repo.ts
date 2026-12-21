@@ -139,8 +139,8 @@ export class SmartShiftJobsRepo {
     }
 
     /** Saved jobs in display order, without seeding (for background readers such as calendar sync). */
-    async list(siteId: string): Promise<SiteLoadProfile[]> {
-        return this.readOrdered(this.db, siteId);
+    async list(siteId: string, client: PoolClient | Pool = this.db): Promise<SiteLoadProfile[]> {
+        return this.readOrdered(client, siteId);
     }
 
     /**

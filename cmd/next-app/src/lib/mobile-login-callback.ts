@@ -40,7 +40,7 @@ export type MobileLoginErrorCode =
 export type MobileCallbackParams =
   | { error: MobileLoginErrorCode; state: string; reason?: string }
   | { error: MobileLoginErrorCode }
-  | { code: string; attempt: string; state: string };
+  | { code: string; attempt: string; state: string; notice?: 'archive_pending' };
 
 /**
  * Build the `pwusage://auth/callback` redirect the iOS app is waiting on.

@@ -40,7 +40,9 @@ extension PWUsageAppModel {
         defer { isSigningOut = false }
         // First, while the session cookie can still unregister this device's pushes.
         screenState = .signedOut
-        teardownCoordinator()
+        var cleanupFailed = !teardownCoordinator()
+        cleanupGeneration += 1
+        await cleanupTask?.value
         await liveActivities?.signOut()
         pendingBatteryHoldSiteID = nil
         batteryHoldNavigationMessage = nil
@@ -48,7 +50,6 @@ extension PWUsageAppModel {
         signInMessage = nil
         passkeys?.reset()
         await EvChargeNotificationScheduler.shared.clearAllNotifications()
-        var cleanupFailed = false
         do {
             try await authService.logout(beforeRemoteLogout: clearSignedInState)
         } catch let error as MobileAuthService.AuthError where error == .forecastCleanupFailed {
@@ -59,8 +60,7 @@ extension PWUsageAppModel {
         screenState = .signedOut
         userDefaults.set(cleanupFailed, forKey: Self.cleanupKey)
         solarCleanupPending = cleanupFailed
-        if cleanupFailed { cleanupGeneration += 1 }
-        signInMessage = cleanupFailed ? "Could not clear local solar forecast data. Try again." : nil
+        signInMessage = cleanupFailed ? "Could not clear saved home data. Try again." : nil
         await routeToAccountSignInIfNeeded()
     }
 
@@ -86,10 +86,11 @@ extension PWUsageAppModel {
         isSigningOut = true
         defer { isSigningOut = false }
         screenState = .signedOut
-        teardownCoordinator()
+        var cleanupFailed = !teardownCoordinator()
+        cleanupGeneration += 1
+        await cleanupTask?.value
         await EvChargeNotificationScheduler.shared.clearAllNotifications()
         await liveActivities?.sessionInvalidated()
-        var cleanupFailed = false
         do {
             try await authService.invalidateAuthenticatedSession()
         } catch {
@@ -100,28 +101,36 @@ extension PWUsageAppModel {
         passkeys?.reset()
         userDefaults.set(cleanupFailed, forKey: Self.cleanupKey)
         solarCleanupPending = cleanupFailed
-        if cleanupFailed { cleanupGeneration += 1 }
         signInMessage = cleanupFailed
-            ? "Could not clear local solar forecast data. Try again."
+            ? "Could not clear saved home data. Try again."
             : message
         if refreshStatus { await routeToAccountSignInIfNeeded() }
+    }
+
+    func clearSharedHome() -> Bool {
+        siteStore?.accessFile.clear()
+        siteStore?.clear()
+        controlSiteStore?.clear()
+        let controlFile = controlSiteStore?.fileURL
+        let controlRemains = controlFile.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        return !controlRemains && siteStore?.hasSavedFiles != true
     }
 
     /// The coordinator must not outlive the session. `authenticationInvalidated`
     /// discards in-flight work; going inactive is what actually stops the
     /// polling timer, which otherwise keeps a strong reference and keeps asking
     /// for authenticated data after the user has signed out.
-    func teardownCoordinator() {
+    @discardableResult
+    func teardownCoordinator() -> Bool {
         gateRequestSerial += 1
         offlineAccess = nil
-        siteStore?.accessFile.clear()
         if !isDemo { userDefaults.set(true, forKey: Self.cleanupKey) }
+        let cleared = clearSharedHome()
         siteHistory?.stop()
         solarProgress.stop()
         siteInstallGeneration += 1
         sessionVerified = false
-        siteStore?.clear()
-        controlSiteStore?.clear()
+        FullHistoryModel.clearNotices(in: userDefaults)
         // End the stores first: a reply still on its way would otherwise save the Jobs again.
         jobsStores.values.forEach { $0.invalidate() }
         jobsStores.removeAll()
@@ -130,5 +139,6 @@ extension PWUsageAppModel {
         coordinatorAuthSubscription = nil
         coordinator?.authenticationInvalidated()
         coordinator?.scenePhaseChanged(isActive: false)
+        return cleared
     }
 }

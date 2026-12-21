@@ -107,6 +107,7 @@ final class FullHistoryModel {
         access = nil
         lastRecorded = nil
         finishNotice = nil
+        lastFailure = nil
     }
 
     private func record(_ target: SolarForecastSiteScope) async {
@@ -176,6 +177,13 @@ final class FullHistoryModel {
             for: answer, now: now(), seen: defaults.object(forKey: Self.doneSeenKey(target.siteID)) as? Date
         ) else { return }
         finishNotice = due
+    }
+
+    static func clearNotices(in defaults: UserDefaults) {
+        for key in defaults.dictionaryRepresentation().keys
+            where key.hasPrefix("fullHistory.doneSeen.") || key.hasPrefix("fullHistory.offerDismissed.") {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     private static func doneSeenKey(_ siteID: String) -> String {

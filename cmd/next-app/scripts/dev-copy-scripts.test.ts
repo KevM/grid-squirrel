@@ -53,6 +53,8 @@ CREATE TABLE public."EnergyDaySummary" (
 );
 INSERT INTO public."EnergyDayArchive" (site_id, day_start, day_end, sample_count) VALUES
     ('s1', date_trunc('day', now()) - interval '2 days', date_trunc('day', now()) - interval '1 day', 288);
+CREATE TABLE public."ArchiveErasure" (id integer PRIMARY KEY);
+INSERT INTO public."ArchiveErasure" VALUES (1);
 CREATE TABLE public."ArchiveObjectTombstone" (bucket text NOT NULL, object_key text NOT NULL, delete_now boolean NOT NULL DEFAULT false,
     unreferenced_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (bucket, object_key));
 INSERT INTO public."ArchiveObjectTombstone" (bucket, object_key) VALUES ('pwusage-history-prod', 'v1/s1/2025.bin');
@@ -101,6 +103,7 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
         trmnl: await rows(`SELECT access_token, refresh_token, access_token_fp FROM public."TrmnlInstallation"`),
         activities: await rows(`SELECT count(*)::int AS n FROM public."BatteryHoldActivity"`),
         users: await rows(`SELECT access_token, refresh_token FROM public."User"`),
+        erasures: await rows(`SELECT count(*)::int AS n FROM public."ArchiveErasure"`),
         tombstones: await rows(`SELECT count(*)::int AS n FROM public."ArchiveObjectTombstone"`),
     });
 
@@ -158,6 +161,7 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
         expect(await rows(`SELECT count(*)::int AS n FROM public."SiteCalendarSubscription"`)).toEqual([{ n: 0 }]);
         expect(await rows(`SELECT count(*)::int AS n FROM public."SiteCalendarTripForecast"`)).toEqual([{ n: 0 }]);
         // Prod's R2 deletion queue: inert on Dev, and nothing there may ever name a prod object for deletion.
+        expect(await rows(`SELECT count(*)::int AS n FROM public."ArchiveErasure"`)).toEqual([{ n: 0 }]);
         expect(await rows(`SELECT count(*)::int AS n FROM public."ArchiveObjectTombstone"`)).toEqual([{ n: 0 }]);
         // Prod's single-use Tesla grant must never be refreshable from beta.
         expect(await rows(`SELECT email, access_token, refresh_token, auth_status FROM public."User"`))

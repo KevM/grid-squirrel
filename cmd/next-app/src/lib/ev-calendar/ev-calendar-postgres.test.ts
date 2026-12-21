@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { Temporal } from '@js-temporal/polyfill';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from '../battery-hold-activity-test-db';
 import { SmartShiftJobsRepo } from '../smart-shift-jobs-repo';
+import { runCalendarRetention } from './calendar-retention';
 import { locationHash } from './calendar-trips';
 import { EvCalendarRepo } from './ev-calendar-repo';
 import { CalendarUrlError } from './ics-fetch';
@@ -13,6 +14,7 @@ import { VehicleSocRepo } from './vehicle-soc-repo';
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const TABLES = [
     'SiteCalendarSubscription',
+    'SiteCalendarReturn',
     'SiteCalendarTripForecast',
     'SiteIgnoredLocation',
     'VehicleSocSnapshot',
@@ -57,6 +59,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
             CREATE TABLE IF NOT EXISTS "SiteMember" (
               site_id text NOT NULL REFERENCES "Site"(id) ON DELETE CASCADE,
               user_id text NOT NULL REFERENCES "User"(id) ON DELETE CASCADE,
+              access_suspended_at timestamptz,
               PRIMARY KEY (site_id, user_id)
             );
             CREATE TABLE "SiteSolarLayout" (site_id text PRIMARY KEY REFERENCES "Site"(id) ON DELETE CASCADE,
@@ -75,7 +78,9 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         await applyMigration(pool, '_add_trip_chain_override.sql');
         await applyMigration(pool, '_add_processed_calendar_trips.sql');
         await applyMigration(pool, '_vehicle_unavailable_until.sql');
+        await applyMigration(pool, '_calendar_return_owners.sql');
         await pool.query(`
+            ALTER TABLE "SiteCalendarTripForecast" ADD COLUMN prune_retry_at timestamptz;
             ALTER TABLE "SiteIgnoredLocation" ADD COLUMN created_by_user_id text;
             ALTER TABLE "SiteIgnoredLocation" DROP CONSTRAINT "SiteIgnoredLocation_site_id_normalized_location_hash_key";
             CREATE UNIQUE INDEX ignored_place_owner ON "SiteIgnoredLocation"(site_id, created_by_user_id, normalized_location_hash);
@@ -90,6 +95,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
     });
 
     beforeEach(async () => {
+        await pool.query(`DELETE FROM "SiteMember" WHERE site_id='s1' AND user_id='u2'`);
         await pool.query('TRUNCATE "SiteCalendarSubscription", "SiteIgnoredLocation", "VehicleSocSnapshot", "SiteProcessedCalendarTrip", "SiteLoadProfile" CASCADE');
         await pool.query(`
             INSERT INTO "SiteLoadProfile" (id, site_id, name, kind, energy_kwh, duration_hours, car_settings)
@@ -97,6 +103,46 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
                    ('m3', 's1', 'Model 3', 'car', 30, 4, '{"capacityKwh":60}'),
                    ('dishes', 's1', 'Dishes', 'appliance', 5, 2, NULL)
         `);
+    });
+
+    it('pauses only the suspended owner, rejects stale work and still expires their trips', async () => {
+        const sub = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        const trip = planned('suspended');
+        trip.returnAt = trip.end.add({ minutes: 45 });
+        await replace('s1', sub.id, [trip]);
+        const basis = await repo.forecastBasis('s1');
+        const aggregate = new EvCalendarRepo(pool, () => new Date('2026-12-06T00:00:00Z'));
+        const suspend = (value: boolean) => pool.query(`UPDATE "SiteMember"
+            SET access_suspended_at=CASE WHEN $1 THEN now() END WHERE site_id='s1' AND user_id='u1'`, [value]);
+        try {
+            await suspend(true);
+            expect((await repo.listSubscriptionsForSync('s1')).length).toBe(0);
+            expect((await aggregate.listSubscriptions('s1')).length).toBe(0);
+            expect((await aggregate.listTripForecasts('s1')).length).toBe(0);
+            const stale = await repo.replaceSiteTripForecasts('s1', basis, [{ subscriptionId: sub.id, trips: [] }]);
+            expect(stale === null).toBe(true);
+            await suspend(false);
+            expect((await repo.listSubscriptionsForSync('s1')).length).toBe(1);
+            expect((await aggregate.listTripForecasts('s1')).length).toBe(1);
+            await suspend(true);
+            const now = new Date(trip.end.epochMilliseconds + 1000);
+            expect((await aggregate.vehicleUnavailability('s1', now)).size).toBe(0);
+            await soc.record('s1', 'ioniq', {
+                socPct: 80, source: 'manual', confidence: 'anchored', recordedAt: new Date(trip.start.epochMilliseconds - 1000),
+            });
+            expect(await aggregate.pruneFinishedTrips('s1', now, [{
+                jobId: 'ioniq', capacityKwh: 80, initialStateOfCharge: 80,
+                driving: { efficiencyMiPerKwh: 3, chargingEfficiency: 0.8, calendarTags: [],
+                    isDefaultCalendarCar: true, comfortFloorPct: 20, dailyBaselineMiles: 0 },
+            }])).toBe(1);
+            expect((await soc.latest('s1', 'ioniq'))?.socPct).toBe(80);
+            expect((await aggregate.vehicleUnavailability('s1', now)).size).toBe(0);
+            await suspend(false);
+            expect((await aggregate.listSubscriptions('s1')).length).toBe(1);
+            expect((await aggregate.listTripForecasts('s1')).length).toBe(0);
+        } finally {
+            await suspend(false);
+        }
     });
 
     it('keeps routed trips visible without efficiency while a refresh is pending', async () => {
@@ -130,6 +176,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
     it('recalculates saved routes for both owners and rejects in-flight stale plans', async () => {
         const other = new EvCalendarRepo(pool, undefined, 'u2');
         const first = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        await pool.query(`INSERT INTO "SiteMember" (site_id,user_id) VALUES ('s1','u2') ON CONFLICT DO NOTHING`);
         const second = await other.createSubscription('s1', { url: 'https://b.example/x.ics', label: 'B', createdByUserId: 'u2' });
         await replace('s1', first.id, [planned('one')]);
         await replace('s1', second.id, [planned('two', { chainOverride: true })]);
@@ -171,6 +218,78 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         }]);
         expect((await soc.latest('s1', 'ioniq'))?.socPct).toBeCloseTo(70);
         expect((await other.vehicleUnavailability('s1', now)).get('ioniq')?.getTime()).toBe(trip.returnAt.epochMilliseconds);
+    });
+
+    it('excludes a suspended owner’s pruned return while keeping another driver’s earlier return', async () => {
+        await pool.query(`INSERT INTO "SiteMember" VALUES ('s1','u2')`);
+        const other = new EvCalendarRepo(pool, () => new Date('2026-12-06T00:00:00Z'), 'u2');
+        const first = await repo.createSubscription('s1', { url: 'https://a.example/a.ics', label: 'A', createdByUserId: 'u1' });
+        const second = await other.createSubscription('s1', { url: 'https://b.example/b.ics', label: 'B', createdByUserId: 'u2' });
+        const a = planned('first'), b = planned('second');
+        a.returnAt = a.end.add({ minutes: 15 });
+        b.returnAt = b.end.add({ minutes: 45 });
+        await replace('s1', first.id, [a]);
+        await other.replaceSiteTripForecasts('s1', await other.forecastBasis('s1'), [{ subscriptionId: second.id, trips: [b] }]);
+        const now = new Date(a.end.epochMilliseconds + 1000);
+        await repo.pruneFinishedTrips('s1', now, []);
+        const arrival = async () => (await repo.vehicleUnavailability('s1', now)).get('ioniq')?.getTime();
+        expect(await arrival()).toBe(b.returnAt.epochMilliseconds);
+        await pool.query(`UPDATE "SiteMember" SET access_suspended_at=now() WHERE user_id='u2' AND site_id='s1'`);
+        expect(await arrival()).toBe(a.returnAt.epochMilliseconds);
+        const firstArrival = a.returnAt.epochMilliseconds;
+        expect((await repo.vehicleUnavailability('s1', new Date(firstArrival))).size).toBe(0);
+        expect((await runCalendarRetention(pool, () => firstArrival)).failed).toBe(0);
+        expect((await pool.query('SELECT 1 FROM "SiteCalendarReturn"')).rowCount).toBe(1);
+        await pool.query(`UPDATE "SiteMember" SET access_suspended_at=NULL WHERE user_id='u2' AND site_id='s1'`);
+        expect(await arrival()).toBe(b.returnAt.epochMilliseconds);
+        expect((await runCalendarRetention(pool, () => b.returnAt.epochMilliseconds)).clearedReturns).toBe(1);
+        expect((await pool.query('SELECT 1 FROM "SiteCalendarReturn"')).rowCount).toBe(0);
+    });
+
+    it('keeps the next expiry when pruning holds a due car lock during cleanup', async () => {
+        const sub = await repo.createSubscription('s1', { url: 'https://a.example/a.ics', label: 'A', createdByUserId: 'u1' });
+        const now = Date.UTC(2026, 11, 8);
+        await pool.query(`UPDATE "SiteLoadProfile" SET vehicle_unavailable_until=$1 WHERE id='ioniq'`, [new Date(now)]);
+        const writer = await pool.connect();
+        try {
+            await writer.query('BEGIN');
+            await writer.query(`UPDATE "SiteLoadProfile" SET vehicle_unavailable_until=vehicle_unavailable_until WHERE id='ioniq'`);
+            await writer.query(`INSERT INTO "SiteCalendarReturn" (site_id, vehicle_job_id, subscription_id, available_at)
+                VALUES ('s1','ioniq',$1,$2)`, [sub.id, new Date(now + 60000)]);
+            expect((await runCalendarRetention(pool, () => now)).clearedReturns).toBe(0);
+            await writer.query('COMMIT');
+            expect((await runCalendarRetention(pool, () => now)).clearedReturns).toBe(1);
+            expect((await pool.query(`SELECT 1 FROM "SiteLoadProfile" WHERE id='ioniq' AND vehicle_unavailable_until IS NOT NULL`)).rowCount).toBe(1);
+            await runCalendarRetention(pool, () => now + 60000);
+            expect((await pool.query('SELECT 1 FROM "SiteCalendarReturn"')).rowCount).toBe(0);
+        } finally {
+            await writer.query('ROLLBACK');
+            writer.release();
+        }
+    });
+
+    it('skips a return locked by pruning and keeps the car due until the next sweep', async () => {
+        const sub = await repo.createSubscription('s1', { url: 'https://a.example/a.ics', label: 'A', createdByUserId: 'u1' });
+        const now = Date.UTC(2026, 11, 8);
+        await pool.query(`UPDATE "SiteLoadProfile" SET vehicle_unavailable_until=$1 WHERE id='ioniq'`, [new Date(now)]);
+        await pool.query(`INSERT INTO "SiteCalendarReturn" (site_id, vehicle_job_id, subscription_id, available_at)
+            VALUES ('s1','ioniq',$1,$2)`, [sub.id, new Date(now)]);
+        const writer = await pool.connect();
+        try {
+            await writer.query('BEGIN');
+            await writer.query(`UPDATE "SiteCalendarReturn" SET available_at=available_at + interval '1 minute'`);
+            const sweep = runCalendarRetention(pool, () => now);
+            const finished = await Promise.race([sweep.then(result => result.failed === 0),
+                new Promise<boolean>(resolve => setTimeout(() => resolve(false), 1000))]);
+            expect(finished).toBe(true);
+            expect((await writer.query(`SELECT 1 FROM "SiteLoadProfile" WHERE id='ioniq' AND vehicle_unavailable_until <= $1`,
+                [new Date(now)])).rowCount).toBe(1);
+        } finally {
+            await writer.query('ROLLBACK');
+            writer.release();
+        }
+        await runCalendarRetention(pool, () => now);
+        expect((await pool.query('SELECT 1 FROM "SiteCalendarReturn"')).rowCount).toBe(0);
     });
 
     it('enables RLS and grants only service_role on every new table', async () => {
@@ -391,7 +510,8 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         for (const table of TABLES) {
             expect(Number((await pool.query(`SELECT count(*) FROM "${table}"`)).rows[0].count), table).toBe(0);
         }
-        await pool.query(`INSERT INTO "Site" (id, user_id) VALUES ('s1', 'u1')`);
+        await pool.query(`INSERT INTO "Site" (id, user_id) VALUES ('s1', 'u1');
+            INSERT INTO "SiteMember" (site_id,user_id) VALUES ('s1','u1')`);
     });
 
     it('records charge snapshots for car jobs only and returns the latest', async () => {
@@ -427,6 +547,42 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         const quick = await jobs.update('s1', 'ioniq', { quickEditCarCharge: { current: 60 } });
         expect(quick.carSettings).toMatchObject({ initialStateOfCharge: 60, calendarTags: ['ioniq5'] });
         expect((await jobs.list('s1')).map(job => job.id)).toEqual(['ioniq', 'm3', 'dishes']);
+    });
+
+    it('backs off a failed home before retrying its expired trips', async () => {
+        const { id } = await repo.createSubscription('s1', {
+            url: 'https://x.example/retry.ics', label: 'Work', createdByUserId: 'u1',
+        });
+        await replace('s1', id, [planned('retry')]);
+        const now = Date.parse('2026-12-08T18:05:00Z');
+        await pool.query(`CREATE FUNCTION fail_prune() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'fixture'; END $$;
+            CREATE TRIGGER fail_prune BEFORE DELETE ON "SiteCalendarTripForecast" FOR EACH ROW EXECUTE FUNCTION fail_prune()`);
+        try {
+            expect((await runCalendarRetention(pool, () => now)).failed).toBe(1);
+        } finally {
+            await pool.query('DROP TRIGGER fail_prune ON "SiteCalendarTripForecast"; DROP FUNCTION fail_prune()');
+        }
+        expect((await runCalendarRetention(pool, () => now + 60_000)).checked).toBe(0);
+        expect((await runCalendarRetention(pool, () => now + 15 * 60_000)).deleted).toBe(1);
+    });
+
+    it('expires a completed trip without owner sync and rejects a stale replacement', async () => {
+        const { id } = await repo.createSubscription('s1', {
+            url: 'https://x.example/expiry.ics', label: 'Work', createdByUserId: 'u1',
+        });
+        const now = new Date('2026-12-08T18:05:00Z');
+        const stop = planned('expired');
+        stop.returnAt = stop.end.add({ minutes: 45 });
+        await replace('s1', id, [stop]);
+        const prior = await repo.forecastBasis('s1');
+        const result = await runCalendarRetention(pool, () => now.getTime());
+        expect(result.failed).toBe(0);
+        expect(result.deleted).toBe(1);
+        expect((await repo.vehicleUnavailability('s1', now)).get('ioniq')?.getTime()).toBe(stop.returnAt.epochMilliseconds);
+        const replay = await repo.replaceSiteTripForecasts('s1', prior, [{ subscriptionId: id, trips: [stop] }]);
+        expect(replay === null).toBe(true);
+        expect((await runCalendarRetention(pool, () => now.getTime())).checked).toBe(0);
     });
 
     it('retains only vehicle unavailability until arrival after pruning a completed stop', async () => {

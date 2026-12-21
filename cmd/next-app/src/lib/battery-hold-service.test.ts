@@ -71,6 +71,15 @@ describe('computeTargetReserve', () => {
 });
 
 describe('parkBattery', () => {
+  it('stops when the reserve read identifies hardware outside the claim', async () => {
+    const client = fakeClient({
+      getEnergySiteInfo: vi.fn().mockResolvedValue({ id: 'hardware-2', backup_reserve_percent: 20 }),
+    });
+    const result = await parkBattery({ ...asDeps(fakeRepo(null), client), siteId: 's', reserveChoice: 100 });
+    expect(result.status).toBe('error');
+    expect(client.setBackupReserve.mock.calls.length).toBe(0);
+  });
+
   it('records the starter and returns commands_denied for their own Tesla 403', async () => {
     const repo = fakeRepo(null);
     const denied = fakeClient({ setBackupReserve: vi.fn().mockRejectedValue(new TeslaAuthError('Denied', 403)) });
@@ -354,6 +363,22 @@ describe('restoreBattery', () => {
     });
   });
 
+  it.each(['true', 'false'])('restores through a last-resort member with no ordinary connection (sharing %s)', async enabled => {
+    vi.stubEnv('SITE_MEMBERSHIP_ENABLED', enabled);
+    try {
+      const repo = fakeRepo({ id: 5, original_reserve: 20, target_reserve: 100,
+        created_at: new Date(Date.now() - 3_600_000) } as BatteryHold);
+      repo.getRestoreCandidates.mockResolvedValue(['fallback']);
+      const fallback = fakeClient({ getEnergySiteInfo: vi.fn().mockResolvedValue({ backup_reserve_percent: 100 }) });
+      memberClients.create.mockResolvedValue(fallback);
+      const result = await restoreBattery({ client: null, repo: repo as never, siteId: 's', reason: 'safety_timeout' });
+      expect(result.status).toBe('ok');
+      expect(fallback.setBackupReserve).toHaveBeenCalledWith('s', 20);
+    } finally {
+      vi.unstubAllEnvs(); memberClients.create.mockReset();
+    }
+  });
+
   it('reads the reserve through another member when the connection member can no longer reach the site', async () => {
     vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
     try {
@@ -414,6 +439,15 @@ describe('restoreBattery', () => {
     expect(client.setBackupReserve).not.toHaveBeenCalled();
     expect(repo.markCancelled).toHaveBeenCalledWith(5, 'reserve_changed', 50, expect.any(String));
     expect(repo.markRestored).not.toHaveBeenCalled();
+  });
+
+  it.each([1, 10])('respects a reserve changed outside the app during account deletion after %i minutes', async minutes => {
+    const repo = fakeRepo({ id: 5, original_reserve: 20, target_reserve: 100,
+      created_at: new Date(Date.now() - minutes * 60_000) } as BatteryHold);
+    const client = fakeClient({ getEnergySiteInfo: vi.fn().mockResolvedValue({ backup_reserve_percent: 50 }) });
+    const result = await restoreBattery({ ...asDeps(repo, client), siteId: 's', reason: 'manual', accountDeletion: true });
+    expect(client.setBackupReserve.mock.calls.length).toBe(0);
+    expect(result.status).toBe('reserve_changed');
   });
 
   it('bypasses the guard if the restore is manual', async () => {

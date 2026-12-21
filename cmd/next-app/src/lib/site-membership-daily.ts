@@ -1,3 +1,4 @@
+import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { createHash } from 'node:crypto';
 import { pool } from './db';
 import { Importer } from './importer';
@@ -52,6 +53,7 @@ export async function reconcileDueMemberships(deadlineMs: number): Promise<{ che
             JOIN "Site" s ON s.id = m.site_id
             JOIN "User" u ON u.id = m.user_id
             WHERE m.last_seen_in_tesla_at < now() - interval '14 days'
+              AND m.access_suspended_at IS NULL AND m.site_id NOT IN (${PAUSED_SITE_IDS})
               AND u.auth_lost_at < now() - interval '14 days'
               AND (u.is_active IS NOT TRUE OR NULLIF(u.refresh_token, '') IS NULL
                    OR u.auth_status = 'revoked'
@@ -65,7 +67,7 @@ export async function reconcileDueMemberships(deadlineMs: number): Promise<{ che
                   JOIN "User" survivor ON survivor.id = other.user_id
                   WHERE (other_site.id = m.site_id
                          OR (s.tesla_hardware_id IS NOT NULL AND other_site.tesla_hardware_id = s.tesla_hardware_id))
-                    AND other.user_id <> m.user_id
+                    AND other.user_id <> m.user_id AND other.access_suspended_at IS NULL
                     AND other.last_seen_in_tesla_at >= now() - interval '2 days'
                     AND survivor.is_active = true AND NULLIF(survivor.refresh_token, '') IS NOT NULL
                     AND survivor.auth_status IS DISTINCT FROM 'revoked'

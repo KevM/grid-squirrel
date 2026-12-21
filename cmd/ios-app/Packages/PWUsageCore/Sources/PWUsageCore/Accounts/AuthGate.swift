@@ -10,6 +10,14 @@ public enum AuthGate: Equatable, Sendable {
     case connectTesla
     case reconnectTesla
 
+    public func endsSession(accountsSignIn: Bool) -> Bool {
+        switch self {
+        case .teslaSignIn: !accountsSignIn
+        case .signIn: accountsSignIn
+        default: false
+        }
+    }
+
     /// Maps a status response to the gate. `nil` means the status is not one the gate knows, and the
     /// caller keeps its current screen.
     public static func from(statusCode: Int, body: Data?, accountsSignIn: Bool) -> AuthGate? {

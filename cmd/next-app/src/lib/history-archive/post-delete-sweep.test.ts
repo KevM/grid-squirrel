@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ store: vi.fn(), sweep: vi.fn(), logEvent: vi.fn(), guard: vi.fn() }));
 vi.mock('./bucket-guard', () => ({ assertBucketMatchesDatabase: mocks.guard }));
-vi.mock('../db', () => ({ pool: { tag: 'pool' } }));
+vi.mock('../db', () => ({ pool: { tag: 'pool', connect: async () => ({ query: async () => ({ rowCount: 0 }), release() {} }) } }));
 vi.mock('../observability', () => ({ logEvent: mocks.logEvent }));
 vi.mock('./config', () => ({ objectStoreFromEnv: mocks.store, archiveKeyPrefix: () => 'dev/' }));
 vi.mock('./sweep-tombstones', () => ({ sweepTombstones: mocks.sweep }));
@@ -28,7 +28,7 @@ describe('sweepAfterDeletion', () => {
         mocks.store.mockReturnValue(objects);
         mocks.sweep.mockResolvedValue({ deleted: 2, skipped: 0 });
         await sweepAfterDeletion();
-        expect(mocks.sweep).toHaveBeenCalledWith({ pool: { tag: 'pool' }, objects }, expect.objectContaining({ onlyDeleteNow: true }));
+        expect(mocks.sweep).toHaveBeenCalledWith({ pool: expect.objectContaining({ tag: 'pool' }), objects }, expect.objectContaining({ onlyDeleteNow: true }));
     });
 
     it('checks the bucket against the database before sweeping', async () => {
@@ -36,7 +36,7 @@ describe('sweepAfterDeletion', () => {
         mocks.store.mockReturnValue(objects);
         mocks.sweep.mockResolvedValue({ deleted: 0, skipped: 0 });
         await sweepAfterDeletion(['s1']);
-        expect(mocks.guard).toHaveBeenCalledWith({ tag: 'pool' }, objects, 'dev/');
+        expect(mocks.guard).toHaveBeenCalledWith(expect.objectContaining({ tag: 'pool' }), objects, 'dev/');
     });
 
     it('aborts without sweeping or purging, and without throwing, on a bucket mismatch', async () => {
@@ -74,7 +74,8 @@ describe('purgeSiteObjects', () => {
             await objects.put(key, Buffer.from('x'));
         }
         const query = vi.fn().mockResolvedValue({ rows: [] });
-        const deleted = await purgeSiteObjects({ pool: { query } as never, objects, prefix: 'dev/' }, ['s1']);
+        const connect = async () => ({ query, release() {} });
+        const deleted = await purgeSiteObjects({ pool: { connect } as never, objects, prefix: 'dev/' }, ['s1']);
         expect(deleted).toBe(2);
         const left: string[] = [];
         for await (const key of objects.list('')) left.push(key);

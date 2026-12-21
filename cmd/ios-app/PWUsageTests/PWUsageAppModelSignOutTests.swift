@@ -5,6 +5,25 @@ import PWUsageCore
 import Testing
 
 extension PWUsageAppModelTests {
+    @Test("Sign-out supersedes and drains an older home cleanup before allowing another session")
+    func signOutDrainsHomeCleanup() async throws {
+        let model = PWUsageAppModel(
+            configuration: try Self.makeConfiguration(), api: ApplicationAPISpy(sites: []),
+            userDefaults: makeDefaults(), sessionCleanup: SolarSessionCleanup()
+        )
+        let generation = model.cleanupGeneration
+        model.solarCleanupPending = true
+        model.cleanupTask = Task {
+            defer { model.cleanupTask = nil }
+            #expect(model.isSigningOut)
+            #expect(model.cleanupGeneration > generation)
+            await Task.yield()
+        }
+        await model.signOut()
+        #expect(model.cleanupTask == nil)
+        #expect(!model.solarCleanupPending)
+    }
+
     @Test("Signing out runs session cleanup")
     func signOutUsesSessionCleanup() async throws {
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])
@@ -41,7 +60,7 @@ extension PWUsageAppModelTests {
         try #require(model.signInMessage == nil)
         await model.signOut()
 
-        #expect(model.signInMessage?.contains("Could not clear local solar forecast data") == true)
+        #expect(model.signInMessage?.contains("Could not clear saved home data") == true)
         #expect(model.screenState == .signedOut)
     }
 
@@ -72,7 +91,7 @@ extension PWUsageAppModelTests {
         #expect(gate.runs == 2)
         #expect(model.screenState == .unavailable)
         #expect(model.coordinator == nil)
-        #expect(model.signInMessage?.contains("Could not clear local solar forecast data") == true)
+        #expect(model.signInMessage?.contains("Could not clear saved home data") == true)
 
         gate.shouldFail = false
         await model.installAuthorizedSites([site], generation: model.claimSiteInstall())

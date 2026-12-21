@@ -102,6 +102,8 @@ final class PWUsageAppModel: ObservableObject {
     /// publishes sites claims one, and a superseded attempt discards its own result
     /// rather than overwriting a newer one. See `installAuthorizedSites`.
     var siteInstallGeneration = 0
+    /// Set when the dashboard is discarded. The next site install or teardown supersedes it.
+    var revokedHomeGeneration: Int?
     var awaitingDeletionCheck = false
 
     /// Orders gate reads: each `refreshGate` takes the next number, and an answer older than one
@@ -253,8 +255,6 @@ final class PWUsageAppModel: ObservableObject {
             coordinator?.scenePhaseChanged(isActive: true)
             liveActivities?.reconcileInBackground()
             if selectedSiteNeedsBillingDay { Task { await refreshBillingDays() } }
-        } else if isActive, hasBootstrapAttempted, coordinator != nil, siteRequestCount == 0, !isGated {
-            Task { await reloadSitesAfterSignIn() }
         }
     }
 
@@ -366,7 +366,7 @@ final class PWUsageAppModel: ObservableObject {
 
     func reloadSitesAfterSignIn() async {
         // Keep external navigation pending until the gate clears and reloads the sites.
-        guard !isGated else { return }
+        guard !isGated, !isSigningOut else { return }
         if pendingBatteryHoldSiteID != nil { batteryHoldNavigationMessage = nil }
         siteRequestCount += 1
         defer { siteRequestCount -= 1 }
@@ -383,8 +383,7 @@ final class PWUsageAppModel: ObservableObject {
         } catch {
             guard generation == siteInstallGeneration else { return }
             if coordinator == nil { screenState = keepsSession ? .unavailable : .signedOut }
-            sessionVerified = false
-            coordinator?.launchSiteCheckFailed()
+            enterOfflineMode()
             if pendingBatteryHoldSiteID != nil {
                 batteryHoldNavigationMessage =
                     "Could not verify this control’s site. Check your connection and try again."

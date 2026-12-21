@@ -17,9 +17,13 @@ final class SiteHistoryLifecycle {
     }
 
     /// Follow the selected site and record its activity (the model skips a repeat within 15 minutes).
-    func activate(scope: SolarForecastSiteScope) {
+    @discardableResult
+    func activate(scope: SolarForecastSiteScope) -> Task<Void, Never> {
         if lastScope != scope { lastScope = scope }
-        Task { await fullHistory.activate(scope: scope) }
+        return Task {
+            guard lastScope == scope else { return }
+            await fullHistory.activate(scope: scope)
+        }
     }
 
     /// Sign-out or a lost session: no work for anyone.

@@ -40,7 +40,7 @@ vi.mock('./account-deletion-repo', () => {
         },
     };
 });
-vi.mock('./history-archive/post-delete-sweep', () => ({ sweepAfterDeletion: mocks.sweep }));
+vi.mock('./history-archive/post-delete-sweep', () => ({ verifyAfterAccountDeletion: mocks.sweep }));
 vi.mock('./observability', () => ({
     accountFingerprint: (userId: string) => `hash-of-${userId}`,
     logEvent: mocks.logEvent,
@@ -171,6 +171,7 @@ describe('account deletion service', () => {
             { id: 'site-1', name: 'Home', shared: false, otherMembers: [], batterySaverReserve: 20, restoredOnLeave: true },
             { id: 'site-2', name: 'Cabin', shared: true, otherMembers: ['b@x.test'], batterySaverReserve: 30, restoredOnLeave: false },
         ]);
+        expect(mocks.getSitesForDeletion.mock.calls[0][1] === 'customer').toBe(true);
     });
 
     it('deletes without touching Tesla when Battery Saver is off', async () => {
@@ -216,6 +217,16 @@ describe('account deletion service', () => {
         expect(JSON.stringify(mocks.logEvent.mock.calls)).not.toContain('"user-1"');
     });
 
+    it('requires a live reserve check even for a hold hidden from the deletion preview', async () => {
+        mocks.getSitesForDeletion.mockResolvedValueOnce([]).mockResolvedValueOnce([
+            { id: 'hidden', hasOtherUsableMember: false, activeHoldOriginalReserve: 20 },
+        ]);
+        expect((await getAccountDeletionSites('user-1')).length).toBe(0);
+        mocks.restoreBattery.mockResolvedValue({ status: 'reserve_changed', current: 50 });
+        await deleteAccount('user-1');
+        expect(mocks.restoreBattery.mock.calls[0]?.[0]?.accountDeletion === true).toBe(true);
+    });
+
     it.each([['ok'], ['reserve_changed'], ['no_active_hold']])('deletes after a %s restore', async status => {
         mocks.getSitesForDeletion.mockResolvedValue([
             { id: 'site-1', name: 'Home', shared: false, hasOtherUsableMember: false, otherMembers: [], activeHoldOriginalReserve: 20 },
@@ -226,6 +237,7 @@ describe('account deletion service', () => {
             siteId: 'site-1',
             actorUserId: 'user-1',
             reason: 'manual',
+            accountDeletion: true,
         }));
     });
 

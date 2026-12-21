@@ -27,8 +27,7 @@ struct BatteryHoldActivityAttributes: ActivityAttributes {
     }
 
     func canDisplay(using access: OfflineAccess?, at now: Date) -> Bool {
-        guard let access, access.scope == accessScope else { return false }
-        return access.permits(siteID, at: now)
+        access?.permitsActivity(siteID: siteID, scope: accessScope, at: now) == true
     }
 
     typealias ContentState = BatteryHoldActivityContentState

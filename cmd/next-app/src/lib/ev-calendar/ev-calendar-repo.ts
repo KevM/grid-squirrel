@@ -366,6 +366,12 @@ export interface SiteForecastBasis {
 
 type Queryable = Pick<Pool, 'query'> | PoolClient;
 
+// Suspension keeps the feed and its normal expiry clock. Use the same membership
+// test for fetching, the in-flight revision check, planning and completed drives.
+const ACTIVE_FEEDS = `SELECT feed.id FROM "SiteCalendarSubscription" feed
+    JOIN "SiteMember" owner ON owner.site_id = feed.site_id AND owner.user_id = feed.created_by_user_id
+    WHERE feed.site_id = $1 AND owner.access_suspended_at IS NULL`;
+
 async function readForecastBasis(db: Queryable, siteId: string, memberId?: string): Promise<SiteForecastBasis> {
     // Sequential on purpose: lockForecastBasis passes a transaction client.
     const tripFlags = await db.query<{ event_uid_hash: string; vehicle_job_id: string; excluded: boolean; chain_override: boolean | null }>(
@@ -389,7 +395,7 @@ async function readForecastBasis(db: Queryable, siteId: string, memberId?: strin
     }
     const calendars = await db.query<{ revision: string }>(
         `SELECT id || ':' || to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS revision
-         FROM "SiteCalendarSubscription" WHERE site_id = $1 AND ($2::text IS NULL OR created_by_user_id = $2) ORDER BY id`,
+         FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id IN (${ACTIVE_FEEDS}) AND ($2::text IS NULL OR created_by_user_id = $2) ORDER BY id`,
         [siteId, memberId ?? null],
     );
     const excludedKeys = new Set<string>();
@@ -501,7 +507,7 @@ export class EvCalendarRepo {
 
     async listSubscriptions(siteId: string): Promise<CalendarSubscription[]> {
         const res = await this.db.query<RawSubscriptionRow>(
-            `SELECT ${SUBSCRIPTION_COLUMNS} FROM "SiteCalendarSubscription" WHERE site_id = $1 AND ($2::text IS NULL OR created_by_user_id = $2) ORDER BY created_at, id`,
+            `SELECT ${SUBSCRIPTION_COLUMNS} FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id IN (${ACTIVE_FEEDS}) AND ($2::text IS NULL OR created_by_user_id = $2) ORDER BY created_at, id`,
             [siteId, this.memberId ?? null],
         );
         return res.rows.map(mapSubscription);
@@ -540,7 +546,7 @@ export class EvCalendarRepo {
 
     async hasSubscriptions(siteId: string): Promise<boolean> {
         const res = await this.db.query<{ exists: boolean }>(
-            'SELECT EXISTS (SELECT 1 FROM "SiteCalendarSubscription" WHERE site_id = $1) AS exists',
+            `SELECT EXISTS (${ACTIVE_FEEDS}) AS exists`,
             [siteId],
         );
         return Boolean(res.rows[0]?.exists);
@@ -557,7 +563,7 @@ export class EvCalendarRepo {
                     NULLIF(LOWER(TRIM(COALESCE(u.email, u.tesla_email))), '') AS created_by_email
              FROM "SiteCalendarSubscription" s
              LEFT JOIN "User" u ON u.id = s.created_by_user_id
-             WHERE s.site_id = $1 AND ($2::text IS NULL OR s.created_by_user_id = $2) ORDER BY s.created_at, s.id`,
+             WHERE s.site_id = $1 AND s.id IN (${ACTIVE_FEEDS}) AND ($2::text IS NULL OR s.created_by_user_id = $2) ORDER BY s.created_at, s.id`,
             [siteId, this.memberId ?? null],
         );
         return res.rows.map(row => ({
@@ -646,10 +652,8 @@ export class EvCalendarRepo {
                     `SELECT DISTINCT LOWER(TRIM(COALESCE(u.email, u.tesla_email))) AS email
                      FROM "User" u
                      WHERE NULLIF(TRIM(COALESCE(u.email, u.tesla_email)), '') IS NOT NULL
-                       AND (
-                         u.id = (SELECT user_id FROM "Site" WHERE id = $1)
-                         OR EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = $1 AND m.user_id = u.id)
-                       )
+                       AND EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = $1
+                           AND m.user_id = u.id AND m.access_suspended_at IS NULL)
                      ORDER BY email`,
                     [siteId],
                 )
@@ -693,9 +697,10 @@ export class EvCalendarRepo {
             // Plan edits hold these rows too (withSiteEditLock), so the basis read below cannot
             // change before commit.
             const owned = await client.query<{ id: string; created_at: Date }>(
-                'SELECT id, created_at FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id FOR UPDATE',
+                `SELECT id, created_at FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id IN (${ACTIVE_FEEDS}) ORDER BY id FOR UPDATE`,
                 [siteId],
             );
+            const ownedIds = new Set(owned.rows.map(row => row.id));
             const current = await readForecastBasis(client, siteId, this.memberId);
             if (
                 current.calendars !== basis.calendars
@@ -710,7 +715,7 @@ export class EvCalendarRepo {
             if (pruning) {
                 const plannedFinished: FinishedTripForDeduction[] = [];
                 for (const forecast of forecasts) {
-                    if (!forecast.trips) continue;
+                    if (!ownedIds.has(forecast.subscriptionId) || !forecast.trips) continue;
                     for (const trip of forecast.trips) {
                         if (trip.end.epochMilliseconds <= pruning.now.getTime()) {
                             plannedFinished.push({
@@ -756,7 +761,6 @@ export class EvCalendarRepo {
                 }
             }
 
-            const ownedIds = new Set(owned.rows.map(row => row.id));
             const stored = new Map<string, TripForecast[]>();
             for (const { subscriptionId, trips, fetch } of forecasts) {
                 if (!ownedIds.has(subscriptionId)) continue;
@@ -798,7 +802,11 @@ export class EvCalendarRepo {
      * Folds any finished trips (`end_at <= now`) and prorated daily baseline drift into
      * `VehicleSocSnapshot`, then deletes finished rows in one transaction (used on 304 Not Modified).
      */
-    async pruneFinishedTrips(siteId: string, now: Date, cars: readonly VehiclePruneCar[]): Promise<number> {
+    async pruneFinishedTrips(
+        siteId: string,
+        now: Date,
+        cars: readonly VehiclePruneCar[] | ((client: PoolClient) => Promise<readonly VehiclePruneCar[]>),
+    ): Promise<number> {
         const client = await this.db.connect();
         try {
             await client.query('BEGIN');
@@ -810,7 +818,17 @@ export class EvCalendarRepo {
                 (min, row) => (!min || row.created_at < min ? row.created_at : min),
                 null,
             );
-            const deleted = await this.pruneAndDeductInTx(client, siteId, now, cars, earliestCreated, []);
+            // The scheduled reader resolves jobs under the same locks as replacement.
+            const pruneCars = typeof cars === 'function' ? await cars(client) : cars;
+            const deleted = await this.pruneAndDeductInTx(client, siteId, now, pruneCars, earliestCreated, []);
+            if (deleted > 0) {
+                // Reject a sync whose cutoff predates this deletion, even for trips
+                // without exclusions or chain overrides. Keep fetch validators intact.
+                await client.query(
+                    'UPDATE "SiteCalendarSubscription" SET updated_at = clock_timestamp() WHERE site_id = $1',
+                    [siteId],
+                );
+            }
             await client.query('COMMIT');
             return deleted;
         } catch (error) {
@@ -844,26 +862,27 @@ export class EvCalendarRepo {
                     end_at,
                     estimated_wall_kwh, return_wall_kwh, excluded, skip_reason
              FROM "SiteCalendarTripForecast"
-             WHERE site_id = $1 AND end_at <= $2 AND estimated_wall_kwh IS NOT NULL`,
+             WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND estimated_wall_kwh IS NOT NULL`,
             [siteId, now],
         );
 
-        // Keep one scheduling boundary per car, never the stop that produced it.
-        // Clear stale boundaries during reconciliation even if no more trips ended.
+        // The feed identifies whose access to check after the stop itself is gone.
+        // The existing retention schedule wakes at the earliest outstanding return.
         await client.query(
-            `WITH returning_cars AS (
-                SELECT vehicle_job_id, max(return_at) AS available_at
+            `WITH saved AS (
+                INSERT INTO "SiteCalendarReturn" AS r (site_id, vehicle_job_id, subscription_id, available_at)
+                SELECT site_id, vehicle_job_id, subscription_id, max(return_at)
                 FROM "SiteCalendarTripForecast"
-                WHERE site_id = $1 AND end_at <= $2 AND return_at > $2 AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
-                GROUP BY vehicle_job_id
+                WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND return_at > $2 AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
+                GROUP BY site_id, vehicle_job_id, subscription_id
+                ON CONFLICT (site_id, vehicle_job_id, subscription_id) DO UPDATE
+                SET available_at = GREATEST(r.available_at, excluded.available_at)
+                RETURNING vehicle_job_id, available_at
             )
             UPDATE "SiteLoadProfile" p
-            SET vehicle_unavailable_until = GREATEST(
-                CASE WHEN p.vehicle_unavailable_until > $2 THEN p.vehicle_unavailable_until END,
-                (SELECT available_at FROM returning_cars WHERE vehicle_job_id = p.id)
-            )
-            WHERE p.site_id = $1 AND (p.vehicle_unavailable_until <= $2
-                OR p.id IN (SELECT vehicle_job_id FROM returning_cars))`,
+            SET vehicle_unavailable_until = LEAST(p.vehicle_unavailable_until, saved.next_expiry)
+            FROM (SELECT vehicle_job_id, min(available_at) AS next_expiry FROM saved GROUP BY vehicle_job_id) saved
+            WHERE p.site_id = $1 AND p.id = saved.vehicle_job_id`,
             [siteId, now],
         );
 
@@ -972,11 +991,11 @@ export class EvCalendarRepo {
     async vehicleUnavailability(siteId: string, now: Date): Promise<Map<string, Date>> {
         const result = await this.db.query<{ job_id: string; available_at: Date }>(
             `SELECT job_id, max(available_at) AS available_at FROM (
-                SELECT id AS job_id, vehicle_unavailable_until AS available_at FROM "SiteLoadProfile"
-                WHERE site_id = $1 AND vehicle_unavailable_until > $2
+                SELECT vehicle_job_id AS job_id, available_at FROM "SiteCalendarReturn"
+                WHERE site_id = $1 AND available_at > $2 AND subscription_id IN (${ACTIVE_FEEDS})
                 UNION ALL
                 SELECT vehicle_job_id, return_at FROM "SiteCalendarTripForecast"
-                WHERE site_id = $1 AND end_at <= $2 AND return_at > $2 AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
+                WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND return_at > $2 AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
             ) AS returns GROUP BY job_id`,
             [siteId, now],
         );
@@ -987,7 +1006,7 @@ export class EvCalendarRepo {
     async listTripForecasts(siteId: string, fromDate?: string, now = this.clock()): Promise<TripForecast[]> {
         const res = await this.db.query<RawTripRow>(
             `SELECT ${TRIP_COLUMNS} FROM "SiteCalendarTripForecast"
-             WHERE site_id = $1 AND ($4::text IS NULL OR subscription_id IN (SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 AND created_by_user_id = $4)) AND end_at > $3 AND (excluded OR skip_reason IS NOT NULL OR distance_miles IS NOT NULL) AND ($2::date IS NULL OR trip_date >= $2::date)
+             WHERE site_id = $1 AND subscription_id IN (${ACTIVE_FEEDS}) AND ($4::text IS NULL OR subscription_id IN (SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 AND created_by_user_id = $4)) AND end_at > $3 AND (excluded OR skip_reason IS NOT NULL OR distance_miles IS NOT NULL) AND ($2::date IS NULL OR trip_date >= $2::date)
              ORDER BY start_at, vehicle_job_id`,
             [siteId, fromDate ?? null, now, this.memberId ?? null],
         );

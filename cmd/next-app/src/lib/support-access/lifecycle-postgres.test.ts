@@ -5,12 +5,12 @@ import { createActivityTestDatabase, safeActivityTestSocket } from '../battery-h
 import { recordSupportAccess, supportHistory } from './audit';
 import { readHistoryStatus, reconcileGrantEnds, revokeGrant, startGrant } from './grants';
 
-const local = vi.hoisted(() => ({ db: undefined as unknown as Pool, send: vi.fn() }));
+const local = vi.hoisted(() => ({ db: undefined as unknown as Pool, send: vi.fn(), shared: true }));
 vi.mock('../db', () => ({ pool: {
     query: (...args: unknown[]) => Reflect.apply(local.db.query, local.db, args),
 } }));
 vi.mock('../email/send-email', () => ({ sendEmail: local.send }));
-vi.mock('../site-membership-flag', () => ({ siteMembershipEnabled: () => true }));
+vi.mock('../site-membership-flag', () => ({ siteMembershipEnabled: () => local.shared }));
 vi.mock('../observability', () => ({ logEvent: vi.fn() }));
 
 it.skipIf(!safeActivityTestSocket)('audits grant retries, views, revocation and membership loss', async () => {
@@ -18,8 +18,9 @@ it.skipIf(!safeActivityTestSocket)('audits grant retries, views, revocation and 
     try {
         await db.query(`
             ALTER TABLE "User" ADD COLUMN email text, ADD COLUMN email_verified_at timestamptz;
-            ALTER TABLE "Site" ADD COLUMN name text;
-            CREATE TABLE "SiteMember" (site_id text, user_id text, PRIMARY KEY (site_id, user_id));
+            ALTER TABLE "Site" ADD COLUMN name text, ADD COLUMN tesla_hardware_id text;
+            CREATE TABLE "ArchiveErasure" (site_id text, hardware_digest bytea, alias_digests bytea[], verified_at timestamptz);
+            CREATE TABLE "SiteMember" (site_id text, user_id text, tesla_energy_site_id text, access_suspended_at timestamptz, PRIMARY KEY (site_id, user_id));
             CREATE TABLE "EnergyDayArchive" (site_id text, day_start date, status text);
             INSERT INTO "User" (id, roles) VALUES ('operator', ARRAY['admin']);
             INSERT INTO "User" (id, email, email_verified_at) VALUES ('member', 'member@example.invalid', now());
@@ -31,8 +32,30 @@ it.skipIf(!safeActivityTestSocket)('audits grant retries, views, revocation and 
         }
         local.send.mockResolvedValue({ status: 'sent' });
         const start = () => startGrant('home', 'member', 'operator', 'History');
+        await db.query(`UPDATE "SiteMember" SET access_suspended_at=now()`);
+        expect(await start() === null).toBe(true);
+        await db.query(`UPDATE "SiteMember" SET access_suspended_at=NULL;
+            INSERT INTO "ArchiveErasure" (site_id) VALUES ('home')`);
+        expect(await start() === null).toBe(true);
+        await db.query('TRUNCATE "ArchiveErasure"');
         const grant = await start();
         if (!grant) throw new Error('Expected active grant');
+        for (const shared of [false, true]) {
+            local.shared = shared;
+            expect((await supportHistory('member')).length).toBe(1);
+            await db.query(`UPDATE "SiteMember" SET access_suspended_at=now()`);
+            expect((await supportHistory('member')).length).toBe(0);
+            await db.query(`UPDATE "SiteMember" SET access_suspended_at=NULL;
+                INSERT INTO "ArchiveErasure" (site_id) VALUES ('home')`);
+            expect((await supportHistory('member')).length).toBe(0);
+            await db.query('TRUNCATE "ArchiveErasure"');
+        }
+        await db.query(`INSERT INTO "ArchiveErasure" (site_id) VALUES ('home')`);
+        expect(await readHistoryStatus(grant.grantId, 'operator') === null).toBe(true);
+        await db.query('TRUNCATE "ArchiveErasure"');
+        await db.query('UPDATE "SiteMember" SET access_suspended_at=now()');
+        expect(await readHistoryStatus(grant.grantId, 'operator') === null).toBe(true);
+        await db.query('UPDATE "SiteMember" SET access_suspended_at=NULL');
         expect(await readHistoryStatus(grant.grantId, 'operator') !== null).toBe(true);
         expect((await supportHistory('member'))[0].categories.includes('history_status')).toBe(true);
         expect(await revokeGrant('home', grant.grantId)).toBe(true);

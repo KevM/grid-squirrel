@@ -1,3 +1,4 @@
+import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { memberLabel, type MemberIdentity } from './member-identity';
 import { ActiveBatterySaverError, lockBatterySaverSites } from './battery-saver-guard';
 import type { TeslaAppId } from './tesla-apps';
@@ -65,7 +66,7 @@ export class UserRepo {
                    u.refresh_lock_expires, u.tesla_refresh_retry_after
             FROM "User" u
             JOIN "Site" s ON s.tesla_connection_user_id = u.id
-            JOIN "SiteMember" m ON m.site_id = s.id AND m.user_id = u.id
+            JOIN "SiteMember" m ON m.site_id = s.id AND m.user_id = u.id AND m.access_suspended_at IS NULL
             WHERE s.id = $1
         `, [siteId]);
         if (res.rows.length === 0) return null;
@@ -73,13 +74,14 @@ export class UserRepo {
     }
 
     /** Fresh credentials and Tesla ID for one pinned member, even if the connection moved. */
-    async getTokensForSiteMember(siteId: string, userId: string): Promise<({ access_token: string; refresh_token: string; tesla_energy_site_id: string; fleet_api_base_url: string | null } & TeslaConnectionState) | null> {
+    async getTokensForSiteMember(siteId: string, userId: string, forCommand = false): Promise<({ access_token: string; refresh_token: string; tesla_energy_site_id: string; fleet_api_base_url: string | null } & TeslaConnectionState) | null> {
         const res = await pool.query(`
             SELECT u.access_token, u.refresh_token, m.tesla_energy_site_id,
                    u.fleet_api_base_url, u.is_active, u.auth_status, u.tesla_refresh_state,
                    u.refresh_lock_expires, u.tesla_refresh_retry_after
             FROM "SiteMember" m JOIN "User" u ON u.id = m.user_id
             WHERE m.site_id = $1 AND m.user_id = $2
+              ${forCommand ? `AND m.access_suspended_at IS NULL AND m.site_id NOT IN (${PAUSED_SITE_IDS})` : ''}
         `, [siteId, userId]);
         return res.rows.length ? decryptUserTokens(res.rows[0], userId) : null;
     }
@@ -247,7 +249,7 @@ export class UserRepo {
             SELECT u.display_name AS name, COALESCE(u.email, u.tesla_email) AS email
             FROM "User" u
             JOIN "SiteMember" m ON m.user_id = u.id
-            WHERE m.site_id = $1
+            WHERE m.site_id = $1 AND m.access_suspended_at IS NULL AND u.is_active
             ORDER BY lower(COALESCE(u.email, u.tesla_email)), u.id
         `, [siteId]);
         return rows.map(memberLabel);
@@ -466,12 +468,14 @@ export class UserRepo {
             // network check must supersede every eventual verification write.
             // No transaction/row lock is held across a Tesla request.
             const membershipAccess = siteMembershipEnabled();
+            const legacyOwner = `FROM "Site" s JOIN "SiteMember" m ON m.site_id = s.id
+                AND m.user_id = s.user_id AND m.access_suspended_at IS NULL`;
             const siteAccess = membershipAccess
-                ? 'EXISTS (SELECT 1 FROM "SiteMember" WHERE site_id = $5 AND user_id = $3)'
-                : 'EXISTS (SELECT 1 FROM "Site" WHERE id = $5 AND user_id = $3)';
+                ? 'EXISTS (SELECT 1 FROM "SiteMember" WHERE site_id = $5 AND user_id = $3 AND access_suspended_at IS NULL)'
+                : `EXISTS (SELECT 1 ${legacyOwner} WHERE s.id = $5 AND s.user_id = $3)`;
             const anySite = membershipAccess
-                ? 'EXISTS (SELECT 1 FROM "SiteMember" WHERE user_id = $3)'
-                : 'EXISTS (SELECT 1 FROM "Site" WHERE user_id = $3)';
+                ? 'EXISTS (SELECT 1 FROM "SiteMember" WHERE user_id = $3 AND access_suspended_at IS NULL)'
+                : `EXISTS (SELECT 1 ${legacyOwner} WHERE s.user_id = $3)`;
             const initial = await pool.query<VerificationState>(
                 'SELECT xmin::text AS auth_version, auth_status, is_active, tesla_refresh_state, refresh_lock_expires FROM "User" WHERE id = $1', [user.id],
             );
@@ -522,8 +526,8 @@ export class UserRepo {
             // Get user's sites to test with
             phase = 'site-lookup';
             const sitesRes = await pool.query(membershipAccess
-                ? 'SELECT site_id AS id FROM "SiteMember" WHERE user_id = $1 ORDER BY site_id LIMIT 1'
-                : 'SELECT id FROM "Site" WHERE user_id = $1 LIMIT 1', [user.id]);
+                ? 'SELECT site_id AS id FROM "SiteMember" WHERE user_id = $1 AND access_suspended_at IS NULL ORDER BY site_id LIMIT 1'
+                : `SELECT id ${legacyOwner} WHERE s.user_id = $1 ORDER BY s.id LIMIT 1`, [user.id]);
             if (sitesRes.rows.length === 0) {
                 // No sites - can't verify credentials
                 return await commitStatus('no_sites', 'no-linked-site');
@@ -539,10 +543,9 @@ export class UserRepo {
             // and falsely revoke a healthy user.
             let createClient = deps?.createClient;
             if (!createClient) {
-                const { createTeslaClientForSite, createTeslaClientForSiteMember } = await import('./tesla-client-factory');
-                createClient = membershipAccess
-                    ? (id => createTeslaClientForSiteMember(id, user.id))
-                    : createTeslaClientForSite;
+                const { createTeslaClientForSiteMember } = await import('./tesla-client-factory');
+                // In rollback the connection may still point at a different member.
+                createClient = id => createTeslaClientForSiteMember(id, user.id);
             }
             phase = 'client-construction';
             const client = await createClient(siteId);

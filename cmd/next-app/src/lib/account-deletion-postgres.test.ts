@@ -1,5 +1,9 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { readdir, readFile } from 'node:fs/promises';
+import { retryArchiveErasure } from '../../scripts/retry-archive-erasure';
+import { purgeSiteObjects } from './history-archive/post-delete-sweep';
+import { attemptErasure } from './history-archive/erasure';
+import { MemoryObjectStore } from './history-archive/memory-object-store';
 import { randomUUID } from 'node:crypto';
 
 const local = vi.hoisted(() => ({ database: undefined as unknown as import('pg').Pool }));
@@ -45,7 +49,10 @@ const TARIFF_TABLES = `
 const ARCHIVE_TABLE = `
   CREATE TABLE "EnergyDayArchive" (
     site_id text NOT NULL REFERENCES "Site"(id) ON DELETE CASCADE, day_start date NOT NULL, revision int NOT NULL,
-    PRIMARY KEY (site_id, day_start, revision));`;
+    archive_bucket text, archive_object text,
+    PRIMARY KEY (site_id, day_start, revision));
+  CREATE TABLE "SiteDayYearFile" (site_id text REFERENCES "Site"(id) ON DELETE CASCADE, bucket text, object_key text);
+  CREATE TABLE "ArchiveObjectTombstone" (bucket text, object_key text);`;
 const OTHER_TABLES = `
   ALTER TABLE "User"
     ADD COLUMN IF NOT EXISTS refresh_token text,
@@ -72,7 +79,7 @@ async function applyMigrationsTwice(): Promise<void> {
   await local.database.query(siteMemberSql);
 
   const files = await readdir('db-migrations');
-  for (const suffix of ['_tesla_tariff_sync_attempt.sql', '_email_sign_in_challenge.sql', '_tariff_attempt_account_erasure.sql', '_battery_reserve_verification.sql', '_user_account_deletion_cascades.sql', '_add_site_load_profile.sql', '_add_calendar_ev_forecast.sql']) {
+  for (const suffix of ['_archive_erasure_evidence.sql', '_pause_reconnection_during_archive_erasure.sql', '_pause_archive_hardware_reconnection.sql', '_guard_archive_aliases_and_orphan_purge.sql', '_guard_learned_archive_aliases.sql', '_tesla_tariff_sync_attempt.sql', '_email_sign_in_challenge.sql', '_tariff_attempt_account_erasure.sql', '_battery_reserve_verification.sql', '_user_account_deletion_cascades.sql', '_add_site_load_profile.sql', '_add_calendar_ev_forecast.sql']) {
     const file = files.find(name => name.endsWith(suffix));
     if (!file) throw new Error(`Migration ${suffix} not found`);
     const sql = await readFile(`db-migrations/${file}`, 'utf8');
@@ -369,6 +376,25 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await applyMigrationsTwice();
       await seedAccount('leaving', 'site-a');
       await seedAccount('staying', 'site-b');
+      await local.database.query(`UPDATE "SiteMember" SET tesla_energy_site_id='reinvite' WHERE site_id='site-a'`);
+      const review = new AccountDeletionRepo();
+      for (const shared of [true, false]) {
+        vi.stubEnv('SITE_MEMBERSHIP_ENABLED', String(shared));
+        try {
+          const visible = async () => (await review.getSitesForDeletion('leaving', 'customer')).length;
+          expect(await visible()).toBe(1);
+          await local.database.query(`INSERT INTO "ArchiveErasure" (site_id,key_prefix,objects) VALUES ('site-a','','[]')`);
+          expect(await visible()).toBe(0);
+          await local.database.query(`UPDATE "SiteMember" SET access_suspended_at=now() WHERE site_id='site-a';
+            DELETE FROM "ArchiveErasure" WHERE site_id='site-a'`);
+          expect(await visible()).toBe(0);
+          expect((await review.getSitesForDeletion('leaving')).length).toBe(1);
+          await local.database.query(`UPDATE "SiteMember" SET access_suspended_at=NULL WHERE site_id='site-a'`);
+          expect(await visible()).toBe(1);
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      }
       const confirmed = order === 'archive_first';
       await local.database.query(`UPDATE "User" SET email = 'legacy@example.test',
         email_verified_at = CASE WHEN $1 THEN now() END, tesla_email = 'fallback@example.test' WHERE id = 'leaving'`, [confirmed]);
@@ -380,12 +406,86 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       // Also verify a legacy TRMNL row with installed_by_user_id IS NULL cascades with a deleted site.
       await local.database.query('INSERT INTO "TrmnlInstallation" (site_id, installed_by_user_id) VALUES ($1, NULL)', ['site-a']);
 
-      const result = await new AccountDeletionRepo().deleteAccount('leaving');
+      const db = local.database;
+      await db.query(`UPDATE "EnergyDayArchive" SET archive_bucket = 'fixture',
+        archive_object = 'v1/site-a/month' WHERE site_id = 'site-a'`);
+      await db.query(`INSERT INTO "SiteDayYearFile" VALUES ('site-a', 'fixture', 'v1/site-a/days/year')`);
+      await db.query(`INSERT INTO "ArchiveObjectTombstone" VALUES
+        ('fixture', 'v1/site-a/month'), ('fixture', 'v1/site-ab/month')`);
+      vi.stubEnv('R2_HISTORY_BUCKET', 'fixture');
+      vi.stubEnv('HISTORY_ARCHIVE_KEY_PREFIX', '');
+      const result = await new AccountDeletionRepo().deleteAccount('leaving').finally(() => vi.unstubAllEnvs());
+
+      const { rows: [job] } = await db.query(`SELECT id, objects, verify_by - requested_at = interval '168 hours' AS timely
+        FROM "ArchiveErasure" WHERE site_id = 'site-a'`);
+      expect((await db.query('SELECT object_key FROM "ArchiveObjectTombstone"')).rows)
+        .toEqual([{ object_key: 'v1/site-ab/month' }]);
+      expect(job.timely).toBe(true);
+      expect(job.objects).toHaveLength(2);
+      const store = new MemoryObjectStore('fixture');
+      for (const key of ['v1/site-a/month', 'v1/site-a/days/year', 'v1/site-a/orphan', 'v1/site-ab/month']) {
+        await store.put(key, Buffer.from('fixture'));
+      }
+      const remove = store.delete.bind(store);
+      const reconnect = (id: string, hardware: string | null = 'hw-' + id) => db.query(
+        `INSERT INTO "Site" (id, user_id, name, tesla_hardware_id) VALUES ($1, 'staying', 'Home', $2) ON CONFLICT DO NOTHING`, [id, hardware]);
+      let blocked = false;
+      let aliasBlocked = false;
+      let calls = 0;
+      vi.spyOn(store, 'delete').mockImplementation(async key => {
+        if (!calls) {
+          blocked = await reconnect('site-a').then(() => false, e => e.code === 'GS001');
+          aliasBlocked = await reconnect('new-id', 'hw-site-a').then(() => false, e => e.code === 'GS001');
+          await reconnect('site-ab');
+        }
+        if (++calls === 2) throw new Error('interrupted');
+        await remove(key);
+      });
+      expect(await attemptErasure(db, job.id, store)).toBe('escalate');
+      expect(blocked).toBe(true);
+      expect(aliasBlocked).toBe(true);
+      expect(await reconnect('reinvite', null).then(() => false, e => e.code === 'GS001')).toBe(true);
+      expect(calls).toBe(2);
+      const run = (args: string[]) => retryArchiveErasure(args, id => attemptErasure(db, id, store));
+      expect(await run(['--retry', 'not-a-case'])).toBe('invalid');
+      expect(await run(['--retry', job.id, job.id])).toBe('invalid');
+      expect(await run(['--retry', job.id])).toBe('skipped');
+      const retry = async () => db.query(`UPDATE "ArchiveErasure" SET retry_at = now() WHERE id = $1`, [job.id]);
+      await retry();
+      store.failNext('head', new Error('unavailable'));
+      expect(await attemptErasure(db, job.id, store)).toBe('escalate');
+      expect((await db.query(`SELECT verified_at, jsonb_array_length(objects) AS pending, escalate_at <= now() AS blocked
+        FROM "ArchiveErasure" WHERE id = $1`, [job.id])).rows).toEqual([{ verified_at: null, pending: 3, blocked: true }]);
+      await retry();
+      expect((await Promise.all([run(['--retry', job.id]), attemptErasure(db, job.id, store)])).sort())
+        .toEqual(['skipped', 'verified']);
+      expect(await attemptErasure(db, job.id, store)).toBe('skipped');
+      expect((await db.query(`SELECT checked_count, attempts, site_id, objects, verified_at <= verify_by AS timely
+        FROM "ArchiveErasure" WHERE id = $1`, [job.id])).rows)
+        .toEqual([{ checked_count: 3, attempts: 3, site_id: null, objects: null, timely: true }]);
+      expect(await store.head('v1/site-ab/month')).not.toBeNull();
 
       expect(result).toEqual({ deletedSiteIds: ['site-a'], survivingSiteIds: [] });
       expect(await countFor('EmailChallenge', 'email', 'Fallback@example.test')).toBe(confirmed ? 1 : 0);
       expect(await countFor('User', 'id', 'leaving')).toBe(0);
       expect(await countFor('Site', 'id', 'site-a')).toBe(0);
+      expect((await db.query('SELECT 1 FROM "ArchiveErasure" WHERE id=$1 AND hardware_digest IS NULL AND alias_digests IS NULL', [job.id])).rowCount).toBe(1);
+      expect((await reconnect('new-id', 'hw-site-a')).rowCount).toBe(1);
+      expect((await reconnect('reinvite', null)).rowCount).toBe(1);
+      expect((await reconnect('site-a', 'different')).rowCount).toBe(1);
+      await store.put('v1/site-a/replacement', Buffer.from('replacement'));
+      const purge = (id: string) => purgeSiteObjects({ pool: db, objects: store, prefix: '' }, [id]);
+      expect(await purge('site-a')).toBe(0);
+      expect(await store.head('v1/site-a/replacement') !== null).toBe(true);
+      await store.put('v1/orphan/year', Buffer.from('old'));
+      let denied = false;
+      vi.spyOn(store, 'delete').mockImplementation(async key => {
+        denied = await reconnect('orphan').then(() => false, e => e.code === 'GS001');
+        await remove(key);
+      });
+      expect(await purge('orphan')).toBe(1);
+      expect(denied).toBe(true);
+      expect((await reconnect('orphan')).rowCount).toBe(1);
       for (const table of ['SiteMember', 'Tariff', 'TariffEffectivePeriod', 'SiteTariffReattribution', 'EnergyDayArchive', 'EnergyDaySummary', 'TrmnlInstallation', ...CALENDAR_TABLES]) {
         expect(await countFor(table, 'site_id', 'site-a'), table).toBe(0);
         expect(await countFor(table, 'site_id', 'site-b'), table).toBe(1);
@@ -393,6 +493,77 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(await countFor('MobileLoginHandoff', 'user_id', 'leaving')).toBe(0);
       expect(await countFor('MobileLoginHandoff', 'user_id', 'staying')).toBe(1);
       expect(Number((await local.database.query('SELECT count(*) FROM "SystemAnnouncement" WHERE author_id IS NULL')).rows[0].count)).toBe(1);
+    });
+
+    it('escalates immediately and caps attempts even when the provider acknowledges a no-op', async () => {
+      const db = local.database;
+      const { rows: [job] } = await db.query(`INSERT INTO "ArchiveErasure" (site_id, bucket, key_prefix, objects)
+        VALUES ('gone', 'fixture', '', '[]') RETURNING id`);
+      const store = new MemoryObjectStore('fixture');
+      await store.put('v1/gone/orphan', Buffer.from('fixture'));
+      const remove = vi.spyOn(store, 'delete').mockResolvedValue(undefined);
+      store.failNext('list', new Error('unavailable'));
+      for (let i = 0; i < 3; i++) {
+        await db.query(`UPDATE "ArchiveErasure" SET retry_at = now() WHERE id = $1`, [job.id]);
+        expect(await attemptErasure(db, job.id, store)).toBe('escalate');
+      }
+      expect(await attemptErasure(db, job.id, store)).toBe('skipped');
+      expect(remove).toHaveBeenCalledTimes(2);
+      expect((await db.query(`SELECT attempts, retry_at, verified_at, escalate_at <= now() AS blocked
+        FROM "ArchiveErasure" WHERE id = $1`, [job.id])).rows)
+        .toEqual([{ attempts: 3, retry_at: null, verified_at: null, blocked: true }]);
+    });
+
+    it('erases only manifest-listed production-named copies in the guarded Dev bucket', async () => {
+      const db = local.database;
+      const store = new MemoryObjectStore('pwusage-history-dev');
+      await db.query("CREATE SCHEMA pwusage_env; CREATE TABLE pwusage_env.environment AS SELECT 'dev' AS name");
+      try {
+        for (const key of ['v1/gone/copied', 'v1/gone/unlisted', 'dev/v1/gone/day', 'v1/other/day']) {
+          await store.put(key, Buffer.from('fixture'));
+        }
+        const { rows: [job] } = await db.query(`INSERT INTO "ArchiveErasure" (site_id, bucket, key_prefix, objects)
+          VALUES ('gone', $1, 'dev/', $2) RETURNING id`, [store.bucket, JSON.stringify([{ bucket: store.bucket, key: 'v1/gone/copied' }])]);
+        expect(await attemptErasure(db, job.id, store)).toBe('verified');
+        expect(await store.head('v1/gone/copied') === null).toBe(true);
+        expect(await store.head('dev/v1/gone/day') === null).toBe(true);
+        expect(await store.head('v1/gone/unlisted') !== null).toBe(true);
+        expect(await store.head('v1/other/day') !== null).toBe(true);
+      } finally {
+        await db.query('DROP TABLE pwusage_env.environment; DROP SCHEMA pwusage_env');
+      }
+    });
+
+    it('keeps the manifest outstanding if the final listing cannot prove absence', async () => {
+      const db = local.database;
+      const { rows: [job] } = await db.query(`INSERT INTO "ArchiveErasure" (site_id, bucket, key_prefix, objects)
+        VALUES ('gone', 'fixture', '', '[]') RETURNING id`);
+      const store = new MemoryObjectStore('fixture');
+      let listings = 0;
+      store.list = async function* (_prefix: string, options?: { requireErasureEvidence: boolean }) {
+        if (!options?.requireErasureEvidence) throw new Error('Missing verification request');
+        if (++listings === 2) throw new Error('Unexpected listing scope');
+        yield* [];
+      };
+      expect(await attemptErasure(db, job.id, store)).toBe('escalate');
+      expect(listings).toBe(2);
+      expect((await db.query(`SELECT 1 FROM "ArchiveErasure" WHERE id = $1 AND verified_at IS NULL
+        AND site_id = 'gone' AND objects IS NOT NULL`, [job.id])).rowCount).toBe(1);
+    });
+
+    it('protects a surviving reference and rejects a different bucket', async () => {
+      const db = local.database;
+      await db.query(`UPDATE "EnergyDayArchive" SET archive_bucket = 'fixture', archive_object = 'v1/old/month'
+        WHERE site_id = 'site-b'`);
+      const { rows: [job] } = await db.query(`INSERT INTO "ArchiveErasure" (site_id, bucket, key_prefix, objects)
+        VALUES ('old', 'fixture', '', '[]') RETURNING id`);
+      for (const bucket of ['other', 'fixture']) {
+        const store = new MemoryObjectStore(bucket);
+        await store.put('v1/old/month', Buffer.from('fixture'));
+        await db.query(`UPDATE "ArchiveErasure" SET retry_at = now() WHERE id = $1`, [job.id]);
+        expect(await attemptErasure(db, job.id, store)).toBe('escalate');
+        expect(await store.head('v1/old/month')).not.toBeNull();
+      }
     });
 
     it('keeps a shared site and its history when another member remains, removing only the departing member and their TRMNL device', async () => {
@@ -417,6 +588,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(result).toEqual({ deletedSiteIds: [], survivingSiteIds: ['site-shared'] });
       expect(await countFor('User', 'id', 'member-1')).toBe(0);
       expect(await countFor('Site', 'id', 'site-shared')).toBe(1);
+      expect(await countFor('ArchiveErasure', 'site_id', 'site-shared')).toBe(0);
       expect(await countFor('EnergyDayArchive', 'site_id', 'site-shared')).toBe(1);
       expect(await countFor('EnergyDaySummary', 'site_id', 'site-shared')).toBe(1);
       expect(await countFor('SiteMember', 'site_id', 'site-shared')).toBe(1);
@@ -726,6 +898,10 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await db.query(`UPDATE "SiteMember" SET commands_denied_at = now() - interval '8 days' WHERE user_id = 'cmd-readonly'`);
       const [later] = await new AccountDeletionRepo().getSitesForDeletion('cmd-leaver');
       expect(later.hasOtherUsableMember).toBe(true);
+      await db.query(`UPDATE "SiteMember" SET access_suspended_at=now() WHERE user_id='cmd-readonly'`);
+      const [suspended] = await new AccountDeletionRepo().getSitesForDeletion('cmd-leaver');
+      expect(suspended.hasOtherUsableMember).toBe(false);
+      await expect(new AccountDeletionRepo().deleteAccount('cmd-leaver')).rejects.toBeInstanceOf(ActiveBatterySaverError);
     });
 
     it('finishes without error when the account is already gone', async () => {

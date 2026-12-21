@@ -1,3 +1,5 @@
+import { userSitesPredicate } from './site-repo';
+import { recordErasure, transferTombstones } from './history-archive/erasure';
 import { memberLabel, type MemberIdentity } from './member-identity';
 import { isSafeDeletionSelection } from '@/lib/account-deletion-request';
 import { RESERVE_CHECK_SUPERSEDED } from './battery-hold-repo';
@@ -27,7 +29,7 @@ export class AccountDeletionRepo {
      * whether another usable member could restore Battery Saver, and the active
      * Battery Saver original reserve if any.
      */
-    async getSitesForDeletion(userId: string): Promise<SiteDeletionOverview[]> {
+    async getSitesForDeletion(userId: string, view: 'internal' | 'customer' = 'internal'): Promise<SiteDeletionOverview[]> {
         const { rows } = await pool.query<{
             id: string;
             name: string;
@@ -42,7 +44,7 @@ export class AccountDeletionRepo {
                 ARRAY(
                     SELECT jsonb_build_object('name', u.display_name, 'email', COALESCE(u.email, u.tesla_email))
                     FROM "SiteMember" m JOIN "User" u ON u.id = m.user_id
-                    WHERE m.site_id = s.id AND m.user_id <> $1
+                    WHERE m.site_id = s.id AND m.user_id <> $1 AND m.access_suspended_at IS NULL AND u.is_active
                     ORDER BY m.joined_at, u.id
                 ) AS other_members,
                 h.original_reserve
@@ -57,6 +59,7 @@ export class AccountDeletionRepo {
                 UNION
                 SELECT id FROM "Site" WHERE user_id = $1
             )
+            ${view === 'customer' ? `AND s.id IN (SELECT id FROM "Site" WHERE ${userSitesPredicate()})` : ''}
             ORDER BY s.id
         `, [userId]);
 
@@ -109,7 +112,7 @@ export class AccountDeletionRepo {
                           AND h.restored_at >= now() - interval '24 hours'
                           AND EXISTS (
                             SELECT 1 FROM "SiteMember" m JOIN "User" u ON u.id = m.user_id
-                            WHERE m.site_id = h.site_id AND u.is_active = true
+                            WHERE m.site_id = h.site_id AND m.access_suspended_at IS NULL AND u.is_active = true
                               AND NULLIF(u.refresh_token, '') IS NOT NULL
                               AND u.auth_status IS DISTINCT FROM 'revoked'
                               AND u.tesla_refresh_state IS DISTINCT FROM 'uncertain'
@@ -152,17 +155,12 @@ export class AccountDeletionRepo {
                 [userId],
             );
             await client.query('DELETE FROM "SiteCalendarSubscription" WHERE created_by_user_id = $1', [userId]);
-            await client.query(
-                'DELETE FROM "SiteMember" WHERE user_id = $1',
-                [userId],
-            );
-
             const goneRes = await client.query<{ id: string }>(`
                 SELECT s.id FROM "Site" s
                 WHERE s.id = ANY($1::text[])
-                  AND NOT EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id)
+                  AND NOT EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id <> $2)
                 ORDER BY s.id
-            `, [allSiteIds]);
+            `, [allSiteIds, userId]);
             const deletedSiteIds = goneRes.rows.map(row => row.id);
             // A membership removal outside this lock protocol could invalidate a
             // handoff. Retry with a fresh safety check instead of skipping readback.
@@ -172,14 +170,20 @@ export class AccountDeletionRepo {
             const deletedSet = new Set(deletedSiteIds);
             const survivingSiteIds = allSiteIds.filter(id => !deletedSet.has(id));
 
+            // Capture current Tesla membership aliases before removing the last member.
+            if (deletedSiteIds.length > 0) await recordErasure(client, deletedSiteIds);
+            await client.query(
+                'DELETE FROM "SiteMember" WHERE user_id = $1',
+                [userId],
+            );
+
             if (deletedSiteIds.length > 0) {
                 // EnergyDaySummary has NO ACTION keys to Tariff and TariffSchedule. Removing
                 // archives first removes the summaries, so the Site cascade cannot fail on
                 // them whichever order its triggers fire in.
-                // Flags the freed R2 objects for immediate deletion (see track_archive_object_refs).
-                await client.query("SELECT set_config('pwusage.archive_delete_now', 'on', true)");
                 await client.query('DELETE FROM "EnergyDayArchive" WHERE site_id = ANY($1::text[])', [deletedSiteIds]);
                 await client.query('DELETE FROM "Site" WHERE id = ANY($1::text[])', [deletedSiteIds]);
+                await transferTombstones(client, deletedSiteIds);
             }
 
             // Mirror accountForConfirmedEmail: a confirmed address takes precedence.

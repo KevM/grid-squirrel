@@ -59,6 +59,23 @@ describe('NoSitesPage', () => {
         expect(html).toContain('aria-describedby="tesla-consent-note"');
     });
 
+    it('offers retry without a continuation when a paused login issued no session', async () => {
+        const html = renderToStaticMarkup(await NoSitesPage({ searchParams: Promise.resolve({ reason: 'archive-pending' }) }));
+        expect(html.includes('Continue to Grid Squirrel')).toBe(false);
+    });
+
+    it.each([true, false])('resumes only a validated OAuth request from the pause notice (registered: %s)', async registered => {
+        mockGetCurrentUser.mockResolvedValue({ id: 'user-1' });
+        mockResolveOAuthClient.mockResolvedValueOnce({ redirectUris: registered ? ['https://client.example/cb'] : [] });
+        const callback = '/oauth/authorize?client_id=fixture&redirect_uri=https%3A%2F%2Fclient.example%2Fcb&state=abc';
+        const html = renderToStaticMarkup(await NoSitesPage({
+            searchParams: Promise.resolve({ reason: 'archive-pending', callback }),
+        }));
+        const href = registered ? callback.replaceAll('&', '&amp;') : '/';
+        expect(html.includes(`href="${href}"`)).toBe(true);
+        expect(html.includes('href="/oauth/authorize?')).toBe(registered);
+    });
+
     it('renders switch_account=1 and validated cancel link for /oauth/authorize callback', async () => {
         mockResolveOAuthClient.mockResolvedValueOnce({
             clientId: 'pwu_client_1',

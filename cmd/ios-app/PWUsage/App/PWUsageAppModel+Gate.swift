@@ -41,10 +41,8 @@ extension PWUsageAppModel {
         let wasGated = isGated
         // A session the server no longer accepts ends here the way an expired one does; the sites
         // fetch of a cold launch cannot, because this read bumps the install generation past it.
-        if status.gate == .teslaSignIn, offlineAccess != nil {
-            await invalidateSession(message: nil, refreshStatus: false)
-        }
-        if status.accountsSignIn, case .signIn = status.gate, hasLocalSessionToEnd {
+        if status.gate.endsSession(accountsSignIn: status.accountsSignIn), hasLocalSessionToEnd,
+           status.accountsSignIn || screenState != .signedOut {
             await invalidateSession(message: nil, refreshStatus: false)
             guard serial == appliedGateSerial else { return .superseded }
         }
@@ -137,7 +135,11 @@ extension PWUsageAppModel {
     func refreshGateAfterForeground() async {
         let result = await readGate()
         guard !isDemo, !isSigningOut, result != .superseded else { return }
-        if sessionVerified, !isGated, siteRequestCount == 0 {
+        // Until a new install claims this generation, any outstanding site requests
+        // predate the revocation and cannot restore the discarded dashboard.
+        let resumeBootstrap = revokedHomeGeneration == siteInstallGeneration && screenState == .bootstrapping
+        let refreshDashboard = (sessionVerified || coordinator != nil) && siteRequestCount == 0
+        if !isGated, resumeBootstrap || refreshDashboard {
             if case .applied(reloadedSites: true) = result { return }
             await reloadSitesAfterSignIn()
             if sessionVerified { awaitingDeletionCheck = false }

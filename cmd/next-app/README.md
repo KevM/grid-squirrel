@@ -117,6 +117,11 @@ A null value means the creator is unknown or the account was deleted. Never infe
 Administrator roles grant platform operations only. Battery Saver starts and rate plan sync use the
 signed-in member’s own Tesla mapping, checked again before each request. Tesla enforces command
 permission. Emergency pauses and restoration of an existing hold remain independent.
+A suspended membership with an active hold blocks another start on a possible replacement
+until the equipment can be distinguished or the hold ends. This also applies when sharing
+is disabled. Battery Saver checks for missing hardware IDs before claiming a home and
+stops if the reserve read identifies different equipment. Account deletion checks the live
+reserve before restoration, including for homes that are hidden from the preview.
 
 Account → Manage support access lists active grants for each current home. Enter the ID provided
 by support and a short reason, review the details and confirm to start access. Any member can
@@ -195,7 +200,7 @@ Operators can [pause new Battery Saver starts](../../docs/battery-hold-monitor-o
 Existing schedules read the bearer credential from Vault at request time. Migrations install the schedules and destination only. Replaying the bootstrap no longer embeds a credential in SQL. This change leaves existing Vault values and historical records in place. Review earlier copies separately with authorization.
 
 1. Use independent credentials for Dev and Production. Set up the GitHub environments `cron-dev` and `cron-production` with main-only deployment rules and approval for Production. Scope `DEV_CRON_SECRET` to the former and `PROD_CRON_SECRET` to the latter. The manual [provisioning workflow](../../.github/workflows/provision-cron.yml) pairs each with its own database connection. It checks the Dev marker and the exact restore endpoint before updating only `cron_secret`.
-2. Coordinate each Vault change with the matching Vercel `CRON_SECRET` deployment. Rehearse Preview first. A mismatch returns 401 on all ten routes. Before Production, check for pending Battery Saver restorations and defer rotation while a hold needs recovery. Keep the previous working deployment and matching Vault configuration available for rollback.
+2. Coordinate each Vault change with the matching Vercel `CRON_SECRET` deployment. Rehearse Preview first. A mismatch returns 401 on all cron routes. Before Production, check for pending Battery Saver restorations and defer rotation while a hold needs recovery. Keep the previous working deployment and matching Vault configuration available for rollback.
 3. For a new database, provision after bootstrap and before enabling dependent workloads. For rotation, dispatch **Provision cron authorization** on main for the intended target during the coordinated cutover. This writes Vault immediately. No routine push or PR runs it.
 4. Check actual scheduled requests, unauthorized events and the existing Battery Saver watchdog. A gated job can succeed without sending a request. If authorization fails, restore the matching pair and verify recovery. Do not issue a Tesla command as a probe.
 
@@ -203,6 +208,7 @@ Existing schedules read the bearer credential from Vault at request time. Migrat
 
 Every schedule is a Supabase `pg_cron` + `pg_net` job created by a migration (search `db-migrations/` for `cron.schedule`) and authorized with `CRON_SECRET`. Most call the app only when their work queue has something due; pg_cron "succeeded" therefore means the gate ran, not that a request was sent: in `cron.job_run_details`, `return_message` is `1 row` when a request went out and `0 rows` when the gate held it. Outcomes are in Axiom (`route startswith '/api/cron/'`) and, for 6 hours, in `net._http_response`.
 
+- **Calendar retention** (`/api/cron/calendar-retention`): every minute when trips have ended, return times have expired or legacy processed hashes remain. See [calendar retention](src/lib/ev-calendar/README.md#retention).
 - **User Status Check** (`/api/cron/check-users`): daily at 08:21 UTC, every run. Verifies Tesla Fleet API credentials for all users to ensure tokens are valid and active. Updates `last_checked_at` and `auth_status`. Accounts that are inactive or must reconnect Tesla are counted (`inactive`, `awaitingReconnect`) but not checked, since only a new login changes them. A no-op on the dev-marked copy.
 - Energy history is compact day records written straight from Tesla (`CompactHistoryStore.writeDay`); there is no raw table or retention cron.
 - **Battery Saver** (`/api/cron/restore-reserve`): every 5 minutes, called when a hold is active, a Live Activity needs work or a [reserve verification](../../docs/battery-hold-monitor-operations.md#verify-the-reported-reserve) is due. Checks each hold, then sends Live Activity updates (a no-op until the `APNS_*` variables are set). See [Live Activity delivery](../../docs/battery-hold-live-activity-delivery.md).

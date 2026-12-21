@@ -10,6 +10,10 @@ Energy is recalculated from distance and current efficiency when available, pres
 return share. Otherwise the previous estimate remains until the owner refreshes. Restoring an
 excluded trip requires a fresh route. Only the editor’s feeds refresh immediately. Other owners replan on their next sync, even if their calendar provider has no new events.
 
+Suspending a home membership pauses that member’s feeds and excludes their trips from shared
+planning, return times and energy deductions. The subscription remains in place. Ended trips
+still expire on schedule. Restoring access makes unexpired trips available again.
+
 ## Pipeline
 
 `calendar-sync-service.ts` syncs the connecting member’s calendars together (`syncSiteCalendars`), with
@@ -58,9 +62,11 @@ injected dependencies:
    to route remaining legs for that car and day. An in-progress trip that started before the car's
    last drift estimate must still be in the live forecast. This prevents double counting an extended
    appointment but can omit a newly discovered trip already in progress. During a return drive,
-   pruning keeps only the vehicle's unavailable-until time on its load profile. The planner respects
-   that boundary until arrival and reconciliation clears it once expired. Reads hide ended
-   trips immediately. Physical cleanup runs on sync, forecast reconciliation or unsubscribe. Sync replaces future trips and records each fetch if
+   pruning keeps one return time per car and subscription without any stop details. Planning
+   uses the latest return from active members only. The car's load profile stores the next cleanup
+   deadline. The sweep deletes expired returns and advances the deadline to the next arrival.
+   Old deadlines without a known subscription cannot constrain planning. Reads hide ended
+   trips immediately. Physical cleanup runs on sync, forecast reconciliation, unsubscribe or the [scheduled sweep](#retention). Sync replaces future trips and records each fetch if
    `forecastBasis` is unchanged; otherwise re-plans (Maps results cached in memory), up to 3 times.
 7. **Plan** (`charge-planner.ts`, `ev-calendar-forecast-service.ts`, `ev-charge-detection.ts`):
    walks up to 10 days of daily driving + `dailyBaselineMiles` from the resolved `VehicleSocSnapshot`,
@@ -91,6 +97,21 @@ Overlapping trips for the same car across members can overestimate energy becaus
 from home. If a calendar read earlier today fails, the member’s previous forecast is kept and
 the next run retries; if one not read today fails, the others are planned without it and its stale
 trips are cleared.
+
+## Retention
+
+The calendar-retention trigger checks every minute, including while calendar fetching is paused.
+It calls the authenticated route only when work is due. No owner session, feed fetch or routing
+request is needed. Each pass starts up to 50 homes within 40 seconds. After a failed transaction the sweep defers that home’s
+expired trips for 15 minutes. If the retry marker fails, the home stays due and cleanup continues for other homes. Physical deletion can lag the end time by the polling interval,
+backlog or outages. Reads filter by end time independently.
+
+The same locked transaction consumes the cached drive into the vehicle estimate, preserves an
+active return boundary, deletes ended rows (including excluded or unrouted stops) and advances
+the calendar revision to reject older plans. Future legs remain intact. A failed global cleanup counts toward the cron failure total without cancelling the other cleanup. The sweep separately clears
+elapsed return boundaries and up to 1,000 obsolete processed hashes per pass, even without a
+subscription. The shared-home migration deletes ignored places without an identifiable member owner.
+The route reports aggregate counts only. Check for HTTP 503 and remaining due work after retries.
 
 ## Privacy and Apple Maps terms
 

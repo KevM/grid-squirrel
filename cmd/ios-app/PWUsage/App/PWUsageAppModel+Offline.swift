@@ -6,21 +6,42 @@ extension PWUsageAppModel {
 
     var cachedUpdate: Date? {
         guard !isDemo, !sessionVerified, let id = selectedSiteID else { return nil }
-        return siteStore?.today(siteID: id)?.savedAt ?? siteStore?.power(siteID: id)?.savedAt
+        return siteStore?.latestSavedReading(siteID: id)
     }
 
     /// An offline dashboard is read-only. Never queue a command for a later connection.
     func verifyCommandAccess(for siteID: String) async throws {
-        guard sessionVerified, !isSigningOut, commandWindowIsOpen else { throw CancellationError() }
         let generation = siteInstallGeneration
-        let current = try await api.fetchSites()
-        guard !Task.isCancelled, generation == siteInstallGeneration, sessionVerified,
-              !isSigningOut, commandWindowIsOpen else { throw CancellationError() }
-        guard current.contains(where: { $0.id == siteID }) else {
-            discardHome()
-            Task { await bootstrap() }
-            throw CancellationError()
+        do {
+            try await CommandAccess.verify(
+                siteID: siteID,
+                isCurrent: {
+                    generation == self.siteInstallGeneration && self.sessionVerified
+                        && !self.isSigningOut && self.commandWindowIsOpen
+                },
+                fetchSites: { try await Set(self.api.fetchSites().map(\.id)) },
+                previouslyAuthorized: offlineAccess?.siteIDs ?? [],
+                revoked: {
+                    self.discardHome()
+                    await self.bootstrap()
+                }
+            )
+        } catch {
+            guard generation == siteInstallGeneration, !Task.isCancelled else { throw CancellationError() }
+            if error as? PWUsageAPIError == .signInRequired {
+                await sessionExpired()
+            } else if error is URLError {
+                enterOfflineMode()
+            }
+            throw error
         }
+    }
+
+    func enterOfflineMode() {
+        sessionVerified = false
+        siteHistory?.stop()
+        solarProgress.stop()
+        coordinator?.launchSiteCheckFailed()
     }
 
     private var commandWindowIsOpen: Bool {
@@ -36,10 +57,9 @@ extension PWUsageAppModel {
         let scope = userDefaults.string(forKey: Self.accountScopeDefaultsKey)
         let cached = siteStore.snapshot.sites
         guard !userDefaults.bool(forKey: Self.cleanupKey),
-              let access = siteStore.accessFile.read(), access.scope == scope,
-              access.verifiedAt <= accessNow(), accessNow() < access.expiresAt,
-              access.siteIDs == Set(cached.map(\.id)) else {
-            if scope != nil || !cached.isEmpty || siteStore.accessFile.read() != nil
+              let access = siteStore.accessFile.read(),
+              access.canRestore(scope: scope, cachedSites: Set(cached.map(\.id)), at: accessNow()) else {
+            if scope != nil || !cached.isEmpty || siteStore.hasSavedFiles
                 || userDefaults.bool(forKey: Self.cleanupKey) {
                 discardHome()
             }
@@ -53,6 +73,7 @@ extension PWUsageAppModel {
         guard !isDemo else { return }
         screenState = .bootstrapping
         teardownCoordinator()
+        revokedHomeGeneration = siteInstallGeneration
         coordinator = nil
         sites = []
         selectedSiteID = nil
@@ -68,7 +89,7 @@ extension PWUsageAppModel {
 
     func finishHomeCleanup() async {
         guard !isDemo, solarCleanupPending else { return }
-        while solarCleanupPending {
+        while solarCleanupPending, !isSigningOut {
             let generation = cleanupGeneration
             if let existing = cleanupTask {
                 await existing.value
@@ -77,8 +98,6 @@ extension PWUsageAppModel {
             }
             let task = Task {
                 defer { cleanupTask = nil }
-                await liveActivities?.sessionInvalidated()
-                await EvChargeNotificationScheduler.shared.clearAllNotifications()
                 await retrySolarCleanup(generation: generation)
             }
             cleanupTask = task

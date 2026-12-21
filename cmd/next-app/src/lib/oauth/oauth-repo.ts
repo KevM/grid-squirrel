@@ -1,3 +1,4 @@
+import { PAUSED_SITE_IDS } from '../history-archive/paused-alias';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool } from '../db';
@@ -531,12 +532,12 @@ export async function authenticateGrantToken(
     const siteSql = siteMembershipEnabled()
         ? `SELECT gs.site_id
            FROM "OAuthGrantSite" gs
-           INNER JOIN "SiteMember" sm ON sm.site_id = gs.site_id AND sm.user_id = $2
-           WHERE gs.grant_id = $1`
+           INNER JOIN "SiteMember" sm ON sm.site_id = gs.site_id AND sm.user_id = $2 AND sm.access_suspended_at IS NULL
+           WHERE gs.grant_id = $1 AND gs.site_id NOT IN (${PAUSED_SITE_IDS})`
         : `SELECT gs.site_id
            FROM "OAuthGrantSite" gs
-           INNER JOIN "Site" s ON s.id = gs.site_id AND s.user_id = $2
-           WHERE gs.grant_id = $1`;
+           INNER JOIN "Site" s ON s.id = gs.site_id AND s.user_id = $2 AND NOT EXISTS (SELECT 1 FROM "SiteMember" blocked WHERE blocked.site_id = gs.site_id AND blocked.user_id = $2 AND blocked.access_suspended_at IS NOT NULL)
+           WHERE gs.grant_id = $1 AND gs.site_id NOT IN (${PAUSED_SITE_IDS})`;
 
     const siteRes = await pool.query<{ site_id: string }>(siteSql, [grant.grant_id, grant.user_id]);
     const authorizedSiteIds = siteRes.rows.map(r => r.site_id);

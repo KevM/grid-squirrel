@@ -27,27 +27,38 @@ export async function sweepTombstones(
   let deleted = 0;
   let skipped = 0;
   for (const { object_key: key } of rows) {
-    // Atomically drop the tombstone only when something references the object (keep it).
-    const referenced = await pool.query(
-      `DELETE FROM "ArchiveObjectTombstone" t
-       WHERE t.bucket = $1 AND t.object_key = $2
-         AND EXISTS (SELECT 1 FROM "EnergyDayArchive" a
-                     WHERE a.archive_bucket = t.bucket AND a.archive_object = t.object_key)`,
-      [objects.bucket, key],
-    );
-    if (referenced.rowCount) {
-      skipped++;
-      continue;
+    // The initial list is only a hint. Hold ownership through the object delete
+    // so a manifest transfer either wins first or waits for this attempt.
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const claim = await client.query(
+        `SELECT 1 FROM "ArchiveObjectTombstone" WHERE bucket = $1 AND object_key = $2
+           AND (delete_now OR ($3::boolean = false AND unreferenced_at < $4))
+         FOR UPDATE SKIP LOCKED`,
+        [objects.bucket, key, opts.onlyDeleteNow === true, cutoff],
+      );
+      if (!claim.rowCount) {
+        await client.query('ROLLBACK');
+        skipped++;
+        continue;
+      }
+      const referenced = await client.query(
+        `SELECT 1 FROM "EnergyDayArchive" WHERE archive_bucket = $1 AND archive_object = $2 LIMIT 1`,
+        [objects.bucket, key],
+      );
+      if (!referenced.rowCount) await objects.delete(key);
+      await client.query('DELETE FROM "ArchiveObjectTombstone" WHERE bucket = $1 AND object_key = $2',
+        [objects.bucket, key]);
+      await client.query('COMMIT');
+      if (referenced.rowCount) skipped++;
+      else deleted++;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
-    await objects.delete(key);
-    await pool.query(
-      `DELETE FROM "ArchiveObjectTombstone" t
-       WHERE t.bucket = $1 AND t.object_key = $2
-         AND NOT EXISTS (SELECT 1 FROM "EnergyDayArchive" a
-                         WHERE a.archive_bucket = t.bucket AND a.archive_object = t.object_key)`,
-      [objects.bucket, key],
-    );
-    deleted++;
   }
   return { deleted, skipped };
 }

@@ -121,6 +121,7 @@ describe('TeslaClientFactory', () => {
             const client = await createMemberCommandClient('home', 'member');
             mockGetTokensForSiteMember.mockResolvedValueOnce(null);
             await expect(client?.setBackupReserve('home', 80)).rejects.toMatchObject({ code: 'TESLA_CONNECTION_REQUIRED' });
+            expect(mockGetTokensForSiteMember.mock.calls.every(call => call[2] === true)).toBe(true);
             expect(send.mock.calls.length).toBe(0);
             expect(mockGetTokensForSite.mock.calls.length).toBe(0);
         });

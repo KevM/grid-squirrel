@@ -19,6 +19,7 @@ import {
 import { parseRefreshedTokens } from './tesla-auth';
 import { DEFAULT_FLEET_BASE_URL } from './tesla-region';
 import { siteMembershipEnabled } from './site-membership-flag';
+import { isArchiveErasurePending } from './history-archive/paused-alias';
 import { SiteMembershipService } from './site-membership-service';
 import { LEGACY_TESLA_APP, teslaAppClientId, teslaAppCredentials, type TeslaAppId } from './tesla-apps';
 import { accountFingerprint, errorFields, logEvent } from './observability';
@@ -484,6 +485,7 @@ export type TeslaCallbackResult =
         status: 'success';
         userId: string;
         siteIds: string[];
+        archivePending?: boolean;
         roles: string[];
       };
 
@@ -823,6 +825,7 @@ export class TeslaAuthService {
         }
 
         const siteIds: string[] = [];
+        let archivePending = false;
         let roles: string[] = [];
 
         const persistCredentials = (targetUserId: string) => userRepo.upsertOnTeslaAuth({
@@ -966,7 +969,8 @@ export class TeslaAuthService {
                 ? this.deps.importerCreator(client)
                 : new Importer(client);
             try {
-                siteIds.push(...await new SiteMembershipService(client, importer).syncLogin(userId, products, productsFetchedAt));
+                siteIds.push(...await new SiteMembershipService(client, importer).syncLogin(
+                    userId, products, productsFetchedAt, () => { archivePending = true; }));
             } catch (err) {
                 console.error('[TeslaAuthService] Failed to reconcile shared site memberships:', err);
                 logEvent('warn', 'tesla.sign-in.membership-sync-failed', {
@@ -988,6 +992,10 @@ export class TeslaAuthService {
                     siteIds.push(siteId);
                     console.log(`[TeslaAuthService] Linked site ${siteId} to account ${accountFingerprint(userId)}.`);
                 } catch (err) {
+                    if (isArchiveErasurePending(err)) {
+                        archivePending = true;
+                        continue;
+                    }
                     console.error(`[TeslaAuthService] Failed to import/assign site ${siteId}:`, err);
                     logEvent('warn', 'tesla.sign-in.site-assign-failed', {
                         siteId, accountId: accountFingerprint(userId), ...errorFields(err),
@@ -998,7 +1006,14 @@ export class TeslaAuthService {
         }
 
         if (productsFetched && !siteMembershipEnabled()) {
-            await siteRepo.removeSitesMissingFromTesla(userId, importableProducts.map(p => p.energy_site_id.toString()), productsFetchedAt);
+            // A later product can reveal a match after an earlier import succeeded.
+            const listedIds = importableProducts.map(p => p.energy_site_id.toString());
+            const paused = new Set(await siteRepo.pausedSiteIds(listedIds));
+            if (paused.size) {
+                archivePending = true;
+                siteIds.splice(0, siteIds.length, ...siteIds.filter(id => !paused.has(id)));
+            }
+            await siteRepo.removeSitesMissingFromTesla(userId, listedIds, productsFetchedAt);
         }
 
         const siteSummary = {
@@ -1006,7 +1021,7 @@ export class TeslaAuthService {
             importableCount: importableProducts.length, resolvedCount: siteIds.length,
             membershipEnabled: siteMembershipEnabled(),
         };
-        if (importableProducts.length > 0 && siteIds.length === 0 && !roles.includes('admin')) {
+        if (!archivePending && importableProducts.length > 0 && siteIds.length === 0 && !roles.includes('admin')) {
             logEvent('warn', 'tesla.sign-in.no-sites', siteSummary);
             await storeLearnedBaseUrl();
             return { status: 'fleet-api-failed', reason: 'sites' };
@@ -1019,6 +1034,7 @@ export class TeslaAuthService {
             status: 'success',
             userId,
             siteIds,
+            ...(archivePending ? { archivePending: true } : {}),
             roles
         };
     }

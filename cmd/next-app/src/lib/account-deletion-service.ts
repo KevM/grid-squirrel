@@ -3,7 +3,7 @@ import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion
 import { BatteryHoldRepo } from './battery-hold-repo';
 import { createSiteTeslaClient, restoreBattery, type RestoreResult } from './battery-hold-service';
 import { accountFingerprint, logEvent } from './observability';
-import { sweepAfterDeletion } from './history-archive/post-delete-sweep';
+import { verifyAfterAccountDeletion } from './history-archive/post-delete-sweep';
 import { SiteRepo } from './site-repo';
 import { createTeslaClientForSiteMember } from './tesla-client-factory';
 
@@ -26,7 +26,7 @@ export type AccountDeletionResult =
     | { status: 'battery_saver_pending' };
 
 export async function getAccountDeletionSites(userId: string): Promise<AccountDeletionSite[]> {
-    const overview = await new AccountDeletionRepo().getSitesForDeletion(userId);
+    const overview = await new AccountDeletionRepo().getSitesForDeletion(userId, 'customer');
     return overview.map(site => ({
         id: site.id,
         name: site.name,
@@ -42,7 +42,7 @@ async function restoreSiteBatterySaver(siteId: string, userId: string, repo: Bat
     // read-only (commands denied) while the leaving member can still send commands.
     const client = (await createTeslaClientForSiteMember(siteId, userId)) ?? (await createSiteTeslaClient(siteId));
     if (!client) return { status: 'needs_reauth' };
-    return restoreBattery({ client, repo, siteId, actorUserId: userId, reason: 'manual' });
+    return restoreBattery({ client, repo, siteId, actorUserId: userId, reason: 'manual', accountDeletion: true });
 }
 
 /**
@@ -107,7 +107,7 @@ export async function deleteAccount(userId: string, legacySelection?: unknown): 
 
     // The account is gone. Isolate each follow-up so one failure cannot
     // suppress the rest or turn success into an invitation to repeat deletion.
-    // Connection repair and archive tombstone sweeps also run on cron.
+    // The durable archive manifest survives interrupted follow-up.
     async function cleanup(step: 'connection' | 'cache' | 'archive', run: () => unknown) {
         try {
             await run();
@@ -122,7 +122,7 @@ export async function deleteAccount(userId: string, legacySelection?: unknown): 
     for (const siteId of [...survivingSiteIds, ...deletedSiteIds]) {
         await cleanup('cache', () => siteRepo.invalidateCache(siteId));
     }
-    if (deletedSiteIds.length > 0) await cleanup('archive', () => sweepAfterDeletion(deletedSiteIds));
+    if (deletedSiteIds.length > 0) await cleanup('archive', () => verifyAfterAccountDeletion(deletedSiteIds));
 
     return {
         status: 'deleted',

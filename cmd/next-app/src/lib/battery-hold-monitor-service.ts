@@ -86,7 +86,7 @@ async function processHold(hold: BatteryHold): Promise<MonitorResult> {
       }
       if (!decision && !hold.restore_attempted_at) { await record(monitoring); return { siteId: hold.site_id, status: 'holding' }; }
       const client = await createSiteTeslaClient(hold.site_id);
-      if (!client) { await record({ ...monitoring, phase: 'check_failed' }); return { siteId: hold.site_id, status: 'failed', restore: 'no-tokens' }; }
+      // A claimed hold may still have restoration-only candidates.
       const result = await restoreBattery({ client, repo, siteId: hold.site_id, reason: hold.restore_attempted_at ? (hold.restore_reason === 'reserve_changed' || !hold.restore_reason ? 'safety_timeout' : hold.restore_reason) : decision!.reason, expectedHoldId: hold.id, leaseOwner: owner });
       const completed = ['ok', 'reserve_changed', 'no_active_hold'].includes(result.status);
       if (!completed) await record({ ...monitoring, phase: 'check_failed' });

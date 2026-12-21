@@ -351,6 +351,9 @@ async function handleGET(request: NextRequest) {
 
     // Success flow - generate cookie & sign JWT
     if (result.status === 'success') {
+        const showPause = result.archivePending && savedCallback !== '/account-delete';
+        const pausePath = '/no-sites?reason=archive-pending'
+            + (savedCallback ? `&callback=${encodeURIComponent(savedCallback)}` : '');
         let sessionUserId = result.userId;
         let expectedSessionVersion: number | undefined;
         if (connectingFrom) {
@@ -392,6 +395,7 @@ async function handleGET(request: NextRequest) {
             // has none still lands the app on that account's no-sites screen instead of a deleted session.
             if (result.siteIds.length === 0 && !result.roles.includes('admin') && !mobileConnect) {
                 clearAttempt();
+                if (showPause) return mobileCallbackResponse({ error: 'connect_refused', reason: 'archive_pending', state: mobileState });
                 return mobileCallbackResponse({ error: 'no_sites', state: mobileState });
             }
             let handoff: { code: string; attemptId: string };
@@ -416,7 +420,10 @@ async function handleGET(request: NextRequest) {
                 return mobileCallbackResponse({ error: 'login_unavailable', state: mobileState });
             }
             clearAttempt();
-            return mobileCallbackResponse({ code: handoff.code, attempt: handoff.attemptId, state: mobileState });
+            return mobileCallbackResponse({
+                code: handoff.code, attempt: handoff.attemptId, state: mobileState,
+                ...(showPause && attempt?.archiveNotice ? { notice: 'archive_pending' as const } : {}),
+            });
         }
 
         // A signed-in account connecting Tesla keeps a session even with no sites; the gate shows no-sites.
@@ -425,7 +432,7 @@ async function handleGET(request: NextRequest) {
             cookieStore.delete('site_auth');
             clearAttempt();
             const callbackParam = savedCallback ? `?callback=${encodeURIComponent(savedCallback)}` : '';
-            redirect(`/no-sites${callbackParam}`);
+            redirect(showPause ? pausePath : `/no-sites${callbackParam}`);
         }
 
         if (result.siteIds.length > 0 || result.roles.includes('admin') || allowZeroSitesForDeletion) {
@@ -438,6 +445,10 @@ async function handleGET(request: NextRequest) {
                 : await issueWebSession(sessionUserId, request, 'tesla', claims);
             // A sign out everywhere landed during the Tesla exchange: never hand back a replacement session.
             if (!issued) return rejectWebAttempt('session_changed', '/account');
+            if (showPause) {
+                clearAttempt();
+                redirect(pausePath);
+            }
         }
     }
 
