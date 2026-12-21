@@ -301,6 +301,16 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
         parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
       expect(await login(10, 20)).toEqual(['s1']);
       expect((await repo.getActiveHoldForClaim('learned-later'))?.id).toBe(hold.id);
+      await db.query(`UPDATE "SiteMember" SET tesla_energy_site_id='30' WHERE site_id='s2';
+        UPDATE "SiteMember" SET tesla_energy_site_id='13' WHERE site_id='12'`);
+      const other = new SiteMembershipService({
+        getEnergySiteInfo: async () => { throw new Error('site info unavailable'); },
+      }, { ensureSite: async () => undefined });
+      const notice = vi.fn();
+      expect(await other.syncLogin('u2', [12, 13, 30].map(energy_site_id => ({ energy_site_id } as FleetProduct)),
+        new Date(), notice)).toEqual(['s2']);
+      expect(notice).toHaveBeenCalledTimes(2);
+      await db.query(`UPDATE "SiteMember" SET tesla_energy_site_id='12' WHERE site_id='12'`);
       expect(await login(12, 10, 20)).toEqual(['s1']);
       expect(await login(12, 20)).toEqual(['s1']);
       expect(paused.mock.calls.length).toBeGreaterThanOrEqual(2);
@@ -539,10 +549,19 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       expect(await sites.removeDeadMember('s1', 'u1', 's1')).toBe(false);
       await local.database.query(`INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id)
         VALUES ('s1', 'u2', 'invited-id')`);
+      await local.database.query(`INSERT INTO "TrmnlInstallation" (site_id, installed_by_user_id) VALUES ('s1','u1');
+        INSERT INTO "ArchiveErasure" (site_id, hardware_digest, key_prefix, objects)
+        VALUES ('old', sha256(convert_to('hardware-1','UTF8')), '', '[]')`);
+      expect(await sites.removeDeadMember('s1', 'u1', 's1')).toBe(false);
+      expect(await sites.removeMemberIfMissing('s1', 'u1', 's1', new Date())).toBe(false);
+      expect((await local.database.query(`SELECT 1 FROM "TrmnlInstallation" WHERE site_id='s1'`)).rowCount).toBe(1);
+      await local.database.query(`UPDATE "ArchiveErasure" SET verified_at=now(), site_id=NULL, key_prefix=NULL,
+        hardware_digest=NULL, alias_digests=NULL, objects=NULL, retry_at=NULL, checked_count=0`);
       expect(await sites.removeDeadMember('s1', 'u1', 's1')).toBe(true);
       expect((await local.database.query(`SELECT user_id, tesla_connection_user_id FROM "Site" WHERE id='s1'`)).rows[0])
         .toEqual({ user_id: 'u2', tesla_connection_user_id: 'u2' });
     } finally {
+      await local.database.query('TRUNCATE "ArchiveErasure"');
       vi.unstubAllEnvs();
     }
   });

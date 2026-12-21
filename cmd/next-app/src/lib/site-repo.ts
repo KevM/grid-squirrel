@@ -1,4 +1,4 @@
-import { PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
+import { PAUSED_LOCAL_IDS, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
 import { unstable_cache } from 'next/cache';
 import { formatSiteDate } from './date-utils';
 import { effectiveTariffIdSql } from './effective-tariff-sql';
@@ -139,7 +139,7 @@ export class SiteRepo {
     async pausedSiteIds(ids: string[]): Promise<string[]> {
         if (!ids.length) return [];
         const { rows } = await pool.query<SiteIdRow>(
-            `SELECT id FROM (${PAUSED_SITE_IDS}) paused WHERE id = ANY($1::text[])
+            `SELECT id FROM (${PAUSED_LOCAL_IDS}) paused WHERE id = ANY($1::text[])
              UNION
              -- Failed lookups may have no local Site row yet.
              SELECT listed.id FROM unnest($1::text[]) AS listed(id)
@@ -288,6 +288,7 @@ export class SiteRepo {
                     : 'AND last_seen_in_tesla_at < $4::timestamptz';
             const result = await client.query(`DELETE FROM "SiteMember"
                 WHERE site_id = $1 AND user_id = $2 AND tesla_energy_site_id = $3
+                  ${reason === 'paused' ? '' : `AND site_id NOT IN (${PAUSED_SITE_IDS})`}
                   ${removalCondition} RETURNING site_id`,
             deadGrant ? [siteId, userId, teslaId] : [siteId, userId, teslaId, fetchedAt]);
             if (result.rowCount === 1) {

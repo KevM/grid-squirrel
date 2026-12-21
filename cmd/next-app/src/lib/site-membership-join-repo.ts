@@ -1,4 +1,4 @@
-import { learnPausedIdentity, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
+import { learnPausedIdentity, PAUSED_LOCAL_IDS, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
 import { createHash } from 'node:crypto';
 import { pool } from './db';
 import { logEvent } from './observability';
@@ -27,6 +27,8 @@ export class SiteMembershipJoinRepo {
             SELECT 1 FROM "ArchiveErasure" WHERE verified_at IS NULL
               AND (site_id = $1 OR sha256(convert_to($1, 'UTF8')) = ANY(alias_digests)
                    OR hardware_digest = sha256(convert_to(btrim($2), 'UTF8')))
+            UNION ALL
+            SELECT 1 FROM (${PAUSED_LOCAL_IDS}) local_ids WHERE id = $1
             LIMIT 1`, [teslaId, hardwareId]);
         if (!result.rowCount) return false;
         if (hardwareId) await learnPausedIdentity(pool, teslaId, hardwareId);

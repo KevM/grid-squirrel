@@ -45,3 +45,11 @@ export const PAUSED_SITE_IDS = `
         m.tesla_energy_site_id = e.site_id
         OR sha256(convert_to(m.tesla_energy_site_id, 'UTF8')) = ANY(e.alias_digests)
     ) WHERE e.verified_at IS NULL`;
+
+// Hardware learned after a home was linked can pause it without recording
+// its canonical ID or its members' Tesla IDs in the erasure manifest.
+export const PAUSED_LOCAL_IDS = `
+    WITH paused AS (${PAUSED_SITE_IDS})
+    SELECT id FROM paused
+    UNION
+    SELECT m.tesla_energy_site_id AS id FROM "SiteMember" m JOIN paused ON paused.id = m.site_id`;
