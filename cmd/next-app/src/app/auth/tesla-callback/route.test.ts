@@ -348,6 +348,19 @@ describe('GET /auth/tesla-callback', () => {
         expect(mocks.redirect.mock.calls.at(-1)?.[0] === '/no-sites?reason=archive-pending').toBe(true);
     });
 
+    it('preserves the authorization request through a mixed-home pause notice', async () => {
+        const callback = '/oauth/authorize?client_id=fixture&redirect_uri=https%3A%2F%2Fclient.example%2Fcb&state=abc';
+        mocks.getCookie.mockImplementation((name: string) => name === 'auth_callback' ? { value: callback } : undefined);
+        mocks.handleTeslaCallback.mockResolvedValue({
+            status: 'success', siteIds: ['available'], roles: [], userId: 'user-123', archivePending: true,
+        });
+        const req = new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz');
+        await expect(GET(req)).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(mocks.signSiteToken.mock.calls.length).toBe(1);
+        const notice = new URL(String(mocks.redirect.mock.calls.at(-1)?.[0]), 'https://pwusage.test');
+        expect(notice.pathname === '/no-sites' && notice.searchParams.get('callback') === callback).toBe(true);
+    });
+
     it('does not set site_auth when success result has no sites and no admin role', async () => {
         mocks.handleTeslaCallback.mockResolvedValue({
             status: 'success',

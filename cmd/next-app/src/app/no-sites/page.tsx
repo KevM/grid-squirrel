@@ -1,3 +1,4 @@
+import { sameSitePath } from '@/lib/safe-path';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PageShell } from '@/components/ui/PageShell';
@@ -16,6 +17,7 @@ export const metadata: Metadata = { title: `No Powerwall Access | ${BRAND_NAME}`
 async function resolveOAuthCancelUrl(callback: string | undefined): Promise<{
     retryHref: string;
     cancelHref: string | null;
+    continueHref?: string;
 } | null> {
     if (!callback || !callback.startsWith('/oauth/authorize?')) {
         return null;
@@ -42,7 +44,7 @@ async function resolveOAuthCancelUrl(callback: string | undefined): Promise<{
         const cancelTarget = new URL(checkedUri.uri);
         cancelTarget.searchParams.set('error', 'access_denied');
         if (state) cancelTarget.searchParams.set('state', state);
-        return { retryHref, cancelHref: cancelTarget.href };
+        return { retryHref, cancelHref: cancelTarget.href, continueHref: callback };
     } catch {
         return { retryHref, cancelHref: null };
     }
@@ -54,7 +56,7 @@ export default async function NoSitesPage({
     searchParams: Promise<{ reason?: string; callback?: string }>;
 }) {
     const { reason, callback } = await searchParams;
-    const oauthActions = await resolveOAuthCancelUrl(callback);
+    const oauthActions = await resolveOAuthCancelUrl(sameSitePath(callback) ?? undefined);
     // A signed-in visitor with the accounts switch on is connecting another Tesla account, not signing in.
     const connectsDifferentAccount = accountsSignInEnabled() && (await getCurrentUser()) !== null;
     // After an AI-app sign-in, sign-out returns the visitor to that sign-in, so the app flow can resume.
@@ -85,7 +87,9 @@ export default async function NoSitesPage({
                 <PageHeader title="Home connection paused" titleTag="h1" />
                 <P>We’re still deleting the previous energy history for a Tesla home. Try connecting again later, after deletion is verified. Other connected homes are still available.</P>
                 <Link tabIndex={0} href={oauthActions?.retryHref ?? '/login'} prefetch={false} className="text-primary underline">Try connecting again</Link>
-                <Link tabIndex={0} href="/" className="text-primary underline">Continue to Grid Squirrel</Link>
+                <Link tabIndex={0} href={oauthActions?.continueHref ?? '/'} prefetch={false} className="text-primary underline">
+                    {oauthActions?.continueHref ? 'Continue authorization' : 'Continue to Grid Squirrel'}
+                </Link>
                 {cancelLink}
             </PageShell>
         );

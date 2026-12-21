@@ -57,7 +57,8 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   hardware (GS001), even after the retry cap. Verification clears the temporary alias and
   hardware digests along with the site ID. A rejected hardware match also records the
   newly observed ID digest after rollback, so later attempts without hardware cannot
-  reattach an unfinished site. A previously unseen ID without hardware information
+  reattach an unfinished site. Conversely, a known ID can supply a missing hardware
+  digest for future re-invites. An existing hardware digest is never replaced. A previously unseen ID without hardware information
   cannot be matched to a deleted home.
   Late cleanup only queues tombstones. An upload uses a revision key while the plain key is queued.
   Uploads pin the home until storage accepts the write. Late cleanup belongs to the

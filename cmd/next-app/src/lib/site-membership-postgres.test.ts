@@ -235,6 +235,32 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
+  it.each(['canonical', 'alias'])('learns missing hardware from a rejected %s ID before a re-invite', async source => {
+    const db = local.database;
+    const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
+    await db.query('CREATE TABLE "Tariff" (site_id text, is_current boolean)');
+    try {
+      await db.query(`INSERT INTO "ArchiveErasure" (site_id, alias_digests, key_prefix, objects)
+        VALUES ('10', ARRAY[sha256(convert_to('11', 'UTF8'))], '', '[]');
+        UPDATE "SiteMember" SET tesla_energy_site_id='20' WHERE site_id='s1'`);
+      const service = new SiteMembershipService({
+        getEnergySiteInfo: async () => ({ id: 'newly-known' } as EnergySiteInfo),
+      }, { ensureSite: async () => undefined });
+      const paused = vi.fn();
+      const login = (id: number) => service.syncLogin('u1',
+        [id, 20].map(energy_site_id => ({ energy_site_id } as FleetProduct)), new Date(), paused);
+      expect(await login(source === 'canonical' ? 10 : 11)).toEqual(['s1']);
+      expect(await login(12)).toEqual(['s1']);
+      expect(paused).toHaveBeenCalledTimes(2);
+      expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE tesla_energy_site_id='12'`)).rowCount).toBe(0);
+      await db.query(`UPDATE "ArchiveErasure" SET verified_at=now(), site_id=NULL, key_prefix=NULL,
+        hardware_digest=NULL, alias_digests=NULL, objects=NULL, retry_at=NULL, checked_count=0`);
+      expect(await login(12)).toEqual(['12', 's1']);
+    } finally {
+      await db.query('DROP TABLE "Tariff"; TRUNCATE "ArchiveErasure"');
+    }
+  });
+
   it.each(['join', 'import'])('keeps an alias learned on %s paused until verification without hardware on retry', async stage => {
     const db = local.database;
     const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
