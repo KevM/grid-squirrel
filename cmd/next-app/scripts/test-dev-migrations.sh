@@ -71,6 +71,9 @@ previous=''
 while read -r stage file; do
   [[ "$previous" != "$stage" ]] || { echo "Duplicate migration $stage"; exit 1; }
   previous=$stage
+  if [[ ${2:-} == --maintenance && "$stage" > 20261220183005 && "$stage" != 20261220185801 ]]; then
+    continue
+  fi
   if [[ "${file##*/}" == 20260525030000_supabase_cron_trigger.sql ]]; then
     sed -e '/^CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;$/d' \
         -e '/^CREATE EXTENSION IF NOT EXISTS pg_net WITH SCHEMA extensions;$/d' "$file" > "$work/inert.sql"
@@ -78,6 +81,11 @@ while read -r stage file; do
   fi
   query -f "$file" </dev/null
 done < "$work/ordered"
+if [[ ${2:-} == --maintenance ]]; then
+  stage=maintenance
+  node scripts/manage-dev-database.checks.mjs "$work"
+  exit
+fi
 stage=scrub
 query --single-transaction -f scripts/sanitize-dev-copy.sql
 echo "Replayed ${#files[@]} migrations and verified isolated scrub"
