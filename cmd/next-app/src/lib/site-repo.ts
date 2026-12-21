@@ -1,3 +1,4 @@
+import { rememberPausedAlias } from './history-archive/paused-alias';
 import { unstable_cache } from 'next/cache';
 import { formatSiteDate } from './date-utils';
 import { effectiveTariffIdSql } from './effective-tariff-sql';
@@ -770,7 +771,13 @@ export class SiteRepo {
         const installed = hasInstalled ? params.installed! : new Date().toISOString();
 
         const { rows } = await pool.query<{ timezone: string }>(UPSERT_SITE_SQL,
-            [params.id, name, params.utility ?? null, installed, timezone, JSON.stringify(params.json ?? {}), hasInstalled, params.createdByUserId ?? null]);
+            [params.id, name, params.utility ?? null, installed, timezone, JSON.stringify(params.json ?? {}), hasInstalled, params.createdByUserId ?? null])
+            .catch(async error => {
+                const info = params.json;
+                const hardware = info && typeof info === 'object' && 'id' in info ? info.id : null;
+                await rememberPausedAlias(pool, error, params.id, hardware);
+                throw error;
+            });
         this.invalidateCache(params.id);
         return rows?.[0]?.timezone;
     }

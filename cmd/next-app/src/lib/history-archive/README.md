@@ -52,10 +52,12 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   matching tombstones and prefix in `ArchiveErasure` before deleting primary data. The transaction
   transfers matching tombstones out of the general sweep. On a verified Dev database and Dev
   bucket, explicitly recorded day copies under `v1/{siteId}/` are also eligible. Listing remains
-  confined to the configured prefix. Apply all four erasure migrations before deployment.
+  confined to the configured prefix. Apply all five erasure migrations before deployment.
   Pending cases block recreation by Site ID, current membership aliases or matching Powerwall
   hardware (GS001), even after the retry cap. Verification clears the temporary alias and
-  hardware digests along with the site ID. A previously unseen ID without hardware information
+  hardware digests along with the site ID. A rejected hardware match also records the
+  newly observed ID digest after rollback, so later attempts without hardware cannot
+  reattach an unfinished site. A previously unseen ID without hardware information
   cannot be matched to a deleted home.
   Late cleanup only queues tombstones. An upload uses a revision key while the plain key is queued.
   Uploads pin the home until storage accepts the write. Late cleanup belongs to the

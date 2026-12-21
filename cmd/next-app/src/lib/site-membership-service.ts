@@ -1,3 +1,4 @@
+import { isArchiveErasurePending } from './history-archive/paused-alias';
 import type { Importer } from './importer';
 import type { EnergySiteInfo, FleetProduct, TeslaClient } from './tesla-client';
 import { createTeslaClientForUser } from './tesla-client-factory';
@@ -13,10 +14,6 @@ function usable(member: HardwareMember): boolean {
         && member.auth_status !== 'revoked'
         && member.tesla_refresh_state !== 'uncertain'
         && member.tesla_refresh_state !== 'reconnect_required';
-}
-
-export function isArchiveErasurePending(error: unknown): boolean {
-    return typeof error === 'object' && error !== null && 'code' in error && error.code === 'GS001';
 }
 
 /** Reconcile one successful getProducts result. Tesla calls finish before membership writes. */

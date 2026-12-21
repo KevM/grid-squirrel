@@ -19,7 +19,8 @@ import {
 import { parseRefreshedTokens } from './tesla-auth';
 import { DEFAULT_FLEET_BASE_URL } from './tesla-region';
 import { siteMembershipEnabled } from './site-membership-flag';
-import { isArchiveErasurePending, SiteMembershipService } from './site-membership-service';
+import { isArchiveErasurePending } from './history-archive/paused-alias';
+import { SiteMembershipService } from './site-membership-service';
 import { LEGACY_TESLA_APP, teslaAppClientId, teslaAppCredentials, type TeslaAppId } from './tesla-apps';
 import { accountFingerprint, errorFields, logEvent } from './observability';
 

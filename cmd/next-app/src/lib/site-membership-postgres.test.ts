@@ -23,7 +23,7 @@ import { reconcileDueMemberships } from './site-membership-daily';
 import { UserRepo } from './user-repo';
 import { SiteMembershipJoinRepo } from './site-membership-join-repo';
 import { mergeEmptyDuplicateSite } from './site-merge';
-import type { EnergySiteInfo } from './tesla-client';
+import type { EnergySiteInfo, FleetProduct } from './tesla-client';
 
 const socket = process.env.SITE_MEMBERSHIP_TEST_SOCKET;
 const safeSocket = socket && /^\/(?:private\/)?tmp\/site-membership-pg-[a-zA-Z0-9]+$/.test(socket);
@@ -91,6 +91,12 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     await local.database.query(provenance);
     expect((await local.database.query(`SELECT created_by_user_id FROM "Site" WHERE id='s1'`)).rows[0])
       .toEqual({ created_by_user_id: null });
+    await local.database.query(`CREATE TABLE "ArchiveObjectTombstone" (bucket text, object_key text)`);
+    for (const file of [
+      '20261220183006_archive_erasure_evidence.sql', '20261220200006_pause_reconnection_during_archive_erasure.sql',
+      '20261220201229_pause_archive_hardware_reconnection.sql', '20261220201755_guard_archive_aliases_and_orphan_purge.sql',
+      '20261220202550_guard_learned_archive_aliases.sql',
+    ]) await local.database.query(await readFile(`db-migrations/${file}`, 'utf8'));
     backfill = (await local.database.query(`SELECT s.tesla_hardware_id, s.tesla_connection_user_id,
       m.tesla_energy_site_id FROM "Site" s JOIN "SiteMember" m ON m.site_id=s.id WHERE s.id='s1'`)).rows[0];
   });
@@ -226,6 +232,42 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       expect(rows[1].tesla_connection_user_id).toBe('u2');
     } finally {
       vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(['join', 'import'])('keeps an alias learned on %s paused until verification without hardware on retry', async stage => {
+    const db = local.database;
+    const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
+    await db.query(`CREATE TABLE "Tariff" (site_id text, is_current boolean)`);
+    try {
+      await db.query(`INSERT INTO "ArchiveErasure" (site_id, hardware_digest, key_prefix, objects)
+        VALUES ('old', sha256(convert_to('paused-hardware', 'UTF8')), '', '[]');
+        UPDATE "SiteMember" SET tesla_energy_site_id='20' WHERE site_id='s1'`);
+      const sites = new SiteRepo();
+      let imports = 0;
+      let lookups = 0;
+      const service = new SiteMembershipService({
+        getEnergySiteInfo: async () => (++lookups === 1 && stage === 'join' ? { id: 'paused-hardware' } : {}) as EnergySiteInfo,
+      }, {
+        ensureSite: async id => {
+          await sites.upsertSite({ id, json: ++imports === 1 && stage === 'import' ? { id: 'paused-hardware' } : {} });
+          return undefined;
+        },
+      });
+      const products = [10, 20].map(energy_site_id => ({ energy_site_id } as FleetProduct));
+      const paused = vi.fn();
+      const login = () => service.syncLogin('u1', products, new Date(), paused);
+      for (let n = 0; n < 2; n++) {
+        expect(await login()).toEqual(['s1']);
+        expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='10'`)).rowCount).toBe(0);
+      }
+      expect(paused).toHaveBeenCalledTimes(2);
+      expect(imports).toBe(stage === 'import' ? 1 : 0);
+      await db.query(`UPDATE "ArchiveErasure" SET verified_at=now(), site_id=NULL, key_prefix=NULL,
+        hardware_digest=NULL, alias_digests=NULL, objects=NULL, retry_at=NULL, checked_count=0`);
+      expect(await login()).toEqual(['10', 's1']);
+    } finally {
+      await db.query('DROP TABLE "Tariff"; TRUNCATE "ArchiveErasure"');
     }
   });
 

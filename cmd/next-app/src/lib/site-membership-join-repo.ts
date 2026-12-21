@@ -1,3 +1,4 @@
+import { rememberPausedAlias } from './history-archive/paused-alias';
 import { createHash } from 'node:crypto';
 import { pool } from './db';
 import { logEvent } from './observability';
@@ -163,6 +164,7 @@ export class SiteMembershipJoinRepo {
             return { kind: 'fresh', siteId: teslaId };
         } catch (error) {
             await client.query('ROLLBACK');
+            await rememberPausedAlias(client, error, teslaId, hardwareId);
             throw error;
         } finally {
             client.release();
