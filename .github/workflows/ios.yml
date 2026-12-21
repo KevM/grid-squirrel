@@ -111,9 +111,7 @@ jobs:
     # GitHub-hosted only. A self-hosted runner would execute fork PR code on a
     # personal machine once the repository is public.
     runs-on: macos-15
-    # The hosted macOS pool can queue longer than the tests themselves; keep the job
-    # alive for that wait. run-tests.sh still enforces its own limits: 15 minutes to boot the
-    # simulator (in parallel with the build) and 30 for the build and tests together.
+    # Allow 15 minutes for boot and 30 for build and tests, plus setup and cache work.
     timeout-minutes: 60
 
     defaults:

@@ -198,7 +198,7 @@ xcodebuild_args=(
 boot_pid=""
 boot_log="$artifacts_dir/simulator-boot.log"
 start_simulator_boot() {
-  echo "Booting simulator $simulator_id in the background (limit: ${boot_timeout_seconds}s)"
+  echo "Booting simulator $simulator_id (limit: ${boot_timeout_seconds}s)"
   boot_started=$SECONDS
   run_with_timeout 'Simulator boot' "$boot_timeout_seconds" xcrun simctl bootstatus "$simulator_id" -b \
     > "$boot_log" 2>&1 &
@@ -217,6 +217,8 @@ run_with_timeout 'iOS build' "$timeout_seconds" xcodebuild "${xcodebuild_args[@]
 status=$?
 set -e
 
+# Charge only compilation and test execution. Waiting for boot has its own timeout.
+remaining=$((deadline - SECONDS))
 if [[ "$status" -eq 0 && "$mode" != build && -z "$boot_pid" ]]; then
   start_simulator_boot
 fi
@@ -240,7 +242,6 @@ if [[ -n "$boot_pid" ]]; then
     fi
     echo "Simulator ready after $((SECONDS - boot_started))s"
 
-    remaining=$((deadline - SECONDS))
     if [[ "$remaining" -lt 1 ]]; then
       echo "iOS test run exceeded ${timeout_seconds}s before the tests started" >&2
       status=124

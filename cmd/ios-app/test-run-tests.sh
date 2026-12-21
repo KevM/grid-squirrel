@@ -27,6 +27,7 @@ cat > "$fixture_dir/bin/xcrun" <<'EOF'
 if [[ "$1 $2" == 'simctl bootstatus' ]]; then
   echo "boot:$3 $4" >> "$PWUSAGE_TEST_CALLS"
   [[ "${PWUSAGE_TEST_BOOT_HANG:-0}" == 1 ]] && exec fake-hang boot
+  [[ "${PWUSAGE_TEST_SLOW_BOOT:-0}" == 1 ]] && sleep 4
   [[ "${PWUSAGE_TEST_BOOT_FAIL:-0}" == 1 ]] && exit 3
   exit 0
 fi
@@ -121,7 +122,9 @@ expect_failure() {
 
 # With restored products, package resolution and compilation finish before boot.
 : > "$PWUSAGE_TEST_CALLS"
-PWUSAGE_BOOT_AFTER_BUILD=1 "$script_dir/run-tests.sh"
+# A successful boot can outlast the entire build/test budget.
+PWUSAGE_TEST_SLOW_BOOT=1 PWUSAGE_TEST_TIMEOUT_SECONDS=3 PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS=15 \
+  PWUSAGE_BOOT_AFTER_BUILD=1 "$script_dir/run-tests.sh"
 [[ "$(grep -E '^(boot|xcodebuild):' "$PWUSAGE_TEST_CALLS" | tr '\n' ' ')" == 'xcodebuild:build-for-testing boot:TEST-UDID -b xcodebuild:test-without-building ' ]] || {
   cat "$PWUSAGE_TEST_CALLS"; echo 'Expected build, boot, then tests' >&2; exit 1; }
 : > "$PWUSAGE_TEST_CALLS"
