@@ -188,7 +188,9 @@ No pilot gate closes on these timings.
 
 ## Repeatable PostgreSQL and responder drill · 2026-12-21
 
-Base `a531280188bbc1a09add6a4612ca16e921853002`. Run from the repository
+The rehearsal used base `a531280188bbc1a09add6a4612ca16e921853002` plus
+the new `scripts/recovery-postgres.test.mjs` fixture. Use a checkout containing
+that fixture (for example, `44809ace`). Run from the repository
 root as an unprivileged user with Node and a matching PostgreSQL toolchain
 on a trusted PATH. Tested with Node 26.15.1 and PostgreSQL 18.7.
 
@@ -223,9 +225,9 @@ from 14:01:56.654 to 14:01:56.670. Both clusters stopped and cleanup succeeded.
 | Two history rows and sequence | 67 ms / 24 h | 637 ms / 48 h |
 | Materialized sum | Rebuilt | 1,184 ms / 48 h |
 
-The gap missed one transaction covering a deletion, grant revocation, session
-invalidation, membership removal, two later work items and changes to reserve,
-rate and one pause setting. After reconciliation the relational inventory
+The backup omitted six separately committed statements covering a deletion,
+grant revocation, session invalidation, membership removal, two later work
+items and changes to reserve, rate and one pause setting. After reconciliation the relational inventory
 matched the frozen source. A restricted role tested grant and session denial
 separately, membership removal with a fresh login and preserved owner access.
 All seven pause values matched. A missing lease retirement blocked the mock

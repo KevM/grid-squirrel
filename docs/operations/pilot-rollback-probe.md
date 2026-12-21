@@ -33,7 +33,7 @@ Focused ESLint and TypeScript passed. No full build or full suite ran.
   claim. Its synthetic expiry was extended to one hour for process changes.
 - Fallback temporarily cleared only the synthetic start pause. Even then,
   entry and dispatch renewal failed closed without a mock read or write.
-  The unmodified candidate failed this negative control at the permission check.
+  The unmodified candidate failed this negative control at the `startsAllowed()` check.
   Fallback reinstated the pause at revision 9, detected a missed purge slot,
   kept the redacted audit and restored the hold once to 20%.
 - Return observed all pauses, revoked access and the heartbeat advance.

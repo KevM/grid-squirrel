@@ -122,6 +122,7 @@ async function exercise(responses, allowed = true, support = false) {
             fields.category === 'support_access' && fields.resendId === 'fixture');
     } });
     const modules = new Map([
+        ['./membership', source('support-access/membership')],
         ['@/lib/brand', brand], ['./audit', audit], ['@/lib/db', db], ['../db', db],
         ['../history-archive/paused-alias', stub({ PAUSED_SITE_IDS: '' })],
         ['@/lib/site-membership-flag', stub({ siteMembershipEnabled: () => true })],

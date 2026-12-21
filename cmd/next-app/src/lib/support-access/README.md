@@ -24,8 +24,13 @@ History counts an unclosed session as ended after 24 hours.
 
 Only the granting member receives the start email and sees that session in
 Account → Support access history while authorized for that home.
-Suspension and pending archive erasure hide the entry and current home name. Other current members
-can see and revoke active grants without seeing the reason or personal history. Platform switches use the existing EmergencyControlAudit
+Suspension and pending archive erasure hide the entry and current home name.
+In shared mode, other current members can see and revoke active grants without
+seeing the reason or personal history. Legacy mode limits these actions to the
+owner. Both modes require an active account, unsuspended access and a home
+that is not paused for archive erasure.
+
+Platform switches use the existing EmergencyControlAudit
 trigger and admin history. They have no individual household target and send
 no support email. Site-specific operational notices belong with the affected
 operation and must never broadcast to unrelated homes.
