@@ -188,6 +188,11 @@ export class BatteryHoldRepo {
       SET expires_at = clock_timestamp() + $3::int * interval '1 millisecond'
       WHERE claim_key = $1 AND owner = $2::uuid AND expires_at > clock_timestamp()
         AND ${startsAllowedSql}
+        -- A different member's home can learn this hardware key during Tesla reads.
+        AND NOT EXISTS (
+          SELECT 1 FROM "BatteryHold" h JOIN "Site" s ON s.id = h.site_id
+          WHERE h.status = 'active' AND COALESCE(s.tesla_hardware_id, 'site:' || s.id) = $1
+        )
         -- A suspended home and a listed replacement can have different claim keys
         -- until both hardware IDs are known. Never start over an unresolved hold.
         AND NOT EXISTS (
@@ -198,8 +203,7 @@ export class BatteryHoldRepo {
           JOIN "Site" original ON original.id = previous.site_id
           JOIN "BatteryHold" h ON h.site_id = original.id AND h.status = 'active'
           WHERE COALESCE(candidate.tesla_hardware_id, 'site:' || candidate.id) = $1
-            AND (original.tesla_hardware_id = candidate.tesla_hardware_id
-              OR NOT COALESCE(original.tesla_hardware_id ~ '[^[:space:]]', false)
+            AND (NOT COALESCE(original.tesla_hardware_id ~ '[^[:space:]]', false)
               OR NOT COALESCE(candidate.tesla_hardware_id ~ '[^[:space:]]', false))
         )
     `, [key, owner, START_LEASE_MS]);

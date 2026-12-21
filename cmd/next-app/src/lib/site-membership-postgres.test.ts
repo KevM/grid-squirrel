@@ -1026,6 +1026,17 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
+  it('rechecks holds discovered on another member’s home between start and dispatch', async () => {
+    await local.database.query(`UPDATE "Site" SET tesla_hardware_id=NULL WHERE id='s1'`);
+    await repo.createHold({ siteId: 's1', originalReserve: 20, targetReserve: 100,
+      parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
+    const owner = randomUUID();
+    expect(await repo.claimStart('hardware-1', owner)).toBe(true);
+    expect(await repo.getActiveHoldForClaim('hardware-1') === null).toBe(true);
+    await new SiteMembershipJoinRepo().recordMissingHardware('s1', 'u1', 's1', 'hardware-1');
+    expect(await repo.renewStart('hardware-1', owner)).toBe(false);
+  });
+
   it('lets only one worker claim hardware shared by duplicate rows', async () => {
     expect(await repo.getStartClaimKey('s1')).toBe('hardware-1');
     expect(await repo.getStartClaimKey('s2')).toBe('hardware-1');
