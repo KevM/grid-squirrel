@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { pruneBackups, selectExpiredBackups, type StoredBackup } from './db-backup-retention';
+import { pruneAfterUpload, pruneBackups, selectExpiredBackups, type StoredBackup } from './db-backup-retention';
 
 const NOW = new Date('2026-10-15T12:00:00Z');
 const backup = (pathname: string, hoursAgo: number): StoredBackup => ({
@@ -158,7 +158,59 @@ describe('pruneBackups', () => {
             .mockResolvedValueOnce({ blobs: [daily(1, 1)], hasMore: true, cursor: '1' })
             .mockRejectedValueOnce(new Error('Storage unavailable'));
         await expect(pruneBackups({ kind: 'daily', token: 't', now: NOW, keep: 1, listBlobs, deleteBlobs }))
-            .rejects.toThrow('Storage unavailable');
+            .rejects.toThrow('Backup listing failed');
         expect(deleteBlobs).not.toHaveBeenCalled();
+    });
+});
+
+describe('workflow retention', () => {
+    const options = {
+        kind: 'daily', token: 'fixture', now: NOW, keep: 1, keepWeekly: 0,
+        expectedFilename: 'backup-3.zip', wait: async () => undefined,
+    };
+
+    it('restarts listing after a failed page and waits for this upload, even with another fresh ZIP', async () => {
+        const listBlobs = vi.fn()
+            .mockResolvedValueOnce({ blobs: [daily(9, 50)], hasMore: true, cursor: 'next' })
+            .mockRejectedValueOnce(new Error('listing unavailable'))
+            .mockResolvedValueOnce({ blobs: [daily(2, 1), daily(1, 48)], hasMore: false })
+            .mockResolvedValueOnce({ blobs: [daily(3, 0), daily(2, 1)], hasMore: false });
+        const deleted = await pruneAfterUpload({ ...options, listBlobs, deleteBlobs: async () => undefined });
+        expect(deleted.length === 1 && deleted[0] === daily(2, 1).pathname).toBe(true);
+        expect(listBlobs.mock.calls.length).toBe(4);
+    });
+
+    it('stops after three missing listings without deleting', async () => {
+        const listBlobs = listing([[daily(1, 1), daily(2, 2)]]);
+        const deleteBlobs = vi.fn();
+        await expect(pruneAfterUpload({ ...options, listBlobs, deleteBlobs })).rejects.toThrow('upload not visible');
+        expect(listBlobs.mock.calls.length).toBe(3);
+        expect(deleteBlobs.mock.calls.length).toBe(0);
+    });
+
+    it('rechecks future timestamps without relaxing the cutoff', async () => {
+        const waits: number[] = [];
+        const deleteBlobs = vi.fn();
+        const listBlobs = listing([[daily(3, -1), daily(2, 1)]]);
+        await expect(pruneAfterUpload({
+            ...options, listBlobs, deleteBlobs, wait: async ms => { waits.push(ms); },
+        })).rejects.toThrow('future backup timestamp');
+        expect(waits).toEqual([2000, 5000]);
+        expect(deleteBlobs.mock.calls.length).toBe(0);
+    });
+
+    it('fails closed if pagination cycles', async () => {
+        const listBlobs = vi.fn(async () => ({ blobs: [daily(3, 0)], hasMore: true, cursor: 'same' }));
+        const deleteBlobs = vi.fn();
+        await expect(pruneAfterUpload({ ...options, listBlobs, deleteBlobs })).rejects.toThrow('Incomplete');
+        expect(listBlobs.mock.calls.length).toBe(6);
+        expect(deleteBlobs.mock.calls.length).toBe(0);
+    });
+
+    it('never retries an ambiguous deletion or exposes its error', async () => {
+        const deleteBlobs = vi.fn(async () => { throw new Error('provider detail'); });
+        await expect(pruneAfterUpload({ ...options, listBlobs: listing([[daily(3, 0), daily(2, 1)]]), deleteBlobs }))
+            .rejects.toThrow(/^Backup deletion failed$/);
+        expect(deleteBlobs.mock.calls.length).toBe(1);
     });
 });

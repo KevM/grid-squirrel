@@ -93,4 +93,5 @@ jobs:
       - name: Remove backups past retention
         env:
           BACKUP_BLOB_READ_WRITE_TOKEN: ${{ secrets.BACKUP_BLOB_READ_WRITE_TOKEN }}
-        run: npx tsx scripts/db-backup-retention.ts "$BACKUP_KIND"
+          BACKUP_FILENAME: ${{ steps.dump.outputs.filename }}
+        run: npx tsx scripts/db-backup-retention.ts "$BACKUP_KIND" "$BACKUP_FILENAME"
