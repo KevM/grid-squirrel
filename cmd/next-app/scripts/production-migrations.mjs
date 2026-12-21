@@ -1,4 +1,6 @@
-import { readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
@@ -44,11 +46,8 @@ export function plan(local, applied) {
     return { pending, includeAll: gaps.length > 0 };
 }
 
-async function history(connectionString) {
+async function history(connection) {
     const { default: pg } = await import('pg');
-    const { resolveDatabaseConnection } = await import('../src/lib/db-ssl.ts');
-    const connection = resolveDatabaseConnection(connectionString, {});
-    if (!connection.ssl) throw new Error('Remote TLS required');
     const client = new pg.Client({ ...connection, connectionTimeoutMillis: 15000, query_timeout: 30000 });
     try {
         await client.connect();
@@ -71,8 +70,13 @@ export async function reconcile(mode, local, read, apply) {
     if (plan(local, await read()).pending.length) throw new Error('Incomplete migration');
 }
 
+// Report only fixed stage labels. Database and CLI errors may contain private data.
+let stage = 'inventory';
 async function main(mode) {
     if (mode === 'check-pr') {
+        const changes = spawnSync('git', ['diff', '--exit-code', '--no-renames', '--diff-filter=DMT',
+            'HEAD^1', 'HEAD', '--', 'db-migrations/*.sql', 'supabase/migrations/*.sql'], { stdio: 'ignore' });
+        if (changes.status !== 0) throw new Error('Existing migrations cannot be edited or removed');
         const result = spawnSync('git', ['ls-tree', '-r', '--name-only', 'HEAD^1', '--',
             'db-migrations', 'supabase/migrations'], { encoding: 'utf8' });
         if (result.status !== 0) throw new Error('Missing PR base');
@@ -81,12 +85,36 @@ async function main(mode) {
         return;
     }
     if (!['apply', 'verify'].includes(mode)) throw new Error('Invalid mode');
+    stage = 'connection configuration';
     const url = new URL(process.env.DATABASE_URL);
     if (url.hostname.endsWith('.pooler.supabase.com') && url.port === '6543') url.port = '5432';
-    await reconcile(mode, versions(), () => history(url.href), includeAll => {
-        const result = spawnSync('supabase', ['migration', 'up', '--yes',
-            ...(includeAll ? ['--include-all'] : []), '--db-url', url.href], { stdio: 'ignore' });
-        if (result.status !== 0) throw new Error('Migration failed');
+    const { resolveDatabaseConnection } = await import('../src/lib/db-ssl.ts');
+    const connection = resolveDatabaseConnection(url.href, {});
+    if (!connection.ssl) throw new Error('Remote TLS required');
+    stage = 'inventory';
+    const local = versions();
+    await reconcile(mode, local, async () => {
+        stage = 'ledger read';
+        const applied = await history(connection);
+        stage = 'ledger comparison';
+        return applied;
+    }, includeAll => {
+        stage = 'migration application';
+        // The CLI must verify the same server as the ledger reader. Only the
+        // public CA goes on disk, and URL-provided TLS overrides were stripped.
+        const dir = mkdtempSync(join(tmpdir(), 'migration-ca-'));
+        try {
+            const ca = join(dir, 'root.crt');
+            writeFileSync(ca, connection.ssl.ca);
+            const target = new URL(connection.connectionString);
+            target.searchParams.set('sslmode', 'verify-full');
+            target.searchParams.set('sslrootcert', ca);
+            const result = spawnSync('supabase', ['migration', 'up', '--yes',
+                ...(includeAll ? ['--include-all'] : []), '--db-url', target.href], { stdio: 'ignore' });
+            if (result.status !== 0) throw new Error('Migration failed');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 }
 
@@ -94,7 +122,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     main(process.argv[2]).catch(() => {
         console.error(process.argv[2] === 'check-pr'
             ? 'Cannot verify append-only migration order. Check the PR base and migration timestamps.'
-            : 'Production migration check failed. Deployment blocked. Review migration history before retrying.');
+            : 'Production migration check failed at ' + stage + '. Deployment blocked.');
         process.exitCode = 1;
     });
 }

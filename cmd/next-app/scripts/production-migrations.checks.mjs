@@ -1,5 +1,9 @@
 import { ok, rejects, throws } from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { checkAppendOnly, parseVersions, plan, reconcile, versions } from './production-migrations.mjs';
 
@@ -58,4 +62,35 @@ test('only a backed-up main migration job can apply, and every production deploy
     ok(!deploy.includes('continue-on-error'));
     ok(ci.includes('production-migrations.mjs check-pr'));
     ok(ci.includes('test-dev-migrations.sh --production-order'));
+});
+
+test('check-pr rejects edits and renames even with identical version numbers', t => {
+    const cwd = mkdtempSync(join(tmpdir(), 'migration-order-'));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const git = (...args) => {
+        const result = spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid',
+            '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd, stdio: 'ignore' });
+        ok(result.status === 0);
+    };
+    const check = () => spawnSync(process.execPath, [
+        fileURLToPath(new URL('./production-migrations.mjs', import.meta.url)), 'check-pr',
+    ], { cwd, stdio: 'ignore' }).status;
+    git('init', '-q');
+    const dir = join(cwd, 'db-migrations');
+    mkdirSync(dir);
+    const file = join(dir, '20261220183006_first.sql');
+    writeFileSync(file, 'SELECT 1;');
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    writeFileSync(join(dir, '20261220183007_next.sql'), 'SELECT 2;');
+    git('add', '.');
+    git('commit', '-qm', 'append');
+    ok(check() === 0);
+    writeFileSync(file, 'SELECT 3;');
+    git('commit', '-qam', 'edit');
+    ok(check() === 1);
+    renameSync(file, join(dir, '20261220183006_renamed.sql'));
+    git('add', '.');
+    git('commit', '-qm', 'rename');
+    ok(check() === 1);
 });
