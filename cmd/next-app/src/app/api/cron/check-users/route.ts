@@ -1,3 +1,4 @@
+import { purgeSupportAudits } from '@/lib/support-access/retention';
 import { reconcileGrantEnds } from '@/lib/support-access/grants';
 import { authorizeCron } from '@/lib/cron-auth';
 import { flushLogEvents, logEvent, observeRoute } from '@/lib/observability';
@@ -33,7 +34,8 @@ async function handleGET(request: NextRequest) {
         const deadline = shared ? Date.now() + 50_000 : Infinity;
         // Run before account verification can consume the daily time budget.
         try {
-            await pool.query('SELECT public.purge_support_audits()');
+            const { overdue } = await purgeSupportAudits(pool);
+            if (overdue) logEvent('error', 'support-access.purge.overdue');
         } catch {
             logEvent('error', 'support-access.purge.failed');
         }

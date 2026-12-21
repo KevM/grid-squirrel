@@ -16,6 +16,7 @@ vi.mock('./email/send-email', () => ({ sendEmail: send }));
 
 import { recordSupportAccess, supportHistory } from './support-access/audit';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
+import { purgeSupportAudits } from './support-access/retention';
 import { revokeGrant } from './support-access/grants';
 vi.mock('./site-membership-flag', () => ({ siteMembershipEnabled: () => true }));
 import { BatteryHoldRepo } from './battery-hold-repo';
@@ -349,19 +350,30 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await client.query('BEGIN');
       await client.query(`SET LOCAL TIME ZONE 'America/Chicago'`);
       const purge = async () => (await client.query('SELECT purge_support_audits()::int AS n')).rows[0].n;
-      await client.query(`UPDATE "SupportAccessAudit" SET deleted_at = now() - interval '2160 hours' + interval '1 microsecond'
+      await client.query(`UPDATE "SupportAccessAudit" SET deleted_at = now() - interval '2136 hours' + interval '1 microsecond'
         WHERE deleted_at IS NOT NULL`);
       expect(await purge()).toBe(0);
-      await client.query(`UPDATE "SupportAccessAudit" SET deleted_at = now() - interval '2160 hours'
+      await client.query(`UPDATE "SupportAccessAudit" SET deleted_at = now() - interval '2136 hours'
         WHERE deleted_at IS NOT NULL;
         UPDATE "SupportAccessAudit" SET preserve_until = now() + interval '1 microsecond'
         WHERE grant_id = (SELECT min(grant_id) FROM "SupportAccessAudit" JOIN "SupportAccessView" USING (grant_id)
           WHERE deleted_at IS NOT NULL)`);
-      expect(await purge()).toBe(2);
+      const outcome = await purgeSupportAudits(client);
+      expect(outcome.removed).toBe(2);
+      expect(outcome.overdue).toBe(false);
       expect((await client.query('SELECT 1 FROM "SupportAccessView"')).rowCount).toBe(2);
       expect(await purge()).toBe(0);
+      await client.query(`UPDATE "SupportAccessAudit" SET deleted_at = now() - interval '2160 hours' - interval '1 second'
+        WHERE preserve_until IS NOT NULL`);
+      expect((await purgeSupportAudits(client)).overdue).toBe(false);
       await client.query(`UPDATE "SupportAccessAudit" SET preserve_until = now() WHERE preserve_until IS NOT NULL`);
-      expect(await purge()).toBe(1);
+      expect((await purgeSupportAudits(client)).removed).toBe(1);
+      await client.query(`INSERT INTO "SupportAccessAudit"
+        (grant_id, admin_id, started_at, ended_at, deleted_at, notified)
+        VALUES ('late', 'operator', now() - interval '92 days', now() - interval '91 days', now() - interval '2161 hours', NULL)`);
+      const late = await purgeSupportAudits(client);
+      expect(late.overdue).toBe(true);
+      expect(late.removed).toBe(1);
       expect(await purge()).toBe(0);
       expect((await client.query('SELECT 1 FROM "SupportAccessView"')).rowCount).toBe(1);
       await client.query('COMMIT');

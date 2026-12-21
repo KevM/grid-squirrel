@@ -52,10 +52,11 @@ the administrator identity in other customers’ history.
    Rehearse shared and sole deletion, revocation, late inserts and replay on
    disposable data. Never restore identified rows to roll back.
 3. The existing daily production user check deletes eligible rows and dependent
-   views in one statement. Eligibility begins at 2,160 elapsed hours, including
-   equality. Physical removal waits for the next successful run. Confirm this
-   delay with the owner before pilot. A strict deadline needs a separate
-   scheduling decision. No schedule changes are included.
+   views in one statement. Eligibility begins at 89 elapsed days (2,136 hours),
+   including equality. The daily run has a 24-hour window before the 90-day
+   limit. A late or missed run can still breach the limit. Investigate missed
+   runs immediately. The next successful run flags overdue rows before removal
+   with `support-access.purge.overdue` without logging identifiers.
 4. Check existing logs for `support-access.purge.failed` and verify the count of
    eligible rows is zero after each run. On failure investigate permissions,
    migration state and locks. An authorized operator can retry with
@@ -73,4 +74,4 @@ identifiers or put incident notes into the audit. Confirm custodian and approval
 authority before using this process. Review on the documented date, clear the
 timestamp on early release and require fresh approval for any extension.
 At expiry run the purge and verify absence of the reference in both tables
-once 90 days have elapsed. Record the outcome in the restricted register.
+once 89 days have elapsed. Record the outcome in the restricted register.

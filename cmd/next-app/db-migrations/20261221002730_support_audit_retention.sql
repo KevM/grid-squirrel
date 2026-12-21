@@ -65,7 +65,8 @@ DECLARE
     removed bigint;
 BEGIN
     DELETE FROM public."SupportAccessAudit"
-    WHERE deleted_at <= now() - interval '2160 hours'
+    -- Start at 89 elapsed days so the daily run has a day before the 90-day limit.
+    WHERE deleted_at <= now() - interval '2136 hours'
       AND (preserve_until IS NULL OR preserve_until <= now());
     GET DIAGNOSTICS removed = ROW_COUNT;
     RETURN removed;
