@@ -32,11 +32,27 @@ Scratch copies and unexpected migration histories are refused. Choose one column
 | Apply pending SQL | `npm run db:dev -- preview apply` | `npm run db:dev -- local apply` |
 | Apply and erase app data | `npm run db:dev -- preview reset --erase-preview` | `npm run db:dev -- local reset --erase-local` |
 
-Review pending SQL first. Apply performs only the migrations, including any data
+Review pending SQL first. Avoid concurrent schedule edits during maintenance. Apply performs only the migrations, including any data
 changes they specify. Migrations requiring provisioning placeholders need the
 separate provisioning workflow. Newly scheduled or updated cron jobs are paused
 for review. Existing unchanged jobs keep their settings. Recheck status for zero
 pending versions after either write.
+
+**Before resuming Preview traffic**, check the paused jobs reported by the command.
+Retention jobs need prompt review so calendar cleanup and support audit purges continue.
+If output was lost, inspect only job IDs, names, schedules and active flags in
+`cron.job`. Verify the intended Dev destination and provisioning against the
+reviewed migrations without printing job commands or credentials. In the confirmed
+Dev SQL console, resume each approved job by its reviewed ID. For example, replace
+`123` with the verified calendar job ID and match its name as a second check.
+
+```sql
+SELECT cron.alter_job(jobid, active => true)
+FROM cron.job WHERE jobid = 123 AND jobname = 'calendar-retention-trigger' AND NOT active;
+```
+
+Repeat for `support-audit-purge-trigger` if paused and approved. Confirm each job is
+active and verify the next scheduled runs. Keep local callbacks disabled.
 
 **Reset affects every account on the target.** Stop writers and jobs first.
 Reset removes accounts, memberships, integrations, settings, energy history and

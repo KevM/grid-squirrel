@@ -20,16 +20,21 @@ export function options(args) {
 function connection(target) {
     const local = target === 'local';
     const url = new URL(local ? process.env.LOCAL_DATABASE_URL : process.env.DEV_DATABASE_URL);
-    requireSafe(['postgres:', 'postgresql:'].includes(url.protocol) && !url.search && !url.hash
-        && url.username && url.password && url.pathname.length > 1, 'Expected an explicit database endpoint without query overrides.');
+    validateEndpoint(target, url);
+    requireSafe(url.username && url.password && url.pathname.length > 1, 'Expected explicit database and credentials.');
+    return resolveDatabaseConnection(url.href, {});
+}
+
+export function validateEndpoint(target, url) {
+    const local = target === 'local';
+    requireSafe(['postgres:', 'postgresql:'].includes(url.protocol) && !url.search && !url.hash, 'Expected an explicit database endpoint without query overrides.');
     if (local) {
         requireSafe(['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname) && url.port,
-            'Local requires a loopback host and explicit port.');
+            'Local endpoint requires a loopback host and explicit port.');
     } else {
         requireSafe(/^db\.[a-z0-9]+\.supabase\.co$|^[a-z0-9-]+\.pooler\.supabase\.com$/.test(url.hostname)
             && (!url.port || url.port === '5432'), 'Preview requires a Supabase direct or session endpoint.');
     }
-    return resolveDatabaseConnection(url.href, {});
 }
 
 export function inventory() {
@@ -73,7 +78,9 @@ async function reset(db) {
     requireSafe(actual.rows.map(r => r.relname).sort().join() === [...clear, ...keep].sort().join(),
         'Unreviewed table inventory. Review reset scope.');
     const pending = await db.query(`SELECT 1 WHERE
-        EXISTS (SELECT FROM public."BatteryHold" WHERE status IS DISTINCT FROM 'restored' OR verify_due_at IS NOT NULL)
+        EXISTS (SELECT FROM public."BatteryHold" WHERE verify_due_at IS NOT NULL
+            OR (status = 'restored' OR (status = 'cancelled' AND restore_reason = 'reserve_changed'
+                AND restored_at IS NOT NULL AND acknowledged_at IS NOT NULL)) IS NOT TRUE)
         OR EXISTS (SELECT FROM public."BatteryHoldStartClaim" WHERE expires_at > now())
         OR EXISTS (SELECT FROM public."ArchiveErasure" WHERE verified_at IS NULL)
         OR EXISTS (SELECT FROM public."ArchiveObjectTombstone")
@@ -94,12 +101,21 @@ async function migrate(db, version, file) {
         [version, file.name, [body]]);
 }
 
+// Compare row versions without ever fetching job commands. A schedule written in
+// a subtransaction can have a different xmin from its parent transaction.
+async function activeJobs(db) {
+    if (!(await db.query("SELECT to_regclass('cron.job') IS NOT NULL AS installed")).rows[0].installed) return [];
+    return (await db.query(`SELECT jobid, xmin::text AS revision, ctid::text AS location,
+        CASE WHEN jobname IN ('calendar-retention-trigger', 'support-audit-purge-trigger')
+            THEN jobname ELSE 'job #' || jobid END AS label FROM cron.job WHERE active`)).rows;
+}
+
 export async function maintain(db, argv, files = inventory()) {
     const { target, mode } = options(argv);
     const write = mode !== 'status';
     await db.query(write ? 'BEGIN' : 'BEGIN READ ONLY');
     try {
-        await db.query("SET LOCAL lock_timeout = '5s'; SET LOCAL statement_timeout = '90s'; SET LOCAL search_path = public, extensions, pg_catalog");
+        await db.query("SET LOCAL lock_timeout = '5s'; SET LOCAL statement_timeout = '90s'; SET LOCAL search_path = public, extensions");
         if (write) await db.query('LOCK TABLE pwusage_env.environment IN SHARE MODE');
         const marker = await db.query(`SELECT name, to_regclass('pwusage_env.copy_scope') IS NULL AS live
             FROM pwusage_env.environment`);
@@ -110,18 +126,24 @@ export async function maintain(db, argv, files = inventory()) {
         const pending = async () => plan(local, (await db.query('SELECT version FROM supabase_migrations.schema_migrations'))
             .rows.map(row => row.version)).pending;
         const versions = await pending();
+        const paused = [];
         if (write) {
+            const before = versions.length ? await activeJobs(db) : [];
             for (const version of versions) await migrate(db, version, files.get(version));
             requireSafe(!(await pending()).length, 'Incomplete migration ledger.');
             // Never activate newly created or rescheduled callbacks as a side effect.
-            if (versions.length && (await db.query("SELECT to_regclass('cron.job') IS NOT NULL AS installed")).rows[0].installed) {
-                await db.query(`SELECT cron.alter_job(jobid, active => false) FROM cron.job
-                    WHERE xmin = pg_current_xact_id()::text::xid AND active`);
+            if (versions.length) {
+                for (const job of await activeJobs(db)) {
+                    if (before.some(old => old.jobid === job.jobid && old.revision === job.revision
+                        && old.location === job.location)) continue;
+                    await db.query('SELECT cron.alter_job($1::bigint, active => false)', [job.jobid]);
+                    paused.push(job.label);
+                }
             }
             if (mode === 'reset') await reset(db);
         }
         await db.query('COMMIT');
-        return versions;
+        return { versions, paused };
     } catch (error) {
         await db.query('ROLLBACK');
         throw error;
@@ -134,7 +156,9 @@ async function main() {
     const db = new pg.Client({ ...connection(args.target), connectionTimeoutMillis: 10000 });
     try {
         await db.connect();
-        const versions = await maintain(db, argv);
+        const { versions, paused } = await maintain(db, argv);
+        if (paused.length) console.warn('Paused jobs:', paused.join(', '),
+            'Review immediately. See docs/dev-database-copy.md before resuming Preview traffic.');
         console.log(args.target, args.mode, 'complete.', args.mode === 'status' ? 'Pending' : 'Applied', versions.length, versions.join(' '));
     } finally {
         await db.end();

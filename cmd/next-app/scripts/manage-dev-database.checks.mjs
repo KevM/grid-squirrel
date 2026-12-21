@@ -1,6 +1,6 @@
 // Run only via the private socket created by test-dev-migrations.sh.
 import pg from 'pg';
-import { inventory, maintain, options } from './manage-dev-database.mjs';
+import { validateEndpoint, inventory, maintain, options } from './manage-dev-database.mjs';
 
 function check(value) {
     if (!value) throw new Error('check failed');
@@ -19,6 +19,10 @@ async function exercise() {
     for (const args of [['production'], ['local', 'reset'], ['preview', 'reset', '--erase-local'], ['preview', 'apply', 'extra']]) {
         await refuses(() => options(args), 'Use local');
     }
+    for (const [target, host] of [['local', 'db.example.supabase.co'], ['preview', 'localhost'],
+        ['preview', 'db.example.supabase.co:6543'], ['local', 'localhost:5432?host=elsewhere']]) {
+        await refuses(() => validateEndpoint(target, new URL('postgres://' + host + '/test')), 'endpoint');
+    }
     const host = process.argv[2];
     check(/^\/tmp\/gs-migrations\.[a-zA-Z0-9]{8}$/.test(host));
     const db = new pg.Client({ host, user: 'postgres', database: 'postgres', port: 5432 });
@@ -29,6 +33,16 @@ async function exercise() {
             CREATE SCHEMA supabase_migrations;
             CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY, name text, statements text[]);
             ALTER TABLE cron.job ADD COLUMN active boolean DEFAULT true;
+            INSERT INTO cron.job(jobname) VALUES ('untouched');
+            -- Exercise scheduling inside a subtransaction with its own xmin.
+            CREATE OR REPLACE FUNCTION cron.schedule(text,text,text) RETURNS bigint LANGUAGE plpgsql AS $$
+            DECLARE scheduled bigint;
+            BEGIN
+                INSERT INTO cron.job(jobname,schedule,command) VALUES ($1,$2,$3)
+                ON CONFLICT(jobname) DO UPDATE SET schedule=$2,command=$3 RETURNING jobid INTO scheduled;
+                RETURN scheduled;
+            EXCEPTION WHEN OTHERS THEN RAISE;
+            END $$;
             CREATE FUNCTION cron.alter_job(id bigint, active boolean) RETURNS void LANGUAGE sql AS $$
                 UPDATE cron.job SET active=$2 WHERE jobid=$1
             $$;
@@ -44,21 +58,24 @@ async function exercise() {
         await refuses(() => maintain(db, preview), 'Wrong target');
         await db.query('DROP TABLE pwusage_env.copy_scope');
         await refuses(() => maintain(db, reset), 'Wrong target');
-        const pending = await maintain(db, ['preview']);
+        const { versions: pending } = await maintain(db, ['preview']);
         check(pending.length === files.size - old.length && pending.includes('20261220183006'));
         stage = 'migration rollback';
         const broken = new Map(files);
         broken.set('20990101000000', { name: 'missing', path: 'missing-file.sql' });
         await refuses(() => maintain(db, preview, broken), 'ENOENT');
-        check((await maintain(db, ['preview'])).length === pending.length);
+        check((await maintain(db, ['preview'])).versions.length === pending.length);
         stage = 'blocked reset rolls back upgrade';
         await db.query(`INSERT INTO public."BatteryHoldStartClaim" VALUES ('fixture', gen_random_uuid(), now()+interval '1 hour')`);
         await refuses(() => maintain(db, ['preview', 'reset', '--erase-preview']), 'Resolve reserve');
-        check((await maintain(db, ['preview'])).length === pending.length && await users() === 1);
+        check((await maintain(db, ['preview'])).versions.length === pending.length && await users() === 1);
         await db.query('DELETE FROM public."BatteryHoldStartClaim"');
         stage = 'upgrade';
-        check((await maintain(db, preview)).length === pending.length);
-        check((await maintain(db, preview)).length === 0 && await users() === 1);
+        const result = await maintain(db, preview);
+        check(result.versions.length === pending.length);
+        check(['calendar-retention-trigger', 'support-audit-purge-trigger'].every(name => result.paused.includes(name)));
+        check((await db.query("SELECT 1 FROM cron.job WHERE jobname='untouched' AND active")).rowCount === 1);
+        check((await maintain(db, preview)).versions.length === 0 && await users() === 1);
         check((await db.query("SELECT 1 FROM cron.job WHERE jobname IN ('calendar-retention-trigger','support-audit-purge-trigger') AND NOT active")).rowCount === 2);
         stage = 'reset guard';
         await db.query(`UPDATE pwusage_env.environment SET name='local';
@@ -66,9 +83,24 @@ async function exercise() {
         await refuses(() => maintain(db, reset), 'Resolve reserve');
         check(await users() === 1);
         await db.query('DELETE FROM public."BatteryHoldStartClaim"');
-        stage = 'reset';
+        stage = 'Battery Saver cancellation';
+        await db.query(`INSERT INTO public."Site"(id, name, installed, timezone) VALUES ('home', 'Fixture', now(), 'UTC');
+            INSERT INTO public."BatteryHold"(site_id, original_reserve, target_reserve, parked_soc, baseline_load_w, safety_expires_at)
+            VALUES ('home', 10, 80, 80, 100, now())`);
+        const blocked = () => refuses(() => maintain(db, reset), 'Resolve reserve');
+        await db.query('UPDATE public."BatteryHold" SET verify_due_at=NULL');
+        await blocked();
+        await db.query(`UPDATE public."BatteryHold" SET status='cancelled', restore_reason='reserve_changed',
+            restored_at=now(), cancelled_observed_reserve=50`);
+        await blocked();
+        await db.query('UPDATE public."BatteryHold" SET acknowledged_at=now(), verify_due_at=now()');
+        await blocked();
+        await db.query('UPDATE public."BatteryHold" SET verify_due_at=NULL, restore_reason=NULL');
+        await blocked();
+        await db.query(`UPDATE public."BatteryHold" SET restore_reason='reserve_changed'`);
+        stage = 'acknowledged cancellation reset';
         await maintain(db, reset);
-        check(await users() === 0 && (await maintain(db, ['local'])).length === 0);
+        check(await users() === 0 && (await maintain(db, ['local'])).versions.length === 0);
         check((await db.query('SELECT 1 FROM public."BatterySaverControl"')).rowCount === 1);
         console.log('Dev maintenance checks passed, migrations applied:', pending.length);
     } finally {
