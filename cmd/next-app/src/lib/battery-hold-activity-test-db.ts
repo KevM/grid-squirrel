@@ -46,7 +46,7 @@ export async function createActivityTestDatabase(database: string): Promise<Pool
 export async function createDeliveryTestDatabase(database: string): Promise<Pool> {
   const pool = await createActivityTestDatabase(database);
   await pool.query(`ALTER TABLE "Site" ADD COLUMN tesla_hardware_id text;
-    CREATE TABLE "SiteMember" (site_id text, user_id text, tesla_energy_site_id text);
+    CREATE TABLE "SiteMember" (site_id text, user_id text, tesla_energy_site_id text, access_suspended_at timestamptz);
     CREATE TABLE "ArchiveErasure" (site_id text, hardware_digest bytea, alias_digests bytea[], verified_at timestamptz)`);
   return pool;
 }

@@ -53,7 +53,7 @@ export async function reconcileDueMemberships(deadlineMs: number): Promise<{ che
             JOIN "Site" s ON s.id = m.site_id
             JOIN "User" u ON u.id = m.user_id
             WHERE m.last_seen_in_tesla_at < now() - interval '14 days'
-              AND m.site_id NOT IN (${PAUSED_SITE_IDS})
+              AND m.access_suspended_at IS NULL AND m.site_id NOT IN (${PAUSED_SITE_IDS})
               AND u.auth_lost_at < now() - interval '14 days'
               AND (u.is_active IS NOT TRUE OR NULLIF(u.refresh_token, '') IS NULL
                    OR u.auth_status = 'revoked'

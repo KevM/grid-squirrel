@@ -50,7 +50,7 @@ export class TrmnlInstallationRepo {
             INNER JOIN "Site" s ON s.id = t.site_id
             INNER JOIN "User" u ON u.id = t.installed_by_user_id AND u.is_active = true
             ${siteMembershipEnabled()
-                ? 'INNER JOIN "SiteMember" sm ON sm.site_id = t.site_id AND sm.user_id = u.id'
+                ? 'INNER JOIN "SiteMember" sm ON sm.site_id = t.site_id AND sm.user_id = u.id AND sm.access_suspended_at IS NULL'
                 : 'AND s.user_id = u.id'}
             WHERE t.uuid = $1 AND t.site_id NOT IN (${PAUSED_SITE_IDS})
         `, [uuid]);

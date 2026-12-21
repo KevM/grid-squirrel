@@ -58,7 +58,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
             connection_lost_at timestamptz, connection_restored_at timestamptz
         )`);
         await pool.query('CREATE TEMP TABLE "ArchiveErasure" (site_id text, hardware_digest bytea, alias_digests bytea[], verified_at timestamptz)');
-        await pool.query('CREATE TEMP TABLE "SiteMember" (site_id text, user_id text, tesla_energy_site_id text, last_seen_in_tesla_at timestamptz DEFAULT now(), PRIMARY KEY (site_id, user_id))');
+        await pool.query('CREATE TEMP TABLE "SiteMember" (site_id text, user_id text, tesla_energy_site_id text, access_suspended_at timestamptz, last_seen_in_tesla_at timestamptz DEFAULT now(), PRIMARY KEY (site_id, user_id))');
         await pool.query('CREATE TEMP TABLE "TrmnlInstallation" (site_id text, installed_by_user_id text)');
         await pool.query('CREATE TEMP TABLE "Passkey" (id text PRIMARY KEY, user_id text, public_key bytea)');
         for (const [table, column] of [['OAuthGrant', 'user_id'],

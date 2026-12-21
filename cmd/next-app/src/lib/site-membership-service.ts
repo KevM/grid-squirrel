@@ -32,6 +32,7 @@ export class SiteMembershipService {
         const mapped = new Map(initial.map(member => [member.tesla_energy_site_id, member]));
         const siteIds = new Set<string>();
 
+        let uncertainReplacement = false;
         for (const teslaId of listedIds) {
             let importing = false;
             try {
@@ -44,9 +45,20 @@ export class SiteMembershipService {
                 let siteId: string;
                 let fresh = false;
                 if (known && await this.sites.touchMember(known, userId, teslaId, fetchedAt)) {
+                    // A completed tariff import does not prove Tesla provided a hardware ID.
+                    if (mapping.missing_hardware) {
+                        const productInfo = await this.lookupAvailableProduct(this.client, teslaId);
+                        if (!productInfo) {
+                            onPaused?.();
+                            continue;
+                        }
+                        if (productInfo.hardwareId) {
+                            await this.members.recordMissingHardware(known, userId, teslaId, productInfo.hardwareId);
+                        }
+                    }
                     siteId = known;
                 } else {
-                    const productInfo = await this.lookupAvailableProduct(this.client, teslaId);
+                    const productInfo = await this.lookupAvailableProduct(this.client, teslaId, () => { uncertainReplacement = true; });
                     if (!productInfo) {
                         onPaused?.();
                         continue;
@@ -78,7 +90,12 @@ export class SiteMembershipService {
                 if (siteIds.delete(member.site_id)) onPaused?.();
                 continue;
             }
+            if (member.suspended && siteIds.delete(member.site_id)) onPaused?.();
             if (!listedIds.has(member.tesla_energy_site_id)) {
+                if (uncertainReplacement) {
+                    await this.sites.suspendMember(member.site_id, userId, member.tesla_energy_site_id, fetchedAt);
+                    continue;
+                }
                 await this.sites.removeMemberIfMissing(member.site_id, userId,
                     member.tesla_energy_site_id, fetchedAt);
             }
@@ -90,29 +107,37 @@ export class SiteMembershipService {
 
     // Both login and re-invite verification can discover a missing alias.
     // Only a confirmed pause makes a failed Tesla lookup safe to skip.
-    private async lookupAvailableProduct(client: LoginClient, teslaId: string) {
+    private async lookupAvailableProduct(client: LoginClient, teslaId: string, onUnidentifiedPause?: () => void) {
         const info = await client.getEnergySiteInfo(teslaId).catch(async error => {
             if (await this.members.isPendingErasureId(teslaId)) return null;
             throw error;
         });
-        if (!info) return null;
+        if (!info) {
+            onUnidentifiedPause?.();
+            return null;
+        }
         const hardwareId = typeof info.id === 'string' && info.id.trim() ? info.id : null;
-        if (await this.members.isPendingErasureId(teslaId, hardwareId)) return null;
+        if (await this.members.isPendingErasureId(teslaId, hardwareId)) {
+            if (!hardwareId) onUnidentifiedPause?.();
+            return null;
+        }
         return { info, hardwareId };
     }
 
-    /** True when the member's list holds an ID they have no mapping for that is this Powerwall. */
+    /** Only a definite absence permits removal. A confirmed match wins over another uncertain ID. */
     private async listsHardwareUnderNewId(client: Pick<TeslaClient, 'getEnergySiteInfo'>, memberUserId: string,
-        products: FleetProduct[], hardwareId: string | null): Promise<boolean> {
-        if (!hardwareId) return false;
+        products: FleetProduct[], hardwareId: string | null): Promise<'match' | 'unknown' | 'absent'> {
+        if (!hardwareId) return 'absent';
+        let uncertain = false;
         const mappedIds = new Set((await this.members.membersForUser(memberUserId)).map(m => m.tesla_energy_site_id));
         for (const product of products) {
             if (!product.energy_site_id) continue;
             const id = String(product.energy_site_id);
             if (mappedIds.has(id)) continue;
-            if ((await this.lookupAvailableProduct(client, id))?.hardwareId === hardwareId) return true;
+            const info = await this.lookupAvailableProduct(client, id, () => { uncertain = true; });
+            if (info?.hardwareId === hardwareId) return 'match';
         }
-        return false;
+        return uncertain ? 'unknown' : 'absent';
     }
 
     private async resolveProduct(userId: string, teslaId: string, info: EnergySiteInfo,
@@ -136,7 +161,12 @@ export class SiteMembershipService {
                 }
                 // A live list proves this member no longer has the Powerwall in Tesla, unless it
                 // lists the same hardware under a new ID (a re-invite their own login will remap).
-                if (await this.listsHardwareUnderNewId(client, member.user_id, products, hardwareId)) continue;
+                const replacement = await this.listsHardwareUnderNewId(client, member.user_id, products, hardwareId);
+                if (replacement === 'match') continue;
+                if (replacement === 'unknown') {
+                    await this.sites.suspendMember(member.site_id, member.user_id, member.tesla_energy_site_id, checkedAt);
+                    continue;
+                }
                 if (await this.sites.removeMemberIfMissing(member.site_id, member.user_id,
                     member.tesla_energy_site_id, checkedAt)) removedAny = true;
             }

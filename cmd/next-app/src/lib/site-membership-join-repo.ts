@@ -15,6 +15,14 @@ export interface HardwareMember {
     tesla_refresh_state: string | null;
 }
 
+interface LoginMembership {
+    site_id: string;
+    tesla_energy_site_id: string;
+    paused: boolean;
+    missing_hardware: boolean;
+    suspended: boolean;
+}
+
 export type MembershipDecision =
     | { kind: 'mapped' | 'reinvite' | 'joined' | 'fresh'; siteId: string }
     | { kind: 'retry' };
@@ -47,11 +55,26 @@ export class SiteMembershipJoinRepo {
         return rows;
     }
 
-    async membersForUser(userId: string): Promise<{ site_id: string; tesla_energy_site_id: string; paused: boolean }[]> {
-        const { rows } = await pool.query<{ site_id: string; tesla_energy_site_id: string; paused: boolean }>(
-            `SELECT site_id, tesla_energy_site_id, site_id IN (${PAUSED_SITE_IDS}) AS paused
-             FROM "SiteMember" WHERE user_id = $1`, [userId]);
+    async membersForUser(userId: string): Promise<LoginMembership[]> {
+        const { rows } = await pool.query<LoginMembership>(
+            `SELECT m.site_id, m.tesla_energy_site_id, m.site_id IN (${PAUSED_SITE_IDS}) AS paused, m.access_suspended_at IS NOT NULL AS suspended,
+                    NOT COALESCE(s.tesla_hardware_id ~ '[^[:space:]]', false) AS missing_hardware
+             FROM "SiteMember" m JOIN "Site" s ON s.id = m.site_id WHERE m.user_id = $1`, [userId]);
         return rows;
+    }
+
+    /** Never replace hardware or apply a late response to a remapped membership. */
+    async recordMissingHardware(siteId: string, userId: string, teslaId: string, hardwareId: string) {
+        try {
+            await pool.query(`UPDATE "Site" s SET tesla_hardware_id = $4
+                WHERE s.id = $1 AND NOT COALESCE(s.tesla_hardware_id ~ '[^[:space:]]', false)
+                  AND EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id
+                      AND m.user_id = $2 AND m.tesla_energy_site_id = $3)`,
+            [siteId, userId, teslaId, hardwareId]);
+        } catch (error) {
+            await rememberPausedAlias(pool, error, teslaId, hardwareId);
+            throw error;
+        }
     }
 
     async markChecked(userId: string, fetchedAt: Date): Promise<void> {
@@ -74,7 +97,8 @@ export class SiteMembershipJoinRepo {
             const mapped = await client.query<{ site_id: string }>(`
                 SELECT site_id FROM "SiteMember" WHERE user_id = $1 AND tesla_energy_site_id = $2`, [userId, teslaId]);
             if (mapped.rows[0]) {
-                await client.query(`UPDATE "SiteMember" SET last_seen_in_tesla_at = GREATEST(last_seen_in_tesla_at, $3)
+                await client.query(`UPDATE "SiteMember" SET last_seen_in_tesla_at = GREATEST(last_seen_in_tesla_at, $3),
+                    access_suspended_at = CASE WHEN access_suspended_at >= $3 THEN access_suspended_at END
                     WHERE site_id = $1 AND user_id = $2`, [mapped.rows[0].site_id, userId, fetchedAt]);
                 await client.query('COMMIT');
                 return { kind: 'mapped', siteId: mapped.rows[0].site_id };
@@ -89,7 +113,8 @@ export class SiteMembershipJoinRepo {
                     // An older product list must not put back an ID that a newer re-invite replaced:
                     // GREATEST would keep the newer timestamp but not its mapping.
                     await client.query(`UPDATE "SiteMember" SET
-                        tesla_energy_site_id = CASE WHEN last_seen_in_tesla_at <= $4 THEN $3 ELSE tesla_energy_site_id END,
+                        access_suspended_at = CASE WHEN access_suspended_at >= $4 THEN access_suspended_at END,
+                        tesla_energy_site_id = CASE WHEN last_seen_in_tesla_at <= $4 AND (access_suspended_at IS NULL OR access_suspended_at < $4) THEN $3 ELSE tesla_energy_site_id END,
                         last_seen_in_tesla_at = GREATEST(last_seen_in_tesla_at, $4)
                         WHERE site_id = $1 AND user_id = $2`, [own.rows[0].site_id, userId, teslaId, fetchedAt]);
                     await client.query('COMMIT');

@@ -11,7 +11,7 @@ describe('SiteMembershipService login reconciliation', () => {
     const client = { getEnergySiteInfo: vi.fn() };
     const importer = { ensureSite: vi.fn() };
     const members = { isPendingErasureId: vi.fn(), membersForUser: vi.fn(), membersForHardware: vi.fn(), commitDecision: vi.fn(), markChecked: vi.fn() };
-    const sites = { removePausedPlaceholder: vi.fn(), touchMember: vi.fn(), needsInitialImport: vi.fn(), removeMemberIfMissing: vi.fn(), repairConnection: vi.fn() };
+    const sites = { suspendMember: vi.fn(), removePausedPlaceholder: vi.fn(), touchMember: vi.fn(), needsInitialImport: vi.fn(), removeMemberIfMissing: vi.fn(), repairConnection: vi.fn() };
     const clientForUser = vi.fn();
     const fetchedAt = new Date('2026-11-09T12:00:00Z');
     const service = () => new SiteMembershipService(client as unknown as TeslaClient,
@@ -121,6 +121,18 @@ describe('SiteMembershipService login reconciliation', () => {
             expect(ownerClient.getEnergySiteInfo).toHaveBeenCalledWith('30');
             expect(sites.removeMemberIfMissing).not.toHaveBeenCalledWith('old-home', 'owner', '10', expect.anything());
         });
+
+    it('suspends a missing member when their only replacement is paused and unidentified', async () => {
+        members.membersForHardware.mockResolvedValue([{ site_id: 'home', user_id: 'owner',
+            tesla_energy_site_id: '10', is_active: true, refresh_token: 'fixture' }]);
+        members.isPendingErasureId.mockImplementation(async id => id === '25');
+        members.commitDecision.mockResolvedValue({ kind: 'fresh', siteId: '20' });
+        clientForUser.mockResolvedValue({ getProducts: async () => [product(25)],
+            getEnergySiteInfo: async () => { throw new Error('unavailable'); } });
+        expect(await service().syncLogin('buyer', [product(20)], fetchedAt)).toEqual(['20']);
+        expect(sites.suspendMember).toHaveBeenCalledWith('home', 'owner', '10', expect.any(Date));
+        expect(sites.removeMemberIfMissing).not.toHaveBeenCalled();
+    });
 
     it('joins only after an existing member’s own product list confirms their mapping', async () => {
         const member = { site_id: 'home', user_id: 'owner', tesla_energy_site_id: '10',

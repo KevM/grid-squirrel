@@ -344,6 +344,7 @@ describe('GET /auth/tesla-callback', () => {
         });
         const req = new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz');
         await expect(GET(req)).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        if (!siteIds.length) expect(mocks.cookieDelete.mock.calls.some(([key]) => key === 'site_auth')).toBe(true);
         expect(mocks.signSiteToken.mock.calls.length).toBe(siteIds.length);
         expect(mocks.redirect.mock.calls.at(-1)?.[0] === '/no-sites?reason=archive-pending').toBe(true);
     });
@@ -1198,12 +1199,12 @@ describe('GET /auth/tesla-callback connecting from the signed-in app', () => {
         expect(location(response).searchParams.get('code')).toBeNull();
     });
 
-    it('hands off a zero-site fold target so the app lands on no sites as that account', async () => {
+    it.each([true, false])('hands off a zero-site fold target (paused: %s)', async archivePending => {
         withMobileAttempt('empty-h');
         mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 4, roles: ['user'] });
         mocks.getConnectAccountSummary.mockImplementation(async (id: string) => summary(id));
         mocks.foldEmptyAccount.mockResolvedValue({ ok: true, targetSessionVersion: 9 });
-        mocks.handleTeslaCallback.mockResolvedValue({ status: 'success', siteIds: [], roles: ['user'], userId: 'tesla-l' });
+        mocks.handleTeslaCallback.mockResolvedValue({ status: 'success', archivePending, siteIds: [], roles: ['user'], userId: 'tesla-l' });
         const response = await GET(request());
         expect(location(response).searchParams.get('error')).toBeNull();
         expect(location(response).searchParams.get('code')).toBe('opaque-handoff-code');

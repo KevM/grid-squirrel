@@ -5,7 +5,7 @@ import { siteMembershipEnabled } from './site-membership-flag';
 
 function siteAccessPredicate(): string {
   const access = siteMembershipEnabled()
-    ? 'EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id = u.id)'
+    ? 'EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id = u.id AND m.access_suspended_at IS NULL)'
     : 's.user_id = u.id';
   return `(${access}) AND s.id NOT IN (${PAUSED_SITE_IDS})`;
 }

@@ -21,7 +21,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('TrmnlInstallationRepo
             user: process.env.USER, max: 2, options: `-c search_path=${SCHEMA}` });
         await pool.query(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA}`);
         await pool.query(`CREATE TABLE IF NOT EXISTS "User" (id text PRIMARY KEY, is_active boolean DEFAULT true, email_verified_at timestamptz)`);
-        await pool.query(`CREATE TABLE IF NOT EXISTS "SiteMember" (site_id text, user_id text, tesla_energy_site_id text)`);
+        await pool.query(`CREATE TABLE IF NOT EXISTS "SiteMember" (site_id text, user_id text, tesla_energy_site_id text, access_suspended_at timestamptz)`);
         await pool.query(`CREATE TABLE IF NOT EXISTS "Site" (id text PRIMARY KEY, user_id text, tesla_hardware_id text)`);
         await pool.query(`CREATE TABLE "ArchiveErasure" (site_id text, hardware_digest bytea, alias_digests bytea[], verified_at timestamptz)`);
         await pool.query(`CREATE TABLE IF NOT EXISTS "TrmnlInstallation" (

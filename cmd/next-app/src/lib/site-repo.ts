@@ -83,7 +83,7 @@ function userSitesPredicate(): string {
     const membership = siteMembershipEnabled()
         ? 'id IN (SELECT site_id FROM "SiteMember" WHERE user_id = $1)'
         : 'user_id = $1';
-    return `${membership} AND id NOT IN (${PAUSED_SITE_IDS})`;
+    return `${membership} AND id NOT IN (SELECT site_id FROM "SiteMember" WHERE user_id = $1 AND access_suspended_at IS NOT NULL) AND id NOT IN (${PAUSED_SITE_IDS})`;
 }
 
 /** A site gap-heal checks, with its owner's last auth outage window. */
@@ -154,7 +154,7 @@ export class SiteRepo {
         if (teslaIds.length === 0) return [];
         const { rows } = await pool.query<SiteIdRow>(`
             SELECT DISTINCT site_id AS id FROM "SiteMember"
-            WHERE tesla_energy_site_id = ANY($1::text[]) AND site_id NOT IN (${PAUSED_SITE_IDS})
+            WHERE tesla_energy_site_id = ANY($1::text[]) AND access_suspended_at IS NULL AND site_id NOT IN (${PAUSED_SITE_IDS})
         `, [teslaIds]);
         return rows.map(row => row.id);
     }
@@ -221,10 +221,18 @@ export class SiteRepo {
         return rows;
     }
 
+    async suspendMember(siteId: string, userId: string, teslaId: string, observed: Date) {
+        await pool.query(`UPDATE "SiteMember" SET access_suspended_at = $4
+            WHERE site_id = $1 AND user_id = $2 AND tesla_energy_site_id = $3
+              AND last_seen_in_tesla_at < $4 AND (access_suspended_at IS NULL OR access_suspended_at < $4)`,
+        [siteId, userId, teslaId, observed]);
+    }
+
     /** Record a successful product-list observation without moving an ID changed by another login. */
     async touchMember(siteId: string, userId: string, teslaId: string, fetchedAt: Date): Promise<boolean> {
         const result = await pool.query(`UPDATE "SiteMember"
-            SET last_seen_in_tesla_at = GREATEST(last_seen_in_tesla_at, $4::timestamptz)
+            SET last_seen_in_tesla_at = GREATEST(last_seen_in_tesla_at, $4::timestamptz),
+                access_suspended_at = CASE WHEN access_suspended_at >= $4 THEN access_suspended_at END
             WHERE site_id = $1 AND user_id = $2 AND tesla_energy_site_id = $3`,
         [siteId, userId, teslaId, fetchedAt]);
         return result.rowCount === 1;
@@ -264,7 +272,7 @@ export class SiteRepo {
             await client.query('SELECT id FROM "Site" WHERE id = $1 FOR UPDATE', [siteId]);
             if (deadGrant) await client.query('SELECT id FROM "User" WHERE id = $1 FOR UPDATE', [userId]);
             const removalCondition = deadGrant
-                ? `AND last_seen_in_tesla_at < now() - interval '14 days'
+                ? `AND access_suspended_at IS NULL AND last_seen_in_tesla_at < now() - interval '14 days'
                    AND EXISTS (SELECT 1 FROM "User" u WHERE u.id = $2
                        AND u.auth_lost_at < now() - interval '14 days'
                        AND (u.is_active IS NOT TRUE OR NULLIF(u.refresh_token, '') IS NULL
@@ -285,7 +293,7 @@ export class SiteRepo {
                 : reason === 'paused'
                     ? `AND last_seen_in_tesla_at = $4::timestamptz
                        AND NOT EXISTS (SELECT 1 FROM "Tariff" WHERE site_id = $1 AND is_current)`
-                    : 'AND last_seen_in_tesla_at < $4::timestamptz';
+                    : 'AND last_seen_in_tesla_at < $4::timestamptz AND (access_suspended_at IS NULL OR access_suspended_at < $4)';
             const result = await client.query(`DELETE FROM "SiteMember"
                 WHERE site_id = $1 AND user_id = $2 AND tesla_energy_site_id = $3
                   ${reason === 'paused' ? '' : `AND site_id NOT IN (${PAUSED_SITE_IDS})`}
@@ -682,6 +690,8 @@ export class SiteRepo {
             await client.query('BEGIN');
             const site = await client.query('SELECT id FROM "Site" WHERE id = $1 FOR UPDATE', [siteId]);
             if (site.rowCount !== 1) throw new Error(`Site ${siteId} not found`);
+            const pause = await client.query(`SELECT $1::text IN (${PAUSED_SITE_IDS}) AS paused`, [siteId]);
+            if (pause.rows[0]?.paused) throw Object.assign(new Error('Home archive erasure pending'), { code: 'GS001' });
             // Before the sharing cutover there is exactly one member per row.
             await client.query('DELETE FROM "SiteMember" WHERE site_id = $1 AND user_id <> $2', [siteId, userId]);
             await client.query(`INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id)

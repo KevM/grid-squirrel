@@ -354,13 +354,6 @@ async function handleGET(request: NextRequest) {
         const showPause = result.archivePending && savedCallback !== '/account-delete';
         const pausePath = '/no-sites?reason=archive-pending'
             + (savedCallback ? `&callback=${encodeURIComponent(savedCallback)}` : '');
-        if (showPause && !result.siteIds.length && !result.roles.includes('admin')) {
-            clearAttempt();
-            if (mobileAttemptId && mobileState) {
-                return mobileCallbackResponse({ error: 'connect_refused', reason: 'archive_pending', state: mobileState });
-            }
-            redirect(pausePath);
-        }
         let sessionUserId = result.userId;
         let expectedSessionVersion: number | undefined;
         if (connectingFrom) {
@@ -402,6 +395,7 @@ async function handleGET(request: NextRequest) {
             // has none still lands the app on that account's no-sites screen instead of a deleted session.
             if (result.siteIds.length === 0 && !result.roles.includes('admin') && !mobileConnect) {
                 clearAttempt();
+                if (showPause) return mobileCallbackResponse({ error: 'connect_refused', reason: 'archive_pending', state: mobileState });
                 return mobileCallbackResponse({ error: 'no_sites', state: mobileState });
             }
             let handoff: { code: string; attemptId: string };
@@ -438,7 +432,7 @@ async function handleGET(request: NextRequest) {
             cookieStore.delete('site_auth');
             clearAttempt();
             const callbackParam = savedCallback ? `?callback=${encodeURIComponent(savedCallback)}` : '';
-            redirect(`/no-sites${callbackParam}`);
+            redirect(showPause ? pausePath : `/no-sites${callbackParam}`);
         }
 
         if (result.siteIds.length > 0 || result.roles.includes('admin') || allowZeroSitesForDeletion) {

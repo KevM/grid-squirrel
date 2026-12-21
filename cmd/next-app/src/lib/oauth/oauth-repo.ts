@@ -532,7 +532,7 @@ export async function authenticateGrantToken(
     const siteSql = siteMembershipEnabled()
         ? `SELECT gs.site_id
            FROM "OAuthGrantSite" gs
-           INNER JOIN "SiteMember" sm ON sm.site_id = gs.site_id AND sm.user_id = $2
+           INNER JOIN "SiteMember" sm ON sm.site_id = gs.site_id AND sm.user_id = $2 AND sm.access_suspended_at IS NULL
            WHERE gs.grant_id = $1 AND gs.site_id NOT IN (${PAUSED_SITE_IDS})`
         : `SELECT gs.site_id
            FROM "OAuthGrantSite" gs

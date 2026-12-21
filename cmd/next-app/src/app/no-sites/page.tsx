@@ -58,7 +58,8 @@ export default async function NoSitesPage({
     const { reason, callback } = await searchParams;
     const oauthActions = await resolveOAuthCancelUrl(sameSitePath(callback) ?? undefined);
     // A signed-in visitor with the accounts switch on is connecting another Tesla account, not signing in.
-    const connectsDifferentAccount = accountsSignInEnabled() && (await getCurrentUser()) !== null;
+    const signedIn = (accountsSignInEnabled() || reason === 'archive-pending') && (await getCurrentUser()) !== null;
+    const connectsDifferentAccount = accountsSignInEnabled() && signedIn;
     // After an AI-app sign-in, sign-out returns the visitor to that sign-in, so the app flow can resume.
     const signInCallback = oauthActions && callback ? `/sign-in?callback=${encodeURIComponent(callback)}` : undefined;
     // That account is never empty, so a second Tesla connect could only end in a refusal: offer sign-out and delete.
@@ -87,9 +88,9 @@ export default async function NoSitesPage({
                 <PageHeader title="Home connection paused" titleTag="h1" />
                 <P>We’re still deleting the previous energy history for a Tesla home. Try connecting again later, after deletion is verified. Other connected homes are still available.</P>
                 <Link tabIndex={0} href={oauthActions?.retryHref ?? '/login'} prefetch={false} className="text-primary underline">Try connecting again</Link>
-                <Link tabIndex={0} href={oauthActions?.continueHref ?? '/'} prefetch={false} className="text-primary underline">
+                {signedIn && <Link tabIndex={0} href={oauthActions?.continueHref ?? '/'} prefetch={false} className="text-primary underline">
                     {oauthActions?.continueHref ? 'Continue authorization' : 'Continue to Grid Squirrel'}
-                </Link>
+                </Link>}
                 {cancelLink}
             </PageShell>
         );

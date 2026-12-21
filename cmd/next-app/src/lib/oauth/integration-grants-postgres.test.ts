@@ -61,7 +61,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('integration tokens as
         )`);
         await local.client.query('CREATE TEMP TABLE "WebAuthnChallenge" (LIKE "EmailChallenge")');
         await local.client.query('CREATE TABLE "Site" (id text PRIMARY KEY, user_id text NOT NULL, tesla_hardware_id text)');
-        await local.client.query('CREATE TABLE "SiteMember" (site_id text NOT NULL, user_id text NOT NULL, tesla_energy_site_id text)');
+        await local.client.query('CREATE TABLE "SiteMember" (site_id text NOT NULL, user_id text NOT NULL, tesla_energy_site_id text, access_suspended_at timestamptz)');
         await local.client.query('CREATE TEMP TABLE "ArchiveErasure" (site_id text, hardware_digest bytea, alias_digests bytea[], verified_at timestamptz)');
         await local.client.query(`INSERT INTO "User" (id, session_version) VALUES ('user-1', 3), ('user-2', 0)`);
         await local.client.query(`INSERT INTO "Site" (id, user_id) VALUES ('site-1', 'user-1'), ('site-2', 'user-2')`);

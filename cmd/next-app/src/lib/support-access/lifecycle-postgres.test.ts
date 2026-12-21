@@ -20,7 +20,7 @@ it.skipIf(!safeActivityTestSocket)('audits grant retries, views, revocation and 
             ALTER TABLE "User" ADD COLUMN email text, ADD COLUMN email_verified_at timestamptz;
             ALTER TABLE "Site" ADD COLUMN name text, ADD COLUMN tesla_hardware_id text;
             CREATE TABLE "ArchiveErasure" (site_id text, hardware_digest bytea, alias_digests bytea[], verified_at timestamptz);
-            CREATE TABLE "SiteMember" (site_id text, user_id text, tesla_energy_site_id text, PRIMARY KEY (site_id, user_id));
+            CREATE TABLE "SiteMember" (site_id text, user_id text, tesla_energy_site_id text, access_suspended_at timestamptz, PRIMARY KEY (site_id, user_id));
             CREATE TABLE "EnergyDayArchive" (site_id text, day_start date, status text);
             INSERT INTO "User" (id, roles) VALUES ('operator', ARRAY['admin']);
             INSERT INTO "User" (id, email, email_verified_at) VALUES ('member', 'member@example.invalid', now());
