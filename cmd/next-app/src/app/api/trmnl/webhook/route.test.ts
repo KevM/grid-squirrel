@@ -88,15 +88,16 @@ describe('POST /api/trmnl/webhook', () => {
         )).toBe(true);
     });
 
-    it('keeps malformed JSON and parser errors out of diagnostics', async () => {
+    it('keeps malformed JSON and parser errors out of responses and diagnostics', async () => {
         const response = await POST(new Request('http://localhost/api/trmnl/webhook', {
             method: 'POST', body: 'fictional-private-input',
         }));
         expect(response.status === 500).toBe(true);
+        expect(await response.text() === JSON.stringify({ error: 'Internal server error' })).toBe(true);
         expect(mocks.logEvent.mock.calls[0]?.[1] === 'trmnl.webhook.failed').toBe(true);
     });
 
-    it('keeps installation lookup exceptions out of diagnostics', async () => {
+    it('keeps installation lookup exceptions out of responses and diagnostics', async () => {
         mocks.getInstallationByUuid.mockRejectedValueOnce(new Error('fictional-private-detail'));
         const response = await POST(new Request('http://localhost/api/trmnl/webhook', {
             method: 'POST',
@@ -104,6 +105,7 @@ describe('POST /api/trmnl/webhook', () => {
             body: JSON.stringify({ user: { uuid: 'fictional-device' } }),
         }));
         expect(response.status === 500).toBe(true);
+        expect(await response.text() === JSON.stringify({ error: 'Internal server error' })).toBe(true);
         expect(mocks.logEvent.mock.calls[0]?.[1] === 'trmnl.webhook.failed').toBe(true);
     });
 

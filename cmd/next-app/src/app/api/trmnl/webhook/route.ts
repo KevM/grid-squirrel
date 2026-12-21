@@ -207,8 +207,8 @@ export async function POST(request: Request) {
 
         logEvent('info', 'trmnl.webhook.accepted');
         return NextResponse.json({ success: true });
-    } catch (error) {
+    } catch {
         logEvent('error', 'trmnl.webhook.failed');
-        return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
 }

@@ -286,9 +286,12 @@ Each union branch keeps its own lookback and threshold. The outer range must cov
 | [Auth and account health](auth-and-account-health.apl) | 15 min | 2 h | Auth abuse, application health, account changes, connect tickets, carry-over, passkeys, code guessing, email delivery, Tesla disconnect and refresh by app |
 | [Cron heartbeat and daily email cap](heartbeat-and-email-cap.apl) | 60 min | 26 h | Missing scheduled jobs and daily sends |
 
-**Pending verification and activation.** The Service failures query includes a proposed
-Archive erasure blocked rule. Check that no matching events produce zero breaches and
-one simulated production failure produces one breach before updating the existing monitor.
+**Pending verification and activation.** Deploying the app does not update Axiom. Apply the
+reviewed query to the existing Service failures monitor after verification.
+Test blocked, overdue, check-failed and verified-late archive events individually,
+plus a missed support audit purge. Expect zero breaches with no matching events
+and one breach per isolated simulated production failure. After a rollback,
+check the actual purge history before treating a missed heartbeat as a missed purge.
 An interrupted deletion may emit no event. Continue reviewing outstanding erasure records
 by escalation deadline even when the monitor is quiet.
 
