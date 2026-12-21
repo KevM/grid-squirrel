@@ -511,6 +511,35 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
+  it('preserves the original hold and denies ordinary access when an incomplete replacement later identifies the same hardware', async () => {
+    const db = local.database;
+    const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
+    await db.query(`CREATE TABLE "Tariff" (site_id text, is_current boolean);
+      UPDATE "SiteMember" SET tesla_energy_site_id='20' WHERE site_id='s1'`);
+    try {
+      const repo = new BatteryHoldRepo();
+      const hold = await repo.createHold({ siteId: 's1', originalReserve: 20, targetReserve: 100,
+        parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
+      let identified = false;
+      const service = new SiteMembershipService({
+        getEnergySiteInfo: async () => (identified ? { id: 'hardware-1' } : {}) as EnergySiteInfo,
+      }, { ensureSite: async () => undefined });
+      const login = (offset: number) => service.syncLogin('u1',
+        [{ energy_site_id: 12 } as FleetProduct], new Date(Date.now() + offset));
+      await login(1000);
+      await login(2000);
+      identified = true;
+      await login(3000);
+      await login(4000);
+      expect((await new SiteRepo().getSiteIdsForTeslaIds(['20'])).length).toBe(0);
+      expect((await repo.getRestoreCandidates(hold.id)).includes('u1')).toBe(true);
+      expect((await repo.getActiveHoldForClaim('hardware-1'))?.id === hold.id).toBe(true);
+      expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='s1' AND user_id='u1'`)).rowCount).toBe(1);
+    } finally {
+      await db.query('DROP TABLE "Tariff"');
+    }
+  });
+
   it('rechecks a completed import with missing hardware and pauses only the newly matched home', async () => {
     const db = local.database;
     const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');

@@ -127,7 +127,9 @@ export class SiteMembershipService {
             }
             if (member.suspended && siteIds.delete(member.site_id)) onPaused?.();
             if (!listedIds.has(member.tesla_energy_site_id)) {
-                if (uncertainReplacement || (pausedReplacement && member.missing_hardware)) {
+                // A late hardware match must not cancel a live hold as a last-member removal.
+                // Keep the old mapping suspended without redirecting commands to the duplicate.
+                if (member.held_replacement || uncertainReplacement || (pausedReplacement && member.missing_hardware)) {
                     await this.sites.suspendMember(member.site_id, userId, member.tesla_energy_site_id, fetchedAt);
                     continue;
                 }
