@@ -109,7 +109,11 @@ For each remaining UTC window add expected first sends, accepted resends, accoun
 notices, beta and other traffic to current usage. Include today's forecast once
 in the month. Separately check peak request rate including rejected retries.
 Use an upper estimate covering the invitation burst. Record assumptions and
-remaining counts privately. Example drill with 60 daily and 2,150 monthly used:
+remaining counts privately. Budget the approved sign-in and
+[support routing test](incident-response.md#support-rehearsal) before sending. Include support
+replies if they share the allowance. When refreshing the snapshot, move accepted
+test sends out of remaining demand once included in usage. Keep uncertain sends
+in the forecast until reconciled. Example drill with 60 daily and 2,150 monthly used:
 
 | Remaining demand today / month | Projected remaining today / month | Decision |
 | --- | --- | --- |
