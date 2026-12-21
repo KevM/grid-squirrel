@@ -127,7 +127,7 @@ jobs:
       - name: Run repository script and status page tests
         working-directory: .
         run: |
-          node --test status-page/status.test.mjs scripts/recovery-rehearsal.test.mjs scripts/operational-retention.test.mjs .github/workflows/beta-aliases.test.mjs .github/workflows/dev-concurrency.test.mjs docs/operations/domain-cutover.test.mjs
+          node --test status-page/status.test.mjs scripts/recovery-rehearsal.test.mjs scripts/operational-retention.test.mjs .github/workflows/beta-aliases.test.mjs .github/workflows/dev-concurrency.test.mjs docs/operations/domain-cutover.test.mjs docs/operations/operations-tabletop.test.mjs
           node --experimental-vm-modules --test docs/operations/email-rehearsal.test.mjs
 
   test-suite:
