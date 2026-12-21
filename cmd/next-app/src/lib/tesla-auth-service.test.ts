@@ -13,7 +13,8 @@ import { TeslaClient, TeslaRegionError, type TeslaClientConfig } from './tesla-c
 import { DEFAULT_FLEET_BASE_URL } from './tesla-region';
 
 const mockSharedSyncLogin = vi.hoisted(() => vi.fn());
-vi.mock('./site-membership-service', () => ({
+vi.mock('./site-membership-service', async importOriginal => ({
+    ...await importOriginal<typeof import('./site-membership-service')>(),
     SiteMembershipService: class { syncLogin = mockSharedSyncLogin; },
 }));
 
@@ -27,7 +28,7 @@ describe('TeslaAuthService', () => {
     };
 
     const mockSiteRepo = {
-        assignSiteToUser: vi.fn(),
+        pausedSiteIds: vi.fn<(ids: string[]) => Promise<string[]>>(async () => []), assignSiteToUser: vi.fn(),
         removeSitesMissingFromTesla: vi.fn().mockResolvedValue([]),
     };
 
@@ -182,7 +183,10 @@ describe('TeslaAuthService', () => {
             const result = await service.handleTeslaCallback({ code: 'code', state: 'state', savedState: 'state',
                 savedNonce: 'nonce', callbackUrl: 'http://localhost/callback' });
             expect(result).toMatchObject({ status: 'success', siteIds: ['shared-home'] });
-            expect(mockSharedSyncLogin).toHaveBeenCalledWith('member', products, expect.any(Date));
+            expect(mockSharedSyncLogin.mock.calls[0]?.length).toBe(4);
+            expect(mockSharedSyncLogin.mock.calls[0]?.[0] === 'member').toBe(true);
+            expect(mockSharedSyncLogin.mock.calls[0]?.[1] === products).toBe(true);
+            expect(mockSharedSyncLogin.mock.calls[0]?.[2] instanceof Date).toBe(true);
             expect(mockSiteRepo.assignSiteToUser).not.toHaveBeenCalled();
             expect(mockSiteRepo.removeSitesMissingFromTesla).not.toHaveBeenCalled();
         } finally {
@@ -532,6 +536,19 @@ describe('TeslaAuthService', () => {
         afterEach(() => {
             vi.restoreAllMocks();
             vi.unstubAllEnvs();
+        });
+
+        it.each([false, true])('reports a pause even when site lookup fails (mixed: %s)', async mixed => {
+            mockImporter.ensureSite.mockRejectedValueOnce(new Error('site info unavailable'));
+            mockSiteRepo.pausedSiteIds.mockImplementationOnce(async ids => ids.filter(id => id === '10'));
+            const { result } = await signIn({
+                products: (mixed ? [10, 20] : [10]).map(energy_site_id => ({ energy_site_id, resource_type: 'battery' })),
+            });
+            expect(result.status).toBe('success');
+            if (result.status === 'success') {
+                expect(result.archivePending).toBe(true);
+                expect(result.siteIds).toEqual(mixed ? ['20'] : []);
+            }
         });
 
         it('logs why the product list could not be loaded', async () => {
@@ -2910,7 +2927,7 @@ describe('TeslaAuthService regional Fleet host', () => {
             getByTeslaSubject: vi.fn().mockResolvedValue(null),
             getByTeslaEmail: vi.fn().mockResolvedValue(null),
         };
-        const siteRepo = { assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn() };
+        const siteRepo = { pausedSiteIds: async () => [], assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn() };
         const teslaTokenRepo = { getLockedUserRefreshHandler: vi.fn() };
         const importerClients: TeslaClient[] = [];
         const importer = { ensureSite: vi.fn() };
@@ -2983,7 +3000,7 @@ describe('Tesla app of the login attempt', () => {
         getByTeslaSubject: vi.fn(),
         setFleetApiBaseUrl: vi.fn(),
     };
-    const mockSiteRepo = { assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn().mockResolvedValue([]) };
+    const mockSiteRepo = { pausedSiteIds: async () => [], assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn().mockResolvedValue([]) };
     const mockTeslaTokenRepo = { getLockedUserRefreshHandler: vi.fn() };
     const mockTeslaClient = { resolveRegion: vi.fn(), getBaseUrl: vi.fn(), getUserInfo: vi.fn(), getProducts: vi.fn() };
     let keypair!: { privateKey: string; publicKey: string };

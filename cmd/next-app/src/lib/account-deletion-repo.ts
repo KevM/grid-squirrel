@@ -153,17 +153,12 @@ export class AccountDeletionRepo {
                 [userId],
             );
             await client.query('DELETE FROM "SiteCalendarSubscription" WHERE created_by_user_id = $1', [userId]);
-            await client.query(
-                'DELETE FROM "SiteMember" WHERE user_id = $1',
-                [userId],
-            );
-
             const goneRes = await client.query<{ id: string }>(`
                 SELECT s.id FROM "Site" s
                 WHERE s.id = ANY($1::text[])
-                  AND NOT EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id)
+                  AND NOT EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id <> $2)
                 ORDER BY s.id
-            `, [allSiteIds]);
+            `, [allSiteIds, userId]);
             const deletedSiteIds = goneRes.rows.map(row => row.id);
             // A membership removal outside this lock protocol could invalidate a
             // handoff. Retry with a fresh safety check instead of skipping readback.
@@ -173,8 +168,14 @@ export class AccountDeletionRepo {
             const deletedSet = new Set(deletedSiteIds);
             const survivingSiteIds = allSiteIds.filter(id => !deletedSet.has(id));
 
+            // Capture current Tesla membership aliases before removing the last member.
+            if (deletedSiteIds.length > 0) await recordErasure(client, deletedSiteIds);
+            await client.query(
+                'DELETE FROM "SiteMember" WHERE user_id = $1',
+                [userId],
+            );
+
             if (deletedSiteIds.length > 0) {
-                await recordErasure(client, deletedSiteIds);
                 // EnergyDaySummary has NO ACTION keys to Tariff and TariffSchedule. Removing
                 // archives first removes the summaries, so the Site cascade cannot fail on
                 // them whichever order its triggers fire in.

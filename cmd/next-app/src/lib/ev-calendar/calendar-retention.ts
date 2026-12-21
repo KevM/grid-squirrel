@@ -10,12 +10,15 @@ export async function runCalendarRetention(db = pool, clock = () => Date.now()) 
     const repo = new EvCalendarRepo(db);
     const jobs = new SmartShiftJobsRepo(db);
     // Randomize the bounded batch so a failing home cannot block the queue.
+    let failed = 0;
     const due = await db.query<{ site_id: string }>(
         `SELECT site_id FROM "SiteCalendarTripForecast"
          WHERE end_at <= $1 GROUP BY site_id HAVING max(prune_retry_at) IS NULL OR max(prune_retry_at) <= $1 ORDER BY random() LIMIT 50`, [now],
-    );
+    ).catch(() => {
+        failed++;
+        return { rows: [] };
+    });
     let deleted = 0;
-    let failed = 0;
     let checked = 0;
     for (const { site_id } of due.rows) {
         if (clock() >= deadline) break;
@@ -24,20 +27,24 @@ export async function runCalendarRetention(db = pool, clock = () => Date.now()) 
             deleted += await repo.pruneFinishedTrips(site_id, now, async client =>
                 calendarCars(await jobs.list(site_id, client)).pruneCars);
         } catch {
-            // A failed home should not page the cron monitor every minute.
-            await db.query(`UPDATE "SiteCalendarTripForecast" SET prune_retry_at = $2::timestamptz + interval '15 minutes'
-                WHERE site_id = $1 AND end_at <= $2`, [site_id, now]);
             failed++;
+            // An unavailable retry marker leaves this home due on the next pass.
+            // Preserve the failure count and keep independent cleanup running.
+            await db.query(`UPDATE "SiteCalendarTripForecast" SET prune_retry_at = $2::timestamptz + interval '15 minutes'
+                WHERE site_id = $1 AND end_at <= $2`, [site_id, now]).catch(() => undefined);
         }
     }
     // These can outlive the last subscription. Neither requires an energy deduction.
-    const returns = await db.query(
-        'UPDATE "SiteLoadProfile" SET vehicle_unavailable_until = NULL WHERE vehicle_unavailable_until <= $1',
-        [now],
-    );
-    const legacy = await db.query(
-        `DELETE FROM "SiteProcessedCalendarTrip" WHERE ctid IN
-         (SELECT ctid FROM "SiteProcessedCalendarTrip" LIMIT 1000)`,
-    );
-    return { checked, deleted, failed, clearedReturns: returns.rowCount, legacyRemoved: legacy.rowCount };
+    const [returns, legacy] = await Promise.allSettled([
+        db.query('UPDATE "SiteLoadProfile" SET vehicle_unavailable_until = NULL WHERE vehicle_unavailable_until <= $1', [now]),
+        db.query(`DELETE FROM "SiteProcessedCalendarTrip" WHERE ctid IN
+            (SELECT ctid FROM "SiteProcessedCalendarTrip" LIMIT 1000)`),
+    ]);
+    if (returns.status === 'rejected') failed++;
+    if (legacy.status === 'rejected') failed++;
+    return {
+        checked, deleted, failed,
+        clearedReturns: returns.status === 'fulfilled' ? returns.value.rowCount : 0,
+        legacyRemoved: legacy.status === 'fulfilled' ? legacy.value.rowCount : 0,
+    };
 }

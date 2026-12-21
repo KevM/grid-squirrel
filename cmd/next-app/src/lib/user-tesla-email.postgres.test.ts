@@ -22,7 +22,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('User.tesla_email agai
     const params: TeslaCallbackParams = {
         code: 'code', state: 'state', savedState: 'state', savedNonce: 'nonce', callbackUrl: 'http://localhost/cb',
     };
-    const siteRepo = { assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn() };
+    const siteRepo = { pausedSiteIds: async () => [], assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn() };
     const importer = { ensureSite: vi.fn() };
 
     /** A verified Tesla login for `sub` whose profile email is `email`. */

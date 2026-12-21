@@ -25,6 +25,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
     struct Callback: Equatable {
         let code: String
         let attemptID: String
+        var hasPausedHome = false
         let state: String
     }
 
@@ -49,6 +50,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
     typealias SessionFactory = @MainActor (URL, String, @escaping SessionCompletion) -> any MobileAuthWebSession
 
     @Published private(set) var isAuthenticated: Bool
+    @Published var hasPausedHome = false
 
     /// Test-only: exposes whether a sign-in continuation is still pending.
     var pendingContinuationForTesting: Bool { pendingSignIn != nil }
@@ -68,6 +70,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
     /// completion may only touch the slot while it is still the owner.
     private struct PendingSignIn {
         let generation: Int
+        var hasPausedHome = false
         let continuation: CheckedContinuation<Void, Error>
     }
     private var pendingSignIn: PendingSignIn?
@@ -115,7 +118,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
             throw AuthError.invalidCallback
         }
 
-        let allowedNames: Set<String> = ["code", "attempt", "state", "error", "reason"]
+        let allowedNames: Set<String> = ["code", "attempt", "state", "error", "reason", "notice"]
         guard items.allSatisfy({ allowedNames.contains($0.name) }) else { throw AuthError.invalidCallback }
         var values: [String: String] = [:]
         for item in items {
@@ -127,6 +130,9 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
 
         guard let state = values["state"] else { throw AuthError.invalidCallback }
         guard state == expectedState else { throw AuthError.stateMismatch }
+        if let notice = values["notice"], notice != "archive_pending" || values["error"] != nil {
+            throw AuthError.invalidCallback
+        }
         if let error = values["error"] {
             throw Self.callbackError(error, reason: values["reason"])
         }
@@ -136,7 +142,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
               let attemptID = values["attempt"], UUID(uuidString: attemptID) != nil else {
             throw AuthError.invalidCallback
         }
-        return Callback(code: code, attemptID: attemptID, state: state)
+        return Callback(code: code, attemptID: attemptID, hasPausedHome: values["notice"] != nil, state: state)
     }
 
     func signIn() async throws {
@@ -229,6 +235,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
     /// Revoke ownership before any suspension or web-session cancellation callback.
     private func endLocalSession() {
         sessionEpoch += 1
+        hasPausedHome = false
         // A response that still arrives is dropped unstored (see applySessionExchange).
         exchangeTask?.cancel()
         exchangeTask = nil
@@ -247,10 +254,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
     }
 
     private func finishAuthentication(callbackURL: URL?, error: Error?, generation: Int) {
-        // `generation` is the attempt this session was started for, not "the current
-        // attempt". A completion belonging to a superseded attempt is dropped whole: it
-        // must not clear the newer attempt's `webSession`/`activeAttempt`, and it must not
-        // apply its own result to the newer attempt's continuation.
+        // Drop superseded callbacks before clearing the newer attempt or resuming its continuation.
         guard let pending = pendingSignIn, pending.generation == generation else { return }
         guard let material = activeAttempt else {
             // Unreachable while the slot and the material are cleared together, but resuming
@@ -283,6 +287,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
     ) {
         do {
             let callback = try Self.parseCallback(callbackURL, expectedState: material.state)
+            pendingSignIn?.hasPausedHome = callback.hasPausedHome
             let exchange = MobileSessionExchange(
                 attemptId: callback.attemptID,
                 code: callback.code,
@@ -338,6 +343,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
         switch result {
         case .success(let credential):
             api.store(credential)
+            hasPausedHome = pendingSignIn?.hasPausedHome == true
             completeSignIn(generation: generation, continuation, with: .success(()))
             isAuthenticated = true
         case .failure(let error):
@@ -370,7 +376,8 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
         components.path = "/login"
         components.queryItems = [
             URLQueryItem(name: "mobile_challenge", value: material.challenge),
-            URLQueryItem(name: "mobile_state", value: material.state)
+            URLQueryItem(name: "mobile_state", value: material.state),
+            URLQueryItem(name: "archive_notice", value: "1")
         ]
         if let connectTicket {
             components.queryItems?.append(URLQueryItem(name: "connect_ticket", value: connectTicket))

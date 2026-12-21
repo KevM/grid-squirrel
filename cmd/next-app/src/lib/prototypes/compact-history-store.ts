@@ -585,20 +585,58 @@ export class CompactHistoryStore implements HistorySnapshotStore {
         }
     }
 
-    /**
-     * Records an object no row references so the tombstone sweep deletes it. When the site no
-     * longer exists (deleted while the object was uploading) the tombstone is `delete_now` and
-     * this returns true, so the caller can remove the object right away.
-     */
-    async tombstoneObject(bucket: string, objectKey: string, siteId: string): Promise<boolean> {
-        const {rows} = await this.pool.query<{delete_now:boolean}>(
-            `INSERT INTO "ArchiveObjectTombstone" (bucket,object_key,delete_now)
-             VALUES ($1,$2,NOT EXISTS (SELECT 1 FROM "Site" WHERE id=$3))
-             ON CONFLICT (bucket,object_key) DO UPDATE
-                SET delete_now = "ArchiveObjectTombstone".delete_now OR EXCLUDED.delete_now
-             RETURNING delete_now`,
-            [bucket, objectKey, siteId]);
-        return rows[0]?.delete_now === true;
+    /** Account deletion must see the completed upload in its final prefix scan. */
+    async withLiveArchiveSite(siteId: string, days: MonthArchiveDay[], bucket: string, plainKey: string,
+        upload: (queued: boolean) => Promise<void>): Promise<void> {
+        const client = await this.pool.connect();
+        try {
+            await client.query('BEGIN');
+            const live = await client.query('SELECT 1 FROM "Site" WHERE id=$1 FOR KEY SHARE', [siteId]);
+            if (!live.rowCount) throw new Error('Archive home no longer available');
+            // A verified deletion can free this Tesla ID between packing and locking.
+            // Newly imported days have fresh revision UUIDs even for identical samples.
+            const matching = await client.query(`
+                SELECT 1 FROM "EnergyDayArchive" a
+                JOIN unnest($2::timestamptz[], $3::uuid[]) AS packed(day_start, revision)
+                  USING (day_start, revision)
+                WHERE a.site_id = $1`, [siteId, days.map(d => d.dayStart), days.map(d => d.revision)]);
+            if (matching.rowCount !== days.length) throw new ArchiveBusyError(siteId);
+            // Serialize the missing-site check in late cleanup with plain key reuse.
+            await this.lockArchiveKey(client, bucket, plainKey);
+            const queued = await client.query(
+                'SELECT 1 FROM "ArchiveObjectTombstone" WHERE bucket=$1 AND object_key=$2', [bucket, plainKey]);
+            await upload(!!queued.rowCount);
+            await client.query('COMMIT');
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    private async lockArchiveKey(client: PoolClient, bucket: string, key: string) {
+        await client.query("SELECT pg_advisory_xact_lock(hashtext('archive-upload'), hashtext($1))", [bucket + '/' + key]);
+    }
+
+    async tombstoneObject(bucket: string, objectKey: string, siteId: string): Promise<void> {
+        const client = await this.pool.connect();
+        try {
+            await client.query('BEGIN');
+            await this.lockArchiveKey(client, bucket, objectKey);
+            await client.query(
+                `INSERT INTO "ArchiveObjectTombstone" (bucket,object_key,delete_now)
+                 VALUES ($1,$2,NOT EXISTS (SELECT 1 FROM "Site" WHERE id=$3 FOR KEY SHARE))
+                 ON CONFLICT (bucket,object_key) DO UPDATE
+                    SET delete_now = "ArchiveObjectTombstone".delete_now OR EXCLUDED.delete_now`,
+                [bucket, objectKey, siteId]);
+            await client.query('COMMIT');
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 
     private async readArchivedDays<T>(

@@ -1,3 +1,4 @@
+import { sameSitePath } from '@/lib/safe-path';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PageShell } from '@/components/ui/PageShell';
@@ -16,6 +17,7 @@ export const metadata: Metadata = { title: `No Powerwall Access | ${BRAND_NAME}`
 async function resolveOAuthCancelUrl(callback: string | undefined): Promise<{
     retryHref: string;
     cancelHref: string | null;
+    continueHref?: string;
 } | null> {
     if (!callback || !callback.startsWith('/oauth/authorize?')) {
         return null;
@@ -42,7 +44,7 @@ async function resolveOAuthCancelUrl(callback: string | undefined): Promise<{
         const cancelTarget = new URL(checkedUri.uri);
         cancelTarget.searchParams.set('error', 'access_denied');
         if (state) cancelTarget.searchParams.set('state', state);
-        return { retryHref, cancelHref: cancelTarget.href };
+        return { retryHref, cancelHref: cancelTarget.href, continueHref: callback };
     } catch {
         return { retryHref, cancelHref: null };
     }
@@ -54,9 +56,10 @@ export default async function NoSitesPage({
     searchParams: Promise<{ reason?: string; callback?: string }>;
 }) {
     const { reason, callback } = await searchParams;
-    const oauthActions = await resolveOAuthCancelUrl(callback);
+    const oauthActions = await resolveOAuthCancelUrl(sameSitePath(callback) ?? undefined);
     // A signed-in visitor with the accounts switch on is connecting another Tesla account, not signing in.
-    const connectsDifferentAccount = accountsSignInEnabled() && (await getCurrentUser()) !== null;
+    const signedIn = (accountsSignInEnabled() || reason === 'archive-pending') && (await getCurrentUser()) !== null;
+    const connectsDifferentAccount = accountsSignInEnabled() && signedIn;
     // After an AI-app sign-in, sign-out returns the visitor to that sign-in, so the app flow can resume.
     const signInCallback = oauthActions && callback ? `/sign-in?callback=${encodeURIComponent(callback)}` : undefined;
     // That account is never empty, so a second Tesla connect could only end in a refusal: offer sign-out and delete.
@@ -78,6 +81,20 @@ export default async function NoSitesPage({
         </a>
     ) : null;
     const otherTeslaLinkText = 'Sign in with another Tesla account';
+
+    if (reason === 'archive-pending') {
+        return (
+            <PageShell maxWidth="lg">
+                <PageHeader title="Home connection paused" titleTag="h1" />
+                <P>We’re still deleting the previous energy history for a Tesla home. Try connecting again later, after deletion is verified. Other connected homes are still available.</P>
+                <Link tabIndex={0} href={oauthActions?.retryHref ?? '/login'} prefetch={false} className="text-primary underline">Try connecting again</Link>
+                {signedIn && <Link tabIndex={0} href={oauthActions?.continueHref ?? '/'} prefetch={false} className="text-primary underline">
+                    {oauthActions?.continueHref ? 'Continue authorization' : 'Continue to Grid Squirrel'}
+                </Link>}
+                {cancelLink}
+            </PageShell>
+        );
+    }
 
     // A brand-new Tesla account with no energy products is never stored, so it
     // has no session; say so plainly instead of "no longer has access".
