@@ -125,7 +125,14 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(command)
-        let data = try await perform(request)
+        let (body, http) = try await send(request)
+        // The start guard rejects before dispatch. Other 5xx responses leave the command outcome uncertain.
+        if case .park = command, http.statusCode == 503,
+           let failure = try? JSONDecoder().decode(ErrorResponse.self, from: body),
+           failure.error == "battery_saver_starts_paused" {
+            throw PWUsageAPIError.requestRejected(statusCode: http.statusCode, message: failure.error)
+        }
+        let data = try check(http, data: body)
         do {
             return try MobileContractDecoder.make().decode(BatteryHoldCommandResult.self, from: data)
                 .validating(siteID: siteID, command: command)

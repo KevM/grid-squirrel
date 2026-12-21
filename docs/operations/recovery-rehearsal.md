@@ -132,3 +132,56 @@ and measure elapsed time through acceptance.
 
 Report data loss and elapsed time separately. Keep the exercise on hold if any
 service misses a target, evidence is incomplete or a safety gate fails.
+
+## 2026-12-21 synthetic restore — pilot on hold
+
+Local origin/main at `a3c07dd1be9ff38021976fbd8254945f5944989a`.
+One operator ran a disposable drill without independent acceptance. No live
+services participated. All timestamps below are UTC on December 21.
+
+- 43/43 offline model tests and 5/5 isolated restore cases passed with zero
+  skips. The latter covered populated-target refusal, ZIP, legacy directory,
+  rollback and bad inputs. Temporary copies used Node 26.15.1's test runner
+  and boolean checks in place of Vitest. A local launcher ran the TypeScript
+  verifier directly with Node. The restore script itself was unchanged.
+- A temporary driver used PostgreSQL 18.7 with TCP disabled and a private
+  socket. It recorded the source fixture transaction's commit at 12:51:24.740,
+  dumped schema and data locally, then changed the mock reserve from 80% to
+  65%. It saved the mock readback separately and destroyed the source.
+- Disruption, detection and freeze were simultaneous at 12:51:24.995.
+  The dump was already local. Cold provisioning and a target identity check
+  preceded restore at 12:51:25.558–12:51:25.670 (112 ms). At 12:51:25.689
+  the two joined history rows, total, next sequence value and old reserve
+  matched expectations.
+- The mock blocked a fresh read on the unreconciled image. By 12:51:25.733
+  it had applied one account deletion with dependent cleanup, one grant
+  revocation, one membership removal and one session invalidation, preserving
+  the owner's access. It retired three commands and four jobs, including one
+  later item each, checked seven synthetic switch values and updated only
+  the local reserve copy from the mock readback.
+- By 12:51:25.804 a new Node process had reloaded the reconciled image,
+  rejected 14 delayed deliveries (two per retired ID) and performed one
+  permitted read. Zero replay writes. A materialized sum rebuilt from the
+  two verified rows by 12:51:25.815. Both clusters and temporary files were
+  removed.
+
+| Service | Synthetic gap / target | Elapsed to local check / target |
+| --- | --- | --- |
+| Active Battery Saver | 255 ms / 5 min, one missed reserve change | 809 ms / 30 min |
+| Accounts and permissions | 255 ms / 1 h, four access events reapplied | 809 ms / 4 h |
+| Settings, rates and jobs | 255 ms / 1 h, queue and controls only | 809 ms / 4 h |
+| Historical readings | 255 ms / 24 h, two local rows | 694 ms / 48 h |
+| Reports and forecasts | Aggregate rebuilt, forecast untested | 820 ms / 48 h for aggregate only |
+
+The gap uses the shared fixture commit and disruption timestamps. Elapsed
+times exclude independent review. These are component timings on a tiny
+fixture, with access and queue state stored as JSON. The test supplied the
+decisions and checked mock delivery permissions. It did not exercise real
+authorization, lease expiry, scheduler catch-up or provider commands.
+
+Operations still needs authorization and independent review for actual PITR
+coverage, retention, acquisition and a representative isolated restore with
+managed roles, policies, migrations and external history. Verify through-freeze
+inventory, access denials, reserve ownership and newer intent, worker and
+control behavior, and full rebuilds before recording service acceptance.
+No pilot gate closes on these timings.

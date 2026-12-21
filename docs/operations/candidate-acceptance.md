@@ -59,6 +59,39 @@ operator passed. Substituting only the two pinned lower SQL files in a disposabl
 all six. The four Node suites passed 60 tests on the baseline. These are local observations only.
 No application suite, complete schema upgrade, provider delivery or recovery time is inferred.
 
+### December 21 offline run through #695
+
+**HOLD.** Local `origin/main` was `629ccd33291fe27ec85fb9e94a2407fa835a4cae`.
+This supersedes the #694 run for these checks only. No release freeze or compatible fallback
+was identified. The results below use synthetic data and mocked services.
+
+| Check | Observed result |
+| --- | --- |
+| Focused SQL | 9/9 checks each on fresh and original #687 upgrade fixtures, including customer and operator reactivation and retired handoffs. |
+| Full SQL | 165 migrations and isolated scrub passed in clean order and with `scripts/test-dev-migrations.sh --production-order`. Separate full replays started with original #687 `e3acd95e` (155 + 10), merged #684 `15665221` (154 + 11) and merged #687 `b7f01d31` (162 + 3). Each passed through scrub. |
+| Deployment safeguards | 9/9 production migration checks passed, including rejection of an older inventory after newer SQL. |
+| Domain, mail, recovery and operational retention | 71/71 across the four Node suites above. These exercise simulated outcomes only. |
+| Web | 1,183/1,183 in 97 selected files, zero skipped. Includes 307 cases in 16 PostgreSQL files, among them 48 account deletion, 85 membership, 28 calendar and 15 emergency rehearsal cases. Also covered email, passkeys, account linking, session revocation, support consent, shared homes, integrations, archive retries and retention. |
+| iOS core | 39/39 across AuthGate, OfflineAccess, OneTimeCode, WebAuthnJSON and HistoryAccess on macOS. |
+
+For each historical replay, use the isolated migration harness bootstrap with inert cron and
+Vault substitutes. Apply the historical SQL in version order, then append only absent versions
+from the candidate in order. Preserve the original #687 contents at `20261220183000` and
+`20261220183004`. The focused probe separately checks the forward repair. Successful application
+does not establish deployed ledger contents or recover consent lost before the triggers existed.
+
+The web run used a temporary source copy, local dependencies, disabled Vite environment file loading,
+a throwing stub behind the retry test's configuration mock, blocked IP egress and three private
+socket-only clusters. The older-client calendar case required a local prebuilt Wasm module.
+Repeat with freshly built Wasm and the complete lint, build and test suites at freeze.
+
+D1 remains open. The legacy SQL pause and restoration cases and migration inventory rejection
+do not establish a safe application downgrade. On an owner-approved isolated target, repeat B4–B5
+on candidate, named fallback and candidate again. Verify an uncertain re-invite through sharing
+rollback, both hosts, old clients, retained integrations and scheduler compatibility. Keep B1–B3
+signed-in and physical-device checks, timed erasure and purge observations, measured recovery,
+independent review and owner decisions open. Repeat affected rows on any change.
+
 ## P0 · Before authorizing cutover
 
 | Case | Source or existing test lead | Required candidate evidence | Outstanding owner gate |

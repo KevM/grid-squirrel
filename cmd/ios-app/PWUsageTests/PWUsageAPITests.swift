@@ -181,6 +181,35 @@ final class PWUsageAPITests {
         }
     }
 
+    @Test("Only a paused Battery Saver start gets a specific service unavailable error")
+    func batterySaverStartPause() async {
+        let start = BatteryHoldCommand.park(.init(mode: .auto))
+        let pause = "battery_saver_starts_paused"
+        StubURLProtocol.requestHandler = { request in
+            (try Self.response(request, status: 503), Data(#"{"error":"battery_saver_starts_paused"}"#.utf8))
+        }
+        await #expect(throws: PWUsageAPIError.requestRejected(statusCode: 503, message: pause)) {
+            _ = try await api.sendBatteryHoldCommand(siteID: "site-1", command: start)
+        }
+        await #expect(throws: PWUsageAPIError.recoverableServerError(statusCode: 503)) {
+            _ = try await api.sendBatteryHoldCommand(siteID: "site-1", command: .restore)
+        }
+        StubURLProtocol.requestHandler = { request in
+            (try Self.response(request, status: 500), Data(#"{"error":"battery_saver_starts_paused"}"#.utf8))
+        }
+        await #expect(throws: PWUsageAPIError.recoverableServerError(statusCode: 500)) {
+            _ = try await api.sendBatteryHoldCommand(siteID: "site-1", command: start)
+        }
+        for body in [#"{"error":"unavailable"}"#, "Bad gateway"] {
+            StubURLProtocol.requestHandler = { request in
+                (try Self.response(request, status: 503), Data(body.utf8))
+            }
+            await #expect(throws: PWUsageAPIError.recoverableServerError(statusCode: 503)) {
+                _ = try await api.sendBatteryHoldCommand(siteID: "site-1", command: start)
+            }
+        }
+    }
+
     @Test("Battery command permission errors remain actionable")
     func batteryHoldPermissionError() async {
         StubURLProtocol.requestHandler = { request in
