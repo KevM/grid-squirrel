@@ -67,7 +67,7 @@ export async function reconcileDueMemberships(deadlineMs: number): Promise<{ che
                   JOIN "User" survivor ON survivor.id = other.user_id
                   WHERE (other_site.id = m.site_id
                          OR (s.tesla_hardware_id IS NOT NULL AND other_site.tesla_hardware_id = s.tesla_hardware_id))
-                    AND other.user_id <> m.user_id
+                    AND other.user_id <> m.user_id AND other.access_suspended_at IS NULL
                     AND other.last_seen_in_tesla_at >= now() - interval '2 days'
                     AND survivor.is_active = true AND NULLIF(survivor.refresh_token, '') IS NOT NULL
                     AND survivor.auth_status IS DISTINCT FROM 'revoked'

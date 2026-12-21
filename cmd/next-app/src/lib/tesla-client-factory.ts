@@ -70,7 +70,7 @@ export async function createTeslaClientForSiteMember(
 export async function createMemberCommandClient(
     siteId: string, userId: string, options?: TeslaClientFactoryOptions,
 ): Promise<TeslaClient | null> {
-    const member = await new UserRepo().getTokensForSiteMember(siteId, userId);
+    const member = await new UserRepo().getTokensForSiteMember(siteId, userId, true);
     if (!member?.tesla_energy_site_id || !member.refresh_token || member.is_active !== true ||
         requiresTeslaReconnect(member)) return null;
     return createPinnedMemberClient(siteId, userId, member, options, member.tesla_energy_site_id);
@@ -90,7 +90,10 @@ function createPinnedMemberClient(
     return new TeslaClient({
         accessToken: tokens.access_token || 'expired',
         beforeRequest: async () => {
-            const current = await new UserRepo().getTokensForSiteMember(siteId, userId);
+            const users = new UserRepo();
+            const current = commandSiteId
+                ? await users.getTokensForSiteMember(siteId, userId, true)
+                : await users.getTokensForSiteMember(siteId, userId);
             if (commandSiteId && (current?.tesla_energy_site_id !== commandSiteId ||
                 current.is_active !== true || !current.refresh_token)) throw new TeslaConnectionRequiredError();
             if (!current?.tesla_energy_site_id) throw new Error(`Tesla site mapping missing for ${siteId}`);

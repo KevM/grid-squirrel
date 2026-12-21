@@ -261,6 +261,33 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
+  it.each(['legacy', 'shared'])('preserves uncertain ownership with incomplete hardware in %s mode', async mode => {
+    const db = local.database;
+    const sites = new SiteRepo();
+    vi.stubEnv('SITE_MEMBERSHIP_ENABLED', String(mode === 'shared'));
+    try {
+      await db.query(`UPDATE "Site" SET tesla_hardware_id=NULL WHERE id='s1';
+        INSERT INTO "ArchiveErasure" (site_id, hardware_digest, key_prefix, objects)
+        VALUES ('10', sha256(convert_to('replacement','UTF8')), '', '[]')`);
+      const observed = new Date(Date.now() + 1000);
+      if (mode === 'legacy') {
+        await sites.removeSitesMissingFromTesla('u1', ['10'], observed);
+      } else {
+        const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
+        const service = new SiteMembershipService({ getEnergySiteInfo: async () => ({ id: 'replacement' } as EnergySiteInfo) },
+          { ensureSite: async () => undefined });
+        await service.syncLogin('u1', [{ energy_site_id: 10 } as FleetProduct], observed);
+      }
+      expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='s1' AND access_suspended_at IS NOT NULL`)).rowCount).toBe(1);
+      expect((await sites.getSiteSummariesForUser('u1')).length).toBe(0);
+      await sites.removeSitesMissingFromTesla('u1', ['s1'], new Date(+observed + 1000));
+      expect((await sites.getSiteSummariesForUser('u1')).length).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
+      await db.query('TRUNCATE "ArchiveErasure"');
+    }
+  });
+
   it('preserves a legacy owner and connection when a paused Powerwall is re-invited', async () => {
     const db = local.database;
     const sites = new SiteRepo();
@@ -337,6 +364,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       expect(await login([10], 60000)).toEqual([]);
       expect(await visible('u1')).toBe(false);
       expect(await visible('u2')).toBe(true);
+      expect((await db.query(`SELECT 1 FROM "Site" WHERE id='s1' AND tesla_connection_user_id='u2'`)).rowCount).toBe(1);
       expect(await sites.getSiteIdsForTeslaIds(['20'])).toEqual([]);
       expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE user_id='u1' AND site_id='s1'`)).rowCount).toBe(1);
       expect(await login([20], 0)).toEqual([]);

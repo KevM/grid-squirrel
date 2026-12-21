@@ -180,6 +180,8 @@ export class SiteRepo {
                 LEFT JOIN "User" old ON old.id = s.tesla_connection_user_id
                 WHERE ($1::text IS NULL OR s.id = $1) AND (
                     s.tesla_connection_user_id IS NULL OR old.id IS NULL
+                    OR EXISTS (SELECT 1 FROM "SiteMember" held WHERE held.site_id=s.id
+                        AND held.user_id=old.id AND held.access_suspended_at IS NOT NULL)
                     OR old.is_active IS NOT TRUE OR old.refresh_token IS NULL
                     OR old.refresh_token = '' OR old.auth_status = 'revoked'
                     OR old.tesla_refresh_state IN ('uncertain', 'reconnect_required')
@@ -189,7 +191,7 @@ export class SiteRepo {
                 CROSS JOIN LATERAL (
                     SELECT m.user_id FROM "SiteMember" m
                     JOIN "User" u ON u.id = m.user_id
-                    WHERE m.site_id = state.id
+                    WHERE m.site_id = state.id AND m.access_suspended_at IS NULL
                       AND u.is_active = true AND NULLIF(u.refresh_token, '') IS NOT NULL
                       AND u.auth_status IS DISTINCT FROM 'revoked'
                       AND u.tesla_refresh_state IS DISTINCT FROM 'uncertain'
@@ -226,6 +228,7 @@ export class SiteRepo {
             WHERE site_id = $1 AND user_id = $2 AND tesla_energy_site_id = $3
               AND last_seen_in_tesla_at < $4 AND (access_suspended_at IS NULL OR access_suspended_at < $4)`,
         [siteId, userId, teslaId, observed]);
+        await this.repairConnection(siteId);
     }
 
     /** Record a successful product-list observation without moving an ID changed by another login. */
@@ -284,7 +287,7 @@ export class SiteRepo {
                                AND other_site.tesla_hardware_id = self.tesla_hardware_id)
                        JOIN "SiteMember" other ON other.site_id = other_site.id
                        JOIN "User" survivor ON survivor.id = other.user_id
-                       WHERE self.id = $1 AND other.user_id <> $2
+                       WHERE self.id = $1 AND other.user_id <> $2 AND other.access_suspended_at IS NULL
                          AND other.last_seen_in_tesla_at >= now() - interval '2 days'
                          AND survivor.is_active = true AND NULLIF(survivor.refresh_token, '') IS NOT NULL
                          AND survivor.auth_status IS DISTINCT FROM 'revoked'
@@ -713,11 +716,29 @@ export class SiteRepo {
     /** A successful product list is the authority for the pre-sharing owner rows. */
     async removeSitesMissingFromTesla(userId: string, listedTeslaIds: string[], fetchedAt: Date): Promise<string[]> {
         const { rows } = await pool.query<{ site_id: string }>(`
-            WITH removed AS (
+            WITH candidates AS MATERIALIZED (
+                SELECT m.site_id, m.tesla_energy_site_id,
+                    EXISTS (SELECT 1 FROM unnest($2::text[]) listed(id)
+                        JOIN "ArchiveErasure" e ON e.verified_at IS NULL AND
+                            (listed.id = e.site_id OR sha256(convert_to(listed.id, 'UTF8')) = ANY(e.alias_digests))
+                        WHERE e.hardware_digest IS NULL OR NOT COALESCE(s.tesla_hardware_id ~ '[^[:space:]]', false)
+                    ) AS uncertain
+                FROM "SiteMember" m JOIN "Site" s ON s.id = m.site_id
+                WHERE m.user_id = $1 AND m.site_id NOT IN (${PAUSED_SITE_IDS})
+            ), reconciled AS (
+                UPDATE "SiteMember" m SET access_suspended_at =
+                    CASE WHEN m.tesla_energy_site_id = ANY($2::text[]) THEN NULL ELSE $3::timestamptz END
+                FROM candidates c WHERE m.site_id=c.site_id AND m.user_id=$1
+                  AND m.tesla_energy_site_id=c.tesla_energy_site_id
+                  AND (c.uncertain OR (m.access_suspended_at IS NOT NULL AND m.tesla_energy_site_id = ANY($2::text[])))
+                  AND (m.access_suspended_at IS NULL OR m.access_suspended_at < $3)
+                  AND (m.last_seen_in_tesla_at < $3 OR m.tesla_energy_site_id = ANY($2::text[]))
+            ), removed AS (
                 DELETE FROM "SiteMember"
                 WHERE user_id = $1
-                  AND site_id NOT IN (${PAUSED_SITE_IDS})
+                  AND (site_id, tesla_energy_site_id) IN (SELECT site_id, tesla_energy_site_id FROM candidates WHERE NOT uncertain)
                   AND NOT (tesla_energy_site_id = ANY($2::text[]))
+                  AND (access_suspended_at IS NULL OR access_suspended_at < $3)
                   AND last_seen_in_tesla_at < $3
                 RETURNING site_id
             )

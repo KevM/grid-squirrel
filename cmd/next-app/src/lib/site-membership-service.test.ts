@@ -134,6 +134,15 @@ describe('SiteMembershipService login reconciliation', () => {
         expect(sites.removeMemberIfMissing).not.toHaveBeenCalled();
     });
 
+    it('suspends rather than deleting a missing mapping on a late pause', async () => {
+        members.membersForUser.mockResolvedValue([{ site_id: 'old', tesla_energy_site_id: '10' }]);
+        client.getEnergySiteInfo.mockResolvedValue({});
+        members.commitDecision.mockRejectedValue({ code: 'GS001' });
+        await service().syncLogin('user', [product(25)], fetchedAt);
+        expect(sites.suspendMember).toHaveBeenCalledTimes(1);
+        expect(sites.removeMemberIfMissing).not.toHaveBeenCalled();
+    });
+
     it('joins only after an existing member’s own product list confirms their mapping', async () => {
         const member = { site_id: 'home', user_id: 'owner', tesla_energy_site_id: '10',
             is_active: true, refresh_token: 'r', auth_status: 'active', tesla_refresh_state: 'ready' };

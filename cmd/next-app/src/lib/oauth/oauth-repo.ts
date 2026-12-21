@@ -536,7 +536,7 @@ export async function authenticateGrantToken(
            WHERE gs.grant_id = $1 AND gs.site_id NOT IN (${PAUSED_SITE_IDS})`
         : `SELECT gs.site_id
            FROM "OAuthGrantSite" gs
-           INNER JOIN "Site" s ON s.id = gs.site_id AND s.user_id = $2
+           INNER JOIN "Site" s ON s.id = gs.site_id AND s.user_id = $2 AND NOT EXISTS (SELECT 1 FROM "SiteMember" blocked WHERE blocked.site_id = gs.site_id AND blocked.user_id = $2 AND blocked.access_suspended_at IS NOT NULL)
            WHERE gs.grant_id = $1 AND gs.site_id NOT IN (${PAUSED_SITE_IDS})`;
 
     const siteRes = await pool.query<{ site_id: string }>(siteSql, [grant.grant_id, grant.user_id]);

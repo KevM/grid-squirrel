@@ -126,6 +126,9 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('integration tokens as
         } finally {
             await local.client.query('TRUNCATE "ArchiveErasure"');
         }
+        await local.client.query(`INSERT INTO "SiteMember" (site_id,user_id,access_suspended_at) VALUES ('site-1','user-1',now())`);
+        expect(await read() === null).toBe(true);
+        await local.client.query('UPDATE "SiteMember" SET access_suspended_at=NULL');
         expect(await read() !== null).toBe(true);
     });
 
