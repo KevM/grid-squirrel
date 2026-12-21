@@ -157,9 +157,8 @@ jobs:
           PWUSAGE_PREFER_MINIMUM_IOS: ${{ github.ref != 'refs/heads/main' && '1' || '0' }}
           PWUSAGE_DERIVED_DATA: /tmp/pwusage-derived-data
           PWUSAGE_TEST_TIMEOUT_SECONDS: 1800
-          # Start boot only after cache extraction. Cold boot can starve tar and git on 3 cores.
-          # The simulator boots while the tests build, under this separate limit. Cold boots on a
-          # busy runner have taken over ten minutes.
+          # Keep cold simulator startup out of incremental package resolution.
+          PWUSAGE_BOOT_AFTER_BUILD: ${{ steps.build-cache.outputs.cache-matched-key && '1' || '0' }}
           PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS: 900
         run: ./run-tests.sh
 

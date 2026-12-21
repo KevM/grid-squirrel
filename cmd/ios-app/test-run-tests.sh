@@ -89,7 +89,7 @@ chmod +x "$fixture_dir/bin/"*
 export PATH="$fixture_dir/bin:$PATH"
 export PWUSAGE_TEST_CALLS="$fixture_dir/calls"
 export PWUSAGE_TEST_ARGS="$fixture_dir/args"
-unset PWUSAGE_PREFER_MINIMUM_IOS PWUSAGE_SIMULATOR_ID PWUSAGE_DERIVED_DATA PWUSAGE_TEST_TIMEOUT_SECONDS PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS
+unset PWUSAGE_BOOT_AFTER_BUILD PWUSAGE_PREFER_MINIMUM_IOS PWUSAGE_SIMULATOR_ID PWUSAGE_DERIVED_DATA PWUSAGE_TEST_TIMEOUT_SECONDS PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS
 
 "$script_dir/run-tests.sh"
 grep -qE '^generated$' "$PWUSAGE_TEST_CALLS"
@@ -118,6 +118,18 @@ expect_failure() {
   [[ "$status" == "$expected" ]] || { cat "$fixture_dir/output"; echo "Expected exit $expected, got $status" >&2; exit 1; }
   grep -q "$pattern" "$fixture_dir/output" || { cat "$fixture_dir/output"; echo "Expected output matching: $pattern" >&2; exit 1; }
 }
+
+# With restored products, package resolution and compilation finish before boot.
+: > "$PWUSAGE_TEST_CALLS"
+PWUSAGE_BOOT_AFTER_BUILD=1 "$script_dir/run-tests.sh"
+[[ "$(grep -E '^(boot|xcodebuild):' "$PWUSAGE_TEST_CALLS" | tr '\n' ' ')" == 'xcodebuild:build-for-testing boot:TEST-UDID -b xcodebuild:test-without-building ' ]] || {
+  cat "$PWUSAGE_TEST_CALLS"; echo 'Expected build, boot, then tests' >&2; exit 1; }
+: > "$PWUSAGE_TEST_CALLS"
+PWUSAGE_BOOT_AFTER_BUILD=1 PWUSAGE_TEST_BUILD_FAIL=1 expect_failure 65 'BUILD FAILED' --
+if grep -q '^boot:' "$PWUSAGE_TEST_CALLS"; then
+  echo 'Failed cached build started the simulator' >&2
+  exit 1
+fi
 
 # Simulator selection: newest iOS runtime at or above the deployment target wins,
 # preferring a booted device within it.

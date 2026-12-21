@@ -193,18 +193,20 @@ xcodebuild_args=(
   ${mode_build_settings[@]+"${mode_build_settings[@]}"}
 )
 
-# The simulator boots in the background while the tests build. Booting first and building after
-# used to cost one to two minutes of boot on every CI run, and a just-booted simulator on a hosted Mac
-# can take minutes more to settle before it launches anything; the build now covers both. The boot
-# keeps its own limit, separate from the build and test limit.
+# Cold builds can hide simulator startup. For incremental builds, let Xcode
+# resolve packages and finish compilation before CoreSimulator competes for CPU.
 boot_pid=""
 boot_log="$artifacts_dir/simulator-boot.log"
-if [[ "$mode" != build ]]; then
+start_simulator_boot() {
   echo "Booting simulator $simulator_id in the background (limit: ${boot_timeout_seconds}s)"
   boot_started=$SECONDS
   run_with_timeout 'Simulator boot' "$boot_timeout_seconds" xcrun simctl bootstatus "$simulator_id" -b \
     > "$boot_log" 2>&1 &
   boot_pid=$!
+}
+
+if [[ "$mode" != build && "${PWUSAGE_BOOT_AFTER_BUILD:-0}" != 1 ]]; then
+  start_simulator_boot
 fi
 
 # One limit covers the build and the test run together.
@@ -214,6 +216,10 @@ set +e
 run_with_timeout 'iOS build' "$timeout_seconds" xcodebuild "${xcodebuild_args[@]}" build-for-testing
 status=$?
 set -e
+
+if [[ "$status" -eq 0 && "$mode" != build && -z "$boot_pid" ]]; then
+  start_simulator_boot
+fi
 
 if [[ -n "$boot_pid" ]]; then
   if [[ "$status" -ne 0 ]]; then
