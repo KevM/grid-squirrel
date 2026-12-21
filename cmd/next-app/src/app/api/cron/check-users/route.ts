@@ -34,10 +34,24 @@ async function handleGET(request: NextRequest) {
         const deadline = shared ? Date.now() + 50_000 : Infinity;
         // Run before account verification can consume the daily time budget.
         try {
-            const { overdue } = await purgeSupportAudits(pool);
+            const { overdue, missed } = await purgeSupportAudits(pool);
+            if (missed) logEvent('error', 'support-access.purge.missed');
             if (overdue) logEvent('error', 'support-access.purge.overdue');
         } catch {
             logEvent('error', 'support-access.purge.failed');
+        }
+        // Read-only backstop for crashes or failed follow-up. Only the operator
+        // retry path may resume an outstanding erasure.
+        try {
+            const { rows: [archive] } = await pool.query<{ blocked: boolean; overdue: boolean }>(`
+                SELECT EXISTS (SELECT FROM "ArchiveErasure" WHERE verified_at IS NULL
+                    AND escalate_at <= now()) AS blocked,
+                    EXISTS (SELECT FROM "ArchiveErasure" WHERE verified_at IS NULL
+                    AND verify_by <= now()) AS overdue`);
+            if (archive.overdue) logEvent('error', 'history-archive.erasure.overdue');
+            else if (archive.blocked) logEvent('error', 'history-archive.erasure.blocked', { escalateWithinBusinessDays: 1 });
+        } catch {
+            logEvent('error', 'history-archive.erasure.check-failed');
         }
         if (shared) await new SiteRepo().repairAllConnections();
         const memberships = shared ? await reconcileDueMemberships(deadline) : null;

@@ -5,7 +5,33 @@ Tested local origin/main at `683583651754255b7f4c288714e41adad65e7493` plus
 [Owner decisions](owner-decisions.md) govern the comparisons. Owner choices do
 not authorize expiry, public guarantees or submission.
 
-## Offline evidence
+## Follow-up in the same worktree
+
+The original observations below describe the baseline before implementation.
+The follow-up corrects masked email wording and both source manifest summaries,
+traces widget runtime logging and conditional export, and rejects padded member
+keys in the dry run. Neither expiry path has an execution adapter. The archive
+worker checks ownership again under lock and at proof, rejects ambiguous keys
+and distinguishes late verification. The daily user check reports outstanding
+escalations without resuming them. The two existing audit routes share a
+[slot clock](../../cmd/next-app/src/lib/support-access/README.md#rollout-and-verification).
+Apply its migration before either route. A slot gap is visible on recovery.
+Silence still requires operator review.
+
+The follow-up used the same isolated approach plus component render and
+mocked cron tests. 81 Vitest and 15 Node tests passed. Scoped lint, TypeScript
+compilation and isolated bundles passed. The full application build and
+repository-wide tests were excluded to avoid configuration loading.
+A separate disposable socket-only PostgreSQL rehearsal passed 14 checks. It
+used synthetic tables, the audit and archive migrations, in-memory objects
+and application queries. It covered slot gaps, rollback, duplicate runs,
+89 and 90 days, active and expired holds, concurrent reservations, a new
+reference during proof, early retry rejection and late recovery. These
+checks do not cover the complete migration chain or provider races.
+See [widget evidence](ios-app-store-answers.md#widget-request-evidence)
+for the remaining signed-build and recipient questions.
+
+## Original offline evidence
 
 75 passed, zero skipped. Node 26.15.1, Vitest 5.1.2. Used an isolated temporary
 source copy, clean process environment, empty home, installed dependencies,

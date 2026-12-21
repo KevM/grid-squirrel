@@ -91,6 +91,8 @@ export async function verifyAfterAccountDeletion(siteIds: string[]) {
     const outcome = await attemptErasure(pool, id, store);
     if (outcome === 'escalate') {
       logEvent('error', 'history-archive.erasure.blocked', { escalateWithinBusinessDays: 1 });
+    } else if (outcome === 'verified-late') {
+      logEvent('error', 'history-archive.erasure.verified-late', {});
     } else if (outcome === 'verified') {
       logEvent('info', 'history-archive.erasure.verified', {});
     }

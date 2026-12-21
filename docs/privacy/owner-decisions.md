@@ -78,7 +78,7 @@ For each approval field, record the selected option or amendment, accountable op
 
 ### 16. App Store privacy answers
 
-**Observed.** The [app manifest](../../cmd/ios-app/PWUsage/PrivacyInfo.xcprivacy) lists linked email, user ID and other data for app functionality. The [widget manifest](../../cmd/ios-app/PWUsageWidgets/PrivacyInfo.xcprivacy) lists no collected data. Both declare tracking disabled. Signed artifacts and App Store Connect answers remain unchecked.
+**Observed.** The [app manifest](../../cmd/ios-app/PWUsage/PrivacyInfo.xcprivacy) lists linked Email Address, User ID, Coarse Location, Other User Content and Other Data Types for app functionality. The [widget manifest](../../cmd/ios-app/PWUsageWidgets/PrivacyInfo.xcprivacy) lists no collected data. Both declare tracking disabled. Signed artifacts and App Store Connect answers remain unchecked.
 
 **Owner decision · 2026-12-20.** Complete a comprehensive privacy audit of the full feature set before App Store submission. Reconcile observed behavior in the signed app, widget and embedded dependencies with privacy manifests, App Store Connect answers and the public privacy policy. Include calendar, routing, energy history, AI integrations and diagnostics. Hold submission until discrepancies are resolved and corrections verified.
 

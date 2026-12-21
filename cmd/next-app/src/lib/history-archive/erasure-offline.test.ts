@@ -8,17 +8,25 @@ const neighbor = 'v1/home-2/year';
 const bucket = 'fixture';
 
 // Script the reservation and reference checks only. No SQL or storage client runs.
-function fixture(mode: 'clean' | 'retained' | 'late-write' | 'stale' | 'foreign') {
+type Scenario = 'clean' | 'retained' | 'late-write' | 'stale' | 'foreign' | 'ambiguous'
+  | 'late-reference' | 'overdue' | 'proof-invalidated';
+
+function fixture(mode: Scenario) {
   const objects = new Set([year, orphan, neighbor]);
   const order: string[] = [];
   const job = {
     site_id: 'home', bucket, key_prefix: '', attempts: 1,
-    objects: [{ bucket, key: mode === 'foreign' ? neighbor : year }],
+    objects: [{ bucket, key: mode === 'foreign' ? neighbor : mode === 'ambiguous' ? prefix + '../other' : year }],
   };
   const client = {
     query: vi.fn(async (sql: string) => {
       if (sql.includes('FOR UPDATE')) return { rowCount: Number(mode !== 'stale') };
-      if (sql.includes('SET verified_at')) order.push('verify');
+      if (sql.includes('NOT EXISTS') && mode === 'late-reference') return { rowCount: 0 };
+      if (sql.includes('SET verified_at')) {
+        if (mode === 'proof-invalidated') return { rowCount: 0 };
+        order.push('verify');
+        return { rowCount: 1, rows: [{ late: mode === 'overdue' }] };
+      }
       return { rowCount: 1 };
     }),
     release: vi.fn(),
@@ -66,7 +74,7 @@ it('saves the union before removal and verifies each key and the whole prefix', 
   ]);
 });
 
-it.each(['retained', 'late-write'] as const)('withholds proof on %s', async mode => {
+it.each(['retained', 'late-write', 'proof-invalidated'] as const)('withholds proof on %s', async mode => {
   const { run, order, client } = fixture(mode);
   expect(await run()).toBe('escalate');
   expect(order).toContain('escalate');
@@ -80,4 +88,17 @@ it.each(['foreign', 'stale'] as const)('leaves all objects intact on %s work', a
   expect(await run()).toBe(mode === 'foreign' ? 'escalate' : 'skipped');
   expect([...objects]).toEqual([year, orphan, neighbor]);
   expect(order).not.toContain('verify');
+});
+
+it.each(['ambiguous', 'late-reference'] as const)('blocks removal on %s ownership', async mode => {
+  const { run, objects, order } = fixture(mode);
+  expect(await run()).toBe('escalate');
+  expect([...objects]).toEqual([year, orphan, neighbor]);
+  expect(order.some(step => step.startsWith('remove:'))).toBe(false);
+});
+
+it('preserves verified proof but escalates completion past the original deadline', async () => {
+  const { run, order } = fixture('overdue');
+  expect(await run()).toBe('verified-late');
+  expect(order).toContain('verify');
 });
