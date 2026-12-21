@@ -16,6 +16,31 @@ until the [readiness plan](../plans/production-readiness.md) gates pass.
 | [Database backups](../database-backups.md#what-runs) and [recovery gates](recovery-rehearsal.md#owner-only-recovery-gates) | Describe private daily and pre-migration backups and an isolated rehearsal. Neither proves current permissions, point-in-time coverage or measured recovery. |
 | [Pilot monitoring](pilot-monitoring.md) and [launch verification](launch-verification.md) | Specify independent checks and escalation. Prior drills in the readiness plan cannot confirm current recipients, fallback access or delivery. |
 
+## Match access evidence to the A1 candidate
+
+Use the release owner's private [A1 record](launch-verification.md#a-scope-and-offline-checks)
+to match each serving build to its reviewed revision and last compatible rollback.
+Confirm the primary and backup can exercise their assigned authority during the
+staffed window and reach each other independently of the service under review.
+
+- **P3 · Check actual jobs.** Web CI can pass Run Tests for a documentation-only
+  change with lint, suites and Build App skipped. [iOS CI](../../.github/workflows/ios.yml)
+  filters paths and skips test jobs on draft pull requests. Record which jobs ran
+  and why any were skipped. Obtain build, lint and test evidence covering the
+  candidate web app, iOS app and widget before crediting A1.
+- **P2 and P5 · Check each entry point.** The main branch condition on web releases
+  does not cover independent manual runs. Verify permitted callers, source revisions
+  and effective grants for [backups](../../.github/workflows/db-backup.yml),
+  [egress reports](../../.github/workflows/egress-check.yml) and
+  [contact sync](../../.github/workflows/sync-resend-contacts.yml). Check each
+  [cron target](../../.github/workflows/provision-cron.yml) against its own
+  environment approvals. Record denial evidence for unauthorized roles and refs.
+- **P5 · Verify retirement separately.** Removing the preview label leaves the
+  current deployment online. Another labelled pull request can move both shared
+  beta hostnames. Confirm both resolve to the approved build when collecting
+  evidence. For superseded builds, verify direct deployment URLs and any remaining
+  aliases are retired or isolated. Record counts and outcomes only.
+
 ## Owner-only verification
 
 Security coordinates the access review. Assign a primary and backup privately for
