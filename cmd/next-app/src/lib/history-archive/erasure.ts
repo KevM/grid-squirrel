@@ -14,8 +14,11 @@ export async function recordErasure(client: PoolClient, sites: string[]) {
   await client.query('SELECT 1 FROM "EnergyDayArchive" WHERE site_id = ANY($1::text[]) FOR UPDATE', [sites]);
   await client.query('SELECT 1 FROM "SiteDayYearFile" WHERE site_id = ANY($1::text[]) FOR UPDATE', [sites]);
   await client.query(`
-    INSERT INTO "ArchiveErasure" (site_id, hardware_digest, bucket, key_prefix, objects)
-    SELECT s.id, sha256(convert_to(NULLIF(btrim(s.tesla_hardware_id), ''), 'UTF8')), $2, $3, coalesce((
+    INSERT INTO "ArchiveErasure" (site_id, hardware_digest, alias_digests, bucket, key_prefix, objects)
+    SELECT s.id, sha256(convert_to(NULLIF(btrim(s.tesla_hardware_id), ''), 'UTF8')),
+      ARRAY(SELECT sha256(convert_to(m.tesla_energy_site_id, 'UTF8')) FROM "SiteMember" m
+            WHERE m.site_id = s.id AND m.tesla_energy_site_id <> s.id),
+      $2, $3, coalesce((
       SELECT jsonb_agg(to_jsonb(ref)) FROM (
         SELECT archive_bucket AS bucket, archive_object AS key FROM "EnergyDayArchive"
           WHERE site_id = s.id AND archive_object IS NOT NULL
@@ -101,7 +104,7 @@ export async function attemptErasure(pool: Pool, id: string, store: Store | null
       if (!remaining.done) throw new Error('Prefix still populated');
       const result = await client.query(`
         UPDATE "ArchiveErasure" SET verified_at = clock_timestamp(), checked_count = $3,
-          site_id = NULL, hardware_digest = NULL, bucket = NULL, key_prefix = NULL, objects = NULL, retry_at = NULL
+          site_id = NULL, hardware_digest = NULL, alias_digests = NULL, bucket = NULL, key_prefix = NULL, objects = NULL, retry_at = NULL
         WHERE id = $1 AND attempts = $2 AND verified_at IS NULL`, [id, job.attempts, keys.size]);
       await client.query('COMMIT');
       return result.rowCount ? 'verified' : 'skipped';

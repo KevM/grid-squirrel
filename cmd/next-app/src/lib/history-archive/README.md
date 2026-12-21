@@ -44,16 +44,19 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   tombstone row so a crash retries. `post-delete-sweep.ts` (`sweepAfterDeletion`) is the best-effort
   post-commit call from `purgeOrphanedSites`, which sets
   `pwusage.archive_delete_now = 'on'` (transaction-local) before deleting the archive rows; it also lists
-  and deletes every object under each deleted site's `{HISTORY_ARCHIVE_KEY_PREFIX}v1/{siteId}/` prefix in the
+  and, under a transaction lock shared with site creation, deletes objects under each deleted site’s `{HISTORY_ARCHIVE_KEY_PREFIX}v1/{siteId}/` prefix in the
   environment's own bucket (`purgeSiteObjects`), tombstoned or not. On Dev that is only `dev/v1/{siteId}/`;
+  a reconnected site or a pending erasure skips the prefix purge. On Dev,
   copied prod-named objects there are removed through their `delete_now` tombstones. It skips when R2 is unconfigured and logs, never throws, on failure.
 - `erasure.ts` — account deletion records each last-member home's archive references, year files,
   matching tombstones and prefix in `ArchiveErasure` before deleting primary data. The transaction
   transfers matching tombstones out of the general sweep. On a verified Dev database and Dev
   bucket, explicitly recorded day copies under `v1/{siteId}/` are also eligible. Listing remains
-  confined to the configured prefix. Apply all three erasure migrations before deployment.
-  Pending cases block recreation by Site ID or matching Powerwall hardware (GS001), even after
-  the retry cap. Verification clears the temporary hardware digest along with the site ID.
+  confined to the configured prefix. Apply all four erasure migrations before deployment.
+  Pending cases block recreation by Site ID, current membership aliases or matching Powerwall
+  hardware (GS001), even after the retry cap. Verification clears the temporary alias and
+  hardware digests along with the site ID. A previously unseen ID without hardware information
+  cannot be matched to a deleted home.
   Late cleanup only queues tombstones. An upload uses a revision key while the plain key is queued.
   Uploads pin the home until storage accepts the write. Late cleanup belongs to the
   manifest alone. Verification releases the home for a new Tesla connection.

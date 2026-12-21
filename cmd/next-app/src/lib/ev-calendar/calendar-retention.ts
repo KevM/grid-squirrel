@@ -32,13 +32,16 @@ export async function runCalendarRetention(db = pool, clock = () => Date.now()) 
         }
     }
     // These can outlive the last subscription. Neither requires an energy deduction.
-    const returns = await db.query(
-        'UPDATE "SiteLoadProfile" SET vehicle_unavailable_until = NULL WHERE vehicle_unavailable_until <= $1',
-        [now],
-    );
-    const legacy = await db.query(
-        `DELETE FROM "SiteProcessedCalendarTrip" WHERE ctid IN
-         (SELECT ctid FROM "SiteProcessedCalendarTrip" LIMIT 1000)`,
-    );
-    return { checked, deleted, failed, clearedReturns: returns.rowCount, legacyRemoved: legacy.rowCount };
+    const [returns, legacy] = await Promise.allSettled([
+        db.query('UPDATE "SiteLoadProfile" SET vehicle_unavailable_until = NULL WHERE vehicle_unavailable_until <= $1', [now]),
+        db.query(`DELETE FROM "SiteProcessedCalendarTrip" WHERE ctid IN
+            (SELECT ctid FROM "SiteProcessedCalendarTrip" LIMIT 1000)`),
+    ]);
+    if (returns.status === 'rejected') failed++;
+    if (legacy.status === 'rejected') failed++;
+    return {
+        checked, deleted, failed,
+        clearedReturns: returns.status === 'fulfilled' ? returns.value.rowCount : 0,
+        legacyRemoved: legacy.status === 'fulfilled' ? legacy.value.rowCount : 0,
+    };
 }

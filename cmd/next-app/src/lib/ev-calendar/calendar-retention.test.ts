@@ -10,12 +10,13 @@ vi.mock('./ics-fetch', () => ({}));
 
 const now = Date.UTC(2030, 0, 1, 12);
 
-function fixture(sites: string[], markerFails = false) {
+function fixture(sites: string[], markerFails = false, failSql = '') {
     const statements: string[] = [];
     const charges: unknown[] = [];
     let pending = true;
     const query = async (sql: string, args: unknown[] = []) => {
         statements.push(sql);
+        if (failSql && sql.includes(failSql)) throw new Error('lock timeout');
         if (markerFails && sql.includes('SET prune_retry_at')) throw new Error('marker timeout');
         if (sql.startsWith('SELECT site_id')) {
             expect(sql).toContain('end_at <= $1');
@@ -70,3 +71,13 @@ it('continues independent cleanup when both pruning and its retry marker fail', 
     expect(await run()).toEqual({ checked: 2, failed: 1, deleted: 1, clearedReturns: 1, legacyRemoved: 1 });
     expect(statements.some(s => s.includes('SET prune_retry_at'))).toBe(true);
 });
+
+it.each(['UPDATE "SiteLoadProfile"', 'DELETE FROM "SiteProcessedCalendarTrip"'])(
+    'reports a failed %s and still runs the independent cleanup', async sql => {
+        const { run } = fixture([], false, sql);
+        const result = await run();
+        expect(result.failed).toBe(1);
+        expect(result.clearedReturns).toBe(sql.startsWith('UPDATE') ? 0 : 1);
+        expect(result.legacyRemoved).toBe(sql.startsWith('DELETE') ? 0 : 1);
+    },
+);

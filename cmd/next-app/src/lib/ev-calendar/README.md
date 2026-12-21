@@ -102,7 +102,7 @@ backlog or outages. Reads filter by end time independently.
 
 The same locked transaction consumes the cached drive into the vehicle estimate, preserves an
 active return boundary, deletes ended rows (including excluded or unrouted stops) and advances
-the calendar revision to reject older plans. Future legs remain intact. The sweep separately clears
+the calendar revision to reject older plans. Future legs remain intact. A failed global cleanup counts toward the cron failure total without cancelling the other cleanup. The sweep separately clears
 elapsed return boundaries and up to 1,000 obsolete processed hashes per pass, even without a
 subscription. The shared-home migration deletes ignored places without an identifiable member owner.
 The route reports aggregate counts only. Check for HTTP 503 and remaining due work after retries.
