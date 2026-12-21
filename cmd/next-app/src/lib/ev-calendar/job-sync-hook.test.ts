@@ -76,6 +76,17 @@ describe('syncEvCalendarAfterJobChange', () => {
         syncSiteCalendarsMock.mockResolvedValue({ status: 'ok' });
     });
 
+    it('invalidates forecasts before deferring provider work on car creation', async () => {
+        const queue: Array<() => Promise<void>> = [];
+        await syncEvCalendarAfterJobChange({
+            siteId: 'site-1', memberId: 'u1', carCountDelta: true, deferSync: task => queue.push(task),
+        });
+        expect(invalidateMock).toHaveBeenCalledTimes(1);
+        expect(syncSiteCalendarsMock).not.toHaveBeenCalled();
+        await queue[0]();
+        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('site-1', { memberId: 'u1' }, { force: true });
+    });
+
     it('writes a manual SoC anchor when quickEditCarCharge updates current SoC', async () => {
         const updated: SiteLoadProfile = {
             ...baseCar,

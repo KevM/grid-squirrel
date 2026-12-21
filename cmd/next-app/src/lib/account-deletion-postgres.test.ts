@@ -161,9 +161,12 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     await seedCalendar('former', 'other');
     await db.query(`UPDATE "SiteCalendarSubscription" SET created_by_user_id = NULL WHERE site_id = 'other'`);
     await db.query(await readFile('db-migrations/20261125111815_oauth_mcp.sql', 'utf8'));
+    await db.query('CREATE TABLE "TrmnlManageHandoff" AS SELECT 1 AS id');
     const migration = await readFile('db-migrations/20261220183000_shared_home_privacy.sql', 'utf8');
     await db.query(migration);
     await db.query(migration);
+    expect((await db.query('SELECT 1 FROM "TrmnlManageHandoff"')).rowCount).toBe(0);
+    expect(await countFor('TrmnlInstallation', 'site_id', 'home')).toBe(1);
     for (const table of ['SiteCalendarSubscription', 'SiteCalendarTripForecast']) {
       expect(await countFor(table, 'site_id', 'home')).toBe(1);
       expect(await countFor(table, 'site_id', 'other')).toBe(0);

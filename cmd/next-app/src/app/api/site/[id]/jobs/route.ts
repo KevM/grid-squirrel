@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic';
 
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
@@ -62,7 +62,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 const jobs = await repo.duplicate(siteId, body.duplicateFromId.trim());
                 const sourceId = body.duplicateFromId.trim();
                 if (jobs.some(job => job.id === sourceId && job.kind === 'car')) {
-                    await refreshCalendar(siteId, { carCountDelta: true });
+                    await refreshCalendar(siteId, { carCountDelta: true, deferSync: after });
                 }
                 return json({ jobs }, 201);
             }
@@ -78,7 +78,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 symbol: body.symbol ?? null,
             });
             if (created.kind === 'car') {
-                await refreshCalendar(siteId, { updatedJob: created, carCountDelta: true });
+                await refreshCalendar(siteId, { updatedJob: created, carCountDelta: true, deferSync: after });
             }
             const jobs = await repo.listOrSeed(siteId);
             return json({ job: created, jobs }, 201);

@@ -57,3 +57,13 @@ END $$;
 DROP TRIGGER IF EXISTS check_grant_membership ON "OAuthGrantSite";
 CREATE TRIGGER check_grant_membership BEFORE INSERT OR UPDATE ON "OAuthGrantSite"
 FOR EACH ROW EXECUTE FUNCTION public.require_grant_membership();
+
+-- The retired management flow no longer consumes or expires its handoffs.
+-- Leave the table for older deployments and dev-copy sanitization.
+DO $$
+BEGIN
+    IF to_regclass('public."TrmnlManageHandoff"') IS NOT NULL THEN
+        DELETE FROM public."TrmnlManageHandoff";
+    END IF;
+END;
+$$;
