@@ -241,16 +241,18 @@ function buildDailyDemands(params: {
     now: Temporal.Instant;
     timeZone: string;
     trips: readonly TripForecast[];
+    visibleSubscriptionIds?: ReadonlySet<string>;
     vehicleJobId: string;
     efficiencyMiPerKwh: number;
     chargingEfficiency: number;
     dailyBaselineMiles: number;
     /** Confirmed non-drift anchor (`source !== 'estimated_drift'`) so mid-trip corrections exclude the outbound leg. */
     confirmedAnchorMs?: number;
-}): { dailyDemands: DayDemand[]; planningDemands: DayDemand[] } {
+}): { coverage: Pick<DayDemand, 'date' | 'totalBatteryKwh'>[]; planningDemands: DayDemand[]; dailyTotals: DailyDrivingTotalDTO[] } {
     const nowZdt = params.now.toZonedDateTimeISO(params.timeZone);
     const today = nowZdt.toPlainDate();
     const todayStr = today.toString();
+    const horizonEnd = today.add({ days: FORECAST_HORIZON_DAYS }).toString();
     const nowMs = params.now.epochMilliseconds;
     const nowSec = Math.floor(nowMs / 1000);
     const confirmedMs = params.confirmedAnchorMs ?? Number.NaN;
@@ -269,6 +271,12 @@ function buildDailyDemands(params: {
         return wallKwh * 0.5;
     };
 
+    // Separate the viewer's daily breakdown from household demand. Appointment
+    // dates are private even when a shared departure is just before midnight.
+    // Ongoing or undated shared demand still affects range, but has no public
+    // calendar day. Reserve that energy immediately instead of exposing a date.
+    let reservedWallKwh = 0;
+    const visibleByDate = new Map<string, TripForecast[]>();
     const activeTripsByDate = new Map<string, TripForecast[]>();
     for (const trip of params.trips) {
         if (trip.vehicleJobId !== params.vehicleJobId) continue;
@@ -279,9 +287,26 @@ function buildDailyDemands(params: {
         const list = activeTripsByDate.get(effectiveDate) ?? [];
         list.push(trip);
         activeTripsByDate.set(effectiveDate, list);
+
+        let visibleDate = effectiveDate;
+        if (!params.visibleSubscriptionIds?.has(trip.subscriptionId)) {
+            const departure = Date.parse(trip.departAt ?? '');
+            if (!(departure > nowMs && Date.parse(trip.endAt) > nowMs && trip.distanceMiles !== null)) {
+                if (effectiveDate < horizonEnd) {
+                    reservedWallKwh += effectiveTripWallKwh(trip);
+                }
+                continue;
+            }
+            visibleDate = Temporal.Instant.fromEpochMilliseconds(departure)
+                .toZonedDateTimeISO(params.timeZone).toPlainDate().toString();
+        }
+        const visible = visibleByDate.get(visibleDate) ?? [];
+        visible.push(trip);
+        visibleByDate.set(visibleDate, visible);
     }
 
-    const dailyDemands: DayDemand[] = [];
+    const dailyTotals: DailyDrivingTotalDTO[] = [];
+    const coverage: Pick<DayDemand, 'date' | 'totalBatteryKwh'>[] = [];
     const planningDemands: DayDemand[] = [];
     for (let offset = 0; offset < FORECAST_HORIZON_DAYS; offset += 1) {
         const plainDate = today.add({ days: offset });
@@ -336,7 +361,14 @@ function buildDailyDemands(params: {
             firstDepartureSec,
             consumptionEvents,
         };
-        dailyDemands.push(fullDay);
+        const visible = visibleByDate.get(date) ?? [];
+        const visibleWallKwh = visible.reduce((sum, trip) => sum + effectiveTripWallKwh(trip), baselineWallKwh);
+        coverage.push({ date, totalBatteryKwh: (visibleWallKwh + (offset === 0 ? reservedWallKwh : 0)) * params.chargingEfficiency });
+        dailyTotals.push({
+            date,
+            totalWallKwh: roundOne(visibleWallKwh),
+            tripCount: visible.length,
+        });
 
         // Split a day with multiple unchained trip blocks separated by an at-home gap so a
         // same-day recharge between trips can satisfy demand without tripping exceeds_capacity.
@@ -403,11 +435,11 @@ function buildDailyDemands(params: {
             });
         }
     }
-    return { dailyDemands, planningDemands };
+    return { coverage, planningDemands, dailyTotals };
 }
 
 function findFirstDeadline(
-    demands: readonly DayDemand[],
+    demands: readonly Pick<DayDemand, 'totalBatteryKwh'>[],
     startIndex: number,
     startingBatteryKwh: number,
     floorKwh: number,
@@ -679,22 +711,6 @@ function earliestStartWithHeadroomSec(
     return candidate;
 }
 
-function coveredThroughDateFrom(
-    demands: readonly DayDemand[],
-    afterDayIndex: number,
-    batteryAfterChargeKwh: number,
-    floorKwh: number,
-): string {
-    let running = batteryAfterChargeKwh;
-    let lastCovered = demands[Math.min(afterDayIndex, demands.length - 1)]?.date ?? demands[0].date;
-    for (let i = afterDayIndex; i < demands.length; i += 1) {
-        running -= demands[i].totalBatteryKwh;
-        if (running < floorKwh - 1e-6) break;
-        lastCovered = demands[i].date;
-    }
-    return lastCovered;
-}
-
 /**
  * Plans the next 2 charges (or 1 larger pre-charge when cheaper than 2 smaller charges) for
  * a single EV job over the rolling 10-day forecast.
@@ -703,6 +719,7 @@ export function planVehicleCharges(params: {
     car: SiteLoadProfile;
     estimatedSoc: VehicleCurrentSoc;
     trips: readonly TripForecast[];
+    visibleSubscriptionIds?: ReadonlySet<string>;
     unavailableUntil?: Date;
     timing: SmartShiftLoadTimingDTO | null;
     context: SmartShiftPlanningContextDTO | null;
@@ -753,10 +770,11 @@ export function planVehicleCharges(params: {
         }
         return Number.NaN;
     })();
-    const { dailyDemands, planningDemands: demands } = buildDailyDemands({
+    const { coverage, planningDemands: demands, dailyTotals } = buildDailyDemands({
         now: nowInstant,
         timeZone: params.timeZone,
         trips: params.trips,
+        visibleSubscriptionIds: params.visibleSubscriptionIds,
         vehicleJobId: params.car.id,
         efficiencyMiPerKwh: driving.efficiencyMiPerKwh,
         chargingEfficiency: driving.chargingEfficiency,
@@ -764,17 +782,18 @@ export function planVehicleCharges(params: {
         confirmedAnchorMs,
     });
 
-    const dailyTotals: DailyDrivingTotalDTO[] = dailyDemands.map(d => ({
-        date: d.date,
-        totalWallKwh: roundOne(d.totalWallKwh),
-        tripCount: d.tripCount,
-    }));
-    const total10DayWallKwh = roundOne(dailyDemands.reduce((sum, d) => sum + d.totalWallKwh, 0));
+    const total10DayWallKwh = roundOne(demands.reduce((sum, d) => sum + d.totalWallKwh, 0));
 
     const currentBatteryKwh = (params.estimatedSoc.socPct / 100) * settings.capacityKwh;
     const floorKwh = (driving.comfortFloorPct / 100) * settings.capacityKwh;
     const targetKwh = (settings.targetStateOfCharge / 100) * settings.capacityKwh;
 
+    // Only this projection supplies calendar labels. Internal block indices can
+    // fall on a private appointment date, including in two-charge plans.
+    const coverageDays = (addedKwh: number) =>
+        findFirstDeadline(coverage, 0, currentBatteryKwh + addedKwh, floorKwh) ?? coverage.length;
+    const coveredThrough = (addedKwh: number) => coverage[Math.max(0, coverageDays(addedKwh) - 1)].date;
+    const coveredDays = coverageDays(0);
     const d1Index = params.estimatedSoc.socPct < driving.comfortFloorPct
         ? 0
         : findFirstDeadline(demands, 0, currentBatteryKwh, floorKwh);
@@ -786,14 +805,13 @@ export function planVehicleCharges(params: {
             mode: null,
             avoidedChargeNote: null,
             total10DayWallKwh,
-            coveredDays: FORECAST_HORIZON_DAYS,
+            coveredDays,
             dailyTotals,
             charge1: null,
             charge2: null,
         };
     }
 
-    const coveredDays = Math.max(0, dailyDemands.findIndex(d => d.date === demands[d1Index].date));
     if (!params.timing || !params.timing.hasTariff || params.timing.tariffTimeline.length === 0) {
         return {
             ...basePlan,
@@ -1027,8 +1045,6 @@ export function planVehicleCharges(params: {
         small2WallKwh: number;
         small2Window: { best: ScoredWindow; baseline: ScoredWindow };
         small2DeadlineSec: number;
-        d2SmallIndex: number | null;
-        batteryAtD2Small: number | null;
         splitSavings: number;
     }
 
@@ -1283,8 +1299,6 @@ export function planVehicleCharges(params: {
             small2WallKwh,
             small2Window,
             small2DeadlineSec,
-            d2SmallIndex,
-            batteryAtD2Small,
             splitSavings,
         };
         if (d2SmallIndex !== null && !avoidedMidWeekCandidate) {
@@ -1308,22 +1322,8 @@ export function planVehicleCharges(params: {
         );
         const fromSoc2 = Math.max(0, (batteryAtSmall2Start / settings.capacityKwh) * 100);
         const toSoc2 = Math.min(100, fromSoc2 + (bestSplit.small2BatteryKwh / settings.capacityKwh) * 100);
-        const charge1CoveredThrough = bestSplit.d2SmallIndex !== null
-            ? demands[Math.max(0, bestSplit.d2SmallIndex - 1)].date
-            : coveredThroughDateFrom(demands, 0, currentBatteryKwh + bestSplit.small1BatteryKwh, floorKwh);
-        const charge2CoveredThrough = bestSplit.d2SmallIndex !== null && bestSplit.batteryAtD2Small !== null
-            ? coveredThroughDateFrom(
-                demands,
-                bestSplit.d2SmallIndex,
-                bestSplit.batteryAtD2Small + bestSplit.small2BatteryKwh,
-                floorKwh,
-            )
-            : coveredThroughDateFrom(
-                demands,
-                0,
-                currentBatteryKwh + bestSplit.small1BatteryKwh + bestSplit.small2BatteryKwh,
-                floorKwh,
-            );
+        const charge1CoveredThrough = coveredThrough(bestSplit.small1BatteryKwh);
+        const charge2CoveredThrough = coveredThrough(bestSplit.small1BatteryKwh + bestSplit.small2BatteryKwh);
         commitBanks(bestSplit.small2Window.best.remainingBanks);
         return {
             ...basePlan,
@@ -1452,7 +1452,7 @@ export function planVehicleCharges(params: {
                 wallKwh: bigWallKwh,
                 fromSocPct: bigFromSocPct,
                 toSocPct: bigToSocPct,
-                coveredThroughDate: demands[Math.max(0, d2BigIndex - 1)].date,
+                coveredThroughDate: coveredThrough(bigAddBatteryKwh),
             }),
             charge2: secondWindow
                 ? buildChargeSessionDTO({
@@ -1461,19 +1461,14 @@ export function planVehicleCharges(params: {
                     wallKwh: charge2WallKwh,
                     fromSocPct: fromSoc2,
                     toSocPct: toSoc2,
-                    coveredThroughDate: coveredThroughDateFrom(
-                        demands,
-                        d2BigIndex,
-                        batteryAtD2BeforeCharge + charge2BatteryKwh,
-                        floorKwh,
-                    ),
+                    coveredThroughDate: coveredThrough(bigAddBatteryKwh + charge2BatteryKwh),
                 })
                 : null,
         };
     }
 
     // 4. One charge to target covers all 10 days cleanly (and beat any 2-charge split).
-    const coveredDate = coveredThroughDateFrom(demands, 0, currentBatteryKwh + bigAddBatteryKwh, floorKwh);
+    const coveredDate = coveredThrough(bigAddBatteryKwh);
     let avoidedNote: string | null = null;
     if (avoidedMidWeekCandidate) {
         const startDay = formatShortDay(

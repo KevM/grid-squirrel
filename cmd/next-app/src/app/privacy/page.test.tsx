@@ -34,7 +34,8 @@ describe('/privacy', () => {
 
     it('explains what can outlast a trip and how to remove ignored places', () => {
         const html = renderToStaticMarkup(<PrivacyPage />);
-        expect(html).toContain('upcoming trip titles, times and map locations');
+        expect(html.includes('Other members of this home can see your departure time, vehicle and estimated energy use. Appointment details stay private.')).toBe(true);
+        expect(html.includes('trip titles')).toBe(false);
         expect(html).toContain('directions between stops');
         expect(html).toContain('Details can remain if processing is delayed');
         expect(html).toContain('expected return time');

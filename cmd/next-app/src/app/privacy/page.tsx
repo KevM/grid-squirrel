@@ -1,3 +1,4 @@
+import { CALENDAR_SHARING_NOTICE } from '@/lib/ev-calendar/sharing-notice';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -29,7 +30,7 @@ export default function PrivacyPage() {
                     <p>The iOS app uses weather and your saved panel layout to estimate solar production on your device. Our server calculates Solar Health and Savings using home data such as production history and electricity rates. Both the app and our server request weather from Open-Meteo using rounded coordinates. Historical weather requests include the home’s time zone and date range. These requests leave out your panel layout and energy readings.</p>
                 </SectionCard>
                 <SectionCard title="EV Calendars" bodyClassName="space-y-4">
-                    <p>Everyone who shares your home can see upcoming trip titles, times and map locations. Choose a calendar you’re comfortable sharing. Smart Shift uses the private calendar link you provide, without asking for access to your phone’s calendars. We encrypt the link when we store it. Your calendar provider receives our requests for events.</p>
+                    <p>{CALENDAR_SHARING_NOTICE} Smart Shift uses the private calendar link you provide, without asking for access to your phone’s calendars. We encrypt the link when we store it. Your calendar provider receives our requests for events.</p>
                     <p>We use event titles, times and locations to plan charging. Apple Maps receives destinations and your saved home location as needed to estimate drives. The iOS app also asks Apple Maps for directions between stops to draw routes.</p>
                     <p>We save shortened titles, trip times, estimated distance and energy, and codes that identify events and places. When we process finished trips, we update the car’s estimated charge and remove those trips from the forecast. Details can remain if processing is delayed. We may keep the expected return time to tell when the car is available again.</p>
                     <p>Remove a calendar in EV Calendars to stop fetching it and remove its upcoming trips. Deleting your account removes the calendars you added and their upcoming trips, even when other members keep the home. This does not delete events from your original calendar.</p>

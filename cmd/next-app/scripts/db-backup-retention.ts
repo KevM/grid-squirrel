@@ -62,6 +62,35 @@ function backupsIn(blobs: StoredBackup[], folder: string, nowMs?: number): Store
     return candidates.sort((a, b) => b.uploadedAt.getTime() - a.uploadedAt.getTime() || b.pathname.localeCompare(a.pathname));
 }
 
+// Reserve three daily intervals before the 90-day ceiling, including for kinds
+// that can go months without an upload. Re-uploading a ZIP cannot reset its age.
+const EXPIRY_MS = 87 * 86_400_000;
+const backupPrefixes = [
+    'db-backup/daily/backup-daily-',
+    'db-backup/pre-migration/backup-pre-migration-',
+    'db-backup/weekly/backup-weekly-',
+    'db-backup/backup-',
+];
+
+function creationTime(blob: StoredBackup, now: number): number | undefined {
+    const prefix = backupPrefixes.find(value => blob.pathname.startsWith(value));
+    if (!prefix) return;
+    const name = blob.pathname.slice(prefix.length);
+    if (name.includes('/')) return;
+    if (name.endsWith('.sql')) throw new PruneFailure('Legacy SQL backup requires inventory before pruning');
+    if (!name.endsWith('.zip')) return;
+    const match = /^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})\.zip$/.exec(name);
+    if (!match) throw new PruneFailure('Unknown backup timestamp format');
+    const iso = `${match[1]}T${match[2]}:${match[3]}:${match[4]}.000Z`;
+    const created = Date.parse(iso);
+    const uploaded = blob.uploadedAt.getTime();
+    if (!Number.isFinite(created) || new Date(created).toISOString() !== iso
+        || !Number.isFinite(uploaded) || created > uploaded || uploaded > now) {
+        throw new PruneFailure('Invalid or future backup timestamp', true);
+    }
+    return created;
+}
+
 /**
  * Deletes a kind's backups beyond its retention. It refuses to delete anything
  * unless the folder's newest backup is fresh: the workflow only prunes after
@@ -73,6 +102,7 @@ export async function pruneBackups(options: {
     token: string | undefined;
     now?: Date;
     expectedFilename?: string;
+    recoveryVerified?: boolean;
     keep?: number;
     keepWeekly?: number;
     freshWithinHours?: number;
@@ -94,13 +124,14 @@ export async function pruneBackups(options: {
         throw new Error('Invalid reference timestamp or freshness window; refusing to prune');
     }
 
+    const prefix = options.recoveryVerified && options.kind === 'daily' ? 'db-backup/' : config.folder;
     const blobs: StoredBackup[] = [];
     const seen = new Set<string>();
     let cursor: string | undefined;
     while (true) {
         let page: ListPage;
         try {
-            page = await listBlobs({ prefix: config.folder, token, cursor });
+            page = await listBlobs({ prefix, token, cursor });
         } catch {
             throw new PruneFailure('Backup listing failed', true);
         }
@@ -114,7 +145,25 @@ export async function pruneBackups(options: {
     // A concurrent upload may have landed while the listing was in progress.
     const nowMs = reference ?? Date.now();
     if (!Number.isFinite(nowMs)) throw new PruneFailure('Invalid reference clock');
-    const backups = backupsIn(blobs, config.folder, nowMs);
+    const aged: StoredBackup[] = [];
+    let candidates = blobs;
+    if (options.recoveryVerified) {
+        candidates = [];
+        let currentIsFresh = false;
+        for (const blob of blobs) {
+            if (!blob.pathname.startsWith(prefix)) continue;
+            const created = creationTime(blob, nowMs);
+            if (created === undefined) continue;
+            const age = nowMs - created;
+            if (blob.pathname === config.folder + options.expectedFilename && age <= freshWithinHours * 3_600_000) {
+                currentIsFresh = true;
+            }
+            if (age >= EXPIRY_MS) aged.push(blob);
+            else candidates.push(blob);
+        }
+        if (!currentIsFresh) throw new PruneFailure('Fresh current backup required for age pruning', true);
+    }
+    const backups = backupsIn(candidates, config.folder, nowMs);
     if (options.expectedFilename !== undefined
         && !backups.some(blob => blob.pathname === config.folder + options.expectedFilename)) {
         throw new PruneFailure('Current upload not visible', true);
@@ -125,7 +174,7 @@ export async function pruneBackups(options: {
         throw new PruneFailure('The newest backup is stale', true);
     }
 
-    const expired = selectExpiredBackups(backups, config.folder, keep, keepWeekly);
+    const expired = [...aged, ...selectExpiredBackups(backups, config.folder, keep, keepWeekly)];
     if (expired.length > 0) {
         try {
             await deleteBlobs(expired.map((blob) => blob.url), { token });
@@ -155,7 +204,10 @@ export async function pruneAfterUpload(options: Parameters<typeof pruneBackups>[
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    const recoveryVerified = process.env.BACKUP_RECOVERY_VERIFIED === 'true';
+    if (!recoveryVerified) console.warn('::warning::Backup age enforcement awaits recovery verification. Count limits only.');
     pruneAfterUpload({
+        recoveryVerified,
         kind: process.argv[2] ?? '',
         token: process.env.BACKUP_BLOB_READ_WRITE_TOKEN,
         expectedFilename: process.argv[3] ?? '',

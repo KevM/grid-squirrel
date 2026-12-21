@@ -173,6 +173,57 @@ describe('getEvCalendarForecastForSite', () => {
         expect(forecast?.calendarSummary).toBeUndefined();
         expect(syncCalendars.mock.calls.length).toBe(0);
     });
+    it('counts only visible trips while preserving household demand and charging plans', async () => {
+        const { options } = scenario();
+        const repo = options.deps!.calendarRepo!;
+        const [trip] = await repo.listTripForecasts('site-1');
+        repo.listTripForecasts = async () => [
+            { ...trip, departAt: '2026-12-08T16:00:00Z' },
+            { ...trip, id: 2, date: '2026-12-07', departAt: '2026-12-07T15:30:00Z',
+                startAt: '2026-12-07T15:45:00Z', endAt: '2026-12-07T17:00:00Z' },
+            { ...trip, id: 3, departAt: null },
+        ];
+        const owner = (await getEvCalendarForecastForSite('site-1', options))!.vehicles[0];
+        options.deps!.viewerRepo = { listSubscriptions: async () => [] };
+        const viewer = (await getEvCalendarForecastForSite('site-1', options))!.vehicles[0];
+        expect(owner.dailyTotals[0].tripCount).toBe(1);
+        expect(owner.dailyTotals[1].tripCount).toBe(2);
+        expect(viewer.dailyTotals[0].tripCount).toBe(0);
+        expect(viewer.dailyTotals[1].tripCount).toBe(1);
+        expect(viewer.dailyTotals[0].totalWallKwh).toBeLessThan(owner.dailyTotals[0].totalWallKwh);
+        expect(viewer.dailyTotals[1].totalWallKwh).toBeLessThan(owner.dailyTotals[1].totalWallKwh);
+        expect(viewer.total10DayWallKwh > 0 && viewer.total10DayWallKwh === owner.total10DayWallKwh).toBe(true);
+        expect(JSON.stringify(viewer.charge1) === JSON.stringify(owner.charge1)).toBe(true);
+    });
+
+    it('groups shared trips and energy by local departure across midnight without exposing appointment day', async () => {
+        const { options, jobs } = scenario();
+        jobs[0].carSettings!.dailyBaselineMiles = 0;
+        const repo = options.deps!.calendarRepo!;
+        const [trip] = await repo.listTripForecasts('site-1');
+        // Both timestamps are Tuesday UTC. In Los Angeles the departure is still Monday.
+        repo.listTripForecasts = async () => [{ ...trip, departAt: '2026-12-08T07:45:00Z',
+            startAt: '2026-12-08T08:15:00Z', endAt: '2026-12-08T09:00:00Z' }];
+        const owner = (await getEvCalendarForecastForSite('site-1', options))!.vehicles[0];
+        options.deps!.viewerRepo = { listSubscriptions: async () => [] };
+        const viewer = (await getEvCalendarForecastForSite('site-1', options))!.vehicles[0];
+        expect(owner.dailyTotals[1].tripCount).toBe(1);
+        expect(viewer.dailyTotals[0].tripCount).toBe(1);
+        expect(viewer.dailyTotals[1].tripCount).toBe(0);
+        const [overnight] = await repo.listTripForecasts('site-1');
+        repo.listTripForecasts = async () => [{ ...overnight, date: '2026-12-07', startAt: '2026-12-08T07:55:00Z' }];
+        const sameDay = (await getEvCalendarForecastForSite('site-1', options))!.vehicles[0];
+        expect(owner.coveredDays).toBe(1);
+        expect(viewer.coveredDays).toBe(sameDay.coveredDays);
+        expect(viewer.coveredDays).toBe(0);
+        expect(viewer.charge1 !== null).toBe(true);
+        expect(viewer.charge1?.coveredThroughDate).toBe(sameDay.charge1?.coveredThroughDate);
+        expect(viewer.dailyTotals[0].totalWallKwh).toBe(28.5);
+        expect(viewer.dailyTotals[1].totalWallKwh).toBe(0);
+        expect(viewer.total10DayWallKwh).toBe(owner.total10DayWallKwh);
+        expect(JSON.stringify(viewer.charge1) === JSON.stringify(owner.charge1)).toBe(true);
+    });
+
     it('returns headless-safe forecast with detected charge and no per-trip distances', async () => {
         const { syncCalendars, pruneFinishedTrips, options } = scenario();
         const forecast = await getEvCalendarForecastForSite('site-1', options);

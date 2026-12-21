@@ -1,5 +1,6 @@
 'use client';
 
+import { CALENDAR_SHARING_NOTICE } from '@/lib/ev-calendar/sharing-notice';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
@@ -240,7 +241,7 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
                         <div>
                             <CardTitle>Subscribed Calendars</CardTitle>
                             <CardDescription>
-                                Connect a private `.ics` or `webcal://` calendar so Smart Shift can plan around upcoming drives. Other members of this home can see your departure time, vehicle and estimated energy use. Appointment details stay private. Trips disappear when they end. Calendar links are encrypted at rest and never shown again after saving.
+                                Connect a private `.ics` or `webcal://` calendar so Smart Shift can plan around upcoming drives. {CALENDAR_SHARING_NOTICE} Trips disappear when they end. Calendar links are encrypted at rest and never shown again after saving.
                             </CardDescription>
                         </div>
                         {subscriptions && subscriptions.length > 0 ? (
@@ -345,8 +346,7 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
                     <form onSubmit={handleAdd} className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
                         <h3 className="text-sm font-medium text-slate-900 dark:text-slate-100">Add a calendar</h3>
                         <p className="text-sm text-muted-foreground">
-                            Everyone who shares this home can see upcoming trip titles, times and map locations.
-                            Choose a calendar you’re comfortable sharing. Apple Maps uses your saved home location and event locations to estimate drives.
+                            {CALENDAR_SHARING_NOTICE} Apple Maps uses your saved home location and event locations to estimate drives.
                         </p>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div>
