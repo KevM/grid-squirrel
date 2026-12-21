@@ -188,7 +188,10 @@ async function withYearLock<T>(deps: BuildYearFileDeps, c: YearFileCandidate, fn
             const { rows } = await client.query<{ locked: boolean }>(
                 `SELECT pg_try_advisory_xact_lock(hashtext('SiteDayYearFile'), hashtext($1)) AS locked`,
                 [`${c.siteId}:${c.year}:${deps.objects.bucket}`]);
-            const result = rows[0]?.locked ? await fn(client) : 'busy' as const;
+            // Keep account deletion behind both publication and cleanup of reusable keys.
+            const live = rows[0]?.locked && (await client.query(
+                'SELECT 1 FROM "Site" WHERE id = $1 FOR KEY SHARE', [c.siteId])).rowCount;
+            const result = live ? await fn(client) : 'busy' as const;
             await client.query('COMMIT');
             return result;
         } catch (error) {

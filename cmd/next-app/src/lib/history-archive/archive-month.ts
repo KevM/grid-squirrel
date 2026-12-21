@@ -105,14 +105,16 @@ export async function putVerifyAttach(
   let key = days.some(d => d.pointer?.object === plainKey && d.pointer.bucket === objects.bucket)
     ? revisionKey(newRevisionSuffix())
     : plainKey;
-  try {
-    await objects.put(key, body);
-  } catch (error) {
-    // An orphan from an earlier failed run holds the plain key; leave it for the sweep.
-    if (!(error instanceof ObjectExistsError) || key !== plainKey) throw error;
-    key = revisionKey(newRevisionSuffix());
-    await objects.put(key, body);
-  }
+  await store.withLiveArchiveSite(siteId, async () => {
+    try {
+      await objects.put(key, body);
+    } catch (error) {
+      // An orphan from an earlier failed run holds the plain key; leave it for the sweep.
+      if (!(error instanceof ObjectExistsError) || key !== plainKey) throw error;
+      key = revisionKey(newRevisionSuffix());
+      await objects.put(key, body);
+    }
+  });
 
   let result: { attached: number; skipped: number };
   try {

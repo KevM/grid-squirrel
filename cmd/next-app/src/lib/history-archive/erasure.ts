@@ -81,17 +81,36 @@ export async function attemptErasure(pool: Pool, id: string, store: Store | null
       job.site_id, store.bucket, [...keys]]);
     if (!saved.rowCount) throw new Error('Archive still referenced');
 
-    for (const key of keys) await store.delete(key);
-    for (const key of keys) {
-      if (await store.head(key) !== null) throw new Error('Object still present');
+    // An overdue retry must not verify and release the home while an older
+    // worker can still delete keys. Keep the durable reservation outside this lock.
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query(`
+        SELECT 1 FROM "ArchiveErasure" WHERE id = $1 AND attempts = $2
+          AND verified_at IS NULL FOR UPDATE`, [id, job.attempts]);
+      if (!current.rowCount) {
+        await client.query('ROLLBACK');
+        return 'skipped';
+      }
+      for (const key of keys) await store.delete(key);
+      for (const key of keys) {
+        if (await store.head(key) !== null) throw new Error('Object still present');
+      }
+      const remaining = await store.list(prefix, { requireErasureEvidence: true })[Symbol.asyncIterator]().next();
+      if (!remaining.done) throw new Error('Prefix still populated');
+      const result = await client.query(`
+        UPDATE "ArchiveErasure" SET verified_at = clock_timestamp(), checked_count = $3,
+          site_id = NULL, bucket = NULL, key_prefix = NULL, objects = NULL, retry_at = NULL
+        WHERE id = $1 AND attempts = $2 AND verified_at IS NULL`, [id, job.attempts, keys.size]);
+      await client.query('COMMIT');
+      return result.rowCount ? 'verified' : 'skipped';
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
     }
-    const remaining = await store.list(prefix, { requireErasureEvidence: true })[Symbol.asyncIterator]().next();
-    if (!remaining.done) throw new Error('Prefix still populated');
-    const result = await pool.query(`
-      UPDATE "ArchiveErasure" SET verified_at = clock_timestamp(), checked_count = $3,
-        site_id = NULL, bucket = NULL, key_prefix = NULL, objects = NULL, retry_at = NULL
-      WHERE id = $1 AND attempts = $2 AND verified_at IS NULL`, [id, job.attempts, keys.size]);
-    return result.rowCount ? 'verified' : 'skipped';
   } catch {
     await pool.query(`
       UPDATE "ArchiveErasure" SET escalate_at = least(escalate_at, now())

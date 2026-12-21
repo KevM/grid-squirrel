@@ -28,6 +28,15 @@ describe('SiteMembershipService login reconciliation', () => {
         sites.removeMemberIfMissing.mockResolvedValue(true);
     });
 
+    it('skips only a home awaiting archive erasure and reports the pause', async () => {
+        members.commitDecision.mockRejectedValueOnce({ code: 'GS001' }).mockResolvedValueOnce({ kind: 'fresh', siteId: '20' });
+        const paused = vi.fn();
+        const ids = await service().syncLogin('user', [product(10), product(20)], fetchedAt, paused);
+        expect(ids).toEqual(['20']);
+        expect(paused).toHaveBeenCalledTimes(1);
+        expect(importer.ensureSite).toHaveBeenCalledExactlyOnceWith('20');
+    });
+
     it('touches a listed mapping without a site-info call', async () => {
         members.membersForUser.mockResolvedValue([{ site_id: 'home', tesla_energy_site_id: '10' }]);
         expect(await service().syncLogin('user', [product(10)], fetchedAt)).toEqual(['home']);

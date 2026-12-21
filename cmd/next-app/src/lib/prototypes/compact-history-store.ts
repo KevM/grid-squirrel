@@ -585,15 +585,30 @@ export class CompactHistoryStore implements HistorySnapshotStore {
         }
     }
 
-    /**
-     * Records an object no row references so the tombstone sweep deletes it. When the site no
-     * longer exists (deleted while the object was uploading) the tombstone is `delete_now` and
-     * this returns true, so the caller can remove the object right away.
-     */
+    /** Account deletion must see the completed upload in its final prefix scan. */
+    async withLiveArchiveSite(siteId: string, upload: () => Promise<void>): Promise<void> {
+        const client = await this.pool.connect();
+        try {
+            await client.query('BEGIN');
+            const live = await client.query('SELECT 1 FROM "Site" WHERE id=$1 FOR KEY SHARE', [siteId]);
+            if (!live.rowCount) throw new Error('Archive home no longer available');
+            await upload();
+            await client.query('COMMIT');
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    /** Return true only for immediate cleanup outside a pending erasure manifest. */
     async tombstoneObject(bucket: string, objectKey: string, siteId: string): Promise<boolean> {
         const {rows} = await this.pool.query<{delete_now:boolean}>(
             `INSERT INTO "ArchiveObjectTombstone" (bucket,object_key,delete_now)
-             VALUES ($1,$2,NOT EXISTS (SELECT 1 FROM "Site" WHERE id=$3))
+             -- Finish enqueueing before recordErasure snapshots tombstones, or wait
+             -- for deletion and let the pending-manifest trigger take ownership.
+             VALUES ($1,$2,NOT EXISTS (SELECT 1 FROM "Site" WHERE id=$3 FOR KEY SHARE))
              ON CONFLICT (bucket,object_key) DO UPDATE
                 SET delete_now = "ArchiveObjectTombstone".delete_now OR EXCLUDED.delete_now
              RETURNING delete_now`,

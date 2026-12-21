@@ -351,6 +351,16 @@ async function handleGET(request: NextRequest) {
 
     // Success flow - generate cookie & sign JWT
     if (result.status === 'success') {
+        const showPause = result.archivePending && savedCallback !== '/account-delete';
+        const pausePath = '/no-sites?reason=archive-pending'
+            + (savedCallback ? `&callback=${encodeURIComponent(savedCallback)}` : '');
+        if (showPause && !result.siteIds.length && !result.roles.includes('admin')) {
+            clearAttempt();
+            if (mobileAttemptId && mobileState) {
+                return mobileCallbackResponse({ error: 'connect_refused', reason: 'archive_pending', state: mobileState });
+            }
+            redirect(pausePath);
+        }
         let sessionUserId = result.userId;
         let expectedSessionVersion: number | undefined;
         if (connectingFrom) {
@@ -438,6 +448,10 @@ async function handleGET(request: NextRequest) {
                 : await issueWebSession(sessionUserId, request, 'tesla', claims);
             // A sign out everywhere landed during the Tesla exchange: never hand back a replacement session.
             if (!issued) return rejectWebAttempt('session_changed', '/account');
+            if (showPause) {
+                clearAttempt();
+                redirect(pausePath);
+            }
         }
     }
 

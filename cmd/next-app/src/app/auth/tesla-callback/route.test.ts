@@ -338,6 +338,16 @@ describe('GET /auth/tesla-callback', () => {
         expect(mocks.signSiteToken).toHaveBeenCalledWith(['site-1'], ['user'], 'user-123', undefined, 4, undefined);
     });
 
+    it.each([[], ['available']].map(siteIds => ({ siteIds })))('shows a retry notice and keeps available homes', async ({ siteIds }) => {
+        mocks.handleTeslaCallback.mockResolvedValue({
+            status: 'success', siteIds, roles: [], userId: 'user-123', archivePending: true,
+        });
+        const req = new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz');
+        await expect(GET(req)).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(mocks.signSiteToken.mock.calls.length).toBe(siteIds.length);
+        expect(mocks.redirect.mock.calls.at(-1)?.[0] === '/no-sites?reason=archive-pending').toBe(true);
+    });
+
     it('does not set site_auth when success result has no sites and no admin role', async () => {
         mocks.handleTeslaCallback.mockResolvedValue({
             status: 'success',

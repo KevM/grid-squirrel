@@ -13,7 +13,8 @@ import { TeslaClient, TeslaRegionError, type TeslaClientConfig } from './tesla-c
 import { DEFAULT_FLEET_BASE_URL } from './tesla-region';
 
 const mockSharedSyncLogin = vi.hoisted(() => vi.fn());
-vi.mock('./site-membership-service', () => ({
+vi.mock('./site-membership-service', async importOriginal => ({
+    ...await importOriginal<typeof import('./site-membership-service')>(),
     SiteMembershipService: class { syncLogin = mockSharedSyncLogin; },
 }));
 
@@ -182,7 +183,10 @@ describe('TeslaAuthService', () => {
             const result = await service.handleTeslaCallback({ code: 'code', state: 'state', savedState: 'state',
                 savedNonce: 'nonce', callbackUrl: 'http://localhost/callback' });
             expect(result).toMatchObject({ status: 'success', siteIds: ['shared-home'] });
-            expect(mockSharedSyncLogin).toHaveBeenCalledWith('member', products, expect.any(Date));
+            expect(mockSharedSyncLogin.mock.calls[0]?.length).toBe(4);
+            expect(mockSharedSyncLogin.mock.calls[0]?.[0] === 'member').toBe(true);
+            expect(mockSharedSyncLogin.mock.calls[0]?.[1] === products).toBe(true);
+            expect(mockSharedSyncLogin.mock.calls[0]?.[2] instanceof Date).toBe(true);
             expect(mockSiteRepo.assignSiteToUser).not.toHaveBeenCalled();
             expect(mockSiteRepo.removeSitesMissingFromTesla).not.toHaveBeenCalled();
         } finally {

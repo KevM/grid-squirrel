@@ -6,6 +6,7 @@ import { checkIoDeadline, IoDeadlineError, withIoDeadline } from '../io-deadline
 import { addDaysInSiteTimezone, parseSiteLocalDateToMidnight } from '../date-utils';
 import { CompactHistoryStore } from '../prototypes/compact-history-store';
 import { CompactHistoryReader } from '../prototypes/compact-history-reader';
+import { sweepTombstones } from './sweep-tombstones';
 import { MemoryObjectStore } from './memory-object-store';
 import { ArchiveBusyError, archiveMonth, findArchiveCandidates, type ArchiveCandidate } from './archive-month';
 
@@ -80,7 +81,8 @@ describe.skipIf(!socket)('archive a month on private local PostgreSQL', { timeou
         await pool.query(`CREATE TABLE "User" (id text PRIMARY KEY, auth_restored_at timestamptz); INSERT INTO "User" VALUES ('owner', NULL)`);
         const files = readdirSync(migrationDir);
         for (const suffix of ['_historic_effective_tariffs.sql', '_tariff_reference_periods.sql', '_urdb_estimated_rate_plans.sql',
-            '_compact_day_range_verification.sql', '_history_archive_r2.sql', '_day_row_footprint.sql', '_day_checksums_bytea.sql', '_day_checksums_binary_writers.sql']) {
+            '_compact_day_range_verification.sql', '_history_archive_r2.sql', '_day_row_footprint.sql', '_day_checksums_bytea.sql', '_day_checksums_binary_writers.sql',
+            '_archive_erasure_evidence.sql', '_pause_reconnection_during_archive_erasure.sql']) {
             const f = files.find(n => n.endsWith(suffix));
             if (!f) throw new Error(`Missing migration ${suffix}`);
             await apply(f);
@@ -228,6 +230,30 @@ describe.skipIf(!socket)('archive a month on private local PostgreSQL', { timeou
         // Cleanup runs detached from the aborted caller; wait for it.
         for (let i = 0; i < 50 && (await tombstones()).length === 0; i++) await new Promise(r => setTimeout(r, 40));
         expect(await tombstones()).toEqual([{ bucket: 'test-bucket', object_key: 'v1/site/2026-01.bin', delete_now: false }]);
+    });
+
+    it('leaves a late attachment failure to the pending erasure even at the retry cap', async () => {
+        const o = objects();
+        const store = new CompactHistoryStore(pool, 15000, undefined, o);
+        const jan = bounds('2026-01');
+        await writeMonth(store, jan);
+        try {
+            const result = await archiveMonth({ store, objects: o, prefix: '', beforeAttach: async () => {
+                await pool.query(`INSERT INTO "ArchiveErasure" (site_id,bucket,key_prefix,objects,attempts)
+                    VALUES ('site','test-bucket','','[]',3);
+                    DELETE FROM "EnergyDayArchive" WHERE site_id='site';
+                    DELETE FROM "Site" WHERE id='site'`);
+            } }, jan);
+            expect(result.attached).toBe(0);
+            for (let i = 0; i < 2; i++) {
+                const sweep = await sweepTombstones({ pool, objects: o }, { now: new Date('2027-01-01'), limit: 10 });
+                expect(sweep.deleted).toBe(0);
+            }
+            expect(await o.head(result.key) !== null).toBe(true);
+            expect((await tombstones()).length).toBe(0);
+        } finally {
+            await pool.query(`DELETE FROM "ArchiveErasure"; INSERT INTO "Site" VALUES ('site','America/Chicago') ON CONFLICT DO NOTHING`);
+        }
     });
 
     it('deletes the new object at once when the site is deleted before attaching', async () => {

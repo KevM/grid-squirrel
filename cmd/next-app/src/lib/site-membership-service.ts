@@ -15,6 +15,10 @@ function usable(member: HardwareMember): boolean {
         && member.tesla_refresh_state !== 'reconnect_required';
 }
 
+export function isArchiveErasurePending(error: unknown): boolean {
+    return typeof error === 'object' && error !== null && 'code' in error && error.code === 'GS001';
+}
+
 /** Reconcile one successful getProducts result. Tesla calls finish before membership writes. */
 export class SiteMembershipService {
     constructor(
@@ -25,7 +29,7 @@ export class SiteMembershipService {
         private clientForUser = createTeslaClientForUser,
     ) {}
 
-    async syncLogin(userId: string, products: FleetProduct[], fetchedAt: Date): Promise<string[]> {
+    async syncLogin(userId: string, products: FleetProduct[], fetchedAt: Date, onPaused?: () => void): Promise<string[]> {
         const listedIds = new Set(products.flatMap(product => product.energy_site_id ? [String(product.energy_site_id)] : []));
         const initial = await this.members.membersForUser(userId);
         const mapped = new Map(initial.map(member => [member.tesla_energy_site_id, member.site_id]));
@@ -43,7 +47,12 @@ export class SiteMembershipService {
             const info = await this.client.getEnergySiteInfo(teslaId);
             const hardwareId = typeof info.id === 'string' && info.id.trim() ? info.id : null;
             if (!hardwareId) logEvent('warn', 'site.member.hardware-missing', { teslaId });
-            const result = await this.resolveProduct(userId, teslaId, info, hardwareId, fetchedAt);
+            const result = await this.resolveProduct(userId, teslaId, info, hardwareId, fetchedAt).catch(error => {
+                if (!isArchiveErasurePending(error)) throw error;
+                onPaused?.();
+                return null;
+            });
+            if (!result) continue;
             siteIds.add(result.siteId);
             // A retained placeholder rejoined by its first member is also unfinished until it has a tariff.
             if (result.kind === 'fresh' || (result.siteId === teslaId && await this.sites.needsInitialImport(result.siteId))) {

@@ -42,6 +42,7 @@ extension MobileAuthServiceTests {
         ("signed_in_account_not_empty", .signedInAccountNotEmpty),
         ("resolved_account_inactive", .resolvedAccountInactive),
         ("no_energy_products", .noEnergyProducts),
+        ("archive_pending", .archivePending),
         ("identity_conflict", .identityConflict)
     ])
     func testConnectRefusedCallbackMapsTheReason(reason: String, expected: ConnectRefusal) async throws {

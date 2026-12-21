@@ -79,6 +79,18 @@ export default async function NoSitesPage({
     ) : null;
     const otherTeslaLinkText = 'Sign in with another Tesla account';
 
+    if (reason === 'archive-pending') {
+        return (
+            <PageShell maxWidth="lg">
+                <PageHeader title="Home connection paused" titleTag="h1" />
+                <P>We’re still deleting the previous energy history for a Tesla home. Try connecting again later, after deletion is verified. Other connected homes are still available.</P>
+                <Link tabIndex={0} href={oauthActions?.retryHref ?? '/login'} prefetch={false} className="text-primary underline">Try connecting again</Link>
+                <Link tabIndex={0} href="/" className="text-primary underline">Continue to Grid Squirrel</Link>
+                {cancelLink}
+            </PageShell>
+        );
+    }
+
     // A brand-new Tesla account with no energy products is never stored, so it
     // has no session; say so plainly instead of "no longer has access".
     if (reason === 'no-products') {
