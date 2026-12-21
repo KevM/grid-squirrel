@@ -22,11 +22,12 @@ permissions:
   contents: read
   pull-requests: read
 
-# Cancel obsolete PR checks without interrupting production migrations/deploys.
+# A newer PR push may replace a pending run, never interrupt a running Dev refresh.
+# Keep same-PR previews in sequence so an older run cannot deploy after its successor.
 # Non-PR runs have independent groups, so queued production runs also survive.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   scope:
@@ -123,7 +124,7 @@ jobs:
       - name: Run repository script and status page tests
         working-directory: .
         run: |
-          node --test status-page/status.test.mjs scripts/recovery-rehearsal.test.mjs scripts/operational-retention.test.mjs .github/workflows/beta-aliases.test.mjs docs/operations/domain-cutover.test.mjs
+          node --test status-page/status.test.mjs scripts/recovery-rehearsal.test.mjs scripts/operational-retention.test.mjs .github/workflows/beta-aliases.test.mjs .github/workflows/dev-concurrency.test.mjs docs/operations/domain-cutover.test.mjs
           node --experimental-vm-modules --test docs/operations/email-rehearsal.test.mjs
 
   test-suite:
@@ -388,6 +389,7 @@ jobs:
     outputs:
       migrations: ${{ steps.filter.outputs.migrations }}
       dev_copy: ${{ steps.filter.outputs.dev_copy }}
+      db_unchanged: ${{ steps.filter.outputs.migrations == 'false' && steps.filter.outputs.dev_copy == 'false' }}
       web: ${{ steps.filter.outputs.web }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -414,7 +416,14 @@ jobs:
               - '.github/workflows/ci.yml'
 
   verify-db:
-    name: Verify Migrations (Prod -> Dev)
+    name: Refresh Dev and apply migrations
+    # Shared with manual Dev cron provisioning. Hold through the last archive write.
+    # Queue across PRs. If capacity is exhausted, rerun the cancelled check on the
+    # current head. Serialization still leaves a persistent shared copy (decision 11).
+    concurrency:
+      group: pwusage-shared-dev
+      cancel-in-progress: false
+      queue: max
     needs: [test, build, check-db-changes]
     # Fork and Dependabot PRs do not have the repository secrets these jobs need.
     if: |
@@ -573,9 +582,30 @@ jobs:
           # The script's database is the dev one: it reads DATABASE_URL.
           DATABASE_URL="$DEV_DATABASE_URL" npx tsx scripts/copy-dev-archive-objects.ts
 
+  # Keep the required check outside the queue so cancellation cannot look like
+  # a successful skip. Only an explicit negative for both paths permits a skip.
+  verify-db-result:
+    name: Verify Migrations (Prod -> Dev)
+    needs: [check-db-changes, verify-db]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the expected verification outcome
+        env:
+          FILTER: ${{ needs.check-db-changes.result }}
+          UNCHANGED: ${{ needs.check-db-changes.outputs.db_unchanged }}
+          COPY: ${{ needs.verify-db.result }}
+        run: |
+          case "$FILTER:$UNCHANGED:$COPY" in
+            success:false:success|success:true:skipped) exit 0 ;;
+            *:cancelled) echo "::error::Dev verification cancelled. Rerun failed jobs on the current PR head." ;;
+            *) echo "::error::Missing or unsuccessful migration verification." ;;
+          esac
+          exit 1
+
   deploy-preview:
     name: Deploy to Vercel (Preview)
-    needs: [test, build, verify-db, check-db-changes, scope]
+    needs: [test, build, verify-db-result, check-db-changes, scope]
     if: |
       github.event_name == 'pull_request' && 
       github.event.pull_request.user.login != 'dependabot[bot]' &&
@@ -585,7 +615,7 @@ jobs:
       needs.build.result == 'success' && 
       needs.check-db-changes.outputs.web == 'true' &&
       needs.check-db-changes.result == 'success' &&
-      (needs.verify-db.result == 'success' || needs.verify-db.result == 'skipped')
+      needs.verify-db-result.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -16,7 +16,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: cron-${{ inputs.target }}
-    concurrency: provision-cron-${{ inputs.target }}
+    # Dev refreshes replace database state. Wait for the entire CI copy to finish.
+    concurrency:
+      group: ${{ inputs.target == 'dev' && 'pwusage-shared-dev' || 'provision-cron-production' }}
+      cancel-in-progress: false
+      queue: max
     defaults:
       run:
         working-directory: cmd/next-app
