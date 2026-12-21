@@ -15,6 +15,7 @@ type Target = {
 };
 
 export type Snapshot = {
+  revision: number;
   User: { id: string }[];
   Site: { id: string; user_id: string | null }[];
   SiteMember: { site_id: string; user_id: string }[];
@@ -27,6 +28,7 @@ export type Snapshot = {
 };
 
 type Deletions = {
+  revision: number;
   current: boolean;
   users: string[];
   sites: string[];
@@ -37,7 +39,7 @@ function requireSafe(condition: unknown): asserts condition {
 }
 
 function validId(id: string) {
-  requireSafe(typeof id === "string" && id.trim().length > 0);
+  requireSafe(typeof id === "string" && id.length > 0 && id === id.trim() && !id.includes("\0"));
   return id;
 }
 
@@ -62,6 +64,8 @@ export function planCopy(target: Target, source: Snapshot, deleted: Deletions, c
   const expiresAt = createdAt + 7 * 86_400_000;
   requireSafe(Number.isSafeInteger(createdAt) && createdAt >= 0 && Number.isSafeInteger(expiresAt));
 
+  requireSafe(Number.isSafeInteger(source.revision) && source.revision >= 0 &&
+    Number.isSafeInteger(deleted.revision) && deleted.revision >= 0);
   const users = unique(source.User.map(row => row.id));
   const sites = unique(source.Site.map(row => row.id));
   const removedUsers = unique(deleted.users);
@@ -81,6 +85,12 @@ export function planCopy(target: Target, source: Snapshot, deleted: Deletions, c
     if (removedUsers.has(user_id)) removedSites.add(site_id);
   }
 
+  for (const site of source.Site) {
+    if (!removedSites.has(site.id)) {
+      requireSafe(site.user_id !== null && memberships.has(JSON.stringify([site.id, site.user_id])));
+    }
+  }
+
   const prefix = `${purpose}-${generation}`;
   function remap(ids: Set<string>, removed: Set<string>, kind: string) {
     return new Map([...ids].filter(id => !removed.has(id))
@@ -88,9 +98,9 @@ export function planCopy(target: Target, source: Snapshot, deleted: Deletions, c
   }
   const userIds = remap(users, removedUsers, "user");
   const siteIds = remap(sites, removedSites, "site");
-  const User = [...userIds.values()].map(id => ({ id, email: `${id}@example.invalid` }));
+  const User = [...userIds.values()].map(id => ({ id, display_name: null, is_active: false, roles: [], email: `${id}@example.invalid` }));
   const Site = source.Site.filter(row => siteIds.has(row.id)).map(row => ({
-    id: siteIds.get(row.id)!,
+    id: siteIds.get(row.id)!, name: "Development home",
     user_id: row.user_id === null ? null : userIds.get(row.user_id)!,
   }));
   const SiteMember = source.SiteMember.filter(row => siteIds.has(row.site_id)).map((row, i) => ({
@@ -120,7 +130,8 @@ export function planCopy(target: Target, source: Snapshot, deleted: Deletions, c
 
   const temporary = purpose === "migration" ? ["dump", "rows", "objects"] : ["dump"];
   return {
-    purpose, generation, previousGeneration,
+    purpose, generation, previousGeneration, createdAt, expiresAt,
+    sourceRevision: source.revision, deletionRevision: deleted.revision,
     protected: true, commands: false, customerContact: false,
     retireAfterSwap: previousGeneration === 0 ? [] : [
       `history-${previousGeneration}/rows`, `history-${previousGeneration}/objects`,
@@ -144,13 +155,48 @@ export function reviewCleanup(plan: ReturnType<typeof planCopy>, now: number,
   });
 }
 
+// Read the authoritative revisions under the same lock as publication. A
+// deletion during staging invalidates the entire candidate, objects included.
+export function assertUsable(plan: ReturnType<typeof planCopy>,
+  fence: { now: number; sourceRevision: number; deletionRevision: number }) {
+  requireSafe(Number.isSafeInteger(fence.now) && fence.now >= plan.createdAt &&
+    fence.now < plan.expiresAt && fence.sourceRevision === plan.sourceRevision &&
+    fence.deletionRevision === plan.deletionRevision);
+}
+
 // The storage adapter must perform this generation check and swap atomically.
 // Only the imported partition is writable. Live state is opaque to the planner.
 export function refreshHistory<Live>(
   current: { live: Live; imported: ReturnType<typeof planCopy> },
   next: ReturnType<typeof planCopy>,
+  fence: Parameters<typeof assertUsable>[1],
 ) {
+  assertUsable(next, fence);
+  requireSafe(next.sourceRevision >= current.imported.sourceRevision &&
+    next.deletionRevision >= current.imported.deletionRevision &&
+    next.createdAt >= current.imported.createdAt);
   requireSafe(current.imported.purpose === "history" && next.purpose === "history" &&
     current.imported.generation === next.previousGeneration);
   return { live: current.live, imported: next };
+}
+
+// Withhold the whole partition until rebuilt if a deletion occurred. Do not
+// impose the temporary staging deadline on the published history itself.
+export function assertReadable(imported: ReturnType<typeof planCopy>,
+  ledger: Pick<Deletions, "current" | "revision">) {
+  requireSafe(imported.purpose === "history" && ledger.current === true &&
+    imported.deletionRevision === ledger.revision);
+}
+
+export function reviewRetirement(plan: ReturnType<typeof planCopy>, swappedAt: number,
+  now: number, absentAt: ReadonlyMap<string, number>) {
+  requireSafe(plan.purpose === "history" && Number.isSafeInteger(swappedAt) &&
+    swappedAt >= plan.createdAt && swappedAt < plan.expiresAt &&
+    Number.isSafeInteger(now) && now >= swappedAt);
+  return plan.retireAfterSwap.filter(id => {
+    const checked = absentAt.get(id);
+    if (checked === undefined) return true;
+    requireSafe(Number.isSafeInteger(checked) && checked >= swappedAt && checked <= now);
+    return false;
+  });
 }

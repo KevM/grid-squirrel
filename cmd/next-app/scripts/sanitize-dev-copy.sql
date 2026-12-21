@@ -1,18 +1,51 @@
--- Dev-only: scrub the prod -> dev copy. CI runs it in the same transaction as
--- the data restore, so beta and the dev pg_cron jobs never see unscrubbed rows.
--- Idempotent; each rule is skipped while its table does not exist.
---
--- User emails are retained. TRMNL credentials are cleared; reconnect a separate
--- dev installation after each copy. User Tesla tokens are cleared: Tesla refresh tokens are single-use, so
--- beta refreshing a copied token races prod for the same grant (see
--- docs/dev-database-copy.md). Sign in on beta to get beta's own grant.
--- Set here, not only in the guard: psql ignores a \set made inside an included
--- file when deciding whether the including file stops.
+-- Defense in depth for isolated migration scratch only. Source keys and
+-- history remain protected. Never publish this schema to a runtime.
 \set ON_ERROR_STOP on
-\ir assert-dev-database.sql
+\ir assert-migration-copy.sql
 
 DO $$
+DECLARE
+    relation_name text;
+    field record;
 BEGIN
+    -- Delete dependent records explicitly even on schemas without cascades.
+    FOREACH relation_name IN ARRAY ARRAY[
+        'SiteIgnoredLocation', 'SiteProcessedCalendarTrip', 'SiteCalendarTripForecast',
+        'TrmnlInstallation', 'RevokedWebSession', 'SessionCarryover',
+        'IntegrationCredential', 'IntegrationGrant', 'GrantRateLimit',
+        'BatteryHoldStartClaim', 'TeslaTariffSyncAttempt', 'VehicleSocSnapshot',
+        'SiteDayYearFile'
+    ] LOOP
+        IF to_regclass(format('public.%I', relation_name)) IS NOT NULL THEN
+            EXECUTE format('DELETE FROM public.%I', relation_name);
+        END IF;
+    END LOOP;
+
+    -- Conditional for migration snapshots on either side of a column addition.
+    FOR field IN
+        SELECT table_name, column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND (
+            (table_name = 'User' AND column_name IN
+                ('display_name', 'tesla_email', 'tesla_subject', 'webauthn_user_handle',
+                 'email_verified_at', 'roles', 'is_active'))
+            OR (table_name = 'Site' AND column_name IN
+                ('name', 'json', 'live_status_cache', 'tesla_connection_user_id', 'tesla_hardware_id'))
+        )
+    LOOP
+        EXECUTE format('UPDATE public.%I SET %I = %s', field.table_name, field.column_name,
+            CASE field.column_name WHEN 'roles' THEN 'ARRAY[]::text[]'
+                WHEN 'is_active' THEN 'false' WHEN 'name' THEN quote_literal('Development home')
+                ELSE 'NULL' END);
+    END LOOP;
+    IF to_regclass('public."SiteMember"') IS NOT NULL THEN
+        WITH numbered AS (
+            SELECT site_id, user_id, row_number() OVER (ORDER BY site_id, user_id) AS n
+            FROM public."SiteMember"
+        )
+        UPDATE public."SiteMember" m SET tesla_energy_site_id = 'copy-' || n,
+            commands_denied_at = coalesce(commands_denied_at, now())
+        FROM numbered WHERE m.site_id = numbered.site_id AND m.user_id = numbered.user_id;
+    END IF;
     IF to_regclass('public."SupportAccessGrant"') IS NOT NULL THEN
         EXECUTE 'DELETE FROM public."SupportAccessGrant"';
     END IF;
@@ -65,26 +98,16 @@ BEGIN
     IF to_regclass('public."ArchiveErasure"') IS NOT NULL THEN
         EXECUTE 'DELETE FROM public."ArchiveErasure"';
     END IF;
-    -- Prod's R2 deletion queue. Inert on Dev (its sweep touches only the dev bucket),
-    -- but no Dev row may ever ask for a prod object to be deleted. The archive object
-    -- copy step drops the ones its repoint creates (scripts/copy-dev-archive-objects.ts).
+    -- Never retain production object deletion requests in scratch.
     IF to_regclass('public."ArchiveObjectTombstone"') IS NOT NULL THEN
         EXECUTE 'DELETE FROM public."ArchiveObjectTombstone"';
     END IF;
-    -- Production installation credentials must not authenticate against dev.
-    IF to_regclass('public."TrmnlInstallation"') IS NOT NULL THEN
-        EXECUTE 'UPDATE public."TrmnlInstallation" SET access_token = NULL, refresh_token = NULL WHERE access_token IS NOT NULL OR refresh_token IS NOT NULL';
-        IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'TrmnlInstallation' AND column_name = 'access_token_fp') THEN
-            EXECUTE 'UPDATE public."TrmnlInstallation" SET access_token_fp = NULL WHERE access_token_fp IS NOT NULL';
-        END IF;
-    END IF;
-    -- Tesla credentials: a copied refresh token is prod's live grant. Whichever
-    -- environment rotates it second presents a consumed token, and Tesla's
-    -- reuse detection can revoke prod's grant. 'revoked' shows beta's reconnect
-    -- state; signing in on beta writes a separate grant.
+    -- Keep keys for migration joins only. No user is a beta exception.
     IF to_regclass('public."User"') IS NOT NULL THEN
-        EXECUTE 'UPDATE public."User" SET access_token = NULL, refresh_token = NULL, auth_status = ''revoked''
-            WHERE access_token IS NOT NULL OR refresh_token IS NOT NULL';
+        WITH numbered AS (SELECT id, row_number() OVER (ORDER BY id) AS n FROM public."User")
+        UPDATE public."User" u SET email = 'copy-' || n || '@example.invalid',
+            access_token = NULL, refresh_token = NULL, auth_status = 'revoked'
+        FROM numbered WHERE u.id = numbered.id;
     END IF;
     -- The refresh-token fingerprint (added after prod's first copies) describes the
     -- token just cleared; leaving it would pair a NULL token with a fingerprint.
@@ -98,29 +121,25 @@ BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.columns
                WHERE table_schema = 'public' AND table_name = 'User' AND column_name = 'tesla_refresh_state') THEN
         EXECUTE 'UPDATE public."User" SET tesla_refresh_state = ''reconnect_required'', is_refreshing = 0,
-                refresh_lock_expires = 0, tesla_refresh_attempt_id = NULL
-            WHERE tesla_refresh_state IS DISTINCT FROM ''reconnect_required'' OR is_refreshing <> 0';
+                refresh_lock_expires = 0, tesla_refresh_attempt_id = NULL';
     END IF;
     -- Live Activity push tokens: beta must never push to copied prod registrations.
     IF to_regclass('public."BatteryHoldActivity"') IS NOT NULL THEN
         EXECUTE 'DELETE FROM public."BatteryHoldActivity"';
     END IF;
-    -- Reset mid-flight tariff re-attribution jobs so a restored copy never fires background workers on dev/beta.
     -- Calendar subscriptions: the encrypted .ics URL is a bearer secret for a prod user's
-    -- calendar. Their trip forecasts cascade.
+    -- calendar. Derived trips and ignored places were removed above.
     IF to_regclass('public."SiteCalendarSubscription"') IS NOT NULL THEN
         EXECUTE 'DELETE FROM public."SiteCalendarSubscription"';
     END IF;
     IF to_regclass('public."SiteTariffReattribution"') IS NOT NULL THEN
         EXECUTE 'UPDATE public."SiteTariffReattribution" SET status = ''idle'', cursor_day_start = NULL WHERE status IN (''pending'', ''running'')';
     END IF;
-    -- Park OpenEI rate estimate checks for every copied site except an admin's own, which
-    -- live checks use, so the dev cron does not rerun prod's estimates (and queue
-    -- re-attribution) across the whole copy. A site without a row would be due at once.
+    -- Park every copied site, including sites previously held by admins.
     IF to_regclass('public."SiteUtility"') IS NOT NULL THEN
         EXECUTE 'INSERT INTO public."SiteUtility" (site_id, choice, status, next_check_at)
             SELECT id, ''auto'', ''ready'', ''infinity'' FROM public."Site" s
-            WHERE NOT EXISTS (SELECT 1 FROM public."User" u WHERE u.id = s.user_id AND ''admin'' = ANY(u.roles))
+            WHERE true
             ON CONFLICT (site_id) DO UPDATE SET next_check_at = ''infinity'',
                 status = CASE WHEN public."SiteUtility".status IN (''pending'', ''running'') THEN ''ready'' ELSE public."SiteUtility".status END';
     END IF;
