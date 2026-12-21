@@ -586,12 +586,20 @@ export class CompactHistoryStore implements HistorySnapshotStore {
     }
 
     /** Account deletion must see the completed upload in its final prefix scan. */
-    async withLiveArchiveSite(siteId: string, upload: () => Promise<void>): Promise<void> {
+    async withLiveArchiveSite(siteId: string, days: MonthArchiveDay[], upload: () => Promise<void>): Promise<void> {
         const client = await this.pool.connect();
         try {
             await client.query('BEGIN');
             const live = await client.query('SELECT 1 FROM "Site" WHERE id=$1 FOR KEY SHARE', [siteId]);
             if (!live.rowCount) throw new Error('Archive home no longer available');
+            // A verified deletion can free this Tesla ID between packing and locking.
+            // Newly imported days have fresh revision UUIDs even for identical samples.
+            const matching = await client.query(`
+                SELECT 1 FROM "EnergyDayArchive" a
+                JOIN unnest($2::timestamptz[], $3::uuid[]) AS packed(day_start, revision)
+                  USING (day_start, revision)
+                WHERE a.site_id = $1`, [siteId, days.map(d => d.dayStart), days.map(d => d.revision)]);
+            if (matching.rowCount !== days.length) throw new ArchiveBusyError(siteId);
             await upload();
             await client.query('COMMIT');
         } catch (error) {

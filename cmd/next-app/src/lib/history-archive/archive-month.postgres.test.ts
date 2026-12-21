@@ -232,6 +232,27 @@ describe.skipIf(!socket)('archive a month on private local PostgreSQL', { timeou
         expect(await tombstones()).toEqual([{ bucket: 'test-bucket', object_key: 'v1/site/2026-01.bin', delete_now: false }]);
     });
 
+    it('rejects packed days from a deleted home even if the same days have been imported again', async () => {
+        const o = objects();
+        const store = new CompactHistoryStore(pool, 15000, undefined, o);
+        const jan = bounds('2026-01');
+        await writeMonth(store, jan);
+        const read = store.readMonthForArchive.bind(store);
+        store.readMonthForArchive = async (...args) => {
+            const days = await read(...args);
+            await pool.query(`DELETE FROM "EnergyDayArchive" WHERE site_id='site';
+                DELETE FROM "Site" WHERE id='site';
+                INSERT INTO "ArchiveErasure" (verified_at, checked_count, retry_at) VALUES (now(), 0, NULL);
+                INSERT INTO "Site" VALUES ('site','America/Chicago')`);
+            await writeMonth(store, jan);
+            return days;
+        };
+        const rejected = await archiveMonth({ store, objects: o, prefix: '' }, jan)
+            .then(() => false, error => error instanceof ArchiveBusyError);
+        expect((await o.list('v1/site/')[Symbol.asyncIterator]().next()).done).toBe(true);
+        expect(rejected).toBe(true);
+    });
+
     it('leaves a late attachment failure to the pending erasure even at the retry cap', async () => {
         const o = objects();
         const store = new CompactHistoryStore(pool, 15000, undefined, o);

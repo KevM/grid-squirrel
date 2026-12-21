@@ -105,7 +105,7 @@ export async function putVerifyAttach(
   let key = days.some(d => d.pointer?.object === plainKey && d.pointer.bucket === objects.bucket)
     ? revisionKey(newRevisionSuffix())
     : plainKey;
-  await store.withLiveArchiveSite(siteId, async () => {
+  await store.withLiveArchiveSite(siteId, days, async () => {
     try {
       await objects.put(key, body);
     } catch (error) {

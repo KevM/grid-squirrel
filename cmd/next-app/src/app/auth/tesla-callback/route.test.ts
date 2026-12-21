@@ -994,6 +994,20 @@ describe('overlapping login attempts', () => {
         expect(jar.has(loginAttemptCookieName(second.state) ?? '')).toBe(true);
     });
 
+    it.each([true, false])('keeps the mobile handoff usable with notice support %s', async supported => {
+        const attempt = await start(`?mobile_challenge=${'A'.repeat(43)}&mobile_state=${'B'.repeat(32)}`
+            + (supported ? '&archive_notice=1' : ''));
+        mocks.handleTeslaCallback.mockResolvedValueOnce({
+            status: 'success', siteIds: ['available'], roles: ['user'], userId: 'user-123', archivePending: true,
+        });
+        const response = await callback(attempt);
+        const query = new URL(response.headers.get('location') ?? 'https://invalid.test').searchParams;
+        expect(query.has('code')).toBe(true);
+        expect(query.get('notice') === 'archive_pending').toBe(supported);
+        const claims = mocks.createMobileLoginHandoff.mock.lastCall as unknown as [{ siteIds: string[] }];
+        expect(claims[0].siteIds.join() === 'available').toBe(true);
+    });
+
     it('keeps two native handoffs bound to their own PKCE challenge and app state', async () => {
         const first = await start(`?mobile_challenge=${'A'.repeat(43)}&mobile_state=${'B'.repeat(32)}`);
         const second = await start(`?mobile_challenge=${'C'.repeat(43)}&mobile_state=${'D'.repeat(32)}`);

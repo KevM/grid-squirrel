@@ -26,6 +26,21 @@ extension MobileAuthServiceTests {
         #expect(service.isAuthenticated)
     }
 
+    @Test("A paused home does not prevent sign-in to another home")
+    func testPartialConnectionNotice() async throws {
+        let service = try makeService()
+        let task = Task { try await service.signIn() }
+        try #require(await waitUpTo { fakeSession.startCount == 1 })
+        let query = try loginQuery(fakeSession.configuredURLs.first)
+        #expect(query["archive_notice"] == "1")
+        let state = try #require(Self.pendingState(in: fakeSession.configuredURLs.first))
+        let url = try Self.callbackURL(code: "opaque", state: state)
+        fakeSession.complete(url: url.appending(queryItems: [URLQueryItem(name: "notice", value: "archive_pending")]))
+        try await Self.boundedValue(of: task)
+        #expect(service.isAuthenticated)
+        #expect(service.hasPausedHome)
+    }
+
     @Test("Plain sign-in sends no ticket")
     func testSignInURLHasNoTicket() async throws {
         let service = try makeService()

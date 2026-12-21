@@ -426,7 +426,10 @@ async function handleGET(request: NextRequest) {
                 return mobileCallbackResponse({ error: 'login_unavailable', state: mobileState });
             }
             clearAttempt();
-            return mobileCallbackResponse({ code: handoff.code, attempt: handoff.attemptId, state: mobileState });
+            return mobileCallbackResponse({
+                code: handoff.code, attempt: handoff.attemptId, state: mobileState,
+                ...(showPause && attempt?.archiveNotice ? { notice: 'archive_pending' as const } : {}),
+            });
         }
 
         // A signed-in account connecting Tesla keeps a session even with no sites; the gate shows no-sites.
