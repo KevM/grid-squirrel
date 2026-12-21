@@ -713,11 +713,29 @@ export class SiteRepo {
     /** A successful product list is the authority for the pre-sharing owner rows. */
     async removeSitesMissingFromTesla(userId: string, listedTeslaIds: string[], fetchedAt: Date): Promise<string[]> {
         const { rows } = await pool.query<{ site_id: string }>(`
-            WITH removed AS (
+            WITH candidates AS MATERIALIZED (
+                SELECT m.site_id, m.tesla_energy_site_id,
+                    EXISTS (SELECT 1 FROM unnest($2::text[]) listed(id)
+                        JOIN "ArchiveErasure" e ON e.verified_at IS NULL AND
+                            (listed.id = e.site_id OR sha256(convert_to(listed.id, 'UTF8')) = ANY(e.alias_digests))
+                        WHERE e.hardware_digest IS NULL OR NOT COALESCE(s.tesla_hardware_id ~ '[^[:space:]]', false)
+                    ) AS uncertain
+                FROM "SiteMember" m JOIN "Site" s ON s.id = m.site_id
+                WHERE m.user_id = $1 AND m.site_id NOT IN (${PAUSED_SITE_IDS})
+            ), reconciled AS (
+                UPDATE "SiteMember" m SET access_suspended_at =
+                    CASE WHEN m.tesla_energy_site_id = ANY($2::text[]) THEN NULL ELSE $3::timestamptz END
+                FROM candidates c WHERE m.site_id=c.site_id AND m.user_id=$1
+                  AND m.tesla_energy_site_id=c.tesla_energy_site_id
+                  AND (c.uncertain OR (m.access_suspended_at IS NOT NULL AND m.tesla_energy_site_id = ANY($2::text[])))
+                  AND (m.access_suspended_at IS NULL OR m.access_suspended_at < $3)
+                  AND (m.last_seen_in_tesla_at < $3 OR m.tesla_energy_site_id = ANY($2::text[]))
+            ), removed AS (
                 DELETE FROM "SiteMember"
                 WHERE user_id = $1
-                  AND site_id NOT IN (${PAUSED_SITE_IDS})
+                  AND (site_id, tesla_energy_site_id) IN (SELECT site_id, tesla_energy_site_id FROM candidates WHERE NOT uncertain)
                   AND NOT (tesla_energy_site_id = ANY($2::text[]))
+                  AND (access_suspended_at IS NULL OR access_suspended_at < $3)
                   AND last_seen_in_tesla_at < $3
                 RETURNING site_id
             )

@@ -33,6 +33,7 @@ export class SiteMembershipService {
         const siteIds = new Set<string>();
 
         let uncertainReplacement = false;
+        let pausedReplacement = false;
         for (const teslaId of listedIds) {
             let importing = false;
             try {
@@ -60,6 +61,7 @@ export class SiteMembershipService {
                 } else {
                     const productInfo = await this.lookupAvailableProduct(this.client, teslaId, () => { uncertainReplacement = true; });
                     if (!productInfo) {
+                        pausedReplacement = true;
                         onPaused?.();
                         continue;
                     }
@@ -92,7 +94,7 @@ export class SiteMembershipService {
             }
             if (member.suspended && siteIds.delete(member.site_id)) onPaused?.();
             if (!listedIds.has(member.tesla_energy_site_id)) {
-                if (uncertainReplacement) {
+                if (uncertainReplacement || (pausedReplacement && member.missing_hardware)) {
                     await this.sites.suspendMember(member.site_id, userId, member.tesla_energy_site_id, fetchedAt);
                     continue;
                 }
