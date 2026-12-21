@@ -7,10 +7,6 @@ import { describe, expect, it } from 'vitest';
 const run = promisify(execFile);
 const WORKFLOWS = '../../.github/workflows';
 const DEV_ONLY_SCRIPTS = ['assert-dev-database.sql', 'sanitize-dev-copy.sql', 'check-dev-database-url.sh', 'copy-dev-archive-objects.ts'];
-// The 45-day slice's export, load and prune, and the hand-run month loader it needed. The copy now
-// carries full history in the data dump, so none of them may come back into the job.
-const RETIRED_SLICE_SCRIPTS = ['export-dev-energy-data.sql', 'load-dev-energy-data.sql', 'prune-dev-copy.sql', 'export-dev-site-months.sql', 'load-dev-site-months.sql'];
-
 // Splits a workflow into top-level jobs, and a job into its steps. Indentation
 // follows the repo's workflows: jobs at two spaces, steps at six.
 function jobs(workflow: string): Record<string, string> {
@@ -22,14 +18,6 @@ function jobs(workflow: string): Record<string, string> {
     }
     return result;
 }
-const steps = (job: string) => job.split(/^(?=      - )/m).slice(1);
-const stepNamed = (job: string, name: string) => {
-    const step = steps(job).find((s) => s.includes(`name: ${name}\n`));
-    if (!step) throw new Error(`No step named ${name}`);
-    return step;
-};
-const stepIndex = (job: string, name: string) => steps(job).indexOf(stepNamed(job, name));
-
 const workflowFiles = readdirSync(WORKFLOWS).filter((file) => /\.ya?ml$/.test(file));
 const ci = readFileSync(join(WORKFLOWS, 'ci.yml'), 'utf8');
 const verifyDb = jobs(ci)['verify-db'];
@@ -44,107 +32,27 @@ describe('dev-only database scripts stay away from prod', () => {
         }
     });
 
-    it('only the dev verification job references the dev-only scripts', () => {
+    it('no workflow directly runs retired shared database or archive steps', () => {
         for (const file of workflowFiles) {
             for (const [name, job] of Object.entries(jobs(readFileSync(join(WORKFLOWS, file), 'utf8')))) {
-                if (file === 'ci.yml' && name === 'verify-db') continue;
-                for (const script of DEV_ONLY_SCRIPTS) expect(job, `${file} job ${name}`).not.toContain(script);
+                for (const script of DEV_ONLY_SCRIPTS) expect(job.includes(script), `${file} job ${name}`).toBe(false);
             }
         }
     });
 
 
-    it('re-runs the dev copy in any PR that changes it, without gating prod jobs on that', () => {
-        const ci = readFileSync(join(WORKFLOWS, 'ci.yml'), 'utf8');
+    it('gates migration and copy-policy changes on isolated replay', () => {
         const filter = jobs(ci)['check-db-changes'];
-        expect(filter).toContain("- 'cmd/next-app/scripts/*-dev-*'");
-        expect(filter).toContain("- '.github/workflows/ci.yml'");
-        // Every script the copy runs falls under that glob.
-        for (const script of DEV_ONLY_SCRIPTS) {
-            expect(verifyDb, script).toContain(script);
-            expect(script).toMatch(/^[^/]*-dev-[^/]*$/);
+        for (const path of ['scripts/*-dev-*', 'scripts/dev-copy-policy/**',
+            'db-migrations/**', 'supabase/migrations/**']) {
+            expect(filter.includes(`cmd/next-app/${path}`)).toBe(true);
         }
-        expect(verifyDb).toMatch(/outputs\.migrations == 'true' \|\| needs\.check-db-changes\.outputs\.dev_copy == 'true'/);
-        for (const [name, job] of Object.entries(jobs(ci))) {
-            if (name !== 'verify-db') expect(job, name).not.toContain('needs.check-db-changes.outputs.dev_copy');
+        expect(verifyDb.includes('bash scripts/test-dev-migrations.sh')).toBe(true);
+        expect(verifyDb.includes('scripts/dev-copy-policy/checks.mts')).toBe(true);
+        expect(/secrets\.|DATABASE_URL|db dump|R2_|DROP SCHEMA/i.test(verifyDb)).toBe(false);
+        for (const name of ['backup', 'migrate', 'deploy']) {
+            expect(jobs(ci)[name].includes('outputs.dev_copy')).toBe(false);
         }
-    });
-
-    it('every verify-db step that writes to dev is given only the dev URL', () => {
-        for (const step of steps(verifyDb)) {
-            if (!DEV_ONLY_SCRIPTS.some((script) => step.includes(script)) && !step.includes('DEV_DATABASE_URL')) continue;
-            if (step.includes('check-dev-database-url.sh')) continue;
-            expect(step).toContain('secrets.DEV_DATABASE_URL');
-            expect(step).not.toContain('secrets.DATABASE_URL');
-        }
-    });
-
-    it('checks the secrets before any step touches a database', () => {
-        const check = stepIndex(verifyDb, 'Check dev and prod databases differ');
-        expect(stepNamed(verifyDb, 'Check dev and prod databases differ')).toContain('bash scripts/check-dev-database-url.sh');
-        expect(check).toBeLessThan(stepIndex(verifyDb, 'Dump Production DB'));
-        expect(check).toBeLessThan(stepIndex(verifyDb, 'Restore to Dev DB'));
-    });
-
-    it('runs the dev guard before the restore drops the public schema', () => {
-        const restore = stepNamed(verifyDb, 'Restore to Dev DB');
-        const guard = restore.indexOf('-f scripts/assert-dev-database.sql');
-        expect(guard).toBeGreaterThan(-1);
-        expect(guard).toBeLessThan(restore.indexOf('DROP SCHEMA public CASCADE'));
-        // The first psql command in the step is the guard.
-        expect(restore.indexOf('psql')).toBe(restore.indexOf('psql -X -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -f scripts/assert-dev-database.sql'));
-    });
-
-    it('resets the schema and restores schema, data and the scrub in one transaction that stops on errors', () => {
-        // One transaction from DROP SCHEMA to the scrub: a client (beta, an iOS
-        // dev build, pg_cron) that connects mid-restore blocks on the locks
-        // instead of writing rows into an empty schema that the COPY then
-        // collides with.
-        const restore = stepNamed(verifyDb, 'Restore to Dev DB');
-        const transaction = restore.slice(restore.indexOf('psql -X --single-transaction'));
-        const operations = [
-            'psql -X --single-transaction -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL"',
-            '-f scripts/assert-dev-database.sql',
-            '-c "TRUNCATE supabase_migrations.schema_migrations"',
-            'copy supabase_migrations.schema_migrations(version)',
-            '-c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO postgres; GRANT ALL ON SCHEMA public TO public;"',
-            '-f schema.sql -f data.sql -f scripts/sanitize-dev-copy.sql',
-        ];
-        const command = transaction.replace(/\\\n\s*/g, ' ').split('\n')[0];
-        let previous = -1;
-        for (const operation of operations) {
-            const offset = command.indexOf(operation);
-            expect(offset).toBeGreaterThan(previous);
-            previous = offset;
-        }
-        expect(restore.match(/DROP SCHEMA public CASCADE/g)).toHaveLength(1);
-        expect(restore).not.toMatch(/^\s*psql "\$DEV_DATABASE_URL" -f schema\.sql$/m);
-    });
-
-    it('copies the full energy history in the data dump, with no slice, export or prune', () => {
-        const dump = stepNamed(verifyDb, 'Dump Production DB');
-        const data = dump.split('\n').find((line) => line.includes('-f data.sql'));
-        // Unquoted: the CLI reads -x as a CSV list. Day records and summaries are dumped in full,
-        // in the same snapshot as every Site and Tariff they reference. EnergyData stays excluded
-        // for a production copy taken before it is dropped.
-        const excluded = data?.match(/ -x (\S+)/)?.[1].split(',').sort();
-        expect(excluded).toEqual(['public.EnergyData', 'public.TrmnlManageHandoff']);
-        for (const script of RETIRED_SLICE_SCRIPTS) {
-            expect(ci, script).not.toContain(script);
-            expect(existsSync(join('scripts', script)), script).toBe(false);
-        }
-        expect(verifyDb).not.toContain('Prune Dev Copy');
-    });
-
-    it('copies only public data, keeping managed Supabase tables out of dev restores', () => {
-        const dump = stepNamed(verifyDb, 'Dump Production DB');
-        const data = dump.split('\n').find((line) => line.includes('-f data.sql'));
-        expect(data).toMatch(/--schema public(?:\s|$)/);
-        expect(dump.includes('--schema supabase_migrations')).toBe(false);
-        expect(dump.includes('COPY (SELECT version FROM supabase_migrations.schema_migrations')).toBe(true);
-        expect(dump.includes('test -s migration_versions.txt')).toBe(true);
-        const restore = stepNamed(verifyDb, 'Restore to Dev DB');
-        expect(restore.includes('schema_migrations(version) FROM')).toBe(true);
     });
 
     it('also excludes managed Supabase tables from backup data', () => {
@@ -152,20 +60,6 @@ describe('dev-only database scripts stay away from prod', () => {
         const dumps = script.split('\n').filter((line) => line.trimStart().startsWith('supabase db dump') && line.includes('--data-only'));
         expect(dumps).toHaveLength(1);
         for (const dump of dumps) expect(dump).toMatch(/--schema public(?:\s|$)/);
-    });
-
-
-    it('copies archive objects only after the migrations, behind the dev guard and without prod DB access', () => {
-        const copy = stepNamed(verifyDb, 'Copy Archive Objects to Dev Bucket');
-        expect(stepIndex(verifyDb, 'Copy Archive Objects to Dev Bucket')).toBeGreaterThan(stepIndex(verifyDb, 'Run Migrations on Dev'));
-        expect(copy).toContain('psql -X -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -f scripts/assert-dev-database.sql');
-        expect(copy.indexOf('assert-dev-database.sql')).toBeLessThan(copy.indexOf('copy-dev-archive-objects.ts'));
-        expect(copy).toContain('DATABASE_URL="$DEV_DATABASE_URL" npx tsx scripts/copy-dev-archive-objects.ts');
-        expect(copy).not.toContain('secrets.DATABASE_URL');
-        expect(copy).toContain('R2_DEV_BUCKET: pwusage-history-dev');
-        expect(copy).toContain('R2_PROD_BUCKET: pwusage-history-prod');
-        // No R2 secrets: a notice and a clean exit.
-        expect(copy).toMatch(/::notice::[^\n]*\n\s+exit 0/);
     });
 
 
