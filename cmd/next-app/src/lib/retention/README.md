@@ -134,7 +134,7 @@ require review. The existing workflow's count rotation is unchanged.
 
 Supply the required recovery window start independently of available copies.
 Each retained, verified PITR interval needs inclusive `from` and `through`
-times. Check continuity through five minutes before the cutoff, the strictest
+times. Measure age from the earliest retained instant in each interval. Check continuity through five minutes before the cutoff, the strictest
 [loss target](../../../../../docs/operations/recovery-rehearsal.md#service-recovery-targets).
 Measure actual loss and recovery time for each service separately. A gap
 requires replacement coverage and escalation before pruning.
@@ -146,7 +146,7 @@ sessions and grants. Quarantine all historical command intents including
 uncertain attempts. Verify no runnable work remains across queues and retries.
 Review active reserve obligations separately before resuming operations.
 Missing evidence or a mismatch blocks sign-off. Empty lists require verified
-empty inventories. No report authorizes restart or purge.
+empty inventories listed in `verifiedEmpty`. Compare `expectedRecords` and `expectedAccess` from the independent manifest with the exact surviving sets. No report authorizes restart or purge.
 
 Before a separate owner-approved implementation, restrict access to recovery
 operators, verify all inventory and restore checks against the intended

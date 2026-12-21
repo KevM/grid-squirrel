@@ -35,7 +35,9 @@ function backupReport(copies, now, recovery) {
     const { kind, createdAt, uploadedAt } = copy;
     requireEvidence(typeof kind === 'string');
     const findings = [];
-    ageCheck(copy, createdAt, 90, now, findings);
+    timestamp(createdAt, now);
+    const oldest = kind === 'pitr' && copy.from !== undefined ? timestamp(copy.from, createdAt) : createdAt;
+    ageCheck(copy, oldest, 90, now, findings);
     if (Object.hasOwn(BACKUP_KINDS, kind)) {
       requireEvidence(timestamp(uploadedAt, now) >= createdAt);
     } else {
@@ -103,13 +105,19 @@ function reconciled(state, now) {
   if (state?.completeThrough !== now || state.isolated !== true ||
       state.jobsPaused !== true || state.outboundDisabled !== true) return false;
   const { deleted, restoredRecords, revoked, usableAccess, historicalCommands, quarantined, runnable } = state;
-  if (![deleted, restoredRecords, revoked, usableAccess, historicalCommands, quarantined, runnable]
-    .every(keys => Array.isArray(keys) && keys.every(key =>
-      typeof key === 'string' && key.length && key.trim() === key) && new Set(keys).size === keys.length)) return false;
+  const { expectedRecords, expectedAccess, verifiedEmpty } = state;
+  const inventories = { deleted, restoredRecords, revoked, usableAccess, historicalCommands,
+    quarantined, runnable, expectedRecords, expectedAccess };
+  if (!Array.isArray(verifiedEmpty) || !Object.entries(inventories).every(([name, keys]) =>
+    Array.isArray(keys) && (keys.length || verifiedEmpty.includes(name)) &&
+    keys.every(key => typeof key === 'string' && key.length && key.trim() === key) &&
+    new Set(keys).size === keys.length)) return false;
   const records = new Set(restoredRecords);
   const access = new Set(usableAccess);
   const blocked = new Set(quarantined);
-  return !deleted.some(key => records.has(key)) && !revoked.some(key => access.has(key)) &&
+  return records.size === expectedRecords.length && expectedRecords.every(key => records.has(key)) &&
+    access.size === expectedAccess.length && expectedAccess.every(key => access.has(key)) &&
+    !deleted.some(key => records.has(key)) && !revoked.some(key => access.has(key)) &&
     runnable.length === 0 && historicalCommands.every(key => blocked.has(key));
 }
 

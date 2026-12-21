@@ -128,7 +128,7 @@ export function planCopy(target: Target, source: Snapshot, deleted: Deletions, c
       load_power: row.archived ? null : samples }];
   });
 
-  const temporary = purpose === "migration" ? ["dump", "rows", "objects"] : ["dump"];
+  const temporary = ["dump", "rows", "objects"];
   return {
     purpose, generation, previousGeneration, createdAt, expiresAt,
     sourceRevision: source.revision, deletionRevision: deleted.revision,
@@ -158,8 +158,8 @@ export function reviewCleanup(plan: ReturnType<typeof planCopy>, now: number,
 // Read the authoritative revisions under the same lock as publication. A
 // deletion during staging invalidates the entire candidate, objects included.
 export function assertUsable(plan: ReturnType<typeof planCopy>,
-  fence: { now: number; sourceRevision: number; deletionRevision: number }) {
-  requireSafe(Number.isSafeInteger(fence.now) && fence.now >= plan.createdAt &&
+  fence: { now: number; deletionCurrent: boolean; sourceRevision: number; deletionRevision: number }) {
+  requireSafe(fence.deletionCurrent === true && Number.isSafeInteger(fence.now) && fence.now >= plan.createdAt &&
     fence.now < plan.expiresAt && fence.sourceRevision === plan.sourceRevision &&
     fence.deletionRevision === plan.deletionRevision);
 }
@@ -167,24 +167,29 @@ export function assertUsable(plan: ReturnType<typeof planCopy>,
 // The storage adapter must perform this generation check and swap atomically.
 // Only the imported partition is writable. Live state is opaque to the planner.
 export function refreshHistory<Live>(
-  current: { live: Live; imported: ReturnType<typeof planCopy> },
+  current: { live: Live; imported: ReturnType<typeof planCopy> | null },
   next: ReturnType<typeof planCopy>,
   fence: Parameters<typeof assertUsable>[1],
 ) {
   assertUsable(next, fence);
-  requireSafe(next.sourceRevision >= current.imported.sourceRevision &&
-    next.deletionRevision >= current.imported.deletionRevision &&
-    next.createdAt >= current.imported.createdAt);
-  requireSafe(current.imported.purpose === "history" && next.purpose === "history" &&
-    current.imported.generation === next.previousGeneration);
-  return { live: current.live, imported: next };
+  const prior = current.imported;
+  requireSafe(next.purpose === "history" && next.previousGeneration === (prior?.generation ?? 0));
+  if (prior) requireSafe(prior.purpose === "history" && "publishedAt" in prior &&
+    next.sourceRevision >= prior.sourceRevision && next.deletionRevision >= prior.deletionRevision &&
+    next.createdAt >= prior.createdAt);
+  // Only the committed swap transfers rows and objects out of temporary cleanup.
+  return { live: current.live, imported: { ...next, publishedAt: fence.now,
+    temporary: next.temporary.filter(item => item.id.endsWith("/dump")) } };
 }
 
 // Withhold the whole partition until rebuilt if a deletion occurred. Do not
 // impose the temporary staging deadline on the published history itself.
 export function assertReadable(imported: ReturnType<typeof planCopy>,
-  ledger: Pick<Deletions, "current" | "revision">) {
-  requireSafe(imported.purpose === "history" && ledger.current === true &&
+  ledger: Pick<Deletions, "current" | "revision"> & { publishedGeneration: number; now: number }) {
+  requireSafe("publishedAt" in imported && typeof imported.publishedAt === "number" &&
+    Number.isSafeInteger(imported.publishedAt) && imported.publishedAt >= imported.createdAt &&
+    imported.publishedAt < imported.expiresAt && Number.isSafeInteger(ledger.now) && imported.publishedAt <= ledger.now &&
+    ledger.publishedGeneration === imported.generation && imported.purpose === "history" && ledger.current === true &&
     imported.deletionRevision === ledger.revision);
 }
 

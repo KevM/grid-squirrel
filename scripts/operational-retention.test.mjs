@@ -120,6 +120,7 @@ test('incomplete documentation cannot hide an expired preservation deadline', ()
 
 const restore = {
   completeThrough: now, isolated: true, jobsPaused: true, outboundDisabled: true,
+  expectedRecords: ['survivor'], expectedAccess: ['current'], verifiedEmpty: ['runnable'],
   deleted: ['removed'], restoredRecords: ['survivor'],
   revoked: ['old'], usableAccess: ['current'],
   historicalCommands: ['pending', 'uncertain'], quarantined: ['pending', 'uncertain'], runnable: [],
@@ -136,6 +137,14 @@ test('expired reuploads cannot displace usable copies or prove freshness', () =>
   assert.ok(result.recoveryGaps.includes('daily:freshVerifiedUploadMissing'));
 });
 
+test('recovery history ages from the earliest retained instant', () => {
+  for (const age of [90, 120]) {
+    const report = run({ backups: [point(now - age * day, now)], recovery });
+    assert.ok(report.backups[0].findings.includes('ageLimitReached'));
+    assert.ok(report.recoveryGaps.includes('recoveryWindowIncomplete'));
+  }
+});
+
 test('coverage uses only retained verified intervals and enforces the five minute loss target', () => {
   const check = backups => run({ backups, recovery }).recoveryGaps.includes('recoveryWindowIncomplete');
   const first = point(windowFrom, now - 600000);
@@ -149,7 +158,8 @@ test('coverage uses only retained verified intervals and enforces the five minut
 test('independent reconciliation catches resurrected records, access and runnable or missing commands', () => {
   const gaps = change => run({ recovery: { ...recovery, restore: { ...restore, ...change } } }).recoveryGaps;
   assert.ok(!gaps({}).includes('restoreMismatch'));
-  for (const change of [{ restoredRecords: ['removed'] }, { usableAccess: ['old'] },
+  for (const change of [{ restoredRecords: [] }, { usableAccess: [] }, { deleted: [] }, { revoked: [] },
+    { historicalCommands: [] }, { verifiedEmpty: [] }, { restoredRecords: ['removed'] }, { usableAccess: ['old'] },
     { runnable: ['pending'] }, { quarantined: ['pending'] }, { completeThrough: now - 1 },
     { outboundDisabled: false }, { jobsPaused: false }, { isolated: false }, { deleted: undefined }]) {
     assert.ok(gaps(change).includes('restoreMismatch'));

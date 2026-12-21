@@ -24,7 +24,9 @@ Never infer the beta account from email, role, provider identifier or home membe
 
 [Archive objects](#archive-objects-r2) and rows are one generation. Allocate unique, never-reused generation numbers outside the target, including for failed attempts. The source revision must identify a consistent snapshot. Recheck authoritative source and deletion revisions and the previous generation under the publication lock. Call `refreshHistory` only for a complete replacement. Abort stale candidates and retire their staging artifacts. Never merge into live rows.
 
-Use `assertReadable` on every read with a current, monotonic deletion revision. On deletion, block stale reads immediately, invalidate cached downloads and rebuild from current data. Purge affected staging, temporary and superseded copies too. Record each cutover and use `reviewRetirement` with independent post-swap absence checks for the prior rows and object namespace. Keep unverified work open across failures and subsequent swaps. If historical ownership is unknowable, quarantine the generation pending full retirement.
+Treat every staged dump, row set and object prefix as temporary until the atomic swap commits. Require a current deletion ledger at publication. On success keep the published result, which transfers the rows and objects to persistent history and leaves the dump due for cleanup. On failure retain the entire staging plan for cleanup.
+
+Use `assertReadable` on every read with the independently observed current published generation, time and current, monotonic deletion revision. On deletion, block stale reads immediately, invalidate cached downloads and rebuild from current data. Purge affected staging, temporary and superseded copies too. Record each cutover and use `reviewRetirement` with independent post-swap absence checks for the prior rows and object namespace. Keep unverified work open across failures and subsequent swaps. If historical ownership is unknowable, quarantine the generation pending full retirement.
 
 ### Archive objects (R2)
 

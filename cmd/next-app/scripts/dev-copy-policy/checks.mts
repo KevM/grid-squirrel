@@ -27,7 +27,7 @@ const source = {
   })),
 };
 const start = 1000;
-const fence = { now: start + 2, sourceRevision: 8, deletionRevision: 3 };
+const fence = { deletionCurrent: true, now: start + 2, sourceRevision: 8, deletionRevision: 3 };
 const deadline = start + 604800000;
 
 test("both projections preserve shared membership and inline and archived days", () => {
@@ -100,7 +100,9 @@ test("tombstones suppress replay and retire both old storage groups", () => {
 test("require separate absence evidence within seven days of creation", () => {
   const plan = planCopy(migration, source, ledger, start);
   const history = planCopy(target, source, ledger, start);
-  assert.deepEqual(history.temporary.map(a => a.id), ["history-5/dump"]);
+  assert.deepEqual(history.temporary.map(a => a.id), ["history-5/dump", "history-5/rows", "history-5/objects"]);
+  assert.deepEqual(reviewCleanup(history, deadline, new Map([["history-5/dump", deadline]])).map(a => a.status),
+    ["verified", "overdue", "overdue"]);
   assert.deepEqual(plan.temporary.map(a => a.id), ["migration-5/dump", "migration-5/rows", "migration-5/objects"]);
   assert.ok(plan.temporary.every(a => a.expiresAt === deadline));
   assert.ok(reviewCleanup(plan, deadline - 1, new Map()).every(a => a.status === "pending"));
@@ -113,7 +115,8 @@ test("require separate absence evidence within seven days of creation", () => {
 test("a full refresh leaves independent Dev access and new readings intact", () => {
   const live = { authorized: true, readings: [7] };
   const first = planCopy({ ...target, previousGeneration: 0, generation: 4 }, source, ledger, start);
-  let store = { live, imported: first };
+  let store = refreshHistory({ live, imported: null }, first, fence);
+  assert.deepEqual(store.imported.temporary.map(a => a.id), ["history-4/dump"]);
   const replacement = planCopy(target, source, { ...ledger, sites: ["original-site"] }, start + 1);
   store.live.readings.push(8);
   assert.equal(store.imported.generation, replacement.previousGeneration);
@@ -135,9 +138,10 @@ test("reject ambiguous household identity and invalid IDs", () => {
 });
 
 test("recheck deletion and source revisions at publication, including expired staging", () => {
-  const imported = planCopy({ ...target, previousGeneration: 0, generation: 4 }, source, ledger, start);
+  const { imported } = refreshHistory({ live: {}, imported: null },
+    planCopy({ ...target, previousGeneration: 0, generation: 4 }, source, ledger, start), fence);
   const next = planCopy(target, source, ledger, start);
-  for (const change of [{ deletionRevision: 4 }, { sourceRevision: 9 }, { now: deadline }, { now: start - 1 }]) {
+  for (const change of [{ deletionCurrent: false }, { deletionRevision: 4 }, { sourceRevision: 9 }, { now: deadline }, { now: start - 1 }]) {
     assert.throws(() => refreshHistory({ live: {}, imported }, next, { ...fence, ...change }));
   }
   const stale = planCopy(target, { ...source, revision: 7 }, ledger, start);
@@ -156,11 +160,15 @@ test("retired history requires independent row and object evidence after cutover
 });
 
 test("persistent reads require a current deletion ledger even after staging expires", () => {
-  const imported = planCopy(target, source, ledger, start);
-  assert.throws(() => assertReadable(imported, { ...ledger, current: false }));
-  assert.throws(() => assertReadable(imported, { ...ledger, revision: 4 }));
-  assert.throws(() => assertReadable(planCopy(migration, source, ledger, start), ledger));
-  assertReadable(imported, ledger);
+  const candidate = planCopy({ ...target, previousGeneration: 0 }, source, ledger, start);
+  const proof = { ...ledger, publishedGeneration: 5, now: deadline + 1 };
+  assert.throws(() => assertReadable(candidate, proof));
+  const { imported } = refreshHistory({ live: {}, imported: null }, candidate, fence);
+  assert.throws(() => assertReadable(imported, { ...proof, current: false }));
+  assert.throws(() => assertReadable(imported, { ...proof, revision: 4 }));
+  assert.throws(() => assertReadable(imported, { ...proof, publishedGeneration: 6 }));
+  assert.throws(() => assertReadable(planCopy(migration, source, ledger, start), proof));
+  assertReadable(imported, proof);
 });
 
 test("legacy archive command refuses before loading any provider", async () => {
