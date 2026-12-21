@@ -160,3 +160,34 @@ test('metadata edits leave active checks and shared beta alone', () => {
         ok(job(name).includes("github.event.action != 'edited' || github.event.changes.base"));
     }
 });
+
+test('ignored PR events never publish skips under the names of failed checks', () => {
+    const checks = {
+        scope: 'Classify Changes and Prepare Wasm',
+        lint: 'Lint Web App',
+        'test-suite': 'Run Web Test Suite (${{ matrix.suite }})',
+        'postgres-tests': 'Run PostgreSQL Safeguard Tests',
+        test: 'Run Tests',
+        build: 'Build App',
+        'check-db-changes': 'check-db-changes',
+        'verify-db': 'Rehearse migrations on disposable PostgreSQL',
+        'verify-db-result': 'Verify Migrations (Prod -> Dev)',
+        'deploy-preview': 'Deploy to Vercel (Preview)',
+    };
+    for (const [id, requiredName] of Object.entries(checks)) {
+        const name = job(id).match(/^    name: (.+)$/m)?.[1] ?? id;
+        ok(name.startsWith(requiredName), id);
+        const suffix = name.slice(requiredName.length);
+        ok(suffix.startsWith('${{ ') && suffix.endsWith(' }}'), id);
+        const evaluate = new Function('github', 'return ' + suffix.slice(4, -3));
+        for (const [action, label, retarget, ignored] of [
+            ['edited', '', false, true], ['labeled', 'other', false, true],
+            ['edited', '', true, false], ['labeled', 'preview', false, false],
+            ['opened', '', false, false], ['reopened', '', false, false],
+            ['synchronize', '', false, false], ['', '', false, false],
+        ]) {
+            const event = { action, label: { name: label }, changes: { base: retarget } };
+            ok(evaluate({ event }) === (ignored ? ' (metadata only)' : ''), id);
+        }
+    }
+});

@@ -26,14 +26,15 @@ permissions:
 # Cancel obsolete PR checks without interrupting production migrations/deploys.
 # Non-PR runs have independent groups, so queued production runs also survive.
 concurrency:
-  # Unrelated label events must never cancel the PR's active checks.
+  # Ignored edits and labels must neither cancel active checks nor publish
+  # skips under their names. Keep the job suffixes aligned with this group.
   group: ${{ github.workflow }}-${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && github.run_id || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scope:
     if: (github.event.action != 'labeled' || github.event.label.name == 'preview') && (github.event.action != 'edited' || github.event.changes.base)
-    name: Classify Changes and Prepare Wasm
+    name: Classify Changes and Prepare Wasm${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
@@ -109,7 +110,7 @@ jobs:
   lint:
     needs: scope
     if: needs.scope.outputs.docs_only != 'true'
-    name: Lint Web App
+    name: Lint Web App${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -130,7 +131,7 @@ jobs:
           node --experimental-vm-modules --test docs/operations/email-rehearsal.test.mjs
 
   test-suite:
-    name: Run Web Test Suite (${{ matrix.suite }})
+    name: Run Web Test Suite (${{ matrix.suite }})${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -189,7 +190,7 @@ jobs:
   postgres-tests:
     needs: scope
     if: needs.scope.outputs.docs_only != 'true'
-    name: Run PostgreSQL Safeguard Tests
+    name: Run PostgreSQL Safeguard Tests${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -227,7 +228,7 @@ jobs:
 
 
   test:
-    name: Run Tests
+    name: Run Tests${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     if: always() && needs.scope.result != 'skipped'
     needs: [scope, lint, test-suite, postgres-tests]
     runs-on: ubuntu-latest
@@ -240,7 +241,7 @@ jobs:
           node -e 'const needs = JSON.parse(process.env.RESULTS); const docs = process.env.DOCS_ONLY === "true"; if (needs.scope.result !== "success" || Object.entries(needs).some(([name, job]) => name !== "scope" && job.result !== (docs ? "skipped" : "success"))) process.exit(1)'
 
   build:
-    name: Build App
+    name: Build App${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     needs: scope
     if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
@@ -282,6 +283,7 @@ jobs:
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
 
   check-db-changes:
+    name: check-db-changes${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     runs-on: ubuntu-latest
     if: |
       (github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview') && (github.event.action != 'edited' || github.event.changes.base)) ||
@@ -322,7 +324,7 @@ jobs:
               - '.github/workflows/ci.yml'
 
   verify-db:
-    name: Rehearse migrations on disposable PostgreSQL
+    name: Rehearse migrations on disposable PostgreSQL${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     needs: [test, build, check-db-changes]
     if: |
       github.event_name == 'pull_request' &&
@@ -357,7 +359,7 @@ jobs:
   # a successful skip. Only an explicit negative for both paths permits a skip.
   verify-db-result:
     # Retain the existing branch protection check name during the transition.
-    name: Verify Migrations (Prod -> Dev)
+    name: Verify Migrations (Prod -> Dev)${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     needs: [check-db-changes, verify-db]
     if: always() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview') && (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-latest
@@ -395,7 +397,7 @@ jobs:
           exit 1
 
   deploy-preview:
-    name: Deploy to Vercel (Preview)
+    name: Deploy to Vercel (Preview)${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     needs: [test, build, verify-db-result, check-db-changes, scope]
     if: |
       github.event_name == 'pull_request' &&
