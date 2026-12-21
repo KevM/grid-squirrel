@@ -26,7 +26,9 @@ UptimeRobot checks production every five minutes. The manual [production uptime 
 
 ### GitHub Actions CI/CD Configuration
 
-The GitHub Actions workflow (`.github/workflows/ci.yml`) automates building, testing, database backups, migrations, and deployments to Vercel. 
+The GitHub Actions workflow (`.github/workflows/ci.yml`) automates building, testing, database backups, migrations, and deployments to Vercel.
+
+Add the `preview` label to a same-repository web PR to rerun CI and deploy it to both shared beta hostnames after checks pass. Further pushes refresh beta while the label stays on. Remove the label to stop future deployments. This leaves the current beta online. Anyone testing another labelled PR can replace it, so coordinate shared beta testing. Production deployments from `main` are unchanged.
 
 To configure CI/CD, set the following secrets in your GitHub repository (**Settings > Secrets and variables > Actions**):
 
