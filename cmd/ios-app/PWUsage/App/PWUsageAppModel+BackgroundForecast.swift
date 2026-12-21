@@ -5,7 +5,10 @@ extension PWUsageAppModel {
     /// A background launch does not bootstrap the dashboard or poll Tesla. Revalidate the
     /// already-saved account/site, then use the same forecast service as the foreground.
     func refreshBackgroundForecast() async {
-        enforceAccess()
+        if enforceAccess() {
+            await finishBackgroundDiscard()
+            return
+        }
         await finishHomeCleanup()
         guard !Task.isCancelled, !isSigningOut, !ProcessInfo.processInfo.isLowPowerModeEnabled,
               let backgroundAPI = try? BackgroundSolarForecastRefresh.api() else { return }
@@ -64,6 +67,19 @@ extension PWUsageAppModel {
         }
     }
 
+    private func finishBackgroundDiscard() async {
+        let generation = siteInstallGeneration
+        await finishHomeCleanup()
+        // Discarding the home supersedes an in-flight foreground gate read.
+        // Let a fresh foreground task recover even if the forecast is cancelled.
+        guard sceneIsActive else { return }
+        Task {
+            guard self.sceneIsActive, self.siteInstallGeneration == generation,
+                  self.screenState == .bootstrapping, !self.isSigningOut else { return }
+            await self.bootstrap()
+        }
+    }
+
     /// A rejected session ends access. A removed home also invalidates its saved readings.
     private func backgroundSessionAllows(
         _ siteID: String, using backgroundAPI: any PWUsageApplicationAPI, isCurrent: () -> Bool
@@ -75,7 +91,7 @@ extension PWUsageAppModel {
             guard authorized.contains(siteID), offlineAccess?.siteIDs.isSubset(of: authorized) != false else {
                 if offlineAccess != nil {
                     discardHome()
-                    await finishHomeCleanup()
+                    await finishBackgroundDiscard()
                 }
                 return false
             }

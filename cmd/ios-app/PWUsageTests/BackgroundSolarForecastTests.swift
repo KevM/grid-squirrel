@@ -19,6 +19,101 @@ struct BackgroundSolarForecastTests {
         #expect(!harness.model.sessionVerified)
     }
 
+    @Test("Foreground restores the remaining home after background revocation")
+    func secondaryHomeRemoved() async throws {
+        let harness = try await BackgroundForecastHarness(cacheSites: true)
+        let model = harness.model
+        harness.api.sites.append(MobileSite(id: "site-b", name: "Cabin", utility: "Test"))
+        await model.bootstrap()
+        try #require(model.offlineAccess?.siteIDs.count == 2)
+        harness.api.sites.removeLast()
+        let refreshed = await model.refreshBackgroundForecast(
+            using: harness.api, now: harness.api.clock.now(), lowPowerMode: false
+        )
+        #expect(!refreshed)
+        #expect(model.coordinator == nil)
+        #expect(model.offlineAccess == nil)
+        await model.refreshGateAfterForeground()
+        #expect(model.screenState == .signedIn)
+        #expect(model.sessionVerified)
+        #expect(model.selectedSiteID == "site-a")
+        #expect(model.offlineAccess?.siteIDs == ["site-a"])
+    }
+
+    @Test("Revocation during a suspended foreground check recovers without another activation")
+    func secondaryHomeRemovedDuringForeground() async throws {
+        let ready = AuthStatus(gate: .ready, accountsSignIn: true)
+        let accounts = AccountsAPIGateFake([ready])
+        let harness = try await BackgroundForecastHarness(cacheSites: true, accounts: accounts)
+        let model = harness.model
+        harness.api.sites.append(MobileSite(id: "site-b", name: "Cabin", utility: "Test"))
+        await model.bootstrap()
+        try #require(model.offlineAccess?.siteIDs.count == 2)
+        accounts.holdStatuses = true
+        model.sceneIsActive = true
+        let foreground = Task { await model.refreshGateAfterForeground() }
+        try await eventually { accounts.heldStatusCount == 1 }
+        accounts.holdStatuses = false
+        harness.api.sites.removeLast()
+        let refreshed = await model.refreshBackgroundForecast(
+            using: harness.api, now: harness.api.clock.now(), lowPowerMode: false
+        )
+        accounts.resumeStatus(0, with: ready)
+        await foreground.value
+        try await eventually { model.sessionVerified }
+        #expect(!refreshed)
+        #expect(model.screenState == .signedIn)
+        #expect(model.sessionVerified)
+        #expect(model.offlineAccess?.siteIDs == ["site-a"])
+    }
+
+    @Test("A stale sites fetch cannot block recovery after background revocation")
+    func secondaryHomeRemovedDuringSitesFetch() async throws {
+        let harness = try await BackgroundForecastHarness(cacheSites: true)
+        let model = harness.model
+        harness.api.sites.append(MobileSite(id: "site-b", name: "Cabin", utility: "Test"))
+        await model.bootstrap()
+        try #require(model.offlineAccess?.siteIDs.count == 2)
+        model.sceneIsActive = true
+        harness.api.holdNextSites = true
+        let stale = Task { await model.refreshGateAfterForeground() }
+        try await eventually { harness.api.heldSites != nil }
+        model.scenePhaseChanged(isActive: false)
+        harness.api.sites.removeLast()
+        let refreshed = await model.refreshBackgroundForecast(
+            using: harness.api, now: harness.api.clock.now(), lowPowerMode: false
+        )
+        model.sceneIsActive = true
+        await model.refreshGateAfterForeground()
+        #expect(model.sessionVerified)
+        harness.api.heldSites?.resume()
+        await stale.value
+        #expect(!refreshed)
+        #expect(model.screenState == .signedIn)
+        #expect(model.offlineAccess?.siteIDs == ["site-a"])
+    }
+
+    @Test("Background expiry restores a verified dashboard on the next foreground")
+    func expiredAccessWhileInactive() async throws {
+        let harness = try await BackgroundForecastHarness(cacheSites: true)
+        let model = harness.model
+        await model.bootstrap()
+        let expiry = try #require(model.offlineAccess?.expiresAt)
+        model.scenePhaseChanged(isActive: false)
+        let fetches = harness.api.siteFetches
+        harness.api.clock.set(expiry)
+        await model.refreshBackgroundForecast()
+        #expect(harness.api.siteFetches == fetches)
+        #expect(model.offlineAccess == nil)
+        #expect(model.coordinator == nil)
+        model.sceneIsActive = true
+        await model.refreshGateAfterForeground()
+        #expect(model.screenState == .signedIn)
+        #expect(model.sessionVerified)
+        #expect(model.selectedSiteID == "site-a")
+        #expect(model.offlineAccess?.verifiedAt == expiry)
+    }
+
     @Test("Automatic provider refreshes background forecast")
     func automaticProviderIgnoresSavedCredentials() async throws {
         let harness = try await BackgroundForecastHarness()
@@ -155,7 +250,7 @@ private struct BackgroundForecastHarness {
     let historyStore: SolarHistoryStore
     let model: PWUsageAppModel
 
-    init() async throws {
+    init(cacheSites: Bool = false, accounts: AccountsAPIGateFake? = nil) async throws {
         guard let savedDefaults = UserDefaults(suiteName: "BackgroundForecastTests.\(UUID().uuidString)") else {
             throw PWUsageAPIError.invalidResponse
         }
@@ -193,8 +288,9 @@ private struct BackgroundForecastHarness {
         )
         model = PWUsageAppModel(
             configuration: try AppConfiguration(apiOriginString: "https://pwusage.test", allowUnlistedHost: true),
-            api: api, userDefaults: defaults, forecastService: service,
-            solarHistory: historyStore, solarSetup: solarSetup
+            api: api, now: { clock.now() }, userDefaults: defaults, forecastService: service,
+            siteStore: cacheSites ? SiteStore(fileURL: tempDir.appendingPathComponent("sites.json")) : nil,
+            accountsAPI: accounts, solarHistory: historyStore, solarSetup: solarSetup
         )
     }
 }
@@ -208,12 +304,20 @@ private final class BackgroundForecastAPI: PWUsageApplicationAPI {
     private(set) var planningContextFetches = 0
     private var planningContinuations: [CheckedContinuation<Void, Never>] = []
 
+    var holdNextSites = false
+    var heldSites: CheckedContinuation<Void, Never>?
     var sitesError: (any Error)?
 
     func fetchSites() async throws -> [MobileSite] {
         siteFetches += 1
         if let sitesError { throw sitesError }
-        return sites
+        let snapshot = sites
+        if holdNextSites {
+            holdNextSites = false
+            await withCheckedContinuation { heldSites = $0 }
+            heldSites = nil
+        }
+        return snapshot
     }
     func fetchBill(siteID: String) async throws -> MobileBillResponse { throw PWUsageAPIError.invalidResponse }
     func fetchLoadPlanningContext(siteID: String) async throws -> MobileLoadPlanningContextResponse {

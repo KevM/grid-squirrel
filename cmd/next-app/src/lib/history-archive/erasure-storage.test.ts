@@ -22,7 +22,37 @@ it('requires an HTTP 404 for absence even if a lookup error is named NotFound', 
   await expect(store.head('fixture')).resolves.toBeNull();
 });
 
-it.each([{ IsTruncated: true }, { Contents: [{}] }])('rejects incomplete listing evidence', async page => {
-  pages.mockReturnValueOnce([page]);
-  await expect(store.list('fixture/')[Symbol.asyncIterator]().next()).rejects.toBeInstanceOf(ArchiveReadError);
+async function listingAccepted() {
+  try {
+    for await (const key of store.list('fixture/', { requireErasureEvidence: true })) void key;
+    return true;
+  } catch (error) {
+    if (!(error instanceof ArchiveReadError)) throw error;
+    return false;
+  }
+}
+
+it('requires complete, consistent pages before certifying absence', async () => {
+  const empty = { Name: 'fixture', Prefix: 'fixture/', KeyCount: 0, IsTruncated: false };
+  const first = { ...empty, IsTruncated: true, NextContinuationToken: 'next' };
+  for (const listing of [
+    [], [{}], [{ IsTruncated: false }],
+    [{ ...empty, Name: undefined }], [{ ...empty, Prefix: undefined }],
+    [{ ...empty, IsTruncated: undefined }], [{ ...empty, KeyCount: undefined }],
+    [{ ...empty, StartAfter: 'fixture/a' }], [{ ...empty, ContinuationToken: 'unrequested' }],
+    [first, empty], [first, { ...empty, ContinuationToken: 'wrong' }],
+    [{ ...empty, Name: 'different' }], [{ ...empty, Prefix: 'other/' }],
+    [{ ...empty, CommonPrefixes: [{ Prefix: 'fixture/sub/' }] }],
+    [{ ...empty, KeyCount: 1 }], [{ ...empty, IsTruncated: true }], [first],
+    [{ ...empty, KeyCount: 1, Contents: [{}] }],
+    [{ ...empty, Contents: [{ Key: 'fixture/a' }] }],
+  ]) {
+    pages.mockReturnValueOnce(listing);
+    expect(await listingAccepted()).toBe(false);
+  }
+  pages.mockReturnValueOnce([empty]);
+  expect(await listingAccepted()).toBe(true);
+  pages.mockReturnValueOnce([{ ...first, KeyCount: 1, Contents: [{ Key: 'fixture/a' }] },
+    { ...empty, ContinuationToken: 'next' }]);
+  expect(await listingAccepted()).toBe(true);
 });

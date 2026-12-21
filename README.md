@@ -26,14 +26,16 @@ UptimeRobot checks production every five minutes. The manual [production uptime 
 
 ### GitHub Actions CI/CD Configuration
 
-The GitHub Actions workflow (`.github/workflows/ci.yml`) automates building, testing, database backups, migrations, and deployments to Vercel. 
+The GitHub Actions workflow (`.github/workflows/ci.yml`) automates building, testing, database backups, migrations, and deployments to Vercel.
+
+Add the `preview` label to a same-repository web PR to rerun CI and deploy it to both shared beta hostnames after checks pass. Further pushes refresh beta while the label stays on. Remove the label to stop future deployments. This leaves the current beta online. Anyone testing another labelled PR can replace it, so coordinate shared beta testing. PR migration checks use [disposable PostgreSQL](docs/dev-database-copy.md). They leave the shared beta database unchanged. Confirm schema compatibility before adding the label. Production deployments from `main` are unchanged.
 
 To configure CI/CD, set the following secrets in your GitHub repository (**Settings > Secrets and variables > Actions**):
 
 | Secret Name | Required For | Description |
 |---|---|---|
 | `DATABASE_URL` | Production Migrations & Backups | The production PostgreSQL database connection string. Used to run migrations and perform backups before migrations. |
-| `DEV_DATABASE_URL` | Migration Verification & Previews | The development/preview PostgreSQL database connection string. Used to verify migrations on PRs and configure preview deployments. |
+| `DEV_DATABASE_URL` | Development & Previews | Used for the development database and preview deployments. PR migration verification runs locally on the runner. |
 | `DEV_CRON_SECRET`, `PROD_CRON_SECRET` | Manual cron provisioning | Scope each to its own GitHub environment. Follow the [cron rollout instructions](cmd/next-app/README.md#cron-authorization) before changing either value. |
 | `BACKUP_BLOB_READ_WRITE_TOKEN` | Database Backups | Read-write token for a **private** Vercel Blob store. Used to upload database backups before migrations run. Never use a public store: backups contain user data and Tesla tokens. |
 | `VERCEL_TOKEN` | Vercel Deployment | Vercel Personal Access Token used to authenticate deployments. |

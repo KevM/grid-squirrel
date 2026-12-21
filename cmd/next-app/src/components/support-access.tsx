@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useId, useState } from 'react';
 import { Button } from './ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/Card';
@@ -17,7 +18,7 @@ async function loadGrants(url: string): Promise<Grant[]> {
     return rows;
 }
 
-export function SupportAccess({ siteId, home }: { siteId: string; home: string }) {
+export function SupportAccess({ siteId, home, showDashboard = false }: { siteId: string; home: string; showDashboard?: boolean }) {
     const id = useId();
     const url = `/api/site/${encodeURIComponent(siteId)}/support-access`;
     const [grants, setGrants] = useState<Grant[] | null>();
@@ -77,6 +78,12 @@ export function SupportAccess({ siteId, home }: { siteId: string; home: string }
         <Card className="mb-6">
             <CardHeader><CardTitle>{home}</CardTitle></CardHeader>
             <CardContent className="space-y-4 text-sm">
+                {showDashboard && (
+                    <Link href={`/site/${encodeURIComponent(siteId)}`} tabIndex={0} prefetch={false}
+                        target="_blank" rel="noopener noreferrer" className="underline">
+                        Check dashboard for {home}
+                    </Link>
+                )}
                 <p>Support can only see the status of the latest day in this home’s archive. This is read-only access.
                     Support can’t see energy readings, change settings or control your Powerwall.</p>
                 <p>Access ends automatically after 24 hours. Any home member can revoke it sooner.

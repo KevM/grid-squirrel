@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { MemoryObjectStore } from './memory-object-store';
+import { transferTombstones } from './erasure';
 import { sweepTombstones } from './sweep-tombstones';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 
@@ -80,6 +81,33 @@ describe.skipIf(!socket)('tombstone sweep on private local PostgreSQL', { timeou
         for (const k of keys) await o.put(k, Buffer.from('x'));
         return o;
     };
+
+    it('skips a selected tombstone transferred to erasure before its turn', async () => {
+        await apply('_archive_erasure_evidence.sql');
+        const key = 'v1/site/claimed';
+        const objects = await storeWith('first', key);
+        await tombstone(bucket, 'first', ago(100));
+        await tombstone(bucket, key, ago(99));
+        const remove = objects.delete.bind(objects);
+        objects.delete = async candidate => {
+            if (candidate === 'first') {
+                const client = await pool.connect();
+                try {
+                    await client.query('BEGIN');
+                    await client.query(`INSERT INTO "ArchiveErasure" (site_id, bucket, key_prefix, objects)
+                        VALUES ('site', $1, '', $2)`, [bucket, JSON.stringify([{ bucket, key }])]);
+                    await transferTombstones(client, ['site']);
+                    await client.query('COMMIT');
+                } finally {
+                    client.release(true);
+                }
+            }
+            await remove(candidate);
+        };
+        const result = await sweepTombstones({ pool, objects }, { now, limit: 2 });
+        expect(result.skipped).toBe(1);
+        expect(await objects.head(key) !== null).toBe(true);
+    });
 
     it('deletes delete_now tombstones immediately', async () => {
         const o = await storeWith('k');

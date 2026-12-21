@@ -217,25 +217,27 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     expect(await open('disabled')).toBe(0);
     await db.query(`UPDATE "User" SET roles = ARRAY['admin', 'other'] WHERE id = 'first'`);
     expect(await open('first')).toBe(2);
-    // A pending demotion must prevent a concurrent grant from slipping past the trigger.
-    const demotion = await db.connect();
-    try {
-      await demotion.query('BEGIN');
-      await demotion.query(`UPDATE "User" SET roles = NULL WHERE id = 'first'`);
-      const writer = await db.connect();
+    const checkConcurrentInsert = async (sql: string) => {
+      const change = await db.connect();
       try {
-        await writer.query("BEGIN; SET LOCAL lock_timeout = '200ms'");
-        const blocked = await writer.query(`INSERT INTO "SupportAccessGrant" (site_id, customer_id, admin_id, reason)
-          VALUES ('home', 'customer', 'first', 'History')`).then(() => false, error => error.code === '55P03');
-        expect(blocked).toBe(true);
+        await change.query('BEGIN');
+        await change.query(sql);
+        const writer = await db.connect();
+        try {
+          await writer.query("BEGIN; SET LOCAL lock_timeout = '200ms'");
+          const blocked = await writer.query(`INSERT INTO "SupportAccessGrant" (site_id, customer_id, admin_id, reason)
+            VALUES ('home', 'customer', 'first', 'History')`).then(() => false, error => error.code === '55P03');
+          expect(blocked).toBe(true);
+        } finally {
+          await writer.query('ROLLBACK');
+          writer.release();
+        }
+        await change.query('COMMIT');
       } finally {
-        await writer.query('ROLLBACK');
-        writer.release();
+        change.release(true);
       }
-      await demotion.query('COMMIT');
-    } finally {
-      demotion.release(true);
-    }
+    };
+    await checkConcurrentInsert(`UPDATE "User" SET roles = NULL WHERE id = 'first'`);
     expect(await open('first')).toBe(0);
     expect((await grant('first', true)).rowCount).toBe(0);
     await db.query(`UPDATE "User" SET roles = ARRAY['admin'] WHERE id = 'first'`);
@@ -253,6 +255,23 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     expect(await open('second')).toBe(0);
     expect((await grant('second', false)).rowCount).toBe(1);
     expect(await open('first')).toBe(1);
+
+    // Upgrade with an inactive customer and both active and pending grants.
+    await db.query(`UPDATE "User" SET is_active = false WHERE id = 'customer'`);
+    const customerMigration = await readFile('db-migrations/20261220185801_end_support_on_customer_deactivation.sql', 'utf8');
+    await db.query(customerMigration);
+    await db.query(customerMigration);
+    const reactivate = async () => {
+      expect((await grant('first', false)).rowCount).toBe(0);
+      await db.query(`UPDATE "User" SET is_active = true WHERE id = 'customer'`);
+      expect(await open('first')).toBe(0);
+      expect(await open('second')).toBe(0);
+      expect((await grant('first', true)).rowCount).toBe(1);
+      expect((await grant('second', false)).rowCount).toBe(1);
+    };
+    await reactivate();
+    await checkConcurrentInsert(`UPDATE "User" SET is_active = false WHERE id = 'customer'`);
+    await reactivate();
   });
 
   it('closes support and removes only departing grants after the household migrations', async () => {
@@ -536,6 +555,23 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       } finally {
         await db.query('DROP TABLE pwusage_env.environment; DROP SCHEMA pwusage_env');
       }
+    });
+
+    it('keeps the manifest outstanding if the final listing cannot prove absence', async () => {
+      const db = local.database;
+      const { rows: [job] } = await db.query(`INSERT INTO "ArchiveErasure" (site_id, bucket, key_prefix, objects)
+        VALUES ('gone', 'fixture', '', '[]') RETURNING id`);
+      const store = new MemoryObjectStore('fixture');
+      let listings = 0;
+      store.list = async function* (_prefix: string, options?: { requireErasureEvidence: boolean }) {
+        if (!options?.requireErasureEvidence) throw new Error('Missing verification request');
+        if (++listings === 2) throw new Error('Unexpected listing scope');
+        yield* [];
+      };
+      expect(await attemptErasure(db, job.id, store)).toBe('escalate');
+      expect(listings).toBe(2);
+      expect((await db.query(`SELECT 1 FROM "ArchiveErasure" WHERE id = $1 AND verified_at IS NULL
+        AND site_id = 'gone' AND objects IS NOT NULL`, [job.id])).rowCount).toBe(1);
     });
 
     it('protects a surviving reference and rejects a different bucket', async () => {

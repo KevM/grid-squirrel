@@ -39,7 +39,7 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   reference after that commit; both under a per site-year transaction advisory lock, `busy` if held) and `readCurrentYearFiles` (the rows whose digest still matches, for the manifest route
   `GET /api/site/[id]/days/years`). Design: `docs/superpowers/specs/2026-11-30-day-year-files-design.md`.
 - `sweep-tombstones.ts` — `sweepTombstones` deletes objects in this bucket that no row references:
-  `delete_now` tombstones at once, others after `TOMBSTONE_DELAY_DAYS` (90). References are re-checked in
+  `delete_now` tombstones at once, others after `TOMBSTONE_DELAY_DAYS` (90). The worker locks each eligible tombstone through deletion and skips rows claimed or transferred to erasure. References are re-checked in
   SQL before each delete (a referenced object only loses its tombstone); the object is deleted before its
   tombstone row so a crash retries. `post-delete-sweep.ts` (`sweepAfterDeletion`) is the best-effort
   post-commit call from `purgeOrphanedSites`, which sets
@@ -53,7 +53,7 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   bucket, explicitly recorded day copies under `v1/{siteId}/` are also eligible. Listing remains
   confined to the configured prefix. Apply the archive erasure migration first.
   `verifyAfterAccountDeletion` attempts cleanup after commit. It saves listed orphans before removal,
-  checks each key independently with HEAD and requires a fresh empty prefix listing. A sweep,
+  checks each key independently with HEAD and requires a fresh empty prefix listing with matching bucket, prefix, pagination offsets, object counts and an explicit terminal page. A sweep,
   delete acknowledgement, missing configuration or failed read cannot establish removal.
   Verification clears the locators. Compare `verified_at` with `verify_by` (168 hours) to detect late work.
   This evidence covers current objects only. Check versions, backups and in-flight writes separately.

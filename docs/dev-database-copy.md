@@ -1,9 +1,28 @@
 # Dev Database Copy
 
-On pull requests that change migrations, CI's **Verify Migrations (Prod -> Dev)**
-job (`verify-db` in `.github/workflows/ci.yml`) overwrites the dev database with a
-copy of production, runs the new migrations on it, and scrubs it. The beta site
-(pwusagebeta.fm.rodeo) and the dev pg_cron jobs run against that copy.
+## Pull request verification
+
+**Verify Migrations (Prod -> Dev)** keeps its historical name for branch protection.
+It checks that the disposable PostgreSQL job passed when migrations or copy
+scripts changed. PR verification reads no production data and changes neither
+the shared Dev database nor its archive. Each runner creates a private cluster,
+replays the SQL migrations from an empty schema, runs the scrub in a transaction
+and removes the cluster. Local reproduction from `cmd/next-app` requires
+PostgreSQL tools on PATH and `bash scripts/test-dev-migrations.sh`.
+
+The scheduler records jobs without running them. Vault operations are stubs
+and network extensions are disabled. Rehearse managed extensions and upgrades
+with representative data separately on an approved isolated target.
+
+Adding the `preview` label deploys eligible code without updating the Dev schema.
+Check compatibility before requesting a preview. Production migration and backup
+jobs retain their existing triggers.
+
+## Retired production copy workflow
+
+The following sections through “What the scrub changes” document the former
+shared refresh for historical reference. The automated copy has been removed.
+Do not use this as a manual refresh procedure.
 
 Every `public` table is copied in full, energy history included: all day records
 (`EnergyDayArchive`) and their summaries (`EnergyDaySummary`) for every site, so
@@ -188,7 +207,7 @@ If the dev project is ever recreated, connect to it (never production) and run:
 CREATE SCHEMA pwusage_env; CREATE TABLE pwusage_env.environment (name text PRIMARY KEY); INSERT INTO pwusage_env.environment VALUES ('dev');
 ```
 
-Until then, the verify-db job fails at the guard and dev is left untouched.
+The disposable runner creates its own marker. It never sets one on a remote project.
 
 ## Tests
 
@@ -196,12 +215,10 @@ Until then, the verify-db job fails at the guard and dev is left untouched.
   a disposable local PostgreSQL: the guard refuses without the marker and changes
   nothing, it stops a following file, and the scrub does the right thing with the
   marker. CI runs it in the **Run Tests** job.
-- `scripts/dev-copy-guards.test.ts` (part of `npm test`) checks that no migration
-  mentions the marker, that no job other than `verify-db` references the dev-only
-  scripts, that the guard runs before the `DROP SCHEMA`, that the secret check
-  runs before any database step, that the data dump carries the full energy
-  history (and the retired slice scripts stay gone), and the project-ref check
-  itself.
+- `scripts/dev-copy-guards.test.ts` checks that migrations cannot create the
+  Dev marker and that workflows cannot call the old shared copy steps.
+- `.github/workflows/dev-concurrency.test.mjs` checks runner isolation, preview
+  gating and the outcomes of failed, cancelled and skipped jobs.
 - `scripts/copy-dev-archive-objects.test.ts` and
   `src/lib/history-archive/bucket-guard.test.ts` cover the object copy and the
   bucket guards above; `scripts/copy-dev-archive-objects.postgres.test.ts` (run by
