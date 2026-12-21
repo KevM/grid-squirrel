@@ -8,6 +8,10 @@ vi.mock('./db', () => ({ pool: {
   connect: () => local.database.connect(),
 } }));
 
+const send = vi.hoisted(() => vi.fn());
+vi.mock('./email/send-email', () => ({ sendEmail: send }));
+
+import { recordSupportAccess } from './support-access/audit';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
 import { BatteryHoldRepo } from './battery-hold-repo';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from './battery-hold-activity-test-db';
@@ -153,7 +157,32 @@ const insertActiveHold = (siteId: string, startedBy = 'leaving') => local.databa
 describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
   afterAll(async () => { await local.database?.end(); });
 
+  it('sends the start email only for a still-pending support grant', async () => {
+    const db = local.database = await createActivityTestDatabase('support_notification');
+    await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
+    await applyMigrationsTwice();
+    await seedAccount('customer', 'home');
+    for (const migration of ['20261220154901_support_access_audit', '20261220154918_support_access_grants']) {
+      await db.query(await readFile(`db-migrations/${migration}.sql`, 'utf8'));
+    }
+    await db.query(`UPDATE "User" SET email = 'customer@example.invalid', email_verified_at = now() WHERE id = 'customer';
+      INSERT INTO "User" (id, roles) VALUES ('operator', ARRAY['admin'])`);
+    send.mockResolvedValue({ status: 'sent' });
+    for (const state of ['revoked', 'started', 'pending']) {
+      const grantId = randomUUID();
+      await db.query(`INSERT INTO "SupportAccessGrant" (id, site_id, customer_id, admin_id, reason, started, revoked_at)
+        VALUES ($1, 'home', 'customer', 'operator', 'History', $2, CASE WHEN $3 THEN now() END)`,
+      [grantId, state === 'started', state === 'revoked']);
+      const accepted = await recordSupportAccess({ action: 'started', customerId: 'customer', siteId: 'home',
+        adminId: 'operator', grantId, reason: 'History', occurredAt: new Date(), categories: [] })
+        .then(() => true, () => false);
+      expect(accepted).toBe(state === 'pending');
+      expect(send.mock.calls.length).toBe(state === 'pending' ? 1 : 0);
+    }
+  });
+
   it('permanently closes active and pending grants on demotion and requires fresh consent', async () => {
+    await local.database?.end();
     const db = local.database = await createActivityTestDatabase('support_demotion');
     await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
     await applyMigrationsTwice();
