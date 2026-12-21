@@ -5,7 +5,7 @@ import { YEAR_FILE_CONTENT_TYPE } from '../src/lib/history-archive/day-year-file
 import { MemoryObjectStore } from '../src/lib/history-archive/memory-object-store';
 import type { ArchiveObjectStore } from '../src/lib/history-archive/object-store';
 
-type Query = (sql: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
+type Query = (sql: string, params?: unknown[]) => Promise<{ rows: import('pg').QueryResultRow[]; rowCount?: number | null }>;
 
 export interface CopyDevArchiveResult {
   copied: number;

@@ -16,7 +16,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: cron-${{ inputs.target }}
-    # Dev refreshes replace database state. Wait for the entire CI copy to finish.
+    # Serialize Dev provisioning with the migration queue during the transition.
     concurrency:
       group: ${{ inputs.target == 'dev' && 'pwusage-shared-dev' || 'provision-cron-production' }}
       cancel-in-progress: false

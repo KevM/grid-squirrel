@@ -11,7 +11,7 @@ const lock = group => `    concurrency:
       cancel-in-progress: false
       queue: max`;
 
-test('neither a PR update nor another Dev writer can preempt a running copy', () => {
+test('migration verification runs in isolation without live database or archive access', () => {
     ok(!/^concurrency:/m.test(ci) || /^  cancel-in-progress: false$/m.test(ci.split('\njobs:')[0]));
     const worker = job('verify-db');
     ok(worker.includes(lock('pwusage-shared-dev')));
@@ -19,12 +19,10 @@ test('neither a PR update nor another Dev writer can preempt a running copy', ()
     ok(worker.includes("github.event.pull_request.user.login != 'dependabot[bot]' &&"));
     ok(worker.includes('github.event.pull_request.head.repo.full_name == github.repository &&'));
     ok(worker.includes("outputs.migrations == 'true' || needs.check-db-changes.outputs.dev_copy == 'true'"));
-    let previous = -1;
-    for (const operation of ['check-dev-database-url.sh', 'assert-dev-database.sql',
-        '--single-transaction', 'sanitize-dev-copy.sql', 'supabase migration up', 'copy-dev-archive-objects.ts']) {
-        const index = worker.indexOf(operation);
-        ok(index > previous, operation);
-        previous = index;
+    ok(!/secrets\.|db dump|DATABASE_URL|copy-dev-archive-objects|R2_|DROP SCHEMA/i.test(worker));
+    for (const check of ['dev-concurrency.test.mjs', 'dev-copy-policy/checks.mts',
+        'dev-copy-policy/check-scrub.sh', 'test-dev-migrations.sh']) {
+        ok(worker.includes(check), check);
     }
     ok(workflow('provision-cron.yml').includes(lock(
         "${{ inputs.target == 'dev' && 'pwusage-shared-dev' || 'provision-cron-production' }}")));

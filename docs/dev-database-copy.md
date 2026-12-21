@@ -1,6 +1,8 @@
 # Development data and migration checks
 
-[Decision 11](privacy/owner-decisions.md) separates live beta, imported history and temporary migration checks. **Keep the legacy production-to-shared-Dev job disabled.** The old restore replaces the public schema, including independent beta access. The scrub now refuses an ordinary Dev target and the raw archive command exits unsuccessfully. Neither change prevents an earlier dump or a separately committed reset. Disable those steps before running CI. Never add migration scope to beta to make a job pass.
+[Decision 11](privacy/owner-decisions.md) separates live beta, imported history and temporary migration checks. PRs now rehearse migrations in a disposable database on the runner. The required check retains its historical name, `Verify Migrations (Prod -> Dev)`, for branch protection. It never refreshes beta or copies production data. The shared queue serializes verification and Dev provisioning during rollout. Rerun cancelled checks on the current head. Never add migration scope to beta.
+
+The [migration runner](../cmd/next-app/scripts/test-dev-migrations.sh) applies ordered SQL to an empty private PostgreSQL cluster and scrubs it. Inert cron and Vault stand-ins exercise scheduling SQL without network extensions or job execution. Separate synthetic fixtures cover earlier schemas and protected fields. This cannot establish production data compatibility, real extension behavior or preview schema readiness. Before a preview needs a new schema, verify the target schema separately. A production-derived rehearsal still requires an approved isolated target and the controls below.
 
 These are offline safeguards. No deployed isolation, cleanup, authorization continuity or historical anonymization has been verified. All readings and derived files remain protected.
 
@@ -30,7 +32,7 @@ The current model covers load samples and relationships only. It lacks a product
 
 ## Required CI and operations hooks
 
-1. Run the synthetic checks below on every copy-policy change. Replace legacy workflow assertions that require a shared restore or raw archive transfer. Keep production access out of untrusted PR code. Require owner approval for a fresh isolated check and independently verify distinct targets, restricted access, no egress and disabled workers before export.
+1. Keep the synthetic checks below required on every copy-policy change. Keep production access out of untrusted PR code. Require owner approval for a fresh isolated check and independently verify distinct targets, restricted access, no egress and disabled workers before export.
 2. Start a durable manifest at the earliest artifact creation, in UTC. Inventory dumps, scratch rows, object versions, runner files, caches and partial attempts. Provision a single `dev` marker and exactly one `pwusage_env.copy_scope(purpose text, created_at timestamptz)` row outside the restored schema on the fresh scratch database. Use purpose `migration` and the original start time. Restrict provisioning to the trusted controller. Never reset the clock on retry. Run [the scope guard](../cmd/next-app/scripts/assert-migration-copy.sql) before any reset and inside the transaction. The marker alone cannot prove freshness, approval or physical separation.
 3. Preserve the source schema, numeric migration ledger and consistent public data snapshot, including full day and summary relationships. Exclude provider credentials at acquisition. Use inert synthetic substitutes for required shapes. Exercise pending migrations **before** destructive scrubbing in quarantine so ownership backfills, constraints, nullable fields and deletion behavior are tested. Compare counts, joins and archive references before and after migrations. Include synthetic edge cases for omitted sensitive values. Do not run a migration requiring external side effects.
 4. Run [the scrub](../cmd/next-app/scripts/sanitize-dev-copy.sql) on the isolated result with errors fatal. It removes authentication and support records, installations, calendar data and year manifests, clears display and connection fields, disables accounts and parks utility checks. Original keys, day pointers, operational records and other potentially identifying fields can remain. Never publish this database. Audit each schema addition and keep the history allowlist separate.
@@ -56,6 +58,7 @@ From `cmd/next-app` in a clean environment with Node supporting native TypeScrip
 ```sh
 node --test scripts/dev-copy-policy/checks.mts
 bash scripts/dev-copy-policy/check-scrub.sh
+bash scripts/test-dev-migrations.sh
 ```
 
 The second command creates a temporary socket-only cluster with synthetic current and earlier schemas. The broader application suite includes `npm run test:dev-copy:postgres` when dependencies are available. These checks provide no evidence about existing copies or live permissions.

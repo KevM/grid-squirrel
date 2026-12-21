@@ -167,7 +167,7 @@ test("legacy archive command refuses before loading any provider", async () => {
   const { spawnSync } = await import("node:child_process");
   const { fileURLToPath } = await import("node:url");
   const script = fileURLToPath(new URL("../copy-dev-archive-objects.ts", import.meta.url));
-  const result = spawnSync(process.execPath, [script], { env: {}, encoding: "utf8" });
+  const result = spawnSync(process.execPath, [script], { env: { NODE_ENV: "test" }, encoding: "utf8" });
   assert.equal(result.status, 1);
   assert.ok(result.stderr.startsWith("Raw archive copy disabled."));
 });
