@@ -81,3 +81,8 @@ it.each(['UPDATE "SiteLoadProfile"', 'DELETE FROM "SiteProcessedCalendarTrip"'])
         expect(result.legacyRemoved).toBe(sql.startsWith('DELETE') ? 0 : 1);
     },
 );
+
+it('reports an unavailable trip list and still clears returns and legacy hashes', async () => {
+    const { run } = fixture([], false, 'SELECT site_id');
+    expect(await run()).toEqual({ checked: 0, failed: 1, deleted: 0, clearedReturns: 1, legacyRemoved: 1 });
+});

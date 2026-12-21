@@ -229,6 +229,25 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
+  it('revokes only the paused unfinished mapping, preserving newer or completed imports', async () => {
+    const sites = new SiteRepo();
+    const observed = new Date(Date.now() + 60_000);
+    await local.database.query(`CREATE TABLE "Tariff" (site_id text, is_current boolean)`);
+    try {
+      await sites.touchMember('s1', 'u1', 's1', observed);
+      expect(await sites.removePausedPlaceholder('s1', 'u1', new Date(+observed - 1))).toBe(false);
+      await local.database.query(`INSERT INTO "Tariff" VALUES ('s1', true)`);
+      expect(await sites.removePausedPlaceholder('s1', 'u1', observed)).toBe(false);
+      await local.database.query('DELETE FROM "Tariff"');
+      expect(await sites.removePausedPlaceholder('s1', 'u1', observed)).toBe(true);
+      expect((await local.database.query(`SELECT 1 FROM "SiteMember" WHERE site_id='s1'`)).rowCount).toBe(0);
+      expect((await local.database.query(`SELECT 1 FROM "Site" WHERE id='s1' AND user_id IS NULL
+        AND tesla_connection_user_id IS NULL AND orphaned_at IS NOT NULL`)).rowCount).toBe(1);
+    } finally {
+      await local.database.query('DROP TABLE "Tariff"');
+    }
+  });
+
   it('removes only an older missing mapping and clears the departing member’s devices', async () => {
     const sites = new SiteRepo();
     const stale = new Date(Date.now() - 60_000);

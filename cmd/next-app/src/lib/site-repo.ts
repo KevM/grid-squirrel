@@ -225,16 +225,22 @@ export class SiteRepo {
 
     /** Remove only the membership checked by an older successful product list. Site history survives. */
     async removeMemberIfMissing(siteId: string, userId: string, teslaId: string, fetchedAt: Date): Promise<boolean> {
-        return this.removeMember(siteId, userId, teslaId, fetchedAt, false);
+        return this.removeMember(siteId, userId, teslaId, fetchedAt, 'missing');
+    }
+
+    /** Undo access committed before an initial import identified a paused home. */
+    async removePausedPlaceholder(siteId: string, userId: string, fetchedAt: Date): Promise<boolean> {
+        return this.removeMember(siteId, userId, siteId, fetchedAt, 'paused');
     }
 
     /** An old dead grant can leave only when another member was recently seen on Tesla. */
     async removeDeadMember(siteId: string, userId: string, teslaId: string): Promise<boolean> {
-        return this.removeMember(siteId, userId, teslaId, new Date(), true);
+        return this.removeMember(siteId, userId, teslaId, new Date(), 'dead');
     }
 
     private async removeMember(siteId: string, userId: string, teslaId: string,
-        fetchedAt: Date, deadGrant: boolean): Promise<boolean> {
+        fetchedAt: Date, reason: 'missing' | 'paused' | 'dead'): Promise<boolean> {
+        const deadGrant = reason === 'dead';
         const client = await pool.connect();
         let removed = false;
         let endedHold = false;
@@ -261,7 +267,10 @@ export class SiteRepo {
                          AND survivor.auth_status IS DISTINCT FROM 'revoked'
                          AND survivor.tesla_refresh_state IS DISTINCT FROM 'uncertain'
                          AND survivor.tesla_refresh_state IS DISTINCT FROM 'reconnect_required')`
-                : 'AND last_seen_in_tesla_at < $4::timestamptz';
+                : reason === 'paused'
+                    ? `AND last_seen_in_tesla_at = $4::timestamptz
+                       AND NOT EXISTS (SELECT 1 FROM "Tariff" WHERE site_id = $1 AND is_current)`
+                    : 'AND last_seen_in_tesla_at < $4::timestamptz';
             const result = await client.query(`DELETE FROM "SiteMember"
                 WHERE site_id = $1 AND user_id = $2 AND tesla_energy_site_id = $3
                   ${removalCondition} RETURNING site_id`,

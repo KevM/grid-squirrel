@@ -10,12 +10,15 @@ export async function runCalendarRetention(db = pool, clock = () => Date.now()) 
     const repo = new EvCalendarRepo(db);
     const jobs = new SmartShiftJobsRepo(db);
     // Randomize the bounded batch so a failing home cannot block the queue.
+    let failed = 0;
     const due = await db.query<{ site_id: string }>(
         `SELECT site_id FROM "SiteCalendarTripForecast"
          WHERE end_at <= $1 GROUP BY site_id HAVING max(prune_retry_at) IS NULL OR max(prune_retry_at) <= $1 ORDER BY random() LIMIT 50`, [now],
-    );
+    ).catch(() => {
+        failed++;
+        return { rows: [] };
+    });
     let deleted = 0;
-    let failed = 0;
     let checked = 0;
     for (const { site_id } of due.rows) {
         if (clock() >= deadline) break;

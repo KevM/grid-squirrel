@@ -11,7 +11,7 @@ describe('SiteMembershipService login reconciliation', () => {
     const client = { getEnergySiteInfo: vi.fn() };
     const importer = { ensureSite: vi.fn() };
     const members = { membersForUser: vi.fn(), membersForHardware: vi.fn(), commitDecision: vi.fn(), markChecked: vi.fn() };
-    const sites = { touchMember: vi.fn(), needsInitialImport: vi.fn(), removeMemberIfMissing: vi.fn(), repairConnection: vi.fn() };
+    const sites = { removePausedPlaceholder: vi.fn(), touchMember: vi.fn(), needsInitialImport: vi.fn(), removeMemberIfMissing: vi.fn(), repairConnection: vi.fn() };
     const clientForUser = vi.fn();
     const fetchedAt = new Date('2026-11-09T12:00:00Z');
     const service = () => new SiteMembershipService(client as unknown as TeslaClient,
@@ -35,6 +35,21 @@ describe('SiteMembershipService login reconciliation', () => {
         expect(ids).toEqual(['20']);
         expect(paused).toHaveBeenCalledTimes(1);
         expect(importer.ensureSite).toHaveBeenCalledExactlyOnceWith('20');
+    });
+
+    it.each([true, false])('isolates a pause first discovered on import (already mapped: %s)', async mapped => {
+        const healthy = { site_id: 'home', tesla_energy_site_id: '20' };
+        members.membersForUser.mockResolvedValue(mapped ? [healthy, { site_id: '10', tesla_energy_site_id: '10' }] : [healthy]);
+        client.getEnergySiteInfo.mockResolvedValue({ site_name: 'Home' });
+        members.commitDecision.mockResolvedValue({ kind: 'fresh', siteId: '10' });
+        sites.needsInitialImport.mockResolvedValue(true);
+        importer.ensureSite.mockRejectedValue({ code: 'GS001' });
+        const paused = vi.fn();
+        const ids = await service().syncLogin('user', [product(10), product(20)], fetchedAt, paused);
+        expect(ids).toEqual(['home']);
+        expect(paused).toHaveBeenCalledTimes(1);
+        expect(sites.removePausedPlaceholder).toHaveBeenCalledExactlyOnceWith('10', 'user', fetchedAt);
+        expect(sites.repairConnection).toHaveBeenCalledExactlyOnceWith('home');
     });
 
     it('touches a listed mapping without a site-info call', async () => {

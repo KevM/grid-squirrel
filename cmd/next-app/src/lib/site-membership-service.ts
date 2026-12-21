@@ -36,27 +36,31 @@ export class SiteMembershipService {
         const siteIds = new Set<string>();
 
         for (const teslaId of listedIds) {
-            const knownSiteId = mapped.get(teslaId);
-            if (knownSiteId && await this.sites.touchMember(knownSiteId, userId, teslaId, fetchedAt)) {
-                siteIds.add(knownSiteId);
-                if (knownSiteId === teslaId && await this.sites.needsInitialImport(knownSiteId)) {
+            let importing = false;
+            try {
+                const known = mapped.get(teslaId);
+                let siteId: string;
+                let fresh = false;
+                if (known && await this.sites.touchMember(known, userId, teslaId, fetchedAt)) {
+                    siteId = known;
+                } else {
+                    const info = await this.client.getEnergySiteInfo(teslaId);
+                    const hardwareId = typeof info.id === 'string' && info.id.trim() ? info.id : null;
+                    if (!hardwareId) logEvent('warn', 'site.member.hardware-missing', { teslaId });
+                    const result = await this.resolveProduct(userId, teslaId, info, hardwareId, fetchedAt);
+                    siteId = result.siteId;
+                    fresh = result.kind === 'fresh';
+                }
+                if (fresh || (siteId === teslaId && await this.sites.needsInitialImport(siteId))) {
+                    // The import can be the first Tesla response containing a hardware ID.
+                    importing = true;
                     await this.importer.ensureSite(teslaId);
                 }
-                continue;
-            }
-            const info = await this.client.getEnergySiteInfo(teslaId);
-            const hardwareId = typeof info.id === 'string' && info.id.trim() ? info.id : null;
-            if (!hardwareId) logEvent('warn', 'site.member.hardware-missing', { teslaId });
-            const result = await this.resolveProduct(userId, teslaId, info, hardwareId, fetchedAt).catch(error => {
+                siteIds.add(siteId);
+            } catch (error) {
                 if (!isArchiveErasurePending(error)) throw error;
+                if (importing) await this.sites.removePausedPlaceholder(teslaId, userId, fetchedAt);
                 onPaused?.();
-                return null;
-            });
-            if (!result) continue;
-            siteIds.add(result.siteId);
-            // A retained placeholder rejoined by its first member is also unfinished until it has a tariff.
-            if (result.kind === 'fresh' || (result.siteId === teslaId && await this.sites.needsInitialImport(result.siteId))) {
-                await this.importer.ensureSite(teslaId);
             }
         }
 
