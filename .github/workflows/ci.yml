@@ -11,7 +11,7 @@ on:
       - 'cmd/ios-app/Packages/PWUsageCore/Sources/**'
       - '!.github/workflows/ios.yml'
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened, edited, labeled]
     paths:
       - '**'
       - '!cmd/ios-app/**'
@@ -262,146 +262,24 @@ jobs:
       - run: npm ci
       - run: npm run build
 
-  backup:
-    name: Backup Database
-    if: github.ref == 'refs/heads/main' && needs.check-db-changes.outputs.migrations == 'true'
+  release:
     needs: [test, build, check-db-changes]
-    uses: ./.github/workflows/db-backup.yml
-    with:
-      kind: pre-migration
-    secrets:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      BACKUP_BLOB_READ_WRITE_TOKEN: ${{ secrets.BACKUP_BLOB_READ_WRITE_TOKEN }}
-
-  migrate:
-    name: Run Migrations
-    if: github.ref == 'refs/heads/main' && needs.check-db-changes.outputs.migrations == 'true'
-    needs: [backup, check-db-changes]
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ./cmd/next-app
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install Supabase CLI
-        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
-        with:
-          version: 3.5.0
-      
-      - name: Prepare Migrations
-        env:
-          BATTERY_RESTORE_CRON_TARGET_URL: "https://pwusage.fm.rodeo/api/cron/restore-reserve"
-        run: |
-          if [ -d "db-migrations" ]; then
-            echo "Found db-migrations folder. Moving to supabase/migrations..."
-            mkdir -p supabase/migrations
-            cp db-migrations/*.sql supabase/migrations/
-            node -e "
-              const fs = require('fs');
-              const path = require('path');
-              const files = fs.readdirSync('supabase/migrations').filter(f => f.endsWith('.sql'));
-              files.forEach(file => {
-                const filepath = path.join('supabase/migrations', file);
-                let content = fs.readFileSync(filepath, 'utf8');
-                if (process.env.BATTERY_RESTORE_CRON_TARGET_URL) {
-                  content = content.split('{{BATTERY_RESTORE_CRON_TARGET_URL}}').join(process.env.BATTERY_RESTORE_CRON_TARGET_URL);
-                }
-                fs.writeFileSync(filepath, content, 'utf8');
-              });
-            "
-          else
-            echo "No db-migrations folder found. Skipping migration copy."
-          fi
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-      - name: Install locked migration dependencies
-        run: npm ci --ignore-scripts --omit=dev
-      - name: Run Migrations
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: node scripts/production-migrations.mjs apply
-
-  deploy:
-    name: Deploy to Vercel
     if: |
-      github.ref == 'refs/heads/main' &&
-      always() &&
-      needs.test.result == 'success' &&
-      needs.build.result == 'success' &&
-      (github.event_name == 'workflow_dispatch' || needs.check-db-changes.outputs.web == 'true') &&
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.test.result == 'success' && needs.build.result == 'success' &&
       (github.event_name == 'workflow_dispatch' ||
-       (needs.check-db-changes.result == 'success' &&
-        ((needs.check-db-changes.outputs.migrations == 'true' && needs.migrate.result == 'success') ||
-         (needs.check-db-changes.outputs.migrations == 'false' && needs.migrate.result == 'skipped'))))
-    needs: [test, build, migrate, check-db-changes, scope]
-    runs-on: ubuntu-latest
+       (github.event_name == 'push' && needs.check-db-changes.result == 'success' &&
+        needs.check-db-changes.outputs.web == 'true'))
     permissions:
       contents: read
       actions: read
-    steps:
-      # Re-running all jobs after a later notification failure must not create
-      # another production deployment. Failed deployments remain retryable.
-      - name: Check previous deployment attempts
-        id: previous
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            const runAttempt = Number(process.env.GITHUB_RUN_ATTEMPT);
-            let deployed = false;
-            if (runAttempt > 1) {
-              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                run_id: context.runId,
-                filter: 'all',
-                per_page: 100,
-              });
-              deployed = jobs.some(job =>
-                job.name === 'Deploy to Vercel' &&
-                job.run_attempt < runAttempt &&
-                job.steps?.some(step => step.name === 'Deploy to Vercel' && step.conclusion === 'success')
-              );
-            }
-            core.setOutput('deployed', String(deployed));
-            await core.summary.addRaw(deployed
-              ? 'Production deployment already succeeded in an earlier attempt; skipping duplicate.'
-              : 'No successful production deployment in an earlier attempt.').write();
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.previous.outputs.deployed != 'true'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: steps.previous.outputs.deployed != 'true'
-        with:
-          name: pwusage-core-wasm
-          path: cmd/next-app/wasm
-      - run: test -s cmd/next-app/wasm/pwusage-core.wasm
-        if: steps.previous.outputs.deployed != 'true'
-      # A prior push may have failed after backup. Check the full ledger
-      # even on web-only pushes, manual dispatch and failed deploy retries.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-      - name: Install locked migration dependencies
-        if: steps.previous.outputs.deployed != 'true'
-        working-directory: ./cmd/next-app
-        run: npm ci --ignore-scripts --omit=dev
-      - name: Require complete production migration history
-        if: steps.previous.outputs.deployed != 'true'
-        working-directory: ./cmd/next-app
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: node scripts/production-migrations.mjs verify
-      - name: Deploy to Vercel
-        id: deploy
-        if: steps.previous.outputs.deployed != 'true'
-        uses: amondnet/vercel-action@de09aeac2ace6599ec9b11ef87558759a496bac4 # v42.3.0
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
-          vercel-args: '--prod'
-          vercel-version: '65.17.0'
+    uses: ./.github/workflows/production.yml
+    secrets:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      BACKUP_BLOB_READ_WRITE_TOKEN: ${{ secrets.BACKUP_BLOB_READ_WRITE_TOKEN }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
 
   check-db-changes:
     runs-on: ubuntu-latest
@@ -425,6 +303,7 @@ jobs:
             web:
               - 'cmd/next-app/**'
               - 'cmd/ios-app/Packages/PWUsageCore/Sources/**'
+              - '.github/workflows/production.yml'
               - '.github/workflows/ci.yml'
               - '.github/workflows/db-backup.yml'
             migrations:
@@ -439,6 +318,7 @@ jobs:
               - 'cmd/next-app/scripts/assert-migration-copy.sql'
               - '.github/workflows/dev-concurrency.test.mjs'
               - '.github/prepare-test-postgres.sh'
+              - '.github/workflows/production.yml'
               - '.github/workflows/ci.yml'
 
   verify-db:
@@ -482,6 +362,21 @@ jobs:
     if: always() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview')
     runs-on: ubuntu-latest
     steps:
+      - name: Reject obsolete PR checks
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const tested = context.payload.pull_request;
+            const { data: current } = await github.rest.pulls.get({
+              ...context.repo, pull_number: tested.number,
+            });
+            const { data: base } = await github.rest.git.getRef({
+              ...context.repo, ref: 'heads/' + tested.base.ref,
+            });
+            if (current.state !== 'open' || current.head.sha !== tested.head.sha ||
+                current.base.ref !== tested.base.ref || base.object.sha !== tested.base.sha) {
+              core.setFailed('PR head or base changed. Update the branch and run fresh checks.');
+            }
       - name: Require the expected verification outcome
         env:
           FILTER: ${{ needs.check-db-changes.result }}
@@ -565,8 +460,8 @@ jobs:
 
   notify:
     name: Discord Notification
-    needs: deploy
-    if: always() && github.ref == 'refs/heads/main' && needs.deploy.result == 'success'
+    needs: release
+    if: always() && github.ref == 'refs/heads/main' && needs.release.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
