@@ -62,7 +62,7 @@ describe('check-users cron', () => {
     await GET(request());
     await GET(request());
     expect(mocks.verifyAllUserStatuses).toHaveBeenCalledTimes(2);
-    expect(mocks.query).toHaveBeenCalledTimes(2);
+    expect(mocks.query.mock.calls.filter(([sql]) => sql.includes('public.purge_support_audits()'))).toHaveLength(2);
   });
 
   it('leaves the dev copy alone: its scrubbed accounts would be rewritten every day', async () => {

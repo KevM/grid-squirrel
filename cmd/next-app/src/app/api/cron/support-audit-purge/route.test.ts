@@ -54,4 +54,13 @@ describe('independent support audit purge', () => {
         expect(mocks.log.mock.calls.some(([, name]) => name === 'support-access.purge.failed')).toBe(true);
         expect((await run()).status).toBe(200);
     });
+
+    it('signals a missed slot even with no overdue rows and clears after recovery', async () => {
+        mocks.query.mockResolvedValueOnce({ rows: [{ missed: true, overdue: false, removed: '0' }] })
+            .mockResolvedValueOnce({ rows: [{ missed: false, overdue: false, removed: '0' }] });
+        expect((await run()).status).toBe(200);
+        expect((await run()).status).toBe(200);
+        expect(mocks.log.mock.calls.filter(([, name]) => name === 'support-access.purge.missed'))
+            .toEqual([['error', 'support-access.purge.missed']]);
+    });
 });

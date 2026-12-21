@@ -295,6 +295,9 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     const retention = await readFile('db-migrations/20261221002730_support_audit_retention.sql', 'utf8');
     await db.query(retention);
     await db.query(retention);
+    const heartbeat = await readFile('db-migrations/20261221071353_support_audit_purge_heartbeat.sql', 'utf8');
+    await db.query(heartbeat);
+    await db.query(heartbeat);
     await seedAccount('solo', 'sole');
     await seedCalendar('leaver', 'shared');
     await seedCalendar('keeper', 'shared');
@@ -378,7 +381,10 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await client.query(`UPDATE "SupportAccessAudit" SET deleted_at = deleted_at - interval '12 hours 5 minutes'
         WHERE grant_id = (SELECT min(grant_id) FROM "SupportAccessAudit" WHERE deleted_at IS NOT NULL)`);
       await client.query('SAVEPOINT delayed_purge');
+      await client.query(`UPDATE "SupportAuditPurgeClock" SET last_slot = last_slot - interval '24 hours'`);
       const delayed = await purgeSupportAudits(client);
+      expect(delayed.missed).toBe(true);
+      expect((await purgeSupportAudits(client)).missed).toBe(false);
       expect(delayed.removed).toBe(1);
       expect(delayed.overdue).toBe(false);
       await client.query('ROLLBACK TO SAVEPOINT delayed_purge');
@@ -574,6 +580,23 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(await countFor('MobileLoginHandoff', 'user_id', 'leaving')).toBe(0);
       expect(await countFor('MobileLoginHandoff', 'user_id', 'staying')).toBe(1);
       expect(Number((await local.database.query('SELECT count(*) FROM "SystemAnnouncement" WHERE author_id IS NULL')).rows[0].count)).toBe(1);
+    });
+
+    it('keeps the original deadline through failed verification and a late recovery', async () => {
+      const db = local.database;
+      const { rows: [job] } = await db.query(`INSERT INTO "ArchiveErasure"
+        (site_id, bucket, key_prefix, objects, requested_at, verify_by)
+        VALUES ('gone', 'fixture', '', '[]', now() - interval '169 hours', now() - interval '1 hour')
+        RETURNING id`);
+      const store = new MemoryObjectStore('fixture');
+      store.failNext('list', new Error('unavailable'));
+      expect(await attemptErasure(db, job.id, store)).toBe('escalate');
+      expect(await attemptErasure(db, job.id, store)).toBe('skipped');
+      await db.query('UPDATE "ArchiveErasure" SET retry_at = now() WHERE id = $1', [job.id]);
+      expect(await attemptErasure(db, job.id, store)).toBe('verified-late');
+      expect((await db.query(`SELECT 1 FROM "ArchiveErasure" WHERE id = $1 AND attempts = 2
+        AND verified_at > verify_by AND verify_by = requested_at + interval '168 hours'
+        AND objects IS NULL AND retry_at IS NULL`, [job.id])).rowCount).toBe(1);
     });
 
     it('escalates immediately and caps attempts even when the provider acknowledges a no-op', async () => {

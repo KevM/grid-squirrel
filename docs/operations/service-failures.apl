@@ -1,6 +1,6 @@
 union
 (['pwusage']
-| where _time >= ago(10m) and environment == 'production' and event == 'history-archive.erasure.blocked'
+| where _time >= ago(10m) and environment == 'production' and event in ('history-archive.erasure.blocked', 'history-archive.erasure.overdue', 'history-archive.erasure.check-failed', 'history-archive.erasure.verified-late')
 | summarize blocked = count()
 | project rule = 'Archive erasure blocked', hit = iff(blocked > 0, 1, 0)),
 (['pwusage']
@@ -35,7 +35,7 @@ union
 | project rule = strcat('Cron job failures / ', tostring(route)), hit = iff(failedRequests >= 1, 1, 0)),
 (['pwusage']
 | where _time >= ago(10m) and environment == 'production'
-| where event in ('support.audit.failed', 'support-access.end-audit.failed', 'support-access.purge.failed', 'support-access.purge.overdue')
+| where event in ('support.audit.failed', 'support-access.end-audit.failed', 'support-access.purge.failed', 'support-access.purge.missed', 'support-access.purge.overdue')
 | summarize failures = count()
 | project rule = 'Support access audit failed', hit = iff(failures > 0, 1, 0)),
 (['pwusage']

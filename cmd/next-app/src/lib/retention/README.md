@@ -52,7 +52,8 @@ Use [the synthetic dry run](energy.test.ts) to check both deadlines. Each member
 needs either attested continuous intervals or a complete home-specific history
 from a known connection state through the exact cutoff. Include all members,
 including anyone outside the selected Tesla connection. Order events by time
-and use source order for ties. Never infer a complete history from silence.
+and use source order for ties. Reject blank, padded or duplicate member keys before matching notices.
+Never infer a complete history from silence.
 A missing source, ambiguous ordering or a coverage gap requires unknown evidence
 or a fresh verified start. Reset roster coverage after membership changes.
 

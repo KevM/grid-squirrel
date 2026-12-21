@@ -99,7 +99,10 @@ export function homeClock(home: Home, asOf: number): Clock {
   const { members, rosterVerifiedSince } = home;
   const clocks = members.map(member => memberClock(member, asOf));
   if (clocks.some(clock => clock.state === "retain")) return { state: "retain" };
-  const keys = new Set(members.map(m => m.key.trim()));
+  if (members.some(m => typeof m.key !== "string" || m.key !== m.key.trim())) {
+    return { state: "insufficient-evidence" };
+  }
+  const keys = new Set(members.map(m => m.key));
   if (!members.length || keys.has("") || keys.size !== members.length ||
       rosterVerifiedSince === null || !validInterval(rosterVerifiedSince, asOf)) {
     return { state: "insufficient-evidence" };

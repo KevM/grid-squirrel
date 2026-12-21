@@ -49,7 +49,10 @@ the administrator identity in other customers’ history.
    customer or site, without exporting details. The migration rejects orphans.
    If any exist, pause for owner review of original deletion dates and approved
    disposal where dates are unknown. Never reset the clock to rollout time.
-2. Apply after the audit and grant migrations, before deploying the user check.
+2. Apply the retention and [heartbeat migrations](../../../db-migrations/20261221071353_support_audit_purge_heartbeat.sql)
+   after the audit and grant migrations, before deploying either route.
+   The singleton starts at the rollout slot. It contains no customer data.
+   Confirm the application role can read and update it.
    Verify the application role can execute `public.purge_support_audits()`.
    Rehearse shared and sole deletion, revocation, late inserts and replay on
    disposable data. Never restore identified rows to roll back.
@@ -65,7 +68,19 @@ the administrator identity in other customers’ history.
    eligible rows is zero after each run. On failure investigate permissions,
    migration state and locks. An authorized operator can retry with
    `SELECT public.purge_support_audits();` and verify the returned count.
-   Recheck after restores. Live execution and verification remain pending.
+   A direct function call does not advance the route heartbeat. Check the
+   oldest eligible age and overdue count first so recovery preserves evidence.
+   Never shorten a hold. At hold expiry check eligibility and verify removal
+   separately. Recheck after restores. Live execution remains pending.
+5. Check the heartbeat after each expected completion. Its last_slot should
+   equal the latest 08:21 or 20:21 UTC slot. A stale or absent row requires
+   immediate investigation even if both routes are silent. A successful route
+   after a gap emits `support-access.purge.missed` even for an empty queue.
+   The update and purge commit together. A replay within a slot cannot cover
+   a future slot. A delayed call counts toward the slot when it actually runs.
+   Cross-check deployment and scheduler history for the individual endpoint.
+   One missed run can exhaust almost all margin. Recover before the oldest
+   unheld record reaches 90 days and escalate late proof separately.
 
 ### Incident exceptions
 
