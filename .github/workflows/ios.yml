@@ -145,6 +145,8 @@ jobs:
           import json, re, sys
           version = lambda s: tuple(int(p) for p in s.split("."))
           minimum = version(sys.argv[1])
+          # Exercise iOS 18 on branches and the newest runtime on main.
+          prefer_18 = sys.argv[2] != "refs/heads/main"
           candidates = []
           for runtime, devices in json.load(sys.stdin)["devices"].items():
               match = re.search(r"\.iOS-(\d+(?:-\d+)*)$", runtime)
@@ -155,11 +157,12 @@ jobs:
                   continue
               for device in devices:
                   if device.get("isAvailable") and device.get("name", "").startswith("iPhone"):
-                      candidates.append((rv, device.get("state") == "Booted", device["udid"]))
+                      small = device["name"] == "iPhone SE (3rd generation)"
+                      candidates.append((prefer_18 and rv[0] == 18, rv, small, device["udid"]))
           candidates.sort(reverse=True)
           if candidates:
-              print(candidates[0][2])
-          ' "$deployment_target")"
+              print(candidates[0][-1])
+          ' "$deployment_target" "$GITHUB_REF")"
           if [[ -n "$simulator_id" ]]; then
             echo "PWUSAGE_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
             xcrun simctl boot "$simulator_id" 2>/dev/null || true
