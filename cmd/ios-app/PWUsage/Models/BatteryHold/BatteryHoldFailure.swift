@@ -1,10 +1,13 @@
 import Foundation
 
 enum BatteryHoldFailure: Equatable {
+    case startsPaused
     case reserveSyncPending, needsReauthentication, needsChoice, noStateOfCharge, noActiveHold, unavailable
 
     var message: String {
         switch self {
+        case .startsPaused:
+            String(localized: "Battery Saver starts are temporarily paused. Try again later.")
         case .reserveSyncPending:
             "Tesla is still reporting the reserve from the last Battery Saver. Wait a moment, then try starting again."
         case .needsReauthentication:
