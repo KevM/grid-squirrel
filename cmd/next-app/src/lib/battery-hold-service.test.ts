@@ -354,6 +354,22 @@ describe('restoreBattery', () => {
     });
   });
 
+  it.each(['true', 'false'])('restores through a last-resort member with no ordinary connection (sharing %s)', async enabled => {
+    vi.stubEnv('SITE_MEMBERSHIP_ENABLED', enabled);
+    try {
+      const repo = fakeRepo({ id: 5, original_reserve: 20, target_reserve: 100,
+        created_at: new Date(Date.now() - 3_600_000) } as BatteryHold);
+      repo.getRestoreCandidates.mockResolvedValue(['fallback']);
+      const fallback = fakeClient({ getEnergySiteInfo: vi.fn().mockResolvedValue({ backup_reserve_percent: 100 }) });
+      memberClients.create.mockResolvedValue(fallback);
+      const result = await restoreBattery({ client: null, repo: repo as never, siteId: 's', reason: 'safety_timeout' });
+      expect(result.status).toBe('ok');
+      expect(fallback.setBackupReserve).toHaveBeenCalledWith('s', 20);
+    } finally {
+      vi.unstubAllEnvs(); memberClients.create.mockReset();
+    }
+  });
+
   it('reads the reserve through another member when the connection member can no longer reach the site', async () => {
     vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
     try {

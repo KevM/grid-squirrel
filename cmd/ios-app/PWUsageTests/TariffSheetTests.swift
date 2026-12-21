@@ -5,6 +5,19 @@ import Testing
 
 @Suite("Tariff sheet")
 struct TariffSheetTests {
+    @Test("Tesla sync requires fresh command access")
+    @MainActor
+    func rejectsOfflineSync() async {
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: TariffTestAPI(), timerInterval: nil)
+        var checked = false
+        coordinator.verifyCommandAccess = { _ in
+            checked = true
+            throw URLError(.notConnectedToInternet)
+        }
+        _ = try? await coordinator.commitTeslaSync(fingerprint: "reviewed")
+        #expect(checked)
+    }
+
     @Test("Decodes v2 timeline periods, updatedBy attribution, reattribution, and teslaSync")
     func decodesV2TimelineResponse() throws {
         let response = try MobileContractDecoder.make().decode(

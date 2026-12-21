@@ -75,17 +75,15 @@ async function handlePost(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   }
   // Only restoration can use the existing hold's recovery path.
-  const client = action === 'park'
-    ? await createMemberCommandClient(id, user.id)
-    : await createSiteTeslaClient(id);
-  if (!client) {
-    return NextResponse.json({ error: 'needs_reauth' }, { status: 409 });
+  let result;
+  if (action === 'park') {
+    const client = await createMemberCommandClient(id, user.id);
+    if (!client) return NextResponse.json({ error: 'needs_reauth' }, { status: 409 });
+    result = await parkBattery({ client, repo, siteId: id, userId: user.id, mode, durationHours, reserveChoice });
+  } else {
+    result = await restoreBattery({ client: await createSiteTeslaClient(id), repo, siteId: id, reason: 'manual',
+      actorUserId: siteMembershipEnabled() ? user.id : undefined });
   }
-
-  const result = action === 'park'
-    ? await parkBattery({ client, repo, siteId: id, userId: user.id, mode, durationHours, reserveChoice })
-    : await restoreBattery({ client, repo, siteId: id, reason: 'manual',
-        actorUserId: siteMembershipEnabled() ? user.id : undefined });
 
   switch (result.status) {
     case 'ok':

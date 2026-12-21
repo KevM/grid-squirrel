@@ -468,12 +468,14 @@ export class UserRepo {
             // network check must supersede every eventual verification write.
             // No transaction/row lock is held across a Tesla request.
             const membershipAccess = siteMembershipEnabled();
+            const legacyOwner = `FROM "Site" s JOIN "SiteMember" m ON m.site_id = s.id
+                AND m.user_id = s.user_id AND m.access_suspended_at IS NULL`;
             const siteAccess = membershipAccess
                 ? 'EXISTS (SELECT 1 FROM "SiteMember" WHERE site_id = $5 AND user_id = $3 AND access_suspended_at IS NULL)'
-                : 'EXISTS (SELECT 1 FROM "Site" WHERE id = $5 AND user_id = $3)';
+                : `EXISTS (SELECT 1 ${legacyOwner} WHERE s.id = $5 AND s.user_id = $3)`;
             const anySite = membershipAccess
                 ? 'EXISTS (SELECT 1 FROM "SiteMember" WHERE user_id = $3 AND access_suspended_at IS NULL)'
-                : 'EXISTS (SELECT 1 FROM "Site" WHERE user_id = $3)';
+                : `EXISTS (SELECT 1 ${legacyOwner} WHERE s.user_id = $3)`;
             const initial = await pool.query<VerificationState>(
                 'SELECT xmin::text AS auth_version, auth_status, is_active, tesla_refresh_state, refresh_lock_expires FROM "User" WHERE id = $1', [user.id],
             );
@@ -525,7 +527,7 @@ export class UserRepo {
             phase = 'site-lookup';
             const sitesRes = await pool.query(membershipAccess
                 ? 'SELECT site_id AS id FROM "SiteMember" WHERE user_id = $1 AND access_suspended_at IS NULL ORDER BY site_id LIMIT 1'
-                : 'SELECT id FROM "Site" WHERE user_id = $1 LIMIT 1', [user.id]);
+                : `SELECT id ${legacyOwner} WHERE s.user_id = $1 ORDER BY s.id LIMIT 1`, [user.id]);
             if (sitesRes.rows.length === 0) {
                 // No sites - can't verify credentials
                 return await commitStatus('no_sites', 'no-linked-site');
@@ -541,10 +543,9 @@ export class UserRepo {
             // and falsely revoke a healthy user.
             let createClient = deps?.createClient;
             if (!createClient) {
-                const { createTeslaClientForSite, createTeslaClientForSiteMember } = await import('./tesla-client-factory');
-                createClient = membershipAccess
-                    ? (id => createTeslaClientForSiteMember(id, user.id))
-                    : createTeslaClientForSite;
+                const { createTeslaClientForSiteMember } = await import('./tesla-client-factory');
+                // In rollback the connection may still point at a different member.
+                createClient = id => createTeslaClientForSiteMember(id, user.id);
             }
             phase = 'client-construction';
             const client = await createClient(siteId);

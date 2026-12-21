@@ -150,6 +150,24 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     expect(await sites.getSiteIdsForTeslaIds(['s1'])).toEqual([]);
   });
 
+  it('blocks new commands but preserves restoration for suspended and paused homes', async () => {
+    const users = new UserRepo();
+    const db = local.database;
+    const eligible = async (command: boolean) => Boolean(await users.getTokensForSiteMember('s1', 'u1', command));
+    try {
+      expect(await eligible(true)).toBe(true);
+      await db.query(`UPDATE "SiteMember" SET access_suspended_at=now() WHERE site_id='s1'`);
+      expect(await eligible(true)).toBe(false);
+      expect(await eligible(false)).toBe(true);
+      await db.query(`UPDATE "SiteMember" SET access_suspended_at=NULL WHERE site_id='s1';
+        INSERT INTO "ArchiveErasure" (site_id,key_prefix,objects) VALUES ('s1','','[]')`);
+      expect(await eligible(true)).toBe(false);
+      expect(await eligible(false)).toBe(true);
+    } finally {
+      await db.query('TRUNCATE "ArchiveErasure"');
+    }
+  });
+
   it('authorizes every shared-site member, but not an unrelated account', async () => {
     const activities = new BatteryHoldActivityRepo();
     await local.database.query(`INSERT INTO "User" (id, refresh_token) VALUES ('u3', 'r3')`);
@@ -980,6 +998,9 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       startedByUserId: 'u2' });
     expect(await repo.getRestoreCandidates(hold.id)).toEqual(['u2', 'u1']);
     expect(await repo.getRestoreCandidates(hold.id, 'u1')).toEqual(['u1', 'u2']);
+    await local.database.query(`UPDATE "SiteMember" SET access_suspended_at=now() WHERE user_id='u2'`);
+    expect(await repo.getRestoreCandidates(hold.id, 'u2')).toEqual(['u1', 'u2']);
+    await local.database.query(`UPDATE "SiteMember" SET access_suspended_at=NULL WHERE user_id='u2'`);
     await repo.markCommandsDenied('s1', 'u2');
     expect(await repo.getRestoreCandidates(hold.id)).toEqual(['u1', 'u2']);
     await local.database.query(`UPDATE "User" SET auth_status='revoked' WHERE id='u1'`);
