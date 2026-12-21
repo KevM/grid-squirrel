@@ -15,6 +15,13 @@ describe('/support', () => {
         expect(html).toContain(TRANSITION_COPY.supportAnswer);
     });
 
+    it('explains recovery limits and where to check the reserve during an outage', () => {
+        const html = renderToStaticMarkup(<SupportPage />);
+        expect(html.includes('last successful backup')).toBe(true);
+        expect(html.includes('readings still available from Tesla')).toBe(true);
+        expect(html.includes('check your backup reserve in the Tesla app')).toBe(true);
+    });
+
     it('gives the Grid Squirrel support address', () => {
         const html = renderToStaticMarkup(<SupportPage />);
         expect(SUPPORT_EMAIL).toBe('support@gridsquirrel.app');
