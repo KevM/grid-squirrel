@@ -45,6 +45,14 @@ env -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin HOME=/var/empty \
   scripts/operational-retention.test.mjs
 ```
 
+Before any upgrade, verify the applied operator and customer deactivation triggers
+against the merged migrations. A current admin role cannot establish uninterrupted
+consent. If either trigger was absent or incomplete, keep support reads disabled
+until all outstanding grants from that period have expired or been revoked and
+fresh consent has been obtained. The repair cannot reconstruct past deactivations.
+Verify the installed purge starts at 2,136 hours. Hold rollout for a forward
+migration if an earlier version was recorded with a different cutoff.
+
 On #687 the probe failed retired handoff cleanup, revocation for already inactive operators and
 revocation through reactivation. Inactive inserts, demotion through repromotion and the unaffected
 operator passed. Substituting only the two pinned lower SQL files in a disposable fixture passed
@@ -56,6 +64,7 @@ No application suite, complete schema upgrade, provider delivery or recovery tim
 | Case | Source or existing test lead | Required candidate evidence | Outstanding owner gate |
 | --- | --- | --- | --- |
 | A1–A2/B1 | Account linking, passkeys, deletion and domain routes | Clean web lint, tests, build, iOS and widget lint, tests and archives. Include old clients, unrelated users, replay, removed credentials and account switches. Record exact suite counts and skipped database cases. | Independent security review and critical retests, C1 access and continuity attestations. |
+| B2/B5/C5 | #687 reconnection guards from `20261220200006` through `20261220202550` | Exercise `GS001` for known IDs, hardware and aliases. Race orphan cleanup with publication. Check web and iOS retry notices, healthy siblings, support status denial and restoration after verification. | Verify an uncertain re-invite suspends only the affected member across a sharing rollback. Preserve membership and Battery Saver restoration. |
 | B2/B5/C5 | #687 archive erasure manifest, object checks and bounded retries | Run account-deletion, erasure-storage and retry-archive-erasure cases. Exercise shared departure, last member, ambiguous restore, unavailable store, stale worker and exhausted retries. Require 409 with account intact when unsafe. After commit preserve surviving homes and distinguish primary success from pending erasure. | Independently verify drained writers and zero objects, references and tombstones within seven days. Verify blocked-case escalation within one business day and alert recovery within the existing three monitors. |
 | B3/C4/D5 | iOS deletion entry, OfflineAccess, HomeCleanup, OfflineWidget and local diagnostics | Test both sign-in modes, seven-day boundary, offline second device, reconnect, failed cleanup, account switch and widget, notification and activity remnants. Preview, cancel and compare shared diagnostic text on both clients. | Physical signed builds and browsers must match disclosed stale access, cleanup and redaction. Verify no automatic transmission before privacy approval. |
 | B2/B6/C4 · Parallel work | Audit redaction and purge are implemented. Energy retention is projection-only. Live verification remains open. | On deletion strip customer, home and free text from support audits. Test eligibility at 89 days, the 90-day deadline and documented exceptions. Preserve shared energy, test last-member removal, whole-roster clock resets, notices, export and restoration blocks. | Verify daily removal within the approved window, incident custodianship, historical orphan review and privacy approval. Keep six-month raw and twelve-month remaining-data expiry disabled. Verify recovery cannot resurrect removed data. |
