@@ -78,7 +78,7 @@ async function applyMigrationsTwice(): Promise<void> {
   await local.database.query(siteMemberSql);
 
   const files = await readdir('db-migrations');
-  for (const suffix of ['_archive_erasure_evidence.sql', '_pause_reconnection_during_archive_erasure.sql', '_tesla_tariff_sync_attempt.sql', '_email_sign_in_challenge.sql', '_tariff_attempt_account_erasure.sql', '_battery_reserve_verification.sql', '_user_account_deletion_cascades.sql', '_add_site_load_profile.sql', '_add_calendar_ev_forecast.sql']) {
+  for (const suffix of ['_archive_erasure_evidence.sql', '_pause_reconnection_during_archive_erasure.sql', '_pause_archive_hardware_reconnection.sql', '_tesla_tariff_sync_attempt.sql', '_email_sign_in_challenge.sql', '_tariff_attempt_account_erasure.sql', '_battery_reserve_verification.sql', '_user_account_deletion_cascades.sql', '_add_site_load_profile.sql', '_add_calendar_ev_forecast.sql']) {
     const file = files.find(name => name.endsWith(suffix));
     if (!file) throw new Error(`Migration ${suffix} not found`);
     const sql = await readFile(`db-migrations/${file}`, 'utf8');
@@ -407,13 +407,15 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
         await store.put(key, Buffer.from('fixture'));
       }
       const remove = store.delete.bind(store);
-      const reconnect = (id: string) => db.query(
-        `INSERT INTO "Site" (id, user_id, name) VALUES ($1, 'staying', 'Home') ON CONFLICT DO NOTHING`, [id]);
+      const reconnect = (id: string, hardware = 'hw-' + id) => db.query(
+        `INSERT INTO "Site" (id, user_id, name, tesla_hardware_id) VALUES ($1, 'staying', 'Home', $2) ON CONFLICT DO NOTHING`, [id, hardware]);
       let blocked = false;
+      let aliasBlocked = false;
       let calls = 0;
       vi.spyOn(store, 'delete').mockImplementation(async key => {
         if (!calls) {
           blocked = await reconnect('site-a').then(() => false, e => e.code === 'GS001');
+          aliasBlocked = await reconnect('new-id', 'hw-site-a').then(() => false, e => e.code === 'GS001');
           await reconnect('site-ab');
         }
         if (++calls === 2) throw new Error('interrupted');
@@ -421,6 +423,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       });
       expect(await attemptErasure(db, job.id, store)).toBe('escalate');
       expect(blocked).toBe(true);
+      expect(aliasBlocked).toBe(true);
       expect(calls).toBe(2);
       const run = (args: string[]) => retryArchiveErasure(args, id => attemptErasure(db, id, store));
       expect(await run(['--retry', 'not-a-case'])).toBe('invalid');
@@ -445,7 +448,9 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(await countFor('EmailChallenge', 'email', 'Fallback@example.test')).toBe(confirmed ? 1 : 0);
       expect(await countFor('User', 'id', 'leaving')).toBe(0);
       expect(await countFor('Site', 'id', 'site-a')).toBe(0);
-      expect((await reconnect('site-a')).rowCount).toBe(1);
+      expect((await db.query('SELECT 1 FROM "ArchiveErasure" WHERE id=$1 AND hardware_digest IS NULL', [job.id])).rowCount).toBe(1);
+      expect((await reconnect('new-id', 'hw-site-a')).rowCount).toBe(1);
+      expect((await reconnect('site-a', 'different')).rowCount).toBe(1);
       for (const table of ['SiteMember', 'Tariff', 'TariffEffectivePeriod', 'SiteTariffReattribution', 'EnergyDayArchive', 'EnergyDaySummary', 'TrmnlInstallation', ...CALENDAR_TABLES]) {
         expect(await countFor(table, 'site_id', 'site-a'), table).toBe(0);
         expect(await countFor(table, 'site_id', 'site-b'), table).toBe(1);

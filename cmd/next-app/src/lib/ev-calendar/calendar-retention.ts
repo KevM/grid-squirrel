@@ -24,10 +24,11 @@ export async function runCalendarRetention(db = pool, clock = () => Date.now()) 
             deleted += await repo.pruneFinishedTrips(site_id, now, async client =>
                 calendarCars(await jobs.list(site_id, client)).pruneCars);
         } catch {
-            // A failed home should not page the cron monitor every minute.
-            await db.query(`UPDATE "SiteCalendarTripForecast" SET prune_retry_at = $2::timestamptz + interval '15 minutes'
-                WHERE site_id = $1 AND end_at <= $2`, [site_id, now]);
             failed++;
+            // An unavailable retry marker leaves this home due on the next pass.
+            // Preserve the failure count and keep independent cleanup running.
+            await db.query(`UPDATE "SiteCalendarTripForecast" SET prune_retry_at = $2::timestamptz + interval '15 minutes'
+                WHERE site_id = $1 AND end_at <= $2`, [site_id, now]).catch(() => undefined);
         }
     }
     // These can outlive the last subscription. Neither requires an energy deduction.

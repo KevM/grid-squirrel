@@ -586,7 +586,8 @@ export class CompactHistoryStore implements HistorySnapshotStore {
     }
 
     /** Account deletion must see the completed upload in its final prefix scan. */
-    async withLiveArchiveSite(siteId: string, days: MonthArchiveDay[], upload: () => Promise<void>): Promise<void> {
+    async withLiveArchiveSite(siteId: string, days: MonthArchiveDay[], bucket: string, plainKey: string,
+        upload: (queued: boolean) => Promise<void>): Promise<void> {
         const client = await this.pool.connect();
         try {
             await client.query('BEGIN');
@@ -600,7 +601,11 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                   USING (day_start, revision)
                 WHERE a.site_id = $1`, [siteId, days.map(d => d.dayStart), days.map(d => d.revision)]);
             if (matching.rowCount !== days.length) throw new ArchiveBusyError(siteId);
-            await upload();
+            // Serialize the missing-site check in late cleanup with plain key reuse.
+            await this.lockArchiveKey(client, bucket, plainKey);
+            const queued = await client.query(
+                'SELECT 1 FROM "ArchiveObjectTombstone" WHERE bucket=$1 AND object_key=$2', [bucket, plainKey]);
+            await upload(!!queued.rowCount);
             await client.query('COMMIT');
         } catch (error) {
             await client.query('ROLLBACK').catch(() => undefined);
@@ -610,18 +615,28 @@ export class CompactHistoryStore implements HistorySnapshotStore {
         }
     }
 
-    /** Return true only for immediate cleanup outside a pending erasure manifest. */
-    async tombstoneObject(bucket: string, objectKey: string, siteId: string): Promise<boolean> {
-        const {rows} = await this.pool.query<{delete_now:boolean}>(
-            `INSERT INTO "ArchiveObjectTombstone" (bucket,object_key,delete_now)
-             -- Finish enqueueing before recordErasure snapshots tombstones, or wait
-             -- for deletion and let the pending-manifest trigger take ownership.
-             VALUES ($1,$2,NOT EXISTS (SELECT 1 FROM "Site" WHERE id=$3 FOR KEY SHARE))
-             ON CONFLICT (bucket,object_key) DO UPDATE
-                SET delete_now = "ArchiveObjectTombstone".delete_now OR EXCLUDED.delete_now
-             RETURNING delete_now`,
-            [bucket, objectKey, siteId]);
-        return rows[0]?.delete_now === true;
+    private async lockArchiveKey(client: PoolClient, bucket: string, key: string) {
+        await client.query("SELECT pg_advisory_xact_lock(hashtext('archive-upload'), hashtext($1))", [bucket + '/' + key]);
+    }
+
+    async tombstoneObject(bucket: string, objectKey: string, siteId: string): Promise<void> {
+        const client = await this.pool.connect();
+        try {
+            await client.query('BEGIN');
+            await this.lockArchiveKey(client, bucket, objectKey);
+            await client.query(
+                `INSERT INTO "ArchiveObjectTombstone" (bucket,object_key,delete_now)
+                 VALUES ($1,$2,NOT EXISTS (SELECT 1 FROM "Site" WHERE id=$3 FOR KEY SHARE))
+                 ON CONFLICT (bucket,object_key) DO UPDATE
+                    SET delete_now = "ArchiveObjectTombstone".delete_now OR EXCLUDED.delete_now`,
+                [bucket, objectKey, siteId]);
+            await client.query('COMMIT');
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 
     private async readArchivedDays<T>(

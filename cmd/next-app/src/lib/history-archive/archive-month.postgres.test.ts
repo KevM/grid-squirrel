@@ -277,7 +277,7 @@ describe.skipIf(!socket)('archive a month on private local PostgreSQL', { timeou
         }
     });
 
-    it('deletes the new object at once when the site is deleted before attaching', async () => {
+    it('queues cleanup without a direct delete and keeps replacement data safe during the sweep', async () => {
         const o = objects();
         const store = new CompactHistoryStore(pool, 15000, undefined, o);
         const jan = bounds('2026-01');
@@ -289,8 +289,17 @@ describe.skipIf(!socket)('archive a month on private local PostgreSQL', { timeou
                 await pool.query(`DELETE FROM "Site" WHERE id='site'`);
             } }, jan);
             expect(result.attached).toBe(0);
-            expect(await o.head(result.key)).toBeNull();
+            expect(await o.head(result.key) !== null).toBe(true);
             expect(await tombstones()).toEqual([{ bucket: 'test-bucket', object_key: result.key, delete_now: true }]);
+            // The old object is gone, but its queued DELETE has not finished.
+            await o.delete(result.key);
+            await pool.query(`INSERT INTO "Site" VALUES ('site','America/Chicago')`);
+            await writeMonth(store, jan);
+            const replacement = await archiveMonth({ store, objects: o, prefix: '' }, jan);
+            expect(replacement.key !== result.key).toBe(true);
+            expect(replacement.attached).toBeGreaterThan(0);
+            await sweepTombstones({ pool, objects: o }, { now: writeNow, limit: 10 });
+            expect(await o.head(replacement.key) !== null).toBe(true);
         } finally {
             await pool.query(`INSERT INTO "Site" VALUES ('site','America/Chicago') ON CONFLICT DO NOTHING`);
         }

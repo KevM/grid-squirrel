@@ -105,7 +105,9 @@ export async function putVerifyAttach(
   let key = days.some(d => d.pointer?.object === plainKey && d.pointer.bucket === objects.bucket)
     ? revisionKey(newRevisionSuffix())
     : plainKey;
-  await store.withLiveArchiveSite(siteId, days, async () => {
+  await store.withLiveArchiveSite(siteId, days, objects.bucket, plainKey, async queued => {
+    // A sweep may already be deleting the old plain key, even if storage reports it absent.
+    if (queued && key === plainKey) key = revisionKey(newRevisionSuffix());
     try {
       await objects.put(key, body);
     } catch (error) {
@@ -149,13 +151,7 @@ export async function putVerifyAttach(
 
 const CLEANUP_DEADLINE_MS = 2_000;
 
-/**
- * Tombstones an object nothing references. If its site was deleted meanwhile, the account
- * deletion's purge may already have run, so delete the object now instead of in 90 days; the
- * `delete_now` tombstone stays as the retry if this delete fails.
- */
+// Only the sweep may delete an unreferenced object, under its tombstone lock.
 async function discardObject(deps: ArchiveMonthDeps, siteId: string, key: string): Promise<void> {
-  if (await deps.store.tombstoneObject(deps.objects.bucket, key, siteId)) {
-    await deps.objects.delete(key);
-  }
+  await deps.store.tombstoneObject(deps.objects.bucket, key, siteId);
 }

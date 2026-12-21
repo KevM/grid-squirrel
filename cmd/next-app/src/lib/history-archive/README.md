@@ -51,8 +51,10 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   matching tombstones and prefix in `ArchiveErasure` before deleting primary data. The transaction
   transfers matching tombstones out of the general sweep. On a verified Dev database and Dev
   bucket, explicitly recorded day copies under `v1/{siteId}/` are also eligible. Listing remains
-  confined to the configured prefix. Apply both erasure migrations before deployment.
-  Pending cases block recreation of that Site ID (GS001), even after the retry cap.
+  confined to the configured prefix. Apply all three erasure migrations before deployment.
+  Pending cases block recreation by Site ID or matching Powerwall hardware (GS001), even after
+  the retry cap. Verification clears the temporary hardware digest along with the site ID.
+  Late cleanup only queues tombstones. An upload uses a revision key while the plain key is queued.
   Uploads pin the home until storage accepts the write. Late cleanup belongs to the
   manifest alone. Verification releases the home for a new Tesla connection.
   `verifyAfterAccountDeletion` attempts cleanup after commit. It saves listed orphans before removal,
