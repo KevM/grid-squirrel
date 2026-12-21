@@ -1,7 +1,8 @@
 # Grid Squirrel launch verification
 
 The release owner runs this checklist in order for each candidate. Start at **HOLD** with registration
-limited. Copy the checklist into a private release record. Tick a box only after every applicable case
+limited. Use the [candidate evidence matrix](candidate-acceptance.md) and a private copy of the
+[blank release record](pilot-release-record.md). Tick a box only after every applicable case
 passes. Repeat affected checks after any build or configuration change. Prior drills in the [readiness
 plan](../plans/production-readiness.md) establish history only.
 
@@ -53,7 +54,9 @@ automatic restoration during deletion.
 - [ ] **B1 · Engineering** —
   Sign in on web and iOS as an owner, another member and an unrelated user. Compare dashboard, history,
   settings and connected app scope with the [authorization rules](../../Authentication.md). Deny
-  unrelated access and non-admin control changes. Remove membership and revoke grants. Verify fresh
+  unrelated access and home commands without the caller’s own verified Tesla authority.
+  Deny platform changes to non-admins. Run the matrix’s support and membership races.
+  Remove membership and revoke grants. Verify fresh
   requests lose access while the remaining member retains it. Exercise cancelled, duplicate and
   account-switched linking, expired and reused challenges, removed passkeys and revoked carry-over
   sessions. Require no unintended link, session or data disclosure.
@@ -133,8 +136,9 @@ real Tesla commands** in any phase. If read-only operation cannot be assured, st
   Require verified ownership, deadlines and escalation without manual bypass. Approve staffed hours
   before promising response times.
 - [ ] **C4 · Privacy and release owners** —
-  Record [owner decisions](../privacy/owner-decisions.md) and sign off the [privacy review](../privacy/launch-review.md) against B2–B3, including retention by data
-  type, shared visibility, deletion exceptions and backups, vendors, terms, launch regions, notification
+  Reconcile the 16 recorded [owner decisions](../privacy/owner-decisions.md) and sign off the
+  [privacy review](../privacy/launch-review.md) against B1–B3 and the D5 diagnostics checks,
+  including retention by data type, shared visibility, deletion exceptions and backups, vendors, terms, launch regions, notification
   duties and App Store disclosures. Keep disconnected-home expiry disabled pending [policy
   approval](../../TODO.md#tesla-disconnection-and-retention-2026-12-16).
 - [ ] **C5 · Operations and support** —
@@ -226,6 +230,6 @@ Apply the [domain rules](../../Authentication.md#domain-move-and-carry-over) for
 | --- | --- |
 | 1. Powerwall controls and detection | B4–B5, C5, C9, D1, D4 |
 | 2. Security and continuity | A1–A4, B1, B6, C1–C2, C5–C8 |
-| 3. Privacy and support | B2–B3, C3–C5 |
+| 3. Privacy and support | B1–B3, C3–C5, D5 |
 | Cutover and pilot | C6–C9, D1–D4 |
 | Ongoing | A2, D5 |

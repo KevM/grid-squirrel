@@ -131,7 +131,8 @@ Members can POST to `/api/site/[id]/support-access` with `adminId`, `reason` and
 `category` of `history_status`. GET lists current grants and DELETE accepts `grantId` from any
 current member. Only the named administrator can GET `/api/admin/support-access/[grantId]`,
 which returns the latest archived day’s status. Access expires in SQL after 24 hours. The daily
-user check reconciles expired grants and retries end audits. The [audit service](src/lib/support-access/README.md)
+user check reconciles expired grants, retries end audits and purges redacted audits
+starting 89 days after customer or home deletion to meet the 90-day limit, subject to incident holds. The [audit service](src/lib/support-access/README.md)
 requires confirmed notification before activation and preserves the first recorded end time.
 
 ## Site Settings
@@ -203,6 +204,40 @@ Existing schedules read the bearer credential from Vault at request time. Migrat
 2. Coordinate each Vault change with the matching Vercel `CRON_SECRET` deployment. Rehearse Preview first. A mismatch returns 401 on all cron routes. Before Production, check for pending Battery Saver restorations and defer rotation while a hold needs recovery. Keep the previous working deployment and matching Vault configuration available for rollback.
 3. For a new database, provision after bootstrap and before enabling dependent workloads. For rotation, dispatch **Provision cron authorization** on main for the intended target during the coordinated cutover. This writes Vault immediately. No routine push or PR runs it.
 4. Check actual scheduled requests, unauthorized events and the existing Battery Saver watchdog. A gated job can succeed without sending a request. If authorization fails, restore the matching pair and verify recovery. Do not issue a Tesla command as a probe.
+
+## Production migrations
+
+Web pushes and manual CI dispatches on `main` share one production queue.
+Every release inspects the full ledger. **Manual dispatch can apply pending SQL.**
+Pending versions require a successful private backup before application. CI checks
+the ledger again before deployment. Only the two reviewed December gaps at the
+customer deactivation version can use out-of-order application. Never mark a
+version applied to bypass the gate.
+
+A later docs or iOS push can leave a release running when the candidate is a
+verified ancestor with identical web, shared Swift and release workflow inputs.
+A changed release input or unverifiable ancestry blocks the older release.
+Let any running migration finish. Confirm the newest web release succeeds.
+If no replacement runs, the queue filled, or a release failed,
+inspect the last backup and ledger outcome and dispatch CI on current `main`.
+Do not retry an obsolete SHA. Drain pre-change runs before rollout and disable
+independent production deployment paths that bypass this queue.
+
+For rollback, revert application code on current `main` and retain the complete
+migration inventory and release safeguards. Verify the previous app can use the
+advanced schema and still honors emergency controls before release. Otherwise
+ship a forward fix. The ledger rejects unknown versions and cannot establish
+application compatibility.
+
+### Branch protection (separate repository setting)
+
+Require `Verify Migrations (Prod -> Dev)` and up-to-date branches before merging
+to `main`. Prevent force pushes and bypasses. Ensure required checks run for all
+protected changes, including iOS-only PRs currently excluded by CI path filters,
+before enforcing this globally. The final PR check detects a changed base during
+CI. Only server-side protection closes the window after it passes. After a parent
+squash merge, retarget and update the child, regenerate any unpublished versions
+that sort before the new tip, and run fresh checks against the new merge commit.
 
 ## Cron Jobs
 

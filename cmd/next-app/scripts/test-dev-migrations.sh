@@ -2,7 +2,7 @@
 # Rehearse the SQL chain on an empty, socket-only cluster. No remote targets.
 set -euo pipefail
 if [[ ${1:-} != --isolated ]]; then
-  exec env -i PATH="$PATH" LC_ALL=C HOME=/var/empty /bin/bash --noprofile --norc "$0" --isolated
+  exec env -i PATH="$PATH" LC_ALL=C HOME=/var/empty /bin/bash --noprofile --norc "$0" --isolated "$@"
 fi
 cd "$(dirname "$0")/.."
 work=$(mktemp -d /tmp/gs-migrations.XXXXXXXX)
@@ -33,6 +33,8 @@ CREATE SCHEMA extensions;
 CREATE SCHEMA pwusage_env;
 CREATE TABLE pwusage_env.environment(name text PRIMARY KEY);
 INSERT INTO pwusage_env.environment VALUES ('dev');
+CREATE TABLE pwusage_env.copy_scope(purpose text, created_at timestamptz);
+INSERT INTO pwusage_env.copy_scope VALUES ('migration', now());
 -- Record schedules without executing commands, reading Vault or enabling network extensions.
 CREATE SCHEMA vault;
 CREATE TABLE vault.secrets(id uuid, name text);
@@ -49,7 +51,7 @@ CREATE FUNCTION cron.unschedule(text) RETURNS boolean LANGUAGE sql AS $$
   DELETE FROM cron.job WHERE jobname=$1 RETURNING true
 $$;
 SQL
-query -f scripts/assert-dev-database.sql
+query -f scripts/assert-migration-copy.sql
 shopt -s nullglob
 files=(db-migrations/*.sql supabase/migrations/*.sql)
 (( ${#files[@]} > 0 ))
@@ -57,6 +59,14 @@ for file in "${files[@]}"; do
   [[ ${file##*/} =~ ^([0-9]{8})_?([0-9]{6})_[a-zA-Z0-9_-]+\.sql$ ]] || { echo "Invalid migration name" >&2; exit 1; }
   printf '%s\t%s\n' "${BASH_REMATCH[1]}${BASH_REMATCH[2]}" "$file"
 done | sort > "$work/ordered"
+# Reproduce #684 on main before the two earlier-dated #687 migrations.
+if [[ ${2:-} == --production-order ]]; then
+  awk '$1 == "20261220183006" || $1 == "20261220183007" { gap[++n]=$0; next }
+       { print }
+       $1 == "20261220185801" { for (i=1;i<=n;i++) print gap[i]; applied=n }
+       END { if (applied != 2) exit 1 }' "$work/ordered" > "$work/upgrade"
+  mv "$work/upgrade" "$work/ordered"
+fi
 previous=''
 while read -r stage file; do
   [[ "$previous" != "$stage" ]] || { echo "Duplicate migration $stage"; exit 1; }

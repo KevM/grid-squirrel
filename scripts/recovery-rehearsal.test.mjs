@@ -100,3 +100,22 @@ for (const [name, inject] of Object.entries(faults)) {
     assert.equal('restored' in result, false);
   });
 }
+
+test('reloaded state blocks a fresh read if stale access returns after reconciliation', () => {
+  const input = fixture();
+  const saved = JSON.stringify(rehearse(input).restored);
+  assert.equal(canRunCheck(JSON.parse(saved), check), true);
+
+  for (const [field, stale] of [
+    ['accounts', 'former'],
+    ['grants', 'withdrawn'],
+    ['memberships', 'removed-home'],
+    ['sessions', 'invalid-login'],
+  ]) {
+    const restored = JSON.parse(saved);
+    const row = input.snapshot[field].find(item => (item.id ?? item) === stale);
+    assert.equal(row !== undefined, true);
+    restored[field].push(row);
+    assert.equal(canRunCheck(restored, check), false, field);
+  }
+});

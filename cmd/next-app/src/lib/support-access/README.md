@@ -29,3 +29,53 @@ can see and revoke active grants without seeing the reason or personal history. 
 trigger and admin history. They have no individual household target and send
 no support email. Site-specific operational notices belong with the affected
 operation and must never broadcast to unrelated homes.
+
+## Account deletion and audit expiry
+
+[Decision 12](../../../../../docs/privacy/owner-decisions.md) applies to access
+audits independently of support cases. The first deletion of the customer or
+home clears both identifiers, the reason and notification state in the same
+transaction. Each session receives a fresh random reference, with no lookup
+table. The administrator ID, session and view times, deletion time and
+`history_status` category survive. Review the allowlist in the
+[retention migration](../../../db-migrations/20261221002730_support_audit_retention.sql)
+before adding categories. Removing membership or revoking access alone does
+not start this clock. Deleting an administrator closes their grants and keeps
+the administrator identity in other customers’ history.
+
+### Rollout and verification
+
+1. Before rollout check migration ordering and count audits missing a matching
+   customer or site, without exporting details. The migration rejects orphans.
+   If any exist, pause for owner review of original deletion dates and approved
+   disposal where dates are unknown. Never reset the clock to rollout time.
+2. Apply after the audit and grant migrations, before deploying the user check.
+   Verify the application role can execute `public.purge_support_audits()`.
+   Rehearse shared and sole deletion, revocation, late inserts and replay on
+   disposable data. Never restore identified rows to roll back.
+3. The daily user check at 08:21 UTC and the independent purge-only job
+   at 20:21 UTC delete eligible rows and dependent views in one statement.
+   Eligibility begins at 89 elapsed days (2,136 hours), including equality.
+   Verify both schedules and a successful response from the purge-only route
+   after deployment. The second run leaves room for scheduler delays before
+   the 90-day limit. A missed run can consume that margin. Investigate missed
+   runs immediately. The next successful run flags overdue rows before removal
+   with `support-access.purge.overdue` without logging identifiers.
+4. Check existing logs for `support-access.purge.failed` and verify the count of
+   eligible rows is zero after each run. On failure investigate permissions,
+   migration state and locks. An authorized operator can retry with
+   `SELECT public.purge_support_audits();` and verify the returned count.
+   Recheck after restores. Live execution and verification remain pending.
+
+### Incident exceptions
+
+Before expiry, require restricted approval documenting purpose, the minimum
+fields needed, named custodian, access restrictions, review date and explicit
+finite expiry in the separate incident register. Record only the random
+reference there for correlation. An authorized custodian sets `preserve_until`
+on that single already-redacted row and verifies one row changed. Never restore
+identifiers or put incident notes into the audit. Confirm custodian and approval
+authority before using this process. Review on the documented date, clear the
+timestamp on early release and require fresh approval for any extension.
+At expiry run the purge and verify absence of the reference in both tables
+once 89 days have elapsed. Record the outcome in the restricted register.

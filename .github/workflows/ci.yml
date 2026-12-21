@@ -11,7 +11,7 @@ on:
       - 'cmd/ios-app/Packages/PWUsageCore/Sources/**'
       - '!.github/workflows/ios.yml'
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened, edited, labeled]
     paths:
       - '**'
       - '!cmd/ios-app/**'
@@ -26,14 +26,15 @@ permissions:
 # Cancel obsolete PR checks without interrupting production migrations/deploys.
 # Non-PR runs have independent groups, so queued production runs also survive.
 concurrency:
-  # Unrelated label events must never cancel the PR's active checks.
-  group: ${{ github.workflow }}-${{ github.event.action == 'labeled' && github.event.label.name != 'preview' && github.run_id || github.event.pull_request.number || github.run_id }}
+  # Ignored edits and labels must neither cancel active checks nor publish
+  # skips under their names. Keep the job suffixes aligned with this group.
+  group: ${{ github.workflow }}-${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && github.run_id || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scope:
-    if: github.event.action != 'labeled' || github.event.label.name == 'preview'
-    name: Classify Changes and Prepare Wasm
+    if: (github.event.action != 'labeled' || github.event.label.name == 'preview') && (github.event.action != 'edited' || github.event.changes.base)
+    name: Classify Changes and Prepare Wasm${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
@@ -109,7 +110,7 @@ jobs:
   lint:
     needs: scope
     if: needs.scope.outputs.docs_only != 'true'
-    name: Lint Web App
+    name: Lint Web App${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -130,7 +131,7 @@ jobs:
           node --experimental-vm-modules --test docs/operations/email-rehearsal.test.mjs
 
   test-suite:
-    name: Run Web Test Suite (${{ matrix.suite }})
+    name: Run Web Test Suite (${{ matrix.suite }})${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -189,7 +190,7 @@ jobs:
   postgres-tests:
     needs: scope
     if: needs.scope.outputs.docs_only != 'true'
-    name: Run PostgreSQL Safeguard Tests
+    name: Run PostgreSQL Safeguard Tests${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -227,7 +228,7 @@ jobs:
 
 
   test:
-    name: Run Tests
+    name: Run Tests${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     if: always() && needs.scope.result != 'skipped'
     needs: [scope, lint, test-suite, postgres-tests]
     runs-on: ubuntu-latest
@@ -240,7 +241,7 @@ jobs:
           node -e 'const needs = JSON.parse(process.env.RESULTS); const docs = process.env.DOCS_ONLY === "true"; if (needs.scope.result !== "success" || Object.entries(needs).some(([name, job]) => name !== "scope" && job.result !== (docs ? "skipped" : "success"))) process.exit(1)'
 
   build:
-    name: Build App
+    name: Build App${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     needs: scope
     if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
@@ -262,133 +263,30 @@ jobs:
       - run: npm ci
       - run: npm run build
 
-  backup:
-    name: Backup Database
-    if: github.ref == 'refs/heads/main' && needs.check-db-changes.outputs.migrations == 'true'
+  release:
     needs: [test, build, check-db-changes]
-    uses: ./.github/workflows/db-backup.yml
-    with:
-      kind: pre-migration
-    secrets:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      BACKUP_BLOB_READ_WRITE_TOKEN: ${{ secrets.BACKUP_BLOB_READ_WRITE_TOKEN }}
-
-  migrate:
-    name: Run Migrations
-    if: github.ref == 'refs/heads/main' && needs.check-db-changes.outputs.migrations == 'true'
-    needs: [backup, check-db-changes]
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ./cmd/next-app
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install Supabase CLI
-        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
-        with:
-          version: 3.5.0
-      
-      - name: Prepare Migrations
-        env:
-          BATTERY_RESTORE_CRON_TARGET_URL: "https://pwusage.fm.rodeo/api/cron/restore-reserve"
-        run: |
-          if [ -d "db-migrations" ]; then
-            echo "Found db-migrations folder. Moving to supabase/migrations..."
-            mkdir -p supabase/migrations
-            cp db-migrations/*.sql supabase/migrations/ 2>/dev/null || :
-            node -e "
-              const fs = require('fs');
-              const path = require('path');
-              const files = fs.readdirSync('supabase/migrations').filter(f => f.endsWith('.sql'));
-              files.forEach(file => {
-                const filepath = path.join('supabase/migrations', file);
-                let content = fs.readFileSync(filepath, 'utf8');
-                if (process.env.BATTERY_RESTORE_CRON_TARGET_URL) {
-                  content = content.split('{{BATTERY_RESTORE_CRON_TARGET_URL}}').join(process.env.BATTERY_RESTORE_CRON_TARGET_URL);
-                }
-                fs.writeFileSync(filepath, content, 'utf8');
-              });
-            "
-          else
-            echo "No db-migrations folder found. Skipping migration copy."
-          fi
-
-      - name: Run Migrations
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: |
-          MIGRATION_DB_URL=$(echo "$DATABASE_URL" | sed 's/:6543/:5432/')
-          supabase migration up --yes --db-url "$MIGRATION_DB_URL"
-
-  deploy:
-    name: Deploy to Vercel
     if: |
-      github.ref == 'refs/heads/main' &&
-      always() &&
-      needs.test.result == 'success' &&
-      needs.build.result == 'success' &&
-      (github.event_name == 'workflow_dispatch' || needs.check-db-changes.outputs.web == 'true') &&
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.test.result == 'success' && needs.build.result == 'success' &&
       (github.event_name == 'workflow_dispatch' ||
-       (needs.check-db-changes.result == 'success' &&
-        ((needs.check-db-changes.outputs.migrations == 'true' && needs.migrate.result == 'success') ||
-         (needs.check-db-changes.outputs.migrations == 'false' && needs.migrate.result == 'skipped'))))
-    needs: [test, build, migrate, check-db-changes, scope]
-    runs-on: ubuntu-latest
+       (github.event_name == 'push' && needs.check-db-changes.result == 'success' &&
+        needs.check-db-changes.outputs.web == 'true'))
     permissions:
       contents: read
       actions: read
-    steps:
-      # Re-running all jobs after a later notification failure must not create
-      # another production deployment. Failed deployments remain retryable.
-      - name: Check previous deployment attempts
-        id: previous
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            const runAttempt = Number(process.env.GITHUB_RUN_ATTEMPT);
-            let deployed = false;
-            if (runAttempt > 1) {
-              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                run_id: context.runId,
-                filter: 'all',
-                per_page: 100,
-              });
-              deployed = jobs.some(job =>
-                job.name === 'Deploy to Vercel' &&
-                job.run_attempt < runAttempt &&
-                job.steps?.some(step => step.name === 'Deploy to Vercel' && step.conclusion === 'success')
-              );
-            }
-            core.setOutput('deployed', String(deployed));
-            await core.summary.addRaw(deployed
-              ? 'Production deployment already succeeded in an earlier attempt; skipping duplicate.'
-              : 'No successful production deployment in an earlier attempt.').write();
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.previous.outputs.deployed != 'true'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: steps.previous.outputs.deployed != 'true'
-        with:
-          name: pwusage-core-wasm
-          path: cmd/next-app/wasm
-      - run: test -s cmd/next-app/wasm/pwusage-core.wasm
-        if: steps.previous.outputs.deployed != 'true'
-      - name: Deploy to Vercel
-        id: deploy
-        if: steps.previous.outputs.deployed != 'true'
-        uses: amondnet/vercel-action@de09aeac2ace6599ec9b11ef87558759a496bac4 # v42.3.0
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
-          vercel-args: '--prod'
-          vercel-version: '65.17.0'
+    uses: ./.github/workflows/production.yml
+    secrets:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      BACKUP_BLOB_READ_WRITE_TOKEN: ${{ secrets.BACKUP_BLOB_READ_WRITE_TOKEN }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
 
   check-db-changes:
+    name: check-db-changes${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     runs-on: ubuntu-latest
     if: |
-      (github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview')) ||
+      (github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview') && (github.event.action != 'edited' || github.event.changes.base)) ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main')
     outputs:
       migrations: ${{ steps.filter.outputs.migrations }}
@@ -407,21 +305,26 @@ jobs:
             web:
               - 'cmd/next-app/**'
               - 'cmd/ios-app/Packages/PWUsageCore/Sources/**'
+              - '.github/workflows/production.yml'
               - '.github/workflows/ci.yml'
               - '.github/workflows/db-backup.yml'
             migrations:
               - 'cmd/next-app/db-migrations/**'
+              - 'cmd/next-app/scripts/production-migrations.mjs'
               - 'cmd/next-app/supabase/migrations/**'
             # Every dev-copy script is named *-dev-* (a glob, so no other job names them).
             dev_copy:
               - 'cmd/next-app/scripts/*-dev-*'
+              - 'cmd/next-app/scripts/production-migrations.checks.mjs'
               - 'cmd/next-app/scripts/dev-copy-policy/**'
+              - 'cmd/next-app/scripts/assert-migration-copy.sql'
               - '.github/workflows/dev-concurrency.test.mjs'
               - '.github/prepare-test-postgres.sh'
+              - '.github/workflows/production.yml'
               - '.github/workflows/ci.yml'
 
   verify-db:
-    name: Rehearse migrations on disposable PostgreSQL
+    name: Rehearse migrations on disposable PostgreSQL${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     needs: [test, build, check-db-changes]
     if: |
       github.event_name == 'pull_request' &&
@@ -433,6 +336,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2 # HEAD^1 is the base of the PR merge commit.
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -445,17 +349,40 @@ jobs:
         run: |
           export PATH="$TEST_PG_BIN:$PATH"
           node --test ../../.github/workflows/dev-concurrency.test.mjs scripts/dev-copy-policy/checks.mts
+          bash scripts/dev-copy-policy/check-scrub.sh
+          node --test scripts/production-migrations.checks.mjs
+          node scripts/production-migrations.mjs check-pr
           bash scripts/test-dev-migrations.sh
+          bash scripts/test-dev-migrations.sh --production-order
 
   # Keep the required check separate from the worker so cancellation cannot look like
   # a successful skip. Only an explicit negative for both paths permits a skip.
   verify-db-result:
     # Retain the existing branch protection check name during the transition.
-    name: Verify Migrations (Prod -> Dev)
+    name: Verify Migrations (Prod -> Dev)${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     needs: [check-db-changes, verify-db]
-    if: always() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview')
+    if: always() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview') && (github.event.action != 'edited' || github.event.changes.base)
     runs-on: ubuntu-latest
     steps:
+      - name: Reject obsolete PR checks
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const tested = context.payload.pull_request;
+            const { data: current } = await github.rest.pulls.get({
+              ...context.repo, pull_number: tested.number,
+            });
+            const { data: merge } = await github.rest.repos.getCommit({
+              ...context.repo, ref: context.sha,
+            });
+            const { data: base } = await github.rest.git.getRef({
+              ...context.repo, ref: 'heads/' + tested.base.ref,
+            });
+            if (current.state !== 'open' || current.head.sha !== tested.head.sha ||
+                current.base.ref !== tested.base.ref || merge.parents.length !== 2 ||
+                merge.parents[0].sha !== base.object.sha || merge.parents[1].sha !== current.head.sha) {
+              core.setFailed('PR head or base changed. Update the branch and run fresh checks.');
+            }
       - name: Require the expected verification outcome
         env:
           FILTER: ${{ needs.check-db-changes.result }}
@@ -470,7 +397,7 @@ jobs:
           exit 1
 
   deploy-preview:
-    name: Deploy to Vercel (Preview)
+    name: Deploy to Vercel (Preview)${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
     needs: [test, build, verify-db-result, check-db-changes, scope]
     if: |
       github.event_name == 'pull_request' &&
@@ -539,8 +466,8 @@ jobs:
 
   notify:
     name: Discord Notification
-    needs: deploy
-    if: always() && github.ref == 'refs/heads/main' && needs.deploy.result == 'success'
+    needs: release
+    if: always() && github.ref == 'refs/heads/main' && needs.release.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

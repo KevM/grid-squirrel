@@ -2,6 +2,13 @@ import { accountClock, deadline, homeClock, type Activity, type Home } from "./p
 
 type Restoration = "clear" | "pending" | "unknown";
 type Stage = "raw" | "remaining";
+// Policy categories only. A compact day or archive can contain both scopes.
+const scopes = {
+  raw: ["raw-tesla-readings"],
+  remaining: ["derived-history", "savings", "bills", "summaries", "settings", "rates",
+    "solar-configuration", "jobs", "other-home-data"],
+} as const;
+
 type Notice = {
   memberKey: string;
   stage: Stage;
@@ -57,7 +64,7 @@ function project(home: HomeEvidence, since: number, stage: Stage, asOf: number) 
     if (missing && asOf >= scheduledAt) blockers.push(`missing-${days}-day-notice`);
     return { days, scheduledAt, missing, due: asOf >= scheduledAt };
   });
-  return { stage, deadline: due, deadlineReached: asOf >= due, notices, blockers };
+  return { stage, scope: scopes[stage], deadline: due, deadlineReached: asOf >= due, notices, blockers };
 }
 
 export function homeReport(asOf: number, home: HomeEvidence) {
@@ -66,7 +73,13 @@ export function homeReport(asOf: number, home: HomeEvidence) {
     dryRun: true,
     expiryEnabled: false,
     clock,
-    blockers: ["activity-policy-unapproved", "storage-and-recovery-verification-required"],
+    blockers: [
+      "activity-coverage-unverified",
+      "storage-and-recovery-verification-required",
+      "derived-history-preservation-unverified",
+      "notice-and-export-verification-required",
+      "owner-release-approval-required",
+    ],
     projections: clock.state === "tracking"
       ? [project(home, clock.since, "raw", asOf), project(home, clock.since, "remaining", asOf)]
       : [],

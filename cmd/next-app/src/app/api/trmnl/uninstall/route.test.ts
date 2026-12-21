@@ -17,6 +17,9 @@ vi.mock('@/lib/trmnl-auth', () => ({
     verifyTrmnlRequestAuth: mocks.verifyTrmnlRequestAuth,
 }));
 
+// Pausing device updates must never prevent uninstall.
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: async () => true }));
+
 import { POST } from './route';
 
 describe('POST /api/trmnl/uninstall', () => {

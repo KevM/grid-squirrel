@@ -15,6 +15,9 @@ vi.mock('@/lib/observability', () => ({
     logEvent: vi.fn(),
 }));
 
+// Revocation must remain available even when all integrations are paused.
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: async () => true }));
+
 import { NextRequest } from 'next/server';
 import { DELETE } from './route';
 

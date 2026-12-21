@@ -8,7 +8,10 @@ const mockRefreshTodayData = vi.fn();
 const mockVerifyCsrf = vi.fn();
 const mockVerifySameOrigin = vi.fn();
 
-vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
+vi.mock('@/lib/emergency-controls', async original => ({
+    ...await original<typeof import('@/lib/emergency-controls')>(),
+    isPaused: vi.fn(async () => false),
+}));
 vi.mock('@/lib/auth-checks', () => ({
     getCurrentSession: () => mockGetCurrentUser(),
     getAuthorizedSiteIds: () => mockGetAuthorizedSiteIds(),
@@ -36,6 +39,7 @@ vi.mock('@/lib/observability', () => ({
     logEvent: vi.fn(),
 }));
 
+import { isPaused } from '@/lib/emergency-controls';
 import { POST } from './route';
 
 describe('POST /oauth/authorize/decision', () => {
@@ -121,6 +125,16 @@ describe('POST /oauth/authorize/decision', () => {
         const res = await POST(makeRequest({ ...validBase, redirect_uri: 'http://127.0.0.1:54321/callback' }));
         expect(res.status).toBe(303);
         expect(res.headers.get('location')).toBe('http://127.0.0.1:54321/callback?code=auth-code-123&state=st-1');
+    });
+
+    it('blocks approval during an AI pause but still lets the user deny access', async () => {
+        await vi.mocked(isPaused).withImplementation(async control => control === 'ai_paused', async () => {
+            expect((await POST(makeRequest(validBase))).status).toBe(503);
+            const denied = await POST(makeRequest({ ...validBase, decision: 'deny' }));
+            expect(denied.status).toBe(303);
+            expect(denied.headers.get('location')?.includes('error=access_denied')).toBe(true);
+            expect(mockCreateAuthCode.mock.calls.length).toBe(0);
+        });
     });
 
     it('redirects with error=access_denied when decision is deny', async () => {
