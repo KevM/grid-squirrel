@@ -61,7 +61,7 @@ it('rolls back a failed deduction, continues, and consumes a chained stop once d
 it('clears expired availability and historical hashes even without active calendars, leaving ambiguous places alone', async () => {
     const { run, statements } = fixture([]);
     expect(await run()).toMatchObject({ checked: 0, clearedReturns: 1, legacyRemoved: 1 });
-    expect(statements.join(' ')).toContain('SET vehicle_unavailable_until = NULL WHERE vehicle_unavailable_until <= $1');
+    expect(statements.join(' ')).toContain('DELETE FROM "SiteCalendarReturn" WHERE available_at <= $1');
     expect(statements.join(' ')).toContain('DELETE FROM "SiteProcessedCalendarTrip"');
     expect(statements.join(' ')).not.toContain('SiteIgnoredLocation');
 });

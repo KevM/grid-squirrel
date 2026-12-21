@@ -1,3 +1,4 @@
+import { PAUSED_SITE_IDS } from '../history-archive/paused-alias';
 import { SUPPORT_EMAIL } from '@/lib/brand';
 import { pool } from '@/lib/db';
 import { sendEmail } from '@/lib/email/send-email';
@@ -16,9 +17,12 @@ export interface SupportAccessEvent {
 }
 
 function memberSql() {
-    return siteMembershipEnabled()
+    const member = siteMembershipEnabled()
         ? 'EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id = $1)'
         : 's.user_id = $1';
+    return `${member} AND s.id NOT IN (${PAUSED_SITE_IDS})
+        AND NOT EXISTS (SELECT 1 FROM "SiteMember" denied WHERE denied.site_id = s.id
+            AND denied.user_id = $1 AND denied.access_suspended_at IS NOT NULL)`;
 }
 
 const scope = 'customer_id = $1 AND site_id = $2 AND grant_id = $3 AND admin_id = $4 AND reason = $5';

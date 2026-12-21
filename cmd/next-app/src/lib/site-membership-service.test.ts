@@ -123,6 +123,7 @@ describe('SiteMembershipService login reconciliation', () => {
             const login = service().syncLogin('buyer', [product(20)], fetchedAt);
             if (scenario === 'unrelated failure') {
                 await expect(login).rejects.toThrow('lookup unavailable');
+                expect(sites.suspendMember).toHaveBeenCalledWith('old-home', 'owner', '10', expect.any(Date));
                 return;
             }
             expect(await login).toEqual(['20']);

@@ -319,7 +319,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
-  it('records a paused omission even when a sibling hardware lookup fails', async () => {
+  it.each([true, false])('denies omitted membership when sibling lookup fails (paused %s)', async paused => {
     const db = local.database;
     const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
     try {
@@ -327,11 +327,13 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
         INSERT INTO "Site" (id,user_id) VALUES ('12','u1');
         INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id) VALUES ('12','u1','12');
         INSERT INTO "ArchiveErasure" (site_id,key_prefix,objects) VALUES ('s1','','[]')`);
+      if (!paused) await db.query('TRUNCATE "ArchiveErasure"');
       const service = new SiteMembershipService({ getEnergySiteInfo: async () => { throw new Error('unavailable'); } },
         { ensureSite: async () => undefined });
       const failed = await service.syncLogin('u1', [{ energy_site_id: 12 } as FleetProduct],
         new Date(Date.now() + 1000)).then(() => false, () => true);
       expect(failed).toBe(true);
+      expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='s1' AND access_suspended_at IS NOT NULL`)).rowCount).toBe(1);
       await db.query('TRUNCATE "ArchiveErasure"');
       expect((await new SiteRepo().getSiteIdsForTeslaIds(['20'])).length).toBe(0);
       expect((await new SiteRepo().getSiteIdsForTeslaIds(['12'])).length).toBe(1);
@@ -505,6 +507,35 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       expect(await suspended()).toBe(1);
       await login([], 3000);
       expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='s1' AND user_id='u1'`)).rowCount).toBe(0);
+    } finally {
+      await db.query('DROP TABLE "Tariff"');
+    }
+  });
+
+  it('preserves the original hold and denies ordinary access when an incomplete replacement later identifies the same hardware', async () => {
+    const db = local.database;
+    const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
+    await db.query(`CREATE TABLE "Tariff" (site_id text, is_current boolean);
+      UPDATE "SiteMember" SET tesla_energy_site_id='20' WHERE site_id='s1'`);
+    try {
+      const repo = new BatteryHoldRepo();
+      const hold = await repo.createHold({ siteId: 's1', originalReserve: 20, targetReserve: 100,
+        parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
+      let identified = false;
+      const service = new SiteMembershipService({
+        getEnergySiteInfo: async () => (identified ? { id: 'hardware-1' } : {}) as EnergySiteInfo,
+      }, { ensureSite: async () => undefined });
+      const login = (offset: number) => service.syncLogin('u1',
+        [{ energy_site_id: 12 } as FleetProduct], new Date(Date.now() + offset));
+      await login(1000);
+      await login(2000);
+      identified = true;
+      await login(3000);
+      await login(4000);
+      expect((await new SiteRepo().getSiteIdsForTeslaIds(['20'])).length).toBe(0);
+      expect((await repo.getRestoreCandidates(hold.id)).includes('u1')).toBe(true);
+      expect((await repo.getActiveHoldForClaim('hardware-1'))?.id === hold.id).toBe(true);
+      expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='s1' AND user_id='u1'`)).rowCount).toBe(1);
     } finally {
       await db.query('DROP TABLE "Tariff"');
     }

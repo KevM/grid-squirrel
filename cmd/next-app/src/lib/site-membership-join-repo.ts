@@ -20,6 +20,7 @@ interface LoginMembership {
     tesla_energy_site_id: string;
     paused: boolean;
     listed_alias: boolean;
+    held_replacement: boolean;
     missing_hardware: boolean;
     suspended: boolean;
 }
@@ -60,6 +61,13 @@ export class SiteMembershipJoinRepo {
         const { rows } = await pool.query<LoginMembership>(
             `SELECT m.site_id, m.tesla_energy_site_id, m.site_id IN (${PAUSED_SITE_IDS}) AS paused,
                     ${LISTED_PAUSED_HARDWARE} AS listed_alias, m.access_suspended_at IS NOT NULL AS suspended,
+                    EXISTS (
+                        SELECT 1 FROM "BatteryHold" h
+                        JOIN "Site" other ON other.tesla_hardware_id = s.tesla_hardware_id AND other.id <> s.id
+                        JOIN "SiteMember" replacement ON replacement.site_id = other.id AND replacement.user_id = m.user_id
+                        WHERE h.site_id = s.id AND h.status = 'active' AND s.tesla_hardware_id ~ '[^[:space:]]'
+                          AND replacement.tesla_energy_site_id = ANY($2::text[])
+                    ) AS held_replacement,
                     NOT COALESCE(s.tesla_hardware_id ~ '[^[:space:]]', false) AS missing_hardware
              FROM "SiteMember" m JOIN "Site" s ON s.id = m.site_id WHERE m.user_id = $1`, [userId, listedIds]);
         return rows;

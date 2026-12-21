@@ -62,8 +62,10 @@ injected dependencies:
    to route remaining legs for that car and day. An in-progress trip that started before the car's
    last drift estimate must still be in the live forecast. This prevents double counting an extended
    appointment but can omit a newly discovered trip already in progress. During a return drive,
-   pruning keeps only the vehicle's unavailable-until time on its load profile. The planner respects
-   that boundary until arrival and reconciliation clears it once expired. Reads hide ended
+   pruning keeps one return time per car and subscription without any stop details. Planning
+   uses the latest return from active members only. The car's load profile stores the next cleanup
+   deadline. The sweep deletes expired returns and advances the deadline to the next arrival.
+   Old deadlines without a known subscription cannot constrain planning. Reads hide ended
    trips immediately. Physical cleanup runs on sync, forecast reconciliation, unsubscribe or the [scheduled sweep](#retention). Sync replaces future trips and records each fetch if
    `forecastBasis` is unchanged; otherwise re-plans (Maps results cached in memory), up to 3 times.
 7. **Plan** (`charge-planner.ts`, `ev-calendar-forecast-service.ts`, `ev-charge-detection.ts`):

@@ -23,7 +23,8 @@ cannot miss a grant.
 History counts an unclosed session as ended after 24 hours.
 
 Only the granting member receives the start email and sees that session in
-Account → Support access history while still a member. Other current members
+Account → Support access history while authorized for that home.
+Suspension and pending archive erasure hide the entry and current home name. Other current members
 can see and revoke active grants without seeing the reason or personal history. Platform switches use the existing EmergencyControlAudit
 trigger and admin history. They have no individual household target and send
 no support email. Site-specific operational notices belong with the affected
