@@ -249,7 +249,7 @@ export class UserRepo {
             SELECT u.display_name AS name, COALESCE(u.email, u.tesla_email) AS email
             FROM "User" u
             JOIN "SiteMember" m ON m.user_id = u.id
-            WHERE m.site_id = $1
+            WHERE m.site_id = $1 AND m.access_suspended_at IS NULL AND u.is_active
             ORDER BY lower(COALESCE(u.email, u.tesla_email)), u.id
         `, [siteId]);
         return rows.map(memberLabel);
