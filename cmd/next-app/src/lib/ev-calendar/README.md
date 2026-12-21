@@ -10,6 +10,10 @@ Energy is recalculated from distance and current efficiency when available, pres
 return share. Otherwise the previous estimate remains until the owner refreshes. Restoring an
 excluded trip requires a fresh route. Only the editor’s feeds refresh immediately. Other owners replan on their next sync, even if their calendar provider has no new events.
 
+Suspending a home membership pauses that member’s feeds and excludes their trips from shared
+planning, return times and energy deductions. The subscription remains in place. Ended trips
+still expire on schedule. Restoring access makes unexpired trips available again.
+
 ## Pipeline
 
 `calendar-sync-service.ts` syncs the connecting member’s calendars together (`syncSiteCalendars`), with
