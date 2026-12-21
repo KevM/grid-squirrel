@@ -31,9 +31,12 @@ export class SiteMembershipService {
         const initial = await this.members.membersForUser(userId, [...listedIds]);
         // A successful list is evidence even if a subsequent hardware lookup fails.
         // Record omissions before verification can release the home-wide pause.
+        const provisional = new Map<string, string>();
         for (const member of initial) {
             if (member.paused && !member.listed_alias && !listedIds.has(member.tesla_energy_site_id)) {
-                await this.sites.suspendMember(member.site_id, userId, member.tesla_energy_site_id, fetchedAt);
+                if (await this.sites.suspendMember(member.site_id, userId, member.tesla_energy_site_id, fetchedAt)) {
+                    provisional.set(member.site_id, member.tesla_energy_site_id);
+                }
             }
         }
         const mapped = new Map(initial.map(member => [member.tesla_energy_site_id, member]));
@@ -104,7 +107,9 @@ export class SiteMembershipService {
             if (member.paused) {
                 // Verification releases the home-wide pause. It cannot authorize an omitted member.
                 if (member.listed_alias || listedIds.has(member.tesla_energy_site_id)) {
-                    await this.sites.touchMember(member.site_id, userId, member.tesla_energy_site_id, fetchedAt);
+                    // Only hardware proof from this list can undo its own provisional suspension.
+                    const confirmed = member.listed_alias && provisional.get(member.site_id) === member.tesla_energy_site_id;
+                    await this.sites.touchMember(member.site_id, userId, member.tesla_energy_site_id, fetchedAt, confirmed);
                 } else {
                     await this.sites.suspendMember(member.site_id, userId, member.tesla_energy_site_id, fetchedAt);
                 }

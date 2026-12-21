@@ -224,20 +224,22 @@ export class SiteRepo {
     }
 
     async suspendMember(siteId: string, userId: string, teslaId: string, observed: Date) {
-        await pool.query(`UPDATE "SiteMember" SET access_suspended_at = $4
+        const result = await pool.query(`UPDATE "SiteMember" SET access_suspended_at = $4
             WHERE site_id = $1 AND user_id = $2 AND tesla_energy_site_id = $3
               AND last_seen_in_tesla_at < $4 AND (access_suspended_at IS NULL OR access_suspended_at < $4)`,
         [siteId, userId, teslaId, observed]);
         await this.repairConnection(siteId);
+        return result.rowCount === 1;
     }
 
     /** Record a successful product-list observation without moving an ID changed by another login. */
-    async touchMember(siteId: string, userId: string, teslaId: string, fetchedAt: Date): Promise<boolean> {
+    async touchMember(siteId: string, userId: string, teslaId: string, fetchedAt: Date, confirmedProvisionalAlias = false): Promise<boolean> {
         const result = await pool.query(`UPDATE "SiteMember"
             SET last_seen_in_tesla_at = GREATEST(last_seen_in_tesla_at, $4::timestamptz),
-                access_suspended_at = CASE WHEN access_suspended_at >= $4 THEN access_suspended_at END
+                access_suspended_at = CASE WHEN access_suspended_at > $4
+                    OR (access_suspended_at = $4 AND NOT $5::boolean) THEN access_suspended_at END
             WHERE site_id = $1 AND user_id = $2 AND tesla_energy_site_id = $3`,
-        [siteId, userId, teslaId, fetchedAt]);
+        [siteId, userId, teslaId, fetchedAt, confirmedProvisionalAlias]);
         return result.rowCount === 1;
     }
 
