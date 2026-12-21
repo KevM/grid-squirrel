@@ -533,6 +533,16 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       identified = true;
       await login(3000);
       await login(4000);
+      const { parkBattery } = await import('./battery-hold-service');
+      const write = vi.fn(async () => { throw new Error('Unexpected reserve command'); });
+      const client = {
+        getLiveStatus: async () => ({ percentage_charged: 99, load_power: 450 }),
+        getEnergySiteInfo: async () => ({ backup_reserve_percent: 100 }),
+        setBackupReserve: write,
+      };
+      const result = await parkBattery({ siteId: '12', userId: 'u1', repo, client: client as never });
+      expect(write.mock.calls.length).toBe(0);
+      expect(result.status).toBe('error');
       expect((await new SiteRepo().getSiteIdsForTeslaIds(['20'])).length).toBe(0);
       expect((await repo.getRestoreCandidates(hold.id)).includes('u1')).toBe(true);
       expect((await repo.getActiveHoldForClaim(known ? 'hardware-1' : 'site:s1'))?.id === hold.id).toBe(true);

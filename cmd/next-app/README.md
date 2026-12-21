@@ -117,6 +117,9 @@ A null value means the creator is unknown or the account was deleted. Never infe
 Administrator roles grant platform operations only. Battery Saver starts and rate plan sync use the
 signed-in member’s own Tesla mapping, checked again before each request. Tesla enforces command
 permission. Emergency pauses and restoration of an existing hold remain independent.
+A suspended membership with an active hold blocks another start on a possible replacement
+until the equipment can be distinguished or the hold ends. Account deletion checks the live
+reserve before restoration, including for homes that are hidden from the preview.
 
 Account → Manage support access lists active grants for each current home. Enter the ID provided
 by support and a short reason, review the details and confirm to start access. Any member can

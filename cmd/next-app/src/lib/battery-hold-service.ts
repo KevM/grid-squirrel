@@ -201,6 +201,8 @@ export type RestoreResult =
   | { status: 'error'; message: string };
 
 export interface RestoreDeps {
+  /** Account deletion is not an explicit request to override a changed reserve. */
+  accountDeletion?: boolean;
   client: TeslaClient | null; repo: BatteryHoldRepo; siteId: string;
   actorUserId?: string;
   reason: 'load_ended' | 'no_load_detected' | 'manual' | 'safety_timeout' | 'timer_elapsed';
@@ -244,7 +246,7 @@ export function isNotAppliedFailure(e: unknown): boolean {
     || e instanceof TeslaRefreshError || e instanceof TeslaRefreshBackoffError || isTeslaConnectionRequired(e);
 }
 
-async function restoreClaimedBattery({ client, repo, siteId, reason, expectedHoldId, leaseOwner, actorUserId }: RestoreDeps): Promise<RestoreResult> {
+async function restoreClaimedBattery({ client, repo, siteId, reason, expectedHoldId, leaseOwner, actorUserId, accountDeletion }: RestoreDeps): Promise<RestoreResult> {
   const hold = await repo.getActiveHold(siteId);
   if (!hold || hold.id !== expectedHoldId || !leaseOwner || !await repo.ownsHold(hold.id, leaseOwner)) return { status: 'no_active_hold' };
   const isRecent = Date.now() - hold.created_at.getTime() < 5 * 60 * 1000;
@@ -271,7 +273,7 @@ async function restoreClaimedBattery({ client, repo, siteId, reason, expectedHol
   const candidates = shared ? await repo.getRestoreCandidates(hold.id, actorUserId) : [null];
   if (!client && !candidates.length) return { status: 'needs_reauth' };
   // Uncertain commands always reconcile via a read, including manual retries.
-  if (hold.restore_attempted_at || (reason !== 'manual' && !isRecent)) {
+  if (accountDeletion || hold.restore_attempted_at || (reason !== 'manual' && !isRecent)) {
     let current: number;
     try { current = await readReserveWithFailover(); }
     catch (e) { return (isTeslaAuthError(e) || isTeslaConnectionRequired(e)) ? { status: 'needs_reauth' } : { status: 'error', message: errMsg(e) }; }

@@ -432,6 +432,15 @@ describe('restoreBattery', () => {
     expect(repo.markRestored).not.toHaveBeenCalled();
   });
 
+  it.each([1, 10])('respects a reserve changed outside the app during account deletion after %i minutes', async minutes => {
+    const repo = fakeRepo({ id: 5, original_reserve: 20, target_reserve: 100,
+      created_at: new Date(Date.now() - minutes * 60_000) } as BatteryHold);
+    const client = fakeClient({ getEnergySiteInfo: vi.fn().mockResolvedValue({ backup_reserve_percent: 50 }) });
+    const result = await restoreBattery({ ...asDeps(repo, client), siteId: 's', reason: 'manual', accountDeletion: true });
+    expect(client.setBackupReserve.mock.calls.length).toBe(0);
+    expect(result.status).toBe('reserve_changed');
+  });
+
   it('bypasses the guard if the restore is manual', async () => {
     const repo = fakeRepo({
       id: 5,
