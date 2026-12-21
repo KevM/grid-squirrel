@@ -52,6 +52,52 @@ function listing(pages: StoredBackup[][]) {
 }
 
 describe('pruneBackups', () => {
+    const sixHours = 6 * 3_600_000;
+    const atAge = (ms: number) => ({ ...daily(3, 0), uploadedAt: new Date(NOW.getTime() - ms) });
+
+    it.each([
+        ['future upload by one millisecond', NOW, atAge(-1)],
+        ['invalid upload on the last page', NOW, atAge(NaN)],
+        ['invalid reference clock', new Date(NaN), atAge(0)],
+        ['one millisecond past the cutoff', NOW, atAge(sixHours + 1)],
+    ] as const)('blocks pruning with %s', async (_, now, candidate) => {
+        const deleteBlobs = vi.fn(async () => undefined);
+        await expect(pruneBackups({
+            kind: 'daily', token: 'fixture', now, keep: 1, keepWeekly: 0,
+            listBlobs: listing([[daily(1, 48), daily(2, 24)], [candidate]]), deleteBlobs,
+        })).rejects.toThrow(/timestamp|newest backup/);
+        expect(deleteBlobs.mock.calls.length).toBe(0);
+    });
+
+    it('refuses a malformed later page even with a fresh backup on the first page', async () => {
+        const deleteBlobs = vi.fn(async () => undefined);
+        await expect(pruneBackups({
+            kind: 'daily', token: 'fixture', now: NOW, keep: 1, keepWeekly: 0,
+            listBlobs: listing([[daily(1, 1), daily(2, 24)], [atAge(NaN)]]), deleteBlobs,
+        })).rejects.toThrow(/timestamp/);
+        expect(deleteBlobs.mock.calls.length).toBe(0);
+    });
+
+    it.each([NaN, Infinity, -1])('rejects an invalid freshness window of %s hours', async freshWithinHours => {
+        const deleteBlobs = vi.fn(async () => undefined);
+        await expect(pruneBackups({
+            kind: 'daily', token: 'fixture', now: NOW, keep: 1, keepWeekly: 0, freshWithinHours,
+            listBlobs: listing([[daily(1, 0), daily(2, 24)]]), deleteBlobs,
+        })).rejects.toThrow(/freshness window/);
+        expect(deleteBlobs.mock.calls.length).toBe(0);
+    });
+
+    it.each([0, sixHours - 1, sixHours])('allows a valid newest age of %i ms', async age => {
+        const deleteBlobs = vi.fn(async () => undefined);
+        const expired = await pruneBackups({
+            kind: 'daily', token: 'fixture', now: NOW, keep: 1, keepWeekly: 0,
+            listBlobs: listing([[daily(1, 48), atAge(age)]]), deleteBlobs,
+        });
+        expect(expired.length).toBe(1);
+        expect(expired[0] === daily(1, 48).pathname).toBe(true);
+        expect(deleteBlobs.mock.calls.length).toBe(1);
+    });
+
     it('reads every page of the listing before choosing what to delete', async () => {
         const listBlobs = listing([[daily(1, 300), daily(2, 200)], [daily(3, 100), daily(4, 1)]]);
         const deleteBlobs = vi.fn(async () => undefined);

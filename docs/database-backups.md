@@ -70,7 +70,9 @@ transfer. See the [post-migration validation](plans/2026-10-27-backup-validation
   being stored.
 - **Old backups go only after a new one lands.** Retention runs after a verified
   upload, and `db-backup-retention.ts` also refuses to delete anything unless the
-  folder's newest backup is under 6 hours old.
+  folder's newest backup is at most 6 hours old. An invalid reference clock or
+  any invalid or future upload timestamp among that folder's backup ZIPs blocks
+  pruning. Upload freshness does not establish the recoverable transaction time.
 - **Restores only into an empty database.** `restore-db-backup.sh` refuses any
   target with tables in its `public` schema, so it cannot overwrite production or
   dev. It loads everything in one transaction: a failure leaves the target empty.
