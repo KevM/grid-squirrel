@@ -86,6 +86,8 @@ it('lets a second member revoke, then retries failed end auditing without a seco
     query.mockResolvedValueOnce(found).mockRejectedValueOnce(new Error('offline'));
     expect((await DELETE(request('DELETE', { grantId: grant.grantId }), ctx)).status).toBe(204);
     expect(query.mock.calls[0][0]).toContain('SET revoked_at');
+    const params = query.mock.calls[0][1];
+    expect(params.length === 3 && params[0] === grant.siteId && params[1] === grant.grantId && params[2] === session.id).toBe(true);
     session.id = 'elm';
     expect((await read()).status).toBe(404);
     query.mockResolvedValueOnce(found).mockResolvedValueOnce({ rowCount: 1 }).mockResolvedValueOnce({ rowCount: 1 });
@@ -134,7 +136,8 @@ it('shares only active grant details with other members and keeps history person
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(Object.keys((await response.json())[0]).sort()).toEqual(['expiresAt', 'grantId']);
     expect(query.mock.calls[0][0].split('FROM')[0]).not.toMatch(/admin_id|customer_id|reason|\*/);
-    expect(query.mock.calls[0][1]).toEqual(['grove']);
+    const params = query.mock.calls[0][1];
+    expect(params.length === 2 && params[0] === grant.siteId && params[1] === session.id).toBe(true);
     expect((await supportHistory('ash')).length).toBe(0);
     expect(query.mock.calls[1][0]).toContain('a.customer_id = $1');
     expect(query.mock.calls[1][1]).toEqual(['ash']);
