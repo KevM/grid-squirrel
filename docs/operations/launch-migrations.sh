@@ -28,11 +28,17 @@ CREATE TABLE "SiteIgnoredLocation" (site_id text, normalized_location_hash text)
 CREATE TABLE "TrmnlInstallation" (site_id text, installed_by_user_id text);
 CREATE TABLE "TrmnlManageHandoff" (id int);
 INSERT INTO "TrmnlManageHandoff" VALUES (1);
-CREATE TABLE "SupportAccessGrant" (admin_id text, started boolean, expires_at timestamptz, revoked_at timestamptz);
+CREATE TABLE "SupportAccessGrant" (customer_id text, admin_id text, started boolean, expires_at timestamptz, revoked_at timestamptz);
 INSERT INTO "User" VALUES ('inactive-at-upgrade','{admin}',false), ('reactivated','{admin}',true),
     ('repromoted','{admin}',true), ('control','{admin}',true);
 INSERT INTO "SupportAccessGrant"
-SELECT id, started, now() + interval '1 day', NULL FROM "User" CROSS JOIN (VALUES(true),(false)) AS states(started);
+SELECT 'customer', id, started, now() + interval '1 day', NULL FROM "User" CROSS JOIN (VALUES(true),(false)) AS states(started);
+INSERT INTO "User" VALUES ('customer','{}',true), ('other-admin','{admin}',true),
+    ('inactive-customer','{}',false), ('returning-customer','{}',true);
+INSERT INTO "SupportAccessGrant"
+SELECT id, 'other-admin', started, now() + interval '1 day', NULL FROM "User"
+CROSS JOIN (VALUES(true),(false)) AS states(started)
+WHERE id IN ('inactive-customer','returning-customer');
 SQL
 dir=cmd/next-app/db-migrations
 case "${1:-fresh}" in
@@ -49,6 +55,7 @@ esac
 query -f "$baseline/20261220183000_shared_home_privacy.sql" >/dev/null
 query -f "$baseline/20261220183004_end_support_on_demotion.sql" >/dev/null
 apply_migrations() {
+    query -f "$dir/20261220185801_end_support_on_customer_deactivation.sql" >/dev/null
     query -f "$dir/20261221002731_reconcile_pilot_access.sql" >/dev/null
 }
 apply_migrations
@@ -57,7 +64,10 @@ UPDATE "User" SET is_active=false WHERE id='reactivated';
 UPDATE "User" SET is_active=true WHERE id='reactivated';
 UPDATE "User" SET roles='{}' WHERE id='repromoted';
 UPDATE "User" SET roles='{admin}' WHERE id='repromoted';
-INSERT INTO "SupportAccessGrant" VALUES ('inactive-at-upgrade',false,now()+interval '1 day',NULL);
+INSERT INTO "SupportAccessGrant" VALUES ('customer','inactive-at-upgrade',false,now()+interval '1 day',NULL);
+UPDATE "User" SET is_active=false WHERE id='returning-customer';
+INSERT INTO "SupportAccessGrant" VALUES ('returning-customer','other-admin',false,now()+interval '1 day',NULL);
+UPDATE "User" SET is_active=true WHERE id='returning-customer';
 SQL
 result=0
 check() {
@@ -66,7 +76,11 @@ check() {
     else echo "HOLD $1"; result=1; fi
 }
 check retired-handoffs 'SELECT count(*) FROM "TrmnlManageHandoff"' 0
-check inactive-insert 'SELECT count(*) FROM "SupportAccessGrant"' 8
+check inactive-insert "SELECT count(*) FROM \"SupportAccessGrant\" WHERE customer_id='customer'" 8
+check inactive-customer-insert "SELECT count(*) FROM \"SupportAccessGrant\" WHERE admin_id='other-admin'" 4
+for customer in inactive-customer returning-customer; do
+    check "$customer" "SELECT count(DISTINCT started) FROM \"SupportAccessGrant\" WHERE customer_id='$customer' AND revoked_at IS NOT NULL" 2
+done
 for role in inactive-at-upgrade reactivated repromoted control; do
     expected=2
     if [ "$role" = control ]; then expected=0; fi
