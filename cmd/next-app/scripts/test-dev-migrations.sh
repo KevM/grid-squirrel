@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Rehearse the SQL chain on an empty, socket-only cluster. No remote targets.
+set -euo pipefail
+if [[ ${1:-} != --isolated ]]; then
+  exec env -i PATH="$PATH" LC_ALL=C HOME=/var/empty /bin/bash --noprofile --norc "$0" --isolated
+fi
+cd "$(dirname "$0")/.."
+work=$(mktemp -d /tmp/gs-migrations.XXXXXXXX)
+export HOME="$work"
+cleanup() {
+  if [[ -f "$work/data/postmaster.pid" ]]; then
+    pg_ctl -D "$work/data" -m immediate -w stop >/dev/null 2>&1 || exit 1
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+initdb -D "$work/data" -U postgres --no-locale -E UTF8 -A trust --no-sync >/dev/null
+pg_ctl -D "$work/data" -o "-h '' -k $work -c unix_socket_permissions=0700" -l "$work/server.log" -w start >/dev/null
+query() {
+  psql -Xqw -h "$work" -U postgres -d postgres -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate "$@" > /dev/null 2>"$work/errors" || {
+    echo "Migration rehearsal failed at $stage" >&2
+    grep -Eo 'ERROR: +[0-9A-Z]{5}$' "$work/errors" >&2 || true
+    exit 1
+  }
+}
+stage=bootstrap
+query <<'SQL'
+CREATE ROLE anon;
+CREATE ROLE authenticated;
+CREATE ROLE service_role;
+CREATE SCHEMA extensions;
+CREATE SCHEMA pwusage_env;
+CREATE TABLE pwusage_env.environment(name text PRIMARY KEY);
+INSERT INTO pwusage_env.environment VALUES ('dev');
+-- Record schedules without executing commands, reading Vault or enabling network extensions.
+CREATE SCHEMA vault;
+CREATE TABLE vault.secrets(id uuid, name text);
+CREATE VIEW vault.decrypted_secrets AS SELECT id,name,NULL::text AS decrypted_secret FROM vault.secrets;
+CREATE FUNCTION vault.create_secret(text,text,text) RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid';
+CREATE FUNCTION vault.update_secret(uuid,text,text,text) RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid';
+CREATE SCHEMA cron;
+CREATE TABLE cron.job(jobid bigserial PRIMARY KEY, jobname text UNIQUE, schedule text, command text);
+CREATE FUNCTION cron.schedule(text,text,text) RETURNS bigint LANGUAGE sql AS $$
+  INSERT INTO cron.job(jobname,schedule,command) VALUES ($1,$2,$3)
+  ON CONFLICT(jobname) DO UPDATE SET schedule=$2,command=$3 RETURNING jobid
+$$;
+CREATE FUNCTION cron.unschedule(text) RETURNS boolean LANGUAGE sql AS $$
+  DELETE FROM cron.job WHERE jobname=$1 RETURNING true
+$$;
+SQL
+query -f scripts/assert-dev-database.sql
+shopt -s nullglob
+files=(db-migrations/*.sql supabase/migrations/*.sql)
+(( ${#files[@]} > 0 ))
+for file in "${files[@]}"; do
+  [[ ${file##*/} =~ ^([0-9]{8})_?([0-9]{6})_[a-zA-Z0-9_-]+\.sql$ ]] || { echo "Invalid migration name" >&2; exit 1; }
+  printf '%s\t%s\n' "${BASH_REMATCH[1]}${BASH_REMATCH[2]}" "$file"
+done | sort > "$work/ordered"
+previous=''
+while read -r stage file; do
+  [[ "$previous" != "$stage" ]] || { echo "Duplicate migration $stage"; exit 1; }
+  previous=$stage
+  if [[ "${file##*/}" == 20260525030000_supabase_cron_trigger.sql ]]; then
+    sed -e '/^CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;$/d' \
+        -e '/^CREATE EXTENSION IF NOT EXISTS pg_net WITH SCHEMA extensions;$/d' "$file" > "$work/inert.sql"
+    file="$work/inert.sql"
+  fi
+  query -f "$file" </dev/null
+done < "$work/ordered"
+stage=scrub
+query --single-transaction -f scripts/sanitize-dev-copy.sql
+echo "Replayed ${#files[@]} migrations and verified isolated scrub"
