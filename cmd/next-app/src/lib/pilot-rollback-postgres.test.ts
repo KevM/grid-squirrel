@@ -8,6 +8,7 @@ import { BatteryHoldRepo } from './battery-hold-repo';
 import { parkBattery, restoreBattery, type ParkDeps } from './battery-hold-service';
 import { verifyBatteryReserves } from './battery-reserve-verification';
 import { startGrant, readHistoryStatus } from './support-access/grants';
+import { purgeSupportAudits } from './support-access/retention';
 
 const local = vi.hoisted(() => ({ db: undefined as unknown as Pool, client: vi.fn(), send: vi.fn() }));
 vi.mock('./db', () => ({ pool: { query: (...args: unknown[]) => Reflect.apply(local.db.query, local.db, args) } }));
@@ -19,6 +20,9 @@ vi.mock('./tesla-client-factory', () => ({ createTeslaClientForSite: local.clien
 
 // Run once per process in order, against the same disposable cluster.
 const phase = process.env.PILOT_ROLLBACK_PHASE;
+// Opt in across all three legs when testing the start-disabled forward fix.
+const containment = process.env.PILOT_ROLLBACK_CONTAINMENT === '1';
+const claimOwner = '00000000-0000-4000-8000-000000000001';
 const database = 'pilot_rollback';
 const keys = Object.keys(controls) as Control[];
 const sql = (statement: string) => local.db.query(statement);
@@ -41,6 +45,7 @@ async function seed() {
         '20261220154918_support_access_grants', '20261220183004_end_support_on_demotion',
         '20261220185801_end_support_on_customer_deactivation', '20261220224234_protect_battery_start_identity',
         '20261221002730_support_audit_retention', '20261221002731_reconcile_pilot_access',
+        '20261221071353_support_audit_purge_heartbeat',
     ]) await sql(await readFile(`db-migrations/${file}.sql`, 'utf8'));
 }
 
@@ -60,6 +65,7 @@ it.skipIf(!phase)('carries held work and revoked consent across a rollback', asy
         expect(keys).toHaveLength(7);
         if (phase === 'seed') {
             await seed();
+            await sql(`UPDATE "SupportAuditPurgeClock" SET last_slot=last_slot-interval '24 hours'`);
             local.send.mockResolvedValue({ status: 'sent' });
             expect(!!await startGrant('home', 'member', 'operator', 'History')).toBe(true);
             expect(local.send).toHaveBeenCalledTimes(1);
@@ -73,10 +79,20 @@ it.skipIf(!phase)('carries held work and revoked consent across a rollback', asy
                 INSERT INTO "SupportAccessAudit" (grant_id, customer_id, site_id, admin_id, reason, started_at)
                 VALUES ('former-grant', 'former', 'home', 'operator', 'History', now());
                 DELETE FROM "User" WHERE id='former'`);
+            if (containment) {
+                // A second home has a pending dispatch and no active hold blocking renewal.
+                await sql(`INSERT INTO "Site" VALUES ('other', 'member', 'other-unit', 'Other')`);
+                expect(await deps.repo.claimStart('other-unit', claimOwner)).toBe(true);
+                expect(await deps.repo.renewStart('other-unit', claimOwner)).toBe(true);
+                // Keep the fixture live across manual process switches.
+                await sql(`UPDATE "BatteryHoldStartClaim" SET expires_at=now()+interval '1 hour'
+                    WHERE claim_key='other-unit'`);
+            }
             for (const [i, key] of keys.entries()) expect(await changeControl(key, true, i, 'drill')).toBe(true);
             return;
         }
-        expect((await readControls()).state.revision).toBe(7);
+        const revision = containment && phase === 'return' ? 9 : 7;
+        expect((await readControls()).state.revision).toBe(revision);
         for (const key of keys) expect(await isPaused(key)).toBe(true);
         expect(await changeControl('starts_paused', false, 0, 'drill')).toBe(false);
         expect((await parkBattery(deps)).status).toBe('starts_paused');
@@ -89,7 +105,18 @@ it.skipIf(!phase)('carries held work and revoked consent across a rollback', asy
         expect(await startGrant('home', 'member', 'operator', 'History') === null).toBe(true);
         expect(local.send).not.toHaveBeenCalled();
         if (phase === 'fallback') {
-            expect((await sql('SELECT purge_support_audits() AS removed')).rows[0].removed).toBe('0');
+            if (containment) {
+                // Distinguish the patched service from a restart behind the same pause.
+                expect(await changeControl('starts_paused', false, 7, 'drill')).toBe(true);
+                expect(await isPaused('starts_paused')).toBe(false);
+                expect(await deps.repo.startsAllowed()).toBe(false);
+                expect(await deps.repo.renewStart('other-unit', claimOwner)).toBe(false);
+                expect((await parkBattery(deps)).status).toBe('starts_paused');
+                expect(read).not.toHaveBeenCalled();
+                expect(write).not.toHaveBeenCalled();
+                expect(await changeControl('starts_paused', true, 8, 'drill')).toBe(true);
+            }
+            expect(await purgeSupportAudits(db)).toEqual({ removed: 0, missed: true, overdue: false });
             expect((await deps.repo.restoreHealth()).expired).toBe(1);
             expect((await restoreBattery({ ...deps, reason: 'timer_elapsed' })).status).toBe('ok');
             expect(write).toHaveBeenCalledTimes(1);
@@ -98,17 +125,22 @@ it.skipIf(!phase)('carries held work and revoked consent across a rollback', asy
                 AND verify_due_at IS NOT NULL`)).rowCount).toBe(1);
             return;
         }
-        await sql(`UPDATE "SupportAccessAudit" SET deleted_at=now()-interval '90 days' WHERE deleted_at IS NOT NULL`);
-        expect((await sql('SELECT purge_support_audits() AS removed')).rows[0].removed).toBe('1');
+        await sql(`UPDATE "SupportAccessAudit" SET deleted_at=now()-interval '91 days' WHERE deleted_at IS NOT NULL`);
+        expect(await purgeSupportAudits(db)).toEqual({ removed: 1, missed: false, overdue: true });
+        expect(await purgeSupportAudits(db)).toEqual({ removed: 0, missed: false, overdue: false });
         await verifyBatteryReserves();
         await verifyBatteryReserves();
         expect(read).toHaveBeenCalledTimes(1);
         expect(write).not.toHaveBeenCalled();
         expect((await sql(`SELECT 1 FROM "BatteryHold" WHERE verify_result='confirmed'
             AND verify_due_at IS NULL`)).rowCount).toBe(1);
-        for (const [i, key] of keys.entries()) expect(await changeControl(key, false, 7 + i, 'drill')).toBe(true);
-        expect((await readControls()).state.revision).toBe(14);
+        for (const [i, key] of keys.entries()) expect(await changeControl(key, false, revision + i, 'drill')).toBe(true);
+        expect((await readControls()).state.revision).toBe(revision + keys.length);
         expect(await deps.repo.startsAllowed()).toBe(true);
+        if (containment) {
+            expect(await deps.repo.renewStart('other-unit', claimOwner)).toBe(true);
+            await deps.repo.releaseStart('other-unit', claimOwner);
+        }
     } finally {
         await db.end();
     }

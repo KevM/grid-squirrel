@@ -3,6 +3,56 @@
 **HOLD.** This is local evidence for [D1](launch-verification.md#d-rollback-cutover-and-pilot)
 and [candidate acceptance](candidate-acceptance.md). No deployed fallback is certified.
 
+## #699 decision and tested forward fix
+
+Local `origin/main` was `a531280188bbc1a09add6a4612ca16e921853002`.
+No historical revision qualifies unchanged. Its parent has identical web app
+source but lacks #699's backup listing retries and failure reporting. Earlier
+revisions also predate that change. Do not promote an old artifact.
+
+For a defect in **new Battery Saver starts only**, pause starts first. If the
+start gate itself is suspect, the tested containment patch on that exact base
+replaces only the declaration in
+[`battery-hold-repo.ts`](../../cmd/next-app/src/lib/battery-hold-repo.ts)
+with `const startsAllowedSql = 'FALSE';`. The original Git blob is
+`2bc3cfd572d3ed129b8de8914572708d5326051d` and the replacement is
+`9b1fb86015d37314a07bff3ad09c585aec919ab9`. This pins a source variant,
+not a built artifact. The patch exists only in the rehearsal copy. It leaves
+all 166 migration files (directory tree `93e04f1129a24113088503821c192adaa82ebe83`),
+backup and deploy guards, archive ownership checks, purge heartbeat and
+diagnostic redaction untouched. These are preservation claims by patch scope.
+The fixture does not execute the entire ledger or exercise archive storage.
+
+Run the three processes as below with `PILOT_ROLLBACK_CONTAINMENT=1` on
+**every** leg. Use the original, replacement and original blobs respectively.
+All three passed with synthetic data on one socket-only PostgreSQL 18.7
+cluster. Seed alone installed the fixture, now including the heartbeat migration.
+Focused ESLint and TypeScript passed. No full build or full suite ran.
+
+- Seed left seven pauses, an overdue hold and a second home's pending start
+  claim. Its synthetic expiry was extended to one hour for process changes.
+- Fallback temporarily cleared only the synthetic start pause. Even then,
+  entry and dispatch renewal failed closed without a mock read or write.
+  The unmodified candidate failed this negative control at the permission check.
+  Fallback reinstated the pause at revision 9, detected a missed purge slot,
+  kept the redacted audit and restored the hold once to 20%.
+- Return observed all pauses, revoked access and the heartbeat advance.
+  It purged one overdue audit, confirmed an empty replay and verified reserve
+  once across two passes with zero writes. After synthetic resumption at
+  revision 16 the pending claim could renew and was released without dispatch.
+  The ordinary three-leg restart also passed with containment unset or zero
+  (tested with zero), ending at revision 14.
+
+Keep the real pause set through replacement and recovery. Drain old workers
+and reconcile claims, uncertain writes, overdue holds and pending readbacks.
+A new binary cannot recall an already dispatched command. Hold for a reviewed
+fix if restoration, verification or another subsystem is affected. Rebuild
+through the guarded release path on current main, repeat the drill with the
+actual fix and authorize resumption separately after reconciliation. The
+return leg here proves continuity only. See [remaining gates](#before-authorizing-rollback).
+
+## Historical restart evidence before #699
+
 | Process | Git revision | Passed |
 | --- | --- | ---: |
 | Seed | 683583651754255b7f4c288714e41adad65e7493 | 263 |
