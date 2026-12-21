@@ -52,7 +52,7 @@ it('rolls back a failed deduction, continues, and consumes a chained stop once d
     const { run, statements, charges } = fixture(['failed', 'home', 'home']);
     expect(await run()).toMatchObject({ checked: 3, failed: 1, deleted: 1 });
     expect(charges).toEqual([62]);
-    expect(statements.filter(s => ['ROLLBACK', 'COMMIT'].includes(s))).toEqual(['ROLLBACK', 'COMMIT', 'COMMIT']);
+    expect(statements.filter(s => ['ROLLBACK', 'COMMIT'].includes(s))).toEqual(['ROLLBACK', 'COMMIT', 'COMMIT', 'COMMIT']);
     expect(statements.filter(s => s.includes('SET updated_at = clock_timestamp()'))).toHaveLength(1);
     expect(statements.some(s => s.includes('max(return_at)') && s.includes('return_at > $2'))).toBe(true);
     expect(statements.some(s => s.includes('last_parsed_at'))).toBe(false);

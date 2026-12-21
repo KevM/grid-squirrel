@@ -246,6 +246,28 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect((await pool.query('SELECT 1 FROM "SiteCalendarReturn"')).rowCount).toBe(0);
     });
 
+    it('keeps the next expiry when pruning holds a due car lock during cleanup', async () => {
+        const sub = await repo.createSubscription('s1', { url: 'https://a.example/a.ics', label: 'A', createdByUserId: 'u1' });
+        const now = Date.UTC(2026, 11, 8);
+        await pool.query(`UPDATE "SiteLoadProfile" SET vehicle_unavailable_until=$1 WHERE id='ioniq'`, [new Date(now)]);
+        const writer = await pool.connect();
+        try {
+            await writer.query('BEGIN');
+            await writer.query(`UPDATE "SiteLoadProfile" SET vehicle_unavailable_until=vehicle_unavailable_until WHERE id='ioniq'`);
+            await writer.query(`INSERT INTO "SiteCalendarReturn" (site_id, vehicle_job_id, subscription_id, available_at)
+                VALUES ('s1','ioniq',$1,$2)`, [sub.id, new Date(now + 60000)]);
+            expect((await runCalendarRetention(pool, () => now)).clearedReturns).toBe(0);
+            await writer.query('COMMIT');
+            expect((await runCalendarRetention(pool, () => now)).clearedReturns).toBe(1);
+            expect((await pool.query(`SELECT 1 FROM "SiteLoadProfile" WHERE id='ioniq' AND vehicle_unavailable_until IS NOT NULL`)).rowCount).toBe(1);
+            await runCalendarRetention(pool, () => now + 60000);
+            expect((await pool.query('SELECT 1 FROM "SiteCalendarReturn"')).rowCount).toBe(0);
+        } finally {
+            await writer.query('ROLLBACK');
+            writer.release();
+        }
+    });
+
     it('enables RLS and grants only service_role on every new table', async () => {
         for (const table of TABLES) {
             const rls = await pool.query<{ rowsecurity: boolean }>(
