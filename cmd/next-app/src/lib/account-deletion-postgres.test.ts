@@ -16,6 +16,10 @@ vi.mock('./email/send-email', () => ({ sendEmail: send }));
 
 import { recordSupportAccess } from './support-access/audit';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
+import { supportHistory } from './support-access/audit';
+import { revokeGrant } from './support-access/grants';
+vi.mock('./email/send-email', () => ({ sendEmail: vi.fn() }));
+vi.mock('./site-membership-flag', () => ({ siteMembershipEnabled: () => true }));
 import { BatteryHoldRepo } from './battery-hold-repo';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from './battery-hold-activity-test-db';
 
@@ -269,15 +273,32 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     ]) {
       await db.query(await readFile(`db-migrations/${migration}.sql`, 'utf8'));
     }
+    const retention = await readFile('db-migrations/20261221002730_support_audit_retention.sql', 'utf8');
+    await db.query(retention);
+    await db.query(retention);
+    await seedAccount('solo', 'sole');
     await seedCalendar('leaver', 'shared');
     await seedCalendar('keeper', 'shared');
-    await db.query(`INSERT INTO "User" (id) VALUES ('operator')`);
+    await db.query(`INSERT INTO "User" (id, roles) VALUES ('operator', ARRAY['admin'])`);
     await db.query(`WITH grants AS (
       INSERT INTO "SupportAccessGrant" (site_id, customer_id, admin_id, reason, started)
-      SELECT site_id, user_id, 'operator', 'History', true FROM "SiteMember" WHERE site_id = 'shared'
+      SELECT site_id, user_id, 'operator', 'History', true FROM "SiteMember" WHERE site_id IN ('shared', 'sole')
       RETURNING *
     ) INSERT INTO "SupportAccessAudit" (grant_id, site_id, customer_id, admin_id, reason, started_at, notified)
       SELECT id::text, site_id, customer_id, admin_id, reason, created_at, true FROM grants`);
+    await db.query(`INSERT INTO "SupportAccessView"
+      SELECT grant_id, now(), CASE WHEN customer_id = 'keeper' THEN ARRAY['history_status']
+        ELSE ARRAY['history_status', 'unrecognized'] END FROM "SupportAccessAudit"`);
+    const keeperGrant = (await db.query(`SELECT id FROM "SupportAccessGrant" WHERE customer_id = 'keeper'`)).rows[0].id;
+    expect((await supportHistory('keeper')).length).toBe(1);
+    // A former membership no longer has a grant to cascade through.
+    await db.query(`INSERT INTO "SupportAccessAudit"
+      (grant_id, site_id, customer_id, admin_id, reason, started_at, ended_at, notified)
+      VALUES ('former', 'other', 'leaver', 'operator', 'History', now() - interval '2 hours',
+        now() - interval '1 hour', true)`);
+    const previous = (await db.query(`SELECT grant_id FROM "SupportAccessAudit" WHERE customer_id <> 'keeper'`))
+      .rows.map(row => row.grant_id);
+    await new AccountDeletionRepo().deleteAccount('solo');
     await db.query(`WITH grants AS (
       INSERT INTO "OAuthGrant" (id, user_id, client_id, client_name, resource, scopes, max_expires_at, session_version)
       SELECT gen_random_uuid(), user_id, 'app', 'App', 'fixture', ARRAY['read'], now() + interval '1 day', 1
@@ -304,10 +325,51 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     expect(await countFor('EmailChallenge', 'user_id', 'leaver')).toBe(0);
     expect(await countFor('SupportAccessGrant', 'customer_id', 'leaver')).toBe(0);
     expect(await countFor('SupportAccessGrant', 'customer_id', 'keeper')).toBe(1);
-    expect((await db.query(`SELECT customer_id, ended_at IS NOT NULL AS closed
-      FROM "SupportAccessAudit" ORDER BY customer_id`)).rows).toEqual([
-      { customer_id: 'keeper', closed: false }, { customer_id: 'leaver', closed: true },
-    ]);
+    expect((await db.query(`SELECT 1 FROM "SupportAccessAudit" a JOIN "SupportAccessView" USING (grant_id)
+      WHERE a.customer_id IS NULL AND site_id IS NULL AND reason IS NULL AND notified IS NULL
+        AND admin_id = 'operator' AND ended_at IS NOT NULL AND deleted_at IS NOT NULL
+        AND categories = ARRAY['history_status'] AND NOT (grant_id = ANY($1))`, [previous])).rowCount).toBe(2);
+    expect((await db.query(`SELECT 1 FROM "SupportAccessAudit" WHERE deleted_at IS NOT NULL
+      AND ended_at = started_at + interval '1 hour' AND grant_id <> 'former'`)).rowCount).toBe(1);
+    await expect(db.query(`INSERT INTO "SupportAccessAudit"
+      (grant_id, site_id, customer_id, admin_id, reason, started_at)
+      VALUES ('late', 'shared', 'leaver', 'operator', 'History', now())`)
+      .then(() => false, error => error.code === '23503')).resolves.toBe(true);
+    expect((await supportHistory('leaver')).length).toBe(0);
+    expect((await supportHistory('keeper'))[0].ended === null).toBe(true);
+    expect(await revokeGrant('shared', keeperGrant)).toBe(true);
+    expect(await revokeGrant('shared', keeperGrant)).toBe(false);
+    const history = await supportHistory('keeper');
+    expect(history.length).toBe(1);
+    expect(history[0].ended instanceof Date && history[0].reason === 'History'
+      && history[0].categories.join() === 'history_status').toBe(true);
+    expect((await db.query(`SELECT 1 FROM "SupportAccessAudit" WHERE customer_id = 'keeper'
+      AND site_id = 'shared' AND reason = 'History' AND notified AND ended_at IS NOT NULL`)).rowCount).toBe(1);
+
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`SET LOCAL TIME ZONE 'America/Chicago'`);
+      const purge = async () => (await client.query('SELECT purge_support_audits()::int AS n')).rows[0].n;
+      await client.query(`UPDATE "SupportAccessAudit" SET deleted_at = now() - interval '2160 hours' + interval '1 microsecond'
+        WHERE deleted_at IS NOT NULL`);
+      expect(await purge()).toBe(0);
+      await client.query(`UPDATE "SupportAccessAudit" SET deleted_at = now() - interval '2160 hours'
+        WHERE deleted_at IS NOT NULL;
+        UPDATE "SupportAccessAudit" SET preserve_until = now() + interval '1 microsecond'
+        WHERE grant_id = (SELECT min(grant_id) FROM "SupportAccessAudit" JOIN "SupportAccessView" USING (grant_id)
+          WHERE deleted_at IS NOT NULL)`);
+      expect(await purge()).toBe(2);
+      expect((await client.query('SELECT 1 FROM "SupportAccessView"')).rowCount).toBe(2);
+      expect(await purge()).toBe(0);
+      await client.query(`UPDATE "SupportAccessAudit" SET preserve_until = now() WHERE preserve_until IS NOT NULL`);
+      expect(await purge()).toBe(1);
+      expect(await purge()).toBe(0);
+      expect((await client.query('SELECT 1 FROM "SupportAccessView"')).rowCount).toBe(1);
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
     expect(await countFor('OAuthGrant', 'user_id', 'leaver')).toBe(0);
     expect(await countFor('OAuthGrantSite', 'site_id', 'shared')).toBe(1);
     for (const table of ['SiteIgnoredLocation', 'SiteCalendarSubscription']) {
