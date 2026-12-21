@@ -16,6 +16,10 @@ export default observePage('/account/support-access', async function SupportAcce
     const reason = await resolveReauthReason({ requireTesla: false, requireEmail: false });
     if (reason) return <SignInRequired reason={reason} callbackPath="/account/support-access" />;
     const sites = await getAuthorizedSites();
+    const names = sites.map(site => (site.name ?? '').trim().replace(/\s+/g, ' ').toLowerCase());
+    const distinguish = sites.length > 1 && (names.includes('') || new Set(names).size !== sites.length);
+    // Keep numbering consistent across reloads even when the query order changes.
+    const homes = distinguish ? [...sites].sort((a, b) => a.id.localeCompare(b.id)) : sites;
     return (
         <PageShell maxWidth="md">
             <PageHeader title="Support access" density="compact" className="mb-4" />
@@ -23,9 +27,13 @@ export default observePage('/account/support-access', async function SupportAcce
                 View my support access history
             </Link>
             {sites.length === 0 && <p>You have no homes to manage.</p>}
-            {sites.map(({ id, name }, index) => (
-                <SupportAccess key={id} siteId={id} home={name?.trim() || (sites.length === 1 ? 'Your home' : `Home ${index + 1}`)} />
-            ))}
+            {homes.map(({ id, name }, index) => {
+                const label = name?.trim();
+                const home = distinguish
+                    ? [`Home ${index + 1}`, label].filter(Boolean).join(' — ')
+                    : label || 'Your home';
+                return <SupportAccess key={id} siteId={id} home={home} showDashboard={distinguish} />;
+            })}
         </PageShell>
     );
 });
