@@ -1,11 +1,27 @@
 // Decision 1 and 3 clocks require attested continuous intervals through asOf.
 // Never infer inactivity from missing events, reporting, or a last login.
 export type Activity = "active" | "unknown" | { inactiveSince: number };
-export type Member = {
+type IntervalMember = {
   key: string;
   activity: Activity;
   tesla: "connected" | "unknown" | { disconnectedSince: number };
 };
+
+export type EnergyEvent = {
+  at: number;
+  kind: "history-view" | "report" | "export" | "connected-app-use" | "useful-sync"
+    | "maintenance" | "failed-sync" | "empty-poll" | "connect" | "disconnect" | "unknown";
+};
+
+// A complete, ordered attestation for this member and home, never a sample
+// of access logs. A gap requires a fresh verifiedFrom and connection state.
+type History = {
+  verifiedFrom: number;
+  through: number;
+  initiallyConnected: boolean;
+  events: readonly EnergyEvent[];
+};
+export type Member = IntervalMember | { key: string; history: History };
 
 export type Clock =
   | { state: "retain" | "insufficient-evidence" }
@@ -32,24 +48,66 @@ export type Home = {
   rosterVerifiedSince: number | null;
 };
 
+function memberClock(member: Member, asOf: number): Clock {
+  const unknown = { state: "insufficient-evidence" } as const;
+  if (!("history" in member)) {
+    if (member.tesla === "connected" || member.activity === "active") return { state: "retain" };
+    const inactive = accountClock(member.activity, asOf);
+    if (inactive.state !== "tracking" || member.tesla === "unknown" ||
+        !validInterval(member.tesla.disconnectedSince, asOf)) return unknown;
+    return { state: "tracking", since: Math.max(inactive.since, member.tesla.disconnectedSince) };
+  }
+
+  const { verifiedFrom, through, initiallyConnected, events } = member.history;
+  if (through !== asOf || !validInterval(verifiedFrom, asOf) ||
+      typeof initiallyConnected !== "boolean") return unknown;
+
+  let connected = initiallyConnected;
+  let since = verifiedFrom;
+  let previous = verifiedFrom;
+  for (const { at, kind } of events) {
+    if (at < previous || !validInterval(at, asOf)) return unknown;
+    previous = at;
+    switch (kind) {
+      case "connect":
+        connected = true;
+        break;
+      case "disconnect":
+        if (!connected) return unknown;
+        connected = false;
+        since = at;
+        break;
+      case "history-view":
+      case "report":
+      case "export":
+      case "connected-app-use":
+      case "useful-sync":
+        since = at;
+        break;
+      case "maintenance":
+      case "failed-sync":
+      case "empty-poll":
+        break;
+      default:
+        return unknown;
+    }
+  }
+  return connected ? { state: "retain" } : { state: "tracking", since };
+}
+
 export function homeClock(home: Home, asOf: number): Clock {
   const { members, rosterVerifiedSince } = home;
-  if (members.some(m => m.tesla === "connected" || m.activity === "active")) {
-    return { state: "retain" };
-  }
+  const clocks = members.map(member => memberClock(member, asOf));
+  if (clocks.some(clock => clock.state === "retain")) return { state: "retain" };
   const keys = new Set(members.map(m => m.key.trim()));
   if (!members.length || keys.has("") || keys.size !== members.length ||
       rosterVerifiedSince === null || !validInterval(rosterVerifiedSince, asOf)) {
     return { state: "insufficient-evidence" };
   }
   let since = rosterVerifiedSince;
-  for (const member of members) {
-    const inactive = accountClock(member.activity, asOf);
-    if (inactive.state !== "tracking" || typeof member.tesla !== "object" ||
-        !validInterval(member.tesla.disconnectedSince, asOf)) {
-      return { state: "insufficient-evidence" };
-    }
-    since = Math.max(since, inactive.since, member.tesla.disconnectedSince);
+  for (const clock of clocks) {
+    if (clock.state !== "tracking") return clock;
+    since = Math.max(since, clock.since);
   }
   return { state: "tracking", since };
 }

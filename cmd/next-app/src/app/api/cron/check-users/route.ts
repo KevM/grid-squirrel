@@ -1,3 +1,4 @@
+import { purgeSupportAudits } from '@/lib/support-access/retention';
 import { reconcileGrantEnds } from '@/lib/support-access/grants';
 import { authorizeCron } from '@/lib/cron-auth';
 import { flushLogEvents, logEvent, observeRoute } from '@/lib/observability';
@@ -31,6 +32,13 @@ async function handleGET(request: NextRequest) {
         const userRepo = new UserRepo();
         const shared = siteMembershipEnabled();
         const deadline = shared ? Date.now() + 50_000 : Infinity;
+        // Run before account verification can consume the daily time budget.
+        try {
+            const { overdue } = await purgeSupportAudits(pool);
+            if (overdue) logEvent('error', 'support-access.purge.overdue');
+        } catch {
+            logEvent('error', 'support-access.purge.failed');
+        }
         if (shared) await new SiteRepo().repairAllConnections();
         const memberships = shared ? await reconcileDueMemberships(deadline) : null;
         const result = await userRepo.verifyAllUserStatuses(deadline);
