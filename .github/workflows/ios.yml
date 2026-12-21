@@ -150,7 +150,7 @@ jobs:
 
       - name: Run iOS Tests
         env:
-          PWUSAGE_PROFILE: 1
+          PWUSAGE_SINGLE_TEST_ACTION: 1
           TMPDIR: /tmp
           # Exercise the deployment target on branches and the newest runtime on main.
           PWUSAGE_PREFER_MINIMUM_IOS: ${{ github.ref != 'refs/heads/main' && '1' || '0' }}

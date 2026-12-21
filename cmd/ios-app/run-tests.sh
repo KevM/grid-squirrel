@@ -193,6 +193,18 @@ xcodebuild_args=(
   ${mode_build_settings[@]+"${mode_build_settings[@]}"}
 )
 
+if [[ "${PWUSAGE_SINGLE_TEST_ACTION:-0}" == 1 && "$mode" != build ]]; then
+  remaining=$((timeout_seconds + boot_timeout_seconds))
+  set +e
+      run_with_timeout 'iOS test run' "$remaining" xcodebuild "${xcodebuild_args[@]}" \
+        -parallel-testing-enabled NO \
+        -collect-test-diagnostics on-failure \
+        -resultBundlePath "$artifacts_dir/TestResults.xcresult" \
+        ${test_filter_args[@]+"${test_filter_args[@]}"} \
+        test
+      status=$?
+      set -e
+else
 # Cold builds can hide simulator startup. For incremental builds, let Xcode
 # resolve packages and finish compilation before CoreSimulator competes for CPU.
 boot_pid=""
@@ -200,17 +212,6 @@ boot_log="$artifacts_dir/simulator-boot.log"
 start_simulator_boot() {
   echo "Booting simulator $simulator_id (limit: ${boot_timeout_seconds}s)"
   boot_started=$SECONDS
-  if [[ "${PWUSAGE_PROFILE:-}" == 1 ]]; then
-    (
-      while true; do
-        date -u "+profile %T"
-        ps -A -o %cpu=,rss=,ucomm= | sort -nr | head -12 || true
-        sleep 15
-      done
-    ) &
-    sampler=$!
-    xcrun simctl boot "$simulator_id" --disabledJob=com.apple.mobileassetd --disabledJob=com.apple.siriknowledged --disabledJob=com.apple.suggestd
-  fi
   run_with_timeout 'Simulator boot' "$boot_timeout_seconds" xcrun simctl bootstatus "$simulator_id" -b \
     > "$boot_log" 2>&1 &
   boot_pid=$!
@@ -270,16 +271,6 @@ if [[ -n "$boot_pid" ]]; then
   fi
 fi
 
-if [[ -n "${sampler:-}" ]]; then
-  kill "$sampler" || true
-  xcrun xcresulttool get log --path "$artifacts_dir/TestResults.xcresult" --type action --compact | python3 -c '
-import json,sys
-def report(node,level=0):
-    print("launch-time",round(node["duration"],2),node["title"][:80])
-    if level < 3:
-        for sub in node["subsections"][:5]:
-            report(sub,level+1)
-report(json.load(sys.stdin)["subsections"][0])' || true
 fi
 
 # xcodebuild reports TEST SUCCEEDED when a filter matches nothing, so a green
