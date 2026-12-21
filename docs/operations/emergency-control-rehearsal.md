@@ -50,3 +50,40 @@ coverage alone cannot establish binary compatibility.
 Confirm responder receipt and recovery using approved drill evidence, including sample,
 ingestion, trigger and receipt times. Preserve the three existing monitors. Keep any
 physical reserve confirmation or live intervention under separate owner control.
+
+## Offline run on 2026-12-21
+
+Tested local origin/main `629ccd33291fe27ec85fb9e94a2407fa835a4cae`. The web source,
+migrations and iOS source matched the initial checkout at `a3c07dd1be9ff38021976fbd8254945f5944989a`.
+The final run used isolated source copies, local dependencies, a disposable socket-only
+PostgreSQL cluster, synthetic sessions and blocked outbound IP traffic. No provider,
+monitor configuration, app, device or delivery channel participated.
+
+- Web passed 368 tests in 27 files with zero skips. This includes 361 existing checks
+  (15 in the PostgreSQL rehearsal) and seven temporary admin route cases.
+- Each temporary case started a mocked hold, read the admin endpoint, paused through
+  POST, rejected the stale resume with 409 and read back the audit and all seven flags.
+  It then stopped the hold manually, resumed and checked two audit rows and all flags off.
+  Battery Saver, rate plans, registration, AI, billing, TRMNL and calendars each passed
+  independently at revisions 0 → 1 → 2. Only the Battery Saver pause denied starts.
+- Between pause and stop, the BatteryHoldRepo from
+  `3ee8f1d035ea254977100ff3ab228cbc519e4d1b` read start permission and the same active
+  hold as the candidate on either side. Each scenario recorded exactly two simulated
+  reserve writes including start and stop. This checks older reads only.
+- The existing rehearsal passed the missed-run, authorization loss, uncertain start and
+  stop, owner override, readback escalation and failed-checker cases above. Simulated
+  alerts opened at minutes 16 and 34 and cleared at 26 and 36. The late failure at 27
+  did not reopen the alert. An uncertain start without a durable hold raised its own
+  warning while the watchdog stayed healthy.
+- Swift passed 21 tests in three suites on macOS. A temporary package used the core
+  contracts, app state and presentation, and extracted refresh, command and error
+  handling with a signed-in dashboard stub, API spy and simulated activity observer.
+  A paused start mapped to generic unavailability, invalidated status and blocked a
+  second submission until refresh. The host supplied the activity display limit and
+  omitted real session management, telemetry, UI and ActivityKit.
+
+These counts include temporary probes and cannot be reproduced by the 15-case command
+alone. B4 still needs signed-in UI evidence, including surviving operations, in-flight
+work and post-resume revocation for each integration. B5 still needs authorized delivery,
+recovery and reserve readback evidence. D1 requires the actual compatible build round
+trip and pending-work comparisons described above. No pilot gate was closed.
