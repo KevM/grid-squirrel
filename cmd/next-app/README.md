@@ -56,7 +56,7 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 ### Deployment & CI (GitHub Actions Secrets)
 These variables are set as Secrets in your GitHub repository for automated deployments, backups, and migrations:
 - `DATABASE_URL`: The production database connection string. Used for running production migrations and creating pre-migration backups.
-- `DEV_DATABASE_URL`: Connection string for the preview/staging database (used for migration verification on PRs).
+- `DEV_DATABASE_URL`: Connection string for the preview/staging database (PR migration verification uses disposable PostgreSQL).
 - `DEV_CRON_SECRET` and `PROD_CRON_SECRET` are manual provisioning inputs. Keep them in separate GitHub environments.
 - `BACKUP_BLOB_READ_WRITE_TOKEN` is for the private backup store only. Only the backup workflow needs it for daily and pre-migration uploads and retention.
 - `VERCEL_TOKEN`: Vercel Personal Access Token for CLI-based deployments.
