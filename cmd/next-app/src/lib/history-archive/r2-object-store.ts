@@ -118,6 +118,7 @@ export class R2ObjectStore implements ArchiveObjectStore {
   async *list(prefix: string): AsyncIterable<string> {
     try {
       let complete = false;
+      let expectedContinuation: string | undefined;
       const seen = new Set<string>();
       for await (const page of paginateListObjectsV2(
         { client: this.client },
@@ -127,6 +128,8 @@ export class R2ObjectStore implements ArchiveObjectStore {
         // reported scope cannot prove that the requested prefix is empty.
         if ((page.Name !== undefined && page.Name !== this.bucket)
           || (page.Prefix !== undefined && page.Prefix !== prefix)
+          || page.StartAfter !== undefined
+          || (page.ContinuationToken !== undefined && page.ContinuationToken !== expectedContinuation)
           || page.CommonPrefixes?.length) throw new Error('Unexpected listing scope');
         if (complete || typeof page.IsTruncated !== 'boolean'
           || (page.KeyCount !== undefined && page.KeyCount !== (page.Contents?.length ?? 0))) {
@@ -136,6 +139,7 @@ export class R2ObjectStore implements ArchiveObjectStore {
         if (page.IsTruncated) {
           if (!next || seen.has(next)) throw new Error('Incomplete listing');
           seen.add(next);
+          expectedContinuation = next;
         } else {
           if (next) throw new Error('Unexpected continuation');
           complete = true;

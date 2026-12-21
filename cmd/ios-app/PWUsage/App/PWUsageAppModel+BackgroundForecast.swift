@@ -76,6 +76,7 @@ extension PWUsageAppModel {
                 if offlineAccess != nil {
                     discardHome()
                     let generation = siteInstallGeneration
+                    revokedHomeGeneration = generation
                     await finishHomeCleanup()
                     // Discarding the home supersedes an in-flight foreground gate read.
                     // Let a fresh foreground task recover even if the forecast is cancelled.

@@ -67,6 +67,32 @@ struct BackgroundSolarForecastTests {
         #expect(model.offlineAccess?.siteIDs == ["site-a"])
     }
 
+    @Test("A stale sites fetch cannot block recovery after background revocation")
+    func secondaryHomeRemovedDuringSitesFetch() async throws {
+        let harness = try await BackgroundForecastHarness(cacheSites: true)
+        let model = harness.model
+        harness.api.sites.append(MobileSite(id: "site-b", name: "Cabin", utility: "Test"))
+        await model.bootstrap()
+        try #require(model.offlineAccess?.siteIDs.count == 2)
+        model.sceneIsActive = true
+        harness.api.holdNextSites = true
+        let stale = Task { await model.refreshGateAfterForeground() }
+        try await eventually { harness.api.heldSites != nil }
+        model.scenePhaseChanged(isActive: false)
+        harness.api.sites.removeLast()
+        let refreshed = await model.refreshBackgroundForecast(
+            using: harness.api, now: harness.api.clock.now(), lowPowerMode: false
+        )
+        model.sceneIsActive = true
+        await model.refreshGateAfterForeground()
+        #expect(model.sessionVerified)
+        harness.api.heldSites?.resume()
+        await stale.value
+        #expect(!refreshed)
+        #expect(model.screenState == .signedIn)
+        #expect(model.offlineAccess?.siteIDs == ["site-a"])
+    }
+
     @Test("Automatic provider refreshes background forecast")
     func automaticProviderIgnoresSavedCredentials() async throws {
         let harness = try await BackgroundForecastHarness()
@@ -257,12 +283,20 @@ private final class BackgroundForecastAPI: PWUsageApplicationAPI {
     private(set) var planningContextFetches = 0
     private var planningContinuations: [CheckedContinuation<Void, Never>] = []
 
+    var holdNextSites = false
+    var heldSites: CheckedContinuation<Void, Never>?
     var sitesError: (any Error)?
 
     func fetchSites() async throws -> [MobileSite] {
         siteFetches += 1
         if let sitesError { throw sitesError }
-        return sites
+        let snapshot = sites
+        if holdNextSites {
+            holdNextSites = false
+            await withCheckedContinuation { heldSites = $0 }
+            heldSites = nil
+        }
+        return snapshot
     }
     func fetchBill(siteID: String) async throws -> MobileBillResponse { throw PWUsageAPIError.invalidResponse }
     func fetchLoadPlanningContext(siteID: String) async throws -> MobileLoadPlanningContextResponse {

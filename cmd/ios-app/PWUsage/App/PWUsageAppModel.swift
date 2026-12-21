@@ -102,6 +102,8 @@ final class PWUsageAppModel: ObservableObject {
     /// publishes sites claims one, and a superseded attempt discards its own result
     /// rather than overwriting a newer one. See `installAuthorizedSites`.
     var siteInstallGeneration = 0
+    /// Set after a background discard. The next site install or teardown supersedes it.
+    var revokedHomeGeneration: Int?
     var awaitingDeletionCheck = false
 
     /// Orders gate reads: each `refreshGate` takes the next number, and an answer older than one

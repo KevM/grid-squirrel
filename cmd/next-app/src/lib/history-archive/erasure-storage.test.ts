@@ -39,6 +39,10 @@ async function listingAccepted() {
 
 it('requires complete, consistent pages before certifying absence', async () => {
   for (const listing of [[], [{}],
+    [{ IsTruncated: false, StartAfter: 'fixture/a' }],
+    [{ IsTruncated: false, ContinuationToken: 'unrequested' }],
+    [{ IsTruncated: true, NextContinuationToken: 'next' },
+      { IsTruncated: false, ContinuationToken: 'wrong' }],
     [{ IsTruncated: false, Name: 'different' }],
     [{ IsTruncated: false, Prefix: 'other/' }],
     [{ IsTruncated: false, CommonPrefixes: [{ Prefix: 'fixture/sub/' }] }],
@@ -49,6 +53,6 @@ it('requires complete, consistent pages before certifying absence', async () => 
     expect(await listingAccepted()).toBe(false);
   }
   pages.mockReturnValueOnce([{ IsTruncated: true, NextContinuationToken: 'next', Contents: [{ Key: 'fixture/a' }] },
-    { IsTruncated: false, KeyCount: 0, Name: 'fixture', Prefix: 'fixture/' }]);
+    { IsTruncated: false, KeyCount: 0, ContinuationToken: 'next', Name: 'fixture', Prefix: 'fixture/' }]);
   expect(await listingAccepted()).toBe(true);
 });
