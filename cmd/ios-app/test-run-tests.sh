@@ -27,6 +27,7 @@ cat > "$fixture_dir/bin/xcrun" <<'EOF'
 if [[ "$1 $2" == 'simctl bootstatus' ]]; then
   echo "boot:$3 $4" >> "$PWUSAGE_TEST_CALLS"
   [[ "${PWUSAGE_TEST_BOOT_HANG:-0}" == 1 ]] && exec fake-hang boot
+  [[ "${PWUSAGE_TEST_SLOW_BOOT:-0}" == 1 ]] && sleep 4
   [[ "${PWUSAGE_TEST_BOOT_FAIL:-0}" == 1 ]] && exit 3
   exit 0
 fi
@@ -89,7 +90,7 @@ chmod +x "$fixture_dir/bin/"*
 export PATH="$fixture_dir/bin:$PATH"
 export PWUSAGE_TEST_CALLS="$fixture_dir/calls"
 export PWUSAGE_TEST_ARGS="$fixture_dir/args"
-unset PWUSAGE_SIMULATOR_ID PWUSAGE_DERIVED_DATA PWUSAGE_TEST_TIMEOUT_SECONDS PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS
+unset PWUSAGE_BOOT_AFTER_BUILD PWUSAGE_PREFER_MINIMUM_IOS PWUSAGE_SIMULATOR_ID PWUSAGE_DERIVED_DATA PWUSAGE_TEST_TIMEOUT_SECONDS PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS
 
 "$script_dir/run-tests.sh"
 grep -qE '^generated$' "$PWUSAGE_TEST_CALLS"
@@ -119,6 +120,20 @@ expect_failure() {
   grep -q "$pattern" "$fixture_dir/output" || { cat "$fixture_dir/output"; echo "Expected output matching: $pattern" >&2; exit 1; }
 }
 
+# With restored products, package resolution and compilation finish before boot.
+: > "$PWUSAGE_TEST_CALLS"
+# A successful boot can outlast the entire build/test budget.
+PWUSAGE_TEST_SLOW_BOOT=1 PWUSAGE_TEST_TIMEOUT_SECONDS=3 PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS=15 \
+  PWUSAGE_BOOT_AFTER_BUILD=1 "$script_dir/run-tests.sh"
+[[ "$(grep -E '^(boot|xcodebuild):' "$PWUSAGE_TEST_CALLS" | tr '\n' ' ')" == 'xcodebuild:build-for-testing boot:TEST-UDID -b xcodebuild:test-without-building ' ]] || {
+  cat "$PWUSAGE_TEST_CALLS"; echo 'Expected build, boot, then tests' >&2; exit 1; }
+: > "$PWUSAGE_TEST_CALLS"
+PWUSAGE_BOOT_AFTER_BUILD=1 PWUSAGE_TEST_BUILD_FAIL=1 expect_failure 65 'BUILD FAILED' --
+if grep -q '^boot:' "$PWUSAGE_TEST_CALLS"; then
+  echo 'Failed cached build started the simulator' >&2
+  exit 1
+fi
+
 # Simulator selection: newest iOS runtime at or above the deployment target wins,
 # preferring a booted device within it.
 PWUSAGE_TEST_DEVICES='{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-0":[{"name":"iPhone 17","udid":"COLD","state":"Shutdown","isAvailable":true},{"name":"iPhone 17 Pro","udid":"WARM","state":"Booted","isAvailable":true}]}}' \
@@ -126,6 +141,17 @@ PWUSAGE_TEST_DEVICES='{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-0":
 grep -qE '^id=WARM$' "$PWUSAGE_TEST_ARGS"
 PWUSAGE_TEST_DEVICES='{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-17-5":[{"name":"iPhone 15","udid":"OLD","state":"Booted","isAvailable":true}]}}' \
   expect_failure 2 'iOS 18.0 or newer' --
+PWUSAGE_PREFER_MINIMUM_IOS=1 PWUSAGE_TEST_DEVICES='{"devices":{
+  "com.apple.CoreSimulator.SimRuntime.iOS-18-5":[{"name":"iPhone 16","udid":"EARLIER","isAvailable":true}],
+  "com.apple.CoreSimulator.SimRuntime.iOS-18-6":[
+    {"name":"iPhone SE (3rd generation)","udid":"MID-UDID","isAvailable":true},
+    {"name":"iPhone 16","udid":"OTHER","isAvailable":true}],
+  "com.apple.CoreSimulator.SimRuntime.iOS-26-2":[{"name":"iPhone 17","udid":"LATEST","isAvailable":true}]}}' \
+  "$script_dir/run-tests.sh"
+grep -qE '^id=MID-UDID$' "$PWUSAGE_TEST_ARGS"
+PWUSAGE_PREFER_MINIMUM_IOS=1 PWUSAGE_TEST_DEVICES='{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-26-2":[{"name":"iPhone 17","udid":"FALLBACK","isAvailable":true}]}}' \
+  "$script_dir/run-tests.sh"
+grep -qE '^id=FALLBACK$' "$PWUSAGE_TEST_ARGS"
 PWUSAGE_SIMULATOR_ID=PINNED "$script_dir/run-tests.sh"
 grep -qE '^id=PINNED$' "$PWUSAGE_TEST_ARGS"
 grep -qxF 'boot:PINNED -b' "$PWUSAGE_TEST_CALLS"
