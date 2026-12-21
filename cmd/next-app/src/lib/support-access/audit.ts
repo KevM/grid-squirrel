@@ -107,7 +107,7 @@ export async function supportHistory(customerId: string): Promise<SupportHistory
                 unnest(v.categories) AS category WHERE v.grant_id = a.grant_id ORDER BY category) AS categories
         FROM "SupportAccessAudit" a JOIN "Site" s ON s.id = a.site_id
         LEFT JOIN "SupportAccessGrant" g ON g.id::text = a.grant_id
-        WHERE a.customer_id = $1 AND a.notified AND ${memberSql()}
+        WHERE a.customer_id = $1 AND a.notified AND g.started IS DISTINCT FROM false AND ${memberSql()}
         ORDER BY a.started_at DESC`, [customerId]);
     return result.rows;
 }

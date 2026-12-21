@@ -84,6 +84,8 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     const orphanedAt = await readFile('db-migrations/20261110104600_add_site_orphaned_at.sql', 'utf8');
     await local.database.query(orphanedAt);
     await local.database.query(orphanedAt);
+    await local.database.query(`CREATE TABLE "SupportAccessGrant" (site_id text, customer_id text,
+      FOREIGN KEY (site_id, customer_id) REFERENCES "SiteMember"(site_id, user_id) ON DELETE CASCADE)`);
     const provenance = await readFile('db-migrations/20261216115012_site_creator_provenance.sql', 'utf8');
     await local.database.query(provenance);
     await local.database.query(provenance);
@@ -642,6 +644,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     it.each([
       ['archived days', `INSERT INTO "EnergyDayArchive" (site_id) VALUES ('s2')`, 'secondary-has-archived-days'],
       ['summaries', `INSERT INTO "EnergyDaySummary" (site_id) VALUES ('s2')`, 'secondary-has-summaries'],
+      ['support grants', `INSERT INTO "SupportAccessGrant" VALUES ('s2', 'u2')`, 'secondary-has-support-grants'],
       ['TRMNL devices', `INSERT INTO "TrmnlInstallation" (site_id) VALUES ('s2')`, 'secondary-has-trmnl-installations'],
       ['a different timezone', `UPDATE "Site" SET timezone='America/Chicago' WHERE id='s2'`, 'timezones-differ'],
       ['different hardware', `UPDATE "Site" SET tesla_hardware_id='hardware-2' WHERE id='s2'`, 'hardware-differs'],

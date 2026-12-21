@@ -406,6 +406,11 @@ For a dry run, copy the monitor query into Explore and override fields before ag
 with synthetic values. Verify the matching signal and the clean baseline without ingesting fixtures.
 
 
+**Support access audit failures (pending rollout).** Add the branch in the existing
+Service failures query without creating a monitor. Check the audit write and
+notification paths on a hit. Verify that revoked grants stay closed and the next
+reconciliation records missing end times. Never include customer details in alerts.
+
 Cron coverage today: **Cron job failures** alerts on any failed cron
 request, 5xx or 401 (a `CRON_SECRET` mismatch). **Cron heartbeat
 missing** alerts when `heal-gaps` (5 h), `archive-history` (26 h) or `check-users`
