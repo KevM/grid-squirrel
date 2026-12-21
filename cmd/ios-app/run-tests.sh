@@ -209,6 +209,7 @@ start_simulator_boot() {
       done
     ) &
     sampler=$!
+    xcrun simctl boot "$simulator_id" --disabledJob=com.apple.mobileassetd --disabledJob=com.apple.siriknowledged --disabledJob=com.apple.suggestd
   fi
   run_with_timeout 'Simulator boot' "$boot_timeout_seconds" xcrun simctl bootstatus "$simulator_id" -b \
     > "$boot_log" 2>&1 &
