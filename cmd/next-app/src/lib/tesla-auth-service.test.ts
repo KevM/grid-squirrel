@@ -28,7 +28,7 @@ describe('TeslaAuthService', () => {
     };
 
     const mockSiteRepo = {
-        pausedSiteIds: async () => [], assignSiteToUser: vi.fn(),
+        pausedSiteIds: vi.fn<(ids: string[]) => Promise<string[]>>(async () => []), assignSiteToUser: vi.fn(),
         removeSitesMissingFromTesla: vi.fn().mockResolvedValue([]),
     };
 
@@ -536,6 +536,19 @@ describe('TeslaAuthService', () => {
         afterEach(() => {
             vi.restoreAllMocks();
             vi.unstubAllEnvs();
+        });
+
+        it.each([false, true])('reports a pause even when site lookup fails (mixed: %s)', async mixed => {
+            mockImporter.ensureSite.mockRejectedValueOnce(new Error('site info unavailable'));
+            mockSiteRepo.pausedSiteIds.mockImplementationOnce(async ids => ids.filter(id => id === '10'));
+            const { result } = await signIn({
+                products: (mixed ? [10, 20] : [10]).map(energy_site_id => ({ energy_site_id, resource_type: 'battery' })),
+            });
+            expect(result.status).toBe('success');
+            if (result.status === 'success') {
+                expect(result.archivePending).toBe(true);
+                expect(result.siteIds).toEqual(mixed ? ['20'] : []);
+            }
         });
 
         it('logs why the product list could not be loaded', async () => {

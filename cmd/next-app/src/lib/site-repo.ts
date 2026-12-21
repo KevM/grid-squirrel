@@ -139,7 +139,13 @@ export class SiteRepo {
     async pausedSiteIds(ids: string[]): Promise<string[]> {
         if (!ids.length) return [];
         const { rows } = await pool.query<SiteIdRow>(
-            `SELECT id FROM (${PAUSED_SITE_IDS}) paused WHERE id = ANY($1::text[])`, [ids]);
+            `SELECT id FROM (${PAUSED_SITE_IDS}) paused WHERE id = ANY($1::text[])
+             UNION
+             -- Failed lookups may have no local Site row yet.
+             SELECT listed.id FROM unnest($1::text[]) AS listed(id)
+             JOIN "ArchiveErasure" e ON e.verified_at IS NULL AND (
+                 e.site_id = listed.id OR sha256(convert_to(listed.id, 'UTF8')) = ANY(e.alias_digests)
+             )`, [ids]);
         return rows.map(row => row.id);
     }
 
@@ -699,6 +705,7 @@ export class SiteRepo {
             WITH removed AS (
                 DELETE FROM "SiteMember"
                 WHERE user_id = $1
+                  AND site_id NOT IN (${PAUSED_SITE_IDS})
                   AND NOT (tesla_energy_site_id = ANY($2::text[]))
                   AND last_seen_in_tesla_at < $3
                 RETURNING site_id

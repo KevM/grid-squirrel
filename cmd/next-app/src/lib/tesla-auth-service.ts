@@ -1007,12 +1007,13 @@ export class TeslaAuthService {
 
         if (productsFetched && !siteMembershipEnabled()) {
             // A later product can reveal a match after an earlier import succeeded.
-            const paused = new Set(await siteRepo.pausedSiteIds(siteIds));
+            const listedIds = importableProducts.map(p => p.energy_site_id.toString());
+            const paused = new Set(await siteRepo.pausedSiteIds(listedIds));
             if (paused.size) {
                 archivePending = true;
                 siteIds.splice(0, siteIds.length, ...siteIds.filter(id => !paused.has(id)));
             }
-            await siteRepo.removeSitesMissingFromTesla(userId, importableProducts.map(p => p.energy_site_id.toString()), productsFetchedAt);
+            await siteRepo.removeSitesMissingFromTesla(userId, listedIds, productsFetchedAt);
         }
 
         const siteSummary = {

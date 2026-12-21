@@ -235,6 +235,29 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
+  it('preserves a legacy owner and connection when a paused Powerwall is re-invited', async () => {
+    const db = local.database;
+    const sites = new SiteRepo();
+    vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'false');
+    try {
+      await db.query(`INSERT INTO "Site" (id, user_id) VALUES ('20', 'u1');
+        INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id) VALUES ('20','u1','20');
+        INSERT INTO "ArchiveErasure" (site_id, hardware_digest, alias_digests, key_prefix, objects)
+        VALUES ('10', sha256(convert_to('hardware-1','UTF8')), ARRAY[sha256(convert_to('11','UTF8'))], '', '[]')`);
+      expect(await sites.removeSitesMissingFromTesla('u1', ['11', '20'], new Date(Date.now() + 1000))).toEqual([]);
+      expect((await sites.pausedSiteIds(['10', '11', '20', 's1'])).sort()).toEqual(['10', '11', 's1']);
+      expect(await sites.getSiteIdsForTeslaIds(['s1', '20'])).toEqual(['20']);
+      await db.query(`UPDATE "ArchiveErasure" SET verified_at=now(), site_id=NULL, key_prefix=NULL,
+        hardware_digest=NULL, alias_digests=NULL, objects=NULL, retry_at=NULL, checked_count=0`);
+      expect((await sites.getSiteIdsForTeslaIds(['s1', '20'])).sort()).toEqual(['20', 's1']);
+      expect((await db.query(`SELECT 1 FROM "Site" WHERE id='s1' AND user_id='u1'
+        AND tesla_connection_user_id='u1' AND orphaned_at IS NULL`)).rowCount).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
+      await db.query('TRUNCATE "ArchiveErasure"');
+    }
+  });
+
   it('keeps healthy homes when Tesla cannot look up a paused home or its alias', async () => {
     const db = local.database;
     const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
