@@ -229,6 +229,24 @@ describe('/account', () => {
         expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
     });
 
+    it.each([
+        ['pwusagebeta.fm.rodeo', 'beta.gridsquirrel.app'],
+        ['pwusage.fm.rodeo', 'gridsquirrel.app'],
+    ])('keeps reconnect available across %s and %s but only offers passkeys on the launch host', async (legacy, launch) => {
+        vi.stubEnv('WEBAUTHN_RP_ID', launch);
+        mocks.loadTeslaConnection.mockResolvedValue({ state: 'unreachable' });
+        for (const host of [legacy, launch]) {
+            mocks.host.mockReturnValue(host);
+            const visit = render(await AccountPage({}));
+            expect(screen.getByRole('link', { name: 'Reconnect' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
+            expect(screen.queryByRole('link', { name: 'Admin dashboard' })).toBeNull();
+            const offer = screen.queryByRole('button', { name: 'Add a passkey' });
+            expect(offer !== null).toBe(host === launch);
+            expect(mocks.listPasskeySummaries).toHaveBeenCalledTimes(host === launch ? 1 : 0);
+            visit.unmount();
+        }
+    });
+
     it('shows one passkey prompt and explains global sign-out before confirming', async () => {
         vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
         render(await AccountPage({}));
