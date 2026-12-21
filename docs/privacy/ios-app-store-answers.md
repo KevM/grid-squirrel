@@ -1,6 +1,6 @@
 # Proposed App Store privacy answers for Grid Squirrel
 
-Internal draft · 2026-12-20 · Candidate baseline `b34d4a94` · **Submission on hold**
+Internal draft · 2026-12-20 · Original baseline `b34d4a94` · Calendar review updated 2026-12-21 at `83b7045b` · **Submission on hold**
 
 Use this worksheet with the [feature and recipient matrix](ios-disclosure-audit.md) and
 [owner decision 16](owner-decisions.md#16-app-store-privacy-answers). It covers the app and
@@ -20,7 +20,7 @@ were identified in either source manifest. Leave additional purposes open as det
 | Email Address | Account sign-in, verification and recovery | Separate transactional mail from announcement contact sync and TRMNL account data. |
 | User ID | Account access, home membership, connected services and Live Activity registration | Check whether site and external account identifiers also belong here. |
 | Coarse Location | Optional [one-time fix](../../cmd/ios-app/PWUsage/State/Solar/HomeLocationProvider.swift) or [chosen point](../../cmd/ios-app/PWUsage/Views/SolarSystem/HomeLocationSearch.swift), rounded to hundredths and [saved for the home](../../cmd/ios-app/PWUsage/Networking/PWUsageAPI+SolarSetup.swift) | Panel direction, weather, forecasts and optional EV planning. Rounding applies to the saved point, not necessarily searches or destinations. |
-| Other User Content | [Custom jobs](../../cmd/ios-app/PWUsage/Networking/PWUsageAPI+SmartShiftJobs.swift), panel layouts, named connections and display settings | Include applicable calendar and trip details after checking server imports, shared visibility and more specific categories. |
+| Other User Content | [Custom jobs](../../cmd/ios-app/PWUsage/Networking/PWUsageAPI+SmartShiftJobs.swift), panel layouts, named connections and display settings | Separate calendar links and ignored-place labels from server-imported titles and inferred trips. Check more specific categories. |
 | Other Data Types | Battery Saver state and [activity registration](../../cmd/ios-app/PWUsage/State/BatteryHold/BatteryHoldActivityCoordinator+Registration.swift), home energy and derived trip data | Distinguish retained inputs from Tesla imports and downloads. Reclassify identifiers or financial information where appropriate. |
 
 The [app manifest](../../cmd/ios-app/PWUsage/PrivacyInfo.xcprivacy) reflects these five rows.
@@ -61,7 +61,7 @@ exceptions. Optional use alone does not settle collection.
 | Precise Location, Physical Address, Search History | Trace native Apple Maps queries, pins, directions, event destinations and imported home addresses separately from browser geocoding and Open-Meteo. Check precision, retention and recipient use. |
 | Device ID | Establish scope, lifetime and linkability for per-activity push destinations, installations and TRMNL displays. Check passkey metadata separately. Local authentication alone gives no evidence of biometric collection. |
 | Other Financial Info | Classify rates, household costs, estimated bills, savings and payback. Check named bill access and AI recipients. Estimates alone do not show payment instrument collection. |
-| Sensitive Info and other content | Review calendar titles, ignored places, other people's events, feed access, pruning and consent. Separate local reminders from server imports and retained preferences. |
+| Sensitive Info and other content | Review calendar titles, ignored places, other people's events, feed access, pruning and consent. The [calendar review](ios-disclosure-audit.md#corrections-before-approval) distinguishes shared summaries, retained return times and delayed deletion. Local reminders alone do not establish collection. |
 | Product Interaction, Other Diagnostic Data, Performance Data, Crash Data, Analytics | Inspect app and widget request events, route timings, IP handling, account fingerprints, error reporting and SDK defaults. Distinguish service operation from behavioral measurement. Verify linkage before claiming anonymity. |
 | Customer Support, Email Address, diagnostics and attachments | Preview and cancel are local. Check actual submissions, retention, applicable exceptions and support recipients separately. |
 
