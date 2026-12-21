@@ -60,7 +60,9 @@ CREATE TABLE public."ArchiveObjectTombstone" (bucket text NOT NULL, object_key t
 INSERT INTO public."ArchiveObjectTombstone" (bucket, object_key) VALUES ('pwusage-history-prod', 'v1/s1/2025.bin');
 `;
 
-const MARK_DEV = `CREATE SCHEMA pwusage_env; CREATE TABLE pwusage_env.environment (name text PRIMARY KEY); INSERT INTO pwusage_env.environment VALUES ('dev');`;
+const MARK_DEV = `CREATE SCHEMA pwusage_env; CREATE TABLE pwusage_env.environment (name text PRIMARY KEY); INSERT INTO pwusage_env.environment VALUES ('dev');
+CREATE TABLE pwusage_env.copy_scope(purpose text, created_at timestamptz);
+INSERT INTO pwusage_env.copy_scope VALUES ('migration', now());`;
 const DEV_SCRIPTS = ['scripts/assert-dev-database.sql', 'scripts/sanitize-dev-copy.sql'];
 
 // Each case loads and dumps real data through psql; shared CI runners can exceed
@@ -100,9 +102,9 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
     const snapshot = async () => ({
         energy: await rows(`SELECT count(*)::int AS n FROM public."EnergyDayArchive"`),
         handoffs: await rows(`SELECT count(*)::int AS n FROM public."MobileLoginHandoff"`),
-        trmnl: await rows(`SELECT access_token, refresh_token, access_token_fp FROM public."TrmnlInstallation"`),
+        trmnl: await rows(`SELECT count(*)::int AS n FROM public."TrmnlInstallation"`),
         activities: await rows(`SELECT count(*)::int AS n FROM public."BatteryHoldActivity"`),
-        users: await rows(`SELECT access_token, refresh_token FROM public."User"`),
+        users: await rows(`SELECT count(*)::int AS n FROM public."User" WHERE access_token IS NOT NULL OR refresh_token IS NOT NULL`),
         erasures: await rows(`SELECT count(*)::int AS n FROM public."ArchiveErasure"`),
         tombstones: await rows(`SELECT count(*)::int AS n FROM public."ArchiveObjectTombstone"`),
     });
@@ -117,7 +119,7 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
         for (const script of DEV_SCRIPTS) {
             const result = await psql(script);
             expect(result.code, script).not.toBe(0);
-            expect(result.out, script).toContain('not marked as a dev database');
+            expect(result.out.includes('not marked as a dev database'), script).toBe(true);
         }
         expect(await snapshot()).toEqual(before);
     });
@@ -131,7 +133,7 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
     it('lets a marked dev database through the guard', async () => {
         await target!.query(MARK_DEV);
         const result = await psql('scripts/assert-dev-database.sql');
-        expect(result.out).toBe('');
+        expect(result.out.length).toBe(0);
         expect(result.code).toBe(0);
     });
 
@@ -147,14 +149,14 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
         }
     });
 
-    it('sanitizes a marked dev copy, keeping what beta relies on', async () => {
+    it('scrubs isolated migration data while retaining history', async () => {
         await target!.query(MARK_DEV);
         const result = await psql('scripts/sanitize-dev-copy.sql');
-        expect(result.code, result.out).toBe(0);
+        expect(result.code).toBe(0);
         expect(await rows(`SELECT count(*)::int AS n FROM public."MobileLoginHandoff"`)).toEqual([{ n: 0 }]);
         expect(await rows(`SELECT count(*)::int AS n FROM public."TrmnlManageHandoff"`)).toEqual([{ n: 0 }]);
-        expect(await rows(`SELECT access_token, refresh_token, access_token_fp FROM public."TrmnlInstallation"`))
-            .toEqual([{ access_token: null, refresh_token: null, access_token_fp: null }]);
+        expect(await rows(`SELECT count(*)::int AS n FROM public."TrmnlInstallation"`))
+            .toEqual([{ n: 0 }]);
         expect(await rows(`SELECT count(*)::int AS n FROM public."EnergyDayArchive"`)).toEqual([{ n: 1 }]);
         expect(await rows(`SELECT count(*)::int AS n FROM public."BatteryHoldActivity"`)).toEqual([{ n: 0 }]);
         // A prod user's secret calendar URL, and the trips derived from it.
@@ -164,14 +166,14 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
         expect(await rows(`SELECT count(*)::int AS n FROM public."ArchiveErasure"`)).toEqual([{ n: 0 }]);
         expect(await rows(`SELECT count(*)::int AS n FROM public."ArchiveObjectTombstone"`)).toEqual([{ n: 0 }]);
         // Prod's single-use Tesla grant must never be refreshable from beta.
-        expect(await rows(`SELECT email, access_token, refresh_token, auth_status FROM public."User"`))
-            .toEqual([{ email: 'owner@example.com', access_token: null, refresh_token: null, auth_status: 'revoked' }]);
+        expect(await rows(`SELECT email = 'copy-1@example.invalid' AS synthetic, access_token IS NULL AND refresh_token IS NULL AS cleared, auth_status FROM public."User"`))
+            .toEqual([{ synthetic: true, cleared: true, auth_status: 'revoked' }]);
         // The refresh-token fingerprint goes with the token it describes.
-        expect(await rows(`SELECT refresh_token_fp FROM public."User"`)).toEqual([{ refresh_token_fp: null }]);
+        expect(await rows(`SELECT refresh_token_fp IS NULL AS cleared FROM public."User"`)).toEqual([{ cleared: true }]);
         // Once prod has the refresh-state migration it never re-runs on the
         // copy, so the scrub sets the matching state itself.
-        expect(await rows(`SELECT tesla_refresh_state, is_refreshing, refresh_lock_expires::int AS lock, tesla_refresh_attempt_id FROM public."User"`))
-            .toEqual([{ tesla_refresh_state: 'reconnect_required', is_refreshing: 0, lock: 0, tesla_refresh_attempt_id: null }]);
+        expect(await rows(`SELECT tesla_refresh_state, is_refreshing, refresh_lock_expires::int AS lock, tesla_refresh_attempt_id IS NULL AS reset FROM public."User"`))
+            .toEqual([{ tesla_refresh_state: 'reconnect_required', is_refreshing: 0, lock: 0, reset: true }]);
         // Idempotent.
         expect((await psql('scripts/sanitize-dev-copy.sql')).code).toBe(0);
     });
@@ -179,8 +181,8 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
     it('scrubs Tesla tokens on a copy taken before the refresh-state columns exist', async () => {
         await target!.query(`${MARK_DEV} ALTER TABLE public."User" DROP COLUMN tesla_refresh_state, DROP COLUMN is_refreshing, DROP COLUMN refresh_lock_expires, DROP COLUMN tesla_refresh_attempt_id`);
         const result = await psql('scripts/sanitize-dev-copy.sql');
-        expect(result.code, result.out).toBe(0);
-        expect(await rows(`SELECT refresh_token, auth_status FROM public."User"`)).toEqual([{ refresh_token: null, auth_status: 'revoked' }]);
+        expect(result.code).toBe(0);
+        expect(await rows(`SELECT refresh_token IS NULL AS cleared, auth_status FROM public."User"`)).toEqual([{ cleared: true, auth_status: 'revoked' }]);
     });
 
     it('sanitizes in the same transaction as the data restore', async () => {
@@ -188,13 +190,12 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
         const result = await run('psql', [targetUrl(), '-X', '-q', '--single-transaction', '-v', 'ON_ERROR_STOP=1',
             '-c', `INSERT INTO public."MobileLoginHandoff" VALUES ('00000000-0000-0000-0000-000000000002', 'u2')`,
             '-f', 'scripts/sanitize-dev-copy.sql']);
-        expect(result.stderr).not.toContain('ERROR');
+        expect(result.stderr.length).toBe(0);
         expect(await rows(`SELECT count(*)::int AS n FROM public."MobileLoginHandoff"`)).toEqual([{ n: 0 }]);
         expect(await rows(`SELECT count(*)::int AS n FROM public."TrmnlManageHandoff"`)).toEqual([{ n: 0 }]);
     });
 
-    // The admin's own sites are what live checks use, so theirs keep running on Dev.
-    it('parks rate estimate checks for every copied site except an admin’s', async () => {
+    it('parks rate estimate checks for every copied site including an admin’s', async () => {
         await target!.query(`${MARK_DEV}
             INSERT INTO public."User" (id, roles) VALUES ('u-admin', ARRAY['admin']), ('u-beta', ARRAY['beta']);
             INSERT INTO public."Site" (id, user_id) VALUES ('s-admin', 'u-admin'), ('s-pending', 'u-beta'), ('s-ready', NULL);
@@ -205,7 +206,7 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
                 ('s-ready', 'owner', 'needs_plan', now());`);
         expect((await psql('scripts/sanitize-dev-copy.sql')).code).toBe(0);
         expect(await rows(`SELECT site_id, choice, status, next_check_at = 'infinity' AS parked FROM public."SiteUtility" ORDER BY site_id`)).toEqual([
-            { site_id: 's-admin', choice: 'auto', status: 'pending', parked: null },
+            { site_id: 's-admin', choice: 'auto', status: 'ready', parked: true },
             { site_id: 's-pending', choice: 'auto', status: 'ready', parked: true },
             { site_id: 's-ready', choice: 'owner', status: 'needs_plan', parked: true },
             { site_id: 's1', choice: 'auto', status: 'ready', parked: true },

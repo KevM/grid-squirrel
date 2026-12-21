@@ -43,12 +43,13 @@ describe('dev-only database scripts stay away from prod', () => {
 
     it('gates migration and copy-policy changes on isolated replay', () => {
         const filter = jobs(ci)['check-db-changes'];
-        for (const path of ['scripts/*-dev-*', 'scripts/dev-copy-policy/**',
+        for (const path of ['scripts/*-dev-*', 'scripts/dev-copy-policy/**', 'scripts/assert-migration-copy.sql',
             'db-migrations/**', 'supabase/migrations/**']) {
             expect(filter.includes(`cmd/next-app/${path}`)).toBe(true);
         }
         expect(verifyDb.includes('bash scripts/test-dev-migrations.sh')).toBe(true);
         expect(verifyDb.includes('scripts/dev-copy-policy/checks.mts')).toBe(true);
+        expect(verifyDb.includes('bash scripts/dev-copy-policy/check-scrub.sh')).toBe(true);
         expect(/secrets\.|DATABASE_URL|db dump|R2_|DROP SCHEMA/i.test(verifyDb)).toBe(false);
         for (const name of ['backup', 'migrate', 'deploy']) {
             expect(jobs(ci)[name].includes('outputs.dev_copy')).toBe(false);

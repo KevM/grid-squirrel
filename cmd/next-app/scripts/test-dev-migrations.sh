@@ -33,6 +33,8 @@ CREATE SCHEMA extensions;
 CREATE SCHEMA pwusage_env;
 CREATE TABLE pwusage_env.environment(name text PRIMARY KEY);
 INSERT INTO pwusage_env.environment VALUES ('dev');
+CREATE TABLE pwusage_env.copy_scope(purpose text, created_at timestamptz);
+INSERT INTO pwusage_env.copy_scope VALUES ('migration', now());
 -- Record schedules without executing commands, reading Vault or enabling network extensions.
 CREATE SCHEMA vault;
 CREATE TABLE vault.secrets(id uuid, name text);
@@ -49,7 +51,7 @@ CREATE FUNCTION cron.unschedule(text) RETURNS boolean LANGUAGE sql AS $$
   DELETE FROM cron.job WHERE jobname=$1 RETURNING true
 $$;
 SQL
-query -f scripts/assert-dev-database.sql
+query -f scripts/assert-migration-copy.sql
 shopt -s nullglob
 files=(db-migrations/*.sql supabase/migrations/*.sql)
 (( ${#files[@]} > 0 ))

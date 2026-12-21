@@ -416,6 +416,7 @@ jobs:
             dev_copy:
               - 'cmd/next-app/scripts/*-dev-*'
               - 'cmd/next-app/scripts/dev-copy-policy/**'
+              - 'cmd/next-app/scripts/assert-migration-copy.sql'
               - '.github/workflows/dev-concurrency.test.mjs'
               - '.github/prepare-test-postgres.sh'
               - '.github/workflows/ci.yml'
@@ -445,6 +446,7 @@ jobs:
         run: |
           export PATH="$TEST_PG_BIN:$PATH"
           node --test ../../.github/workflows/dev-concurrency.test.mjs scripts/dev-copy-policy/checks.mts
+          bash scripts/dev-copy-policy/check-scrub.sh
           bash scripts/test-dev-migrations.sh
 
   # Keep the required check separate from the worker so cancellation cannot look like

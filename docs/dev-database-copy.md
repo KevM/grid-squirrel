@@ -1,187 +1,47 @@
-# Dev Database Copy
+# Development data and migration checks
 
 ## Pull request verification
 
-**Verify Migrations (Prod -> Dev)** keeps its historical name for branch protection.
-It checks that the disposable PostgreSQL job passed when migrations or copy
-scripts changed. PR verification reads no production data and changes neither
-the shared Dev database nor its archive. Each runner creates a private cluster,
-replays the SQL migrations from an empty schema, runs the scrub in a transaction
-and removes the cluster. Local reproduction from `cmd/next-app` requires
-PostgreSQL tools on PATH and `bash scripts/test-dev-migrations.sh`.
+[Decision 11](privacy/owner-decisions.md) separates live beta, imported history and temporary migration checks. PRs now rehearse migrations in a disposable database on the runner. The required check retains its historical name, `Verify Migrations (Prod -> Dev)`, for branch protection. It never refreshes beta or copies production data. Each PR runs independently. Applying the `preview` label requests a deployment without updating the shared Dev schema. Rerun cancelled checks on the current head. Never add migration scope to beta.
 
-The scheduler records jobs without running them. Vault operations are stubs
-and network extensions are disabled. Rehearse managed extensions and upgrades
-with representative data separately on an approved isolated target.
+The [migration runner](../cmd/next-app/scripts/test-dev-migrations.sh) applies ordered SQL to an empty private PostgreSQL cluster and scrubs it. Inert cron and Vault stand-ins exercise scheduling SQL without network extensions or job execution. Separate synthetic fixtures cover earlier schemas and protected fields. These tests cannot establish production data compatibility, real extension behavior or preview schema readiness. Before a preview needs a new schema, verify the target schema separately. A production-derived rehearsal still requires an approved isolated target and the controls below.
 
-Adding the `preview` label deploys eligible code without updating the Dev schema.
-Check compatibility before requesting a preview. Production migration and backup
-jobs retain their existing triggers.
+These are offline safeguards. No deployed isolation, cleanup, authorization continuity or historical anonymization has been verified. All readings and derived files remain protected.
 
-## Retired production copy workflow
+## Data boundaries
 
-The following sections through “What the scrub changes” document the former
-shared refresh for historical reference. The automated copy has been removed.
-Do not use this as a manual refresh procedure.
+| Destination | Allowed contents | Required isolation |
+| --- | --- | --- |
+| Live beta | Independently created Dev account, its own Tesla authorization and ongoing readings | Separate database and storage. Neither refresh nor retirement may write here. |
+| Persistent history | Approved projection under synthetic identities in a new generation | Read-only analysis. No application account lookup, sign-in, provider access, commands, mail, contact sync, pushes, webhooks or workers. |
+| Migration check | Fresh approved protected snapshot with original relational keys and migration history | Disposable isolated database and object namespace. No application access, outbound network, schedulers, production grants or shared buckets. |
 
-Every `public` table is copied in full, energy history included: all day records
-(`EnergyDayArchive`) and their summaries (`EnergyDaySummary`) for every site, so
-Dev can exercise ROI, the solar detector and multi-year reads. Until 2026-11-30
-the copy took only a 45-day slice, because full energy dumps were the largest use
-of production's 5 GB/month Free-plan egress. Since payloads moved to R2 (see
-[Archive objects](#archive-objects-r2)) the two tables are about 16 MB on prod
-(7,433 day records, 95% of them only R2 pointers, and 19,849 summary rows), so
-the slice no longer paid for its export, load and prune scripts.
+Never infer the beta account from email, role, provider identifier or home membership. Keep live state outside the importer entirely. Stop if the storage boundary, approval, identity mapping or deletion scope cannot be established. A copied admin gets no exception.
 
-### Size and quota
+## Historical refresh and deletion
 
-Measured on 2026-11-30: Prod 79 MB (`EnergyDayArchive` 10 MB, `EnergyDaySummary`
-6 MB), Dev 45 MB with the slice (the two tables under 1 MB). With full history Dev
-should land near 60 MB, about 140 MB of the 500 MB quota shared by both projects.
-The tables grow by roughly 15 MB a year at today's site count, in each project.
-The **Report Dev DB Size** step prints Dev's size after every copy. Each copy
-downloads about 16 MB more from prod than the slice did (~0.5 GB/month at 30
-copies), well inside the 5 GB egress allowance. If either budget gets tight,
-reintroduce a slice in the dump step rather than pruning after the restore.
+[The planner](../cmd/next-app/scripts/dev-copy-policy/plan.mts) takes decoded, credential-free staging records. It projects synthetic user, site and membership keys, invalid-domain email, inactive users and denied commands. It discards names, provider identifiers, calendar subscriptions, ignored places, processed trips and other unlisted fields. It requires an unambiguous owner membership. A deleted member suppresses the entire affected household, including inline and archived samples. Preserve site deletions in the external ledger even after source membership rows disappear.
 
-## What the job does
+[Archive objects](#archive-objects-r2) and rows are one generation. Allocate unique, never-reused generation numbers outside the target, including for failed attempts. The source revision must identify a consistent snapshot. Recheck authoritative source and deletion revisions and the previous generation under the publication lock. Call `refreshHistory` only for a complete replacement. Abort stale candidates and retire their staging artifacts. Never merge into live rows.
 
-1. **Checks the secrets** (`scripts/check-dev-database-url.sh`). It stops before any
-   SQL when `DEV_DATABASE_URL` and `DATABASE_URL` point at the same Supabase
-   project, or when either is missing or the dev project cannot be identified. It
-   never prints either URL.
-2. **Dumps production** with `supabase db dump` (schema, data, migration history).
-   The data dump explicitly selects `--schema public`: only application tables
-   are copied. Supabase-managed `auth` and `storage` tables stay untouched;
-   protected tables such as `storage.buckets_vectors` cannot be restored by
-   `postgres`. The ledger export selects only numeric migration versions from
-   `supabase_migrations.schema_migrations`. Empty or malformed results stop the copy.
-   Historical statements can contain credentials and must stay out of Dev.
-   The data dump skips only raw `EnergyData` (listed for a production copy taken
-   before `20261027120000_drop_energy_data` dropped it) and `TrmnlManageHandoff`.
-   Day records and summaries come in the same dump, so they share one snapshot
-   with every `Site`, `Tariff` and `TariffSchedule` they reference.
-3. **Restores to dev.** The first command is the dev guard
-   (`scripts/assert-dev-database.sql`). Only then, in one transaction that stops
-   on the first error, it rechecks the marker, replaces the migration ledger with
-   those versions, recreates the `public` schema, loads the schema and data, and
-   scrubs them. The public restore portion uses
-   `schema.sql`, `data.sql` and `scripts/sanitize-dev-copy.sql` in that order.
-   Beta, iOS dev builds and the dev pg_cron jobs block on its locks until it
-   commits, so they never see an empty schema or unscrubbed rows. (When the
-   schema reset ran on its own, a sign-in during the restore created a `User`
-   row that the data load then collided with.) A failed restore rolls back to
-   the previous copy.
-4. **Runs migrations on dev**, against every table at prod's size, so a migration
-   that rewrites or re-indexes the day tables is timed against prod's row count.
-5. **Reports Dev's size** (database, day records, summaries) in the job log.
-6. **Copies archive objects** into the dev bucket (next section).
+Treat every staged dump, row set and object prefix as temporary until the atomic swap commits. Require a current deletion ledger at publication. On success keep the published result, which transfers the rows and objects to persistent history and leaves the dump due for cleanup. On failure retain the entire staging plan for cleanup.
 
-## Archive objects (R2)
+Use `assertReadable` on every read with the independently observed current published generation, time and current, monotonic deletion revision. On deletion, block stale reads immediately, invalidate cached downloads and rebuild from current data. Purge affected staging, temporary and superseded copies too. Record each cutover and use `reviewRetirement` with independent post-swap absence checks for the prior rows and object namespace. Keep unverified work open across failures and subsequent swaps. If historical ownership is unknowable, quarantine the generation pending full retirement.
 
-Settled day records move to Cloudflare R2 (`EnergyDayArchive.archive_bucket`,
-`archive_object`, offset and length point into an object). The export's
-`SELECT a.*` carries those pointer columns, so the copied rows still name
-`pwusage-history-prod`. Dev must never read the prod bucket, so the step
-**Copy Archive Objects to Dev Bucket** (`scripts/copy-dev-archive-objects.ts`)
-runs after the migrations:
+### Archive objects (R2)
 
-1. Copies every distinct `archive_object` the copied rows reference in the prod
-   bucket into `pwusage-history-dev` (skipping keys already there; a key that
-   exists with a different size than prod fails the step, never overwritten).
-   Prod is only read, with a read-only key.
-2. Rewrites those rows' `archive_bucket` to the dev bucket. A prod object that a
-   row references but that is missing fails the step before any row changes.
-3. Deletes every `ArchiveObjectTombstone` row that names a bucket other than the
-   dev bucket. The repoint fires the tombstone trigger for each old prod-bucket
-   name, and the scrub already removed prod's own queue.
-4. Copies settled-year day files (once the `SiteDayYearFile` table exists). For
-   each row naming the prod bucket it copies the object to `dev/{key}` in the dev
-   bucket. Dev's key prefix is `dev/`, and the manifest route
-   (`/api/site/[id]/days/years`) only signs keys under `dev/v1/{siteId}/days/`.
-   Already-present keys are skipped, and a size mismatch fails the step. It then
-   repoints the row to the dev bucket and key, replacing any Dev row for the same
-   site-year. Keys are content-addressed, so the bytes are identical and the row's
-   digest stays valid. A row whose prod object is gone is deleted, not left
-   dangling. Counted as `yearFilesCopied`, `yearFilesAlreadyPresent`,
-   `yearFileRowsRewritten` and `yearFileRowsDropped`. Dev only has year files
-   once Prod's archive cron has built them.
-5. Sweeps the dev bucket: deletes every key no Dev row references, `dev/` keys
-   (written by beta between copies) included. References are day-record
-   pointers and, once the `SiteDayYearFile` table exists, settled-year day files
-   in the dev bucket, including the ones step 4 just repointed. The rows were just
-   replaced, so anything else is stale. An object swept after its pointers were attached
-   leaves rows with no bytes behind (reads of those days fail), so Dev archive
-   passes are hand-run only and must not overlap a CI copy.
+Never copy raw keys, opaque bytes, signed URLs or settled-year files into Dev. The planner reconstructs numeric load samples under generation-local keys. The old bucket-wide sweep is restricted to in-memory test fixtures. An adapter must decode and validate every referenced day, fail on missing or mismatched input, write only approved fields, regenerate summaries and year files from sanitized days, and verify counts, references and content before publication. Never sweep a shared bucket. Check all versions, partial uploads and cached or exported copies separately.
 
-The script refuses to run when the two buckets are the same, and the step runs
-`assert-dev-database.sql` first (the script also re-checks the dev marker). Any
-error fails the step, leaving a known-bad copy as with the other steps.
+The current model covers load samples and relationships only. It lacks a production codec, full energy and tariff projections, atomic storage adapter, authoritative revision service, deletion consumer and access enforcement. Its flags describe required controls. They cannot enforce network isolation. Do not expose it as a migration fixture or a runtime dataset.
 
-With full history the first copy after this change puts every prod object in the
-dev bucket (210 objects, about 12 MB on 2026-11-30); later copies only `HEAD`
-objects already there and copy new ones (year roll-ups, new months). R2 has no
-egress fees, and this is far inside the free tier's storage and operations.
+## Required CI and operations hooks
 
-Why copy, not share: the alternatives were giving Dev (beta, iOS dev builds, the
-dev crons) a read-only key to the prod bucket, or inlining payloads during the
-copy. A prod key in beta's environment would put prod's history one
-misconfiguration away from code under review, and Dev's archive pass and sweep
-would then be one guard away from prod objects. Inlining would add about 12 MB
-of payload to Dev's share of the quota and to each copy's prod egress, and Dev
-would stop exercising the R2 read path. Copying keeps prod read-only (the read
-key lives only in CI's secrets) and Dev reading its own bucket.
-
-What stops Dev from changing prod's bucket:
-
-- Credentials: each environment has its own R2 token. The prod token in CI is
-  read-only, and only `copy-dev-archive-objects.ts` gets it; Dev's app token
-  (Vercel Preview) should be scoped to `pwusage-history-dev` alone.
-- `assertBucketMatchesDatabase` (`src/lib/history-archive/bucket-guard.ts`) runs
-  before every archive pass, roll-up and post-delete sweep. A dev-marked database
-  refuses any bucket but `R2_DEV_BUCKET`, any key prefix but `dev/`, and the prod
-  bucket by name (`R2_PROD_BUCKET`, default `pwusage-history-prod`) even if
-  `R2_DEV_BUCKET` is mis-set to it.
-- `sweepTombstones` and `purgeSiteObjects` only touch the store's own bucket, and
-  the payload resolver refuses a row whose `archive_bucket` is not the
-  configured one, so reads never reach across.
-- The scrub and the copy step delete every tombstone naming the prod bucket, so
-  nothing on Dev queues a prod object for deletion.
-
-Secrets: `R2_ACCOUNT_ID`, `R2_PROD_READ_ACCESS_KEY_ID`,
-`R2_PROD_READ_SECRET_ACCESS_KEY`, `R2_DEV_ACCESS_KEY_ID`,
-`R2_DEV_SECRET_ACCESS_KEY`; buckets come from `R2_PROD_BUCKET` and
-`R2_DEV_BUCKET` (workflow env, `pwusage-history-prod` / `pwusage-history-dev`).
-If any secret is empty the step prints a notice and exits 0. The job runs
-`npm ci` for it.
-
-## What the scrub changes
-
-`scripts/sanitize-dev-copy.sql` is idempotent and skips each rule while its table
-does not exist.
-
-| Table | Rule | Why |
-|---|---|---|
-| `EmailChallenge`, `WebAuthnChallenge`, `Passkey`, `AuthRateLimit` | All rows deleted | Beta starts with its own sign-in challenges, passkeys and rate limits |
-| `MobileLoginHandoff` | All rows deleted | Short-lived one-time login codes |
-| `OAuthToken` | All rows deleted | OAuth 2.1 access and refresh tokens and integration token digests are scoped to their original environment |
-| `OAuthAuthCode` | All rows deleted | Short-lived OAuth 2.1 authorization codes |
-| `OAuthGrant` | All rows deleted (cascades `OAuthGrantSite`) | AI app grants and integration tokens are scoped to their original environment |
-| `OAuthClient` | All rows deleted | Dynamic client registrations are scoped to their original environment |
-| `TrmnlInstallation` | `access_token` and `refresh_token` set to NULL | Production installation credentials must not authenticate against Dev |
-| `ArchiveErasure` | All rows deleted | Production object locations and deletion evidence stay out of Dev |
-| `ArchiveObjectTombstone` | All rows deleted | Prod's R2 deletion queue; nothing on Dev may name a prod object for deletion |
-| `BatteryHoldActivity` | All rows deleted | Live Activity push tokens; beta must never push to copied prod registrations |
-| `SiteCalendarSubscription` | All rows deleted (cascades `SiteCalendarTripForecast`) | The encrypted `.ics` URL is a bearer secret for a prod user's calendar |
-| `User` | `access_token`, `refresh_token` set to NULL; `auth_status = 'revoked'` | Tesla refresh tokens are single-use. A copied token is prod's live grant: whichever environment rotates it second presents a consumed token, failing with `invalid_grant` and risking Tesla's reuse detection revoking prod's grant. Beta logs are not sent to Axiom, so this looked like unexplained prod failures |
-| `SiteUtility` | Every site except Oakridge gets `next_check_at = 'infinity'` (and `ready` if it was `pending` or `running`); sites without a row get a parked one | Keeps the dev OpenEI estimate cron to Oakridge, so a copy does not rerun prod's estimates and queue re-attribution across every site |
-
-User emails are retained. Connect a separate TRMNL installation to Dev after each copy;
-production installation credentials are cleared. Beta's Tesla crons skip users without
-tokens; sign in on beta to give it its own grant (it lasts until the next copy).
-
-When a table holds new secrets, add its rule to `sanitize-dev-copy.sql` in the
-same PR that creates the table.
+1. Keep the synthetic checks below required on every copy-policy change. Keep production access out of untrusted PR code. Require owner approval for a fresh isolated check and independently verify distinct targets, restricted access, no egress and disabled workers before export.
+2. Start a durable manifest at the earliest artifact creation, in UTC. Inventory dumps, scratch rows, object versions, runner files, caches and partial attempts. Provision a single `dev` marker and exactly one `pwusage_env.copy_scope(purpose text, created_at timestamptz)` row outside the restored schema on the fresh scratch database. Use purpose `migration` and the original start time. Restrict provisioning to the trusted controller. Never reset the clock on retry. Run [the scope guard](../cmd/next-app/scripts/assert-migration-copy.sql) before any reset and inside the transaction. The marker alone cannot prove freshness, approval or physical separation.
+3. Preserve the source schema, numeric migration ledger and consistent public data snapshot, including full day and summary relationships. Exclude provider credentials at acquisition. Use inert synthetic substitutes for required shapes. Exercise pending migrations **before** destructive scrubbing in quarantine so ownership backfills, constraints, nullable fields and deletion behavior are tested. Compare counts, joins and archive references before and after migrations. Include synthetic edge cases for omitted sensitive values. Do not run a migration requiring external side effects.
+4. Run [the scrub](../cmd/next-app/scripts/sanitize-dev-copy.sql) on the isolated result with errors fatal. It removes authentication and support records, installations, calendar data and year manifests, clears display and connection fields, disables accounts and parks utility checks. Original keys, day pointers, operational records and other potentially identifying fields can remain. Never publish this database. Audit each schema addition and keep the history allowlist separate.
+5. Enforce a maximum **168 hours from creation** for all temporary artifacts, including history staging dumps. Call `assertUsable` before use, stop work before expiry, destroy on success, cancellation or failure, and schedule an independent reaper well before the deadline. Verify absence through separate database, filesystem and object inventories. Feed per-group evidence to `reviewCleanup` only after all members are confirmed absent. Missing evidence at expiry is overdue. Late verification stays late. Escalate gaps to operations and block further use. The SQL guard checks time at invocation only. Nothing here schedules removal.
+6. Before launch, the owner must inventory existing shared copies, old local exports, database clones, CI artifacts, day and year objects, and failed generations. Record scope, creation, responsible operator and deletion evidence without customer data. Quarantine unknowns, reconcile deletions and independently verify retirement. Confirm beta can continue ingesting under its own authorization across a refresh, and verify copied records cannot trigger commands or contact. These live checks and cleanup remain outstanding.
 
 ## Application connections
 
@@ -193,34 +53,16 @@ The production runtime and scheduled Resend contact sync set both `VERCEL_ENV` a
 
 ## The dev marker
 
-Every dev-only script starts with `assert-dev-database.sql`, which refuses to run
-unless the database has the row `pwusage_env.environment = 'dev'`. It fails
-closed: a missing schema, an empty table or any other value stops psql before the
-next statement. The marker is created once, by hand, on the dev project. It is
-never created by a migration (a test checks no migration mentions `pwusage_env`),
-so migrations can never mark production as dev. It survives every copy because
-the restore drops only the `public` schema.
-
-If the dev project is ever recreated, connect to it (never production) and run:
-
-```sql
-CREATE SCHEMA pwusage_env; CREATE TABLE pwusage_env.environment (name text PRIMARY KEY); INSERT INTO pwusage_env.environment VALUES ('dev');
-```
-
-The disposable runner creates its own marker. It never sets one on a remote project.
+The ordinary Dev guard checks for a `dev` row in `pwusage_env.environment`. Provision it outside public and never through an application migration. Keep the separate migration scope absent from shared Dev. Pool checks do not distinguish isolated scratch from beta, so deny runtime access to scratch at the infrastructure boundary.
 
 ## Tests
 
-- `npm run test:dev-copy:postgres` runs `scripts/dev-copy-scripts.test.ts` against
-  a disposable local PostgreSQL: the guard refuses without the marker and changes
-  nothing, it stops a following file, and the scrub does the right thing with the
-  marker. CI runs it in the **Run Tests** job.
-- `scripts/dev-copy-guards.test.ts` checks that migrations cannot create the
-  Dev marker and that workflows cannot call the old shared copy steps.
-- `.github/workflows/dev-concurrency.test.mjs` checks runner isolation, preview
-  gating and the outcomes of failed, cancelled and skipped jobs.
-- `scripts/copy-dev-archive-objects.test.ts` and
-  `src/lib/history-archive/bucket-guard.test.ts` cover the object copy and the
-  bucket guards above; `scripts/copy-dev-archive-objects.postgres.test.ts` (run by
-  `npm run test:dev-copy:postgres`) runs the year-file step against the real
-  `SiteDayYearFile` migration.
+From `cmd/next-app` in a clean environment with Node supporting native TypeScript and local PostgreSQL binaries, run
+
+```sh
+node --test scripts/dev-copy-policy/checks.mts
+bash scripts/dev-copy-policy/check-scrub.sh
+bash scripts/test-dev-migrations.sh
+```
+
+The second command creates a temporary socket-only cluster with synthetic current and earlier schemas. The broader application suite includes `npm run test:dev-copy:postgres` when dependencies are available. These checks provide no evidence about existing copies or live permissions.

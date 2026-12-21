@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryObjectStore } from '../src/lib/history-archive/memory-object-store';
-import { copyDevArchiveObjects } from './copy-dev-archive-objects';
+import { copyDevArchiveObjects } from './copy-dev-archive-objects.fixture';
 
 // A tiny stand-in for the Dev DB: rows reference (bucket, object) pairs.
 type YearFileRow = { bucket: string; key: string; site?: string; year?: number };
