@@ -14,11 +14,9 @@ vi.mock('./db', () => ({ pool: {
 const send = vi.hoisted(() => vi.fn());
 vi.mock('./email/send-email', () => ({ sendEmail: send }));
 
-import { recordSupportAccess } from './support-access/audit';
+import { recordSupportAccess, supportHistory } from './support-access/audit';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
-import { supportHistory } from './support-access/audit';
 import { revokeGrant } from './support-access/grants';
-vi.mock('./email/send-email', () => ({ sendEmail: vi.fn() }));
 vi.mock('./site-membership-flag', () => ({ siteMembershipEnabled: () => true }));
 import { BatteryHoldRepo } from './battery-hold-repo';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from './battery-hold-activity-test-db';

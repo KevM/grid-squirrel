@@ -35,9 +35,21 @@ INSERT INTO "SupportAccessGrant"
 SELECT id, started, now() + interval '1 day', NULL FROM "User" CROSS JOIN (VALUES(true),(false)) AS states(started);
 SQL
 dir=cmd/next-app/db-migrations
+case "${1:-fresh}" in
+    fresh) baseline=$dir ;;
+    --upgrade)
+        # Exercise the exact SQL shipped in the original #687 branch, without
+        # replaying corrected files whose versions would already be recorded.
+        baseline=$work
+        for file in 20261220183000_shared_home_privacy.sql 20261220183004_end_support_on_demotion.sql; do
+            git show "e3acd95ed737a9a6c6fdf61c93dc34a44169a214:$dir/$file" > "$baseline/$file"
+        done ;;
+    *) exit 2 ;;
+esac
+query -f "$baseline/20261220183000_shared_home_privacy.sql" >/dev/null
+query -f "$baseline/20261220183004_end_support_on_demotion.sql" >/dev/null
 apply_migrations() {
-    query -f "$dir/20261220183000_shared_home_privacy.sql" >/dev/null
-    query -f "$dir/20261220183004_end_support_on_demotion.sql" >/dev/null
+    query -f "$dir/20261221002731_reconcile_pilot_access.sql" >/dev/null
 }
 apply_migrations
 query <<'SQL'
@@ -61,5 +73,9 @@ for role in inactive-at-upgrade reactivated repromoted control; do
     check "$role" "SELECT count(DISTINCT started) FROM \"SupportAccessGrant\" WHERE admin_id='$role' AND revoked_at IS NOT NULL" "$expected"
 done
 # Reapplying must succeed, but cannot repair a failed first pass for this gate.
+if [ "$baseline" = "$dir" ]; then
+    query -f "$dir/20261220183000_shared_home_privacy.sql" >/dev/null
+    query -f "$dir/20261220183004_end_support_on_demotion.sql" >/dev/null
+fi
 apply_migrations
 exit "$result"

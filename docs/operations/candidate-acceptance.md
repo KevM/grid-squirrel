@@ -1,7 +1,7 @@
 # Final candidate acceptance
 
 **HOLD.** The comparison baseline is #687 `e3acd95e`. The later changes in #683
-`03adfb4d` and #684 `3de32b6d` were reviewed separately. No integrated candidate,
+`03adfb4d` and #684 `3de32b6d` were reviewed separately. The integration includes both fixes and a forward repair at `20261221002731`. No frozen candidate,
 deployment, signed archive or owner approval is established here. Earlier deployments and
 the beta pause drill at `8925129c` in [production readiness](../plans/production-readiness.md)
 are historical evidence only.
@@ -29,13 +29,15 @@ the support flow. A green branch run cannot close these rows.
 
 From the candidate root with Node 26 and local PostgreSQL tools on PATH, run in a clean environment.
 The shell probe uses a new private Unix socket, no TCP listener, minimal synthetic tables and only
-the two named SQL files. It checks first application then reapplies for SQL errors. Any nonzero exit
+the two baseline SQL files and their forward repair. The upgrade probe requires local Git history containing `e3acd95e`. It skips replay of recorded versions. Both probes check the result before testing reapplication. Any nonzero exit
 or missing result is HOLD. If fixes move to forward migrations, extend the probe to apply those
 reviewed files in order and test the actual upgrade path before relying on it.
 
 ```sh
 env -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin HOME=/var/empty \
   /bin/sh docs/operations/launch-migrations.sh
+env -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin HOME=/var/empty \
+  /bin/sh docs/operations/launch-migrations.sh --upgrade
 env -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin HOME=/var/empty \
   node --experimental-vm-modules --test docs/operations/domain-cutover.test.mjs \
   docs/operations/email-rehearsal.test.mjs scripts/recovery-rehearsal.test.mjs \
@@ -55,7 +57,7 @@ No application suite, complete schema upgrade, provider delivery or recovery tim
 | A1–A2/B1 | Account linking, passkeys, deletion and domain routes | Clean web lint, tests, build, iOS and widget lint, tests and archives. Include old clients, unrelated users, replay, removed credentials and account switches. Record exact suite counts and skipped database cases. | Independent security review and critical retests, C1 access and continuity attestations. |
 | B2/B5/C5 | #687 archive erasure manifest, object checks and bounded retries | Run account-deletion, erasure-storage and retry-archive-erasure cases. Exercise shared departure, last member, ambiguous restore, unavailable store, stale worker and exhausted retries. Require 409 with account intact when unsafe. After commit preserve surviving homes and distinguish primary success from pending erasure. | Independently verify drained writers and zero objects, references and tombstones within seven days. Verify blocked-case escalation within one business day and alert recovery within the existing three monitors. |
 | B3/C4/D5 | iOS deletion entry, OfflineAccess, HomeCleanup, OfflineWidget and local diagnostics | Test both sign-in modes, seven-day boundary, offline second device, reconnect, failed cleanup, account switch and widget, notification and activity remnants. Preview, cancel and compare shared diagnostic text on both clients. | Physical signed builds and browsers must match disclosed stale access, cleanup and redaction. Verify no automatic transmission before privacy approval. |
-| B2/B6/C4 · Parallel work | Audit and energy retention remain **unverified**. Retention projections alone cannot close either. | On deletion strip customer, home and free text from support audits. Test 90-day purge and documented exceptions. Preserve shared energy, test last-member removal, whole-roster clock resets, notices, export and restoration blocks. | Require separate integrated revisions, retests and privacy approval. Keep six-month raw and twelve-month remaining-data expiry disabled. Verify recovery cannot resurrect removed data. |
+| B2/B6/C4 · Parallel work | Audit redaction and purge are implemented. Energy retention is projection-only. Live verification remains open. | On deletion strip customer, home and free text from support audits. Test 90-day purge and documented exceptions. Preserve shared energy, test last-member removal, whole-roster clock resets, notices, export and restoration blocks. | Confirm daily purge timing, incident custodianship, historical orphan review and privacy approval. Keep six-month raw and twelve-month remaining-data expiry disabled. Verify recovery cannot resurrect removed data. |
 | A3–A4/B4–B6/C1–C5 | Recovery, mail, emergency and operational rehearsals | Measure isolated restore, deletion reconciliation, zero replay, all seven signed-in pauses, in-flight work and recovery. Exercise independent alerts, shared mail limits and incident drills. | Verify actual recovery coverage, staffed support, provider limits, status and alert delivery. Reconcile all [16 decisions](../privacy/owner-decisions.md), including account inactivity, backup and development copies, regional terms, each recipient and signed App Store answers. Block unresolved essential processing. |
 
 ## P1 · Controlled release sequence
