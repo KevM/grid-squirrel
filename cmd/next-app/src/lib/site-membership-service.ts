@@ -39,6 +39,8 @@ export class SiteMembershipService {
             try {
                 const mapping = mapped.get(teslaId);
                 if (mapping?.paused) {
+                    if (mapping.missing_hardware) uncertainReplacement = true;
+                    pausedReplacement = true;
                     onPaused?.();
                     continue;
                 }
@@ -48,12 +50,14 @@ export class SiteMembershipService {
                 if (known && await this.sites.touchMember(known, userId, teslaId, fetchedAt)) {
                     // A completed tariff import does not prove Tesla provided a hardware ID.
                     if (mapping.missing_hardware) {
-                        const productInfo = await this.lookupAvailableProduct(this.client, teslaId);
+                        const productInfo = await this.lookupAvailableProduct(this.client, teslaId, () => { uncertainReplacement = true; });
                         if (!productInfo) {
+                            pausedReplacement = true;
                             onPaused?.();
                             continue;
                         }
-                        if (productInfo.hardwareId) {
+                        if (!productInfo.hardwareId) uncertainReplacement = true;
+                        else {
                             await this.members.recordMissingHardware(known, userId, teslaId, productInfo.hardwareId);
                         }
                     }
@@ -88,9 +92,15 @@ export class SiteMembershipService {
 
         // A changed ID was already handled as a re-invite above. Each removal
         // still checks the old ID and timestamp, so a newer login wins.
-        for (const member of await this.members.membersForUser(userId)) {
+        for (const member of await this.members.membersForUser(userId, [...listedIds])) {
             // A later product may have just identified an earlier home.
             if (member.paused) {
+                // Verification releases the home-wide pause. It cannot authorize an omitted member.
+                if (member.listed_alias || listedIds.has(member.tesla_energy_site_id)) {
+                    await this.sites.touchMember(member.site_id, userId, member.tesla_energy_site_id, fetchedAt);
+                } else {
+                    await this.sites.suspendMember(member.site_id, userId, member.tesla_energy_site_id, fetchedAt);
+                }
                 if (siteIds.delete(member.site_id)) onPaused?.();
                 continue;
             }
@@ -133,7 +143,7 @@ export class SiteMembershipService {
         products: FleetProduct[], hardwareId: string | null): Promise<'match' | 'unknown' | 'absent'> {
         if (!hardwareId) return 'absent';
         let uncertain = false;
-        const mappedIds = new Set((await this.members.membersForUser(memberUserId)).map(m => m.tesla_energy_site_id));
+        const mappedIds = new Set((await this.members.membersForUser(memberUserId)).filter(m => !m.missing_hardware).map(m => m.tesla_energy_site_id));
         for (const product of products) {
             if (!product.energy_site_id) continue;
             const id = String(product.energy_site_id);

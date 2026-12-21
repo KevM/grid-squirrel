@@ -62,6 +62,12 @@ describe('bounded hold monitoring', () => {
     await monitorBatteryHolds([hold(1)]);
     expect(mocks.record).toHaveBeenCalledWith(1, expect.objectContaining({ home_load_w: 600 }));
   });
+  it('reaches restoration candidates even without a general site connection', async () => {
+    mocks.client.mockResolvedValue(null);
+    const result = await monitorBatteryHolds([hold(1, { safety_expires_at: NOW })]);
+    expect(mocks.restore.mock.calls.length).toBe(1);
+    expect(result.completed).toBe(1);
+  });
   it('restores expired Auto and timer holds before unnecessary history', async () => {
     await monitorBatteryHolds([hold(1), hold(2, { safety_expires_at: NOW }), hold(3, { mode: 'timer', safety_expires_at: NOW })]);
     expect(mocks.refresh).toHaveBeenCalledTimes(1); expect(mocks.refresh).toHaveBeenCalledWith('1', expect.anything());

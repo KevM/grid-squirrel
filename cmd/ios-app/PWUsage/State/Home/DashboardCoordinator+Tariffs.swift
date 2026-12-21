@@ -40,8 +40,12 @@ extension DashboardCoordinator {
 
     /// Sends the reviewed plan. The fingerprint must be the one the owner reviewed.
     func commitTeslaSync(fingerprint: String) async throws -> TeslaSyncResultDTO {
-        try await runTariffQuery { api, siteID in
-            try await Self.teslaSyncAPI(api).commitTeslaSync(siteID: siteID, fingerprint: fingerprint)
+        let generation = siteGeneration
+        return try await runTariffQuery { api, siteID in
+            try await verifyCommandAccess?(siteID)
+            guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,
+                  !requiresTeslaReconnect else { throw CancellationError() }
+            return try await Self.teslaSyncAPI(api).commitTeslaSync(siteID: siteID, fingerprint: fingerprint)
         }
     }
 

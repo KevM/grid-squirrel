@@ -373,6 +373,15 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await client.query(`UPDATE "SupportAccessAudit" SET deleted_at = now() - interval '2136 hours' + interval '1 microsecond'
         WHERE deleted_at IS NOT NULL`);
       expect(await purge()).toBe(0);
+      // The morning snapshot just missed eligibility. Simulate a second
+      // snapshot twelve hours and five minutes later, before the hard cap.
+      await client.query(`UPDATE "SupportAccessAudit" SET deleted_at = deleted_at - interval '12 hours 5 minutes'
+        WHERE grant_id = (SELECT min(grant_id) FROM "SupportAccessAudit" WHERE deleted_at IS NOT NULL)`);
+      await client.query('SAVEPOINT delayed_purge');
+      const delayed = await purgeSupportAudits(client);
+      expect(delayed.removed).toBe(1);
+      expect(delayed.overdue).toBe(false);
+      await client.query('ROLLBACK TO SAVEPOINT delayed_purge');
       await client.query(`UPDATE "SupportAccessAudit" SET deleted_at = now() - interval '2136 hours'
         WHERE deleted_at IS NOT NULL;
         UPDATE "SupportAccessAudit" SET preserve_until = now() + interval '1 microsecond'

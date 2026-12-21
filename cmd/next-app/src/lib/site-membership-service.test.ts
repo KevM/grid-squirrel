@@ -28,6 +28,17 @@ describe('SiteMembershipService login reconciliation', () => {
         sites.removeMemberIfMissing.mockResolvedValue(true);
     });
 
+    it('keeps the original membership suspended on repeated incomplete replacement lists', async () => {
+        members.membersForUser.mockResolvedValue([
+            { site_id: 'old', tesla_energy_site_id: '10', suspended: true },
+            { site_id: 'new', tesla_energy_site_id: '20', missing_hardware: true },
+        ]);
+        client.getEnergySiteInfo.mockResolvedValue({});
+        await service().syncLogin('user', [product(20)], fetchedAt);
+        expect(sites.suspendMember).toHaveBeenCalledTimes(1);
+        expect(sites.removeMemberIfMissing).not.toHaveBeenCalled();
+    });
+
     it('recognizes a paused product before querying another member’s unavailable account', async () => {
         members.membersForUser.mockResolvedValue([{ site_id: 'healthy', tesla_energy_site_id: '20' }]);
         members.isPendingErasureId.mockResolvedValue(true);
@@ -122,7 +133,9 @@ describe('SiteMembershipService login reconciliation', () => {
             expect(sites.removeMemberIfMissing).not.toHaveBeenCalledWith('old-home', 'owner', '10', expect.anything());
         });
 
-    it('suspends a missing member when their only replacement is paused and unidentified', async () => {
+    it.each([true, false])('keeps an unidentified replacement suspended (already mapped %s)', async mapped => {
+        members.membersForUser.mockImplementation(async (id: string) => id === 'owner' && mapped
+            ? [{ site_id: 'replacement', tesla_energy_site_id: '25', missing_hardware: true }] : []);
         members.membersForHardware.mockResolvedValue([{ site_id: 'home', user_id: 'owner',
             tesla_energy_site_id: '10', is_active: true, refresh_token: 'fixture' }]);
         members.isPendingErasureId.mockImplementation(async id => id === '25');

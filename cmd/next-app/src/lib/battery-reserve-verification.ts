@@ -10,7 +10,7 @@ async function readReserve(check: ReserveCheck, repo: BatteryHoldRepo): Promise<
   const makers: Array<() => Promise<TeslaClient | null>> = [
     () => createSiteTeslaClient(check.site_id),
   ];
-  if (siteMembershipEnabled()) {
+  if (siteMembershipEnabled() || check.status === 'restored') {
     const holdId = Number(check.id);
     if (Number.isInteger(holdId) && holdId > 0) {
       const candidates = await repo.getRestoreCandidates(holdId);
