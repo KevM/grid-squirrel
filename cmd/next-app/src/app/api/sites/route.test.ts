@@ -93,6 +93,21 @@ describe('/api/sites', () => {
         expect(await response.json()).toEqual({ error: 'Unauthorized' });
     });
 
+    it.each([new Error('internal detail'), null])('keeps unexpected failures out of responses and logs (%#)', async failure => {
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            mocks.getAuthorizedSites.mockRejectedValueOnce(failure);
+            const response = await GET(new Request('http://localhost/api/sites'));
+
+            expect(response.status).toBe(500);
+            expect(await response.text() === JSON.stringify({ error: 'Failed to fetch sites' })).toBe(true);
+            expect(log.mock.calls.length === 1 && log.mock.calls[0].length === 1
+                && log.mock.calls[0][0] === 'Failed to fetch sites').toBe(true);
+        } finally {
+            log.mockRestore();
+        }
+    });
+
     it('keeps an authorized user with no sites as a valid empty response', async () => {
         mocks.getAuthorizedSites.mockResolvedValue([]);
 

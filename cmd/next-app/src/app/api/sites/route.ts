@@ -78,8 +78,8 @@ export async function GET(request: Request) {
             if (error instanceof Error && error.message.startsWith('Unauthorized:')) {
                 return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
             }
-            console.error('Failed to fetch sites:', error);
-            return NextResponse.json({ error: `Failed to fetch sites: ${(error as Error).message}` }, { status: 500 });
+            console.error('Failed to fetch sites');
+            return NextResponse.json({ error: 'Failed to fetch sites' }, { status: 500 });
         }
     });
 }
