@@ -62,6 +62,13 @@ it('activates only after a successful start audit', async () => {
     expect(query.mock.calls[1][0]).toContain('SET started = true');
 });
 
+it('cleans up only pending grants if activation throws after notification', async () => {
+    query.mockResolvedValueOnce({ rows: [grant] }).mockRejectedValueOnce(new Error());
+    expect((await POST(request(consent), ctx)).status).toBe(503);
+    expect(query.mock.calls[2]?.[0]).toContain('DELETE FROM "SupportAccessGrant" WHERE id = $1 AND NOT started');
+    expect(query.mock.calls[2]?.[1][0]).toBe(grant.grantId);
+});
+
 it('fails closed when start or view auditing fails', async () => {
     query.mockResolvedValueOnce({ rows: [grant] });
     audit.mockRejectedValue(new Error());

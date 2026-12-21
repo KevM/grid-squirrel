@@ -11,6 +11,10 @@ vi.mock('./db', () => ({ pool: {
   connect: () => local.database.connect(),
 } }));
 
+const send = vi.hoisted(() => vi.fn());
+vi.mock('./email/send-email', () => ({ sendEmail: send }));
+
+import { recordSupportAccess } from './support-access/audit';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
 import { BatteryHoldRepo } from './battery-hold-repo';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from './battery-hold-activity-test-db';
@@ -159,7 +163,32 @@ const insertActiveHold = (siteId: string, startedBy = 'leaving') => local.databa
 describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
   afterAll(async () => { await local.database?.end(); });
 
+  it('sends the start email only for a still-pending support grant', async () => {
+    const db = local.database = await createActivityTestDatabase('support_notification');
+    await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
+    await applyMigrationsTwice();
+    await seedAccount('customer', 'home');
+    for (const migration of ['20261220154901_support_access_audit', '20261220154918_support_access_grants']) {
+      await db.query(await readFile(`db-migrations/${migration}.sql`, 'utf8'));
+    }
+    await db.query(`UPDATE "User" SET email = 'customer@example.invalid', email_verified_at = now() WHERE id = 'customer';
+      INSERT INTO "User" (id, roles) VALUES ('operator', ARRAY['admin'])`);
+    send.mockResolvedValue({ status: 'sent' });
+    for (const state of ['revoked', 'started', 'pending']) {
+      const grantId = randomUUID();
+      await db.query(`INSERT INTO "SupportAccessGrant" (id, site_id, customer_id, admin_id, reason, started, revoked_at)
+        VALUES ($1, 'home', 'customer', 'operator', 'History', $2, CASE WHEN $3 THEN now() END)`,
+      [grantId, state === 'started', state === 'revoked']);
+      const accepted = await recordSupportAccess({ action: 'started', customerId: 'customer', siteId: 'home',
+        adminId: 'operator', grantId, reason: 'History', occurredAt: new Date(), categories: [] })
+        .then(() => true, () => false);
+      expect(accepted).toBe(state === 'pending');
+      expect(send.mock.calls.length).toBe(state === 'pending' ? 1 : 0);
+    }
+  });
+
   it('permanently closes active and pending grants on demotion and requires fresh consent', async () => {
+    await local.database?.end();
     const db = local.database = await createActivityTestDatabase('support_demotion');
     await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
     await applyMigrationsTwice();
@@ -170,6 +199,8 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     await db.query(`INSERT INTO "User" (id, roles) VALUES ('first', ARRAY['admin']), ('second', ARRAY['admin']), ('former', NULL)`);
     const grant = (admin: string, started: boolean) => db.query(`INSERT INTO "SupportAccessGrant"
       (site_id, customer_id, admin_id, reason, started) VALUES ('home', 'customer', $1, 'History', $2)`, [admin, started]);
+    await db.query(`INSERT INTO "User" (id, roles, is_active) VALUES ('disabled', ARRAY['admin'], false)`);
+    await grant('disabled', true);
     await grant('former', true);
     await grant('first', true);
     await grant('first', false);
@@ -180,27 +211,30 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     const open = async (admin: string) => (await db.query(`SELECT 1 FROM "SupportAccessGrant"
       WHERE admin_id = $1 AND revoked_at IS NULL`, [admin])).rowCount;
     expect(await open('former')).toBe(0);
+    expect(await open('disabled')).toBe(0);
     await db.query(`UPDATE "User" SET roles = ARRAY['admin', 'other'] WHERE id = 'first'`);
     expect(await open('first')).toBe(2);
-    // A pending demotion must prevent a concurrent grant from slipping past the trigger.
-    const demotion = await db.connect();
-    try {
-      await demotion.query('BEGIN');
-      await demotion.query(`UPDATE "User" SET roles = NULL WHERE id = 'first'`);
-      const writer = await db.connect();
+    const checkConcurrentInsert = async (sql: string) => {
+      const change = await db.connect();
       try {
-        await writer.query("BEGIN; SET LOCAL lock_timeout = '200ms'");
-        const blocked = await writer.query(`INSERT INTO "SupportAccessGrant" (site_id, customer_id, admin_id, reason)
-          VALUES ('home', 'customer', 'first', 'History')`).then(() => false, error => error.code === '55P03');
-        expect(blocked).toBe(true);
+        await change.query('BEGIN');
+        await change.query(sql);
+        const writer = await db.connect();
+        try {
+          await writer.query("BEGIN; SET LOCAL lock_timeout = '200ms'");
+          const blocked = await writer.query(`INSERT INTO "SupportAccessGrant" (site_id, customer_id, admin_id, reason)
+            VALUES ('home', 'customer', 'first', 'History')`).then(() => false, error => error.code === '55P03');
+          expect(blocked).toBe(true);
+        } finally {
+          await writer.query('ROLLBACK');
+          writer.release();
+        }
+        await change.query('COMMIT');
       } finally {
-        await writer.query('ROLLBACK');
-        writer.release();
+        change.release(true);
       }
-      await demotion.query('COMMIT');
-    } finally {
-      demotion.release(true);
-    }
+    };
+    await checkConcurrentInsert(`UPDATE "User" SET roles = NULL WHERE id = 'first'`);
     expect(await open('first')).toBe(0);
     expect((await grant('first', true)).rowCount).toBe(0);
     await db.query(`UPDATE "User" SET roles = ARRAY['admin'] WHERE id = 'first'`);
@@ -210,6 +244,31 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       AND started AND revoked_at IS NOT NULL AND NOT end_recorded`)).rowCount).toBe(1);
     await grant('first', true);
     expect(await open('first')).toBe(1);
+    await grant('second', false);
+    await db.query(`UPDATE "User" SET is_active = false WHERE id = 'second'`);
+    expect(await open('second')).toBe(0);
+    expect((await grant('second', false)).rowCount).toBe(0);
+    await db.query(`UPDATE "User" SET is_active = true WHERE id = 'second'`);
+    expect(await open('second')).toBe(0);
+    expect((await grant('second', false)).rowCount).toBe(1);
+    expect(await open('first')).toBe(1);
+
+    // Upgrade with an inactive customer and both active and pending grants.
+    await db.query(`UPDATE "User" SET is_active = false WHERE id = 'customer'`);
+    const customerMigration = await readFile('db-migrations/20261220185801_end_support_on_customer_deactivation.sql', 'utf8');
+    await db.query(customerMigration);
+    await db.query(customerMigration);
+    const reactivate = async () => {
+      expect((await grant('first', false)).rowCount).toBe(0);
+      await db.query(`UPDATE "User" SET is_active = true WHERE id = 'customer'`);
+      expect(await open('first')).toBe(0);
+      expect(await open('second')).toBe(0);
+      expect((await grant('first', true)).rowCount).toBe(1);
+      expect((await grant('second', false)).rowCount).toBe(1);
+    };
+    await reactivate();
+    await checkConcurrentInsert(`UPDATE "User" SET is_active = false WHERE id = 'customer'`);
+    await reactivate();
   });
 
   it('closes support and removes only departing grants after the household migrations', async () => {
@@ -289,9 +348,12 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     await db.query('UPDATE "SiteIgnoredLocation" SET created_by_user_id = NULL');
     await db.query(`UPDATE "SiteCalendarSubscription" SET created_by_user_id = NULL WHERE site_id = 'other'`);
     await db.query(await readFile('db-migrations/20261125111815_oauth_mcp.sql', 'utf8'));
+    await db.query('CREATE TABLE "TrmnlManageHandoff" AS SELECT 1 AS id');
     const migration = await readFile('db-migrations/20261220183000_shared_home_privacy.sql', 'utf8');
     await db.query(migration);
     await db.query(migration);
+    expect((await db.query('SELECT 1 FROM "TrmnlManageHandoff"')).rowCount).toBe(0);
+    expect(await countFor('TrmnlInstallation', 'site_id', 'home')).toBe(1);
     for (const table of ['SiteCalendarSubscription', 'SiteCalendarTripForecast']) {
       expect(await countFor(table, 'site_id', 'home')).toBe(1);
       expect(await countFor(table, 'site_id', 'other')).toBe(0);

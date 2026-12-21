@@ -35,19 +35,19 @@ export async function startGrant(siteId: string, customerId: string, adminId: st
         WHERE m.site_id = $1 AND m.user_id = $2 AND m.user_id <> a.id
         RETURNING ${columns}`, [siteId, customerId, adminId, reason]);
     if (!grant) return null;
+    const discardPending = () => pool.query('DELETE FROM "SupportAccessGrant" WHERE id = $1 AND NOT started', [grant.grantId]);
     try {
         await audit(grant, 'started', grant.createdAt);
+        const result = await pool.query(`UPDATE "SupportAccessGrant" g SET started = true
+            WHERE g.id = $1 AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp() AND ${eligible}`, [grant.grantId]);
+        if (result.rowCount) return { grantId: grant.grantId, expiresAt: grant.expiresAt };
     } catch (error) {
-        await pool.query('DELETE FROM "SupportAccessGrant" WHERE id = $1 AND NOT started', [grant.grantId]);
+        // A lost response may hide a committed activation. Never delete a started grant.
+        await discardPending().catch(() => undefined);
         throw error;
     }
-    const result = await pool.query(`UPDATE "SupportAccessGrant" g SET started = true
-        WHERE g.id = $1 AND g.revoked_at IS NULL AND g.expires_at > clock_timestamp() AND ${eligible}`, [grant.grantId]);
-    if (!result.rowCount) {
-        await pool.query('DELETE FROM "SupportAccessGrant" WHERE id = $1 AND NOT started', [grant.grantId]);
-        return null;
-    }
-    return { grantId: grant.grantId, expiresAt: grant.expiresAt };
+    await discardPending();
+    return null;
 }
 
 export async function listGrants(siteId: string) {

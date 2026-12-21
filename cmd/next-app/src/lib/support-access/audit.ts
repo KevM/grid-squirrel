@@ -33,6 +33,9 @@ async function persist(event: SupportAccessEvent) {
         const result = await pool.query<{ email: string }>(`
             WITH recipient AS (
                 SELECT u.email FROM "User" u JOIN "Site" s ON s.id = $2
+                JOIN "SupportAccessGrant" g ON g.id::text = $3 AND g.site_id = s.id
+                    AND g.customer_id = u.id AND g.admin_id = $4
+                    AND g.revoked_at IS NULL AND NOT g.started AND g.expires_at > clock_timestamp()
                 WHERE u.id = $1 AND u.email_verified_at IS NOT NULL AND u.email IS NOT NULL AND ${memberSql()}
             ), attempt AS (
                 INSERT INTO "SupportAccessAudit" AS a
@@ -107,7 +110,7 @@ export async function supportHistory(customerId: string): Promise<SupportHistory
                 unnest(v.categories) AS category WHERE v.grant_id = a.grant_id ORDER BY category) AS categories
         FROM "SupportAccessAudit" a JOIN "Site" s ON s.id = a.site_id
         LEFT JOIN "SupportAccessGrant" g ON g.id::text = a.grant_id
-        WHERE a.customer_id = $1 AND a.notified AND ${memberSql()}
+        WHERE a.customer_id = $1 AND a.notified AND g.started IS DISTINCT FROM false AND ${memberSql()}
         ORDER BY a.started_at DESC`, [customerId]);
     return result.rows;
 }

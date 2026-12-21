@@ -33,6 +33,9 @@ describe('support transparency', () => {
         expect(mocks.query.mock.calls[0][1][0]).toBe(start.customerId);
         expect(sql).toContain('u.email_verified_at IS NOT NULL');
         expect(sql).toContain('m.site_id = s.id AND m.user_id = $1');
+        expect(sql).toContain('g.id::text = $3');
+        expect(sql).toContain('g.revoked_at IS NULL AND NOT g.started');
+        expect(sql).toContain('g.expires_at > clock_timestamp()');
         expect(sql).toContain('NOT a.notified');
         expect(mocks.query.mock.invocationCallOrder[0]).toBeLessThan(mocks.send.mock.invocationCallOrder[0]);
         expect(mocks.send.mock.invocationCallOrder[0]).toBeLessThan(mocks.query.mock.invocationCallOrder[1]);
@@ -92,6 +95,7 @@ describe('support transparency', () => {
         await supportHistory('customer');
         const [sql, args] = mocks.query.mock.calls[0];
         expect(args).toEqual(['customer']);
+        expect(sql).toContain('g.started IS DISTINCT FROM false');
         expect(sql).toContain('a.customer_id = $1 AND a.notified');
         expect(sql).toContain(enabled ? 'm.site_id = s.id AND m.user_id = $1' : 's.user_id = $1');
         expect(sql).toContain('v.grant_id = a.grant_id');
