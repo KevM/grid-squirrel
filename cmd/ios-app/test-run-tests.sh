@@ -126,7 +126,13 @@ PWUSAGE_TEST_DEVICES='{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-0":
 grep -qE '^id=WARM$' "$PWUSAGE_TEST_ARGS"
 PWUSAGE_TEST_DEVICES='{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-17-5":[{"name":"iPhone 15","udid":"OLD","state":"Booted","isAvailable":true}]}}' \
   expect_failure 2 'iOS 18.0 or newer' --
-PWUSAGE_PREFER_MINIMUM_IOS=1 "$script_dir/run-tests.sh"
+PWUSAGE_PREFER_MINIMUM_IOS=1 PWUSAGE_TEST_DEVICES='{"devices":{
+  "com.apple.CoreSimulator.SimRuntime.iOS-18-5":[{"name":"iPhone 16","udid":"EARLIER","isAvailable":true}],
+  "com.apple.CoreSimulator.SimRuntime.iOS-18-6":[
+    {"name":"iPhone SE (3rd generation)","udid":"MID-UDID","isAvailable":true},
+    {"name":"iPhone 16","udid":"OTHER","isAvailable":true}],
+  "com.apple.CoreSimulator.SimRuntime.iOS-26-2":[{"name":"iPhone 17","udid":"LATEST","isAvailable":true}]}}' \
+  "$script_dir/run-tests.sh"
 grep -qE '^id=MID-UDID$' "$PWUSAGE_TEST_ARGS"
 PWUSAGE_PREFER_MINIMUM_IOS=1 PWUSAGE_TEST_DEVICES='{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-26-2":[{"name":"iPhone 17","udid":"FALLBACK","isAvailable":true}]}}' \
   "$script_dir/run-tests.sh"
