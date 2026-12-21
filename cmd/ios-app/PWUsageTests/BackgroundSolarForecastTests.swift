@@ -93,6 +93,27 @@ struct BackgroundSolarForecastTests {
         #expect(model.offlineAccess?.siteIDs == ["site-a"])
     }
 
+    @Test("Background expiry restores a verified dashboard on the next foreground")
+    func expiredAccessWhileInactive() async throws {
+        let harness = try await BackgroundForecastHarness(cacheSites: true)
+        let model = harness.model
+        await model.bootstrap()
+        let expiry = try #require(model.offlineAccess?.expiresAt)
+        model.scenePhaseChanged(isActive: false)
+        let fetches = harness.api.siteFetches
+        harness.api.clock.set(expiry)
+        await model.refreshBackgroundForecast()
+        #expect(harness.api.siteFetches == fetches)
+        #expect(model.offlineAccess == nil)
+        #expect(model.coordinator == nil)
+        model.sceneIsActive = true
+        await model.refreshGateAfterForeground()
+        #expect(model.screenState == .signedIn)
+        #expect(model.sessionVerified)
+        #expect(model.selectedSiteID == "site-a")
+        #expect(model.offlineAccess?.verifiedAt == expiry)
+    }
+
     @Test("Automatic provider refreshes background forecast")
     func automaticProviderIgnoresSavedCredentials() async throws {
         let harness = try await BackgroundForecastHarness()
@@ -267,7 +288,7 @@ private struct BackgroundForecastHarness {
         )
         model = PWUsageAppModel(
             configuration: try AppConfiguration(apiOriginString: "https://pwusage.test", allowUnlistedHost: true),
-            api: api, userDefaults: defaults, forecastService: service,
+            api: api, now: { clock.now() }, userDefaults: defaults, forecastService: service,
             siteStore: cacheSites ? SiteStore(fileURL: tempDir.appendingPathComponent("sites.json")) : nil,
             accountsAPI: accounts, solarHistory: historyStore, solarSetup: solarSetup
         )
