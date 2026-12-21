@@ -208,6 +208,12 @@ Existing schedules read the bearer credential from Vault at request time. Migrat
 3. For a new database, provision after bootstrap and before enabling dependent workloads. For rotation, dispatch **Provision cron authorization** on main for the intended target during the coordinated cutover. This writes Vault immediately. No routine push or PR runs it.
 4. Check actual scheduled requests, unauthorized events and the existing Battery Saver watchdog. A gated job can succeed without sending a request. If authorization fails, restore the matching pair and verify recovery. Do not issue a Tesla command as a probe.
 
+## Preview and local database maintenance
+
+Run `npm run db:dev -- preview` or `npm run db:dev -- local` to inspect pending migrations.
+See [target setup, apply and optional reset](../../docs/dev-database-copy.md#update-preview-or-local-dev)
+before writing. Run `npm run test:dev-maintenance` to rehearse against disposable PostgreSQL.
+
 ## Production migrations
 
 Web pushes and manual CI dispatches on `main` share one production queue.

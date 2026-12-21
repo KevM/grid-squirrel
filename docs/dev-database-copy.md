@@ -1,5 +1,54 @@
 # Development data and migration checks
 
+## Update Preview or local Dev
+
+Use a trusted checkout of the intended release with Node 24 and dependencies installed.
+Run from `cmd/next-app`. The database must already have a migration history.
+Supply only the chosen connection through a private process environment. The script
+doesn't load environment files, use the generic app connection or copy production.
+
+- **Preview** uses `DEV_DATABASE_URL` for the shared Dev Supabase direct or session endpoint
+  on port 5432 with verified TLS. Confirm the Dev project first. Its existing
+  `pwusage_env.environment` table must contain just the `dev` marker.
+- **Local** uses `LOCAL_DATABASE_URL` on loopback with an explicit port. Use the
+  normal sandbox startup for initial setup. For a dedicated local test database
+  with no marker, confirm the local instance independently and run the following
+  once in its SQL console. Stop if the schema already exists. Never relabel a database.
+
+```sql
+BEGIN;
+CREATE SCHEMA pwusage_env;
+CREATE TABLE pwusage_env.environment(name text PRIMARY KEY);
+INSERT INTO pwusage_env.environment VALUES ('local');
+COMMIT;
+```
+
+Both connections require an explicit user, password and database without URL options.
+Scratch copies and unexpected migration histories are refused. Choose one column.
+
+| Operation | Shared Preview | Local test database |
+| --- | --- | --- |
+| Inspect only | `npm run db:dev -- preview` | `npm run db:dev -- local` |
+| Apply pending SQL | `npm run db:dev -- preview apply` | `npm run db:dev -- local apply` |
+| Apply and erase app data | `npm run db:dev -- preview reset --erase-preview` | `npm run db:dev -- local reset --erase-local` |
+
+Review pending SQL first. Apply performs only the migrations, including any data
+changes they specify. Migrations requiring provisioning placeholders need the
+separate provisioning workflow. Newly scheduled or updated cron jobs are paused
+for review. Existing unchanged jobs keep their settings. Recheck status for zero
+pending versions after either write.
+
+**Reset affects every account on the target.** Stop writers and jobs first.
+Reset removes accounts, memberships, integrations, settings, energy history and
+archive references. Reconnect Tesla afterward. It preserves the schema, migration
+ledger, environment marker, Battery Saver control, emergency audit and scheduling
+state. It leaves R2 objects and other external storage untouched. Any retained
+archive objects still require separate handling.
+
+Reset refuses unfamiliar tables, unresolved Battery Saver work, pending archive
+cleanup and protected support audits. A refusal rolls back the entire transaction,
+including pending migrations. Resolve the underlying issue before retrying.
+
 ## Pull request verification
 
 [Decision 11](privacy/owner-decisions.md) separates live beta, imported history and temporary migration checks. PRs now rehearse migrations in a disposable database on the runner. The required check retains its historical name, `Verify Migrations (Prod -> Dev)`, for branch protection. It never refreshes beta or copies production data. Each PR runs independently. Applying the `preview` label requests a deployment without updating the shared Dev schema. Rerun cancelled checks on the current head. Never add migration scope to beta.
