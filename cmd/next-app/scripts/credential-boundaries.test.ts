@@ -4,11 +4,14 @@ import { createActivityTestDatabase, ensureRoles, safeActivityTestSocket } from 
 import { provisionCron } from './set-vault-secret';
 
 describe('cron provisioning boundaries', () => {
-    it('keeps secret values out of migrations and the automatic workflow', () => {
-        const ci = readFileSync('../../.github/workflows/ci.yml', 'utf8');
+    it.each(['ci.yml', 'production.yml'])('keeps cron provisioning out of %s', workflow => {
+        const ci = readFileSync(`../../.github/workflows/${workflow}`, 'utf8');
+        expect(ci.includes('CRON_SECRET')).toBe(false);
+    });
+
+    it('keeps cron provisioning manual and separate from migrations', () => {
         const manual = readFileSync('../../.github/workflows/provision-cron.yml', 'utf8');
         const bootstrap = readFileSync('db-migrations/20260525030000_supabase_cron_trigger.sql', 'utf8');
-        expect(ci.includes('CRON_SECRET')).toBe(false);
         expect(bootstrap.includes('{{CRON_SECRET}}')).toBe(false);
         expect(manual.includes('workflow_dispatch:')).toBe(true);
         expect(manual.includes("github.ref == 'refs/heads/main'")).toBe(true);

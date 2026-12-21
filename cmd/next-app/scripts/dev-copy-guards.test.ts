@@ -51,8 +51,9 @@ describe('dev-only database scripts stay away from prod', () => {
         expect(verifyDb.includes('scripts/dev-copy-policy/checks.mts')).toBe(true);
         expect(verifyDb.includes('bash scripts/dev-copy-policy/check-scrub.sh')).toBe(true);
         expect(/secrets\.|DATABASE_URL|db dump|R2_|DROP SCHEMA/i.test(verifyDb)).toBe(false);
-        for (const name of ['backup', 'migrate', 'deploy']) {
-            expect(jobs(ci)[name].includes('outputs.dev_copy')).toBe(false);
+        const production = jobs(readFileSync(join(WORKFLOWS, 'production.yml'), 'utf8'));
+        for (const name of ['inventory', 'backup', 'migrate', 'deploy']) {
+            expect(production[name].includes('outputs.dev_copy')).toBe(false);
         }
     });
 

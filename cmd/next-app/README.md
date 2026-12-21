@@ -207,12 +207,37 @@ Existing schedules read the bearer credential from Vault at request time. Migrat
 
 ## Production migrations
 
-Production deploys check the full migration ledger, including manual runs and pushes
-without SQL changes. If a deployment stops on a gap, check the last migration run
-and backup before retrying. Never mark a version applied to bypass the gate.
-PRs must append new versions after their base. CI also replays the December upgrade
-where customer deactivation landed ahead of archive erasure and calendar retention.
-Only those two gaps at that specific point permit out-of-order application after backup.
+Web pushes and manual CI dispatches on `main` share one production queue.
+Every release inspects the full ledger. **Manual dispatch can apply pending SQL.**
+Pending versions require a successful private backup before application. CI checks
+the ledger again before deployment. Only the two reviewed December gaps at the
+customer deactivation version can use out-of-order application. Never mark a
+version applied to bypass the gate.
+
+A later docs or iOS push can leave a release running when the candidate is a
+verified ancestor with identical web, shared Swift and release workflow inputs.
+A changed release input or unverifiable ancestry blocks the older release.
+Let any running migration finish. Confirm the newest web release succeeds.
+If no replacement runs, the queue filled, or a release failed,
+inspect the last backup and ledger outcome and dispatch CI on current `main`.
+Do not retry an obsolete SHA. Drain pre-change runs before rollout and disable
+independent production deployment paths that bypass this queue.
+
+For rollback, revert application code on current `main` and retain the complete
+migration inventory and release safeguards. Verify the previous app can use the
+advanced schema and still honors emergency controls before release. Otherwise
+ship a forward fix. The ledger rejects unknown versions and cannot establish
+application compatibility.
+
+### Branch protection (separate repository setting)
+
+Require `Verify Migrations (Prod -> Dev)` and up-to-date branches before merging
+to `main`. Prevent force pushes and bypasses. Ensure required checks run for all
+protected changes, including iOS-only PRs currently excluded by CI path filters,
+before enforcing this globally. The final PR check detects a changed base during
+CI. Only server-side protection closes the window after it passes. After a parent
+squash merge, retarget and update the child, regenerate any unpublished versions
+that sort before the new tip, and run fresh checks against the new merge commit.
 
 ## Cron Jobs
 

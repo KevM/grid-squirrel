@@ -50,12 +50,17 @@ test('PRs must append after the current base, including on stacked merges', () =
 
 test('only a backed-up main migration job can apply, and every production deploy checks history', () => {
     const ci = readFileSync('../../.github/workflows/ci.yml', 'utf8');
-    const migrate = ci.split('\n  migrate:\n')[1].split('\n  deploy:\n')[0];
-    const deploy = ci.split('\n  deploy:\n')[1].split('\n  check-db-changes:\n')[0];
-    ok(migrate.includes('needs: [backup, check-db-changes]'));
-    ok(migrate.includes("github.ref == 'refs/heads/main'"));
+    const release = readFileSync('../../.github/workflows/production.yml', 'utf8');
+    ok(ci.includes('uses: ./.github/workflows/production.yml'));
+    ok(release.includes("github.ref == 'refs/heads/main'"));
+    ok(release.includes("if: needs.inventory.outputs.pending == 'true'"));
+    ok(release.includes('kind: pre-migration'));
+    const migrate = release.split('\n  migrate:\n')[1].split('\n  deploy:\n')[0];
+    const deploy = release.split('\n  deploy:\n')[1];
+    ok(migrate.includes('needs: backup'));
+    ok(deploy.includes('Require the planned migration outcome'));
     ok(migrate.includes('production-migrations.mjs apply'));
-    ok(ci.split('production-migrations.mjs apply').length === 2);
+    ok(release.split('production-migrations.mjs apply').length === 2);
     ok(ci.includes("migrations:\n              - 'cmd/next-app/db-migrations/**'\n              - 'cmd/next-app/scripts/production-migrations.mjs'"));
     const verify = deploy.indexOf('production-migrations.mjs verify');
     ok(verify > 0 && verify < deploy.indexOf('uses: amondnet/vercel-action'));
@@ -64,7 +69,7 @@ test('only a backed-up main migration job can apply, and every production deploy
     ok(ci.includes('test-dev-migrations.sh --production-order'));
 });
 
-test('check-pr rejects edits and renames even with identical version numbers', t => {
+function migrationRepo(t) {
     const cwd = mkdtempSync(join(tmpdir(), 'migration-order-'));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
     const git = (...args) => {
@@ -75,6 +80,11 @@ test('check-pr rejects edits and renames even with identical version numbers', t
     const check = () => spawnSync(process.execPath, [
         fileURLToPath(new URL('./production-migrations.mjs', import.meta.url)), 'check-pr',
     ], { cwd, stdio: 'ignore' }).status;
+    return { cwd, git, check };
+}
+
+test('check-pr rejects edits and renames even with identical version numbers', t => {
+    const { cwd, git, check } = migrationRepo(t);
     git('init', '-q');
     const dir = join(cwd, 'db-migrations');
     mkdirSync(dir);
@@ -93,4 +103,73 @@ test('check-pr rejects edits and renames even with identical version numbers', t
     git('add', '.');
     git('commit', '-qm', 'rename');
     ok(check() === 1);
+});
+
+test('a newer web push or dispatch inherits every pending version and blocks rollback to an older inventory', async () => {
+    const older = [...local, '20261222000001'];
+    const newer = [...older, '20261222000002'];
+    let ledger = local;
+    const read = () => ledger;
+    const forbidden = () => { throw new Error('unexpected write'); };
+    ok(await reconcile('inspect', newer, read, forbidden) === true);
+    await rejects(reconcile('verify', newer, read, forbidden), /Pending/);
+    await reconcile('apply', newer, read, all => {
+        ok(!all);
+        ledger = newer;
+    });
+    ok(await reconcile('inspect', newer, read, forbidden) === false);
+    await reconcile('verify', newer, read, forbidden);
+    await rejects(reconcile('inspect', older, read, forbidden), /Unexpected/);
+    await rejects(reconcile('apply', older, read, forbidden), /Unexpected/);
+});
+
+test('a passing stack becomes out of order after another branch squash merges first', t => {
+    const { cwd, git, check } = migrationRepo(t);
+    const append = id => {
+        writeFileSync(join(cwd, 'db-migrations', id + '_fixture.sql'), 'SELECT 1;');
+        git('add', '.');
+        git('commit', '-qm', 'append ' + id);
+    };
+    git('init', '-q', '-b', 'main');
+    mkdirSync(join(cwd, 'db-migrations'));
+    append('20261222000001');
+    git('switch', '-c', 'parent');
+    append('20261222000002');
+    git('switch', '-c', 'child');
+    append('20261222000003');
+    ok(check() === 0);
+    git('switch', 'main');
+    git('merge', '--squash', 'parent');
+    git('commit', '-qm', 'squash parent');
+    append('20261222000004');
+    git('merge', '--no-ff', '-m', 'test retargeted child', 'child');
+    ok(check() === 1);
+});
+
+test('overlapping verification fails during a write and a successor resumes from the committed ledger', async () => {
+    const first = [...local, '20261222000001'];
+    const next = [...first, '20261222000002'];
+    let ledger = local;
+    const read = () => ledger;
+    const started = Promise.withResolvers();
+    const finish = Promise.withResolvers();
+    const running = reconcile('apply', first, read, async () => {
+        started.resolve();
+        await finish.promise;
+        ledger = first;
+    });
+    await started.promise;
+    try {
+        await rejects(reconcile('verify', next, read), /Pending/);
+        ok(await reconcile('inspect', next, read));
+    } finally {
+        finish.resolve();
+        await running;
+    }
+    await reconcile('apply', next, read, all => {
+        ok(!all && ledger === first && plan(next, ledger).pending.length === 1);
+        ledger = next;
+    });
+    await reconcile('verify', next, read);
+    await rejects(reconcile('verify', first, read), /Unexpected/);
 });

@@ -64,6 +64,7 @@ export function checkAppendOnly(base, local) {
 
 export async function reconcile(mode, local, read, apply) {
     const { pending, includeAll } = plan(local, await read());
+    if (mode === 'inspect') return pending.length > 0;
     if (!pending.length) return;
     if (mode !== 'apply') throw new Error('Pending migrations');
     await apply(includeAll);
@@ -84,7 +85,7 @@ async function main(mode) {
         checkAppendOnly(parseVersions(files.map(file => file.split('/').at(-1))), versions());
         return;
     }
-    if (!['apply', 'verify'].includes(mode)) throw new Error('Invalid mode');
+    if (!['inspect', 'apply', 'verify'].includes(mode)) throw new Error('Invalid mode');
     stage = 'connection configuration';
     const url = new URL(process.env.DATABASE_URL);
     if (url.hostname.endsWith('.pooler.supabase.com') && url.port === '6543') url.port = '5432';
@@ -93,7 +94,7 @@ async function main(mode) {
     if (!connection.ssl) throw new Error('Remote TLS required');
     stage = 'inventory';
     const local = versions();
-    await reconcile(mode, local, async () => {
+    const pending = await reconcile(mode, local, async () => {
         stage = 'ledger read';
         const applied = await history(connection);
         stage = 'ledger comparison';
@@ -116,6 +117,7 @@ async function main(mode) {
             rmSync(dir, { recursive: true, force: true });
         }
     });
+    if (mode === 'inspect') console.log('pending=' + pending);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
