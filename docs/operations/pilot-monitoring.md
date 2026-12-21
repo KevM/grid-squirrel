@@ -1,6 +1,6 @@
 # Pilot monitoring and public status
 
-Owner checklist for [launch readiness](../plans/production-readiness.md#cutover-and-pilot).
+Owner checklist for [launch readiness](../plans/production-readiness.md#cutover-and-pilot--release-owner).
 Hosting, alert delivery, recovery and approval remain unverified. Record dates and
 sanitized outcomes privately. Keep names, contacts and incident details out of public copy.
 
