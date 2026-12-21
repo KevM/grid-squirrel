@@ -110,7 +110,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     # GitHub-hosted only. A self-hosted runner would execute fork PR code on a
     # personal machine once the repository is public.
-    runs-on: macos-15
+    runs-on: macos-15-intel
     # Allow 15 minutes for boot and 30 for build and tests, plus setup and cache work.
     timeout-minutes: 60
 
@@ -144,9 +144,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/pwusage-derived-data
-          key: ios-derived-data-${{ runner.os }}-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-${{ github.sha }}
+          key: ios-derived-data-intel-${{ runner.os }}-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-${{ github.sha }}
           restore-keys: |
-            ios-derived-data-${{ runner.os }}-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-
+            ios-derived-data-intel-${{ runner.os }}-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-
 
       - name: Run iOS Tests
         env:
