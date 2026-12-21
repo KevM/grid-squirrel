@@ -46,6 +46,7 @@ vi.mock('./battery-hold-repo', () => ({
         getRestoreCandidates = mocks.candidates;
         recordRestoreAttempt = mocks.attempt;
         markRestored = mocks.restored;
+        markCancelled = async () => true;
         clearCommandsDenied = vi.fn();
     },
 }));
@@ -68,6 +69,7 @@ beforeEach(() => {
     mocks.active.mockResolvedValue(hold);
     mocks.candidates.mockResolvedValue(['fern']);
     mocks.memberClient.mockResolvedValue({ setBackupReserve: mocks.command, getEnergySiteInfo: mocks.read });
+    mocks.read.mockResolvedValue({ backup_reserve_percent: hold.target_reserve });
     mocks.attempt.mockResolvedValue(true);
     mocks.release.mockResolvedValue(undefined);
     mocks.command.mockResolvedValue(undefined);
@@ -95,6 +97,14 @@ it('retains an active shared home with another usable member and verifies archiv
     expect(mocks.verifyArchive).toHaveBeenCalledExactlyOnceWith(['pond']);
 });
 
+it('leaves a manually changed reserve untouched when deleting an account', async () => {
+    mocks.read.mockResolvedValue({ backup_reserve_percent: 45 });
+    expect((await current()).ok).toBe(true);
+    expect(mocks.read.mock.calls.length).toBe(1);
+    expect(mocks.command.mock.calls.length).toBe(0);
+    expect(mocks.attempt.mock.calls.length).toBe(0);
+});
+
 it('keeps deletion pending after restore until readback clears, including a legacy retry', async () => {
     mocks.remove.mockResolvedValueOnce('awaiting_readback');
     const response = await legacy([]);
@@ -104,6 +114,7 @@ it('keeps deletion pending after restore until readback clears, including a lega
     expect(mocks.memberClient).toHaveBeenLastCalledWith('grove', 'fern');
     expect(mocks.connectionClient).not.toHaveBeenCalled();
     expect(mocks.command).toHaveBeenCalledWith('grove', 25);
+    expect(mocks.read.mock.invocationCallOrder[0]).toBeLessThan(mocks.attempt.mock.invocationCallOrder[0]);
     expect(mocks.attempt.mock.invocationCallOrder[0]).toBeLessThan(mocks.command.mock.invocationCallOrder[0]);
     expect(mocks.restored.mock.invocationCallOrder[0]).toBeLessThan(mocks.remove.mock.invocationCallOrder[0]);
     expect(mocks.repair).not.toHaveBeenCalled();
@@ -124,7 +135,7 @@ it('reconciles an uncertain command after membership rollback without issuing a 
     expect((await legacy([])).status).toBe(409);
     expect(mocks.remove).not.toHaveBeenCalled();
     expect(await current()).toEqual({ ok: true, archive: 'not_needed' });
-    expect(mocks.read).toHaveBeenCalledTimes(2);
+    expect(mocks.read).toHaveBeenCalledTimes(3);
     expect(mocks.command).toHaveBeenCalledTimes(1);
     expect(mocks.candidates).toHaveBeenCalledTimes(1);
     expect(mocks.release).toHaveBeenCalledTimes(3);
@@ -132,7 +143,7 @@ it('reconciles an uncertain command after membership rollback without issuing a 
 
 it('does not use the connection to command a shared home without eligible candidates', async () => {
     mocks.memberClient.mockResolvedValue(null);
-    mocks.connectionClient.mockResolvedValue({ setBackupReserve: mocks.command });
+    mocks.connectionClient.mockResolvedValue({ setBackupReserve: mocks.command, getEnergySiteInfo: mocks.read });
     mocks.candidates.mockResolvedValue([]);
     const response = await legacy([]);
     expect(response.status).toBe(409);

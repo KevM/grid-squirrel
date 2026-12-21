@@ -42,7 +42,7 @@ async function restoreSiteBatterySaver(siteId: string, userId: string, repo: Bat
     // read-only (commands denied) while the leaving member can still send commands.
     const client = (await createTeslaClientForSiteMember(siteId, userId)) ?? (await createSiteTeslaClient(siteId));
     if (!client) return { status: 'needs_reauth' };
-    return restoreBattery({ client, repo, siteId, actorUserId: userId, reason: 'manual' });
+    return restoreBattery({ client, repo, siteId, actorUserId: userId, reason: 'manual', accountDeletion: true });
 }
 
 /**

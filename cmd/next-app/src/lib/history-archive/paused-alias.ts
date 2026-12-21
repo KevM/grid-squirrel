@@ -62,3 +62,16 @@ export const LISTED_PAUSED_HARDWARE = `EXISTS (
       AND e.hardware_digest = sha256(convert_to(btrim(s.tesla_hardware_id), 'UTF8'))
       AND (listed.id = e.site_id OR sha256(convert_to(listed.id, 'UTF8')) = ANY(e.alias_digests))
 )`;
+
+// Both membership modes must keep the original restoration path when a listed
+// replacement may refer to a held home. Uses Site s, SiteMember m and listed IDs $2.
+export const LISTED_HOLD_REPLACEMENT = `EXISTS (
+    SELECT 1 FROM "BatteryHold" h
+    JOIN "Site" other ON other.id <> s.id
+      AND (other.tesla_hardware_id = s.tesla_hardware_id
+           OR NOT COALESCE(other.tesla_hardware_id ~ '[^[:space:]]', false)
+           OR NOT COALESCE(s.tesla_hardware_id ~ '[^[:space:]]', false))
+    JOIN "SiteMember" replacement ON replacement.site_id = other.id AND replacement.user_id = m.user_id
+    WHERE h.site_id = s.id AND h.status = 'active'
+      AND replacement.tesla_energy_site_id = ANY($2::text[])
+)`;

@@ -84,6 +84,7 @@ describe.skipIf(!safeActivityTestSocket)('emergency rehearsal', () => {
     await sql(`
       CREATE TABLE "User" (id text PRIMARY KEY);
       CREATE TABLE "Site" (id text PRIMARY KEY, tesla_hardware_id text);
+      CREATE TABLE "SiteMember" (site_id text, user_id text, access_suspended_at timestamptz);
       CREATE TABLE "EnergyDayArchive" (status text);
       CREATE TABLE "BatteryHoldStartClaim" (claim_key text PRIMARY KEY, owner uuid, expires_at timestamptz);
       INSERT INTO "Site" VALUES ('home', 'unit');

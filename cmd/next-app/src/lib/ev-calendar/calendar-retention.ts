@@ -36,11 +36,7 @@ export async function runCalendarRetention(db = pool, clock = () => Date.now()) 
     }
     // These can outlive the last subscription. Neither requires an energy deduction.
     const [returns, legacy] = await Promise.allSettled([
-        db.query(`WITH expired AS (DELETE FROM "SiteCalendarReturn" WHERE available_at <= $1)
-            UPDATE "SiteLoadProfile" p SET vehicle_unavailable_until = (
-                SELECT min(available_at) FROM "SiteCalendarReturn" r
-                WHERE r.site_id = p.site_id AND r.vehicle_job_id = p.id AND r.available_at > $1
-            ) WHERE p.vehicle_unavailable_until <= $1`, [now]),
+        clearExpiredReturns(db, now),
         db.query(`DELETE FROM "SiteProcessedCalendarTrip" WHERE ctid IN
             (SELECT ctid FROM "SiteProcessedCalendarTrip" LIMIT 1000)`),
     ]);
@@ -51,4 +47,32 @@ export async function runCalendarRetention(db = pool, clock = () => Date.now()) 
         clearedReturns: returns.status === 'fulfilled' ? returns.value.rowCount : 0,
         legacyRemoved: legacy.status === 'fulfilled' ? legacy.value.rowCount : 0,
     };
+}
+
+// A writer can commit a new return while the old deadline is due. Lock first,
+// then read returns in a fresh statement snapshot. Busy cars remain due.
+async function clearExpiredReturns(db: typeof pool, now: Date) {
+    const client = await db.connect();
+    try {
+        await client.query('BEGIN');
+        const due = await client.query(`SELECT id, site_id FROM "SiteLoadProfile"
+            WHERE vehicle_unavailable_until <= $1 FOR UPDATE SKIP LOCKED`, [now]);
+        // Pruning may hold the return while waiting for its car. Never wait back.
+        // Include skipped expired rows in min() so their deadline stays due.
+        await client.query(`DELETE FROM "SiteCalendarReturn" WHERE ctid IN (
+            SELECT ctid FROM "SiteCalendarReturn" WHERE available_at <= $1 FOR UPDATE SKIP LOCKED
+        )`, [now]);
+        const result = await client.query(`UPDATE "SiteLoadProfile" p SET vehicle_unavailable_until = (
+                SELECT min(available_at) FROM "SiteCalendarReturn" r
+                WHERE r.site_id = p.site_id AND r.vehicle_job_id = p.id
+            ) FROM jsonb_to_recordset($1::jsonb) AS due(site_id text, id text)
+            WHERE p.site_id = due.site_id AND p.id = due.id`, [JSON.stringify(due.rows)]);
+        await client.query('COMMIT');
+        return result;
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
 }
