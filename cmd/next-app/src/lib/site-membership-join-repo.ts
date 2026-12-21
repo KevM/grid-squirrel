@@ -63,9 +63,11 @@ export class SiteMembershipJoinRepo {
                     ${LISTED_PAUSED_HARDWARE} AS listed_alias, m.access_suspended_at IS NOT NULL AS suspended,
                     EXISTS (
                         SELECT 1 FROM "BatteryHold" h
-                        JOIN "Site" other ON other.tesla_hardware_id = s.tesla_hardware_id AND other.id <> s.id
+                        JOIN "Site" other ON other.id <> s.id
+                          AND (other.tesla_hardware_id = s.tesla_hardware_id
+                               OR NOT COALESCE(s.tesla_hardware_id ~ '[^[:space:]]', false))
                         JOIN "SiteMember" replacement ON replacement.site_id = other.id AND replacement.user_id = m.user_id
-                        WHERE h.site_id = s.id AND h.status = 'active' AND s.tesla_hardware_id ~ '[^[:space:]]'
+                        WHERE h.site_id = s.id AND h.status = 'active'
                           AND replacement.tesla_energy_site_id = ANY($2::text[])
                     ) AS held_replacement,
                     NOT COALESCE(s.tesla_hardware_id ~ '[^[:space:]]', false) AS missing_hardware

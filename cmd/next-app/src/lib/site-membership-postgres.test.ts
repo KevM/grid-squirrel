@@ -96,6 +96,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       '20261220183006_archive_erasure_evidence.sql', '20261220200006_pause_reconnection_during_archive_erasure.sql',
       '20261220201229_pause_archive_hardware_reconnection.sql', '20261220201755_guard_archive_aliases_and_orphan_purge.sql',
       '20261220202550_guard_learned_archive_aliases.sql',
+      '20261220224234_protect_battery_start_identity.sql',
     ]) await local.database.query(await readFile(`db-migrations/${file}`, 'utf8'));
     backfill = (await local.database.query(`SELECT s.tesla_hardware_id, s.tesla_connection_user_id,
       m.tesla_energy_site_id FROM "Site" s JOIN "SiteMember" m ON m.site_id=s.id WHERE s.id='s1'`)).rows[0];
@@ -511,12 +512,13 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
-  it('preserves the original hold and denies ordinary access when an incomplete replacement later identifies the same hardware', async () => {
+  it.each([true, false])('preserves the original hold across late identification (original hardware known %s)', async known => {
     const db = local.database;
     const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
     await db.query(`CREATE TABLE "Tariff" (site_id text, is_current boolean);
       UPDATE "SiteMember" SET tesla_energy_site_id='20' WHERE site_id='s1'`);
     try {
+      if (!known) await db.query(`UPDATE "Site" SET tesla_hardware_id=NULL WHERE id='s1'`);
       const repo = new BatteryHoldRepo();
       const hold = await repo.createHold({ siteId: 's1', originalReserve: 20, targetReserve: 100,
         parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
@@ -533,7 +535,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       await login(4000);
       expect((await new SiteRepo().getSiteIdsForTeslaIds(['20'])).length).toBe(0);
       expect((await repo.getRestoreCandidates(hold.id)).includes('u1')).toBe(true);
-      expect((await repo.getActiveHoldForClaim('hardware-1'))?.id === hold.id).toBe(true);
+      expect((await repo.getActiveHoldForClaim(known ? 'hardware-1' : 'site:s1'))?.id === hold.id).toBe(true);
       expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='s1' AND user_id='u1'`)).rowCount).toBe(1);
     } finally {
       await db.query('DROP TABLE "Tariff"');
@@ -984,6 +986,34 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       await reconcileDueMemberships(farFuture());
       expect(synced()).toEqual(['z-healthy']);
     });
+  });
+
+  it('keeps a fallback start visible to deletion and competing starts while learning hardware', async () => {
+    const db = local.database;
+    const { lockBatterySaverSites, ActiveBatterySaverError } = await import('./battery-saver-guard');
+    await db.query(`UPDATE "Site" SET tesla_hardware_id=NULL WHERE id='s1'`);
+    const key = await repo.getStartClaimKey('s1');
+    const owner = randomUUID();
+    expect(await repo.claimStart(key, owner)).toBe(true);
+    const deletion = await db.connect();
+    try {
+      const learn = () => new SiteMembershipJoinRepo().recordMissingHardware('s1', 'u1', 's1', 'learned');
+      const blocked = await learn().then(() => false, error => error.code === '40001');
+      await deletion.query('BEGIN');
+      const guarded = await lockBatterySaverSites(deletion, 'u1', ['s1']).then(() => false,
+        error => error instanceof ActiveBatterySaverError);
+      await deletion.query('ROLLBACK');
+      expect(guarded).toBe(true);
+      expect(blocked).toBe(true);
+      expect(await repo.claimStart(await repo.getStartClaimKey('s1'), randomUUID())).toBe(false);
+      await repo.releaseStart(key, owner);
+      await learn();
+      expect((await repo.getStartClaimKey('s1')) === 'learned').toBe(true);
+      expect(await repo.claimStart(key, randomUUID())).toBe(false);
+    } finally {
+      await deletion.query('ROLLBACK');
+      deletion.release();
+    }
   });
 
   it('lets only one worker claim hardware shared by duplicate rows', async () => {

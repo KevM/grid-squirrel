@@ -172,7 +172,8 @@ export class BatteryHoldRepo {
       )
       INSERT INTO "BatteryHoldStartClaim" (claim_key, owner, expires_at)
       SELECT $1, $2::uuid, clock_timestamp() + $3::int * interval '1 millisecond'
-      FROM (SELECT count(*) FROM site_locks) AS locked
+      FROM (SELECT count(*) AS n FROM site_locks) AS locked
+      WHERE locked.n > 0 -- discovery may have replaced the fallback key before we acquired the lock
       ON CONFLICT (claim_key) DO UPDATE
       SET owner = EXCLUDED.owner, expires_at = EXCLUDED.expires_at
       WHERE "BatteryHoldStartClaim".expires_at <= clock_timestamp()
