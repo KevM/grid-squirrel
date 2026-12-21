@@ -11,6 +11,7 @@ on:
       - 'cmd/ios-app/Packages/PWUsageCore/Sources/**'
       - '!.github/workflows/ios.yml'
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - '**'
       - '!cmd/ios-app/**'
@@ -25,11 +26,13 @@ permissions:
 # Cancel obsolete PR checks without interrupting production migrations/deploys.
 # Non-PR runs have independent groups, so queued production runs also survive.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  # Unrelated label events must never cancel the PR's active checks.
+  group: ${{ github.workflow }}-${{ github.event.action == 'labeled' && github.event.label.name != 'preview' && github.run_id || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scope:
+    if: github.event.action != 'labeled' || github.event.label.name == 'preview'
     name: Classify Changes and Prepare Wasm
     runs-on: ubuntu-latest
     outputs:
@@ -225,7 +228,7 @@ jobs:
 
   test:
     name: Run Tests
-    if: always()
+    if: always() && needs.scope.result != 'skipped'
     needs: [scope, lint, test-suite, postgres-tests]
     runs-on: ubuntu-latest
     steps:
@@ -384,7 +387,9 @@ jobs:
 
   check-db-changes:
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: |
+      (github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview')) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
     outputs:
       migrations: ${{ steps.filter.outputs.migrations }}
       dev_copy: ${{ steps.filter.outputs.dev_copy }}
@@ -577,15 +582,20 @@ jobs:
     name: Deploy to Vercel (Preview)
     needs: [test, build, verify-db, check-db-changes, scope]
     if: |
-      github.event_name == 'pull_request' && 
+      github.event_name == 'pull_request' &&
+      contains(github.event.pull_request.labels.*.name, 'preview') &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      always() && 
-      needs.test.result == 'success' && 
-      needs.build.result == 'success' && 
+      !cancelled() &&
+      needs.test.result == 'success' &&
+      needs.build.result == 'success' &&
       needs.check-db-changes.outputs.web == 'true' &&
       needs.check-db-changes.result == 'success' &&
       (needs.verify-db.result == 'success' || needs.verify-db.result == 'skipped')
+    # Both beta hostnames move together. Don't interrupt another PR mid-update.
+    concurrency:
+      group: vercel-preview-beta
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -598,7 +608,20 @@ jobs:
         with:
           node-version: '24'
       - run: test -s cmd/next-app/wasm/pwusage-core.wasm
+      # The event payload can be stale after checks, queueing, or a manual rerun.
+      - name: Check preview is still requested for this commit
+        id: request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          requested=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
+            jq -r '.state == "open" and .head.sha == env.HEAD_SHA and any(.labels[]; (.name | ascii_downcase) == "preview")')
+          echo "requested=$requested" >> "$GITHUB_OUTPUT"
       - name: Deploy to Vercel
+        if: steps.request.outputs.requested == 'true'
         id: deploy_preview
         uses: amondnet/vercel-action@de09aeac2ace6599ec9b11ef87558759a496bac4 # v42.3.0
         with:
@@ -615,6 +638,7 @@ jobs:
       # both to the last compatible preview before resuming the rehearsal. Never
       # auto-revert here, as a newer PR may already own the aliases.
       - name: Assign and verify both beta hostnames
+        if: steps.request.outputs.requested == 'true'
         env:
           DEPLOYMENT_URL: ${{ steps.deploy_preview.outputs.preview-url }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
