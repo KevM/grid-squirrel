@@ -377,6 +377,24 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await seedAccount('leaving', 'site-a');
       await seedAccount('staying', 'site-b');
       await local.database.query(`UPDATE "SiteMember" SET tesla_energy_site_id='reinvite' WHERE site_id='site-a'`);
+      const review = new AccountDeletionRepo();
+      for (const shared of [true, false]) {
+        vi.stubEnv('SITE_MEMBERSHIP_ENABLED', String(shared));
+        try {
+          const visible = async () => (await review.getSitesForDeletion('leaving', 'customer')).length;
+          expect(await visible()).toBe(1);
+          await local.database.query(`INSERT INTO "ArchiveErasure" (site_id,key_prefix,objects) VALUES ('site-a','','[]')`);
+          expect(await visible()).toBe(0);
+          await local.database.query(`UPDATE "SiteMember" SET access_suspended_at=now() WHERE site_id='site-a';
+            DELETE FROM "ArchiveErasure" WHERE site_id='site-a'`);
+          expect(await visible()).toBe(0);
+          expect((await review.getSitesForDeletion('leaving')).length).toBe(1);
+          await local.database.query(`UPDATE "SiteMember" SET access_suspended_at=NULL WHERE site_id='site-a'`);
+          expect(await visible()).toBe(1);
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      }
       const confirmed = order === 'archive_first';
       await local.database.query(`UPDATE "User" SET email = 'legacy@example.test',
         email_verified_at = CASE WHEN $1 THEN now() END, tesla_email = 'fallback@example.test' WHERE id = 'leaving'`, [confirmed]);

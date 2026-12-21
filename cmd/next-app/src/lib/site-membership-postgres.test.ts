@@ -278,6 +278,27 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
+  it('records a paused omission even when a sibling hardware lookup fails', async () => {
+    const db = local.database;
+    const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
+    try {
+      await db.query(`UPDATE "SiteMember" SET tesla_energy_site_id='20' WHERE site_id='s1';
+        INSERT INTO "Site" (id,user_id) VALUES ('12','u1');
+        INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id) VALUES ('12','u1','12');
+        INSERT INTO "ArchiveErasure" (site_id,key_prefix,objects) VALUES ('s1','','[]')`);
+      const service = new SiteMembershipService({ getEnergySiteInfo: async () => { throw new Error('unavailable'); } },
+        { ensureSite: async () => undefined });
+      const failed = await service.syncLogin('u1', [{ energy_site_id: 12 } as FleetProduct],
+        new Date(Date.now() + 1000)).then(() => false, () => true);
+      expect(failed).toBe(true);
+      await db.query('TRUNCATE "ArchiveErasure"');
+      expect((await new SiteRepo().getSiteIdsForTeslaIds(['20'])).length).toBe(0);
+      expect((await new SiteRepo().getSiteIdsForTeslaIds(['12'])).length).toBe(1);
+    } finally {
+      await db.query('TRUNCATE "ArchiveErasure"');
+    }
+  });
+
   it.each(['legacy', 'shared'])('keeps a missing member suspended after verification in %s mode', async mode => {
     const db = local.database;
     const sites = new SiteRepo();

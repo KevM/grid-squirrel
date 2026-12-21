@@ -7,7 +7,7 @@ export async function sharedHome(siteId: string, memberId: string) {
         pool.query<MemberIdentity>(`
             SELECT u.display_name AS name, COALESCE(u.email, u.tesla_email) AS email
             FROM "SiteMember" m JOIN "User" u ON m.user_id = u.id AND u.is_active
-            WHERE m.site_id = $1 AND m.user_id <> $2 ORDER BY m.joined_at, u.id`, params),
+            WHERE m.site_id = $1 AND m.user_id <> $2 AND m.access_suspended_at IS NULL ORDER BY m.joined_at, u.id`, params),
         sharedIntegrations(siteId, memberId),
         pool.query<{ departure: Date; vehicle: string; energy: number | null }>(`
             SELECT t.depart_at AS departure, j.name AS vehicle, t.estimated_wall_kwh AS energy
@@ -16,7 +16,7 @@ export async function sharedHome(siteId: string, memberId: string) {
             JOIN "SiteMember" m ON m.site_id = s.site_id AND m.user_id = s.created_by_user_id
             JOIN "User" u ON u.id = m.user_id AND u.is_active
             JOIN "SiteLoadProfile" j ON j.site_id = t.site_id AND j.id = t.vehicle_job_id
-            WHERE t.site_id = $1 AND s.created_by_user_id <> $2 AND t.end_at > now()
+            WHERE m.access_suspended_at IS NULL AND t.site_id = $1 AND s.created_by_user_id <> $2 AND t.end_at > now()
               AND t.depart_at > now() AND t.distance_miles IS NOT NULL AND NOT t.excluded AND t.skip_reason IS NULL
             ORDER BY t.depart_at`, params),
     ]);
@@ -36,7 +36,7 @@ export async function sharedIntegrations(siteId: string, memberId: string) {
             WITH active_members AS (
                 SELECT m.user_id, u.session_version FROM "SiteMember" m
                 JOIN "User" u ON u.id = m.user_id AND u.is_active
-                WHERE m.site_id = $1 AND m.user_id <> $2
+                WHERE m.site_id = $1 AND m.user_id <> $2 AND m.access_suspended_at IS NULL
             )
             SELECT 'Calendar' AS label FROM "SiteCalendarSubscription" s
             JOIN active_members a ON a.user_id = s.created_by_user_id WHERE s.site_id = $1

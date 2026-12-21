@@ -119,6 +119,6 @@ describe('/account-delete', () => {
 
     it('explains an account with no sites', async () => {
         mocks.getSites.mockResolvedValue([]);
-        expect(await render()).toContain('No sites are linked to this account');
+        expect(await render()).toContain('No homes are currently visible to this account');
     });
 });

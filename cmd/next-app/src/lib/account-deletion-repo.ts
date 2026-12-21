@@ -1,3 +1,4 @@
+import { userSitesPredicate } from './site-repo';
 import { recordErasure, transferTombstones } from './history-archive/erasure';
 import { memberLabel, type MemberIdentity } from './member-identity';
 import { isSafeDeletionSelection } from '@/lib/account-deletion-request';
@@ -28,7 +29,7 @@ export class AccountDeletionRepo {
      * whether another usable member could restore Battery Saver, and the active
      * Battery Saver original reserve if any.
      */
-    async getSitesForDeletion(userId: string): Promise<SiteDeletionOverview[]> {
+    async getSitesForDeletion(userId: string, view: 'internal' | 'customer' = 'internal'): Promise<SiteDeletionOverview[]> {
         const { rows } = await pool.query<{
             id: string;
             name: string;
@@ -43,7 +44,7 @@ export class AccountDeletionRepo {
                 ARRAY(
                     SELECT jsonb_build_object('name', u.display_name, 'email', COALESCE(u.email, u.tesla_email))
                     FROM "SiteMember" m JOIN "User" u ON u.id = m.user_id
-                    WHERE m.site_id = s.id AND m.user_id <> $1
+                    WHERE m.site_id = s.id AND m.user_id <> $1 AND m.access_suspended_at IS NULL AND u.is_active
                     ORDER BY m.joined_at, u.id
                 ) AS other_members,
                 h.original_reserve
@@ -58,6 +59,7 @@ export class AccountDeletionRepo {
                 UNION
                 SELECT id FROM "Site" WHERE user_id = $1
             )
+            ${view === 'customer' ? `AND s.id IN (SELECT id FROM "Site" WHERE ${userSitesPredicate()})` : ''}
             ORDER BY s.id
         `, [userId]);
 
