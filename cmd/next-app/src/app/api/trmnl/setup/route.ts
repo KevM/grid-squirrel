@@ -1,4 +1,4 @@
-import { logEvent } from '@/lib/observability';
+import { errorFields, logEvent } from '@/lib/observability';
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
 import { TrmnlService } from '@/lib/trmnl-service';
@@ -102,8 +102,8 @@ export async function POST(request: Request) {
             try {
                 const me = await service.fetchMe(accessToken);
                 providerUuid = me.uuid || null;
-            } catch {
-                logEvent('warn', 'trmnl.setup.lookup-failed');
+            } catch (error) {
+                logEvent('warn', 'trmnl.setup.lookup-failed', errorFields(error));
             }
         }
 
@@ -132,7 +132,7 @@ export async function POST(request: Request) {
 
             // FALLBACK: Loose Linking
             // We save a "Pending" record with NO IDs, just the Site ID and Token.
-            logEvent('info', 'trmnl.setup.pending');
+            logEvent('warn', 'trmnl.setup.pending');
             await service.createInstallation(site_id, null, null, defaultInstallationJson, accessToken, installer.id);
             return NextResponse.json({ success: true, status: 'pending_loose' });
         }
@@ -173,8 +173,8 @@ export async function POST(request: Request) {
         }
 
         return NextResponse.json({ success: true });
-        } catch {
-            logEvent('error', 'trmnl.setup.failed');
+        } catch (error) {
+            logEvent('error', 'trmnl.setup.failed', errorFields(error));
             return NextResponse.json({ error: 'Unable to set up TRMNL.' }, { status: 500 });
         }
     });

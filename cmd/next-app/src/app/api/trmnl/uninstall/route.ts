@@ -1,3 +1,4 @@
+import { errorFields, logEvent } from '@/lib/observability';
 import { NextResponse } from 'next/server';
 import { TrmnlService } from '@/lib/trmnl-service';
 import { verifyTrmnlRequestAuth } from '@/lib/trmnl-auth';
@@ -22,6 +23,7 @@ export async function POST(request: Request) {
         // Verify Bearer Token
         const authHeader = request.headers.get('Authorization');
         if (!authHeader || !authHeader.startsWith('Bearer ')) {
+            logEvent('warn', 'trmnl.uninstall.unauthorized');
             return NextResponse.json({ error: 'Unauthorized: Missing Bearer token' }, { status: 401 });
         }
 
@@ -29,6 +31,7 @@ export async function POST(request: Request) {
         const isAuthorized = await verifyTrmnlRequestAuth(token, user_uuid, installation);
 
         if (!isAuthorized) {
+            logEvent('warn', 'trmnl.uninstall.unauthorized');
             return NextResponse.json({ error: 'Unauthorized: Invalid token' }, { status: 401 });
         }
 
@@ -36,7 +39,8 @@ export async function POST(request: Request) {
         await service.deleteInstallation(user_uuid);
 
         return NextResponse.json({ success: true });
-    } catch {
+    } catch (error) {
+        logEvent('error', 'trmnl.uninstall.failed', errorFields(error));
         return NextResponse.json({ error: 'Could not uninstall the display.' }, { status: 500 });
     }
 }

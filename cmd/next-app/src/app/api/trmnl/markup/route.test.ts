@@ -297,7 +297,18 @@ describe('/api/trmnl/markup', () => {
         mocks.updateCarouselIndex.mockRejectedValueOnce(new Error('private-fixture'));
         await mocks.after.mock.calls[0][0]();
         expect(mocks.updateCarouselIndex.mock.calls.length).toBe(1);
-        expect(mocks.logEvent.mock.calls.some(args => args.length === 2 && args[1] === 'trmnl.markup.carousel-failed')).toBe(true);
+        expect(mocks.logEvent.mock.calls.some(args => args[1] === 'trmnl.markup.carousel-failed'
+            && JSON.stringify(args[2]) === JSON.stringify({ errorName: 'Error' }))).toBe(true);
+    });
+
+    it('handles rejected setup QR generation without exposing the exception', async () => {
+        mocks.findByUuidWithSite.mockResolvedValueOnce(null);
+        mocks.toDataURL.mockRejectedValueOnce(new Error('private-fixture'));
+        const res = await GET(new Request('http://localhost/api/trmnl/markup?uuid=fixture'));
+        expect(res.status).toBe(500);
+        expect((await res.json()).error === 'Unable to render TRMNL.').toBe(true);
+        expect(mocks.logEvent.mock.calls.some(args => args[1] === 'trmnl.markup.failed'
+            && JSON.stringify(args[2]) === JSON.stringify({ errorName: 'Error' }))).toBe(true);
     });
 
     it('keeps lookup failures out of markup responses and logs', async () => {
@@ -305,7 +316,8 @@ describe('/api/trmnl/markup', () => {
         const res = await GET(new Request('http://localhost/api/trmnl/markup?uuid=fixture'));
         expect(res.status).toBe(500);
         expect((await res.text()).includes('private-fixture')).toBe(false);
-        expect(mocks.logEvent.mock.calls.some(args => args.length === 2 && args[1] === 'trmnl.markup.failed')).toBe(true);
+        expect(mocks.logEvent.mock.calls.some(args => args[1] === 'trmnl.markup.failed'
+            && JSON.stringify(args[2]) === JSON.stringify({ errorName: 'Error' }))).toBe(true);
     });
 
     it('rejects a device poll whose bearer token does not match the installation', async () => {

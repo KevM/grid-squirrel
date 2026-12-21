@@ -1,6 +1,6 @@
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { isRefreshLeaseActive, requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
-import { accountFingerprint, logEvent, observeRoute, setLogContext } from '@/lib/observability';
+import { accountFingerprint, errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import {readBillingAvailability} from '@/lib/billing-availability';
 import { after, NextResponse } from 'next/server';
@@ -72,7 +72,7 @@ async function handleGET(request: Request) {
             const result = await trmnlInstallationRepo.findByUuidWithSite(uuid, { includeTokens: true });
             if (!result) {
                 logEvent('info', 'trmnl.markup.setup-required');
-                return getQrResponse(request, uuid, null, 'Setup Required', 'Scan to Configure');
+                return await getQrResponse(request, uuid, null, 'Setup Required', 'Scan to Configure');
             }
 
             installation = result.installation;
@@ -86,13 +86,13 @@ async function handleGET(request: Request) {
 
             if (!isAuthorized) {
                 logEvent('warn', 'trmnl.markup.unauthorized');
-                return getQrResponse(request, uuid, null, 'Plugin Auth Failed', 'Scan to Re-link');
+                return await getQrResponse(request, uuid, null, 'Plugin Auth Failed', 'Scan to Re-link');
             }
 
             // Screens stay paused until the installing account confirms its email (accounts switch on only).
             if (accountsSignInEnabled() && result.installerEmailVerified === false) {
                 logEvent('info', 'trmnl.markup.email-paused', { installation: accountFingerprint(String(installation.id)) });
-                return getQrResponse(request, uuid, null, 'Confirm your email', 'Scan to confirm', '/account');
+                return await getQrResponse(request, uuid, null, 'Confirm your email', 'Scan to confirm', '/account');
             }
 
             const screens = extractTrmnlComponentScreens(installation.json);
@@ -108,8 +108,8 @@ async function handleGET(request: Request) {
                     after(async () => {
                         try {
                             await trmnlInstallationRepo.updateCarouselIndex(installationId, nextIndex);
-                        } catch {
-                            logEvent('warn', 'trmnl.markup.carousel-failed');
+                        } catch (error) {
+                            logEvent('warn', 'trmnl.markup.carousel-failed', errorFields(error));
                         }
                     });
                 }
@@ -186,8 +186,8 @@ async function handleGET(request: Request) {
             typeof siteRepo.getLiveRefreshState === 'function' ? siteRepo.getLiveRefreshState(site!.id) : Promise.resolve(undefined),
             componentConfig.showEnergyChart
                 ? getSolarForecastForSite(site, { now, allowBlockingRefresh: false, scheduleBackground: after })
-                    .catch(() => {
-                        logEvent('warn', 'trmnl.solar-forecast-failed');
+                    .catch((error: unknown) => {
+                        logEvent('warn', 'trmnl.solar-forecast-failed', errorFields(error));
                         return { status: 'none' as const };
                     })
                 : undefined,
@@ -251,8 +251,8 @@ async function handleGET(request: Request) {
                         refreshTodayData(siteId, { minIntervalMs: TESLA_REFRESH_MIN_INTERVAL_MS, timeoutMs: 8000 }),
                         refreshLiveStatus(siteId, { cacheTtlMs: TESLA_REFRESH_MIN_INTERVAL_MS, timeoutMs: 3000 }),
                     ]);
-                } catch {
-                    logEvent('error', 'trmnl.background-refresh.failed');
+                } catch (error) {
+                    logEvent('error', 'trmnl.background-refresh.failed', errorFields(error));
                 }
             });
         } else if (hasCachedLiveStatus) {
@@ -447,8 +447,8 @@ async function handleGET(request: Request) {
         return response;
 
 
-        } catch {
-            logEvent('error', 'trmnl.markup.failed');
+        } catch (error) {
+            logEvent('error', 'trmnl.markup.failed', errorFields(error));
             return NextResponse.json({ error: 'Unable to render TRMNL.' }, { status: 500 });
         }
     });
