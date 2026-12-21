@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 
 it('lists only grants with an eligible administrator and customer', async () => {
-    await listGrants('home');
+    await listGrants('home', 'customer');
     expect(query.mock.calls[0][0].split('FROM')[0]).not.toMatch(/admin_id|customer_id|reason|\*/);
     expect(query.mock.calls[0][0]).toContain('ANY(a.roles)');
     expect(query.mock.calls[0][0]).toContain('c.is_active');
@@ -111,7 +111,7 @@ it('revokes first and retries failed end audits with the original end time', asy
     audit.mockRejectedValueOnce(new Error());
     expect((await DELETE(request({ grantId }, 'DELETE'), ctx)).status).toBe(204);
     expect(query.mock.calls[0][0]).toContain('SET revoked_at');
-    expect(query.mock.calls[0][1]).toEqual(['home', grantId]);
+    expect(query.mock.calls[0][1]).toEqual(['home', grantId, 'customer']);
     await reconcileGrantEnds();
     expect(audit.mock.calls[1][0].occurredAt).toEqual(ended.endedAt);
     expect(query.mock.calls[3][0]).toContain('end_recorded = true');
