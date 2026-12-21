@@ -52,10 +52,12 @@ the administrator identity in other customers’ history.
    Verify the application role can execute `public.purge_support_audits()`.
    Rehearse shared and sole deletion, revocation, late inserts and replay on
    disposable data. Never restore identified rows to roll back.
-3. The existing daily production user check deletes eligible rows and dependent
-   views in one statement. Eligibility begins at 89 elapsed days (2,136 hours),
-   including equality. The daily run has a 24-hour window before the 90-day
-   limit. A late or missed run can still breach the limit. Investigate missed
+3. The daily user check at 08:21 UTC and the independent purge-only job
+   at 20:21 UTC delete eligible rows and dependent views in one statement.
+   Eligibility begins at 89 elapsed days (2,136 hours), including equality.
+   Verify both schedules and a successful response from the purge-only route
+   after deployment. The second run leaves room for scheduler delays before
+   the 90-day limit. A missed run can consume that margin. Investigate missed
    runs immediately. The next successful run flags overdue rows before removal
    with `support-access.purge.overdue` without logging identifiers.
 4. Check existing logs for `support-access.purge.failed` and verify the count of
