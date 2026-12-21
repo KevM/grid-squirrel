@@ -499,6 +499,9 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
         INSERT INTO "ArchiveErasure" (site_id, hardware_digest) VALUES ('old', sha256(convert_to('matched','UTF8')))`);
       expect((await claim()).length).toBe(0);
       await local.database.query('UPDATE "ArchiveErasure" SET verified_at=now(), hardware_digest=NULL');
+      await local.database.query(`INSERT INTO "SiteMember" (site_id,user_id,access_suspended_at) VALUES ('s1','u1',now())`);
+      expect((await claim()).length).toBe(0);
+      await local.database.query('DELETE FROM "SiteMember"');
       expect((await claim()).map(row => row.id)).toEqual([id]);
     });
 

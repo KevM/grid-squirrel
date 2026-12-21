@@ -34,6 +34,7 @@ export async function startGrant(siteId: string, customerId: string, adminId: st
         SELECT m.site_id, m.user_id, a.id, $4 FROM "SiteMember" m
         JOIN "User" a ON a.id = $3 AND a.is_active AND 'admin' = ANY(a.roles)
         WHERE m.site_id = $1 AND m.user_id = $2 AND m.user_id <> a.id AND m.access_suspended_at IS NULL
+          AND m.site_id NOT IN (${PAUSED_SITE_IDS})
         RETURNING ${columns}`, [siteId, customerId, adminId, reason]);
     if (!grant) return null;
     const discardPending = () => pool.query('DELETE FROM "SupportAccessGrant" WHERE id = $1 AND NOT started', [grant.grantId]);

@@ -110,7 +110,7 @@ export class AccountDeletionRepo {
                           AND h.restored_at >= now() - interval '24 hours'
                           AND EXISTS (
                             SELECT 1 FROM "SiteMember" m JOIN "User" u ON u.id = m.user_id
-                            WHERE m.site_id = h.site_id AND u.is_active = true
+                            WHERE m.site_id = h.site_id AND m.access_suspended_at IS NULL AND u.is_active = true
                               AND NULLIF(u.refresh_token, '') IS NOT NULL
                               AND u.auth_status IS DISTINCT FROM 'revoked'
                               AND u.tesla_refresh_state IS DISTINCT FROM 'uncertain'

@@ -51,7 +51,7 @@ export class TrmnlInstallationRepo {
             INNER JOIN "User" u ON u.id = t.installed_by_user_id AND u.is_active = true
             ${siteMembershipEnabled()
                 ? 'INNER JOIN "SiteMember" sm ON sm.site_id = t.site_id AND sm.user_id = u.id AND sm.access_suspended_at IS NULL'
-                : 'AND s.user_id = u.id'}
+                : 'AND s.user_id = u.id AND NOT EXISTS (SELECT 1 FROM "SiteMember" blocked WHERE blocked.site_id = t.site_id AND blocked.user_id = u.id AND blocked.access_suspended_at IS NOT NULL)'}
             WHERE t.uuid = $1 AND t.site_id NOT IN (${PAUSED_SITE_IDS})
         `, [uuid]);
         const row = rows[0] as (TrmnlInstallation & { installer_email_verified?: boolean; installer_found?: boolean }) | undefined;

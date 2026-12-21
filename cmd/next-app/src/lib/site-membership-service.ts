@@ -33,6 +33,7 @@ export class SiteMembershipService {
         const siteIds = new Set<string>();
 
         let uncertainReplacement = false;
+        let pausedReplacement = false;
         for (const teslaId of listedIds) {
             let importing = false;
             try {
@@ -60,10 +61,12 @@ export class SiteMembershipService {
                 } else {
                     const productInfo = await this.lookupAvailableProduct(this.client, teslaId, () => { uncertainReplacement = true; });
                     if (!productInfo) {
+                        pausedReplacement = true;
                         onPaused?.();
                         continue;
                     }
                     const { info, hardwareId } = productInfo;
+                    if (!hardwareId) uncertainReplacement = true;
                     if (!hardwareId) logEvent('warn', 'site.member.hardware-missing', { teslaId });
                     const result = await this.resolveProduct(userId, teslaId, info, hardwareId, fetchedAt);
                     siteId = result.siteId;
@@ -77,6 +80,7 @@ export class SiteMembershipService {
                 siteIds.add(siteId);
             } catch (error) {
                 if (!isArchiveErasurePending(error)) throw error;
+                uncertainReplacement = true;
                 if (importing) await this.sites.removePausedPlaceholder(teslaId, userId, fetchedAt);
                 onPaused?.();
             }
@@ -92,7 +96,7 @@ export class SiteMembershipService {
             }
             if (member.suspended && siteIds.delete(member.site_id)) onPaused?.();
             if (!listedIds.has(member.tesla_energy_site_id)) {
-                if (uncertainReplacement) {
+                if (uncertainReplacement || (pausedReplacement && member.missing_hardware)) {
                     await this.sites.suspendMember(member.site_id, userId, member.tesla_energy_site_id, fetchedAt);
                     continue;
                 }
@@ -135,6 +139,7 @@ export class SiteMembershipService {
             const id = String(product.energy_site_id);
             if (mappedIds.has(id)) continue;
             const info = await this.lookupAvailableProduct(client, id, () => { uncertain = true; });
+            if (info && !info.hardwareId) uncertain = true;
             if (info?.hardwareId === hardwareId) return 'match';
         }
         return uncertain ? 'unknown' : 'absent';

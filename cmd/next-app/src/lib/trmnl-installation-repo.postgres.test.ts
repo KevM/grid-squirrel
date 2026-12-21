@@ -3,7 +3,8 @@ import { Pool } from 'pg';
 
 const { query, connect, getSite } = vi.hoisted(() => ({ query: vi.fn(), connect: vi.fn(), getSite: vi.fn() }));
 vi.mock('@/lib/db', () => ({ pool: { query, connect } }));
-vi.mock('@/lib/site-membership-flag', () => ({ siteMembershipEnabled: () => true }));
+const flags = vi.hoisted(() => ({ sharing: true }));
+vi.mock('@/lib/site-membership-flag', () => ({ siteMembershipEnabled: () => flags.sharing }));
 // Only the installation query is under test; the site lookup is stubbed.
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = getSite; } }));
 import { TrmnlInstallationRepo } from '@/lib/trmnl-installation-repo';
@@ -58,6 +59,21 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('TrmnlInstallationRepo
             [uuid, siteId, installedByUserId]);
     };
     const verifiedFor = async (uuid: string) => (await repo.findByUuidWithSite(uuid))?.installerEmailVerified;
+
+    it('keeps a suspended installer blocked across a sharing rollback', async () => {
+        await install('dev-1', 'site-1', 'installer-verified');
+        await pool.query(`UPDATE "Site" SET user_id='installer-verified' WHERE id='site-1';
+            UPDATE "SiteMember" SET access_suspended_at=now() WHERE site_id='site-1'`);
+        try {
+            expect(await verifiedFor('dev-1')).toBeUndefined();
+            flags.sharing = false;
+            expect(await verifiedFor('dev-1')).toBeUndefined();
+            await pool.query('UPDATE "SiteMember" SET access_suspended_at=NULL');
+            expect(await verifiedFor('dev-1')).toBe(true);
+        } finally {
+            flags.sharing = true;
+        }
+    });
 
     it('temporarily hides a matched home without removing the installation', async () => {
         await install('dev-1', 'site-1', 'installer-verified');
