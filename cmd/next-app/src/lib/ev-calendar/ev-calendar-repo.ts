@@ -6,7 +6,7 @@ import { calendarUrlContext } from './calendar-secret-backfill';
 import { locationHash } from './calendar-trips';
 import { normalizeCalendarUrl } from './ics-fetch';
 import { tripKey, type LatLng, type PlannedTrip, type TripSkipReason } from './trip-chainer';
-import type { ResolvedCarDrivingSettings } from '../smart-shift-jobs';
+import { drivingWallKwh, resolveCarDrivingSettings, type ResolvedCarDrivingSettings } from '../smart-shift-jobs';
 import {
     insertVehicleSocSnapshot,
     type VehicleSocSnapshot,
@@ -87,7 +87,7 @@ export interface CreateCalendarSubscriptionInput {
     label: string;
     taggedOnly?: boolean;
     maxRoundTripMiles?: number;
-    createdByUserId: string | null;
+    createdByUserId: string;
 }
 
 export interface UpdateCalendarSubscriptionInput {
@@ -359,28 +359,38 @@ export interface SiteForecastBasis {
     /** `${eventUidHash}:${vehicleJobId}` -> true (force chain) or false (force separate). */
     chainOverrides?: ReadonlyMap<string, boolean>;
     ignoredLocationHashes: ReadonlySet<string>;
+    ignoredBySubscription?: Map<string, Set<string>>;
     /** The site's calendars and their settings revision (`id:updated_at`, sorted). */
     calendars: string;
 }
 
 type Queryable = Pick<Pool, 'query'> | PoolClient;
 
-async function readForecastBasis(db: Queryable, siteId: string): Promise<SiteForecastBasis> {
+async function readForecastBasis(db: Queryable, siteId: string, memberId?: string): Promise<SiteForecastBasis> {
     // Sequential on purpose: lockForecastBasis passes a transaction client.
     const tripFlags = await db.query<{ event_uid_hash: string; vehicle_job_id: string; excluded: boolean; chain_override: boolean | null }>(
         `SELECT event_uid_hash, vehicle_job_id, excluded, chain_override
          FROM "SiteCalendarTripForecast"
-         WHERE site_id = $1 AND (excluded OR chain_override IS NOT NULL)`,
-        [siteId],
+         WHERE site_id = $1 AND ($2::text IS NULL OR subscription_id IN (
+             SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 AND created_by_user_id = $2
+         )) AND (excluded OR chain_override IS NOT NULL)`,
+        [siteId, memberId ?? null],
     );
-    const ignored = await db.query<{ normalized_location_hash: string }>(
-        'SELECT normalized_location_hash FROM "SiteIgnoredLocation" WHERE site_id = $1',
-        [siteId],
+    const ignored = await db.query<{ id: string; normalized_location_hash: string }>(
+        `SELECT s.id, i.normalized_location_hash FROM "SiteIgnoredLocation" i
+         JOIN "SiteCalendarSubscription" s USING (site_id, created_by_user_id) WHERE i.site_id = $1 AND ($2::text IS NULL OR s.created_by_user_id = $2)`,
+        [siteId, memberId ?? null],
     );
+    const ignoredBySubscription = new Map<string, Set<string>>();
+    for (const row of ignored.rows) {
+        const places = ignoredBySubscription.get(row.id) ?? new Set<string>();
+        places.add(row.normalized_location_hash);
+        ignoredBySubscription.set(row.id, places);
+    }
     const calendars = await db.query<{ revision: string }>(
         `SELECT id || ':' || to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS revision
-         FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id`,
-        [siteId],
+         FROM "SiteCalendarSubscription" WHERE site_id = $1 AND ($2::text IS NULL OR created_by_user_id = $2) ORDER BY id`,
+        [siteId, memberId ?? null],
     );
     const excludedKeys = new Set<string>();
     const chainOverrides = new Map<string, boolean>();
@@ -392,7 +402,8 @@ async function readForecastBasis(db: Queryable, siteId: string): Promise<SiteFor
     return {
         excludedKeys,
         chainOverrides,
-        ignoredLocationHashes: new Set(ignored.rows.map(r => r.normalized_location_hash)),
+        ignoredBySubscription,
+        ignoredLocationHashes: new Set(ignored.rows.map(r => r.id + ":" + r.normalized_location_hash)),
         calendars: calendars.rows.map(r => r.revision).join(','),
     };
 }
@@ -466,10 +477,13 @@ async function insertTrips(client: PoolClient, siteId: string, subscriptionId: s
 }
 
 export class EvCalendarRepo {
-    constructor(private readonly db: Pool = defaultPool, private readonly clock = () => new Date()) {}
+    constructor(private readonly db: Pool = defaultPool, private readonly clock = () => new Date(), private readonly memberId?: string) {}
 
     /** Validates and stores a new subscription; throws CalendarUrlError for an unusable link. */
     async createSubscription(siteId: string, input: CreateCalendarSubscriptionInput): Promise<CalendarSubscription> {
+        if (!this.memberId || this.memberId !== input.createdByUserId) {
+            throw new EvCalendarValidationError('Sign in to connect your calendar.');
+        }
         const url = normalizeCalendarUrl(input.url);
         const label = validateLabel(input.label, MAXIMUM_CALENDAR_LABEL_LENGTH, 'calendar name');
         const maxRoundTripMiles = validateMaxRoundTrip(input.maxRoundTripMiles ?? DEFAULT_MAX_ROUND_TRIP_MILES);
@@ -487,10 +501,41 @@ export class EvCalendarRepo {
 
     async listSubscriptions(siteId: string): Promise<CalendarSubscription[]> {
         const res = await this.db.query<RawSubscriptionRow>(
-            `SELECT ${SUBSCRIPTION_COLUMNS} FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY created_at, id`,
-            [siteId],
+            `SELECT ${SUBSCRIPTION_COLUMNS} FROM "SiteCalendarSubscription" WHERE site_id = $1 AND ($2::text IS NULL OR created_by_user_id = $2) ORDER BY created_at, id`,
+            [siteId, this.memberId ?? null],
         );
         return res.rows.map(mapSubscription);
+    }
+
+    /** Shared car edits invalidate every owner’s plan without opening any private feed. */
+    async invalidateCarForecasts(siteId: string, now: Date): Promise<void> {
+        await this.withSiteEditLock(siteId, async client => {
+            // Bump the basis to reject plans already in flight, and force a full owner refresh.
+            await client.query(`UPDATE "SiteCalendarSubscription"
+                SET last_parsed_at = NULL, last_status = 'pending', updated_at = clock_timestamp() WHERE site_id = $1`, [siteId]);
+            // Excluded routes must be replanned on restore. Active routes remain usable
+            // until each owner refreshes, including for deduction and return timing.
+            await client.query(`UPDATE "SiteCalendarTripForecast"
+                SET distance_miles = NULL, estimated_wall_kwh = NULL, return_wall_kwh = NULL, skip_reason = NULL
+                WHERE site_id = $1 AND end_at > $2 AND excluded`, [siteId, now]);
+            const cars = await client.query<{ id: string; car_settings: Parameters<typeof resolveCarDrivingSettings>[0] }>(
+                `SELECT id, car_settings FROM "SiteLoadProfile" WHERE site_id = $1 AND kind = 'car' AND car_settings IS NOT NULL`,
+                [siteId],
+            );
+            for (const car of cars.rows) {
+                const perMile = drivingWallKwh(1, resolveCarDrivingSettings(car.car_settings));
+                if (perMile === null || !Number.isFinite(perMile)) continue;
+                // Only total distance is cached. Preserve the prior return leg's share.
+                await client.query(`UPDATE "SiteCalendarTripForecast"
+                    SET estimated_wall_kwh = round((distance_miles * $4::float8)::numeric, 2),
+                        return_wall_kwh = CASE WHEN estimated_wall_kwh > 0
+                            THEN round((distance_miles * $4::float8 * return_wall_kwh / estimated_wall_kwh)::numeric, 2)
+                            ELSE return_wall_kwh END
+                    WHERE site_id = $1 AND end_at > $2 AND vehicle_job_id = $3
+                      AND NOT excluded AND skip_reason IS NULL AND distance_miles IS NOT NULL`,
+                [siteId, now, car.id, perMile]);
+            }
+        });
     }
 
     async hasSubscriptions(siteId: string): Promise<boolean> {
@@ -512,8 +557,8 @@ export class EvCalendarRepo {
                     NULLIF(LOWER(TRIM(COALESCE(u.email, u.tesla_email))), '') AS created_by_email
              FROM "SiteCalendarSubscription" s
              LEFT JOIN "User" u ON u.id = s.created_by_user_id
-             WHERE s.site_id = $1 ORDER BY s.created_at, s.id`,
-            [siteId],
+             WHERE s.site_id = $1 AND ($2::text IS NULL OR s.created_by_user_id = $2) ORDER BY s.created_at, s.id`,
+            [siteId, this.memberId ?? null],
         );
         return res.rows.map(row => ({
             ...mapSubscription(row),
@@ -539,9 +584,9 @@ export class EvCalendarRepo {
                      tagged_only = COALESCE($4, tagged_only),
                      max_round_trip_miles = COALESCE($5, max_round_trip_miles),
                      updated_at = clock_timestamp()
-                 WHERE site_id = $1 AND id = $2
+                 WHERE site_id = $1 AND id = $2 AND created_by_user_id = $6
                  RETURNING ${SUBSCRIPTION_COLUMNS}`,
-                [siteId, subscriptionId, label, patch.taggedOnly ?? null, maxRoundTripMiles],
+                [siteId, subscriptionId, label, patch.taggedOnly ?? null, maxRoundTripMiles, this.memberId],
             );
             return res.rows[0] ? mapSubscription(res.rows[0]) : null;
         });
@@ -558,8 +603,8 @@ export class EvCalendarRepo {
     ): Promise<boolean> {
         return this.withSiteEditLock(siteId, async client => {
             const existsRes = await client.query(
-                'SELECT 1 FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id = $2',
-                [siteId, subscriptionId],
+                'SELECT 1 FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id = $2 AND created_by_user_id = $3',
+                [siteId, subscriptionId, this.memberId],
             );
             if ((existsRes.rowCount ?? 0) === 0) return false;
 
@@ -572,8 +617,8 @@ export class EvCalendarRepo {
                 await this.pruneAndDeductInTx(client, siteId, pruning.now, pruning.cars, earliestCreated, []);
             }
             const res = await client.query(
-                'DELETE FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id = $2',
-                [siteId, subscriptionId],
+                'DELETE FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id = $2 AND created_by_user_id = $3',
+                [siteId, subscriptionId, this.memberId],
             );
             return (res.rowCount ?? 0) > 0;
         });
@@ -627,7 +672,7 @@ export class EvCalendarRepo {
      * ignored. Pass it back to `replaceSiteTripForecasts`, which refuses to store a stale plan.
      */
     async forecastBasis(siteId: string): Promise<SiteForecastBasis> {
-        return readForecastBasis(this.db, siteId);
+        return readForecastBasis(this.db, siteId, this.memberId);
     }
 
     /**
@@ -651,7 +696,7 @@ export class EvCalendarRepo {
                 'SELECT id, created_at FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id FOR UPDATE',
                 [siteId],
             );
-            const current = await readForecastBasis(client, siteId);
+            const current = await readForecastBasis(client, siteId, this.memberId);
             if (
                 current.calendars !== basis.calendars
                 || !sameSet(current.excludedKeys, basis.excludedKeys)
@@ -799,7 +844,7 @@ export class EvCalendarRepo {
                     end_at,
                     estimated_wall_kwh, return_wall_kwh, excluded, skip_reason
              FROM "SiteCalendarTripForecast"
-             WHERE site_id = $1 AND end_at <= $2`,
+             WHERE site_id = $1 AND end_at <= $2 AND estimated_wall_kwh IS NOT NULL`,
             [siteId, now],
         );
 
@@ -809,7 +854,7 @@ export class EvCalendarRepo {
             `WITH returning_cars AS (
                 SELECT vehicle_job_id, max(return_at) AS available_at
                 FROM "SiteCalendarTripForecast"
-                WHERE site_id = $1 AND end_at <= $2 AND return_at > $2 AND NOT excluded AND skip_reason IS NULL
+                WHERE site_id = $1 AND end_at <= $2 AND return_at > $2 AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
                 GROUP BY vehicle_job_id
             )
             UPDATE "SiteLoadProfile" p
@@ -931,7 +976,7 @@ export class EvCalendarRepo {
                 WHERE site_id = $1 AND vehicle_unavailable_until > $2
                 UNION ALL
                 SELECT vehicle_job_id, return_at FROM "SiteCalendarTripForecast"
-                WHERE site_id = $1 AND end_at <= $2 AND return_at > $2 AND NOT excluded AND skip_reason IS NULL
+                WHERE site_id = $1 AND end_at <= $2 AND return_at > $2 AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
             ) AS returns GROUP BY job_id`,
             [siteId, now],
         );
@@ -942,9 +987,9 @@ export class EvCalendarRepo {
     async listTripForecasts(siteId: string, fromDate?: string, now = this.clock()): Promise<TripForecast[]> {
         const res = await this.db.query<RawTripRow>(
             `SELECT ${TRIP_COLUMNS} FROM "SiteCalendarTripForecast"
-             WHERE site_id = $1 AND end_at > $3 AND ($2::date IS NULL OR trip_date >= $2::date)
+             WHERE site_id = $1 AND ($4::text IS NULL OR subscription_id IN (SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 AND created_by_user_id = $4)) AND end_at > $3 AND (excluded OR skip_reason IS NOT NULL OR distance_miles IS NOT NULL) AND ($2::date IS NULL OR trip_date >= $2::date)
              ORDER BY start_at, vehicle_job_id`,
-            [siteId, fromDate ?? null, now],
+            [siteId, fromDate ?? null, now, this.memberId ?? null],
         );
         return res.rows.map(mapTrip);
     }
@@ -955,14 +1000,17 @@ export class EvCalendarRepo {
      */
     async setTripExcluded(siteId: string, tripId: number, excluded: boolean): Promise<boolean> {
         const trip = await this.db.query<{ subscription_id: string; event_uid_hash: string; vehicle_job_id: string }>(
-            'SELECT subscription_id, event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2 AND end_at > $3',
-            [siteId, tripId, this.clock()],
+            'SELECT subscription_id, event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2 AND end_at > $3 AND subscription_id IN (SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 AND created_by_user_id = $4)',
+            [siteId, tripId, this.clock(), this.memberId],
         );
         const key = trip.rows[0];
         if (!key) return false;
         return this.withSiteEditLock(siteId, async client => {
             const res = await client.query(
-                `UPDATE "SiteCalendarTripForecast" SET excluded = $5, updated_at = now()
+                `UPDATE "SiteCalendarTripForecast" SET excluded = $5, updated_at = now(),
+                    distance_miles = CASE WHEN excluded AND NOT $5 THEN NULL ELSE distance_miles END,
+                    estimated_wall_kwh = CASE WHEN excluded AND NOT $5 THEN NULL ELSE estimated_wall_kwh END,
+                    return_wall_kwh = CASE WHEN excluded AND NOT $5 THEN NULL ELSE return_wall_kwh END
                  WHERE site_id = $1 AND subscription_id = $2 AND event_uid_hash = $3 AND vehicle_job_id = $4`,
                 [siteId, key.subscription_id, key.event_uid_hash, key.vehicle_job_id, excluded],
             );
@@ -976,8 +1024,8 @@ export class EvCalendarRepo {
      */
     async setTripChainOverride(siteId: string, tripId: number, chainOverride: boolean | null): Promise<boolean> {
         const trip = await this.db.query<{ subscription_id: string; event_uid_hash: string; vehicle_job_id: string }>(
-            'SELECT subscription_id, event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2 AND end_at > $3',
-            [siteId, tripId, this.clock()],
+            'SELECT subscription_id, event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2 AND end_at > $3 AND subscription_id IN (SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 AND created_by_user_id = $4)',
+            [siteId, tripId, this.clock(), this.memberId],
         );
         const key = trip.rows[0];
         if (!key) return false;
@@ -1003,8 +1051,8 @@ export class EvCalendarRepo {
     /** Ignores the place a forecast trip goes to; null when the trip is gone. */
     async ignoreTripLocation(siteId: string, tripId: number, label: string): Promise<IgnoredLocation | null> {
         const res = await this.db.query<{ location_hash: string }>(
-            'SELECT location_hash FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2 AND end_at > $3',
-            [siteId, tripId, this.clock()],
+            'SELECT location_hash FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2 AND end_at > $3 AND subscription_id IN (SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 AND created_by_user_id = $4)',
+            [siteId, tripId, this.clock(), this.memberId],
         );
         if (!res.rows[0]) return null;
         return this.insertIgnored(siteId, res.rows[0].location_hash, label);
@@ -1013,11 +1061,11 @@ export class EvCalendarRepo {
     private async insertIgnored(siteId: string, hash: string, rawLabel: string): Promise<IgnoredLocation> {
         const label = validateLabel(rawLabel, MAXIMUM_IGNORED_LOCATION_LABEL_LENGTH, 'place name');
         const res = await this.withSiteEditLock(siteId, client => client.query<{ id: string | number; label: string; created_at: Date }>(
-            `INSERT INTO "SiteIgnoredLocation" (site_id, normalized_location_hash, label)
-             VALUES ($1, $2, $3)
-             ON CONFLICT (site_id, normalized_location_hash) DO UPDATE SET label = EXCLUDED.label
+            `INSERT INTO "SiteIgnoredLocation" (site_id, normalized_location_hash, label, created_by_user_id)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (site_id, created_by_user_id, normalized_location_hash) DO UPDATE SET label = EXCLUDED.label
              RETURNING id, label, created_at`,
-            [siteId, hash, label],
+            [siteId, hash, label, this.memberId],
         ));
         const row = res.rows[0];
         return { id: Number(row.id), label: row.label, createdAt: row.created_at.toISOString() };
@@ -1025,22 +1073,22 @@ export class EvCalendarRepo {
 
     async listIgnoredLocations(siteId: string): Promise<IgnoredLocation[]> {
         const res = await this.db.query<{ id: string | number; label: string; created_at: Date }>(
-            'SELECT id, label, created_at FROM "SiteIgnoredLocation" WHERE site_id = $1 ORDER BY label, id',
-            [siteId],
+            'SELECT id, label, created_at FROM "SiteIgnoredLocation" WHERE site_id = $1 AND created_by_user_id = $2 ORDER BY label, id',
+            [siteId, this.memberId],
         );
         return res.rows.map(row => ({ id: Number(row.id), label: row.label, createdAt: row.created_at.toISOString() }));
     }
 
     async removeIgnoredLocation(siteId: string, id: number): Promise<boolean> {
         const res = await this.withSiteEditLock(siteId, client =>
-            client.query('DELETE FROM "SiteIgnoredLocation" WHERE site_id = $1 AND id = $2', [siteId, id]));
+            client.query('DELETE FROM "SiteIgnoredLocation" WHERE site_id = $1 AND id = $2 AND created_by_user_id = $3', [siteId, id, this.memberId]));
         return (res.rowCount ?? 0) > 0;
     }
 
     /**
      * Runs a change that affects the site's plan (an exclusion, ignored place, or calendar setting or
      * deletion) holding the site's calendar rows, so it serializes with `replaceSiteTripForecasts`.
-     * It then clears every calendar's `last_parsed_at`, so the next sync re-reads them all (no 304)
+     * It clears only the editor's validators, so the next sync re-reads their calendars
      * and re-chains the site instead of keeping trips routed around the old plan.
      */
     private async withSiteEditLock<T>(siteId: string, edit: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -1049,7 +1097,7 @@ export class EvCalendarRepo {
             await client.query('BEGIN');
             await client.query('SELECT 1 FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id FOR UPDATE', [siteId]);
             const result = await edit(client);
-            await client.query('UPDATE "SiteCalendarSubscription" SET last_parsed_at = NULL WHERE site_id = $1', [siteId]);
+            await client.query('UPDATE "SiteCalendarSubscription" SET last_parsed_at = NULL WHERE site_id = $1 AND created_by_user_id = $2', [siteId, this.memberId]);
             await client.query('COMMIT');
             return result;
         } catch (error) {

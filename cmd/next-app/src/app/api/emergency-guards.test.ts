@@ -9,8 +9,6 @@ import { POST as grants } from './oauth/grants/route';
 import { GET as billing } from './integrations/v1/billing/route';
 import { GET as markup, POST as render } from './trmnl/markup/route';
 import { GET as manage, POST as update } from './trmnl/manage/route';
-import { POST as handoff } from './trmnl/manage/handoff/route';
-import { POST as consume } from './trmnl/manage/handoff/consume/route';
 import { POST as setup } from './trmnl/setup/route';
 import { POST as webhook } from './trmnl/webhook/route';
 
@@ -21,7 +19,7 @@ it('blocks only the selected integration before processing credentials or payloa
     for (const [control, handlers] of [
         ['ai_paused', [mcp, register, token]],
         ['billing_paused', [grants, billing]],
-        ['trmnl_paused', [markup, render, manage, update, handoff, consume, setup, webhook]],
+        ['trmnl_paused', [markup, render, manage, update, setup, webhook]],
     ] as const) {
         for (const handler of handlers) {
             query.mockResolvedValueOnce({

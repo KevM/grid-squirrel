@@ -58,7 +58,7 @@ describe('/account', () => {
     });
 
     it('shows the four sections and account controls even without sites', async () => {
-        render(await AccountPage());
+        render(await AccountPage({}));
         const headings = screen.getAllByRole('heading', { name: /^(Account|Connections|Sign-in email|Security|Danger zone)$/ });
         expect(headings.map(node => node.textContent)).toEqual(['Account', 'Connections', 'Sign-in email', 'Security', 'Danger zone']);
         expect(screen.queryByText('Sign-in and email')).toBeNull();
@@ -82,7 +82,7 @@ describe('/account', () => {
         mocks.loadTeslaConnection.mockResolvedValue({
             state: 'connected', fullName: 'Example Owner', email: 'owner@example.com', photoUrl: null, app: 'tesla:gridsquirrel',
         });
-        render(await AccountPage());
+        render(await AccountPage({}));
         expect(screen.getByRole('link', { name: 'Admin dashboard' }).getAttribute('href')).toBe('/admin');
         expect(screen.getByText('Example Owner')).toBeTruthy();
         expect(screen.getByText('owner@example.com')).toBeTruthy();
@@ -95,19 +95,19 @@ describe('/account', () => {
         mocks.loadTeslaConnection.mockResolvedValueOnce({
             state: 'connected', fullName: null, email: null, photoUrl: null, app: 'tesla:gridsquirrel',
         });
-        const { rerender } = render(await AccountPage());
+        const { rerender } = render(await AccountPage({}));
         fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
         fireEvent.click(screen.getByRole('button', { name: 'Disconnect Tesla' }));
         await screen.findByText('Tesla disconnected');
         expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
-        rerender(await AccountPage());
+        rerender(await AccountPage({}));
         expect(screen.getByRole('link', { name: 'Reconnect Tesla' })).toBeTruthy();
         expect(screen.getByRole('link', { name: /Remove Grid Squirrel/ }).getAttribute('href')).toBe('https://example.com/revoke');
     });
 
     it('keeps a disconnected account distinct from a first connection on a fresh visit', async () => {
         mocks.getAccountDetails.mockResolvedValue({ id: 'u1', tesla_disconnected_at: new Date(), connection_client: 'tesla:pwusage' });
-        render(await AccountPage());
+        render(await AccountPage({}));
         expect(screen.getByText('Tesla disconnected')).toBeTruthy();
         expect(screen.getByRole('link', { name: 'Reconnect Tesla' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
         expect(screen.getByRole('link', { name: /Remove Grid Squirrel/ })).toBeTruthy();
@@ -115,7 +115,7 @@ describe('/account', () => {
 
     it('offers only reconnect when Tesla is unreachable', async () => {
         mocks.loadTeslaConnection.mockResolvedValue({ state: 'unreachable' });
-        render(await AccountPage());
+        render(await AccountPage({}));
         expect(screen.getByText("We couldn't reach Tesla.")).toBeTruthy();
         expect(screen.getByRole('link', { name: 'Reconnect' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
         expect(screen.queryByText('Disconnect')).toBeNull();
@@ -127,7 +127,7 @@ describe('/account', () => {
         mocks.getCookie.mockImplementation((name: string) => name === 'connect_notice'
             ? { value: JSON.stringify({ reason: 'owned_by_confirmed_account', maskedEmail: 'j•••@example.com' }) }
             : undefined);
-        render(await AccountPage());
+        render(await AccountPage({}));
         expect(screen.getByRole('alert').textContent).toContain(
             'This Tesla account is already connected to j•••@example.com. Sign in with that email, or have the owner invite you in the Tesla app.',
         );
@@ -136,43 +136,43 @@ describe('/account', () => {
     it('shows the no-products wording and ignores an unreadable notice', async () => {
         mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
         mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'no_energy_products' }) });
-        const { unmount } = render(await AccountPage());
+        const { unmount } = render(await AccountPage({}));
         expect(screen.getByRole('alert').textContent).toContain('has no Powerwall or other Tesla Energy site yet');
         unmount();
         mocks.getCookie.mockReturnValue({ value: 'not json' });
-        render(await AccountPage());
+        render(await AccountPage({}));
         expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('shows the support copy for an identity conflict', async () => {
         mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
         mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'identity_conflict' }) });
-        render(await AccountPage());
+        render(await AccountPage({}));
         expect(screen.getByRole('alert').textContent).toContain("We couldn't connect this Tesla account. Contact support for help.");
     });
 
     it('returns notFound when the switch is off', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
-        await expect(AccountPage()).rejects.toThrow('NEXT_NOT_FOUND');
+        await expect(AccountPage({})).rejects.toThrow('NEXT_NOT_FOUND');
         expect(mocks.resolveReauthReason).not.toHaveBeenCalled();
     });
 
     it('does not require a Tesla connection', async () => {
         mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: null, tesla_email: null });
-        render(await AccountPage());
+        render(await AccountPage({}));
         expect(mocks.resolveReauthReason).toHaveBeenCalledWith({ requireTesla: false, requireEmail: false });
     });
 
     it('offers only email sign-in when signed out', async () => {
         mocks.resolveReauthReason.mockResolvedValue('signed-out');
-        render(await AccountPage());
+        render(await AccountPage({}));
         expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount');
         expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
     });
 
     it('offers only email sign-in when the session expired', async () => {
         mocks.resolveReauthReason.mockResolvedValue('session-expired');
-        render(await AccountPage());
+        render(await AccountPage({}));
         expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount');
         expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
         expect(mocks.getAccountDetails).not.toHaveBeenCalled();
@@ -191,7 +191,7 @@ describe('/account', () => {
 
     it('a signed-in Tesla account with no confirmed email sees the Tesla email pre-filled', async () => {
         mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: 'tesla-owner@example.com' });
-        render(await AccountPage());
+        render(await AccountPage({}));
         expect(screen.queryByText('No confirmed email yet')).toBeNull();
         expect(screen.getByText('Suggested sign-in email')).toBeTruthy();
         expect(screen.getByText('tesla-owner@example.com')).toBeTruthy();
@@ -205,7 +205,7 @@ describe('/account', () => {
         vi.stubGlobal('fetch', vi.fn()
             .mockResolvedValueOnce(Response.json({ challengeId: 'challenge-1' }))
             .mockResolvedValueOnce(Response.json({ next: '/account' })));
-        render(await AccountPage());
+        render(await AccountPage({}));
         fireEvent.click(screen.getByRole('button', { name: 'Add email' }));
         fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'owner@example.com' } });
         fireEvent.click(screen.getByRole('button', { name: 'Email me a confirmation code' }));
@@ -219,7 +219,7 @@ describe('/account', () => {
         mocks.getAccountDetails.mockResolvedValue({
             id: 'u1', email: 'owner@example.com', email_verified_at: new Date(), tesla_email: 'tesla-owner@example.com',
         });
-        render(await AccountPage());
+        render(await AccountPage({}));
         expect(screen.getByText('owner@example.com')).toBeTruthy();
         expect(screen.queryByLabelText('Email')).toBeNull();
         fireEvent.click(screen.getByRole('button', { name: 'Change email' }));
@@ -231,7 +231,7 @@ describe('/account', () => {
 
     it('shows one passkey prompt and explains global sign-out before confirming', async () => {
         vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
-        render(await AccountPage());
+        render(await AccountPage({}));
         expect(screen.queryByText('No passkeys yet.')).toBeNull();
         expect(screen.getByRole('button', { name: 'Add a passkey' })).toBeTruthy();
         expect(screen.getByText(/Face ID/)).toBeTruthy();
@@ -245,7 +245,7 @@ describe('/account', () => {
         vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
         mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: 'owner@example.com', email_verified_at: new Date(), tesla_email: null });
         mocks.listPasskeySummaries.mockResolvedValue([{ id: 'p1', createdAt: new Date('2026-11-02T12:00:00Z'), lastUsedAt: null }]);
-        render(await AccountPage());
+        render(await AccountPage({}));
         expect(screen.getByRole('heading', { name: 'Passkeys' })).toBeTruthy();
         expect(screen.getByText('Never used')).toBeTruthy();
         expect(screen.queryByText(/Face ID/)).toBeNull();
@@ -256,7 +256,7 @@ describe('/account', () => {
         vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
         mocks.host.mockReturnValue('beta.example.com');
         mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: 'owner@example.com', email_verified_at: new Date(), tesla_email: null });
-        render(await AccountPage());
+        render(await AccountPage({}));
         expect(screen.queryByRole('heading', { name: 'Passkeys' })).toBeNull();
         expect(mocks.listPasskeySummaries).not.toHaveBeenCalled();
     });

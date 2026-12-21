@@ -13,6 +13,15 @@
 
 DO $$
 BEGIN
+    IF to_regclass('public."SupportAccessGrant"') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public."SupportAccessGrant"';
+    END IF;
+    IF to_regclass('public."SupportAccessView"') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public."SupportAccessView"';
+    END IF;
+    IF to_regclass('public."SupportAccessAudit"') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public."SupportAccessAudit"';
+    END IF;
     -- Sign-in challenges, passkeys and rate limits belong to their original environment.
     IF to_regclass('public."EmailChallenge"') IS NOT NULL THEN
         EXECUTE 'DELETE FROM public."EmailChallenge"';

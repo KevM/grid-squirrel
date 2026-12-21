@@ -23,7 +23,7 @@ claim/acknowledge methods in `battery-hold-activity-repo.ts`.
 3. One claim statement takes up to 50 due rows (`FOR UPDATE SKIP LOCKED`, a
    120-second lease), terminal snapshots first. It re-gates `apns_environment`
    with `allowedApnsEnvironments()` and rechecks current access
-   (`User.is_active`, site owner or admin). Ineligible rows are skipped and left
+   (`User.is_active`, current home membership). Ineligible rows are skipped and left
    for expiry. **No claimed rows → no Apple connection** (`status: "idle"`).
 4. Each claimed version is sent over one HTTP/2 session per APNs environment,
    8 requests at a time, with a 4-second deadline per request. No new request

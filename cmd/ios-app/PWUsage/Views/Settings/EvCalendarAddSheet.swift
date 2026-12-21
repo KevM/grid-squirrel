@@ -31,7 +31,9 @@ struct EvCalendarAddSheet: View {
                     EvCalendarRoundTripStepper(miles: $fields.maxRoundTripMiles)
                 } footer: {
                     Text(
-                        "Works with iCloud (Public Calendar link), Google Calendar (Secret address in iCal "
+                        "Other members of this home can see your departure time, vehicle and estimated "
+                            + "energy use. Appointment details stay private. Trips disappear when they end. "
+                            + "Works with iCloud (Public Calendar link), Google Calendar (Secret address in iCal "
                             + "format), Outlook, and Fastmail. Turn on \"Only events with a car #tag\" when sharing "
                             + "one calendar across multiple cars. Links are encrypted at rest and never shown again."
                     )

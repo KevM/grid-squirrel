@@ -3,6 +3,7 @@ import {
     coercePositiveInt,
     extractTrmnlCarouselIndex,
     extractTrmnlComponentScreens,
+    mergeTrmnlComponentScreensIntoInstallationJson,
     type TrmnlComponentConfig
 } from './trmnl-component-config';
 
@@ -90,5 +91,21 @@ export function toTrmnlDevices(installations: TrmnlInstallation[]): TrmnlDevice[
             connectedAt: isoDate(installation.created_at),
             screen: currentScreen(installation)
         }];
+    });
+}
+
+/** Only the installer receives device identifiers and editable screens. Never pass provider JSON to a client. */
+export function memberInstallations(rows: TrmnlInstallation[], memberId?: string): TrmnlInstallation[] {
+    if (!memberId) return [];
+    return rows.filter(row => row.installed_by_user_id === memberId).map(row => {
+        const screens = extractTrmnlComponentScreens(row.json);
+        return {
+            id: row.id,
+            site_id: row.site_id,
+            uuid: row.uuid,
+            created_at: row.created_at,
+            plugin_setting_id: extractPluginSettingId(row),
+            json: mergeTrmnlComponentScreensIntoInstallationJson(null, screens, extractTrmnlCarouselIndex(row.json, screens.length)),
+        };
     });
 }

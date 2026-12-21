@@ -8,7 +8,7 @@ const { verifyMock, currentUserMock, memberClientMock, parkMock, restoreMock, ge
 }));
 
 vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: verifyMock, getCurrentUser: currentUserMock }));
-vi.mock('@/lib/tesla-client-factory', () => ({ createTeslaClientForSiteMember: memberClientMock }));
+vi.mock('@/lib/tesla-client-factory', () => ({ createMemberCommandClient: memberClientMock }));
 vi.mock('@/lib/battery-hold-service', () => ({
   parkBattery: parkMock, restoreBattery: restoreMock, createSiteTeslaClient: createClientMock,
 }));
@@ -133,10 +133,19 @@ describe('battery-hold route', () => {
     expect(await res.json()).toEqual({ error: 'needs_reauth' });
   });
 
-  it('POST 409 when no client (no tokens)', async () => {
-    createClientMock.mockResolvedValue(null);
-    const res = await POST(req({ action: 'park' }) as never, ctx as never);
-    expect(res.status).toBe(409);
+  it('requires an identified actor before resolving command authority', async () => {
+    currentUserMock.mockResolvedValue(null);
+    expect((await POST(req({ action: 'park' }), ctx)).status).toBe(403);
+    expect(memberClientMock).not.toHaveBeenCalled();
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
+  it('never borrows a connection for a start, even before shared-site rollout', async () => {
+    memberClientMock.mockResolvedValue(null);
+    expect((await POST(req({ action: 'park' }), ctx)).status).toBe(409);
+    expect(memberClientMock).toHaveBeenCalledWith('site-1', 'invited');
+    expect(createClientMock).not.toHaveBeenCalled();
+    expect(parkMock).not.toHaveBeenCalled();
   });
 
   it('POST 400 on unknown action', async () => {

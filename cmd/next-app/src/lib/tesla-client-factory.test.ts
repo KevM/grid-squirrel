@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import {
     createTeslaClientForSite,
     createTeslaClientForSiteMember,
+    createMemberCommandClient,
     createTeslaClientForUser,
     createTeslaClientForAccessToken,
     getSiteConnectionTokens
@@ -113,6 +114,17 @@ describe('TeslaClientFactory', () => {
                 vi.unstubAllEnvs();
             }
         });
+        it('blocks new commands without personal membership and rechecks it before dispatch', async () => {
+            const send = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error());
+            mockGetTokensForSiteMember.mockResolvedValueOnce(null);
+            expect(await createMemberCommandClient('home', 'member') === null).toBe(true);
+            const client = await createMemberCommandClient('home', 'member');
+            mockGetTokensForSiteMember.mockResolvedValueOnce(null);
+            await expect(client?.setBackupReserve('home', 80)).rejects.toMatchObject({ code: 'TESLA_CONNECTION_REQUIRED' });
+            expect(send.mock.calls.length).toBe(0);
+            expect(mockGetTokensForSite.mock.calls.length).toBe(0);
+        });
+
         it('pins an invited member without reading the connection grant', async () => {
             mockGetTokensForSiteMember.mockResolvedValue({ access_token: 'invite-token', refresh_token: 'invite-refresh', tesla_energy_site_id: 'invite-id', is_active: true, tesla_refresh_state: 'ready' });
             const client = await createTeslaClientForSiteMember('home', 'invited');

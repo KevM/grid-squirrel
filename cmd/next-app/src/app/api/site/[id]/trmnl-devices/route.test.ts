@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { verifyMock, listMock } = vi.hoisted(() => ({ verifyMock: vi.fn(), listMock: vi.fn() }));
 
-vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: verifyMock }));
+vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: async () => ({ id: 'owner' }), verifySiteAccess: verifyMock }));
 vi.mock('@/lib/trmnl-service', () => ({
     TrmnlService: class {
         getInstallationsBySiteId = listMock;
@@ -29,8 +29,9 @@ describe('GET /api/site/[id]/trmnl-devices', () => {
 
     it('returns finished devices without tokens, privately', async () => {
         listMock.mockResolvedValue([
-            { id: 1, uuid: 'aaaaaaaa-1', plugin_setting_id: 11, created_at: new Date('2026-11-03T15:00:00Z') },
-            { id: 2, uuid: 'bbbbbbbb-2', plugin_setting_id: null, json: null, created_at: new Date() }
+            { id: 3, installed_by_user_id: 'other', uuid: 'other', plugin_setting_id: 33, created_at: new Date() },
+            { id: 1, installed_by_user_id: 'owner', uuid: 'aaaaaaaa-1', plugin_setting_id: 11, created_at: new Date('2026-11-03T15:00:00Z') },
+            { id: 2, installed_by_user_id: 'owner', uuid: 'bbbbbbbb-2', plugin_setting_id: null, json: null, created_at: new Date() }
         ]);
         const res = await GET(request as never, ctx as never);
         expect(res.status).toBe(200);

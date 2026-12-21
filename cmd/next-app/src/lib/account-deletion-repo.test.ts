@@ -2,13 +2,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
 
 const db = vi.hoisted(() => ({ connect: vi.fn(), query: vi.fn(), release: vi.fn() }));
-vi.mock('./db', () => ({ pool: { connect: db.connect } }));
+vi.mock('./db', () => ({ pool: { connect: db.connect, query: db.query } }));
 vi.mock('./battery-hold-repo', () => ({ RESERVE_CHECK_SUPERSEDED: 'false' }));
 
 describe('account deletion transaction', () => {
     beforeEach(() => {
         vi.resetAllMocks();
         db.connect.mockResolvedValue(db);
+    });
+
+    it('only returns masked member labels during deletion review', async () => {
+        db.query.mockResolvedValueOnce({ rows: [{
+            id: 'home', name: 'Home', shared: true, has_other_usable_member: true,
+            other_members: [{ name: 'Rae', email: 'rae@example.test' }], original_reserve: null,
+        }] });
+        const [home] = await new AccountDeletionRepo().getSitesForDeletion('leaver');
+        expect(home.otherMembers).toEqual(['Rae · r***@e***']);
     });
 
     it('rejects a nonempty legacy selection before acquiring a connection', async () => {

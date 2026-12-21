@@ -154,6 +154,7 @@ export class TrmnlInstallationRepo {
                     access_token_fp = COALESCE(EXCLUDED.access_token_fp, "TrmnlInstallation".access_token_fp),
                     installed_by_user_id = COALESCE(EXCLUDED.installed_by_user_id, "TrmnlInstallation".installed_by_user_id)
                 WHERE "TrmnlInstallation".site_id = ANY($7::text[])
+                  AND "TrmnlInstallation".installed_by_user_id = EXCLUDED.installed_by_user_id
                 RETURNING id
             `;
             const { rows } = await pool.query(query, params);
@@ -181,6 +182,7 @@ export class TrmnlInstallationRepo {
                 access_token = COALESCE(EXCLUDED.access_token, "TrmnlInstallation".access_token),
                     access_token_fp = COALESCE(EXCLUDED.access_token_fp, "TrmnlInstallation".access_token_fp),
                 installed_by_user_id = COALESCE(EXCLUDED.installed_by_user_id, "TrmnlInstallation".installed_by_user_id)
+            WHERE "TrmnlInstallation".installed_by_user_id = EXCLUDED.installed_by_user_id
             RETURNING id
         ` : `
             INSERT INTO "TrmnlInstallation" (site_id, uuid, plugin_setting_id, json, access_token, installed_by_user_id, access_token_fp)
@@ -188,21 +190,17 @@ export class TrmnlInstallationRepo {
             RETURNING id
         `;
         const { rows } = await pool.query(query, params);
-        return rows[0].id;
+        return rows[0]?.id ?? null;
     }
 
-    async upsertSettings(uuid: string, siteId: string, json: unknown, pluginSettingId: number | null): Promise<number> {
-        const query = `
-            INSERT INTO "TrmnlInstallation" (uuid, site_id, json, plugin_setting_id)
-            VALUES ($1, $2, $3, $4)
-            ON CONFLICT(uuid) DO UPDATE SET 
-                site_id = EXCLUDED.site_id,
-                json = EXCLUDED.json,
-                plugin_setting_id = COALESCE(EXCLUDED.plugin_setting_id, "TrmnlInstallation".plugin_setting_id)
+    async upsertSettings(uuid: string, siteId: string, json: unknown, pluginSettingId: number | null, memberId: string): Promise<number | null> {
+        const { rows } = await pool.query(`
+            UPDATE "TrmnlInstallation" SET site_id = $2, json = $3,
+                plugin_setting_id = COALESCE($4, plugin_setting_id)
+            WHERE uuid = $1 AND installed_by_user_id = $5
             RETURNING id
-        `;
-        const { rows } = await pool.query(query, [uuid, siteId, json, pluginSettingId]);
-        return rows[0].id;
+        `, [uuid, siteId, json, pluginSettingId, memberId]);
+        return rows[0]?.id ?? null;
     }
 
     async updatePluginId(uuid: string, pluginSettingId: number): Promise<void> {

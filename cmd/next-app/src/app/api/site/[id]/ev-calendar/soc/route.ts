@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from 'next/server';
-import { verifySiteAccess } from '@/lib/auth-checks';
+import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { getEvCalendarForecastForSite } from '@/lib/ev-calendar/ev-calendar-forecast-service';
@@ -25,7 +25,8 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
 
         const { id: siteId } = await context.params;
         setLogContext({ siteId });
-        if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+        const user = await getCurrentUser();
+        if (!user?.id || !(await getAuthorizedSiteIds()).includes(siteId)) return json({ error: 'Unauthorized' }, 401);
 
         const body = (await req.json().catch(() => null)) as {
             action?: unknown;
@@ -37,7 +38,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
 
         const socRepo = new VehicleSocRepo();
         const jobsRepo = new SmartShiftJobsRepo();
-        const calendarRepo = new EvCalendarRepo();
+        const calendarRepo = new EvCalendarRepo(undefined, undefined, user.id);
         const scheduleBackground = (fn: () => Promise<void>) => {
             try { after(fn); } catch { /* Outside request lifecycle */ }
         };
@@ -50,6 +51,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 const endedAt = new Date(body.chargeEndedAt);
                 await socRepo.dismissDetectedCharge(siteId, endedAt);
                 const forecast = await getEvCalendarForecastForSite(siteId, {
+                    memberId: user.id,
                     syncIfStale: false,
                     scheduleBackground: fn => {
                         try { after(fn); } catch { /* Outside request lifecycle */ }
@@ -105,6 +107,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                             await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars);
                         }
                         const freshForecast = await getEvCalendarForecastForSite(siteId, {
+                            memberId: user.id,
                             syncIfStale: false,
                             now,
                             scheduleBackground,
@@ -130,7 +133,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                         lastJobs ? Promise.resolve(lastJobs) : jobsRepo.listOrSeed(siteId),
                         lastForecast
                             ? Promise.resolve(lastForecast)
-                            : getEvCalendarForecastForSite(siteId, { syncIfStale: false, scheduleBackground }),
+                            : getEvCalendarForecastForSite(siteId, { memberId: user.id, syncIfStale: false, scheduleBackground }),
                     ]);
                     return json({ snapshot: null, jobs, forecast }, 200);
                 }
@@ -155,6 +158,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
             const [jobs, forecast] = await Promise.all([
                 jobsRepo.listOrSeed(siteId),
                 getEvCalendarForecastForSite(siteId, {
+                    memberId: user.id,
                     syncIfStale: false,
                     scheduleBackground,
                 }),

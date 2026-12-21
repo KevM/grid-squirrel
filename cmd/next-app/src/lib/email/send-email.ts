@@ -2,7 +2,7 @@ import { Resend } from 'resend';
 import { errorFields, logEvent } from '../observability';
 import { EMAIL_FROM, EMAIL_REPLY_TO, mayEmail, normalizeEmailAddress } from './email-config';
 
-export const EMAIL_CATEGORIES = ['sign_in', 'email_change', 'passkey_added', 'test'] as const;
+export const EMAIL_CATEGORIES = ['sign_in', 'email_change', 'passkey_added', 'support_access', 'test'] as const;
 export type EmailCategory = (typeof EMAIL_CATEGORIES)[number];
 
 export interface OutgoingEmail {

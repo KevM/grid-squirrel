@@ -216,13 +216,24 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('integration tokens as
         const insertRefresh = (raw: string) => local.client.query(`INSERT INTO "OAuthToken" (token_hash, grant_id, kind, expires_at)
             VALUES ($1, $2, 'refresh', now() + interval '30 days')`, [createHash('sha256').update(raw).digest(), grantId]);
 
+        await local.client.query(`INSERT INTO "Site" (id, user_id) VALUES ('site-7', 'user-7')`);
+        await local.client.query(`INSERT INTO "SiteMember" (site_id, user_id) VALUES ('site-7', 'user-7')`);
+        await local.client.query(`INSERT INTO "OAuthGrantSite" (grant_id, site_id) VALUES ($1, 'site-7')`, [grantId]);
+
         const refused = 'pwu_ort_' + 'd'.repeat(43);
         await insertRefresh(refused);
         expect((await refresh(refused, [canonical])).ok).toBe(false);
 
         const accepted = 'pwu_ort_' + 'e'.repeat(43);
         await insertRefresh(accepted);
-        expect((await refresh(accepted, [canonical, legacy])).ok).toBe(true);
+        const rotated = await refresh(accepted, [canonical, legacy]);
+        expect(rotated.ok).toBe(true);
+        if (!rotated.ok) return;
+
+        // Even if the grant link survives a departure, refresh requires live membership.
+        await local.client.query(`DELETE FROM "SiteMember" WHERE site_id = 'site-7' AND user_id = 'user-7'`);
+        const departed = await refresh(rotated.refreshToken, [canonical, legacy]);
+        expect(!departed.ok && departed.error === 'invalid_grant').toBe(true);
     });
 
     it('sign out everywhere revokes the token', async () => {

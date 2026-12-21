@@ -243,6 +243,11 @@ export async function createAuthCode(
     return { code, expiresAt };
 }
 
+function membershipLost(error: unknown): boolean {
+    return error instanceof Object && 'code' in error && error.code === '23503'
+        && 'constraint' in error && error.constraint === 'oauth_grant_membership';
+}
+
 export async function exchangeAuthCode(input: {
     code: string;
     clientId: string;
@@ -343,6 +348,7 @@ export async function exchangeAuthCode(input: {
         };
     } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
+        if (membershipLost(err)) return { ok: false, error: 'invalid_grant', errorDescription: 'Home membership changed' };
         throw err;
     } finally {
         client.release();
@@ -392,7 +398,11 @@ export async function rotateRefreshToken(input: {
         const grantRes = await client.query<GrantRow>(
             `SELECT id, user_id, client_id, resource, scopes, max_expires_at, revoked_at, session_version
              FROM "OAuthGrant"
-             WHERE id = $1`,
+             WHERE id = $1 AND EXISTS (
+                 SELECT 1 FROM "OAuthGrantSite" gs
+                 JOIN "SiteMember" m ON m.site_id = gs.site_id AND m.user_id = "OAuthGrant".user_id
+                 WHERE gs.grant_id = $1
+             )`,
             [rotated.grant_id],
         );
         const grant = grantRes.rows[0];
@@ -600,6 +610,7 @@ export const MAX_ACTIVE_INTEGRATION_TOKENS_PER_SITE = 5;
 
 export type CreateIntegrationTokenResult =
     | { status: 'created'; grant: UserOAuthGrantSummary; token: string }
+    | { status: 'forbidden' }
     | { status: 'session-ended' }
     | { status: 'limit' };
 
@@ -684,6 +695,7 @@ export async function createIntegrationToken(
         };
     } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
+        if (membershipLost(err)) return { status: 'forbidden' };
         throw err;
     } finally {
         client.release();

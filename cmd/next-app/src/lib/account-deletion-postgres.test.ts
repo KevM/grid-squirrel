@@ -48,6 +48,7 @@ const OTHER_TABLES = `
     ADD COLUMN IF NOT EXISTS auth_status text,
     ADD COLUMN IF NOT EXISTS email text,
     ADD COLUMN IF NOT EXISTS tesla_email text,
+    ADD COLUMN IF NOT EXISTS display_name text,
     ADD COLUMN IF NOT EXISTS tesla_refresh_state text DEFAULT 'ready';
   ALTER TABLE "Site"
     ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT 'Home',
@@ -149,6 +150,31 @@ const insertActiveHold = (siteId: string, startedBy = 'leaving') => local.databa
 describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
   afterAll(async () => { await local.database?.end(); });
 
+  it('removes orphan calendars, trips and ambiguous places while preserving a known owner', async () => {
+    const db = local.database = await createActivityTestDatabase('calendar_legacy_cleanup');
+    await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
+    await applyMigrationsTwice();
+    await seedAccount('current', 'home');
+    await seedAccount('former', 'other');
+    await seedCalendar('current', 'home');
+    await seedCalendar('former', 'home');
+    await seedCalendar('former', 'other');
+    await db.query(`UPDATE "SiteCalendarSubscription" SET created_by_user_id = NULL WHERE site_id = 'other'`);
+    await db.query(await readFile('db-migrations/20261125111815_oauth_mcp.sql', 'utf8'));
+    await db.query('CREATE TABLE "TrmnlManageHandoff" AS SELECT 1 AS id');
+    const migration = await readFile('db-migrations/20261220183000_shared_home_privacy.sql', 'utf8');
+    await db.query(migration);
+    await db.query(migration);
+    expect((await db.query('SELECT 1 FROM "TrmnlManageHandoff"')).rowCount).toBe(0);
+    expect(await countFor('TrmnlInstallation', 'site_id', 'home')).toBe(1);
+    for (const table of ['SiteCalendarSubscription', 'SiteCalendarTripForecast']) {
+      expect(await countFor(table, 'site_id', 'home')).toBe(1);
+      expect(await countFor(table, 'site_id', 'other')).toBe(0);
+    }
+    expect(await countFor('SiteIgnoredLocation', 'site_id', 'home')).toBe(0);
+    expect(await countFor('SiteIgnoredLocation', 'site_id', 'other')).toBe(0);
+  });
+
   // Trigger firing order follows creation order, and the plain Site cascade fails when
   // Tariff fires before EnergyDayArchive. Production has that order; both must work.
   describe.each([
@@ -192,7 +218,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
 
       const overview = await new AccountDeletionRepo().getSitesForDeletion('member-1');
       expect(overview).toEqual([
-        { id: 'site-shared', name: 'Shared Home', shared: true, hasOtherUsableMember: true, otherMembers: ['two@example.com'], activeHoldOriginalReserve: null },
+        { id: 'site-shared', name: 'Shared Home', shared: true, hasOtherUsableMember: true, otherMembers: ['t***@e***'], activeHoldOriginalReserve: null },
       ]);
 
       // The surviving calendar was parsed today, so a sync would otherwise get a 304 and keep its old plan.

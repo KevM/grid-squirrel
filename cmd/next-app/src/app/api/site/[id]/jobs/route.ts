@@ -10,7 +10,7 @@ import {
     SmartShiftJobsValidationError,
 } from '@/lib/smart-shift-jobs-repo';
 import type { CreateJobInput } from '@/lib/smart-shift-jobs';
-import { syncEvCalendarAfterJobChange } from '@/lib/ev-calendar/job-sync-hook';
+import { refreshCalendar } from './refresh-calendar';
 
 const json = (body: unknown, status = 200) =>
     NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
@@ -60,6 +60,10 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
         try {
             if (typeof body.duplicateFromId === 'string' && body.duplicateFromId.trim().length > 0) {
                 const jobs = await repo.duplicate(siteId, body.duplicateFromId.trim());
+                const sourceId = body.duplicateFromId.trim();
+                if (jobs.some(job => job.id === sourceId && job.kind === 'car')) {
+                    await refreshCalendar(siteId, { carCountDelta: true, deferSync: after });
+                }
                 return json({ jobs }, 201);
             }
 
@@ -74,12 +78,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 symbol: body.symbol ?? null,
             });
             if (created.kind === 'car') {
-                const runSync = () => syncEvCalendarAfterJobChange({ siteId, updatedJob: created, carCountDelta: true }).catch(() => undefined);
-                try {
-                    after(runSync);
-                } catch {
-                    void runSync();
-                }
+                await refreshCalendar(siteId, { updatedJob: created, carCountDelta: true, deferSync: after });
             }
             const jobs = await repo.listOrSeed(siteId);
             return json({ job: created, jobs }, 201);

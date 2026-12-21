@@ -282,7 +282,7 @@ describe('SiteService Security', () => {
         });
 
         // Stale role claims: admin comes from the DB too.
-        it('validateSiteAccess uses DB roles over stale JWT admin role', async () => {
+        it.each(['user', 'admin'])('requires membership for DB role %s', async role => {
             mockTeslaClient.getProducts.mockClear();
             vi.mocked(authJwt.verifySiteToken).mockReturnValue({ sites: ['site-x'], roles: ['admin'], sub: 'u1' });
             mockEnergyRepo.getSitesForUser.mockResolvedValue([{ id: 'site-x' }]);
@@ -291,7 +291,7 @@ describe('SiteService Security', () => {
                 teslaClient: mockTeslaClient as unknown as TeslaClient,
                 siteRepo: mockEnergyRepo as unknown as SiteRepo,
                 siteAuthToken: 'valid_token',
-                getAuthState: vi.fn().mockResolvedValue({ isActive: true, sessionVersion: 0, roles: ['user'] }),
+                getAuthState: vi.fn().mockResolvedValue({ isActive: true, sessionVersion: 0, roles: [role] }),
             });
 
             expect(await service.validateSiteAccess('other-site')).toBe(false);

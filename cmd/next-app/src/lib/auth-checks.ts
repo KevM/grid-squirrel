@@ -130,7 +130,7 @@ export async function getContinuingSession() {
 export const verifySiteAccess = cache(async (siteId: string): Promise<boolean> => {
     const auth = await resolveAuth();
     if (!auth) return false;
-    return auth.siteIds.includes(siteId) || auth.roles.includes('admin');
+    return auth.siteIds.includes(siteId);
 });
 
 export const getAuthorizedSiteIds = cache(async (): Promise<string[]> => {

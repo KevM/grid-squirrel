@@ -30,6 +30,11 @@ union
 | summarize failedRequests = dcount(requestId) by route
 | project rule = strcat('Cron job failures / ', tostring(route)), hit = iff(failedRequests >= 1, 1, 0)),
 (['pwusage']
+| where _time >= ago(10m) and environment == 'production'
+| where event in ('support.audit.failed', 'support-access.end-audit.failed')
+| summarize failures = count()
+| project rule = 'Support access audit failed', hit = iff(failures > 0, 1, 0)),
+(['pwusage']
 | where _time >= ago(15m)
 | where environment == 'production' and event == 'email.send.quota-exceeded'
 | summarize quotaHits = count()

@@ -1,7 +1,7 @@
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
 import { TrmnlService } from '@/lib/trmnl-service';
-import { getAuthorizedSiteIds, getCurrentUser, isUserAdmin, verifySiteAccess } from '@/lib/auth-checks';
+import { getAuthorizedSiteIds, getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { SiteRepo } from '@/lib/site-repo';
 import { withRequestContext } from '@/lib/request-context';
 import {
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Server misconfigured: Missing Trmnl credentials' }, { status: 500 });
         }
 
-        if (!await verifySiteAccess(site_id)) {
+        if (!await verifySiteAccess(site_id) || !(await getAuthorizedSiteIds()).includes(site_id)) {
             console.log(`[TrmnlSetup] Unauthorized access to site ${site_id}`);
             return NextResponse.json({ error: 'Unauthorized access to site' }, { status: 403 });
         }
@@ -145,8 +145,10 @@ export async function POST(request: Request) {
         }
 
         const existing = await service.getInstallationByUuid(providerUuid);
-        const admin = await isUserAdmin();
-        if (existing && existing.site_id !== site_id && !admin) {
+        if (existing && existing.installed_by_user_id !== installer.id) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+        }
+        if (existing && existing.site_id !== site_id) {
             const ownsExistingSite = await verifySiteAccess(existing.site_id);
             if (!ownsExistingSite) {
                 console.warn(`[TrmnlSetup] Rejecting reassignment of device ${providerUuid} from site ${existing.site_id} to ${site_id}`);
@@ -154,7 +156,7 @@ export async function POST(request: Request) {
             }
         }
 
-        const allowedExistingSiteIds = admin ? null : await getAuthorizedSiteIds();
+        const allowedExistingSiteIds = await getAuthorizedSiteIds();
 
         // Create/Update installation with Site ID and verified provider UUID,
         // enforcing existing-site ownership atomically at the write.

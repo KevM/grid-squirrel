@@ -10,7 +10,7 @@ import {
     SmartShiftJobsValidationError,
 } from '@/lib/smart-shift-jobs-repo';
 import type { UpdateJobInput } from '@/lib/smart-shift-jobs';
-import { syncEvCalendarAfterJobChange } from '@/lib/ev-calendar/job-sync-hook';
+import { refreshCalendar } from '../refresh-calendar';
 import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
 import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
 
@@ -60,13 +60,12 @@ export function PATCH(req: NextRequest, context: { params: Promise<{ id: string;
             };
             const job = await repo.update(siteId, jobId, patch);
             if (job.kind === 'car') {
-                await syncEvCalendarAfterJobChange({
-                    siteId,
+                await refreshCalendar(siteId, {
                     previousJob,
                     previousJobs: beforeJobs,
                     updatedJob: job,
                     patch,
-                }).catch(() => undefined);
+                });
             }
             const jobs = await repo.listOrSeed(siteId);
             if (req.nextUrl.searchParams.get('includeSmartShift') === '1') {
@@ -108,7 +107,7 @@ export function DELETE(req: NextRequest, context: { params: Promise<{ id: string
             const deletedCar = beforeJobs.find(j => j.id === jobId)?.kind === 'car';
             const jobs = await repo.delete(siteId, jobId);
             if (deletedCar) {
-                await syncEvCalendarAfterJobChange({ siteId, carCountDelta: true }).catch(() => undefined);
+                await refreshCalendar(siteId, { carCountDelta: true });
             }
             return json({ jobs }, 200);
         } catch (error) {

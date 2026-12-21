@@ -37,6 +37,11 @@ struct ConnectionsSettingsView: View {
                     Text(message).foregroundStyle(.red)
                 }
             }
+            if !model.shared.isEmpty {
+                Section("Connected by other members") {
+                    ForEach(model.shared, id: \.self) { Text($0) }
+                }
+            }
             aiAssistantsSection
             tokensSection
             faqSection

@@ -78,10 +78,10 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
     await expect(insertRaw({ push_token: null, delivery_state: 'disabled' })).resolves.toBeDefined();
   });
 
-  it('userCanAccessSite follows current ownership, admin role, and active status', async () => {
+  it('userCanAccessSite follows current ownership and active status even for admins', async () => {
     expect(await repo.userCanAccessSite('u1', 's1')).toBe(true);
     expect(await repo.userCanAccessSite('u2', 's1')).toBe(false);
-    expect(await repo.userCanAccessSite('admin', 's1')).toBe(true);
+    expect(await repo.userCanAccessSite('admin', 's1')).toBe(false);
     await local.database.query(`UPDATE "User" SET is_active = false WHERE id = 'u1'`);
     expect(await repo.userCanAccessSite('u1', 's1')).toBe(false);
     await local.database.query(`UPDATE "User" SET is_active = true WHERE id = 'u1'`);
@@ -530,7 +530,7 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
       expect(await claim(randomUUID(), [])).toEqual([]);
     });
 
-    it('rechecks current access: inactive users and lost site ownership are skipped, admins are not', async () => {
+    it('rechecks current access: inactive users and lost site ownership are skipped, including admins', async () => {
       await pendingRow();
       await local.database.query(`UPDATE "User" SET is_active = false WHERE id = 'u1'`);
       expect(await claim()).toEqual([]);
@@ -539,7 +539,7 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
       expect(await claim()).toEqual([]);
       await repo.register(registration({ userId: 'admin' }));
       await repo.syncDesired(holdId);
-      expect((await claim()).map(c => c.id)).toHaveLength(1);
+      expect(await claim()).toHaveLength(0);
     });
 
     it('bounds the batch and claims terminal snapshots first', async () => {
@@ -556,11 +556,15 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
     });
 
     it('overlapping workers claim disjoint rows', async () => {
+      const otherHold = (await holdRepo.createHold({
+        siteId: 's2', originalReserve: 20, targetReserve: 100, parkedSoc: 90, baselineLoadW: 500, safetyExpiresAt: new Date(),
+      })).id;
       for (let i = 0; i < 5; i++) {
         await repo.register(registration());
-        await repo.register(registration({ userId: 'admin' }));
+        await repo.register(registration({ holdId: otherHold, userId: 'u2' }));
       }
       await repo.syncDesired(holdId);
+      await repo.syncDesired(otherHold);
       const [a, b] = await Promise.all([claim(randomUUID(), SANDBOX, 6), claim(randomUUID(), SANDBOX, 6)]);
       const ids = [...a, ...b].map(c => c.id);
       expect(new Set(ids).size).toBe(ids.length);

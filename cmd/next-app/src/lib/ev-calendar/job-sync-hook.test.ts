@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const {
     recordSocMock,
     latestSocMock,
+    invalidateMock,
     hasSubscriptionsMock,
     pruneFinishedTripsMock,
     syncSiteCalendarsMock,
 } = vi.hoisted(() => ({
     recordSocMock: vi.fn(),
     latestSocMock: vi.fn(),
+    invalidateMock: vi.fn(),
     hasSubscriptionsMock: vi.fn(),
     pruneFinishedTripsMock: vi.fn(),
     syncSiteCalendarsMock: vi.fn(),
@@ -27,12 +29,14 @@ vi.mock('./vehicle-soc-repo', async () => {
 
 vi.mock('./ev-calendar-repo', () => ({
     EvCalendarRepo: class {
+        invalidateCarForecasts = invalidateMock;
         hasSubscriptions = hasSubscriptionsMock;
         pruneFinishedTrips = pruneFinishedTripsMock;
     },
 }));
 
 vi.mock('./calendar-sync-service', () => ({
+    defaultCalendarSyncDeps: (id: string) => ({ memberId: id }),
     syncSiteCalendars: syncSiteCalendarsMock,
 }));
 
@@ -72,6 +76,17 @@ describe('syncEvCalendarAfterJobChange', () => {
         syncSiteCalendarsMock.mockResolvedValue({ status: 'ok' });
     });
 
+    it('invalidates forecasts before deferring provider work on car creation', async () => {
+        const queue: Array<() => Promise<void>> = [];
+        await syncEvCalendarAfterJobChange({
+            siteId: 'site-1', memberId: 'u1', carCountDelta: true, deferSync: task => queue.push(task),
+        });
+        expect(invalidateMock).toHaveBeenCalledTimes(1);
+        expect(syncSiteCalendarsMock).not.toHaveBeenCalled();
+        await queue[0]();
+        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('site-1', { memberId: 'u1' }, { force: true });
+    });
+
     it('writes a manual SoC anchor when quickEditCarCharge updates current SoC', async () => {
         const updated: SiteLoadProfile = {
             ...baseCar,
@@ -79,6 +94,7 @@ describe('syncEvCalendarAfterJobChange', () => {
         };
 
         await syncEvCalendarAfterJobChange({
+            memberId: "u1",
             siteId: 'site-1',
             previousJob: baseCar,
             updatedJob: updated,
@@ -100,13 +116,16 @@ describe('syncEvCalendarAfterJobChange', () => {
         };
 
         await syncEvCalendarAfterJobChange({
+            memberId: "u1",
             siteId: 'site-1',
             previousJob: baseCar,
             updatedJob: updated,
             patch: { carSettings: updated.carSettings },
         });
 
-        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('site-1', undefined, { force: true });
+        expect(invalidateMock).toHaveBeenCalledWith('site-1', expect.any(Date));
+        expect(invalidateMock.mock.invocationCallOrder[0]).toBeLessThan(syncSiteCalendarsMock.mock.invocationCallOrder[0]);
+        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('site-1', { memberId: 'u1' }, { force: true });
     });
 
     it('skips calendar sync when no subscriptions exist', async () => {
@@ -117,6 +136,7 @@ describe('syncEvCalendarAfterJobChange', () => {
         };
 
         await syncEvCalendarAfterJobChange({
+            memberId: "u1",
             siteId: 'site-1',
             previousJob: baseCar,
             updatedJob: updated,
@@ -151,6 +171,7 @@ describe('syncEvCalendarAfterJobChange', () => {
         };
 
         await syncEvCalendarAfterJobChange({
+            memberId: "u1",
             siteId: 'site-1',
             previousJob: previous,
             previousJobs: [previous, otherCar],
@@ -172,7 +193,7 @@ describe('syncEvCalendarAfterJobChange', () => {
             source: 'estimated_drift',
             confidence: 'estimated',
         }));
-        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('site-1', undefined, { force: true });
+        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('site-1', { memberId: 'u1' }, { force: true });
     });
 
     it('preserves negative unclampedSocPct across driving-settings boundary snapshots', async () => {
@@ -195,6 +216,7 @@ describe('syncEvCalendarAfterJobChange', () => {
         };
 
         await syncEvCalendarAfterJobChange({
+            memberId: "u1",
             siteId: 'site-1',
             previousJob: previous,
             previousJobs: [previous],
