@@ -2,7 +2,13 @@
 
 ## Update Preview or local Dev
 
-Use a trusted checkout of the intended release with Node 24 and dependencies installed.
+For shared Preview, run apply and reset only from a clean checkout of the latest
+fetched `origin/main`. Test unmerged migrations on local Dev. A branch-only version
+can block subsequent updates from main or leave beta users on an incompatible schema.
+If the ledger diverges, stop and reconcile the migration history with the release
+owner before retrying. Never delete ledger rows to bypass the check.
+
+Use Node 24 with dependencies installed.
 Run from `cmd/next-app`. The database must already have a migration history.
 Supply only the chosen connection through a private process environment. The script
 doesn't load environment files, use the generic app connection or copy production.
