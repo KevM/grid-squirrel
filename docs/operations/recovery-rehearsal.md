@@ -185,3 +185,65 @@ managed roles, policies, migrations and external history. Verify through-freeze
 inventory, access denials, reserve ownership and newer intent, worker and
 control behavior, and full rebuilds before recording service acceptance.
 No pilot gate closes on these timings.
+
+## Repeatable PostgreSQL and responder drill · 2026-12-21
+
+Base `a531280188bbc1a09add6a4612ca16e921853002`. Run from the repository
+root as an unprivileged user with Node and a matching PostgreSQL toolchain
+on a trusted PATH. Tested with Node 26.15.1 and PostgreSQL 18.7.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  cp scripts/recovery-rehearsal.mjs scripts/recovery-rehearsal.test.mjs \
+    scripts/recovery-postgres.test.mjs "$work/"
+  cd "$work"
+  env -i PATH="$PATH" HOME="$work" node --test recovery-*.test.mjs
+)
+```
+
+The new test creates its own source and cold target under a private temporary
+directory. Both use a Unix socket with TCP disabled. It accepts no backup or
+target arguments. It uses a local custom-format dump and a fictional schema.
+A missed timing objective prints `within=false` and requires HOLD even when
+functional assertions pass.
+
+47 tests passed, zero skipped. UTC on December 21, the source transaction
+committed at 14:01:55.993. The dump was already local at disruption, detection
+and freeze at 14:01:56.060. Provisioning began at 14:01:56.169. Restore ran
+from 14:01:56.654 to 14:01:56.670. Both clusters stopped and cleanup succeeded.
+
+| Component | Synthetic gap / RPO | Elapsed to local check / RTO |
+| --- | --- | --- |
+| Reserve and retired commands | 67 ms / 5 min | 1,173 ms / 30 min |
+| Account and access paths | 67 ms / 1 h | 839 ms / 4 h |
+| Settings, rate and jobs | 67 ms / 1 h | 1,173 ms / 4 h |
+| Two history rows and sequence | 67 ms / 24 h | 637 ms / 48 h |
+| Materialized sum | Rebuilt | 1,184 ms / 48 h |
+
+The gap missed one transaction covering a deletion, grant revocation, session
+invalidation, membership removal, two later work items and changes to reserve,
+rate and one pause setting. After reconciliation the relational inventory
+matched the frozen source. A restricted role tested grant and session denial
+separately, membership removal with a fresh login and preserved owner access.
+All seven pause values matched. A missing lease retirement blocked the mock
+restart check. After repair and PostgreSQL restart, three commands and four
+jobs stayed retired. Fourteen duplicate deliveries and a scheduler scan past
+all due times found zero eligible writes. A fresh read succeeded.
+
+In-memory sinks failed primary delivery for warning and recovery. The backup
+received both without acknowledging. The simulated release owner accepted both.
+Separate tests covered backup acceptance and missing or stale receipts. A
+fictional deletion request retained its receipt time across escalation. The
+private reply reached the local sink at 14:01:57.253 after mock verification
+and a deletion check. Deadlines were simulated immediately.
+
+**HOLD.** One operator supplied the journal, decisions and mock verification.
+These timings exclude acquisition, staffed response and independent acceptance.
+The drill cannot establish PITR or retention, managed roles and migrations,
+application authorization, actual reserve and ownership, real worker behavior,
+external history or forecast recovery. Complete the owner-only gates above and
+[verify staffed delivery and support](incident-response.md#support-rehearsal)
+through independent routes before accepting recovery.
