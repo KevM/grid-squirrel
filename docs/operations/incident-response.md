@@ -89,6 +89,23 @@ assignment and reply receipt, then simulate an absent assignee. Verify the
 reports where available and contact and renewal ownership before publishing
 security.txt. HOLD for lost mail, unstaffed escalation or any ownership bypass.
 
+### When mail is unavailable
+
+Treat outbound delivery, inbound support and responder notification as separate
+checks. Replies, locked-out requests and private security reports share the
+support mailbox. A reply to a sign-in email cannot serve as a backup route.
+If intake fails, use the [independent status channel](pilot-monitoring.md#triage-and-escalation)
+to announce the interruption and a previously verified private alternative.
+Keep sensitive details off public channels. If no alternative works, keep HOLD
+and escalate to the release owner. Reconcile queued requests by original receipt
+time when intake returns.
+
+Withhold mail for both warning and recovery. Use a separate provider and identity
+to reach the backup, then the release owner on missed acknowledgement. Record
+each acknowledgement independently. The [offline exercise](email.md#capacity-rehearsal-and-decision)
+models this handoff only. Before closing, verify inbox receipt, completed sign-in,
+an inbound ticket and reply, and customer recovery notice receipt independently.
+
 ## Practice and close
 
 Run exercises with synthetic accounts and mocked commands. Simulate a missed restore during a provider outage, a stolen session on a shared home and recovery from a backup predating deletion. For each, record detection time, who received the alert, containment, user communication, verification and elapsed recovery time. Fail the exercise if a responder cannot be reached, stale access returns or a command is replayed.

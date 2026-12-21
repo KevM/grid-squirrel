@@ -19,13 +19,22 @@ function load(notices) {
   });
   let tick;
   let now = Date.parse(updated);
-  const document = { querySelectorAll: () => rows, addEventListener() {} };
+  const listeners = new Map();
+  function addEventListener(name, callback) { listeners.set(name, callback); }
+  const document = { querySelectorAll: () => rows, addEventListener };
   class Clock extends Date { static now() { return now; } }
-  const window = { notices, addEventListener() {} };
+  const window = { notices, addEventListener };
   vm.runInNewContext(script, {
     Date: Clock, window, document, setInterval(fn) { tick = fn; }
   });
-  return { rows, advance(time) { now = Date.parse(time); tick(); } };
+  return {
+    rows,
+    advance(time, event) {
+      now = Date.parse(time);
+      if (event) listeners.get(event)();
+      else tick();
+    }
+  };
 }
 
 test("six readable fallbacks, local assets only, empty release", () => {
@@ -79,5 +88,20 @@ test("partial recovery preserves a concurrent outage through independent expiry"
     assert.equal(recovered.span.textContent, "Unverified");
     assert.ok(rows.filter(row => row !== recovered).every(row =>
       row.span.textContent === "Outage" && row.p.textContent === row.id));
+  }
+});
+
+test("returning after suspended timers clears stale recovery without waiting for a tick", () => {
+  for (const event of ["pageshow", "visibilitychange"]) {
+    const { rows, advance } = load({
+      signin: { ...notice, state: "recovered", until: "2030-01-01T12:30:00Z" },
+      app: notice
+    });
+    const signin = rows.find(row => row.id === "signin");
+    assert.equal(signin.span.textContent, "Recovered");
+    advance("2030-01-01T12:31:00Z", event);
+    assert.equal(signin.span.textContent, "Unverified");
+    assert.equal(signin.p.textContent + signin.small.textContent, "");
+    assert.equal(rows.find(row => row.id === "app").span.textContent, "Outage");
   }
 });
