@@ -41,7 +41,16 @@ export class SiteMembershipService {
                 if (known && await this.sites.touchMember(known, userId, teslaId, fetchedAt)) {
                     siteId = known;
                 } else {
-                    const info = await this.client.getEnergySiteInfo(teslaId);
+                    // Still try to learn missing hardware. A failed lookup cannot
+                    // override an existing pause or prevent access to other homes.
+                    const info = await this.client.getEnergySiteInfo(teslaId).catch(async error => {
+                        if (await this.members.isPendingErasureId(teslaId)) return null;
+                        throw error;
+                    });
+                    if (!info) {
+                        onPaused?.();
+                        continue;
+                    }
                     const hardwareId = typeof info.id === 'string' && info.id.trim() ? info.id : null;
                     if (!hardwareId) logEvent('warn', 'site.member.hardware-missing', { teslaId });
                     const result = await this.resolveProduct(userId, teslaId, info, hardwareId, fetchedAt);

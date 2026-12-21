@@ -235,6 +235,25 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
+  it('keeps healthy homes when Tesla cannot look up a paused home or its alias', async () => {
+    const db = local.database;
+    const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
+    await db.query(`INSERT INTO "ArchiveErasure" (site_id, alias_digests, key_prefix, objects)
+      VALUES ('10', ARRAY[sha256(convert_to('11', 'UTF8'))], '', '[]');
+      UPDATE "SiteMember" SET tesla_energy_site_id='20' WHERE site_id='s1'`);
+    try {
+      const service = new SiteMembershipService({
+        getEnergySiteInfo: async () => { throw new Error('site info unavailable'); },
+      }, { ensureSite: async () => undefined });
+      const paused = vi.fn();
+      const products = [10, 11, 20].map(energy_site_id => ({ energy_site_id } as FleetProduct));
+      expect(await service.syncLogin('u1', products, new Date(), paused)).toEqual(['s1']);
+      expect(paused).toHaveBeenCalledTimes(2);
+    } finally {
+      await db.query('TRUNCATE "ArchiveErasure"');
+    }
+  });
+
   it.each(['canonical', 'alias'])('learns missing hardware from a rejected %s ID before a re-invite', async source => {
     const db = local.database;
     const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');

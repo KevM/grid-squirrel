@@ -22,6 +22,14 @@ export type MembershipDecision =
 const memberKey = (member: HardwareMember) => `${member.site_id}\0${member.user_id}\0${member.tesla_energy_site_id}`;
 
 export class SiteMembershipJoinRepo {
+    async isPendingErasureId(teslaId: string): Promise<boolean> {
+        const result = await pool.query(`
+            SELECT 1 FROM "ArchiveErasure" WHERE verified_at IS NULL
+              AND (site_id = $1 OR sha256(convert_to($1, 'UTF8')) = ANY(alias_digests))
+            LIMIT 1`, [teslaId]);
+        return result.rowCount === 1;
+    }
+
     async membersForHardware(hardwareId: string): Promise<HardwareMember[]> {
         const { rows } = await pool.query<HardwareMember>(`
             SELECT m.site_id, m.user_id, m.tesla_energy_site_id,
