@@ -74,3 +74,18 @@ C6–C8 on both hosts with old and current clients, routing, sessions, email,
 passkeys, callbacks, existing integrations and consented reconnect. Require
 the separate existing C9 observation and owner sign-off before D2. Keep the
 three-monitor configuration unchanged.
+
+## Integration check after #696
+
+The combined security and retention branch at `078ea373` passed the three
+probe phases against one disposable, socket-only PostgreSQL cluster. After
+seed, the operator applied `20261221071353_support_audit_purge_heartbeat.sql`
+to the fixture. The fallback used the web library sources from #696
+(`2e2f2e07`) with the new probe added. Return used the combined branch.
+All three phases passed with the same stored state and synthetic providers.
+
+This run checks continuity across the additive table change. The probe calls
+the purge function directly. It does not verify scheduler delivery or missed-run
+alerts. The separate account deletion PostgreSQL suite passed 50 cases,
+including the heartbeat migration and missed-slot check. Neither result
+certifies a deployed fallback. D1 remains open.
