@@ -44,6 +44,12 @@ export async function transferTombstones(client: PoolClient, sites: string[]) {
 
 type Store = Pick<ArchiveObjectStore, 'bucket' | 'list' | 'head' | 'delete'>;
 
+// Object keys must be unambiguous even if an HTTP transport normalizes dot segments.
+function scopedKey(key: string, prefix: string) {
+  return key.startsWith(prefix) && key.length > prefix.length &&
+    !key.split('/').some(part => !part || part === '.' || part === '..' || /[%\\]/.test(part));
+}
+
 // An attempt is reserved before I/O. A crashed worker consumes its attempt and
 // leaves an escalation and a retry time. A stale worker cannot certify a replay.
 export async function attemptErasure(pool: Pool, id: string, store: Store | null) {
@@ -54,7 +60,8 @@ export async function attemptErasure(pool: Pool, id: string, store: Store | null
     RETURNING id, site_id, bucket, key_prefix, objects, attempts`, [id]);
   if (!job) return 'skipped';
   try {
-    if (!store || store.bucket !== job.bucket || !job.site_id || job.site_id.includes('/')) {
+    if (!store || store.bucket !== job.bucket || !job.site_id || job.site_id.includes('/') ||
+        !scopedKey(job.key_prefix + 'v1/' + job.site_id, '')) {
       throw new Error('Invalid archive scope');
     }
     await assertBucketMatchesDatabase(pool, store, job.key_prefix);
@@ -65,23 +72,25 @@ export async function attemptErasure(pool: Pool, id: string, store: Store | null
       ? 'v1/' + job.site_id + '/' : null;
     const keys = new Set<string>();
     for (const { bucket, key } of job.objects) {
-      if (bucket !== store.bucket || !(key.startsWith(prefix) || (copiedPrefix && key.startsWith(copiedPrefix)))) throw new Error('Unexpected locator');
+      if (bucket !== store.bucket || !(scopedKey(key, prefix) || (copiedPrefix && scopedKey(key, copiedPrefix)))) throw new Error('Unexpected locator');
       keys.add(key);
     }
     for await (const key of store.list(prefix, { requireErasureEvidence: true })) {
-      if (!key.startsWith(prefix)) throw new Error('Unexpected listing');
+      if (!scopedKey(key, prefix)) throw new Error('Unexpected listing');
       keys.add(key);
     }
 
     // Persist orphans too before deleting anything. Never follow a key into another home.
+    const unreferenced = `
+        AND NOT EXISTS (SELECT FROM "Site" WHERE id = $4)
+        AND NOT EXISTS (SELECT FROM "EnergyDayArchive" WHERE archive_bucket = $5 AND archive_object = ANY($6::text[]))
+        AND NOT EXISTS (SELECT FROM "SiteDayYearFile" WHERE bucket = $5 AND object_key = ANY($6::text[]))`;
+    const scope = [job.site_id, store.bucket, [...keys]];
     const saved = await pool.query(`
       UPDATE "ArchiveErasure" SET objects = $3::jsonb
       WHERE id = $1 AND attempts = $2 AND verified_at IS NULL
-        AND NOT EXISTS (SELECT FROM "Site" WHERE id = $4)
-        AND NOT EXISTS (SELECT FROM "EnergyDayArchive" WHERE archive_bucket = $5 AND archive_object = ANY($6::text[]))
-        AND NOT EXISTS (SELECT FROM "SiteDayYearFile" WHERE bucket = $5 AND object_key = ANY($6::text[]))`,
-    [id, job.attempts, JSON.stringify([...keys].map(key => ({ bucket: store.bucket, key }))),
-      job.site_id, store.bucket, [...keys]]);
+        AND site_id = $4 AND bucket = $5 ${unreferenced}`,
+    [id, job.attempts, JSON.stringify([...keys].map(key => ({ bucket: store.bucket, key }))), ...scope]);
     if (!saved.rowCount) throw new Error('Archive still referenced');
 
     // An overdue retry must not verify and release the home while an older
@@ -96,18 +105,28 @@ export async function attemptErasure(pool: Pool, id: string, store: Store | null
         await client.query('ROLLBACK');
         return 'skipped';
       }
+      // A reservation may wait behind another worker. Check the locked case
+      // and ownership again in a fresh snapshot before any irreversible I/O.
+      const owned = await client.query(`
+        SELECT 1 FROM "ArchiveErasure" WHERE id = $1 AND attempts = $2
+          AND key_prefix = $3 AND site_id = $4 AND bucket = $5 AND verified_at IS NULL
+          ${unreferenced}`, [id, job.attempts, job.key_prefix, ...scope]);
+      if (!owned.rowCount) throw new Error('Archive ownership changed');
       for (const key of keys) await store.delete(key);
       for (const key of keys) {
         if (await store.head(key) !== null) throw new Error('Object still present');
       }
       const remaining = await store.list(prefix, { requireErasureEvidence: true })[Symbol.asyncIterator]().next();
       if (!remaining.done) throw new Error('Prefix still populated');
-      const result = await client.query(`
+      const result = await client.query<{ late: boolean }>(`
         UPDATE "ArchiveErasure" SET verified_at = clock_timestamp(), checked_count = $3,
           site_id = NULL, hardware_digest = NULL, alias_digests = NULL, bucket = NULL, key_prefix = NULL, objects = NULL, retry_at = NULL
-        WHERE id = $1 AND attempts = $2 AND verified_at IS NULL`, [id, job.attempts, keys.size]);
+        WHERE id = $1 AND attempts = $2 AND verified_at IS NULL
+          AND site_id = $4 AND bucket = $5 ${unreferenced}
+        RETURNING verified_at > verify_by AS late`, [id, job.attempts, keys.size, ...scope]);
+      if (!result.rowCount) throw new Error('Archive proof invalidated');
       await client.query('COMMIT');
-      return result.rowCount ? 'verified' : 'skipped';
+      return result.rows[0].late ? 'verified-late' : 'verified';
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
       throw error;

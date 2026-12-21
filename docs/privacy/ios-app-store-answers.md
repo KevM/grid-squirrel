@@ -27,10 +27,27 @@ The [app manifest](../../cmd/ios-app/PWUsage/PrivacyInfo.xcprivacy) reflects the
 The [widget manifest](../../cmd/ios-app/PWUsageWidgets/PrivacyInfo.xcprivacy) still lists no
 collected types. Its [independent refresh](../../cmd/ios-app/Shared/TodayEnergyWidgetRefresh.swift)
 sends site and session context. The [refresh route](../../cmd/next-app/src/app/api/site/%5Bid%5D/days/today/refresh/route.ts)
-sets site context and emits events. Check which fields persist beyond the request and whether
-they link to members before accepting the empty list or adding identifiers, usage or diagnostics.
+sets site context and emits events. The empty widget list remains unresolved.
 Rendering downloaded readings, opening the app from a control and displaying a Live Activity
 do not establish separate uploads. The app registers the activity.
+
+## Widget request evidence
+
+The [power route](../../cmd/next-app/src/app/api/site/%5Bid%5D/power/route.ts)
+and refresh route set the home identifier in request context. The
+[logger](../../cmd/next-app/src/lib/observability.ts) merges that context into
+runtime logs. Completion records include response status and duration. Refresh
+can also emit history checks. Configured delivery forwards events to Axiom.
+This creates a record outside the response path for service investigation.
+A site identifier can link to a household through membership. Sending session
+context to check access does not establish that the session itself is logged.
+
+Verify runtime log persistence, Axiom delivery, fields, retention, access and
+recipient use with authorized evidence. Compare the signed extension and its
+dependencies with the combined store answers. Resolve identifier, usage and
+diagnostic classifications and purposes with the privacy reviewer before
+submission. Source alone cannot establish an exclusion, a retention period or
+third-party tracking behavior.
 
 ## Decisions before answering the remaining questions
 

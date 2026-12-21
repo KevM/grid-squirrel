@@ -21,7 +21,7 @@ Before approval, confirm processing purposes, regions, transfer terms, deletion 
 
 ## App Store disclosure reconciliation
 
-The [app manifest](../../cmd/ios-app/PWUsage/PrivacyInfo.xcprivacy#L5) declares email address, user ID and other data linked to the user for app functionality, with tracking disabled. The [widget manifest](../../cmd/ios-app/PWUsageWidgets/PrivacyInfo.xcprivacy#L5) declares no collected data and tracking disabled. The release owner must compare both with the signed release and actual App Store Connect answers.
+The [app manifest](../../cmd/ios-app/PWUsage/PrivacyInfo.xcprivacy#L5) declares Email Address, User ID, Coarse Location, Other User Content and Other Data Types linked to the user for app functionality, with tracking disabled. The [widget manifest](../../cmd/ios-app/PWUsageWidgets/PrivacyInfo.xcprivacy#L5) declares no collected data and tracking disabled. The release owner must compare both with the signed release and actual App Store Connect answers.
 
 | Candidate disclosure | Check before selecting categories |
 | --- | --- |

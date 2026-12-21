@@ -15,7 +15,8 @@ async function handleGET(request: NextRequest) {
         if (await isDevDatabase(pool)) {
             return NextResponse.json({ success: true, stopped: 'dev-database' });
         }
-        const { overdue } = await purgeSupportAudits(pool);
+        const { overdue, missed } = await purgeSupportAudits(pool);
+        if (missed) logEvent('error', 'support-access.purge.missed');
         if (overdue) logEvent('error', 'support-access.purge.overdue');
         return NextResponse.json({ success: true });
     } catch {

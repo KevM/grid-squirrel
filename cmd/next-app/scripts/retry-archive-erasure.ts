@@ -27,6 +27,9 @@ if (process.argv[1]?.endsWith('/retry-archive-erasure.ts')) {
     }
   }).then(outcome => {
     console.log(outcome === 'invalid' ? 'Usage: [--load-operator-env] --retry <case-uuid>' : outcome);
+    if (outcome === 'verified-late') {
+      console.error('Erasure verified after its deadline. Escalate the delay. Do not retry.');
+    }
     if (outcome !== 'verified') process.exitCode = 1;
   }).catch(() => {
     console.error('Archive retry failed. Check the erasure record before retrying.');

@@ -1,3 +1,4 @@
+import { logEvent } from '@/lib/observability';
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
 import { TrmnlService } from '@/lib/trmnl-service';
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
         const { user } = body;
 
         if (!user || !user.uuid) {
-            console.error('[TrmnlWebhook] Invalid payload:', JSON.stringify(body));
+            logEvent('warn', 'trmnl.webhook.invalid-payload');
             return NextResponse.json({ error: 'Invalid webhook payload' }, { status: 400 });
         }
 
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
         const token = authHeader?.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
 
         if (!token) {
-            console.warn(`[TrmnlWebhook] Rejecting unsigned webhook for ${user.uuid}`);
+            logEvent('warn', 'trmnl.webhook.unsigned');
             return NextResponse.json({ error: 'Unauthorized: Missing token' }, { status: 401 });
         }
 
@@ -45,8 +46,8 @@ export async function POST(request: Request) {
             // Production: JWT-signed webhook
             try {
                 payload = await verifyTrmnlToken(token, user.uuid);
-            } catch (err) {
-                console.error(`[TrmnlWebhook] JWT Verification Failed for ${user.uuid}:`, err);
+            } catch {
+                logEvent('warn', 'trmnl.webhook.verification-failed');
                 return NextResponse.json({ error: 'Unauthorized: Invalid token' }, { status: 401 });
             }
         } else {
@@ -59,7 +60,7 @@ export async function POST(request: Request) {
                 if (existingByUuid.access_token && safeTimingSafeEqual(token, existingByUuid.access_token)) {
                     matchedInstallation = existingByUuid;
                 } else {
-                    console.warn(`[TrmnlWebhook] Rejecting opaque token for ${user.uuid}: Token mismatch on existing installation`);
+                    logEvent('warn', 'trmnl.webhook.installation-mismatch');
                     return NextResponse.json({ error: 'Unauthorized: Invalid opaque token' }, { status: 401 });
                 }
             }
@@ -81,7 +82,7 @@ export async function POST(request: Request) {
                     candidate.access_token && safeTimingSafeEqual(token, candidate.access_token)
                 );
                 if (matches.length > 1) {
-                    console.warn('[TrmnlWebhook] Opaque token matches multiple loose pending installations');
+                    logEvent('warn', 'trmnl.webhook.ambiguous');
                     return NextResponse.json({ error: 'Conflict: Ambiguous pending installation' }, { status: 409 });
                 }
                 matchedInstallation = matches[0];
@@ -89,7 +90,7 @@ export async function POST(request: Request) {
             }
 
             if (!matchedInstallation) {
-                console.warn(`[TrmnlWebhook] Rejecting opaque token for ${user.uuid}: No matching installation or token mismatch`);
+                logEvent('warn', 'trmnl.webhook.unmatched');
                 return NextResponse.json({ error: 'Unauthorized: Invalid opaque token' }, { status: 401 });
             }
 
@@ -108,16 +109,14 @@ export async function POST(request: Request) {
         const bodyPluginId = coercePositiveInt(user.plugin_setting_id);
 
         if (!tokenPluginId) {
-            console.warn(`[TrmnlWebhook] Rejecting webhook for ${user.uuid}: Token missing plugin_setting_id`);
+            logEvent('warn', 'trmnl.webhook.missing-plugin');
             return NextResponse.json({ error: 'Forbidden: Token missing plugin_setting_id' }, { status: 403 });
         }
 
         if (user.plugin_setting_id !== undefined && tokenPluginId !== bodyPluginId) {
-            console.warn(`[TrmnlWebhook] Plugin ID mismatch for ${user.uuid}. Token: ${tokenPluginId}, Body: ${user.plugin_setting_id}`);
+            logEvent('warn', 'trmnl.webhook.plugin-mismatch');
             return NextResponse.json({ error: 'Forbidden: Plugin ID mismatch' }, { status: 403 });
         }
-
-        console.log(`[TrmnlWebhook] Received verified webhook for UUID: ${user.uuid}, Plugin ID: ${tokenPluginId}`);
 
         const claimPendingRow = async (pendingRow: TrmnlInstallation) => {
             const screens = extractTrmnlComponentScreens(pendingRow.json);
@@ -127,7 +126,6 @@ export async function POST(request: Request) {
                 screens,
                 carouselIndex
             );
-            console.log(`[TrmnlWebhook] Claiming pending installation (ID: ${pendingRow.id}) for plugin ${tokenPluginId} / UUID ${user.uuid}`);
             const claimed = await service.claimPendingInstallationById(
                 pendingRow.id,
                 user.uuid,
@@ -141,8 +139,10 @@ export async function POST(request: Request) {
                 if (current && current.uuid === user.uuid &&
                     (current.plugin_setting_id === null || current.plugin_setting_id === tokenPluginId) &&
                     (isJwtFormat || safeTimingSafeEqual(token, current.access_token))) {
+                    logEvent('info', 'trmnl.webhook.retry');
                     return NextResponse.json({ success: true });
                 }
+                logEvent('warn', 'trmnl.webhook.claim-conflict');
                 return NextResponse.json({ error: 'Conflict: Pending installation already claimed' }, { status: 409 });
             }
 
@@ -165,6 +165,7 @@ export async function POST(request: Request) {
                 mergedInstallationJson
             );
             if (!updated) {
+                logEvent('warn', 'trmnl.webhook.update-conflict');
                 return NextResponse.json(
                     { error: 'Conflict: Installation was modified or removed concurrently' },
                     { status: 409 }
@@ -182,6 +183,7 @@ export async function POST(request: Request) {
                 const conflictOrRetry = await claimPendingRow(matchedInstallation);
                 if (conflictOrRetry) return conflictOrRetry;
             } else {
+                logEvent('warn', 'trmnl.webhook.device-conflict');
                 return NextResponse.json({ error: 'Conflict: Installation already claimed by another device' }, { status: 409 });
             }
         } else {
@@ -197,14 +199,16 @@ export async function POST(request: Request) {
                     const conflictOrRetry = await claimPendingRow(pending);
                     if (conflictOrRetry) return conflictOrRetry;
                 } else {
-                    console.warn(`[TrmnlWebhook] Received success webhook for unknown UUID: ${user.uuid} and unverified/unlinked Plugin ID: ${tokenPluginId}. Leaving any loose pending installations untouched.`);
+                    logEvent('warn', 'trmnl.webhook.ignored');
+                    return NextResponse.json({ success: true });
                 }
             }
         }
 
+        logEvent('info', 'trmnl.webhook.accepted');
         return NextResponse.json({ success: true });
-    } catch (error) {
-        console.error('Webhook error:', error);
-        return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+    } catch {
+        logEvent('error', 'trmnl.webhook.failed');
+        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
 }

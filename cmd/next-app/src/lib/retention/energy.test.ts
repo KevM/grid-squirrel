@@ -99,3 +99,12 @@ it("retains regardless of roster order when a connected member is known", () => 
     expect(homeReport(end, { ...home, members }).clock.state).toBe("retain");
   }
 });
+
+it("rejects noncanonical roster identifiers before attributing notices", () => {
+  const home = fixture([]);
+  const member = { ...home.members[0], key: " a " };
+  const report = homeReport(end, { ...home, members: [member] });
+  expect(report.clock.state).toBe("insufficient-evidence");
+  expect(report.projections).toEqual([]);
+  expect(report.expiryEnabled).toBe(false);
+});

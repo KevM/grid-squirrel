@@ -69,7 +69,10 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   `verifyAfterAccountDeletion` attempts cleanup after commit. It saves listed orphans before removal,
   checks each key independently with HEAD and requires a fresh empty prefix listing with matching bucket, prefix, pagination offsets, object counts and an explicit terminal page. A sweep,
   delete acknowledgement, missing configuration or failed read cannot establish removal.
-  Verification clears the locators. Compare `verified_at` with `verify_by` (168 hours) to detect late work.
+  The worker rejects ambiguous paths and rechecks home, bucket and live day
+  and year references after locking the attempt and again when recording proof.
+  A new reference invalidates proof. A late object in the final listing keeps
+  the manifest open for the next authorized attempt. Verification clears the locators. Compare `verified_at` with `verify_by` (168 hours) to detect late work.
   This evidence covers current objects only. Check versions, backups and in-flight writes separately.
 - **Operator follow-up** — review unresolved rows by `escalate_at` and `verify_by`, using only the
   random id, times and attempt count. Escalation is due immediately on failure or after 15 minutes
@@ -80,6 +83,11 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   configuration files, add `--load-operator-env` before `--retry` to run the repository bootstrap
   before connecting. Confirm the intended database and bucket first. This deletes the
   selected case’s unreferenced current objects and checks removal. Only `verified` exits successfully.
+  A late verified case exits unsuccessfully for escalation. Do not retry a
+  verified case. Keep the initial deadline even on a failed or crashed attempt.
+  The daily user check reads pending cases and logs blocked, overdue or
+  check-failed outcomes without IDs. This backstop cannot replace staffed
+  checks at escalation time. No storage writes occur during the check.
   A skipped case may be early, exhausted, already verified or absent. Three total attempts, at least an hour apart. Exhaustion leaves the case open
   for manual investigation. A missing bucket at capture or a legacy key outside the configured
   prefix requires manual reconciliation. Never infer scope from a replacement bucket.
