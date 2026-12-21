@@ -171,6 +171,7 @@ describe('account deletion service', () => {
             { id: 'site-1', name: 'Home', shared: false, otherMembers: [], batterySaverReserve: 20, restoredOnLeave: true },
             { id: 'site-2', name: 'Cabin', shared: true, otherMembers: ['b@x.test'], batterySaverReserve: 30, restoredOnLeave: false },
         ]);
+        expect(mocks.getSitesForDeletion.mock.calls[0][1] === 'customer').toBe(true);
     });
 
     it('deletes without touching Tesla when Battery Saver is off', async () => {

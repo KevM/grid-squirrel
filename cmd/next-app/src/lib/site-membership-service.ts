@@ -28,7 +28,14 @@ export class SiteMembershipService {
 
     async syncLogin(userId: string, products: FleetProduct[], fetchedAt: Date, onPaused?: () => void): Promise<string[]> {
         const listedIds = new Set(products.flatMap(product => product.energy_site_id ? [String(product.energy_site_id)] : []));
-        const initial = await this.members.membersForUser(userId);
+        const initial = await this.members.membersForUser(userId, [...listedIds]);
+        // A successful list is evidence even if a subsequent hardware lookup fails.
+        // Record omissions before verification can release the home-wide pause.
+        for (const member of initial) {
+            if (member.paused && !member.listed_alias && !listedIds.has(member.tesla_energy_site_id)) {
+                await this.sites.suspendMember(member.site_id, userId, member.tesla_energy_site_id, fetchedAt);
+            }
+        }
         const mapped = new Map(initial.map(member => [member.tesla_energy_site_id, member]));
         const siteIds = new Set<string>();
 

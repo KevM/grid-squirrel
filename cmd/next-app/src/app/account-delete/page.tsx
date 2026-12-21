@@ -75,7 +75,7 @@ export default observePage('/account-delete', async function AccountDeletePage()
                     ))}
                     <SectionCard title="What gets deleted" bodyClassName="space-y-4 text-sm">
                         {sites.length === 0 && (
-                            <p>Your Grid Squirrel account and the Tesla sign-in details stored with it. No sites are linked to this account.</p>
+                            <p>Your Grid Squirrel account and the Tesla sign-in details stored with it. No homes are currently visible to this account.</p>
                         )}
                         <p>Deleting your account disconnects your AI apps and revokes your integration tokens. It also removes any calendars you added and their upcoming trips, including on homes other members keep.</p>
                         {soleSites.length > 0 && (
@@ -91,7 +91,7 @@ export default observePage('/account-delete', async function AccountDeletePage()
                                 <p>Your membership on these shared sites and any TRMNL display you connected. Shared homes and their history stay available to the other members.</p>
                                 <ul className="list-disc space-y-1 pl-5">
                                     {sharedSites.map(site => (
-                                        <li key={site.id}>{site.name} is shared. Also has access: {site.otherMembers.join(', ')}</li>
+                                        <li key={site.id}>{site.name} is shared.{site.otherMembers.length > 0 && ` Also has access: ${site.otherMembers.join(', ')}`}</li>
                                     ))}
                                 </ul>
                             </>
@@ -99,7 +99,7 @@ export default observePage('/account-delete', async function AccountDeletePage()
                     </SectionCard>
                     <SectionCard title="Your data and connected apps" bodyClassName="space-y-4 text-sm">
                         <p>Your Powerwall and your Tesla account keep working as they do now.</p>
-                        <p>After safety checks, we remove your account and any home where you’re the last member.
+                        <p>After safety checks, we remove your account and any home where you’re the last member, including homes temporarily hidden from you.
                             Archive cleanup follows separately. Our target is seven days. Backup copies and service logs may remain until they expire.</p>
                         <DeletionDataNotice />
                         <p>If you use TRMNL, remove the Grid Squirrel plugin in TRMNL. It stops receiving data once your account is deleted.</p>

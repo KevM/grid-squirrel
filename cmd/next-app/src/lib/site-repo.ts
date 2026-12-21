@@ -79,7 +79,7 @@ const SITE_SUMMARY_COLUMNS = 'id, name';
 export type SiteSummary = Pick<Site, 'id' | 'name'>;
 
 /** Which sites user `$1` may read; the membership flag picks the source. */
-function userSitesPredicate(): string {
+export function userSitesPredicate(): string {
     const membership = siteMembershipEnabled()
         ? 'id IN (SELECT site_id FROM "SiteMember" WHERE user_id = $1)'
         : 'user_id = $1';

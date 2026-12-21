@@ -6,20 +6,22 @@ import { siteMembershipEnabled } from './site-membership-flag';
 import type { TeslaClient } from './tesla-client';
 import { createTeslaClientForSiteMember } from './tesla-client-factory';
 
-async function readReserve(check: ReserveCheck, repo: BatteryHoldRepo): Promise<ReserveResult> {
-  const makers: Array<() => Promise<TeslaClient | null>> = [
-    () => createSiteTeslaClient(check.site_id),
-  ];
+// Keep a healthy connection independent of fallback discovery, including during rollback.
+async function* reserveReaders(check: ReserveCheck, repo: BatteryHoldRepo) {
+  yield () => createSiteTeslaClient(check.site_id);
   if (siteMembershipEnabled() || check.status === 'restored') {
     const holdId = Number(check.id);
     if (Number.isInteger(holdId) && holdId > 0) {
       const candidates = await repo.getRestoreCandidates(holdId);
       for (const memberId of candidates) {
-        makers.push(() => createTeslaClientForSiteMember(check.site_id, memberId));
+        yield () => createTeslaClientForSiteMember(check.site_id, memberId);
       }
     }
   }
-  for (const make of makers) {
+}
+
+async function readReserve(check: ReserveCheck, repo: BatteryHoldRepo): Promise<ReserveResult> {
+  for await (const make of reserveReaders(check, repo)) {
     checkIoDeadline();
     let client: TeslaClient | null;
     try {

@@ -68,6 +68,8 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
         await pool.query(connectionClientMigration);
         await pool.query(readFileSync('db-migrations/20261216081054_user_tesla_disconnected_at.sql', 'utf8'));
         await pool.query('CREATE TEMP TABLE "Site" (id text PRIMARY KEY, user_id text)');
+        await pool.query(`CREATE TEMP TABLE "SiteMember" (site_id text, user_id text, access_suspended_at timestamptz);
+            INSERT INTO "SiteMember" VALUES ('site','owner',NULL)`);
         query.mockImplementation((sql: string, values?: unknown[]) => pool.query(sql, values));
         repo = new TeslaTokenRepo();
     });
