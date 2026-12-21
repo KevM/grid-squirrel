@@ -59,6 +59,29 @@ operator passed. Substituting only the two pinned lower SQL files in a disposabl
 all six. The four Node suites passed 60 tests on the baseline. These are local observations only.
 No application suite, complete schema upgrade, provider delivery or recovery time is inferred.
 
+### December 21 freeze review through #697
+
+**HOLD.** The tree merged at `08eeccc864e0d28bd2f7f53e998c8e126000bdac` matches
+the reviewed snapshot `19a8938f34066efc85107ea3c12cf82e376bf9e8`. This is a
+source baseline. No deployment, signed archive or fallback artifact is certified.
+
+- The freeze review compiled fresh Swift 6.4.3 Wasm with all 18 required
+  exports. Binaryen 133 was unavailable. Repeat the optimized build and full
+  web, iOS and widget checks against the final candidate. The isolated Webpack
+  build passed after Turbopack stalled under network isolation.
+- Use #696 (`2e2f2e07`) as a compatibility reference only. Keep all 166 migrations,
+  including the support audit purge heartbeat. Preserve release guards, reserve
+  restoration and verification. A wholesale downgrade would remove archive
+  ownership checks, purge monitoring and webhook redaction. Prepare a selective
+  revert or forward fix that retains these protections.
+- The [D1 probe](pilot-rollback-probe.md#integration-check-after-696) predates
+  the final webhook response change. Repeat the round trip on named builds.
+  Check the deployed ledger, both purge slots, archive ownership and webhook
+  errors before acceptance. Confirm who can authorize rollback.
+- Follow the [operations drill handoff](operations-tabletop.md) for independent
+  acceptance, delivery and escalation. Client fixtures cannot establish signed-in
+  access on either host or cleanup on a second physical device.
+
 ### December 21 offline run through #695
 
 **HOLD.** Local `origin/main` was `629ccd33291fe27ec85fb9e94a2407fa835a4cae`.
