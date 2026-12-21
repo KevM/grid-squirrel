@@ -103,5 +103,9 @@ methods, presentation and contract code with synthetic HTTP responses and a dash
 stub. The new networking and coordinator cases failed before the fix. After the fix,
 24 tests in four suites passed, including a different 503, malformed body, wrong status,
 restore with the pause body, and successful restore after a refresh. The iOS lint
-wrapper passed. The package substituted an in-memory sender for URLSession. Full iOS
-build, simulator, signed-in UI, device and live evidence remain outstanding.
+wrapper passed. The package substituted an in-memory sender for URLSession.
+
+On the combined branch, the unsigned iOS build for testing passed, as did iOS lint
+and 989 macOS core tests. The build compiled the app and its tests without launching
+the simulator. Simulator execution, signed-in UI, device and live evidence remain
+outstanding.
