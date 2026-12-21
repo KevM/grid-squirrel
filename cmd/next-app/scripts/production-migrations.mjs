@@ -1,0 +1,100 @@
+import { readdirSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
+
+// Supabase records the digits before the first underscore, including two
+// historical YYYYMMDD_HHMMSS files whose ledger versions have eight digits.
+export function versions() {
+    const files = ['db-migrations', 'supabase/migrations'].flatMap(dir => {
+        try {
+            return readdirSync(dir).filter(file => file.endsWith('.sql'));
+        } catch (error) {
+            if (dir === 'supabase/migrations' && error.code === 'ENOENT') return [];
+            throw error;
+        }
+    });
+    return parseVersions(files);
+}
+
+export function parseVersions(files) {
+    const ids = new Map();
+    for (const file of files) {
+        const id = /^(\d{14}|\d{8})_[\w-]+\.sql$/.exec(file)?.[1];
+        if (!id || (ids.has(id) && ids.get(id) !== file)) throw new Error('Invalid migration inventory');
+        ids.set(id, file);
+    }
+    if (!ids.size) throw new Error('Missing migration inventory');
+    return [...ids.keys()].sort();
+}
+
+export function plan(local, applied) {
+    const known = new Set(applied);
+    if (!known.size || known.size !== applied.length || applied.some(id => !local.includes(id))) {
+        throw new Error('Unexpected migration history');
+    }
+    const latest = [...known].sort().at(-1);
+    const pending = local.filter(id => !known.has(id));
+    const gaps = pending.filter(id => id < latest);
+    // #684 shipped customer deactivation before the two earlier #687 files.
+    // Never authorize arbitrary historical SQL on a later deployment.
+    if (gaps.length && (latest !== '20261220185801' ||
+        gaps.some(id => !['20261220183006', '20261220183007'].includes(id)))) {
+        throw new Error('Unreviewed migration gap');
+    }
+    return { pending, includeAll: gaps.length > 0 };
+}
+
+async function history(connectionString) {
+    const { default: pg } = await import('pg');
+    const { resolveDatabaseConnection } = await import('../src/lib/db-ssl.ts');
+    const connection = resolveDatabaseConnection(connectionString, {});
+    if (!connection.ssl) throw new Error('Remote TLS required');
+    const client = new pg.Client({ ...connection, connectionTimeoutMillis: 15000, query_timeout: 30000 });
+    try {
+        await client.connect();
+        const result = await client.query('SELECT version FROM supabase_migrations.schema_migrations');
+        return result.rows.map(row => row.version);
+    } finally {
+        await client.end();
+    }
+}
+
+export function checkAppendOnly(base, local) {
+    if (base.some((id, index) => id !== local[index])) throw new Error('Migration history must be append-only');
+}
+
+export async function reconcile(mode, local, read, apply) {
+    const { pending, includeAll } = plan(local, await read());
+    if (!pending.length) return;
+    if (mode !== 'apply') throw new Error('Pending migrations');
+    await apply(includeAll);
+    if (plan(local, await read()).pending.length) throw new Error('Incomplete migration');
+}
+
+async function main(mode) {
+    if (mode === 'check-pr') {
+        const result = spawnSync('git', ['ls-tree', '-r', '--name-only', 'HEAD^1', '--',
+            'db-migrations', 'supabase/migrations'], { encoding: 'utf8' });
+        if (result.status !== 0) throw new Error('Missing PR base');
+        const files = result.stdout.split('\n').filter(file => file.endsWith('.sql'));
+        checkAppendOnly(parseVersions(files.map(file => file.split('/').at(-1))), versions());
+        return;
+    }
+    if (!['apply', 'verify'].includes(mode)) throw new Error('Invalid mode');
+    const url = new URL(process.env.DATABASE_URL);
+    if (url.hostname.endsWith('.pooler.supabase.com') && url.port === '6543') url.port = '5432';
+    await reconcile(mode, versions(), () => history(url.href), includeAll => {
+        const result = spawnSync('supabase', ['migration', 'up', '--yes',
+            ...(includeAll ? ['--include-all'] : []), '--db-url', url.href], { stdio: 'ignore' });
+        if (result.status !== 0) throw new Error('Migration failed');
+    });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    main(process.argv[2]).catch(() => {
+        console.error(process.argv[2] === 'check-pr'
+            ? 'Cannot verify append-only migration order. Check the PR base and migration timestamps.'
+            : 'Production migration check failed. Deployment blocked. Review migration history before retrying.');
+        process.exitCode = 1;
+    });
+}

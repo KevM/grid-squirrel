@@ -205,6 +205,15 @@ Existing schedules read the bearer credential from Vault at request time. Migrat
 3. For a new database, provision after bootstrap and before enabling dependent workloads. For rotation, dispatch **Provision cron authorization** on main for the intended target during the coordinated cutover. This writes Vault immediately. No routine push or PR runs it.
 4. Check actual scheduled requests, unauthorized events and the existing Battery Saver watchdog. A gated job can succeed without sending a request. If authorization fails, restore the matching pair and verify recovery. Do not issue a Tesla command as a probe.
 
+## Production migrations
+
+Production deploys check the full migration ledger, including manual runs and pushes
+without SQL changes. If a deployment stops on a gap, check the last migration run
+and backup before retrying. Never mark a version applied to bypass the gate.
+PRs must append new versions after their base. CI also replays the December upgrade
+where customer deactivation landed ahead of archive erasure and calendar retention.
+Only those two gaps at that specific point permit out-of-order application after backup.
+
 ## Cron Jobs
 
 Every schedule is a Supabase `pg_cron` + `pg_net` job created by a migration (search `db-migrations/` for `cron.schedule`) and authorized with `CRON_SECRET`. Most call the app only when their work queue has something due; pg_cron "succeeded" therefore means the gate ran, not that a request was sent: in `cron.job_run_details`, `return_message` is `1 row` when a request went out and `0 rows` when the gate held it. Outcomes are in Axiom (`route startswith '/api/cron/'`) and, for 6 hours, in `net._http_response`.

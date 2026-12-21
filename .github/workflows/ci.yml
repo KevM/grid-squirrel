@@ -295,7 +295,7 @@ jobs:
           if [ -d "db-migrations" ]; then
             echo "Found db-migrations folder. Moving to supabase/migrations..."
             mkdir -p supabase/migrations
-            cp db-migrations/*.sql supabase/migrations/ 2>/dev/null || :
+            cp db-migrations/*.sql supabase/migrations/
             node -e "
               const fs = require('fs');
               const path = require('path');
@@ -313,12 +313,15 @@ jobs:
             echo "No db-migrations folder found. Skipping migration copy."
           fi
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Install locked migration dependencies
+        run: npm ci --ignore-scripts --omit=dev
       - name: Run Migrations
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: |
-          MIGRATION_DB_URL=$(echo "$DATABASE_URL" | sed 's/:6543/:5432/')
-          supabase migration up --yes --db-url "$MIGRATION_DB_URL"
+        run: node scripts/production-migrations.mjs apply
 
   deploy:
     name: Deploy to Vercel
@@ -374,6 +377,21 @@ jobs:
           path: cmd/next-app/wasm
       - run: test -s cmd/next-app/wasm/pwusage-core.wasm
         if: steps.previous.outputs.deployed != 'true'
+      # A prior push may have failed after backup. Check the full ledger
+      # even on web-only pushes, manual dispatch and failed deploy retries.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Install locked migration dependencies
+        if: steps.previous.outputs.deployed != 'true'
+        working-directory: ./cmd/next-app
+        run: npm ci --ignore-scripts --omit=dev
+      - name: Require complete production migration history
+        if: steps.previous.outputs.deployed != 'true'
+        working-directory: ./cmd/next-app
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: node scripts/production-migrations.mjs verify
       - name: Deploy to Vercel
         id: deploy
         if: steps.previous.outputs.deployed != 'true'
@@ -411,10 +429,12 @@ jobs:
               - '.github/workflows/db-backup.yml'
             migrations:
               - 'cmd/next-app/db-migrations/**'
+              - 'cmd/next-app/scripts/production-migrations.mjs'
               - 'cmd/next-app/supabase/migrations/**'
             # Every dev-copy script is named *-dev-* (a glob, so no other job names them).
             dev_copy:
               - 'cmd/next-app/scripts/*-dev-*'
+              - 'cmd/next-app/scripts/production-migrations.checks.mjs'
               - 'cmd/next-app/scripts/dev-copy-policy/**'
               - 'cmd/next-app/scripts/assert-migration-copy.sql'
               - '.github/workflows/dev-concurrency.test.mjs'
@@ -434,6 +454,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2 # HEAD^1 is the base of the PR merge commit.
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -447,7 +468,10 @@ jobs:
           export PATH="$TEST_PG_BIN:$PATH"
           node --test ../../.github/workflows/dev-concurrency.test.mjs scripts/dev-copy-policy/checks.mts
           bash scripts/dev-copy-policy/check-scrub.sh
+          node --test scripts/production-migrations.checks.mjs
+          node scripts/production-migrations.mjs check-pr
           bash scripts/test-dev-migrations.sh
+          bash scripts/test-dev-migrations.sh --production-order
 
   # Keep the required check separate from the worker so cancellation cannot look like
   # a successful skip. Only an explicit negative for both paths permits a skip.
