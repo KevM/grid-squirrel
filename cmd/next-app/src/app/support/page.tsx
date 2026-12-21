@@ -35,12 +35,17 @@ export default function SupportPage() {
                     <p>Check your connection, then pull down on the dashboard to refresh. The app can display saved data while offline; check its timestamps and saved-data notice. Missing or old battery charge appears as unknown rather than a fresh reading.</p>
                     <p>Bill estimates depend on your saved rate plan and energy data and may differ from your utility bill. If the app says it is newer than the server, report the message and app build number so we can check the deployment.</p>
                 </SectionCard>
+                <SectionCard title="What can be recovered after an outage?" bodyClassName="space-y-4">
+                    <p>We schedule daily backups of Grid Squirrel. If we need to restore from a backup, changes you made after the last successful backup may be lost. We can’t guarantee an exact recovery time or restore your account to a specific moment.</p>
+                    <p>We may be able to fill gaps in your energy history using readings still available from Tesla. If readings are missing after service returns, email us the dates and times you’re missing. Please leave out your home address and account details.</p>
+                </SectionCard>
                 <SectionCard title="Rate plans and Time of Use" bodyClassName="space-y-4">
                     <p>Grid Squirrel works best with a Time of Use rate plan. A Time of Use rate plan splits the day into rate periods, like Peak and Off-Peak, each with its own rate. Your Powerwall can store energy when it is cheap and use it when rates are high, and Smart Shift finds the cheapest time to start a job like charging the car.</p>
                     <p>If your bill estimate or rate periods look wrong, open Site Settings, then Billing and Rate Plans on the web, or Settings, then Rate Plans on iPhone or iPad. Choose Check Tesla to look for the plan saved on your Powerwall. You can also choose or edit the plan Grid Squirrel uses. Sync to Tesla sends the plan in effect today to your Powerwall after you confirm.</p>
                 </SectionCard>
                 <SectionCard title="Battery Saver and solar forecasts" bodyClassName="space-y-4">
-                    <p>Battery Saver keeps a big job, like charging the car, from running down your Powerwall: after you confirm, it raises your backup reserve so solar and the grid cover the job. Turning off Battery Saver restores your previous backup reserve. If its status is unavailable, try again before turning it on a second time. You can also check your current reserve in Tesla&apos;s app.</p>
+                    <p>Battery Saver keeps a big job, like charging the car, from running down your Powerwall: after you confirm, it raises your backup reserve so solar and the grid cover the job. When you turn it off, Battery Saver tries to restore your previous backup reserve.</p>
+                    <p>If service is interrupted or Battery Saver’s status is unavailable, check your backup reserve in the Tesla app. Wait until Grid Squirrel shows the current status before starting Battery Saver again. If the reserve looks wrong, contact support.</p>
                     <p>Solar forecasts are built in and automatic. The app estimates your rooftop solar production using your panel layout and weather forecasts, with no external account or API key required. If a solar forecast is unavailable or your panel layout is still being determined, Smart Shift falls back to your historical solar production patterns.</p>
                 </SectionCard>
                 <SectionCard title="Planning car charging" bodyClassName="space-y-4">
