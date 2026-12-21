@@ -83,6 +83,28 @@ jobs:
           fi
           ./run-core-tests.sh "$mode"
 
+      # Keep lint and script checks off the simulator runner. They compete with
+      # cold boot and delay the start of build-for-testing by several minutes.
+      - name: Install lint tools
+        run: |
+          missing=()
+          for tool in swiftformat swiftlint; do
+            command -v "$tool" &> /dev/null || missing+=("$tool")
+          done
+          if ((${#missing[@]} > 0)); then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "${missing[@]}"
+          fi
+
+      - name: Lint (SwiftFormat + SwiftLint)
+        working-directory: .
+        run: ./cmd/ios-app/lint.sh
+
+      - name: Test runner checks
+        run: ./test-run-tests.sh
+
+      - name: Test release origin checks
+        run: ruby ./release-origin-test.rb
+
   test:
     name: Run iOS Tests
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
@@ -105,25 +127,17 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Fetch full history so detector_changed can find the merge base with origin/main.
+          # Source time restoration needs the commit history.
           fetch-depth: 0
 
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.3.app
 
-      - name: Install iOS tools
-        run: |
-          missing=()
-          for tool in xcodegen swiftformat swiftlint; do
-            command -v "$tool" &> /dev/null || missing+=("$tool")
-          done
-          if ((${#missing[@]} > 0)); then
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "${missing[@]}"
-          fi
+      - name: Install XcodeGen
+        run: command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
 
       # Start booting the simulator after Homebrew finishes (a cold simulator boot can starve
-      # Homebrew's sandbox check on 3-core macos-15) so it warms up while lint, runner checks
-      # and cache restore run.
+      # Homebrew's sandbox check on 3-core macos-15) so it warms up during cache restore and compilation.
       - name: Start simulator boot
         run: |
           deployment_target="$(sed -n 's/^ *iOS: *"\{0,1\}\([0-9][0-9.]*\)"\{0,1\} *$/\1/p' project.yml | head -n 1)"
@@ -150,16 +164,6 @@ jobs:
             echo "PWUSAGE_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
             xcrun simctl boot "$simulator_id" 2>/dev/null || true
           fi
-
-      - name: Lint (SwiftFormat + SwiftLint)
-        working-directory: .
-        run: ./cmd/ios-app/lint.sh
-
-      - name: Test runner checks
-        run: ./test-run-tests.sh
-
-      - name: Test release origin checks
-        run: ruby ./release-origin-test.rb
 
       # A fresh checkout stamps every file with the checkout time, so Xcode would rebuild everything.
       # Giving each file its last commit time lets the cached build products below stay valid.
