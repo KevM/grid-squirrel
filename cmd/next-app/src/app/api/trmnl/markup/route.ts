@@ -1,6 +1,6 @@
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { isRefreshLeaseActive, requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
-import { accountFingerprint, errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
+import { accountFingerprint, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import {readBillingAvailability} from '@/lib/billing-availability';
 import { after, NextResponse } from 'next/server';
@@ -71,7 +71,7 @@ async function handleGET(request: Request) {
             const trmnlInstallationRepo = new TrmnlInstallationRepo();
             const result = await trmnlInstallationRepo.findByUuidWithSite(uuid, { includeTokens: true });
             if (!result) {
-                console.log(`[TrmnlMarkup] UUID ${uuid} not found. Generating setup QR code.`);
+                logEvent('info', 'trmnl.markup.setup-required');
                 return getQrResponse(request, uuid, null, 'Setup Required', 'Scan to Configure');
             }
 
@@ -81,12 +81,11 @@ async function handleGET(request: Request) {
             // Verify Bearer Token
             const authHeader = request.headers.get('Authorization');
             const token = authHeader?.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
-            console.log(`[TrmnlMarkup] UUID: ${uuid}, has auth header: ${!!authHeader}, has token: ${!!token}, stored token exists: ${!!installation.access_token}`);
 
             const isAuthorized = token ? await verifyTrmnlRequestAuth(token, uuid, installation) : false;
 
             if (!isAuthorized) {
-                console.warn(`[TrmnlMarkup] Unauthorized access attempt for UUID ${uuid}`);
+                logEvent('warn', 'trmnl.markup.unauthorized');
                 return getQrResponse(request, uuid, null, 'Plugin Auth Failed', 'Scan to Re-link');
             }
 
@@ -109,8 +108,8 @@ async function handleGET(request: Request) {
                     after(async () => {
                         try {
                             await trmnlInstallationRepo.updateCarouselIndex(installationId, nextIndex);
-                        } catch (error) {
-                            console.warn(`[TrmnlMarkup] Failed to advance carousel index for installation ${installationId}:`, error);
+                        } catch {
+                            logEvent('warn', 'trmnl.markup.carousel-failed');
                         }
                     });
                 }
@@ -159,7 +158,6 @@ async function handleGET(request: Request) {
             const startMs = Date.now();
             const res = await repo.getLatestEnergyData(site!.id);
             dbLatestMs = Date.now() - startMs;
-            console.log(`[TrmnlMarkup] DB Latest Energy Lookup: ${dbLatestMs}ms`);
             return res;
         })();
 
@@ -167,7 +165,6 @@ async function handleGET(request: Request) {
             const startMs = Date.now();
             const res = await readBillingAvailability(()=>repo.getCycleAggregates(site!.id, start, todayStart),[]);
             dbCycleMs = Date.now() - startMs;
-            console.log(`[TrmnlMarkup] DB Cycle Aggregates Fetch: ${dbCycleMs}ms`);
             return res;
         })();
 
@@ -175,7 +172,6 @@ async function handleGET(request: Request) {
             const startMs = Date.now();
             const res = await repo.getRawEnergyData(site!.id, todayStart, now);
             dbTodayMs = Date.now() - startMs;
-            console.log(`[TrmnlMarkup] DB Today Raw Fetch: ${dbTodayMs}ms`);
             return res;
         })();
 
@@ -190,8 +186,8 @@ async function handleGET(request: Request) {
             typeof siteRepo.getLiveRefreshState === 'function' ? siteRepo.getLiveRefreshState(site!.id) : Promise.resolve(undefined),
             componentConfig.showEnergyChart
                 ? getSolarForecastForSite(site, { now, allowBlockingRefresh: false, scheduleBackground: after })
-                    .catch((error: unknown) => {
-                        logEvent('warn', 'trmnl.solar-forecast-failed', { error: errorFields(error) });
+                    .catch(() => {
+                        logEvent('warn', 'trmnl.solar-forecast-failed');
                         return { status: 'none' as const };
                     })
                 : undefined,
@@ -255,8 +251,8 @@ async function handleGET(request: Request) {
                         refreshTodayData(siteId, { minIntervalMs: TESLA_REFRESH_MIN_INTERVAL_MS, timeoutMs: 8000 }),
                         refreshLiveStatus(siteId, { cacheTtlMs: TESLA_REFRESH_MIN_INTERVAL_MS, timeoutMs: 3000 }),
                     ]);
-                } catch (error) {
-                    logEvent('error', 'trmnl.background-refresh.failed', { siteId, error });
+                } catch {
+                    logEvent('error', 'trmnl.background-refresh.failed');
                 }
             });
         } else if (hasCachedLiveStatus) {
@@ -389,10 +385,8 @@ async function handleGET(request: Request) {
         const markupHalfHorizontal = TrmnlRenderer.renderHalfHorizontal(renderCtx);
         const markupQuadrant = TrmnlRenderer.renderQuadrant(renderCtx);
         renderMs = Date.now() - layoutStart;
-        console.log(`[TrmnlMarkup] Rendering Logic: ${renderMs}ms`);
 
         const totalMs = Date.now() - routeStart;
-        console.log(`[TrmnlMarkup] Total Route Logic: ${totalMs}ms`);
 
         const dataAgeMinutes = latestTimestamp
             ? ((nowMs - latestTimestamp.getTime()) / 60000).toFixed(1)
@@ -453,9 +447,9 @@ async function handleGET(request: Request) {
         return response;
 
 
-        } catch (error) {
-            logEvent('error', 'trmnl.markup.failed', { error });
-            return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+        } catch {
+            logEvent('error', 'trmnl.markup.failed');
+            return NextResponse.json({ error: 'Unable to render TRMNL.' }, { status: 500 });
         }
     });
 }
@@ -477,7 +471,7 @@ async function handlePOST(request: Request) {
                     uuid = (formData.get('uuid') || formData.get('user_uuid')) as string;
                 }
             } catch {
-                console.log('[TrmnlMarkup] Failed to parse POST body');
+                logEvent('warn', 'trmnl.markup.invalid-body');
             }
         }
 

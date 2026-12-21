@@ -68,8 +68,8 @@ export async function verifyTrmnlRequestAuth(
     try {
         await verifyTrmnlToken(token, uuid);
         return true;
-    } catch (err) {
-        console.warn(`[verifyTrmnlRequestAuth] Token verification failed for ${uuid}:`, err);
+    } catch {
+        // The caller records the denial without device or verification details.
         return false;
     }
 }
