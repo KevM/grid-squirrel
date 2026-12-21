@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+    logEvent: vi.fn(),
     verifySiteAccess: vi.fn(),
     getCurrentUser: vi.fn(),
     getAuthorizedSiteIds: vi.fn(),
@@ -13,6 +14,10 @@ const mocks = vi.hoisted(() => ({
     withRequestContext: vi.fn((fn: () => unknown) => fn()),
 }));
 
+vi.mock('@/lib/observability', async importOriginal => ({
+    ...await importOriginal<typeof import('@/lib/observability')>(),
+    logEvent: mocks.logEvent,
+}));
 vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('@/lib/auth-checks', () => ({
     verifySiteAccess: mocks.verifySiteAccess,
@@ -74,6 +79,20 @@ describe('POST /api/trmnl/setup', () => {
         expect(res.status).toBe(500);
         const data = await res.json();
         expect(data.error).toContain('Missing Trmnl credentials');
+    });
+
+    it('keeps exchange failures out of setup responses and logs', async () => {
+        mocks.verifySiteAccess.mockResolvedValue(true);
+        mocks.getSite.mockResolvedValue({ id: 'site-1' });
+        mocks.exchangeCodeForToken.mockRejectedValueOnce(Object.assign(new Error('private-fixture'), { status: 401 }));
+        const res = await POST(new Request('http://localhost/api/trmnl/setup', {
+            method: 'POST', body: JSON.stringify({ code: 'fixture', site_id: 'site-1' }),
+        }));
+        expect(res.status).toBe(500);
+        expect((await res.text()).includes('private-fixture')).toBe(false);
+        const fields = mocks.logEvent.mock.calls.find(args => args[1] === 'trmnl.setup.failed')?.[2];
+        expect(fields?.errorStatus === 401 && fields.errorName === 'Error').toBe(true);
+        expect(Object.keys(fields ?? {}).sort().join(',')).toBe('errorName,errorStatus');
     });
 
     it('returns 403 when site_id is unauthorized before token exchange', async () => {

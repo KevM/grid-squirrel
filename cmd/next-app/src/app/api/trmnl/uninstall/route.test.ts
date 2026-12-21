@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+    logEvent: vi.fn(),
     getInstallationByUuid: vi.fn(),
     deleteInstallation: vi.fn(),
     verifyTrmnlRequestAuth: vi.fn(),
 }));
 
+vi.mock('@/lib/observability', () => ({ logEvent: mocks.logEvent }));
 vi.mock('@/lib/trmnl-service', () => ({
     TrmnlService: class {
         getInstallationByUuid = mocks.getInstallationByUuid;
@@ -70,6 +72,8 @@ describe('POST /api/trmnl/uninstall', () => {
         });
         const res = await POST(req);
         expect(res.status).toBe(401);
+        expect(mocks.deleteInstallation.mock.calls.length).toBe(0);
+        expect(mocks.logEvent.mock.calls.some(args => args.length === 2 && args[1] === 'trmnl.uninstall.unauthorized')).toBe(true);
         const data = await res.json();
         expect(data.error).toContain('Missing Bearer token');
     });
@@ -102,6 +106,8 @@ describe('POST /api/trmnl/uninstall', () => {
         });
         const res = await POST(req);
         expect(res.status).toBe(401);
+        expect(mocks.deleteInstallation.mock.calls.length).toBe(0);
+        expect(mocks.logEvent.mock.calls.some(args => args.length === 2 && args[1] === 'trmnl.uninstall.unauthorized')).toBe(true);
         expect(mocks.deleteInstallation).not.toHaveBeenCalled();
     });
 });

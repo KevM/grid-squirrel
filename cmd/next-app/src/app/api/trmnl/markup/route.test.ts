@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => {
         logEvent: vi.fn(),
         toDataURL: vi.fn<(payload: string, options?: unknown) => Promise<string>>(async () => 'data:image/png;base64,QR'),
         verifySiteAccess: vi.fn(),
+        updateCarouselIndex: vi.fn(),
         findByUuidWithSite: vi.fn(),
         getSite: vi.fn(),
         repairConnection: vi.fn(),
@@ -47,7 +48,7 @@ vi.mock('@/lib/auth-checks', () => ({
 vi.mock('@/lib/trmnl-installation-repo', () => ({
     TrmnlInstallationRepo: class {
         findByUuidWithSite = mocks.findByUuidWithSite;
-        updateCarouselIndex = vi.fn();
+        updateCarouselIndex = mocks.updateCarouselIndex;
     }
 }));
 
@@ -253,18 +254,13 @@ describe('/api/trmnl/markup', () => {
         vi.useRealTimers();
     });
 
-    // Session revocation (sign-out-everywhere) must not affect TRMNL device
-    // polling: devices authenticate with installation bearer tokens, never
-    // site_auth. This test forces the human authz check to fail and still
-    // expects the device path to render.
-    it('renders device (uuid) polls authenticated by installation bearer token without consulting session auth', async () => {
-        mocks.verifySiteAccess.mockResolvedValue(false); // revoked human session
+    function devicePoll(json: unknown) {
         mocks.findByUuidWithSite.mockResolvedValue({
             installation: {
                 id: 'inst-1',
                 uuid: 'device-uuid-1',
                 access_token: 'device-token',
-                json: null,
+                json,
             },
             site: {
                 id: 'site-1',
@@ -275,16 +271,53 @@ describe('/api/trmnl/markup', () => {
             },
         });
 
-        const response = await GET(new Request('http://localhost/api/trmnl/markup?uuid=device-uuid-1', {
+        return GET(new Request('http://localhost/api/trmnl/markup?uuid=device-uuid-1', {
             headers: { Authorization: 'Bearer device-token' },
         }));
+    }
 
+    // Session revocation (sign-out-everywhere) must not affect TRMNL device
+    // polling: devices authenticate with installation bearer tokens, never
+    // site_auth. This test forces the human authz check to fail and still
+    // expects the device path to render.
+    it('renders device (uuid) polls authenticated by installation bearer token without consulting session auth', async () => {
+        mocks.verifySiteAccess.mockResolvedValue(false); // revoked human session
+        const response = await devicePoll(null);
         expect(response.status).toBe(200);
         const body = await response.json();
         expect(body.markup).toContain('Oakridge');
         expect(body).not.toHaveProperty('document');
         // Human session authz must not be consulted on the device path.
         expect(mocks.verifySiteAccess).not.toHaveBeenCalled();
+    });
+
+    it('logs a fixed carousel failure without installation or database details', async () => {
+        const response = await devicePoll({ component_screens: [{ id: 'first' }, { id: 'second' }] });
+        expect(response.status).toBe(200);
+        mocks.updateCarouselIndex.mockRejectedValueOnce(new Error('private-fixture'));
+        await mocks.after.mock.calls[0][0]();
+        expect(mocks.updateCarouselIndex.mock.calls.length).toBe(1);
+        expect(mocks.logEvent.mock.calls.some(args => args[1] === 'trmnl.markup.carousel-failed'
+            && JSON.stringify(args[2]) === JSON.stringify({ errorName: 'Error' }))).toBe(true);
+    });
+
+    it('handles rejected setup QR generation without exposing the exception', async () => {
+        mocks.findByUuidWithSite.mockResolvedValueOnce(null);
+        mocks.toDataURL.mockRejectedValueOnce(new Error('private-fixture'));
+        const res = await GET(new Request('http://localhost/api/trmnl/markup?uuid=fixture'));
+        expect(res.status).toBe(500);
+        expect((await res.json()).error === 'Unable to render TRMNL.').toBe(true);
+        expect(mocks.logEvent.mock.calls.some(args => args[1] === 'trmnl.markup.failed'
+            && JSON.stringify(args[2]) === JSON.stringify({ errorName: 'Error' }))).toBe(true);
+    });
+
+    it('keeps lookup failures out of markup responses and logs', async () => {
+        mocks.findByUuidWithSite.mockRejectedValueOnce(new Error('private-fixture'));
+        const res = await GET(new Request('http://localhost/api/trmnl/markup?uuid=fixture'));
+        expect(res.status).toBe(500);
+        expect((await res.text()).includes('private-fixture')).toBe(false);
+        expect(mocks.logEvent.mock.calls.some(args => args[1] === 'trmnl.markup.failed'
+            && JSON.stringify(args[2]) === JSON.stringify({ errorName: 'Error' }))).toBe(true);
     });
 
     it('rejects a device poll whose bearer token does not match the installation', async () => {
@@ -305,12 +338,21 @@ describe('/api/trmnl/markup', () => {
             },
         });
 
-        const response = await GET(new Request('http://localhost/api/trmnl/markup?uuid=device-uuid-1', {
-            headers: { Authorization: 'Bearer wrong-token' },
-        }));
+        const info = vi.spyOn(console, 'log').mockImplementation(() => {});
+        const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const response = await GET(new Request('http://localhost/api/trmnl/markup?uuid=device-uuid-1', {
+                headers: { Authorization: 'Bearer wrong-token' },
+            }));
 
-        const body = await response.json();
-        expect(body.markup).toContain('Plugin Auth Failed');
+            expect(info.mock.calls.length + warning.mock.calls.length).toBe(0);
+            expect(mocks.logEvent.mock.calls.some(args => args.length === 2 && args[1] === 'trmnl.markup.unauthorized')).toBe(true);
+            const body = await response.json();
+            expect(body.markup.includes('Plugin Auth Failed')).toBe(true);
+        } finally {
+            info.mockRestore();
+            warning.mockRestore();
+        }
         expect(mocks.verifySiteAccess).not.toHaveBeenCalled();
     });
 

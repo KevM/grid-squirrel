@@ -85,8 +85,7 @@ export class TrmnlService {
         });
 
         if (!response.ok) {
-            const error = await response.text();
-            throw new Error(`Failed to exchange token: ${error}`);
+            throw Object.assign(new Error('TRMNL exchange failed'), { status: response.status });
         }
 
         const data = await response.json();
@@ -124,8 +123,7 @@ export class TrmnlService {
         });
 
         if (!response.ok) {
-            const body = await response.text();
-            throw new Error(`Failed to fetch user info from Trmnl: ${response.status} ${body}`);
+            throw Object.assign(new Error('TRMNL user lookup failed'), { status: response.status });
         }
 
         return await response.json();
