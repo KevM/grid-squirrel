@@ -274,6 +274,10 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
         ids.map(energy_site_id => ({ energy_site_id } as FleetProduct)), new Date(), paused);
       const visible = async () => (await sites.getSiteSummariesForUser('u1')).map(s => s.id);
       expect(await login(12, 20)).toEqual(['12', 's1']);
+      const hold = await repo.createHold({ siteId: '12', originalReserve: 20, targetReserve: 100,
+        parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
+      expect(await login(10, 20)).toEqual(['s1']);
+      expect((await repo.getActiveHoldForClaim('learned-later'))?.id).toBe(hold.id);
       expect(await login(12, 10, 20)).toEqual(['s1']);
       expect(await login(12, 20)).toEqual(['s1']);
       expect(paused.mock.calls.length).toBeGreaterThanOrEqual(2);

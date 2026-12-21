@@ -14,7 +14,7 @@ import {
 import { restoreBattery } from './battery-hold-service';
 import { monitorBatteryHolds } from './battery-hold-monitor-service';
 import type { TeslaClient } from './tesla-client';
-import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from './battery-hold-activity-test-db';
+import { createDeliveryTestDatabase, safeActivityTestSocket as safeSocket } from './battery-hold-activity-test-db';
 
 const T1 = '2026-10-15T10:00:00.000Z';
 const T2 = '2026-10-15T10:15:00.000Z';
@@ -46,7 +46,7 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
   };
 
   beforeAll(async () => {
-    local.database = await createActivityTestDatabase('battery_hold_activity_test');
+    local.database = await createDeliveryTestDatabase('battery_hold_activity_test');
     repo = new BatteryHoldActivityRepo();
     holdRepo = new BatteryHoldRepo();
   });
@@ -490,6 +490,17 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
       await repo.syncDesired(holdId);
       return Number((await rows()).at(-1).id);
     };
+
+    it('suspends pending delivery until the matched archive is verified', async () => {
+      const id = await pendingRow();
+      expect((await claim()).map(row => row.id)).toEqual([id]);
+      await local.database.query(`UPDATE "BatteryHoldActivity" SET claim_owner=NULL, claim_expires_at=NULL;
+        UPDATE "Site" SET tesla_hardware_id='matched' WHERE id='s1';
+        INSERT INTO "ArchiveErasure" (site_id, hardware_digest) VALUES ('old', sha256(convert_to('matched','UTF8')))`);
+      expect((await claim()).length).toBe(0);
+      await local.database.query('UPDATE "ArchiveErasure" SET verified_at=now(), hardware_digest=NULL');
+      expect((await claim()).map(row => row.id)).toEqual([id]);
+    });
 
     it('claims only synced, unexpired, tokened pending rows that are due and unclaimed', async () => {
       const due = await pendingRow();

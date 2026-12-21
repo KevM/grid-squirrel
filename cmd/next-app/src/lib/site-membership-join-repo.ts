@@ -1,4 +1,4 @@
-import { PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
+import { learnPausedIdentity, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
 import { createHash } from 'node:crypto';
 import { pool } from './db';
 import { logEvent } from './observability';
@@ -22,12 +22,15 @@ export type MembershipDecision =
 const memberKey = (member: HardwareMember) => `${member.site_id}\0${member.user_id}\0${member.tesla_energy_site_id}`;
 
 export class SiteMembershipJoinRepo {
-    async isPendingErasureId(teslaId: string): Promise<boolean> {
+    async isPendingErasureId(teslaId: string, hardwareId: string | null = null): Promise<boolean> {
         const result = await pool.query(`
             SELECT 1 FROM "ArchiveErasure" WHERE verified_at IS NULL
-              AND (site_id = $1 OR sha256(convert_to($1, 'UTF8')) = ANY(alias_digests))
-            LIMIT 1`, [teslaId]);
-        return result.rowCount === 1;
+              AND (site_id = $1 OR sha256(convert_to($1, 'UTF8')) = ANY(alias_digests)
+                   OR hardware_digest = sha256(convert_to(btrim($2), 'UTF8')))
+            LIMIT 1`, [teslaId, hardwareId]);
+        if (!result.rowCount) return false;
+        if (hardwareId) await learnPausedIdentity(pool, teslaId, hardwareId);
+        return true;
     }
 
     async membersForHardware(hardwareId: string): Promise<HardwareMember[]> {

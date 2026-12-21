@@ -7,7 +7,12 @@ export function isArchiveErasurePending(error: unknown): boolean {
 /** Run after rollback so the rejected write cannot roll back a newly learned identity.
  * Verification clears the digest and wins if it completes before this update. */
 export async function rememberPausedAlias(db: Pool | PoolClient, error: unknown, siteId: string, hardware: unknown) {
-    if (!isArchiveErasurePending(error) || typeof hardware !== 'string' || !hardware.trim()) return;
+    if (!isArchiveErasurePending(error) || typeof hardware !== 'string') return;
+    await learnPausedIdentity(db, siteId, hardware);
+}
+
+export async function learnPausedIdentity(db: Pool | PoolClient, siteId: string, hardware: string) {
+    if (!hardware.trim()) return;
     await db.query(`
         WITH observed AS (
             SELECT sha256(convert_to($1, 'UTF8')) AS alias_hash,

@@ -58,6 +58,11 @@ export class SiteMembershipService {
                     }
                     const hardwareId = typeof info.id === 'string' && info.id.trim() ? info.id : null;
                     if (!hardwareId) logEvent('warn', 'site.member.hardware-missing', { teslaId });
+                    // Learn the alias before contacting other members or changing their mappings.
+                    if (await this.members.isPendingErasureId(teslaId, hardwareId)) {
+                        onPaused?.();
+                        continue;
+                    }
                     const result = await this.resolveProduct(userId, teslaId, info, hardwareId, fetchedAt);
                     siteId = result.siteId;
                     fresh = result.kind === 'fresh';
@@ -79,7 +84,10 @@ export class SiteMembershipService {
         // still checks the old ID and timestamp, so a newer login wins.
         for (const member of await this.members.membersForUser(userId)) {
             // A later product may have just identified an earlier home.
-            if (member.paused && siteIds.delete(member.site_id)) onPaused?.();
+            if (member.paused) {
+                if (siteIds.delete(member.site_id)) onPaused?.();
+                continue;
+            }
             if (!listedIds.has(member.tesla_energy_site_id)) {
                 await this.sites.removeMemberIfMissing(member.site_id, userId,
                     member.tesla_energy_site_id, fetchedAt);

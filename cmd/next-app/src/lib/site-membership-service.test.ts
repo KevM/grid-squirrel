@@ -10,7 +10,7 @@ const product = (id: number) => ({ energy_site_id: id, resource_type: 'battery' 
 describe('SiteMembershipService login reconciliation', () => {
     const client = { getEnergySiteInfo: vi.fn() };
     const importer = { ensureSite: vi.fn() };
-    const members = { membersForUser: vi.fn(), membersForHardware: vi.fn(), commitDecision: vi.fn(), markChecked: vi.fn() };
+    const members = { isPendingErasureId: vi.fn(), membersForUser: vi.fn(), membersForHardware: vi.fn(), commitDecision: vi.fn(), markChecked: vi.fn() };
     const sites = { removePausedPlaceholder: vi.fn(), touchMember: vi.fn(), needsInitialImport: vi.fn(), removeMemberIfMissing: vi.fn(), repairConnection: vi.fn() };
     const clientForUser = vi.fn();
     const fetchedAt = new Date('2026-11-09T12:00:00Z');
@@ -26,6 +26,17 @@ describe('SiteMembershipService login reconciliation', () => {
         sites.touchMember.mockResolvedValue(true);
         sites.needsInitialImport.mockResolvedValue(false);
         sites.removeMemberIfMissing.mockResolvedValue(true);
+    });
+
+    it('recognizes a paused product before querying another member’s unavailable account', async () => {
+        members.membersForUser.mockResolvedValue([{ site_id: 'healthy', tesla_energy_site_id: '20' }]);
+        members.isPendingErasureId.mockResolvedValue(true);
+        members.membersForHardware.mockResolvedValue([{ user_id: 'other', is_active: true, refresh_token: 'fixture' }]);
+        clientForUser.mockRejectedValue(new Error('unavailable'));
+        const paused = vi.fn();
+        expect(await service().syncLogin('user', [product(10), product(20)], fetchedAt, paused)).toEqual(['healthy']);
+        expect(members.membersForHardware).not.toHaveBeenCalled();
+        expect(paused).toHaveBeenCalledTimes(1);
     });
 
     it('skips only a home awaiting archive erasure and reports the pause', async () => {
