@@ -15,7 +15,7 @@ import {
 } from './tariff-timeline-repo';
 import { TeslaTariffSyncRepo, type TeslaSyncFinalStatus } from './tesla-tariff-sync-repo';
 import { isTeslaConnectionRequired } from './tesla-refresh-outcome';
-import { createTeslaClientForSiteMember } from './tesla-client-factory';
+import { createMemberCommandClient } from './tesla-client-factory';
 import { ioDelay, withIoDeadline } from './io-deadline';
 import {
   isTeslaAuthError,
@@ -134,7 +134,7 @@ interface ResolvedDeps {
 function resolveDeps(deps: TeslaTariffSyncDeps = {}): ResolvedDeps {
   return {
     // A rate limit surfaces as an error (a failed sync before the write) instead of waiting out Tesla's retry-after.
-    clientFor: deps.clientFor ?? ((siteId, userId) => createTeslaClientForSiteMember(siteId, userId, { rateLimit: 'surface' })),
+    clientFor: deps.clientFor ?? ((siteId, userId) => createMemberCommandClient(siteId, userId, { rateLimit: 'surface' })),
     repo: deps.repo ?? new TariffTimelineRepo(),
     syncRepo: deps.syncRepo ?? new TeslaTariffSyncRepo(),
     connect: deps.connect ?? (() => defaultPool.connect()),

@@ -99,10 +99,10 @@ describe('TrmnlInstallationRepo', () => {
     it('upsertSettings saves settings payload', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 12 }] });
         const repo = new TrmnlInstallationRepo();
-        await repo.upsertSettings('uuid-1', 'site-1', { a: 1 }, 777);
+        await repo.upsertSettings('uuid-1', 'site-1', { a: 1 }, 777, 'installer');
         expect(queryMock).toHaveBeenCalledWith(
-            expect.stringContaining('INSERT INTO "TrmnlInstallation" (uuid, site_id, json, plugin_setting_id)'),
-            ['uuid-1', 'site-1', { a: 1 }, 777]
+            expect.stringContaining('WHERE uuid = $1 AND installed_by_user_id = $5'),
+            ['uuid-1', 'site-1', { a: 1 }, 777, 'installer']
         );
     });
 

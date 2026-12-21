@@ -1,7 +1,7 @@
 import type { SiteLoadProfile, UpdateJobInput } from '../smart-shift-jobs';
 import { carDrivingSettingsChanged, resolveCarDrivingSettings } from '../smart-shift-jobs';
 import { SmartShiftJobsRepo } from '../smart-shift-jobs-repo';
-import { syncSiteCalendars } from './calendar-sync-service';
+import { defaultCalendarSyncDeps, syncSiteCalendars } from './calendar-sync-service';
 import { EvCalendarRepo } from './ev-calendar-repo';
 import { resolveVehicleCurrentSoc, VehicleSocRepo } from './vehicle-soc-repo';
 
@@ -29,6 +29,8 @@ function baselineDriftSettingsChanged(
  */
 export async function syncEvCalendarAfterJobChange(params: {
     siteId: string;
+    memberId?: string;
+    deferSync?: (task: () => Promise<void>) => void;
     previousJob?: SiteLoadProfile | null;
     previousJobs?: readonly SiteLoadProfile[];
     updatedJob?: SiteLoadProfile | null;
@@ -99,5 +101,12 @@ export async function syncEvCalendarAfterJobChange(params: {
 
     if (!shouldResync) return;
     if (!(await calendarRepo.hasSubscriptions(siteId))) return;
-    await syncSiteCalendars(siteId, undefined, { force: true }).catch(() => undefined);
+    await calendarRepo.invalidateCarForecasts(siteId, now);
+    const { memberId, deferSync } = params;
+    if (!memberId) return;
+    const sync = async () => {
+        await syncSiteCalendars(siteId, defaultCalendarSyncDeps(memberId), { force: true }).catch(() => undefined);
+    };
+    if (deferSync) deferSync(sync);
+    else await sync();
 }

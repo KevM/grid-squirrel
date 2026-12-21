@@ -388,7 +388,7 @@ Common checks (all DB-derived after JWT verification via `validateSessionAgainst
 - `verifySiteAccess(siteId)` in `auth-checks.ts`: verifies the `site_auth` JWT,
   then checks the user is active, that the token's `sv` is not behind the DB
   `session_version`, that `orig_iat` does not predate account creation
-  (`tokenPredatesAccount`), and authorizes against DB site memberships and roles.
+  (`tokenPredatesAccount`), and authorizes against DB site memberships. Administrator roles grant no home access.
 - `SiteService.getAuthorizedSites()` and `SiteService.validateSiteAccess(siteId)`:
   apply the same `validateSessionAgainstAuthState` checks (including
   `tokenPredatesAccount`), then Tesla API fallback if client exists.
@@ -997,7 +997,7 @@ Route: `POST /api/trmnl/setup`
   provider UUID are rejected with `403`, and an unverified client `uuid` is
   never used when provider UUID resolution fails.
 - If the resolved device UUID already exists on another site, requires
-  ownership of that existing site (or admin role) and enforces the ownership
+  membership of that existing site and enforces the ownership
   condition atomically at the SQL write (`WHERE "TrmnlInstallation".site_id = ANY(...)`).
 - Creates/updates `TrmnlInstallation` with `site_id`, `uuid` (if known), plugin setting id, and Trmnl token.
 
@@ -1025,27 +1025,8 @@ Page: `/trmnl/manage?uuid=...&token=...` (provider launch format)
 - Immediately strips `token`, `jwt`, and `handoff` from the visible browser URL
   via `history.replaceState` and keeps the credential out of subsequent API URLs
   and login return URLs.
-- Fetches current install and sites via `GET /api/trmnl/manage?uuid=...`
-  (passing any TRMNL JWT in the `Authorization: Bearer` header) and `GET /api/sites`.
-- If unauthorized (`401`) while holding a TRMNL JWT, exchanges it via
-  `POST /api/trmnl/manage/handoff` for a short-lived server-side
-  `TrmnlManageHandoff` ID bound to an HttpOnly `trmnl_manage_binding` cookie and
-  `uuid`, then redirects to `/login?callback=/trmnl/manage?uuid=...&handoff=...`.
-  On return, `POST /api/trmnl/manage/handoff/consume` atomically redeems the
-  one-time handoff.
-
-Route: `GET /api/trmnl/manage`
-- Authorizes with either:
-  1. Valid Trmnl JWT (`Authorization: Bearer` / `X-Trmnl-Token` header) for UUID, or
-  2. Valid `site_auth` ownership fallback for an existing installation (user must own the currently linked site, unless admin).
-- Returns current linked `site_id` and `plugin_setting_id`.
-
-Route: `POST /api/trmnl/manage`
-- Requires `{ uuid, site_id }`.
-- Primary auth: verify Trmnl JWT (`token`) for UUID.
-- Fallback auth: if no valid Trmnl JWT, allow re-auth only for existing installation when `site_auth` user owns currently linked site.
-- Always validates access to target `site_id` before relinking.
-- Upserts `TrmnlInstallation(uuid, site_id)`.
+- Fetches the installation and sites using the signed-in web session. A 401 redirects to login with the UUID and optional plugin setting ID. A 403 blocks editing. The client does not request a provider credential handoff.
+- Both GET and POST on `/api/trmnl/manage` require the original installer to remain a member of the linked home. POST also requires membership of the target home. Provider credentials alone grant no management access.
 
 ### 5. Markup rendering and uninstall protection
 
@@ -1247,8 +1228,8 @@ AI assistants (Claude, ChatGPT, Cursor, VS Code, Antigravity) connect to the sta
 ## Authorization Decision Summary
 
 - Human user auth: `site_auth` JWT in cookie, verified per request against DB state (active status, `session_version`, roles, site memberships). Revocation via `POST /api/auth/sign-out-everywhere` bumps `session_version` and invalidates all outstanding JWTs.
-- Human user site-level authorization: DB site memberships and roles (or `SiteService` Tesla API fallback on specific server paths that instantiate a Tesla client).
-- Device/plugin auth: Trmnl JWT validation (`/api/trmnl/manage`) or installation bearer token (`/api/trmnl/markup`, `/api/trmnl/uninstall`).
+- Human user site-level authorization: DB site memberships (or `SiteService` Tesla API fallback on specific server paths that instantiate a Tesla client).
+- Device/plugin auth: The signed-in installer must retain home membership for `/api/trmnl/manage`. Device requests use Trmnl JWT validation for the linked site (`/api/sites`) or an installation bearer token (`/api/trmnl/markup`, `/api/trmnl/uninstall`).
 - Integration auth: `pwu_int_` integration tokens, stored as `OAuthGrant` kind `token` for one home with resource `urn:pwusage:integrations:v1`. `/api/integrations/v1/billing` requires `billing:read`.
 - MCP OAuth 2.1 auth: opaque `pwu_oat_` access tokens bound to `OAuthGrant` + `OAuthGrantSite` and intersected with live `SiteMember` on `POST /api/mcp` (`billing:read`, `usage:read`).
 - Tesla backend API auth: tokens from `User` table, auto-refreshed server-side.

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifySiteAccess } from '@/lib/auth-checks';
+import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
-import { clearTransientMapStops, syncSiteCalendars } from '@/lib/ev-calendar/calendar-sync-service';
+import { defaultCalendarSyncDeps, clearTransientMapStops, syncSiteCalendars } from '@/lib/ev-calendar/calendar-sync-service';
 import { EvCalendarRepo, EvCalendarValidationError } from '@/lib/ev-calendar/ev-calendar-repo';
 import { resolveCarDrivingSettings } from '@/lib/smart-shift-jobs';
 import { SmartShiftJobsRepo } from '@/lib/smart-shift-jobs-repo';
@@ -27,7 +27,8 @@ export function PATCH(
 
         const { id: siteId, subscriptionId } = await context.params;
         setLogContext({ siteId });
-        if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+        const user = await getCurrentUser();
+        if (!user?.id || !(await getAuthorizedSiteIds()).includes(siteId)) return json({ error: 'Unauthorized' }, 401);
 
         const body = (await req.json().catch(() => null)) as {
             label?: unknown;
@@ -39,7 +40,7 @@ export function PATCH(
             return json({ error: 'taggedOnly must be true or false.' }, 400);
         }
 
-        const repo = new EvCalendarRepo();
+        const repo = new EvCalendarRepo(undefined, undefined, user.id);
         try {
             const updated = await repo.updateSubscription(siteId, subscriptionId, {
                 label: body.label !== undefined ? (typeof body.label === 'string' ? body.label : '') : undefined,
@@ -50,12 +51,11 @@ export function PATCH(
             });
             if (!updated) return json({ error: 'Calendar subscription not found.' }, 404);
             clearTransientMapStops(siteId);
-            const syncResult = await syncSiteCalendars(siteId, undefined, { force: true }).catch(() => null);
+            await syncSiteCalendars(siteId, defaultCalendarSyncDeps(user.id), { force: true }).catch(() => null);
             const subscriptions = await repo.listSubscriptions(siteId);
             return json({
                 subscription: subscriptions.find(s => s.id === subscriptionId) ?? updated,
                 subscriptions,
-                syncResult,
             }, 200);
         } catch (error) {
             if (error instanceof EvCalendarValidationError) {
@@ -75,9 +75,10 @@ export function DELETE(
 
         const { id: siteId, subscriptionId } = await context.params;
         setLogContext({ siteId });
-        if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+        const user = await getCurrentUser();
+        if (!user?.id || !(await getAuthorizedSiteIds()).includes(siteId)) return json({ error: 'Unauthorized' }, 401);
 
-        const repo = new EvCalendarRepo();
+        const repo = new EvCalendarRepo(undefined, undefined, user.id);
         const jobsRepo = new SmartShiftJobsRepo();
         const jobs = await jobsRepo.listOrSeed(siteId);
         const pruneCars = jobs
@@ -94,7 +95,7 @@ export function DELETE(
 
         clearTransientMapStops(siteId);
         if (await repo.hasSubscriptions(siteId)) {
-            await syncSiteCalendars(siteId, undefined, { force: true }).catch(() => null);
+            await syncSiteCalendars(siteId, defaultCalendarSyncDeps(user.id), { force: true }).catch(() => null);
         }
         const subscriptions = await repo.listSubscriptions(siteId);
         return json({ subscriptions }, 200);

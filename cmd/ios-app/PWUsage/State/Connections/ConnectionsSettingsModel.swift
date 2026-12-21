@@ -20,6 +20,7 @@ final class ConnectionsSettingsModel {
         let value: String
     }
 
+    private(set) var shared: [String] = []
     private(set) var connections = Connections.loading
     var tokenName = ""
     private(set) var createdToken: CreatedToken?
@@ -59,9 +60,10 @@ final class ConnectionsSettingsModel {
     func load() async {
         let startedAfter = mutationCount
         do {
-            let fetched = try await api.fetchConnections(siteID: siteID)
+            let fetched = try await api.connectionSummary(siteID: siteID)
             guard mutationCount == startedAfter else { return }
-            connections = .loaded(fetched)
+            shared = fetched.shared ?? []
+            connections = .loaded(fetched.grants)
         } catch {
             guard !Task.isCancelled, case .loading = connections else { return }
             connections = .failed

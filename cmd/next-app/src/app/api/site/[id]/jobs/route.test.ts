@@ -1,3 +1,7 @@
+import { logEvent } from '@/lib/observability';
+vi.mock('@/lib/observability', async importOriginal => ({
+    ...await importOriginal<typeof import('@/lib/observability')>(), logEvent: vi.fn(),
+}));
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -25,7 +29,7 @@ const {
     syncHookMock: vi.fn(),
 }));
 
-vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: verifySiteAccessMock }));
+vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: async () => ({ id: "u1" }), verifySiteAccess: verifySiteAccessMock }));
 vi.mock('@/lib/request-security', () => ({ isCrossOriginRequest: isCrossOriginMock }));
 vi.mock('@/lib/ev-calendar/job-sync-hook', () => ({ syncEvCalendarAfterJobChange: syncHookMock }));
 vi.mock('@/lib/smart-shift-jobs-repo', async () => {
@@ -172,6 +176,43 @@ describe('site jobs API routes', () => {
         );
         expect(delRes.status).toBe(200);
         expect(deleteMock).toHaveBeenCalledWith('s1', 'j1');
+    });
+
+    it.each(['create', 'duplicate'])('returns success after committed car %s even if calendar sync fails', async action => {
+        const car = { id: 'car', kind: 'car' };
+        createMock.mockResolvedValue(car);
+        duplicateMock.mockResolvedValue([car]);
+        syncHookMock.mockRejectedValueOnce(new Error('offline'));
+        const response = await POST(new NextRequest('https://example.test/api/site/s1/jobs', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(action === 'create' ? car : { duplicateFromId: 'car' }),
+        }), { params: Promise.resolve({ id: 's1' }) });
+        expect(response.status).toBe(201);
+        expect(syncHookMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['PATCH', 'DELETE'])('reports a failed refresh after a committed %s', async method => {
+        const car = { id: 'car', kind: 'car' };
+        listOrSeedMock.mockResolvedValue([car]);
+        updateMock.mockResolvedValue(car);
+        deleteMock.mockResolvedValue([]);
+        syncHookMock.mockRejectedValueOnce(new Error('offline'));
+        const handler = method === 'PATCH' ? PATCH_JOB : DELETE_JOB;
+        const response = await handler(new NextRequest('https://example.test/api/site/s1/jobs/car', {
+            method, headers: { 'content-type': 'application/json' },
+            body: method === 'PATCH' ? JSON.stringify({ name: 'Car' }) : undefined,
+        }), { params: Promise.resolve({ id: 's1', jobId: 'car' }) });
+        expect(response.status).toBe(200);
+        expect(logEvent).toHaveBeenCalledWith('warn', 'calendar.job_refresh_failed', { siteId: 's1' });
+    });
+
+    it('invalidates shared calendar attribution when duplicating a car', async () => {
+        duplicateMock.mockResolvedValue([{ id: 'car', kind: 'car' }, { id: 'copy', kind: 'car' }]);
+        const response = await POST(new NextRequest('https://example.test/api/site/s1/jobs', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ duplicateFromId: 'car' }),
+        }), { params: Promise.resolve({ id: 's1' }) });
+        expect(response.status).toBe(201);
+        expect(syncHookMock).toHaveBeenCalledWith(expect.objectContaining({ siteId: 's1', memberId: 'u1', carCountDelta: true }));
     });
 
     it('invokes EV calendar sync hook when patching a car job', async () => {

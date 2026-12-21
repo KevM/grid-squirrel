@@ -20,10 +20,13 @@ type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** Every connection to this home, apps and integration tokens alike, in one request. */
 export async function requestConnections(siteId: string, fetchFn: FetchFn = fetch, signal?: AbortSignal) {
+    return (await connectionSummary(siteId, fetchFn, signal)).grants;
+}
+
+async function connectionSummary(siteId: string, fetchFn: FetchFn, signal?: AbortSignal) {
     const res = await fetchFn(`/api/oauth/grants?siteId=${encodeURIComponent(siteId)}`, { signal });
     if (!res.ok) throw new Error(`Couldn’t load connections (${res.status})`);
-    const data = (await res.json()) as { grants: UserOAuthGrantSummary[] };
-    return data.grants;
+    return (await res.json()) as { grants: UserOAuthGrantSummary[]; shared?: string[] };
 }
 
 /** Creates an integration token. The raw token is in this response only. */
@@ -125,6 +128,7 @@ export function CreatedToken({ token, copied, onCopy }: { token: string; copied:
 }
 
 export function Connections({ siteId }: { siteId: string }) {
+    const [shared, setShared] = useState<string[]>([]);
     const [grants, setGrants] = useState<UserOAuthGrantSummary[] | null>(null);
     const [name, setName] = useState('');
     const [created, setCreated] = useState<{ id: string; token: string } | null>(null);
@@ -135,8 +139,11 @@ export function Connections({ siteId }: { siteId: string }) {
 
     useEffect(() => {
         const controller = new AbortController();
-        requestConnections(siteId, fetch, controller.signal)
-            .then(setGrants)
+        connectionSummary(siteId, fetch, controller.signal)
+            .then(data => {
+                setGrants(data.grants);
+                setShared(data.shared ?? []);
+            })
             .catch(() => { if (!controller.signal.aborted) setError('Couldn’t load connections.'); });
         return () => controller.abort();
     }, [siteId]);
@@ -192,6 +199,7 @@ export function Connections({ siteId }: { siteId: string }) {
             <CardContent className="space-y-4">
                 {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
                 {grants === null && !error && <p className="text-sm text-muted-foreground">Loading connections…</p>}
+                {shared.length > 0 && <p>Connected by other members · {shared.join(', ')}</p>}
                 <McpServerNotice mcpUrl={mcpUrl} />
                 {apps.length > 0 && <ConnectionsList grants={apps} busyId={busyId} onRevoke={onRevoke} />}
                 <h3 className="text-sm font-medium">Billing integration tokens</h3>

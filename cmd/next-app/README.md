@@ -112,6 +112,19 @@ evidence only and grants no permissions. Connection failover, refreshes and rejo
 A null value means the creator is unknown or the account was deleted. Never infer the creator from
 `user_id`, `tesla_connection_user_id` or the oldest remaining membership.
 
+## Home authorization and support
+
+Administrator roles grant platform operations only. Battery Saver starts and rate plan sync use the
+signed-in member’s own Tesla mapping, checked again before each request. Tesla enforces command
+permission. Emergency pauses and restoration of an existing hold remain independent.
+
+Members can POST to `/api/site/[id]/support-access` with `adminId`, `reason` and the explicit
+`category` of `history_status`. GET lists current grants and DELETE accepts `grantId` from any
+current member. Only the named administrator can GET `/api/admin/support-access/[grantId]`,
+which returns the latest archived day’s status. Access expires in SQL after 24 hours. The daily
+user check reconciles expired grants and retries end audits. The [audit service](src/lib/support-access/README.md)
+requires confirmed notification before activation and preserves the first recorded end time.
+
 ## Site Settings
 
 Site Settings opens an overview with links to Billing and Rate Plans, Solar

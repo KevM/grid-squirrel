@@ -158,10 +158,21 @@ function scenario() {
             readRecentEnergy: async () => [],
         },
     };
+    options.deps!.viewerRepo = options.deps!.calendarRepo;
     return { now, jobs, syncCalendars, pruneFinishedTrips, options };
 }
 
 describe('getEvCalendarForecastForSite', () => {
+    it('keeps shared energy planning but hides other calendar metadata and refuses forced fetches', async () => {
+        const { syncCalendars, options } = scenario();
+        options.deps!.viewerRepo = { listSubscriptions: async () => [] };
+        const forecast = await getEvCalendarForecastForSite('site-1', { ...options, forceSync: true });
+        expect(forecast?.hasCalendars).toBe(true);
+        expect(forecast?.subscriptions.length).toBe(0);
+        expect(forecast?.lastSyncedAt).toBeNull();
+        expect(forecast?.calendarSummary).toBeUndefined();
+        expect(syncCalendars.mock.calls.length).toBe(0);
+    });
     it('returns headless-safe forecast with detected charge and no per-trip distances', async () => {
         const { syncCalendars, pruneFinishedTrips, options } = scenario();
         const forecast = await getEvCalendarForecastForSite('site-1', options);
@@ -213,6 +224,7 @@ describe('getEvCalendarForecastForSite', () => {
             scheduleBackground: (fn) => { scheduled.push(fn); },
             deps: {
                 ...options.deps,
+                viewerRepo: { listSubscriptions: async () => [staleSub] },
                 calendarRepo: {
                     ...options.deps!.calendarRepo!,
                     listSubscriptions: async () => [staleSub],

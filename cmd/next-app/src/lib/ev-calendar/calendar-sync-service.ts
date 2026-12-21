@@ -102,10 +102,10 @@ export interface CalendarSyncOptions {
 /** Plan-and-store attempts before giving up when the user keeps editing exclusions mid-sync. */
 const MAX_PLAN_ATTEMPTS = 3;
 
-export function defaultCalendarSyncDeps(): CalendarSyncDeps {
+export function defaultCalendarSyncDeps(memberId?: string): CalendarSyncDeps {
     const jobsRepo = new SmartShiftJobsRepo();
     return {
-        repo: new EvCalendarRepo(),
+        repo: new EvCalendarRepo(undefined, undefined, memberId),
         listJobs: siteId => jobsRepo.list(siteId),
         fetchIcs,
         createRouter: home => {
@@ -317,7 +317,8 @@ async function runSyncSiteCalendars(
                 subscriptionId: subscription.id,
                 cars,
                 taggedOnly: subscription.taggedOnly,
-                ignoredLocationHashes: basis.ignoredLocationHashes,
+                ignoredLocationHashes: basis.ignoredBySubscription
+                    ? basis.ignoredBySubscription.get(subscription.id) ?? new Set() : basis.ignoredLocationHashes,
                 ownerEmails,
             });
             trips.push(...attribution.trips);
@@ -496,7 +497,8 @@ async function loadTransientMapStops(
             subscriptionId: subscription.id,
             cars,
             taggedOnly: subscription.taggedOnly,
-            ignoredLocationHashes: basis.ignoredLocationHashes,
+            ignoredLocationHashes: basis.ignoredBySubscription
+                    ? basis.ignoredBySubscription.get(subscription.id) ?? new Set() : basis.ignoredLocationHashes,
             ownerEmails,
         });
         for (const trip of attribution.trips) {

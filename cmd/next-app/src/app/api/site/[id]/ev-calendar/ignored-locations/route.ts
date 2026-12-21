@@ -1,9 +1,9 @@
 import { Temporal } from '@js-temporal/polyfill';
 import { after, NextRequest, NextResponse } from 'next/server';
-import { verifySiteAccess } from '@/lib/auth-checks';
+import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
-import { clearTransientMapStops, syncSiteCalendars } from '@/lib/ev-calendar/calendar-sync-service';
+import { defaultCalendarSyncDeps, clearTransientMapStops, syncSiteCalendars } from '@/lib/ev-calendar/calendar-sync-service';
 import { getEvCalendarForecastForSite } from '@/lib/ev-calendar/ev-calendar-forecast-service';
 import { EvCalendarRepo, EvCalendarValidationError } from '@/lib/ev-calendar/ev-calendar-repo';
 
@@ -24,7 +24,8 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
 
         const { id: siteId } = await context.params;
         setLogContext({ siteId });
-        if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+        const user = await getCurrentUser();
+        if (!user?.id || !(await getAuthorizedSiteIds()).includes(siteId)) return json({ error: 'Unauthorized' }, 401);
 
         const body = (await req.json().catch(() => null)) as {
             tripId?: unknown;
@@ -33,7 +34,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
         } | null;
         if (!body || typeof body !== 'object') return json({ error: 'Invalid request body' }, 400);
 
-        const repo = new EvCalendarRepo();
+        const repo = new EvCalendarRepo(undefined, undefined, user.id);
         const label = typeof body.label === 'string' ? body.label : '';
         try {
             let ignored;
@@ -47,7 +48,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
             }
 
             clearTransientMapStops(siteId);
-            await syncSiteCalendars(siteId, undefined, { force: true }).catch(() => null);
+            await syncSiteCalendars(siteId, defaultCalendarSyncDeps(user.id), { force: true }).catch(() => null);
 
             const siteContext = await repo.getSiteContext(siteId);
             const today = siteContext
@@ -57,6 +58,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 repo.listIgnoredLocations(siteId),
                 repo.listTripForecasts(siteId, today),
                 getEvCalendarForecastForSite(siteId, {
+                    memberId: user.id,
                     syncIfStale: false,
                     scheduleBackground: fn => {
                         try { after(fn); } catch { /* Outside request lifecycle */ }

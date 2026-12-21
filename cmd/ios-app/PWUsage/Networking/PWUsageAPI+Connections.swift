@@ -3,10 +3,14 @@ import PWUsageCore
 
 extension PWUsageAPI {
     func fetchConnections(siteID: String) async throws -> [MobileConnection] {
+        try await connectionSummary(siteID: siteID).grants
+    }
+
+    func connectionSummary(siteID: String) async throws -> MobileConnectionsResponse {
         guard !siteID.isEmpty else { throw PWUsageAPIError.invalidResponse }
         let data = try await request(url: makeURL(path: "/api/oauth/grants", siteID: siteID))
         do {
-            return try MobileContractDecoder.make().decode(MobileConnectionsResponse.self, from: data).grants
+            return try MobileContractDecoder.make().decode(MobileConnectionsResponse.self, from: data)
         } catch { throw PWUsageAPIError.invalidResponse }
     }
 

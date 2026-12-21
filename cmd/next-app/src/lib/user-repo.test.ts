@@ -65,7 +65,7 @@ describe('UserRepo admin ordering', () => {
         }
     });
 
-    it('lists only shared-site member emails after the cutover', async () => {
+    it('masks shared-site member emails after the cutover', async () => {
         vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
         try {
             queryMock.mockResolvedValueOnce({ rows: [
@@ -74,8 +74,8 @@ describe('UserRepo admin ordering', () => {
             ] });
 
             await expect(new UserRepo().getSiteMemberEmails('home')).resolves.toEqual([
-                'alex@example.com',
-                'sam@example.com',
+                'a***@e***',
+                's***@e***',
             ]);
             expect(queryMock).toHaveBeenCalledWith(
                 expect.stringContaining('JOIN "SiteMember" m ON m.user_id = u.id'),

@@ -55,6 +55,15 @@ describe('getAuthorizedSites', () => {
         expect(mocks.getSiteSummariesByIds).not.toHaveBeenCalled();
     });
 
+    it('keeps platform administration separate from home membership', async () => {
+        mocks.verifySiteToken.mockReturnValue({ sub: 'operator' });
+        mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 0, roles: ['admin'] });
+        mocks.getSiteSummariesForUser.mockResolvedValue([{ id: 'mine' }]);
+        expect(await isUserAdmin()).toBe(true);
+        expect(await verifySiteAccess('mine')).toBe(true);
+        expect(await verifySiteAccess('other')).toBe(false);
+    });
+
     it('denies subjectless admin and site claims', async () => {
         mocks.verifySiteToken.mockReturnValue({ sites: ['a'], roles: ['admin'] });
         expect(await getAuthorizedSites()).toEqual([]);

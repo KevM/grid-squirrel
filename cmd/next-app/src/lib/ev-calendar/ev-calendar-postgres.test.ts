@@ -75,7 +75,12 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         await applyMigration(pool, '_add_trip_chain_override.sql');
         await applyMigration(pool, '_add_processed_calendar_trips.sql');
         await applyMigration(pool, '_vehicle_unavailable_until.sql');
-        repo = new EvCalendarRepo(pool, () => new Date('2026-12-06T00:00:00Z'));
+        await pool.query(`
+            ALTER TABLE "SiteIgnoredLocation" ADD COLUMN created_by_user_id text;
+            ALTER TABLE "SiteIgnoredLocation" DROP CONSTRAINT "SiteIgnoredLocation_site_id_normalized_location_hash_key";
+            CREATE UNIQUE INDEX ignored_place_owner ON "SiteIgnoredLocation"(site_id, created_by_user_id, normalized_location_hash);
+        `);
+        repo = new EvCalendarRepo(pool, () => new Date('2026-12-06T00:00:00Z'), 'u1');
         soc = new VehicleSocRepo(pool);
     });
 
@@ -92,6 +97,80 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
                    ('m3', 's1', 'Model 3', 'car', 30, 4, '{"capacityKwh":60}'),
                    ('dishes', 's1', 'Dishes', 'appliance', 5, 2, NULL)
         `);
+    });
+
+    it('keeps routed trips visible without efficiency while a refresh is pending', async () => {
+        const sub = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        await replace('s1', sub.id, [planned('distance-only', { estimatedWallKwh: null })]);
+        const now = new Date('2026-12-07T00:00:00Z');
+        const trips = await repo.listTripForecasts('s1', undefined, now);
+        expect(trips.length).toBe(1);
+        expect(trips[0].distanceMiles).toBe(12.5);
+        expect(trips[0].estimatedWallKwh).toBeNull();
+        await repo.invalidateCarForecasts('s1', now);
+        expect((await repo.listTripForecasts('s1', undefined, now)).length).toBe(1);
+    });
+
+    it('keeps excluded trips restorable without reusing estimates after another member edits the car', async () => {
+        const sub = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        const [trip] = await replace('s1', sub.id, [planned('solo', { returnWallKwh: 1, chainOverride: false })]);
+        expect(await repo.setTripExcluded('s1', trip.id, true)).toBe(true);
+        const other = new EvCalendarRepo(pool, undefined, 'u2');
+        await other.invalidateCarForecasts('s1', new Date('2026-12-07T00:00:00Z'));
+        const [excluded] = await repo.listTripForecasts('s1');
+        expect(excluded.excluded).toBe(true);
+        expect(excluded.chainOverride).toBe(false);
+        expect(excluded.distanceMiles).toBeNull();
+        expect(excluded.estimatedWallKwh).toBeNull();
+        expect(excluded.returnWallKwh).toBeNull();
+        expect(await repo.setTripExcluded('s1', trip.id, false)).toBe(true);
+        expect((await repo.listTripForecasts('s1')).length).toBe(0);
+    });
+
+    it('recalculates saved routes for both owners and rejects in-flight stale plans', async () => {
+        const other = new EvCalendarRepo(pool, undefined, 'u2');
+        const first = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        const second = await other.createSubscription('s1', { url: 'https://b.example/x.ics', label: 'B', createdByUserId: 'u2' });
+        await replace('s1', first.id, [planned('one')]);
+        await replace('s1', second.id, [planned('two', { chainOverride: true })]);
+        await pool.query(`UPDATE "SiteLoadProfile" SET car_settings = '{"capacityKwh":77,"efficiencyMiPerKwh":2.5,"chargingEfficiency":0.8}' WHERE id = 'ioniq'`);
+        await pool.query('UPDATE "SiteCalendarSubscription" SET last_parsed_at = now()');
+        const prior = await repo.forecastBasis('s1');
+        await pool.query('UPDATE "SiteCalendarSubscription" SET updated_at = clock_timestamp() WHERE id = $1', [second.id]);
+        expect((await repo.forecastBasis('s1')).calendars === prior.calendars).toBe(true);
+        const now = new Date('2026-12-07T00:00:00Z');
+        await repo.invalidateCarForecasts('s1', now);
+        const stale = await repo.replaceSiteTripForecasts('s1', prior, [{ subscriptionId: first.id, trips: [planned('one')] }]);
+        expect(stale === null).toBe(true);
+        for (const owner of [repo, other]) {
+            expect((await owner.listSubscriptions('s1'))[0].lastStatus).toBe('pending');
+            expect((await owner.listSubscriptions('s1'))[0].lastParsedAt).toBeNull();
+            const trips = await owner.listTripForecasts('s1', undefined, now);
+            expect(trips.length).toBe(1);
+            expect(trips[0].estimatedWallKwh).toBe(6.25);
+        }
+        expect((await other.forecastBasis('s1')).chainOverrides?.size).toBe(1);
+        expect((await repo.forecastBasis('s1')).calendars === prior.calendars).toBe(false);
+    });
+
+    it('deducts another member’s saved drive and preserves their return after a car edit', async () => {
+        const sub = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        await soc.record('s1', 'ioniq', {
+            socPct: 80, source: 'manual', confidence: 'anchored', recordedAt: new Date('2026-12-07T08:00:00Z'),
+        });
+        const trip = planned('drive', { estimatedWallKwh: 10, returnWallKwh: 4 });
+        trip.returnAt = trip.end.add({ minutes: 45 });
+        await replace('s1', sub.id, [trip]);
+        const other = new EvCalendarRepo(pool, undefined, 'u2');
+        await other.invalidateCarForecasts('s1', new Date(trip.start.epochMilliseconds));
+        const now = new Date(trip.end.epochMilliseconds + 1000);
+        await other.pruneFinishedTrips('s1', now, [{
+            jobId: 'ioniq', capacityKwh: 80, initialStateOfCharge: 80,
+            driving: { efficiencyMiPerKwh: 3, chargingEfficiency: 0.8, calendarTags: [],
+                isDefaultCalendarCar: true, comfortFloorPct: 20, dailyBaselineMiles: 0 },
+        }]);
+        expect((await soc.latest('s1', 'ioniq'))?.socPct).toBeCloseTo(70);
+        expect((await other.vehicleUnavailability('s1', now)).get('ioniq')?.getTime()).toBe(trip.returnAt.epochMilliseconds);
     });
 
     it('enables RLS and grants only service_role on every new table', async () => {
@@ -283,14 +362,14 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         const office = await repo.addIgnoredLocation('s1', '1 Office Park, Suite 2', 'Office');
         await repo.addIgnoredLocation('s1', '1 office park suite 2', 'Work');
         expect(await repo.listIgnoredLocations('s1')).toEqual([{ id: office.id, label: 'Work', createdAt: office.createdAt }]);
-        expect((await repo.forecastBasis('s1')).ignoredLocationHashes).toEqual(new Set([locationHash('s1', '1 Office Park, Suite 2')]));
+        expect((await repo.forecastBasis('s1')).ignoredBySubscription?.get(id)).toEqual(new Set([locationHash('s1', '1 Office Park, Suite 2')]));
         const stored = await pool.query('SELECT * FROM "SiteIgnoredLocation"');
         expect(JSON.stringify(stored.rows)).not.toMatch(/office park/i);
 
         const [trip] = await replace('s1', id, [planned('e1', { locationHash: 'trip-loc' })]);
         expect(await repo.ignoreTripLocation('s1', trip.id, 'Gym')).toMatchObject({ label: 'Gym' });
         expect(await repo.ignoreTripLocation('s2', trip.id, 'Gym')).toBeNull();
-        expect((await repo.forecastBasis('s1')).ignoredLocationHashes.has('trip-loc')).toBe(true);
+        expect((await repo.forecastBasis('s1')).ignoredBySubscription?.get(id)?.has('trip-loc')).toBe(true);
         expect(await repo.removeIgnoredLocation('s1', office.id)).toBe(true);
         expect(await repo.listIgnoredLocations('s1')).toHaveLength(1);
     });
@@ -358,7 +437,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         const now = new Date('2026-12-07T17:05:00Z');
         const arrival = new Date('2026-12-07T17:45:00Z');
         await replace('s1', id, [
-            planned('stop', { start: end.subtract({ hours: 1 }), end, returnAt: end.add({ minutes: 45 }) }),
+            planned('stop', { start: end.subtract({ hours: 1 }), end, estimatedWallKwh: null, returnAt: end.add({ minutes: 45 }) }),
             planned('excluded', { start: end.subtract({ hours: 1 }), end, excluded: true, returnAt: end.add({ hours: 2 }) }),
         ]);
         expect((await repo.vehicleUnavailability('s1', now)).get('ioniq')?.getTime()).toBe(arrival.getTime());

@@ -57,8 +57,8 @@ function PeopleSettings({ emails }: { emails: string[] }) {
             <CardContent>
                 {emails.length > 0 ? (
                     <ul className="space-y-2" aria-label="People with access">
-                        {emails.map(email => (
-                            <li key={email} className="text-sm text-gray-700 dark:text-gray-200">{email}</li>
+                        {emails.map((email, index) => (
+                            <li key={index} className="text-sm text-gray-700 dark:text-gray-200">{email}</li>
                         ))}
                     </ul>
                 ) : (

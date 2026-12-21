@@ -106,6 +106,17 @@ struct EvCalendarSettingsView: View {
                     .foregroundStyle(.red)
             }
             calendarsContent
+            if let shared = model.shared, !shared.members.isEmpty {
+                Section("Other members") {
+                    ForEach(Array(shared.members.enumerated()), id: \.offset) { _, member in
+                        Text(member)
+                    }
+                    ForEach(shared.integrations, id: \.self) { integration in
+                        Label(integration, systemImage: "link")
+                    }
+                }
+                sharedTrips(shared)
+            }
             if !model.subscriptions.isEmpty {
                 if coordinator.evForecastRefreshFailed {
                     Text("Could not refresh calendar trips. Try syncing again.")
@@ -140,6 +151,29 @@ struct EvCalendarSettingsView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await coordinator.syncEvNotificationsIfNeeded() } }
+        }
+    }
+
+    @ViewBuilder private func sharedTrips(_ shared: SharedHomeSummary) -> some View {
+        if !shared.trips.isEmpty {
+            TimelineView(.explicit(shared.updateDates(from: .now))) { context in
+                let upcoming = shared.trips.filter { ($0.departureDate ?? .distantPast) > context.date }
+                if !upcoming.isEmpty {
+                    Section("Shared trips") {
+                        ForEach(Array(upcoming.enumerated()), id: \.offset) { _, trip in
+                            if let date = trip.departureDate {
+                                VStack(alignment: .leading) {
+                                    Text(trip.vehicle)
+                                    Text(date.formatted(date: .abbreviated, time: .shortened))
+                                    if let energy = trip.energy {
+                                        Text("\(energy, format: .number.precision(.fractionLength(1))) kWh")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

@@ -1,3 +1,4 @@
+import { memberLabel, type MemberIdentity } from './member-identity';
 import { isSafeDeletionSelection } from '@/lib/account-deletion-request';
 import { RESERVE_CHECK_SUPERSEDED } from './battery-hold-repo';
 import { pool } from './db';
@@ -10,7 +11,7 @@ export interface SiteDeletionOverview {
     name: string;
     shared: boolean;
     hasOtherUsableMember: boolean;
-    /** The other members' emails (a placeholder when one has none), oldest member first. */
+    /** Masked member labels, oldest member first. */
     otherMembers: string[];
     activeHoldOriginalReserve: number | null;
 }
@@ -32,14 +33,14 @@ export class AccountDeletionRepo {
             name: string;
             shared: boolean;
             has_other_usable_member: boolean;
-            other_members: string[];
+            other_members: MemberIdentity[];
             original_reserve: number | null;
         }>(`
             SELECT s.id, s.name,
                 EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id <> $1) AS shared,
                 ${OTHER_USABLE_MEMBER_EXISTS} AS has_other_usable_member,
                 ARRAY(
-                    SELECT COALESCE(NULLIF(COALESCE(u.email, u.tesla_email), ''), 'Another member')
+                    SELECT jsonb_build_object('name', u.display_name, 'email', COALESCE(u.email, u.tesla_email))
                     FROM "SiteMember" m JOIN "User" u ON u.id = m.user_id
                     WHERE m.site_id = s.id AND m.user_id <> $1
                     ORDER BY m.joined_at, u.id
@@ -64,7 +65,7 @@ export class AccountDeletionRepo {
             name: row.name,
             shared: row.shared,
             hasOtherUsableMember: row.has_other_usable_member,
-            otherMembers: row.other_members,
+            otherMembers: row.other_members.map(memberLabel),
             activeHoldOriginalReserve: row.original_reserve === null ? null : Number(row.original_reserve),
         }));
     }

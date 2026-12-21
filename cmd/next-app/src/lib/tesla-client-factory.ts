@@ -1,10 +1,9 @@
-import { assertTeslaConnection } from './tesla-refresh-outcome';
+import { assertTeslaConnection, requiresTeslaReconnect, TeslaConnectionRequiredError } from './tesla-refresh-outcome';
 import { TeslaClient, type TeslaClientConfig } from './tesla-client';
 import { UserRepo } from './user-repo';
 import { SiteRepo } from './site-repo';
 import { TeslaTokenRepo } from './tesla-token-repo';
 import { siteMembershipEnabled } from './site-membership-flag';
-import { requiresTeslaReconnect } from './tesla-refresh-outcome';
 import { createHash } from 'node:crypto';
 import { logEvent } from './observability';
 
@@ -66,11 +65,23 @@ export async function createTeslaClientForSiteMember(
     return createPinnedMemberClient(siteId, userId, tokens, options);
 }
 
+// New user-directed writes require a current, personal home mapping. Tesla
+// enforces command scope on that account. Never retry with the home connection.
+export async function createMemberCommandClient(
+    siteId: string, userId: string, options?: TeslaClientFactoryOptions,
+): Promise<TeslaClient | null> {
+    const member = await new UserRepo().getTokensForSiteMember(siteId, userId);
+    if (!member?.tesla_energy_site_id || !member.refresh_token || member.is_active !== true ||
+        requiresTeslaReconnect(member)) return null;
+    return createPinnedMemberClient(siteId, userId, member, options, member.tesla_energy_site_id);
+}
+
 function createPinnedMemberClient(
     siteId: string,
     userId: string,
     tokens: { access_token: string | null; refresh_token: string; fleet_api_base_url: string | null },
-    options?: TeslaClientFactoryOptions
+    options?: TeslaClientFactoryOptions,
+    commandSiteId?: string,
 ): TeslaClient {
     const tokenRepo = new TeslaTokenRepo();
     // Keep this client on the account selected at construction. A connection
@@ -80,6 +91,8 @@ function createPinnedMemberClient(
         accessToken: tokens.access_token || 'expired',
         beforeRequest: async () => {
             const current = await new UserRepo().getTokensForSiteMember(siteId, userId);
+            if (commandSiteId && (current?.tesla_energy_site_id !== commandSiteId ||
+                current.is_active !== true || !current.refresh_token)) throw new TeslaConnectionRequiredError();
             if (!current?.tesla_energy_site_id) throw new Error(`Tesla site mapping missing for ${siteId}`);
             assertTeslaConnection(current);
             return current;

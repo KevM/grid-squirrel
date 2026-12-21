@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
@@ -28,7 +29,7 @@ export const metadata: Metadata = {
     robots: { index: false, follow: false },
 };
 
-export default observePage('/account', async function AccountPage({ searchParams }: { searchParams?: Promise<{ callback?: string }> } = {}) {
+export default observePage('/account', async function AccountPage({ searchParams }: { searchParams?: Promise<{ callback?: string }> }) {
     if (!accountsSignInEnabled()) notFound();
 
     // A session is enough here: an account with no Tesla connection can still manage how it signs in.
@@ -88,6 +89,9 @@ export default observePage('/account', async function AccountPage({ searchParams
             />
             <AccountDetailsSection user={user} isAdmin={isAdmin} callback={callback} />
             <SecuritySection passkeys={passkeys} />
+            <Link href="/account/support-history" tabIndex={0} prefetch={false} className="my-4 inline-block underline">
+                Support access history
+            </Link>
             <DangerZoneSection />
         </PageShell>
     );

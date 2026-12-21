@@ -47,10 +47,7 @@ function getScreenLabel(index: number): string {
 function ManageContent() {
     const searchParams = useSearchParams();
     const uuid = searchParams.get('uuid');
-    const urlToken = searchParams.get('token') || searchParams.get('jwt');
-    const handoffParam = searchParams.get('handoff');
     const pluginSettingIdParam = searchParams.get('plugin_setting_id') || searchParams.get('plugin_id');
-    const trmnlTokenRef = useRef<string | null>(urlToken);
     const [launchController] = useState(() => createManageLaunchController());
 
     const [sites, setSites] = useState<{ id: string, name: string, utility: string }[]>([]);
@@ -101,15 +98,8 @@ function ManageContent() {
         if (!uuid) return;
 
         const controller = launchController;
-        const initialToken = trmnlTokenRef.current ?? urlToken;
-        if (initialToken) {
-            trmnlTokenRef.current = initialToken;
-        }
-
         const loadEntry = controller.launch({
             uuid,
-            initialToken,
-            handoffId: handoffParam,
             pluginSettingId: pluginSettingIdParam,
             fetchImpl: fetch,
             onBeforeStart: () => {
@@ -130,9 +120,6 @@ function ManageContent() {
             try {
                 const result = await loadEntry.promise;
                 if (cancelled || !controller.isActive()) return;
-                if (result.token) {
-                    trmnlTokenRef.current = result.token;
-                }
                 if (result.redirecting || loadEntry.redirected) return;
 
                 const sitesData = result.sites;
@@ -157,19 +144,10 @@ function ManageContent() {
                     if (!installData.site_id && sitesData.length > 0) {
                         setSelectedSite(sitesData[0].id);
                     }
-                } else {
-                    if (loadEntry.pluginSettingId) {
-                        const parsed = Number.parseInt(loadEntry.pluginSettingId, 10);
-                        if (Number.isInteger(parsed) && parsed > 0) {
-                            setPluginSettingId(parsed);
-                        }
-                    }
-                    if (sitesData.length > 0) {
-                        setSelectedSite(sitesData[0].id);
-                    }
                 }
-            } catch {
-                if (!cancelled) setError('Failed to load data');
+            } catch (cause) {
+                if (!cancelled) setError(cause instanceof Error && cause.message.startsWith('Only the installer')
+                    ? cause.message : 'Could not load display settings.');
             } finally {
                 if (!cancelled && !loadEntry.redirected) setLoading(false);
             }
@@ -179,7 +157,7 @@ function ManageContent() {
         return () => {
             cancelled = true;
         };
-    }, [uuid, urlToken, handoffParam, pluginSettingIdParam, launchController]);
+    }, [uuid, pluginSettingIdParam, launchController]);
 
     useEffect(() => {
         if (!selectedSite) return;
@@ -361,7 +339,6 @@ function ManageContent() {
                 body: JSON.stringify({
                     uuid,
                     site_id: selectedSite,
-                    token: trmnlTokenRef.current || null,
                     plugin_setting_id: pluginSettingId,
                     component_screens: payloadScreens
                 })

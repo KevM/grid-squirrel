@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from 'next/server';
-import { verifySiteAccess } from '@/lib/auth-checks';
+import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { getEvCalendarForecastForSite } from '@/lib/ev-calendar/ev-calendar-forecast-service';
 
@@ -12,10 +12,12 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
     return observeRoute('/api/site/[id]/ev-calendar/forecast', async () => {
         const { id: siteId } = await context.params;
         setLogContext({ siteId });
-        if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+        const user = await getCurrentUser();
+        if (!user?.id || !(await getAuthorizedSiteIds()).includes(siteId)) return json({ error: 'Unauthorized' }, 401);
 
         const syncIfStale = req.nextUrl.searchParams.get('sync') !== '0';
         const forecast = await getEvCalendarForecastForSite(siteId, {
+            memberId: user.id,
             syncIfStale,
             scheduleBackground: fn => {
                 try { after(fn); } catch { /* Outside request lifecycle */ }

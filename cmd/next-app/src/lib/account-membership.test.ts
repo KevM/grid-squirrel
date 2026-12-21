@@ -12,6 +12,7 @@ const fixture = vi.hoisted(() => ({
     grants: new Map<string, string>(),
     revoked: false,
     list: vi.fn(),
+    shared: vi.fn(),
     history: vi.fn(),
     change: vi.fn(),
 }));
@@ -37,6 +38,7 @@ vi.mock('./observability', () => ({
     logSessionRejection: vi.fn(),
     logEvent: vi.fn(),
 }));
+vi.mock('./shared-home', () => ({ sharedIntegrations: fixture.shared }));
 vi.mock('./db', () => ({ pool: {} }));
 vi.mock('./full-history/history-access', () => ({ readHistoryAccess: fixture.history }));
 vi.mock('./emergency-controls', () => ({ changeControl: fixture.change }));
@@ -58,6 +60,7 @@ describe.each([true, false])('connected apps with browser origin %s', browser =>
         fixture.revoked = false;
         fixture.history.mockReset().mockResolvedValue({});
         fixture.change.mockReset();
+        fixture.shared.mockReset().mockResolvedValue([]);
         fixture.list.mockReset().mockImplementation((user: string, site: string) =>
             site === 'home' && fixture.grants.has(user) ? [{ id: fixture.grants.get(user) }] : []);
     });
@@ -101,6 +104,7 @@ describe.each([true, false])('connected apps with browser origin %s', browser =>
         fixture.members.delete('member');
         expect(await read('member')).toEqual(denied);
         expect(fixture.list.mock.calls.length).toBe(1);
+        expect(fixture.shared.mock.calls.length).toBe(1);
         expect(await history('member')).toBe(401);
         expect(fixture.history.mock.calls.length).toBe(1);
         expect(await history('owner')).toBe(200);

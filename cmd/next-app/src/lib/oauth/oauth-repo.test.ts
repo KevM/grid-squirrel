@@ -40,6 +40,42 @@ describe('oauth-repo', () => {
         });
     });
 
+    it('returns invalid_grant when a member departs during exchange', async () => {
+        const verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+        const challenge = createHash('sha256').update(verifier).digest('base64url');
+
+        mockClientQuery
+            .mockResolvedValueOnce({ rows: [] }) // BEGIN
+            .mockResolvedValueOnce({
+                rows: [{
+                    client_id: 'pwu_client_1',
+                    client_name: 'Claude',
+                    client_uri: null,
+                    user_id: 'user-1',
+                    redirect_uri: 'https://claude.ai/cb',
+                    code_challenge: challenge,
+                    resource: 'https://pwusage.fm.rodeo/api/mcp',
+                    scopes: ['billing:read', 'usage:read'],
+                    site_ids: ['site-1', 'site-2'],
+                    session_version: 3,
+                }],
+            }) // UPDATE OAuthAuthCode
+            .mockResolvedValueOnce({ rows: [] }) // INSERT OAuthGrant
+            .mockRejectedValueOnce({ code: '23503', constraint: 'oauth_grant_membership' })
+            .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
+
+        const result = await exchangeAuthCode({
+            code: 'raw-auth-code',
+            clientId: 'pwu_client_1',
+            redirectUri: 'https://claude.ai/cb',
+            codeVerifier: verifier,
+            resource: 'https://pwusage.fm.rodeo/api/mcp',
+        });
+
+        expect(!result.ok && result.error === 'invalid_grant').toBe(true);
+        expect(mockClientQuery.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+    });
+
     it('exchangeAuthCode consumes code atomically, verifies PKCE, creates grant/sites/tokens, and links grant_id', async () => {
         const verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
         const challenge = createHash('sha256').update(verifier).digest('base64url');
@@ -178,6 +214,7 @@ describe('oauth-repo', () => {
             resources: ['https://pwusage.fm.rodeo/api/mcp'],
         });
 
+        expect(mockClientQuery.mock.calls.some(([sql]) => String(sql).includes('FROM "OAuthGrantSite"'))).toBe(true);
         expect(result.ok).toBe(true);
         if (result.ok) {
             expect(result.accessToken.startsWith('pwu_oat_')).toBe(true);
@@ -308,6 +345,15 @@ describe('oauth-repo', () => {
             kind: 'token', clientName: 'ecobee aux', scopes: ['billing:read'], maxExpiresAt: null,
             publisherHost: null, siteCount: 1, createdAt: '2026-11-26T00:00:00.000Z', lastUsedAt: null,
         });
+    });
+
+    it('returns forbidden if membership disappears while linking a grant', async () => {
+        mockClientQuery.mockImplementation(async (sql: string) => {
+            if (sql.includes('FROM "User"')) return { rows: [{ session_version: 4 }] };
+            if (sql.includes('INSERT INTO "OAuthGrantSite"')) throw { code: '23503', constraint: 'oauth_grant_membership' };
+            return { rows: [{ created_at: new Date() }] };
+        });
+        expect((await createIntegrationToken('user-1', 'site-1', 'device', 4)).status).toBe('forbidden');
     });
 
     it('createIntegrationToken refuses when the session version moved', async () => {
