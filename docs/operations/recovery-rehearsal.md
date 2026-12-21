@@ -123,7 +123,12 @@ Record disposal separately. A configured retention period or backup creation
 timestamp alone cannot establish the recovered transaction boundary.
 
 Use the same UTC clock for all milestones. Investigate missing or out-of-order
-timestamps before scoring. Against the proposed limits, require a verified gap
-of at most 60 minutes and elapsed time of at most 240 minutes, including review.
-Report each result separately. A missed target or failed safety gate keeps the
-exercise on hold even if the other measurements pass.
+timestamps before scoring. Record one result per service against the
+[approved targets](#service-recovery-targets). Compare its verified recovery
+point gap with its RPO and the time from disruption through independent
+acceptance of that service with its RTO. Include dependencies and review time.
+For derived reports and forecasts, verify the rebuild from verified inputs
+and measure elapsed time through acceptance.
+
+Report data loss and elapsed time separately. Keep the exercise on hold if any
+service misses a target, evidence is incomplete or a safety gate fails.
