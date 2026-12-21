@@ -104,6 +104,20 @@ describe('SiteMembershipService login reconciliation', () => {
         expect(importer.ensureSite).toHaveBeenCalledWith('20');
     });
 
+    it('keeps a held mapping when a third login verifies the same member under another known ID', async () => {
+        const owner = { user_id: 'owner', is_active: true, refresh_token: 'fixture' };
+        const mappings = [
+            { ...owner, site_id: 'held', tesla_energy_site_id: '10' },
+            { ...owner, site_id: 'replacement', tesla_energy_site_id: '25' },
+        ];
+        members.membersForHardware.mockResolvedValue(mappings);
+        members.membersForUser.mockImplementation(async id => id === 'owner' ? mappings : []);
+        clientForUser.mockResolvedValue({ getProducts: async () => [product(25)] });
+        members.commitDecision.mockResolvedValue({ kind: 'joined', siteId: 'replacement' });
+        await service().syncLogin('third', [product(30)], fetchedAt);
+        expect(sites.removeMemberIfMissing.mock.calls.length).toBe(0);
+    });
+
     it.each(['paused failure', 'paused success', 'unrelated failure'])(
         'checks replacement IDs after a separate product lookup (%s)', async scenario => {
             const reinvited = { site_id: 'old-home', user_id: 'owner', tesla_energy_site_id: '10',

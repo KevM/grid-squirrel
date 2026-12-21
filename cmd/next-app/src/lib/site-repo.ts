@@ -1,4 +1,4 @@
-import { LISTED_PAUSED_HARDWARE, PAUSED_LOCAL_IDS, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
+import { LISTED_HOLD_REPLACEMENT, LISTED_PAUSED_HARDWARE, PAUSED_LOCAL_IDS, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
 import { unstable_cache } from 'next/cache';
 import { formatSiteDate } from './date-utils';
 import { effectiveTariffIdSql } from './effective-tariff-sql';
@@ -725,7 +725,7 @@ export class SiteRepo {
                         JOIN "ArchiveErasure" e ON e.verified_at IS NULL AND
                             (listed.id = e.site_id OR sha256(convert_to(listed.id, 'UTF8')) = ANY(e.alias_digests))
                         WHERE e.hardware_digest IS NULL OR NOT COALESCE(s.tesla_hardware_id ~ '[^[:space:]]', false)
-                    ) AS uncertain
+                    ) OR ${LISTED_HOLD_REPLACEMENT} AS uncertain
                 FROM "SiteMember" m JOIN "Site" s ON s.id = m.site_id
                 WHERE m.user_id = $1
             ), reconciled AS (

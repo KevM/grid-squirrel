@@ -197,6 +197,12 @@ export class SiteMembershipService {
                     verifiedSiteId = member.site_id;
                     break;
                 }
+                // The hardware query already identified every mapped alias for this Powerwall.
+                // A listed sibling for this user proves continued access regardless of row order.
+                if (observedMembers.some(other => other.user_id === member.user_id &&
+                    products.some(product => String(product.energy_site_id) === other.tesla_energy_site_id))) {
+                    continue;
+                }
                 // A live list proves this member no longer has the Powerwall in Tesla, unless it
                 // lists the same hardware under a new ID (a re-invite their own login will remap).
                 const replacement = await this.listsHardwareUnderNewId(client, member.user_id, products, hardwareId)

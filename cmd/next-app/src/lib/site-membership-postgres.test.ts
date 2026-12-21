@@ -97,6 +97,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       '20261220183006_archive_erasure_evidence.sql', '20261220200006_pause_reconnection_during_archive_erasure.sql',
       '20261220201229_pause_archive_hardware_reconnection.sql', '20261220201755_guard_archive_aliases_and_orphan_purge.sql',
       '20261220202550_guard_learned_archive_aliases.sql',
+      '20261220224234_protect_battery_start_identity.sql',
     ]) await local.database.query(await readFile(`db-migrations/${file}`, 'utf8'));
     backfill = (await local.database.query(`SELECT s.tesla_hardware_id, s.tesla_connection_user_id,
       m.tesla_energy_site_id FROM "Site" s JOIN "SiteMember" m ON m.site_id=s.id WHERE s.id='s1'`)).rows[0];
@@ -512,12 +513,13 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
-  it('preserves the original hold and denies ordinary access when an incomplete replacement later identifies the same hardware', async () => {
+  it.each([true, false])('preserves the original hold across late identification (original hardware known %s)', async known => {
     const db = local.database;
     const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
     await db.query(`CREATE TABLE "Tariff" (site_id text, is_current boolean);
       UPDATE "SiteMember" SET tesla_energy_site_id='20' WHERE site_id='s1'`);
     try {
+      if (!known) await db.query(`UPDATE "Site" SET tesla_hardware_id=NULL WHERE id='s1'`);
       const repo = new BatteryHoldRepo();
       const hold = await repo.createHold({ siteId: 's1', originalReserve: 20, targetReserve: 100,
         parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
@@ -529,13 +531,28 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
         [{ energy_site_id: 12 } as FleetProduct], new Date(Date.now() + offset));
       await login(1000);
       await login(2000);
+      const { parkBattery } = await import('./battery-hold-service');
+      const write = vi.fn(async () => { throw new Error('Unexpected reserve command'); });
+      const client = {
+        getLiveStatus: async () => ({ percentage_charged: 99, load_power: 450 }),
+        getEnergySiteInfo: async () => ({ backup_reserve_percent: 100 }),
+        setBackupReserve: write,
+      };
+      const verifyRollback = async (offset: number) => {
+        await new SiteRepo().removeSitesMissingFromTesla('u1', ['12'], new Date(Date.now() + offset));
+        const result = await parkBattery({ siteId: '12', userId: 'u1', repo, client: client as never });
+        expect(write.mock.calls.length).toBe(0);
+        expect(result.status).toBe('error');
+        expect((await new SiteRepo().getSiteIdsForTeslaIds(['20'])).length).toBe(0);
+        expect((await repo.getRestoreCandidates(hold.id)).includes('u1')).toBe(true);
+        expect((await repo.getActiveHoldForClaim(known ? 'hardware-1' : 'site:s1'))?.id === hold.id).toBe(true);
+        expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='s1' AND user_id='u1' AND access_suspended_at IS NOT NULL`)).rowCount).toBe(1);
+      };
+      await verifyRollback(2500);
       identified = true;
       await login(3000);
       await login(4000);
-      expect((await new SiteRepo().getSiteIdsForTeslaIds(['20'])).length).toBe(0);
-      expect((await repo.getRestoreCandidates(hold.id)).includes('u1')).toBe(true);
-      expect((await repo.getActiveHoldForClaim('hardware-1'))?.id === hold.id).toBe(true);
-      expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='s1' AND user_id='u1'`)).rowCount).toBe(1);
+      await verifyRollback(5000);
     } finally {
       await db.query('DROP TABLE "Tariff"');
     }
@@ -985,6 +1002,62 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       await reconcileDueMemberships(farFuture());
       expect(synced()).toEqual(['z-healthy']);
     });
+  });
+
+  it('keeps a fallback start visible to deletion and competing starts while learning hardware', async () => {
+    const db = local.database;
+    const { lockBatterySaverSites, ActiveBatterySaverError } = await import('./battery-saver-guard');
+    await db.query(`UPDATE "Site" SET tesla_hardware_id=NULL WHERE id='s1'`);
+    const key = await repo.getStartClaimKey('s1');
+    const owner = randomUUID();
+    expect(await repo.claimStart(key, owner)).toBe(true);
+    const deletion = await db.connect();
+    try {
+      const learn = () => new SiteMembershipJoinRepo().recordMissingHardware('s1', 'u1', 's1', 'learned');
+      const blocked = await learn().then(() => false, error => error.code === '40001');
+      await deletion.query('BEGIN');
+      const guarded = await lockBatterySaverSites(deletion, 'u1', ['s1']).then(() => false,
+        error => error instanceof ActiveBatterySaverError);
+      await deletion.query('ROLLBACK');
+      expect(guarded).toBe(true);
+      expect(blocked).toBe(true);
+      expect(await repo.claimStart(await repo.getStartClaimKey('s1'), randomUUID())).toBe(false);
+      await repo.releaseStart(key, owner);
+      await learn();
+      expect((await repo.getStartClaimKey('s1')) === 'learned').toBe(true);
+      expect(await repo.claimStart(key, randomUUID())).toBe(false);
+    } finally {
+      await deletion.query('ROLLBACK');
+      deletion.release();
+    }
+  });
+
+  it('uses hardware first reported by preflight to detect another member’s hold', async () => {
+    await local.database.query(`UPDATE "Site" SET tesla_hardware_id=NULL WHERE id='s1'`);
+    await repo.createHold({ siteId: 's2', originalReserve: 20, targetReserve: 100,
+      parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
+    const { parkBattery } = await import('./battery-hold-service');
+    const write = vi.fn(async () => { throw new Error('Unexpected reserve command'); });
+    const client = {
+      getLiveStatus: async () => ({ percentage_charged: 99, load_power: 450 }),
+      getEnergySiteInfo: async () => ({ id: 'hardware-1', backup_reserve_percent: 100 }),
+      setBackupReserve: write,
+    };
+    const result = await parkBattery({ siteId: 's1', userId: 'u1', repo, client: client as never });
+    expect(write.mock.calls.length).toBe(0);
+    expect(result.status).toBe('error');
+    expect(await repo.getStartClaimKey('s1') === 'hardware-1').toBe(true);
+  });
+
+  it('rechecks holds discovered on another member’s home between start and dispatch', async () => {
+    await local.database.query(`UPDATE "Site" SET tesla_hardware_id=NULL WHERE id='s1'`);
+    await repo.createHold({ siteId: 's1', originalReserve: 20, targetReserve: 100,
+      parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
+    const owner = randomUUID();
+    expect(await repo.claimStart('hardware-1', owner)).toBe(true);
+    expect(await repo.getActiveHoldForClaim('hardware-1') === null).toBe(true);
+    await new SiteMembershipJoinRepo().recordMissingHardware('s1', 'u1', 's1', 'hardware-1');
+    expect(await repo.renewStart('hardware-1', owner)).toBe(false);
   });
 
   it('lets only one worker claim hardware shared by duplicate rows', async () => {
