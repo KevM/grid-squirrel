@@ -75,7 +75,17 @@ extension PWUsageAppModel {
             guard authorized.contains(siteID), offlineAccess?.siteIDs.isSubset(of: authorized) != false else {
                 if offlineAccess != nil {
                     discardHome()
+                    let generation = siteInstallGeneration
                     await finishHomeCleanup()
+                    // Discarding the home supersedes an in-flight foreground gate read.
+                    // Let a fresh foreground task recover even if the forecast is cancelled.
+                    if sceneIsActive {
+                        Task {
+                            guard self.sceneIsActive, self.siteInstallGeneration == generation,
+                                  self.screenState == .bootstrapping, !self.isSigningOut else { return }
+                            await self.bootstrap()
+                        }
+                    }
                 }
                 return false
             }

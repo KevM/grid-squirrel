@@ -485,6 +485,22 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       }
     });
 
+    it('keeps the manifest outstanding if the final listing cannot prove absence', async () => {
+      const db = local.database;
+      const { rows: [job] } = await db.query(`INSERT INTO "ArchiveErasure" (site_id, bucket, key_prefix, objects)
+        VALUES ('gone', 'fixture', '', '[]') RETURNING id`);
+      const store = new MemoryObjectStore('fixture');
+      let listings = 0;
+      store.list = async function* () {
+        if (++listings === 2) throw new Error('Unexpected listing scope');
+        yield* [];
+      };
+      expect(await attemptErasure(db, job.id, store)).toBe('escalate');
+      expect(listings).toBe(2);
+      expect((await db.query(`SELECT 1 FROM "ArchiveErasure" WHERE id = $1 AND verified_at IS NULL
+        AND site_id = 'gone' AND objects IS NOT NULL`, [job.id])).rowCount).toBe(1);
+    });
+
     it('protects a surviving reference and rejects a different bucket', async () => {
       const db = local.database;
       await db.query(`UPDATE "EnergyDayArchive" SET archive_bucket = 'fixture', archive_object = 'v1/old/month'

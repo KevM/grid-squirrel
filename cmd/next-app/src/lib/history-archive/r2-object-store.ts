@@ -123,6 +123,11 @@ export class R2ObjectStore implements ArchiveObjectStore {
         { client: this.client },
         { Bucket: this.bucket, Prefix: prefix },
       )) {
+        // This request never groups by delimiter. Grouped keys or a different
+        // reported scope cannot prove that the requested prefix is empty.
+        if ((page.Name !== undefined && page.Name !== this.bucket)
+          || (page.Prefix !== undefined && page.Prefix !== prefix)
+          || page.CommonPrefixes?.length) throw new Error('Unexpected listing scope');
         if (complete || typeof page.IsTruncated !== 'boolean'
           || (page.KeyCount !== undefined && page.KeyCount !== (page.Contents?.length ?? 0))) {
           throw new Error('Inconsistent listing');

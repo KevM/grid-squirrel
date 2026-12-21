@@ -40,6 +40,33 @@ struct BackgroundSolarForecastTests {
         #expect(model.offlineAccess?.siteIDs == ["site-a"])
     }
 
+    @Test("Revocation during a suspended foreground check recovers without another activation")
+    func secondaryHomeRemovedDuringForeground() async throws {
+        let ready = AuthStatus(gate: .ready, accountsSignIn: true)
+        let accounts = AccountsAPIGateFake([ready])
+        let harness = try await BackgroundForecastHarness(cacheSites: true, accounts: accounts)
+        let model = harness.model
+        harness.api.sites.append(MobileSite(id: "site-b", name: "Cabin", utility: "Test"))
+        await model.bootstrap()
+        try #require(model.offlineAccess?.siteIDs.count == 2)
+        accounts.holdStatuses = true
+        model.sceneIsActive = true
+        let foreground = Task { await model.refreshGateAfterForeground() }
+        try await eventually { accounts.heldStatusCount == 1 }
+        accounts.holdStatuses = false
+        harness.api.sites.removeLast()
+        let refreshed = await model.refreshBackgroundForecast(
+            using: harness.api, now: harness.api.clock.now(), lowPowerMode: false
+        )
+        accounts.resumeStatus(0, with: ready)
+        await foreground.value
+        try await eventually { model.sessionVerified }
+        #expect(!refreshed)
+        #expect(model.screenState == .signedIn)
+        #expect(model.sessionVerified)
+        #expect(model.offlineAccess?.siteIDs == ["site-a"])
+    }
+
     @Test("Automatic provider refreshes background forecast")
     func automaticProviderIgnoresSavedCredentials() async throws {
         let harness = try await BackgroundForecastHarness()
@@ -176,7 +203,7 @@ private struct BackgroundForecastHarness {
     let historyStore: SolarHistoryStore
     let model: PWUsageAppModel
 
-    init(cacheSites: Bool = false) async throws {
+    init(cacheSites: Bool = false, accounts: AccountsAPIGateFake? = nil) async throws {
         guard let savedDefaults = UserDefaults(suiteName: "BackgroundForecastTests.\(UUID().uuidString)") else {
             throw PWUsageAPIError.invalidResponse
         }
@@ -216,7 +243,7 @@ private struct BackgroundForecastHarness {
             configuration: try AppConfiguration(apiOriginString: "https://pwusage.test", allowUnlistedHost: true),
             api: api, userDefaults: defaults, forecastService: service,
             siteStore: cacheSites ? SiteStore(fileURL: tempDir.appendingPathComponent("sites.json")) : nil,
-            solarHistory: historyStore, solarSetup: solarSetup
+            accountsAPI: accounts, solarHistory: historyStore, solarSetup: solarSetup
         )
     }
 }
