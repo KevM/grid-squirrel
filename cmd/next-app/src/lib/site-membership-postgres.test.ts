@@ -530,10 +530,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
         [{ energy_site_id: 12 } as FleetProduct], new Date(Date.now() + offset));
       await login(1000);
       await login(2000);
-      identified = true;
-      await login(3000);
-      await login(4000);
-      await new SiteRepo().removeSitesMissingFromTesla('u1', ['12'], new Date(Date.now() + 5000));
       const { parkBattery } = await import('./battery-hold-service');
       const write = vi.fn(async () => { throw new Error('Unexpected reserve command'); });
       const client = {
@@ -541,13 +537,21 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
         getEnergySiteInfo: async () => ({ backup_reserve_percent: 100 }),
         setBackupReserve: write,
       };
-      const result = await parkBattery({ siteId: '12', userId: 'u1', repo, client: client as never });
-      expect(write.mock.calls.length).toBe(0);
-      expect(result.status).toBe('error');
-      expect((await new SiteRepo().getSiteIdsForTeslaIds(['20'])).length).toBe(0);
-      expect((await repo.getRestoreCandidates(hold.id)).includes('u1')).toBe(true);
-      expect((await repo.getActiveHoldForClaim(known ? 'hardware-1' : 'site:s1'))?.id === hold.id).toBe(true);
-      expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='s1' AND user_id='u1'`)).rowCount).toBe(1);
+      const verifyRollback = async (offset: number) => {
+        await new SiteRepo().removeSitesMissingFromTesla('u1', ['12'], new Date(Date.now() + offset));
+        const result = await parkBattery({ siteId: '12', userId: 'u1', repo, client: client as never });
+        expect(write.mock.calls.length).toBe(0);
+        expect(result.status).toBe('error');
+        expect((await new SiteRepo().getSiteIdsForTeslaIds(['20'])).length).toBe(0);
+        expect((await repo.getRestoreCandidates(hold.id)).includes('u1')).toBe(true);
+        expect((await repo.getActiveHoldForClaim(known ? 'hardware-1' : 'site:s1'))?.id === hold.id).toBe(true);
+        expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='s1' AND user_id='u1' AND access_suspended_at IS NOT NULL`)).rowCount).toBe(1);
+      };
+      await verifyRollback(2500);
+      identified = true;
+      await login(3000);
+      await login(4000);
+      await verifyRollback(5000);
     } finally {
       await db.query('DROP TABLE "Tariff"');
     }
