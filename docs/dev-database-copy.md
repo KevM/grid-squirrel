@@ -35,7 +35,10 @@ Scratch copies and unexpected migration histories are refused. Choose one column
 Review pending SQL first. Avoid concurrent schedule edits during maintenance. Apply performs only the migrations, including any data
 changes they specify. Migrations requiring provisioning placeholders need the
 separate provisioning workflow. Newly scheduled or updated cron jobs are paused
-for review. Existing unchanged jobs keep their settings. Recheck status for zero
+for review with one exception. An already active Preview `restore-reserve-trigger`
+stays active if rescheduled so Battery Saver can restore existing holds. Verify
+its destination and cadence before applying such a migration. A migration that
+removes or disables that active schedule rolls back. Existing unchanged jobs keep their settings. Recheck status for zero
 pending versions after either write.
 
 **Before resuming Preview traffic**, check the paused jobs reported by the command.
@@ -56,13 +59,16 @@ active and verify the next scheduled runs. Keep local callbacks disabled.
 
 **Reset affects every account on the target.** Stop writers and jobs first.
 Reset removes accounts, memberships, integrations, settings, energy history and
-archive references. Reconnect Tesla afterward. It preserves the schema, migration
+other app data. Reconnect Tesla afterward. It preserves the schema, migration
 ledger, environment marker, Battery Saver control, emergency audit and scheduling
 state. It leaves R2 objects and other external storage untouched. Any retained
 archive objects still require separate handling.
 
 Reset refuses unfamiliar tables, unresolved Battery Saver work, pending archive
-cleanup and protected support audits. A refusal rolls back the entire transaction,
+cleanup, external day or year file references and protected support audits.
+If archive references exist, use apply without reset. Complete separately authorized
+archive erasure and verification before attempting a reset. Never clear pointers
+to bypass this guard. A refusal rolls back the entire transaction,
 including pending migrations. Resolve the underlying issue before retrying.
 
 ## Pull request verification

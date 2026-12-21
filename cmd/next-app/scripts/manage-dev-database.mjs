@@ -84,6 +84,9 @@ async function reset(db) {
         OR EXISTS (SELECT FROM public."BatteryHoldStartClaim" WHERE expires_at > now())
         OR EXISTS (SELECT FROM public."ArchiveErasure" WHERE verified_at IS NULL)
         OR EXISTS (SELECT FROM public."ArchiveObjectTombstone")
+        -- TRUNCATE skips the row triggers that track external object cleanup.
+        OR EXISTS (SELECT FROM public."EnergyDayArchive" WHERE archive_object IS NOT NULL)
+        OR EXISTS (SELECT FROM public."SiteDayYearFile")
         OR EXISTS (SELECT FROM public."SupportAccessAudit" WHERE preserve_until > now())`);
     requireSafe(!pending.rowCount, 'Resolve reserve, archive or audit obligations before resetting.');
     await db.query('TRUNCATE TABLE ' + tables + ' RESTRICT');
@@ -106,7 +109,7 @@ async function migrate(db, version, file) {
 async function activeJobs(db) {
     if (!(await db.query("SELECT to_regclass('cron.job') IS NOT NULL AS installed")).rows[0].installed) return [];
     return (await db.query(`SELECT jobid, xmin::text AS revision, ctid::text AS location,
-        CASE WHEN jobname IN ('calendar-retention-trigger', 'support-audit-purge-trigger')
+        CASE WHEN jobname IN ('restore-reserve-trigger', 'calendar-retention-trigger', 'support-audit-purge-trigger')
             THEN jobname ELSE 'job #' || jobid END AS label FROM cron.job WHERE active`)).rows;
 }
 
@@ -127,15 +130,26 @@ export async function maintain(db, argv, files = inventory()) {
             .rows.map(row => row.version)).pending;
         const versions = await pending();
         const paused = [];
+        let restoreRescheduled = false;
         if (write) {
             const before = versions.length ? await activeJobs(db) : [];
             for (const version of versions) await migrate(db, version, files.get(version));
             requireSafe(!(await pending()).length, 'Incomplete migration ledger.');
-            // Never activate newly created or rescheduled callbacks as a side effect.
+            // Preserve a running Preview restore schedule across trusted migrations.
+            // Never enable a previously disabled callback or start one on local.
             if (versions.length) {
-                for (const job of await activeJobs(db)) {
+                const after = await activeJobs(db);
+                const restore = 'restore-reserve-trigger';
+                const preserveRestore = target === 'preview' && before.some(job => job.label === restore);
+                requireSafe(!preserveRestore || after.some(job => job.label === restore),
+                    'Migration would stop Battery Saver restoration. Coordinate the schedule change separately.');
+                for (const job of after) {
                     if (before.some(old => old.jobid === job.jobid && old.revision === job.revision
                         && old.location === job.location)) continue;
+                    if (preserveRestore && job.label === restore) {
+                        restoreRescheduled = true;
+                        continue;
+                    }
                     await db.query('SELECT cron.alter_job($1::bigint, active => false)', [job.jobid]);
                     paused.push(job.label);
                 }
@@ -143,7 +157,7 @@ export async function maintain(db, argv, files = inventory()) {
             if (mode === 'reset') await reset(db);
         }
         await db.query('COMMIT');
-        return { versions, paused };
+        return { versions, paused, restoreRescheduled };
     } catch (error) {
         await db.query('ROLLBACK');
         throw error;
@@ -156,7 +170,8 @@ async function main() {
     const db = new pg.Client({ ...connection(args.target), connectionTimeoutMillis: 10000 });
     try {
         await db.connect();
-        const { versions, paused } = await maintain(db, argv);
+        const { versions, paused, restoreRescheduled } = await maintain(db, argv);
+        if (restoreRescheduled) console.warn('Preview restore-reserve-trigger was rescheduled and remains active.');
         if (paused.length) console.warn('Paused jobs:', paused.join(', '),
             'Review immediately. See docs/dev-database-copy.md before resuming Preview traffic.');
         console.log(args.target, args.mode, 'complete.', args.mode === 'status' ? 'Pending' : 'Applied', versions.length, versions.join(' '));

@@ -77,6 +77,26 @@ async function exercise() {
         check((await db.query("SELECT 1 FROM cron.job WHERE jobname='untouched' AND active")).rowCount === 1);
         check((await maintain(db, preview)).versions.length === 0 && await users() === 1);
         check((await db.query("SELECT 1 FROM cron.job WHERE jobname IN ('calendar-retention-trigger','support-audit-purge-trigger') AND NOT active")).rowCount === 2);
+        stage = 'Preview restore continuity';
+        const reschedule = new Map(files);
+        reschedule.set('20990101000000', files.get('20261218181626'));
+        await db.query(`CREATE FUNCTION cron.disable_restore() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN NEW.active := false; RETURN NEW; END $$;
+            CREATE TRIGGER simulate_disable BEFORE UPDATE ON cron.job
+            FOR EACH ROW EXECUTE FUNCTION cron.disable_restore()`);
+        await refuses(() => maintain(db, preview, reschedule), 'Migration would stop');
+        await db.query('DROP TRIGGER simulate_disable ON cron.job');
+        const updated = await maintain(db, preview, reschedule);
+        check(updated.restoreRescheduled);
+        check((await db.query("SELECT 1 FROM cron.job WHERE jobname='restore-reserve-trigger' AND active")).rowCount === 1);
+        await db.query("DELETE FROM supabase_migrations.schema_migrations WHERE version='20990101000000'");
+        stage = 'Preview archive references';
+        await db.query(`INSERT INTO public."Site"(id, name, installed, timezone) VALUES ('archive', 'Fixture', now(), 'UTC');
+            INSERT INTO public."SiteDayYearFile"(site_id, year, bucket, object_key, sha256, bytes, day_count, source_digest)
+            VALUES ('archive', 2026, 'fixture', 'sample', repeat('0',64), 1, 1, 'fixture')`);
+        await refuses(() => maintain(db, ['preview', 'reset', '--erase-preview']), 'Resolve reserve');
+        check((await db.query('SELECT 1 FROM public."SiteDayYearFile"')).rowCount === 1);
+        await db.query(`DELETE FROM public."Site" WHERE id='archive'`);
         stage = 'reset guard';
         await db.query(`UPDATE pwusage_env.environment SET name='local';
             INSERT INTO public."BatteryHoldStartClaim" VALUES ('fixture', gen_random_uuid(), now()+interval '1 hour')`);
