@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { getGlobalDispatcher, MockAgent, setGlobalDispatcher } from 'undici';
 import { describe, expect, it, vi } from 'vitest';
 import { pruneAfterUpload, pruneBackups, selectExpiredBackups, type StoredBackup } from './db-backup-retention';
 
@@ -169,6 +171,39 @@ describe('workflow retention', () => {
         expectedFilename: 'backup-3.zip', wait: async () => undefined,
     };
 
+    it('reads the clock after each listing and deletes only once the upload is no longer in the future', async () => {
+        vi.useFakeTimers();
+        try {
+            vi.setSystemTime(NOW);
+            const upload = { ...daily(3, 0), uploadedAt: new Date(NOW.getTime() + 2500) };
+            const listBlobs = vi.fn(async () => {
+                // The second listing starts at +2s and finishes at +2.5s.
+                if (Date.now() > NOW.getTime()) vi.setSystemTime(upload.uploadedAt);
+                return { blobs: [upload, daily(2, 1)], hasMore: false };
+            });
+            const deleteBlobs = vi.fn();
+            await pruneAfterUpload({
+                ...options, now: undefined, listBlobs, deleteBlobs,
+                wait: async ms => {
+                    expect(deleteBlobs.mock.calls.length).toBe(0);
+                    vi.setSystemTime(Date.now() + ms);
+                },
+            });
+            expect(listBlobs.mock.calls.length).toBe(2);
+            expect(deleteBlobs.mock.calls.length).toBe(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('rejects an empty upload filename before listing or waiting', async () => {
+        const listBlobs = vi.fn();
+        const wait = vi.fn();
+        await expect(pruneAfterUpload({ ...options, expectedFilename: '', listBlobs, wait }))
+            .rejects.toThrow('Missing upload filename');
+        expect(listBlobs.mock.calls.length + wait.mock.calls.length).toBe(0);
+    });
+
     it('restarts listing after a failed page and waits for this upload, even with another fresh ZIP', async () => {
         const listBlobs = vi.fn()
             .mockResolvedValueOnce({ blobs: [daily(9, 50)], hasMore: true, cursor: 'next' })
@@ -205,6 +240,35 @@ describe('workflow retention', () => {
         await expect(pruneAfterUpload({ ...options, listBlobs, deleteBlobs })).rejects.toThrow('Incomplete');
         expect(listBlobs.mock.calls.length).toBe(6);
         expect(deleteBlobs.mock.calls.length).toBe(0);
+    });
+
+    it('sends only one SDK delete request on a retryable failure in the pruning step', async () => {
+        const workflow = readFileSync(new URL('../../../.github/workflows/db-backup.yml', import.meta.url), 'utf8');
+        const step = workflow.split('      - name: ').find(part => part.includes('run: npx tsx scripts/db-backup-retention.ts'));
+        const retries = step?.match(/^          VERCEL_BLOB_RETRIES: '(\d+)'$/m)?.[1];
+        // Bound a missing configuration to one retry so a regression fails quickly.
+        vi.stubEnv('VERCEL_BLOB_RETRIES', retries === '0' ? '0' : '1');
+        const previous = getGlobalDispatcher();
+        const agent = new MockAgent();
+        agent.disableNetConnect();
+        const origin = 'https://backup.invalid';
+        vi.stubEnv('VERCEL_BLOB_API_URL', origin);
+        let requests = 0;
+        agent.get(origin).intercept({ method: 'POST', path: '/delete' }).reply(() => {
+            requests++;
+            return { statusCode: 503, data: { error: { code: 'service_unavailable' } } };
+        }).persist();
+        setGlobalDispatcher(agent);
+        try {
+            await expect(pruneAfterUpload({ ...options, listBlobs: listing([[daily(3, 0), daily(2, 1)]]) }))
+                .rejects.toThrow(/^Backup deletion failed$/);
+            expect(requests).toBe(1);
+            expect(retries === '0').toBe(true);
+        } finally {
+            setGlobalDispatcher(previous);
+            vi.unstubAllEnvs();
+            await agent.close();
+        }
     });
 
     it('never retries an ambiguous deletion or exposes its error', async () => {

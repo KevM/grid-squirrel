@@ -92,6 +92,8 @@ jobs:
       # folder's newest backup is fresh, so old backups survive a failed run.
       - name: Remove backups past retention
         env:
+          # Only the script may retry listings. Never replay an ambiguous delete.
+          VERCEL_BLOB_RETRIES: '0'
           BACKUP_BLOB_READ_WRITE_TOKEN: ${{ secrets.BACKUP_BLOB_READ_WRITE_TOKEN }}
           BACKUP_FILENAME: ${{ steps.dump.outputs.filename }}
         run: npx tsx scripts/db-backup-retention.ts "$BACKUP_KIND" "$BACKUP_FILENAME"
