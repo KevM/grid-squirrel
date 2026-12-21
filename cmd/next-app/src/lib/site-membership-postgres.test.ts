@@ -254,6 +254,43 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
+  it('hides an already imported home as soon as hardware matches, then restores its original membership', async () => {
+    const db = local.database;
+    const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
+    await db.query(`CREATE TABLE "Tariff" (site_id text, is_current boolean);
+      INSERT INTO "ArchiveErasure" (site_id, key_prefix, objects) VALUES ('10', '', '[]');
+      UPDATE "SiteMember" SET tesla_energy_site_id='20' WHERE site_id='s1'`);
+    vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+    try {
+      const sites = new SiteRepo();
+      const service = new SiteMembershipService({
+        getEnergySiteInfo: async () => ({ id: 'learned-later' } as EnergySiteInfo),
+      }, { ensureSite: async id => {
+        await db.query('INSERT INTO "Tariff" VALUES ($1, true)', [id]);
+        return undefined;
+      } });
+      const paused = vi.fn();
+      const login = (...ids: number[]) => service.syncLogin('u1',
+        ids.map(energy_site_id => ({ energy_site_id } as FleetProduct)), new Date(), paused);
+      const visible = async () => (await sites.getSiteSummariesForUser('u1')).map(s => s.id);
+      expect(await login(12, 20)).toEqual(['12', 's1']);
+      expect(await login(12, 10, 20)).toEqual(['s1']);
+      expect(await login(12, 20)).toEqual(['s1']);
+      expect(paused.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(await visible()).toEqual(['s1']);
+      expect(await sites.getSiteIdsForTeslaIds(['12', '20'])).toEqual(['s1']);
+      expect((await db.query(`SELECT 1 FROM "SiteMember" m JOIN "Site" s ON s.id=m.site_id
+        WHERE s.id='12' AND m.user_id='u1' AND s.tesla_connection_user_id='u1'`)).rowCount).toBe(1);
+      await db.query(`UPDATE "ArchiveErasure" SET verified_at=now(), site_id=NULL, key_prefix=NULL,
+        hardware_digest=NULL, alias_digests=NULL, objects=NULL, retry_at=NULL, checked_count=0`);
+      expect(await visible()).toEqual(['12', 's1']);
+      expect(await login(12, 20)).toEqual(['12', 's1']);
+    } finally {
+      vi.unstubAllEnvs();
+      await db.query('DROP TABLE "Tariff"; TRUNCATE "ArchiveErasure"');
+    }
+  });
+
   it.each(['canonical', 'alias'])('learns missing hardware from a rejected %s ID before a re-invite', async source => {
     const db = local.database;
     const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');

@@ -18,8 +18,9 @@ it.skipIf(!safeActivityTestSocket)('audits grant retries, views, revocation and 
     try {
         await db.query(`
             ALTER TABLE "User" ADD COLUMN email text, ADD COLUMN email_verified_at timestamptz;
-            ALTER TABLE "Site" ADD COLUMN name text;
-            CREATE TABLE "SiteMember" (site_id text, user_id text, PRIMARY KEY (site_id, user_id));
+            ALTER TABLE "Site" ADD COLUMN name text, ADD COLUMN tesla_hardware_id text;
+            CREATE TABLE "ArchiveErasure" (site_id text, hardware_digest bytea, alias_digests bytea[], verified_at timestamptz);
+            CREATE TABLE "SiteMember" (site_id text, user_id text, tesla_energy_site_id text, PRIMARY KEY (site_id, user_id));
             CREATE TABLE "EnergyDayArchive" (site_id text, day_start date, status text);
             INSERT INTO "User" (id, roles) VALUES ('operator', ARRAY['admin']);
             INSERT INTO "User" (id, email, email_verified_at) VALUES ('member', 'member@example.invalid', now());
@@ -33,6 +34,9 @@ it.skipIf(!safeActivityTestSocket)('audits grant retries, views, revocation and 
         const start = () => startGrant('home', 'member', 'operator', 'History');
         const grant = await start();
         if (!grant) throw new Error('Expected active grant');
+        await db.query(`INSERT INTO "ArchiveErasure" (site_id) VALUES ('home')`);
+        expect(await readHistoryStatus(grant.grantId, 'operator') === null).toBe(true);
+        await db.query('TRUNCATE "ArchiveErasure"');
         expect(await readHistoryStatus(grant.grantId, 'operator') !== null).toBe(true);
         expect((await supportHistory('member'))[0].categories.includes('history_status')).toBe(true);
         expect(await revokeGrant('home', grant.grantId)).toBe(true);

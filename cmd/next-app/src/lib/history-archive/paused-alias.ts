@@ -26,3 +26,17 @@ export async function rememberPausedAlias(db: Pool | PoolClient, error: unknown,
         )`,
     [siteId, hardware]);
 }
+
+// Customer reads only. Keep membership and the Tesla connection available to
+// restoration workers. Verification removes the match without rebuilding grants.
+export const PAUSED_SITE_IDS = `
+    SELECT s.id FROM "ArchiveErasure" e JOIN "Site" s ON (
+        s.id = e.site_id
+        OR sha256(convert_to(btrim(s.tesla_hardware_id), 'UTF8')) = e.hardware_digest
+        OR sha256(convert_to(s.id, 'UTF8')) = ANY(e.alias_digests)
+    ) WHERE e.verified_at IS NULL
+    UNION
+    SELECT m.site_id FROM "ArchiveErasure" e JOIN "SiteMember" m ON (
+        m.tesla_energy_site_id = e.site_id
+        OR sha256(convert_to(m.tesla_energy_site_id, 'UTF8')) = ANY(e.alias_digests)
+    ) WHERE e.verified_at IS NULL`;

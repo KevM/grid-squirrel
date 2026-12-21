@@ -202,7 +202,7 @@ describe('SiteRepo site summaries', () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 'site-1', name: 'Home' }] });
         expect(await new SiteRepo().getSiteSummariesForUser('user-1')).toEqual([{ id: 'site-1', name: 'Home' }]);
         const [sql, params] = queryMock.mock.calls[0] as [string, unknown[]];
-        expect(sql).toMatch(/SELECT id, name FROM "Site" WHERE user_id = \$1 ORDER BY id/);
+        expect(sql).toMatch(/SELECT id, name FROM "Site" WHERE user_id = \$1 AND id NOT IN/);
         expect(params).toEqual(['user-1']);
     });
 

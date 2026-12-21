@@ -59,7 +59,10 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   newly observed ID digest after rollback, so later attempts without hardware cannot
   reattach an unfinished site. Conversely, a known ID can supply a missing hardware
   digest for future re-invites. An existing hardware digest is never replaced. A previously unseen ID without hardware information
-  cannot be matched to a deleted home.
+  cannot be matched to a deleted home. If a later lookup identifies an already connected
+  home, customer reads and integration requests hide it until verification. Membership,
+  grants and the Tesla connection remain in place for automatic recovery and Battery
+  Saver restoration. The access filter does not extend expired or revoked grants.
   Late cleanup only queues tombstones. An upload uses a revision key while the plain key is queued.
   Uploads pin the home until storage accepts the write. Late cleanup belongs to the
   manifest alone. Verification releases the home for a new Tesla connection.

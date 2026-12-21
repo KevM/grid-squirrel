@@ -1,3 +1,4 @@
+import { PAUSED_SITE_IDS } from '../history-archive/paused-alias';
 import { logEvent } from '../observability';
 import { pool } from '../db';
 import { recordSupportAccess } from './audit';
@@ -95,7 +96,7 @@ export async function reconcileGrantEnds() {
 }
 
 export async function readHistoryStatus(grantId: string, adminId: string) {
-    const predicate = `g.id = $1 AND g.admin_id = $2 AND ${active} AND ${eligible}`;
+    const predicate = `g.id = $1 AND g.admin_id = $2 AND ${active} AND ${eligible} AND g.site_id NOT IN (${PAUSED_SITE_IDS})`;
     const { rows: [grant] } = await pool.query<Grant>(`
         SELECT ${columns} FROM "SupportAccessGrant" g WHERE ${predicate}`, [grantId, adminId]);
     if (!grant) return null;

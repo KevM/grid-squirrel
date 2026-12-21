@@ -28,7 +28,7 @@ describe('TeslaAuthService', () => {
     };
 
     const mockSiteRepo = {
-        assignSiteToUser: vi.fn(),
+        pausedSiteIds: async () => [], assignSiteToUser: vi.fn(),
         removeSitesMissingFromTesla: vi.fn().mockResolvedValue([]),
     };
 
@@ -2914,7 +2914,7 @@ describe('TeslaAuthService regional Fleet host', () => {
             getByTeslaSubject: vi.fn().mockResolvedValue(null),
             getByTeslaEmail: vi.fn().mockResolvedValue(null),
         };
-        const siteRepo = { assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn() };
+        const siteRepo = { pausedSiteIds: async () => [], assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn() };
         const teslaTokenRepo = { getLockedUserRefreshHandler: vi.fn() };
         const importerClients: TeslaClient[] = [];
         const importer = { ensureSite: vi.fn() };
@@ -2987,7 +2987,7 @@ describe('Tesla app of the login attempt', () => {
         getByTeslaSubject: vi.fn(),
         setFleetApiBaseUrl: vi.fn(),
     };
-    const mockSiteRepo = { assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn().mockResolvedValue([]) };
+    const mockSiteRepo = { pausedSiteIds: async () => [], assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn().mockResolvedValue([]) };
     const mockTeslaTokenRepo = { getLockedUserRefreshHandler: vi.fn() };
     const mockTeslaClient = { resolveRegion: vi.fn(), getBaseUrl: vi.fn(), getUserInfo: vi.fn(), getProducts: vi.fn() };
     let keypair!: { privateKey: string; publicKey: string };

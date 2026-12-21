@@ -1,3 +1,4 @@
+import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { pool, TrmnlInstallation } from './db';
 import { siteMembershipEnabled } from './site-membership-flag';
 import { SiteRepo } from './site-repo';
@@ -51,7 +52,7 @@ export class TrmnlInstallationRepo {
             ${siteMembershipEnabled()
                 ? 'INNER JOIN "SiteMember" sm ON sm.site_id = t.site_id AND sm.user_id = u.id'
                 : 'AND s.user_id = u.id'}
-            WHERE t.uuid = $1
+            WHERE t.uuid = $1 AND t.site_id NOT IN (${PAUSED_SITE_IDS})
         `, [uuid]);
         const row = rows[0] as (TrmnlInstallation & { installer_email_verified?: boolean; installer_found?: boolean }) | undefined;
         if (!row) return undefined;

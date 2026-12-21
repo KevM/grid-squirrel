@@ -1,4 +1,4 @@
-import { rememberPausedAlias } from './history-archive/paused-alias';
+import { PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
 import { unstable_cache } from 'next/cache';
 import { formatSiteDate } from './date-utils';
 import { effectiveTariffIdSql } from './effective-tariff-sql';
@@ -80,9 +80,10 @@ export type SiteSummary = Pick<Site, 'id' | 'name'>;
 
 /** Which sites user `$1` may read; the membership flag picks the source. */
 function userSitesPredicate(): string {
-    return siteMembershipEnabled()
+    const membership = siteMembershipEnabled()
         ? 'id IN (SELECT site_id FROM "SiteMember" WHERE user_id = $1)'
         : 'user_id = $1';
+    return `${membership} AND id NOT IN (${PAUSED_SITE_IDS})`;
 }
 
 /** A site gap-heal checks, with its owner's last auth outage window. */
@@ -135,12 +136,19 @@ export class SiteRepo {
         return rows;
     }
 
+    async pausedSiteIds(ids: string[]): Promise<string[]> {
+        if (!ids.length) return [];
+        const { rows } = await pool.query<SiteIdRow>(
+            `SELECT id FROM (${PAUSED_SITE_IDS}) paused WHERE id = ANY($1::text[])`, [ids]);
+        return rows.map(row => row.id);
+    }
+
     /** Legacy no-JWT callers prove access with Tesla's product list. */
     async getSiteIdsForTeslaIds(teslaIds: string[]): Promise<string[]> {
         if (teslaIds.length === 0) return [];
         const { rows } = await pool.query<SiteIdRow>(`
             SELECT DISTINCT site_id AS id FROM "SiteMember"
-            WHERE tesla_energy_site_id = ANY($1::text[])
+            WHERE tesla_energy_site_id = ANY($1::text[]) AND site_id NOT IN (${PAUSED_SITE_IDS})
         `, [teslaIds]);
         return rows.map(row => row.id);
     }

@@ -1,4 +1,4 @@
-import { rememberPausedAlias } from './history-archive/paused-alias';
+import { PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
 import { createHash } from 'node:crypto';
 import { pool } from './db';
 import { logEvent } from './observability';
@@ -42,9 +42,10 @@ export class SiteMembershipJoinRepo {
         return rows;
     }
 
-    async membersForUser(userId: string): Promise<{ site_id: string; tesla_energy_site_id: string }[]> {
-        const { rows } = await pool.query<{ site_id: string; tesla_energy_site_id: string }>(
-            'SELECT site_id, tesla_energy_site_id FROM "SiteMember" WHERE user_id = $1', [userId]);
+    async membersForUser(userId: string): Promise<{ site_id: string; tesla_energy_site_id: string; paused: boolean }[]> {
+        const { rows } = await pool.query<{ site_id: string; tesla_energy_site_id: string; paused: boolean }>(
+            `SELECT site_id, tesla_energy_site_id, site_id IN (${PAUSED_SITE_IDS}) AS paused
+             FROM "SiteMember" WHERE user_id = $1`, [userId]);
         return rows;
     }
 

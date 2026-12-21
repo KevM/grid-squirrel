@@ -29,13 +29,18 @@ export class SiteMembershipService {
     async syncLogin(userId: string, products: FleetProduct[], fetchedAt: Date, onPaused?: () => void): Promise<string[]> {
         const listedIds = new Set(products.flatMap(product => product.energy_site_id ? [String(product.energy_site_id)] : []));
         const initial = await this.members.membersForUser(userId);
-        const mapped = new Map(initial.map(member => [member.tesla_energy_site_id, member.site_id]));
+        const mapped = new Map(initial.map(member => [member.tesla_energy_site_id, member]));
         const siteIds = new Set<string>();
 
         for (const teslaId of listedIds) {
             let importing = false;
             try {
-                const known = mapped.get(teslaId);
+                const mapping = mapped.get(teslaId);
+                if (mapping?.paused) {
+                    onPaused?.();
+                    continue;
+                }
+                const known = mapping?.site_id;
                 let siteId: string;
                 let fresh = false;
                 if (known && await this.sites.touchMember(known, userId, teslaId, fetchedAt)) {
@@ -73,6 +78,8 @@ export class SiteMembershipService {
         // A changed ID was already handled as a re-invite above. Each removal
         // still checks the old ID and timestamp, so a newer login wins.
         for (const member of await this.members.membersForUser(userId)) {
+            // A later product may have just identified an earlier home.
+            if (member.paused && siteIds.delete(member.site_id)) onPaused?.();
             if (!listedIds.has(member.tesla_energy_site_id)) {
                 await this.sites.removeMemberIfMissing(member.site_id, userId,
                     member.tesla_energy_site_id, fetchedAt);
