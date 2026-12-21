@@ -126,3 +126,16 @@ it("uses an attested escalation deadline and leaves an unknown business calendar
   expect(totals.blockedEscalations).toBe(1);
   expect(totals.insufficientEvidence).toBe(2);
 });
+
+it("separates due accounts with unresolved restoration from blocked home stages", () => {
+  const accounts = (["pending", "unknown", "clear"] as const).map(restoration => ({
+    activity: { inactiveSince: 0 }, restoration,
+  }));
+  const result = rehearseRetention(now, [{ ...page, accounts: [
+    ...accounts, { activity: "active", restoration: "pending" },
+  ] }]);
+  expect(result.totals.accountsDue).toBe(3);
+  expect(result.totals.accountsRestorationBlocked).toBe(2);
+  expect(result.totals.restorationBlocked).toBe(0);
+  expect(result.executionEnabled).toBe(false);
+});

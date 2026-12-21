@@ -138,6 +138,9 @@ export class AccountDeletionRepo {
             // Everything this user installed, whatever their current memberships: the installation
             // token works without the account, so it must not outlive it.
             await client.query('DELETE FROM "TrmnlInstallation" WHERE installed_by_user_id = $1', [userId]);
+            // Legacy attributed places may predate the membership constraint. Remove
+            // them even on former homes, leaving unattributed and other members’ places alone.
+            await client.query('DELETE FROM "SiteIgnoredLocation" WHERE created_by_user_id = $1', [userId]);
             // Calendars this user subscribed, on every site: the secret .ics URL is theirs, so it goes
             // with them even when a shared site stays. Their trip forecasts cascade.
             // Other calendars on those sites may have trips chained through the removed stops: clear their
@@ -179,6 +182,21 @@ export class AccountDeletionRepo {
                 await client.query('DELETE FROM "Site" WHERE id = ANY($1::text[])', [deletedSiteIds]);
             }
 
+            // Mirror accountForConfirmedEmail: a confirmed address takes precedence.
+            // Tesla can claim an address only when there is no confirmed owner.
+            await client.query(`
+                DELETE FROM "EmailChallenge" c USING "User" u
+                WHERE u.id = $1 AND c.purpose = 'sign_in' AND c.user_id IS NULL
+                  AND (
+                      (u.email_verified_at IS NOT NULL AND lower(c.email) = lower(u.email))
+                      OR ((u.email IS NULL OR u.email_verified_at IS NULL)
+                          AND lower(c.email) = lower(u.tesla_email)
+                          AND NOT EXISTS (
+                              SELECT 1 FROM "User" owner
+                              WHERE owner.email_verified_at IS NOT NULL AND lower(owner.email) = lower(c.email)
+                          ))
+                  )
+            `, [userId]);
             await client.query('DELETE FROM "User" WHERE id = $1', [userId]);
             await client.query('COMMIT');
             return { deletedSiteIds, survivingSiteIds };

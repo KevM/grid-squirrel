@@ -16,7 +16,9 @@ after a failure. Never add partial totals across retries.
 - Only `complete` means all supplied pages were processed. Empty input, failed
   reads and truncation require review. Complete coverage still requires checking
   evidence gaps and does not establish completeness of a real inventory.
-- Due counts are projections. Missing notices count member, stage and notice
+- Due counts are projections. `accountsRestorationBlocked` counts due accounts with
+  pending or unknown Battery Saver restoration. `restorationBlocked` counts due
+  home stages with that condition. These counts can overlap across accounts and homes. Missing notices count member, stage and notice
   combinations whose delivery time has passed, including overdue stages.
   Never send late notices based on these counts. Activity definitions, account
   notice and recovery rules, delivery tolerance, export readiness, raw versus

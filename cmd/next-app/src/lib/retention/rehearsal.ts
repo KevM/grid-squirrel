@@ -93,7 +93,7 @@ export function rehearseRetention(asOf: number, pages: Iterable<Snapshot>, maxPa
   }
   const totals = {
     blockedRequests: 0, blockedEscalations: 0,
-    pages: 0, insufficientEvidence: 0, accountsDue: 0, rawDue: 0, remainingDue: 0,
+    pages: 0, insufficientEvidence: 0, accountsDue: 0, accountsRestorationBlocked: 0, rawDue: 0, remainingDue: 0,
     missingNotices: 0, restorationBlocked: 0, exportBlocked: 0, blockedStages: 0, archivesPending: 0, archivesVerified: 0,
     archivesNotNeeded: 0, archiveEscalations: 0, calendarsDue: 0, endedTrips: 0,
     legacyIdentifiers: 0,
@@ -106,7 +106,10 @@ export function rehearseRetention(asOf: number, pages: Iterable<Snapshot>, maxPa
       for (const account of page.accounts) {
         const report = accountReport(asOf, account.activity, account.restoration);
         if (report.clock.state === "insufficient-evidence") next.insufficientEvidence++;
-        if (report.deadlineReached) next.accountsDue++;
+        if (report.deadlineReached) {
+          next.accountsDue++;
+          if (report.blockers.includes("battery-saver-restoration-unresolved")) next.accountsRestorationBlocked++;
+        }
       }
       for (const home of page.homes) {
         const report = homeReport(asOf, home);

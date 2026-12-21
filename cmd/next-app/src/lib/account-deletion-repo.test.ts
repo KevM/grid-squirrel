@@ -20,6 +20,24 @@ describe('account deletion transaction', () => {
         expect(home.otherMembers).toEqual(['Rae · r***@e***']);
     });
 
+    it('removes only the account’s attributed places even without current memberships', async () => {
+        db.query.mockResolvedValue({ rowCount: 1, rows: [] });
+        await new AccountDeletionRepo().deleteAccount('former-member');
+        expect(db.query).toHaveBeenCalledWith(
+            'DELETE FROM "SiteIgnoredLocation" WHERE created_by_user_id = $1', ['former-member'],
+        );
+    });
+
+    it('rolls back account removal if personal place cleanup fails', async () => {
+        db.query.mockImplementation(async (sql: string) => {
+            if (sql.includes('SiteIgnoredLocation')) throw new Error('cleanup failed');
+            return { rowCount: 1, rows: [] };
+        });
+        await expect(new AccountDeletionRepo().deleteAccount('former-member')).rejects.toThrow('cleanup failed');
+        expect(db.query).toHaveBeenLastCalledWith('ROLLBACK');
+        expect(db.release).toHaveBeenCalledOnce();
+    });
+
     it('rejects a nonempty legacy selection before acquiring a connection', async () => {
         await expect(new AccountDeletionRepo().deleteAccount('leaver', ['home'])).rejects.toThrow('Invalid deletion selection');
         expect(db.connect).not.toHaveBeenCalled();

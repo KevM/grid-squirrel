@@ -8,6 +8,10 @@ vi.mock('./db', () => ({ pool: {
   connect: () => local.database.connect(),
 } }));
 
+const send = vi.hoisted(() => vi.fn());
+vi.mock('./email/send-email', () => ({ sendEmail: send }));
+
+import { recordSupportAccess } from './support-access/audit';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
 import { BatteryHoldRepo } from './battery-hold-repo';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from './battery-hold-activity-test-db';
@@ -47,6 +51,7 @@ const OTHER_TABLES = `
     ADD COLUMN IF NOT EXISTS refresh_token text,
     ADD COLUMN IF NOT EXISTS auth_status text,
     ADD COLUMN IF NOT EXISTS email text,
+    ADD COLUMN IF NOT EXISTS email_verified_at timestamptz,
     ADD COLUMN IF NOT EXISTS tesla_email text,
     ADD COLUMN IF NOT EXISTS display_name text,
     ADD COLUMN IF NOT EXISTS tesla_refresh_state text DEFAULT 'ready';
@@ -67,13 +72,15 @@ async function applyMigrationsTwice(): Promise<void> {
   await local.database.query(siteMemberSql);
 
   const files = await readdir('db-migrations');
-  for (const suffix of ['_battery_reserve_verification.sql', '_user_account_deletion_cascades.sql', '_add_site_load_profile.sql', '_add_calendar_ev_forecast.sql']) {
+  for (const suffix of ['_tesla_tariff_sync_attempt.sql', '_email_sign_in_challenge.sql', '_tariff_attempt_account_erasure.sql', '_battery_reserve_verification.sql', '_user_account_deletion_cascades.sql', '_add_site_load_profile.sql', '_add_calendar_ev_forecast.sql']) {
     const file = files.find(name => name.endsWith(suffix));
     if (!file) throw new Error(`Migration ${suffix} not found`);
     const sql = await readFile(`db-migrations/${file}`, 'utf8');
     await local.database.query(sql);
     await local.database.query(sql);
   }
+  // Model pre-constraint rows too, including places without a current membership.
+  await local.database.query('ALTER TABLE "SiteIgnoredLocation" ADD COLUMN created_by_user_id text');
 }
 
 /** A car job, a calendar the user subscribed, one trip, one ignored place and one charge snapshot. */
@@ -97,9 +104,9 @@ async function seedCalendar(userId: string, siteId: string): Promise<string> {
     [siteId, subscriptionId, `uid-${subscriptionId}`],
   );
   await db.query(
-    `INSERT INTO "SiteIgnoredLocation" (site_id, normalized_location_hash, label) VALUES ($1, $2, 'Office')
+    `INSERT INTO "SiteIgnoredLocation" (site_id, created_by_user_id, normalized_location_hash, label) VALUES ($1, $2, $3, 'Office')
      ON CONFLICT DO NOTHING`,
-    [siteId, `h-${siteId}`],
+    [siteId, userId, `h-${userId}`],
   );
   await db.query(
     `INSERT INTO "VehicleSocSnapshot" (site_id, vehicle_job_id, soc_pct, source, confidence, recorded_at)
@@ -150,7 +157,180 @@ const insertActiveHold = (siteId: string, startedBy = 'leaving') => local.databa
 describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
   afterAll(async () => { await local.database?.end(); });
 
+  it('sends the start email only for a still-pending support grant', async () => {
+    const db = local.database = await createActivityTestDatabase('support_notification');
+    await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
+    await applyMigrationsTwice();
+    await seedAccount('customer', 'home');
+    for (const migration of ['20261220154901_support_access_audit', '20261220154918_support_access_grants']) {
+      await db.query(await readFile(`db-migrations/${migration}.sql`, 'utf8'));
+    }
+    await db.query(`UPDATE "User" SET email = 'customer@example.invalid', email_verified_at = now() WHERE id = 'customer';
+      INSERT INTO "User" (id, roles) VALUES ('operator', ARRAY['admin'])`);
+    send.mockResolvedValue({ status: 'sent' });
+    for (const state of ['revoked', 'started', 'pending']) {
+      const grantId = randomUUID();
+      await db.query(`INSERT INTO "SupportAccessGrant" (id, site_id, customer_id, admin_id, reason, started, revoked_at)
+        VALUES ($1, 'home', 'customer', 'operator', 'History', $2, CASE WHEN $3 THEN now() END)`,
+      [grantId, state === 'started', state === 'revoked']);
+      const accepted = await recordSupportAccess({ action: 'started', customerId: 'customer', siteId: 'home',
+        adminId: 'operator', grantId, reason: 'History', occurredAt: new Date(), categories: [] })
+        .then(() => true, () => false);
+      expect(accepted).toBe(state === 'pending');
+      expect(send.mock.calls.length).toBe(state === 'pending' ? 1 : 0);
+    }
+  });
+
+  it('permanently closes active and pending grants on demotion and requires fresh consent', async () => {
+    await local.database?.end();
+    const db = local.database = await createActivityTestDatabase('support_demotion');
+    await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
+    await applyMigrationsTwice();
+    await seedAccount('customer', 'home');
+    for (const migration of ['20261220154901_support_access_audit', '20261220154918_support_access_grants']) {
+      await db.query(await readFile(`db-migrations/${migration}.sql`, 'utf8'));
+    }
+    await db.query(`INSERT INTO "User" (id, roles) VALUES ('first', ARRAY['admin']), ('second', ARRAY['admin']), ('former', NULL)`);
+    const grant = (admin: string, started: boolean) => db.query(`INSERT INTO "SupportAccessGrant"
+      (site_id, customer_id, admin_id, reason, started) VALUES ('home', 'customer', $1, 'History', $2)`, [admin, started]);
+    await db.query(`INSERT INTO "User" (id, roles, is_active) VALUES ('disabled', ARRAY['admin'], false)`);
+    await grant('disabled', true);
+    await grant('former', true);
+    await grant('first', true);
+    await grant('first', false);
+    await grant('second', true);
+    const migration = await readFile('db-migrations/20261220183004_end_support_on_demotion.sql', 'utf8');
+    await db.query(migration);
+    await db.query(migration);
+    const open = async (admin: string) => (await db.query(`SELECT 1 FROM "SupportAccessGrant"
+      WHERE admin_id = $1 AND revoked_at IS NULL`, [admin])).rowCount;
+    expect(await open('former')).toBe(0);
+    expect(await open('disabled')).toBe(0);
+    await db.query(`UPDATE "User" SET roles = ARRAY['admin', 'other'] WHERE id = 'first'`);
+    expect(await open('first')).toBe(2);
+    const checkConcurrentInsert = async (sql: string) => {
+      const change = await db.connect();
+      try {
+        await change.query('BEGIN');
+        await change.query(sql);
+        const writer = await db.connect();
+        try {
+          await writer.query("BEGIN; SET LOCAL lock_timeout = '200ms'");
+          const blocked = await writer.query(`INSERT INTO "SupportAccessGrant" (site_id, customer_id, admin_id, reason)
+            VALUES ('home', 'customer', 'first', 'History')`).then(() => false, error => error.code === '55P03');
+          expect(blocked).toBe(true);
+        } finally {
+          await writer.query('ROLLBACK');
+          writer.release();
+        }
+        await change.query('COMMIT');
+      } finally {
+        change.release(true);
+      }
+    };
+    await checkConcurrentInsert(`UPDATE "User" SET roles = NULL WHERE id = 'first'`);
+    expect(await open('first')).toBe(0);
+    expect((await grant('first', true)).rowCount).toBe(0);
+    await db.query(`UPDATE "User" SET roles = ARRAY['admin'] WHERE id = 'first'`);
+    expect(await open('first')).toBe(0);
+    expect(await open('second')).toBe(1);
+    expect((await db.query(`SELECT 1 FROM "SupportAccessGrant" WHERE admin_id = 'first'
+      AND started AND revoked_at IS NOT NULL AND NOT end_recorded`)).rowCount).toBe(1);
+    await grant('first', true);
+    expect(await open('first')).toBe(1);
+    await grant('second', false);
+    await db.query(`UPDATE "User" SET is_active = false WHERE id = 'second'`);
+    expect(await open('second')).toBe(0);
+    expect((await grant('second', false)).rowCount).toBe(0);
+    await db.query(`UPDATE "User" SET is_active = true WHERE id = 'second'`);
+    expect(await open('second')).toBe(0);
+    expect((await grant('second', false)).rowCount).toBe(1);
+    expect(await open('first')).toBe(1);
+
+    // Upgrade with an inactive customer and both active and pending grants.
+    await db.query(`UPDATE "User" SET is_active = false WHERE id = 'customer'`);
+    const customerMigration = await readFile('db-migrations/20261220185801_end_support_on_customer_deactivation.sql', 'utf8');
+    await db.query(customerMigration);
+    await db.query(customerMigration);
+    const reactivate = async () => {
+      expect((await grant('first', false)).rowCount).toBe(0);
+      await db.query(`UPDATE "User" SET is_active = true WHERE id = 'customer'`);
+      expect(await open('first')).toBe(0);
+      expect(await open('second')).toBe(0);
+      expect((await grant('first', true)).rowCount).toBe(1);
+      expect((await grant('second', false)).rowCount).toBe(1);
+    };
+    await reactivate();
+    await checkConcurrentInsert(`UPDATE "User" SET is_active = false WHERE id = 'customer'`);
+    await reactivate();
+  });
+
+  it('closes support and removes only departing grants after the household migrations', async () => {
+    await local.database?.end();
+    const db = local.database = await createActivityTestDatabase('account_deletion_household');
+    await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
+    await applyMigrationsTwice();
+    await seedAccount('leaver', 'shared');
+    await seedAccount('keeper', 'other');
+    await db.query(`INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id)
+      VALUES ('shared', 'keeper', 'second')`);
+    await db.query(`INSERT INTO "SiteIgnoredLocation" (site_id, created_by_user_id, normalized_location_hash, label)
+      VALUES ('other', 'leaver', 'former', 'Former')`);
+    for (const migration of [
+      '20261125111815_oauth_mcp', '20261220154901_support_access_audit',
+      '20261220154918_support_access_grants', '20261220183000_shared_home_privacy',
+    ]) {
+      await db.query(await readFile(`db-migrations/${migration}.sql`, 'utf8'));
+    }
+    await seedCalendar('leaver', 'shared');
+    await seedCalendar('keeper', 'shared');
+    await db.query(`INSERT INTO "User" (id) VALUES ('operator')`);
+    await db.query(`WITH grants AS (
+      INSERT INTO "SupportAccessGrant" (site_id, customer_id, admin_id, reason, started)
+      SELECT site_id, user_id, 'operator', 'History', true FROM "SiteMember" WHERE site_id = 'shared'
+      RETURNING *
+    ) INSERT INTO "SupportAccessAudit" (grant_id, site_id, customer_id, admin_id, reason, started_at, notified)
+      SELECT id::text, site_id, customer_id, admin_id, reason, created_at, true FROM grants`);
+    await db.query(`WITH grants AS (
+      INSERT INTO "OAuthGrant" (id, user_id, client_id, client_name, resource, scopes, max_expires_at, session_version)
+      SELECT gen_random_uuid(), user_id, 'app', 'App', 'fixture', ARRAY['read'], now() + interval '1 day', 1
+      FROM "SiteMember" WHERE site_id = 'shared' RETURNING id
+    ) INSERT INTO "OAuthGrantSite" (grant_id, site_id) SELECT id, 'shared' FROM grants`);
+
+    await db.query(`UPDATE "User" SET email = 'Leaver@example.test', email_verified_at = now(), tesla_email = 'car@example.test' WHERE id = 'leaver';
+      UPDATE "User" SET email = 'car@example.test', email_verified_at = now() WHERE id = 'keeper';
+      INSERT INTO "TeslaTariffSyncAttempt" (site_id, user_id, fingerprint, sent_content, status)
+        VALUES ('shared', 'leaver', 'first', '{}', 'sending'), ('shared', 'keeper', 'second', '{}', 'confirmed');
+      INSERT INTO "EmailChallenge" (id, purpose, email, user_id, link_hash, code_hash, expires_at)
+        SELECT gen_random_uuid(), purpose, email, owner, 'fixture', 'fixture', now() + interval '10 minutes'
+        FROM (VALUES ('sign_in', 'leaver@example.test', NULL), ('sign_in', 'CAR@example.test', NULL),
+          ('sign_in', 'keeper@example.test', NULL), ('email_change', 'new@example.test', 'leaver'),
+          ('email_change', 'leaver@example.test', 'keeper')) AS challenges(purpose, email, owner)`);
+    await new AccountDeletionRepo().deleteAccount('leaver');
+    expect(await countFor('TeslaTariffSyncAttempt', 'user_id', 'leaver')).toBe(0);
+    expect(await countFor('TeslaTariffSyncAttempt', 'user_id', 'keeper')).toBe(1);
+    expect((await db.query(`SELECT 1 FROM "TeslaTariffSyncAttempt" WHERE status = 'sending' AND user_id IS NULL`)).rowCount).toBe(1);
+    expect(await countFor('EmailChallenge', 'user_id', 'keeper')).toBe(1);
+    expect(await countFor('EmailChallenge', 'purpose', 'sign_in')).toBe(2);
+    expect(await countFor('EmailChallenge', 'email', 'CAR@example.test')).toBe(1);
+    expect(await countFor('EmailChallenge', 'email', 'keeper@example.test')).toBe(1);
+    expect(await countFor('EmailChallenge', 'user_id', 'leaver')).toBe(0);
+    expect(await countFor('SupportAccessGrant', 'customer_id', 'leaver')).toBe(0);
+    expect(await countFor('SupportAccessGrant', 'customer_id', 'keeper')).toBe(1);
+    expect((await db.query(`SELECT customer_id, ended_at IS NOT NULL AS closed
+      FROM "SupportAccessAudit" ORDER BY customer_id`)).rows).toEqual([
+      { customer_id: 'keeper', closed: false }, { customer_id: 'leaver', closed: true },
+    ]);
+    expect(await countFor('OAuthGrant', 'user_id', 'leaver')).toBe(0);
+    expect(await countFor('OAuthGrantSite', 'site_id', 'shared')).toBe(1);
+    for (const table of ['SiteIgnoredLocation', 'SiteCalendarSubscription']) {
+      expect(await countFor(table, 'created_by_user_id', 'leaver')).toBe(0);
+      expect(await countFor(table, 'created_by_user_id', 'keeper')).toBe(1);
+    }
+  });
+
   it('removes orphan calendars, trips and ambiguous places while preserving a known owner', async () => {
+    await local.database?.end();
     const db = local.database = await createActivityTestDatabase('calendar_legacy_cleanup');
     await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
     await applyMigrationsTwice();
@@ -159,6 +339,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     await seedCalendar('current', 'home');
     await seedCalendar('former', 'home');
     await seedCalendar('former', 'other');
+    await db.query('UPDATE "SiteIgnoredLocation" SET created_by_user_id = NULL');
     await db.query(`UPDATE "SiteCalendarSubscription" SET created_by_user_id = NULL WHERE site_id = 'other'`);
     await db.query(await readFile('db-migrations/20261125111815_oauth_mcp.sql', 'utf8'));
     await db.query('CREATE TABLE "TrmnlManageHandoff" AS SELECT 1 AS id');
@@ -188,6 +369,12 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await applyMigrationsTwice();
       await seedAccount('leaving', 'site-a');
       await seedAccount('staying', 'site-b');
+      const confirmed = order === 'archive_first';
+      await local.database.query(`UPDATE "User" SET email = 'legacy@example.test',
+        email_verified_at = CASE WHEN $1 THEN now() END, tesla_email = 'fallback@example.test' WHERE id = 'leaving'`, [confirmed]);
+      await local.database.query(`
+        INSERT INTO "EmailChallenge" (id, purpose, email, link_hash, code_hash, expires_at)
+        VALUES (gen_random_uuid(), 'sign_in', 'Fallback@example.test', 'fixture', 'fixture', now() + interval '10 minutes')`);
       await seedCalendar('leaving', 'site-a');
       await seedCalendar('staying', 'site-b');
       // Also verify a legacy TRMNL row with installed_by_user_id IS NULL cascades with a deleted site.
@@ -196,6 +383,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       const result = await new AccountDeletionRepo().deleteAccount('leaving');
 
       expect(result).toEqual({ deletedSiteIds: ['site-a'], survivingSiteIds: [] });
+      expect(await countFor('EmailChallenge', 'email', 'Fallback@example.test')).toBe(confirmed ? 1 : 0);
       expect(await countFor('User', 'id', 'leaving')).toBe(0);
       expect(await countFor('Site', 'id', 'site-a')).toBe(0);
       for (const table of ['SiteMember', 'Tariff', 'TariffEffectivePeriod', 'SiteTariffReattribution', 'EnergyDayArchive', 'EnergyDaySummary', 'TrmnlInstallation', ...CALENDAR_TABLES]) {
@@ -216,6 +404,8 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       const departingCalendar = await seedCalendar('member-1', 'site-shared');
       const remainingCalendar = await seedCalendar('member-2', 'site-shared');
 
+      await db.query(`INSERT INTO "SiteIgnoredLocation" (site_id, created_by_user_id, normalized_location_hash, label)
+        VALUES ('site-shared', NULL, 'legacy', 'Unknown'), ('site-b', 'member-1', 'former', 'Former')`);
       const overview = await new AccountDeletionRepo().getSitesForDeletion('member-1');
       expect(overview).toEqual([
         { id: 'site-shared', name: 'Shared Home', shared: true, hasOtherUsableMember: true, otherMembers: ['t***@e***'], activeHoldOriginalReserve: null },
@@ -243,7 +433,9 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       // Its trips may have been chained through the departing calendar's stops: the next sync re-plans.
       expect((await db.query('SELECT last_parsed_at FROM "SiteCalendarSubscription" WHERE id = $1', [remainingCalendar])).rows[0])
         .toEqual({ last_parsed_at: null });
-      expect(await countFor('SiteIgnoredLocation', 'site_id', 'site-shared')).toBe(1);
+      expect(await countFor('SiteIgnoredLocation', 'created_by_user_id', 'member-1')).toBe(0);
+      expect(await countFor('SiteIgnoredLocation', 'created_by_user_id', 'member-2')).toBe(1);
+      expect(await countFor('SiteIgnoredLocation', 'site_id', 'site-shared')).toBe(2);
       expect(await countFor('VehicleSocSnapshot', 'site_id', 'site-shared')).toBe(2);
       const siteRow = (await db.query('SELECT user_id, tesla_connection_user_id FROM "Site" WHERE id = \'site-shared\'')).rows[0];
       expect(siteRow).toEqual({ user_id: null, tesla_connection_user_id: null });

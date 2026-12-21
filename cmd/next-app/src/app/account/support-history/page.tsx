@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
@@ -25,6 +26,9 @@ export default observePage('/account/support-history', async function SupportHis
     return (
         <PageShell maxWidth="md">
             <PageHeader title="Support access history" density="compact" className="mb-6" />
+            <Link href="/account/support-access" tabIndex={0} prefetch={false} className="my-4 mr-4 inline-block underline">
+                Manage support access for my homes
+            </Link>
             {!entries && <p role="alert">We couldn’t load your history. Try again later.</p>}
             {entries?.length === 0 && <p>No support access has started for your homes.</p>}
             {entries?.map(({ home, reason, started, ended, categories }, index) => (
