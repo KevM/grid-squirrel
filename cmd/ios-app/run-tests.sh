@@ -67,6 +67,7 @@ def version(text):
     return tuple(int(part) for part in text.split("."))
 
 minimum = version(sys.argv[1])
+prefer_minimum = sys.argv[2] == "1"
 candidates = []
 for runtime, devices in json.load(sys.stdin)["devices"].items():
     match = re.search(r"\.iOS-(\d+(?:-\d+)*)$", runtime)
@@ -77,12 +78,14 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
         continue
     for device in devices:
         if device.get("isAvailable") and device.get("name", "").startswith("iPhone"):
-            candidates.append((runtime_version, device.get("state") == "Booted", device["udid"]))
-# Newest runtime first; within it, reuse a booted device.
+            preferred = prefer_minimum and runtime_version[0] == minimum[0]
+            small = preferred and device["name"] == "iPhone SE (3rd generation)"
+            candidates.append((preferred, runtime_version, device.get("state") == "Booted", small, device["udid"]))
+# Prefer the newest patch in the requested major, falling back to the newest runtime.
 candidates.sort(reverse=True)
 if candidates:
-    print(candidates[0][2])
-' "$deployment_target")"
+    print(candidates[0][-1])
+' "$deployment_target" "${PWUSAGE_PREFER_MINIMUM_IOS:-0}")"
 fi
 
 if [[ -z "$simulator_id" ]]; then

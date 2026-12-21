@@ -89,7 +89,7 @@ chmod +x "$fixture_dir/bin/"*
 export PATH="$fixture_dir/bin:$PATH"
 export PWUSAGE_TEST_CALLS="$fixture_dir/calls"
 export PWUSAGE_TEST_ARGS="$fixture_dir/args"
-unset PWUSAGE_SIMULATOR_ID PWUSAGE_DERIVED_DATA PWUSAGE_TEST_TIMEOUT_SECONDS PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS
+unset PWUSAGE_PREFER_MINIMUM_IOS PWUSAGE_SIMULATOR_ID PWUSAGE_DERIVED_DATA PWUSAGE_TEST_TIMEOUT_SECONDS PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS
 
 "$script_dir/run-tests.sh"
 grep -qE '^generated$' "$PWUSAGE_TEST_CALLS"
@@ -126,6 +126,11 @@ PWUSAGE_TEST_DEVICES='{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-0":
 grep -qE '^id=WARM$' "$PWUSAGE_TEST_ARGS"
 PWUSAGE_TEST_DEVICES='{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-17-5":[{"name":"iPhone 15","udid":"OLD","state":"Booted","isAvailable":true}]}}' \
   expect_failure 2 'iOS 18.0 or newer' --
+PWUSAGE_PREFER_MINIMUM_IOS=1 "$script_dir/run-tests.sh"
+grep -qE '^id=MID-UDID$' "$PWUSAGE_TEST_ARGS"
+PWUSAGE_PREFER_MINIMUM_IOS=1 PWUSAGE_TEST_DEVICES='{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-26-2":[{"name":"iPhone 17","udid":"FALLBACK","isAvailable":true}]}}' \
+  "$script_dir/run-tests.sh"
+grep -qE '^id=FALLBACK$' "$PWUSAGE_TEST_ARGS"
 PWUSAGE_SIMULATOR_ID=PINNED "$script_dir/run-tests.sh"
 grep -qE '^id=PINNED$' "$PWUSAGE_TEST_ARGS"
 grep -qxF 'boot:PINNED -b' "$PWUSAGE_TEST_CALLS"

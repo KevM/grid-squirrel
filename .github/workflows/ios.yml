@@ -110,7 +110,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     # GitHub-hosted only. A self-hosted runner would execute fork PR code on a
     # personal machine once the repository is public.
-    runs-on: macos-26
+    runs-on: macos-15
     # The hosted macOS pool can queue longer than the tests themselves; keep the job
     # alive for that wait. run-tests.sh still enforces its own limits: 15 minutes to boot the
     # simulator (in parallel with the build) and 30 for the build and tests together.
@@ -153,6 +153,8 @@ jobs:
       - name: Run iOS Tests
         env:
           TMPDIR: /tmp
+          # Exercise the deployment target on branches and the newest runtime on main.
+          PWUSAGE_PREFER_MINIMUM_IOS: ${{ github.ref != 'refs/heads/main' && '1' || '0' }}
           PWUSAGE_DERIVED_DATA: /tmp/pwusage-derived-data
           PWUSAGE_TEST_TIMEOUT_SECONDS: 1800
           # Start boot only after cache extraction. Cold boot can starve tar and git on 3 cores.
