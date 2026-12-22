@@ -6,9 +6,11 @@ import SwiftUI
 struct EvCalendarEditView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
+    @ObservedObject var coordinator: DashboardCoordinator
     let model: EvCalendarSettingsModel
     let subscriptionID: String
 
+    @State private var isHomeLocationPresented = false
     @State private var fields: EvCalendarFields?
     @State private var isConfirmingRemove = false
     @State private var isRemoved = false
@@ -38,18 +40,24 @@ struct EvCalendarEditView: View {
                     .onChange(of: binding.wrappedValue.taggedOnly) { _, _ in Task { await save() } }
                 EvCalendarRoundTripStepper(miles: binding.maxRoundTripMiles)
             }
-            if let errorMessage {
+            if let errorMessage = errorMessage ?? model.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
             statusSection(for: subscription)
+            syncSection
             Section {
                 Button("Remove Calendar", role: .destructive) { isConfirmingRemove = true }
             }
         }
         .navigationTitle(name)
         .inlineNavigationTitle()
+        .sheet(isPresented: $isHomeLocationPresented) {
+            if model.canSync {
+                HomeLocationSheet(coordinator: coordinator) { _ in }
+            }
+        }
         .confirmationDialog(
             "Remove \(name)?", isPresented: $isConfirmingRemove, titleVisibility: .visible
         ) {
@@ -57,6 +65,9 @@ struct EvCalendarEditView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(EvCalendarSettingsView.removeMessage)
+        }
+        .onChange(of: coordinator.evLocationSyncRevision) {
+            Task { await model.load() }
         }
         .onDisappear {
             guard !isRemoved else { return }
@@ -76,6 +87,9 @@ struct EvCalendarEditView: View {
             if let detail = status.detail {
                 Text(detail).font(.footnote).foregroundStyle(status.color)
             }
+            if model.needsHomeLocation(for: subscriptionID) {
+                CalendarHomeLocationButton(model: model, isPresented: $isHomeLocationPresented)
+            }
             if let fetched = subscription.lastFetchedAt,
                let text = EvCalendarSyncStatusPresentation.lastChecked(fetched, locale: locale) {
                 Text("Last checked \(text)").font(.footnote).foregroundStyle(.secondary)
@@ -85,6 +99,28 @@ struct EvCalendarEditView: View {
         } footer: {
             Text("The calendar link can't be shown or changed. To use a different link, remove this calendar "
                 + "and add it again.")
+        }
+    }
+
+    private var syncSection: some View {
+        Section {
+            Button {
+                Task {
+                    errorMessage = nil
+                    await model.syncNow(saving: fields.map { (subscriptionID, $0) })
+                }
+            } label: {
+                BusyRowLabel(isBusy: model.isSyncing) {
+                    Label(model.isSyncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                }
+            }
+            .disabled(!model.canSync)
+            .allowsHitTesting(!model.isSyncing)
+            if coordinator.evForecastRefreshFailed, model.errorMessage == nil {
+                Text("Could not refresh calendar trips. Try syncing again.")
+            }
+        } footer: {
+            Text("Syncs all your linked calendars for this home.")
         }
     }
 

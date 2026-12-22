@@ -5,17 +5,29 @@ struct DeleteAccountButton: View {
     @EnvironmentObject private var model: PWUsageAppModel
     @Environment(\.openURL) private var openURL
 
+    @State private var reviewingDeletion = false
+
     var body: some View {
-        Button {
-            guard let url = AccountSettingsPresentation.deletionURL(isDemo: model.isDemo, apiOrigin: model.apiOrigin)
-            else { return }
-            model.awaitingDeletionCheck = true
-            openURL(url)
+        Button(role: .destructive) {
+            reviewingDeletion = true
         } label: {
-            Label("Delete account", systemImage: "arrow.up.right")
+            Label("Delete account…", systemImage: "trash")
                 .frame(minHeight: 44)
         }
-        .accessibilityHint("Opens the account deletion page in your browser for review")
         .accessibilityIdentifier("account.delete")
+        .accessibilityHint("Asks before opening the account deletion page in your browser")
+        .alert("Review account deletion?", isPresented: $reviewingDeletion) {
+            Button("Continue in browser") {
+                guard let url = AccountSettingsPresentation.deletionURL(
+                    isDemo: model.isDemo, apiOrigin: model.apiOrigin
+                )
+                else { return }
+                model.awaitingDeletionCheck = true
+                openURL(url)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Check which account is signed in to your browser. Nothing is deleted until you confirm there.")
+        }
     }
 }

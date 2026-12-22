@@ -21,7 +21,7 @@ extension DashboardCoordinator {
         confirmedSiteID: String,
         provider: any HomeLocationProviding
     ) async -> SolarLocationShareResult {
-        guard canRequestAccountData, let accountScopeID,
+        guard !Task.isCancelled, canRequestAccountData, let accountScopeID,
               confirmedSiteID == selectedSiteID else { return .cancelled }
         let generation = siteGeneration
         let location: SolarHomeLocation
@@ -44,18 +44,27 @@ extension DashboardCoordinator {
     /// pin) to the server, rounded before it is sent. The server clears a result fitted for the
     /// old location and looks again.
     func saveHomeLocation(_ location: SolarHomeLocation, confirmedSiteID: String) async -> SolarLocationShareResult {
-        guard canRequestAccountData, let accountScopeID, confirmedSiteID == selectedSiteID else { return .cancelled }
+        guard !Task.isCancelled, canRequestAccountData, let accountScopeID,
+              confirmedSiteID == selectedSiteID else { return .cancelled }
         let generation = siteGeneration
         let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: confirmedSiteID)
         do {
             guard let solarSetup else { return .failed }
             try await solarSetup.setLocation(location, scope: scope)
+        } catch is CancellationError {
+            return .cancelled
         } catch {
             return .failed
         }
-        guard generation == siteGeneration, confirmedSiteID == selectedSiteID else { return .cancelled }
+        guard !Task.isCancelled, isCurrentEvSession(siteID: confirmedSiteID, generation: generation) else {
+            return .cancelled
+        }
         invalidateSolarLayout()
-        await loadTimingDetailAppeared(surface: nil)
+        dropEvMapStops()
+        async let planning: Void = loadSolarPlanningDetail(manual: false)
+        _ = await syncLinkedCalendars(afterLocationSave: true)
+        await planning
+        guard isCurrentEvSession(siteID: confirmedSiteID, generation: generation) else { return .cancelled }
         // A new location replaces any country inferred from the old one.
         if let stored = await savedTimeline(for: scope)?.timeline.rateCountry {
             Task { [weak self] in await self?.syncSiteRateCountry(stored: stored) }
