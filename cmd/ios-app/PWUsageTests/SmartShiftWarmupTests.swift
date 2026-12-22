@@ -1,11 +1,50 @@
 import Foundation
 @testable import PWUsage
 import PWUsageCore
+import SwiftUI
 import Testing
+import UIKit
 
 @MainActor
 @Suite("Smart Shift sign-in warm-up and in-flight forecast sharing")
 struct SmartShiftWarmupTests {
+    @Test("Smart Shift loads the replacement session's jobs when returning to the same home")
+    func sameHomeReconnection() async throws {
+        let site = PWUsageAppModelTests.site("site-1")
+        let api = ApplicationAPISpy(sites: [site])
+        let model = PWUsageAppModel(
+            configuration: try PWUsageAppModelTests.makeConfiguration(),
+            api: api, userDefaults: try makeDefaults()
+        )
+        let coordinator = DashboardCoordinator(
+            siteID: site.id, api: EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast()),
+            accountScopeID: "account", timerInterval: nil
+        )
+        coordinator.evChargeNotificationScheduler = nil
+        coordinator.evPlanStore = EvPlanFixtures.makeStore()
+        func screen(selected: Bool) -> LoadTimingView {
+            LoadTimingView(coordinator: coordinator, site: site, isSelected: selected,
+                           profileStore: model.loadProfileStore(siteID: site.id))
+        }
+
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: screen(selected: false))
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        host.view.layoutIfNeeded()
+        model.stopHomeSession()
+        let replacement = model.loadProfileStore(siteID: site.id)
+        host.rootView = screen(selected: true)
+        host.view.layoutIfNeeded()
+        try await eventually { replacement.loadState == .loaded }
+        #expect(api.jobsSiteIDs.count == 1)
+    }
+
     @Test("A second non-forced EV forecast request joins the in-flight one instead of restarting it")
     func secondNonForcedForecastJoinsInFlight() async throws {
         let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
