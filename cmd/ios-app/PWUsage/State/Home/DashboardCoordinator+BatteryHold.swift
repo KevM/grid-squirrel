@@ -50,9 +50,9 @@ extension DashboardCoordinator {
         let generation = siteGeneration
         let siteID = selectedSiteID
         let previousHoldID = batteryHold.response?.hold?.id
-        batteryHold.isSubmitting = true
+        batteryHold.pendingCommand = command
         batteryHold.failure = nil
-        defer { if generation == siteGeneration { batteryHold.isSubmitting = false } }
+        defer { if generation == siteGeneration { batteryHold.pendingCommand = nil } }
         do {
             try await verifyCommandAccess?(siteID)
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,
@@ -166,13 +166,13 @@ extension DashboardCoordinator {
     /// The setup sheet owns the result. Status refreshes never initiate this Tesla read.
     func readSetupReserve(siteID: String) async -> BatteryReserveReading? {
         guard canRequestAccountData, selectedSiteID == siteID, !Task.isCancelled,
-              batteryHold.response != nil, batteryHold.response?.hold == nil, !batteryHold.isSubmitting,
+              batteryHold.canReadSetupReserve,
               let reader = api as? any BatteryReserveReadingAPI else { return nil }
         let generation = siteGeneration
         do {
             let reading = try await reader.fetchBatteryReserve(siteID: siteID)
             guard !Task.isCancelled, generation == siteGeneration, canRequestAccountData,
-                  selectedSiteID == siteID, batteryHold.response?.hold == nil, !batteryHold.isSubmitting,
+                  selectedSiteID == siteID, batteryHold.canReadSetupReserve,
                   reading.currentReserve(for: siteID, at: now()) != nil else { return nil }
             return reading
         } catch {

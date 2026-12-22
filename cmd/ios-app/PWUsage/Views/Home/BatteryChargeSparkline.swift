@@ -21,7 +21,7 @@ struct BatteryChargeSparkline: View {
     }
 
     private var sparklineCanvas: some View {
-        let color = isMuted ? Color.secondary : Color.green
+        let color = isMuted ? Color.secondary : Color.batteryCharge(in: colorScheme)
         let isDark = colorScheme == .dark
         let strokeOpacity = isMuted ? (isDark ? 0.30 : 0.25) : (isDark ? 0.65 : 0.55)
         let fillTopOpacity = isMuted ? (isDark ? 0.10 : 0.08) : (isDark ? 0.24 : 0.16)
