@@ -123,9 +123,8 @@ is disabled. Battery Saver checks for missing hardware IDs before claiming a hom
 stops if the reserve read identifies different equipment. Account deletion checks the live
 reserve before restoration, including for homes that are hidden from the preview.
 
-Account → Manage support access lists active grants for each current home. Enter the ID provided
-by support and a short reason, review the details and confirm to start access. Any member can
-revoke a grant. Support access history shows only sessions the signed-in member started.
+The public support page at `/support` lists contact options. Support grants are API-only
+while the customer and administrator workflows are unfinished.
 
 Members can POST to `/api/site/[id]/support-access` with `adminId`, `reason` and the explicit
 `category` of `history_status`. GET lists current grants and DELETE accepts `grantId` from any
