@@ -92,6 +92,14 @@ describe('carsForEvent', () => {
         expect(carsForEvent([], [ioniq, model3], true)).toEqual([]);
     });
 
+    it('honors configured numeric tags but treats other numbers as ordinary references', () => {
+        const numbered = car('numbered', { calendarTags: ['1'] });
+        expect(carsForEvent(['1'], [numbered, model3], false)).toEqual([numbered]);
+        expect(carsForEvent(['204'], [numbered, model3], true)).toEqual([]);
+        expect(carsForEvent(['204', 'bolt'], [ioniq], false)).toEqual([]);
+        expect(carsForEvent(['bolt', 'ioniq5'], [ioniq, model3], true)).toEqual([ioniq]);
+    });
+
     it('uses a lone EV as the default, but never guesses between several unmarked cars', () => {
         expect(carsForEvent([], [ioniq], false).map(c => c.jobId)).toEqual(['ioniq']);
         expect(carsForEvent([], [ioniq, car('other')], false)).toEqual([]);
@@ -108,6 +116,26 @@ describe('attributeTrips', () => {
         ], options([onlyCar]));
         expect(result.excluded.no_vehicle).toBe(2);
         expect(result.trips.map(trip => trip.displayTitle)).toEqual(['Groceries']);
+    });
+
+    it.each([
+        ['Soccer Game #3', 'Suite #204'],
+        ['Appointment', 'Gate code: #4589'],
+        ['Dinner', '<p style="color:#333333; background: #f5f5f5;">Table for 4</p>'],
+        ['Meeting', '<style>p { color: #1a73e8; }</style><p>Office</p>'],
+    ])('keeps ordinary references and formatting on the default car: %s %s', (summary, description) => {
+        const result = attributeTrips([instance({ summary, description })], options([car('default')]));
+        expect(result.trips.map(trip => trip.vehicleJobId)).toEqual(['default']);
+    });
+
+    it('reads visible tags in formatted notes alongside title tags', () => {
+        const cars = [car('default'), car('other', { calendarTags: ['m3'] })];
+        const result = attributeTrips([
+            instance({ uid: 'unknown', description: '<p>#bolt</p>' }),
+            instance({ uid: 'mixed', summary: 'Trip #bolt', description: '<b style="color:#fff">#m3</b>' }),
+        ], options(cars));
+        expect(result.excluded.no_vehicle).toBe(1);
+        expect(result.trips.map(trip => trip.vehicleJobId)).toEqual(['other']);
     });
 
     it('filters non-drives and counts each reason', () => {

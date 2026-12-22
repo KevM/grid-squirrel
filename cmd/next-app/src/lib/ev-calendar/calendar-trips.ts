@@ -91,6 +91,22 @@ export function eventUidHash(subscriptionId: string, uid: string, recurrenceKey:
 
 const TAG = /(?:^|[\s(,;:])#([a-z0-9_-]{1,32})(?![a-z0-9_-])/gi;
 
+// Rich-text notes can contain CSS colors that look like car tags. Keep text between
+// elements, including a tag immediately following the opening markup.
+function calendarNoteText(description: string): string {
+    if (!description.includes('<')) return description;
+    const parts: string[] = [];
+    let start = 0;
+    let inStyle = false;
+    for (const match of description.matchAll(/<(\/?)([a-z][\w:-]*)(?:\s[^<>]*)?\/?>/gi)) {
+        if (!inStyle) parts.push(description.slice(start, match.index));
+        if (match[2].toLowerCase() === 'style') inStyle = !match[1];
+        start = match.index + match[0].length;
+    }
+    if (!inStyle) parts.push(description.slice(start));
+    return parts.join(' ');
+}
+
 /** Lowercase `#tag` tokens (without `#`) from any of the texts, in first-seen order. */
 export function extractTags(...texts: string[]): string[] {
     const tags: string[] = [];
@@ -125,10 +141,9 @@ function isDeclined(instance: EventInstance, ownerEmails: readonly string[] | un
  * the calendar is tagged-only. A lone EV job is the default when none is marked.
  */
 export function carsForEvent(tags: readonly string[], cars: readonly CalendarCar[], taggedOnly: boolean): CalendarCar[] {
-    if (tags.length > 0) {
-        return cars.filter(car => car.driving.calendarTags.some(tag => tags.includes(tag)));
-    }
-    if (taggedOnly) return [];
+    const matched = cars.filter(car => car.driving.calendarTags.some(tag => tags.includes(tag)));
+    // A configured numeric tag wins. Otherwise references like "Room #204" are ordinary text.
+    if (matched.length > 0 || taggedOnly || tags.some(tag => !/^\d+$/.test(tag))) return matched;
     const marked = cars.find(car => car.driving.isDefaultCalendarCar);
     if (marked) return [marked];
     return cars.length === 1 ? [cars[0]] : [];
@@ -150,7 +165,8 @@ export function attributeTrips(instances: readonly EventInstance[], options: Att
         const hash = locationHash(options.siteId, location);
         if (options.ignoredLocationHashes.has(hash)) { excluded.ignored_location += 1; continue; }
 
-        const cars = carsForEvent(extractTags(event.summary, event.description), options.cars, options.taggedOnly);
+        const tags = extractTags(event.summary, calendarNoteText(event.description));
+        const cars = carsForEvent(tags, options.cars, options.taggedOnly);
         if (cars.length === 0) { excluded.no_vehicle += 1; continue; }
         const uidHash = eventUidHash(options.subscriptionId, event.uid, instance.recurrenceKey);
         for (const car of cars) {
