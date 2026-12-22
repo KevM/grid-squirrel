@@ -40,7 +40,7 @@ ictool PWUsage/AppIcon.icon --export-image --output-file icon.png \
 
 [`PWUsage/Assets.xcassets/AppIcon.appiconset`](./PWUsage/Assets.xcassets/AppIcon.appiconset) holds a flat 1024 render of the light icon (`docs/grid-squirrel/assets/default.png`, alpha removed). Xcode ignores it for the primary icon, because the `.icon` supersedes it; it is the raster record of the mark.
 
-On iPad, email sign-in and confirmation use the standalone [BrandMark](./PWUsage/Assets.xcassets/BrandMark.imageset) illustrations from the brand kit above or beside the form. Other sign-in layouts use [`BrandSky`](./PWUsage/Assets.xcassets/BrandSky.imageset): the brand kit's portrait wallpapers as vector SVGs (`horizon-wallpaper.svg` for light, `voltage-wallpaper.svg` for dark), with no baked-in text, because the screen draws its own wordmark and tagline. `AccountGateScaffold` shares the artwork, material panel and footer between account and Tesla sign-in. `SignInPresentation` holds Tesla's sign-in and reconnect copy.
+On iPad, email sign-in, email confirmation and the passkey offer use the standalone [BrandMark](./PWUsage/Assets.xcassets/BrandMark.imageset) illustrations from the brand kit above or beside the form. Other sign-in layouts use [`BrandSky`](./PWUsage/Assets.xcassets/BrandSky.imageset): the brand kit's portrait wallpapers as vector SVGs (`horizon-wallpaper.svg` for light, `voltage-wallpaper.svg` for dark), with no baked-in text, because the screen draws its own wordmark and tagline. `AccountGateScaffold` shares the artwork, material panel and footer between account and Tesla sign-in. `SignInPresentation` holds Tesla's sign-in and reconnect copy.
 
 To build for a device from the command line:
 
