@@ -21,7 +21,7 @@ describe.skipIf(!safeActivityTestSocket)('shared home visibility', () => {
                 CREATE TABLE "OAuthGrantSite" AS SELECT 'home' AS site_id, 1 AS grant_id;
                 CREATE TABLE "OAuthGrant" AS SELECT 1 AS id, 'owner' AS user_id, 1 AS session_version,
                     'oauth' AS kind, 'Example' AS client_name, NULL::timestamptz AS revoked_at, now() + interval '1 day' AS max_expires_at;
-                CREATE TABLE "SiteLoadProfile" AS SELECT 'home' AS site_id, 1 AS id, 'Car' AS name;
+                CREATE TABLE "SiteLoadProfile" AS SELECT 'home' AS site_id, 1 AS id, 'Car' AS name, '{}'::jsonb AS car_settings;
                 CREATE TABLE "SiteCalendarTripForecast" AS SELECT 'home' AS site_id, 1 AS vehicle_job_id, 1 AS subscription_id,
                     now() + interval '1 hour' AS depart_at, now() + interval '2 hours' AS end_at,
                     'Private appointment' AS title, 'Private address' AS location,
@@ -30,6 +30,10 @@ describe.skipIf(!safeActivityTestSocket)('shared home visibility', () => {
             const [trip] = (await sharedHome('home', 'viewer')).trips;
             expect(Object.keys(trip).sort().join(',')).toBe('departure,energy,vehicle');
             expect(trip.vehicle === 'Car' && trip.energy === 4 && Number.isFinite(Date.parse(trip.departure))).toBe(true);
+            await db.query('UPDATE "SiteCalendarTripForecast" SET estimated_wall_kwh = NULL, distance_miles = 33');
+            const [estimated] = (await sharedHome('home', 'viewer')).trips;
+            expect(Object.keys(estimated).sort().join(',')).toBe('departure,energy,vehicle');
+            expect(estimated.energy).toBeCloseTo(11.11);
             expect((await sharedHome('home', 'owner')).trips.length).toBe(0);
             const counts = async () => {
                 const summary = await sharedHome('home', 'viewer');

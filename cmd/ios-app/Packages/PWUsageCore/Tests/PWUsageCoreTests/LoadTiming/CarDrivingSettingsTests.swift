@@ -4,6 +4,22 @@ import Testing
 
 @Suite("Car driving forecast settings")
 struct CarDrivingSettingsTests {
+    @Test("The forecast estimate never confirms itself, even when it matches a saved value")
+    func forecastEfficiency() {
+        var settings = CarLoadSettings(
+            capacityKwh: 75, initialStateOfCharge: 20, targetStateOfCharge: 80, chargingLevel: .level2,
+            chargingEfficiency: 0.8)
+        #expect(settings.forecastMiPerKwh == 3.3)
+        #expect(settings.efficiencyMiPerKwh == nil)
+        settings.efficiencyMiPerKwh = 3.3
+        #expect(settings.efficiencyMiPerKwh != nil)
+        settings.efficiencyMiPerKwh = 2.7
+        #expect(settings.forecastMiPerKwh == 2.7)
+        settings.efficiencyMiPerKwh = nil
+        #expect(settings.forecastMiPerKwh == 3.3)
+        #expect(settings.chargingEfficiency == 0.8)
+    }
+
     @Test("Omits driving keys when all driving settings are nil")
     func legacyCarEncodesFourKeysOnly() throws {
         let settings = CarLoadSettings(

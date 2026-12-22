@@ -152,7 +152,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         const trips = await repo.listTripForecasts('s1', undefined, now);
         expect(trips.length).toBe(1);
         expect(trips[0].distanceMiles).toBe(12.5);
-        expect(trips[0].estimatedWallKwh).toBeNull();
+        expect(trips[0].estimatedWallKwh).toBeCloseTo(12.5 / 3.3 / 0.9, 2);
         await repo.invalidateCarForecasts('s1', now);
         expect((await repo.listTripForecasts('s1', undefined, now)).length).toBe(1);
     });
@@ -212,11 +212,13 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         await other.invalidateCarForecasts('s1', new Date(trip.start.epochMilliseconds));
         const now = new Date(trip.end.epochMilliseconds + 1000);
         await other.pruneFinishedTrips('s1', now, [{
-            jobId: 'ioniq', capacityKwh: 80, initialStateOfCharge: 80,
-            driving: { efficiencyMiPerKwh: 3, chargingEfficiency: 0.8, calendarTags: [],
+            jobId: 'ioniq', capacityKwh: 77, initialStateOfCharge: 80,
+            driving: { efficiencyMiPerKwh: null, chargingEfficiency: 0.9, calendarTags: [],
                 isDefaultCalendarCar: true, comfortFloorPct: 20, dailyBaselineMiles: 0 },
         }]);
-        expect((await soc.latest('s1', 'ioniq'))?.socPct).toBeCloseTo(70);
+        // The saved 12.5-mile route replaces the stale 10 kWh estimate after the edit.
+        const wallKwh = Math.round(12.5 / 3.3 / 0.9 * 100) / 100;
+        expect((await soc.latest('s1', 'ioniq'))?.socPct).toBeCloseTo(80 - wallKwh * 0.9 / 77 * 100);
         expect((await other.vehicleUnavailability('s1', now)).get('ioniq')?.getTime()).toBe(trip.returnAt.epochMilliseconds);
     });
 

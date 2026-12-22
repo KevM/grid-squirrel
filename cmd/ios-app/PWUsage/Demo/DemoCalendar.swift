@@ -110,8 +110,9 @@ struct DemoCalendar {
 
     /// Energy from the wall for a drive, with the car's own efficiency.
     private static func wallKwh(miles: Double, car: LoadProfile) -> Double? {
-        guard let settings = car.carSettings, let efficiency = settings.efficiencyMiPerKwh else { return nil }
-        return miles / efficiency / (settings.chargingEfficiency ?? CarLoadSettings.defaultChargingEfficiency)
+        guard let settings = car.carSettings else { return nil }
+        let charging = settings.chargingEfficiency ?? CarLoadSettings.defaultChargingEfficiency
+        return miles / settings.forecastMiPerKwh / charging
     }
 
     static func instant(_ date: Date) -> String { date.formatted(.iso8601) }

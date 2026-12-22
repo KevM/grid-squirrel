@@ -147,7 +147,8 @@ export function SmartShiftView({
         setEvForecast(initialEvForecast);
     }
     const [tappedPeriodKey, setTappedPeriodKey] = useState<string | null>(null);
-    const [manageOpen, setManageOpen] = useState(false);
+    const [manageOpen, setManageOpen] = useState<boolean | string>(false);
+    const [confirmingCharge, setConfirmingCharge] = useState(false);
     const [isUpdating, setIsUpdating] = useState(false);
     const [hasPendingCarEdit, setHasPendingCarEdit] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -155,6 +156,7 @@ export function SmartShiftView({
     const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const pendingQuickEditRef = useRef<{ jobId: string; patch: { current?: number; target?: number } } | null>(null);
     const activeAbortRef = useRef<AbortController | null>(null);
+    const pricingVersion = useRef(0);
     const requestSeqRef = useRef(0);
     // Monotonic guard so a background syncPending refetch never overwrites a newer user update.
     const evForecastVersionRef = useRef(0);
@@ -191,7 +193,7 @@ export function SmartShiftView({
         siteId,
         model,
         selectedJobId,
-        isBusy: isUpdating || hasPendingCarEdit,
+        isBusy: confirmingCharge || isUpdating || hasPendingCarEdit,
         onModel: applyServerUpdate,
     });
 
@@ -232,6 +234,7 @@ export function SmartShiftView({
     }, [siteId, pendingEvSync, evForecastGeneratedAt]);
 
     const refreshSmartShift = async (jobIdOverride?: string | null) => {
+        const version = ++pricingVersion.current;
         const query = jobIdOverride ? `?jobId=${encodeURIComponent(jobIdOverride)}` : '';
         const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/smart-shift${query}`, {
             cache: 'no-store',
@@ -243,6 +246,7 @@ export function SmartShiftView({
             model: SmartShiftViewModel;
             presentation: SmartShiftScreenPresentation;
         };
+        if (version !== pricingVersion.current) return;
         applyServerUpdate(data.model, data.presentation, jobIdOverride);
         void refreshEvForecast();
     };
@@ -277,6 +281,7 @@ export function SmartShiftView({
     const handleQuickEditCar = (jobId: string, patch: { current?: number; target?: number }) => {
         setErrorMessage(null);
         setIsUpdating(true);
+        pricingVersion.current += 1;
         setHasPendingCarEdit(true);
 
         const mergedPatch = pendingQuickEditRef.current?.jobId === jobId
@@ -293,7 +298,6 @@ export function SmartShiftView({
             debounceTimerRef.current = null;
             const patchToSend = pendingQuickEditRef.current?.patch ?? mergedPatch;
             pendingQuickEditRef.current = null;
-            setHasPendingCarEdit(false);
             activeAbortRef.current?.abort();
             const controller = new AbortController();
             activeAbortRef.current = controller;
@@ -330,6 +334,7 @@ export function SmartShiftView({
                     setErrorMessage(err instanceof Error ? err.message : 'Could not update car charge.');
                 } finally {
                     if (seq === requestSeqRef.current) {
+                        setHasPendingCarEdit(false);
                         setIsUpdating(false);
                     }
                 }
@@ -338,6 +343,7 @@ export function SmartShiftView({
     };
 
     const mutateJson = async (url: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown) => {
+        pricingVersion.current += 1;
         setIsUpdating(true);
         try {
             const res = await fetch(url, {
@@ -421,7 +427,8 @@ export function SmartShiftView({
                     jobs={model.jobs}
                     selectedJobId={selectedJobId}
                     estimatedSocByJob={estimatedSocByJob}
-                    isUpdating={isUpdating}
+                    confirmingCharge={confirmingCharge}
+                    isUpdating={isUpdating || hasPendingCarEdit}
                     onSelectJob={handleSelectJob}
                     onManageJobs={() => setManageOpen(true)}
                     onQuickEditCar={handleQuickEditCar}
@@ -430,15 +437,24 @@ export function SmartShiftView({
 
             {evForecast && activeJob?.kind === 'car' ? (
                 <EvCalendarForecastCard
+                    key={JSON.stringify([siteId, activeJob.id])}
+                    efficiencyMiPerKwh={activeJob.carSettings?.efficiencyMiPerKwh}
+                    updatingCar={isUpdating || hasPendingCarEdit}
+                    onEditEfficiency={() => setManageOpen(activeJob.id)}
                     siteId={siteId}
                     selectedJobId={activeJob.id}
                     forecast={evForecast}
-                    onForecastUpdated={(next, jobsChanged) => {
+                    onConfirmingCharge={setConfirmingCharge}
+                    onForecastUpdated={(next, jobs) => {
                         evForecastVersionRef.current += 1;
                         setEvForecast(next);
-                        if (jobsChanged) {
-                            void refreshSmartShift(activeJob.id);
-                        }
+                        if (!jobs) return;
+                        // Confirmation already persisted the charge. Editors need those jobs
+                        // immediately, even if the follow-up pricing request fails.
+                        setModel(current => current && { ...current, jobs });
+                        void refreshSmartShift(activeJob.id).catch(() => {
+                            setErrorMessage('Charge saved. Could not refresh Smart Shift recommendations.');
+                        });
                     }}
                 />
             ) : null}
@@ -516,7 +532,8 @@ export function SmartShiftView({
             </div>
 
             <ManageJobsDialog
-                open={manageOpen}
+                open={Boolean(manageOpen)}
+                editEfficiencyId={typeof manageOpen === 'string' ? manageOpen : null}
                 jobs={model.jobs}
                 onClose={() => setManageOpen(false)}
                 onCreateJob={handleCreateJob}

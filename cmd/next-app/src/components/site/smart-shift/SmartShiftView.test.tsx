@@ -963,11 +963,8 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('refetches the EV forecast in place when SSR deferred a stale calendar sync (syncPending)', async () => {
-    const car = makeCarJob('car-1', 'EV', true, 0);
-    const model = makeReadyModel([car], 'car-1');
-    const presentation = buildSmartShiftPresentation(model);
-    const staleForecast = {
+  function pendingForecast() {
+    return {
       siteId: 's1',
       timeZone: 'UTC',
       currencyCode: 'USD',
@@ -1005,6 +1002,119 @@ describe('SmartShiftView revalidation via SiteStore', () => {
       generatedAt: '2026-11-28T16:00:00Z',
       syncPending: true,
     };
+  }
+
+  it('confirms and clears the estimate on the selected second car', async () => {
+    const cars = [makeCarJob('first', 'First', false, 0), makeCarJob('car-1', 'Second', true, 1)];
+    const forecast = { ...pendingForecast(), syncPending: false };
+    const model = makeReadyModel(cars, 'car-1');
+    const writes: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === 'PATCH') {
+        writes.push(url);
+        cars[1] = { ...cars[1], carSettings: JSON.parse(String(init.body)).carSettings };
+        return Response.json({});
+      }
+      if (url.endsWith('/trips')) return Response.json({ trips: [] });
+      if (url.includes('/forecast')) return Response.json({ forecast });
+      const updated = makeReadyModel([...cars], 'car-1');
+      return Response.json({ model: updated, presentation: buildSmartShiftPresentation(updated) });
+    }));
+    render(<SmartShiftView siteId="s1" initialModel={model}
+      initialPresentation={buildSmartShiftPresentation(model)} initialEvForecast={forecast} />);
+    fireEvent.click(screen.getByRole('button', { name: /3.3 mi/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Crossover/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Job' }));
+    await waitFor(() => expect(screen.queryByLabelText('Driving efficiency') === null).toBe(true));
+    expect(screen.queryByText(/We estimate driving efficiency/) === null).toBe(true);
+    expect(cars[1].carSettings?.efficiencyMiPerKwh).toBe(3.3);
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Jobs' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1]);
+    fireEvent.change(screen.getByLabelText('Driving efficiency'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Job' }));
+    await waitFor(() => expect(screen.queryByText(/We estimate driving efficiency/) !== null).toBe(true));
+    expect(cars[1].carSettings?.efficiencyMiPerKwh).toBeNull();
+    expect(writes).toEqual(['/api/site/s1/jobs/car-1', '/api/site/s1/jobs/car-1']);
+  });
+
+  it.each(['delayed', 'failed'])('preserves a confirmed charge across a %s pricing refresh', async outcome => {
+    const car = makeCarJob('car-1', 'EV', true, 0);
+    const model = makeReadyModel([car], car.id);
+    const confirmed = { ...car, carSettings: { ...car.carSettings!, initialStateOfCharge: 55 } };
+    const updated = makeReadyModel([confirmed], car.id);
+    const forecast = { ...pendingForecast(), syncPending: false };
+    const candidate = { vehicleJobId: car.id, vehicleName: car.name, estimatedSocPct: 55 };
+    const detectedCharge = { ...candidate, addedWallKwh: 14, chargeEndedAt: forecast.generatedAt, candidates: [candidate] };
+    let finish!: (response: Response) => void;
+    const waiting = new Promise<Response>(resolve => { finish = resolve; });
+    let savedCharge: number | undefined;
+    let refreshing = false;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/trips')) return Response.json({ trips: [] });
+      if (url.endsWith('/soc')) return Response.json({ jobs: [confirmed], forecast });
+      if (url.includes('/forecast')) return Response.json({ forecast });
+      if (init?.method === 'PATCH') {
+        savedCharge = JSON.parse(String(init.body)).carSettings.initialStateOfCharge;
+        return Response.json({});
+      }
+      if (!refreshing) {
+        refreshing = true;
+        return waiting;
+      }
+      const saved = makeReadyModel([{
+        ...confirmed, carSettings: { ...confirmed.carSettings, efficiencyMiPerKwh: 3.3 },
+      }], car.id);
+      return Response.json({ model: saved, presentation: buildSmartShiftPresentation(saved) });
+    }));
+    render(<SmartShiftView siteId="s1" initialModel={model} initialPresentation={buildSmartShiftPresentation(model)}
+      initialEvForecast={{ ...forecast, detectedCharge }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update to 55%' }));
+    await waitFor(() => expect(refreshing).toBe(true));
+    if (outcome === 'failed') await act(async () => finish(new Response(null, { status: 503 })));
+    fireEvent.click(screen.getByRole('button', { name: /3.3 mi/ }));
+    expect((screen.getByLabelText('Charge now (%)') as HTMLInputElement).value).toBe('55');
+    fireEvent.click(screen.getByRole('button', { name: /Crossover/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Job' }));
+    await waitFor(() => expect(savedCharge).toBe(55));
+    await waitFor(() => expect(screen.queryByLabelText('Driving efficiency') === null).toBe(true));
+    if (outcome === 'delayed') {
+      await act(async () => finish(Response.json({ model: updated, presentation: buildSmartShiftPresentation(updated) })));
+    }
+    expect(screen.queryByText(/We estimate driving efficiency/) === null).toBe(true);
+  });
+
+  it('waits for the current car charge before opening the efficiency editor', async () => {
+    const car = makeCarJob('car-1', 'EV', true, 0);
+    const model = makeReadyModel([car], car.id);
+    const forecast = { ...pendingForecast(), syncPending: false };
+    const updated = makeReadyModel([{ ...car, carSettings: { ...car.carSettings!, targetStateOfCharge: 65 } }], car.id);
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PATCH') return pending;
+      return Response.json(String(input).endsWith('/trips') ? { trips: [] } : { forecast });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<SmartShiftView siteId="s1" initialModel={model}
+      initialPresentation={buildSmartShiftPresentation(model)} initialEvForecast={forecast} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Increase target charge by 5%' }));
+    const prompt = screen.getByRole('button', { name: /3.3 mi/ });
+    fireEvent.click(prompt);
+    expect(screen.queryByLabelText('Driving efficiency') === null).toBe(true);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true));
+    expect(prompt.getAttribute('aria-disabled')).toBe('true');
+    await act(async () => finish(Response.json({ model: updated, presentation: buildSmartShiftPresentation(updated) })));
+    fireEvent.click(prompt);
+    expect((screen.getByLabelText('Target charge (%)') as HTMLInputElement).value).toBe('65');
+  });
+
+  it('refetches the EV forecast in place when SSR deferred a stale calendar sync (syncPending)', async () => {
+    const car = makeCarJob('car-1', 'EV', true, 0);
+    const model = makeReadyModel([car], 'car-1');
+    const presentation = buildSmartShiftPresentation(model);
+    const staleForecast = pendingForecast();
     const refreshedForecast = {
       ...staleForecast,
       lastSyncedAt: '2026-11-28T16:00:05Z',
@@ -1019,7 +1129,9 @@ describe('SmartShiftView revalidation via SiteStore', () => {
       ],
     };
 
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({ forecast: refreshedForecast }));
+    const fetchMock = vi.fn(async (url: string) => Response.json(
+      url.endsWith('/trips') ? { trips: [] } : { forecast: refreshedForecast },
+    ));
     vi.stubGlobal('fetch', fetchMock);
 
     render(
@@ -1040,7 +1152,7 @@ describe('SmartShiftView revalidation via SiteStore', () => {
       );
       expect(screen.getByText(/Enough charge for the next 10 days/i)).toBeTruthy();
     });
-    // Refreshed response has syncPending cleared so no second fetch loops.
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // Trips reload independently. Clearing syncPending must stop forecast polling.
+    expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/forecast')).length).toBe(1);
   });
 });

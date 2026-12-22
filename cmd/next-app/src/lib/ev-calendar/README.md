@@ -5,9 +5,9 @@ Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC e
 
 The [emergency calendar switch](../../../../../docs/operations/incident-response.md#emergency-controls) returns `paused` before new syncs, including forced refreshes. Transient map requests return no stops while paused. Map coordinates live only during the request. Recheck current trips after geocoding.
 
-A routed trip remains visible without an energy estimate when efficiency is unknown. Shared car changes reject in-flight plans. Active trips keep their saved distances and return times.
-Energy is recalculated from distance and current efficiency when available, preserving the estimated
-return share. Otherwise the previous estimate remains until the owner refreshes. Restoring an
+Routed trips and maps are independent of charge plans. Missing driving efficiency uses the crossover estimate (3.3 mi/kWh) for calculations only, including saved routes and baseline miles. The job stays unset until the owner supplies a value. Shared car changes reject in-flight plans. Active trips keep their saved distances and return times.
+Energy is recalculated from distance using the current or estimated efficiency, preserving the estimated
+return share. Restoring an
 excluded trip requires a fresh route. Only the editor’s feeds refresh immediately. Other owners replan on their next sync, even if their calendar provider has no new events.
 
 Suspending a home membership pauses that member’s feeds and excludes their trips from shared
@@ -56,7 +56,7 @@ injected dependencies:
    Home → events → Home. Two events chain (A → B) when the gap is under 90 minutes or shorter than driving home and back; otherwise
    A → Home → B. Events whose home round trip exceeds their calendar's driving limit are kept with
    `over_driving_limit`; unresolvable places with `location_not_found`. Wall kWh =
-   `(miles / efficiencyMiPerKwh) / chargingEfficiency` (null until the car has an efficiency).
+   `(miles / efficiencyMiPerKwh) / chargingEfficiency`.
    Maps lookups run up to 6 at a time across all days, and Home → stop legs go out as one batched
    `/v1/etas` call; `map-stops` shares one in-flight load per site and geocodes concurrently too.
 6. **Store & prune** (`ev-calendar-repo.ts`): in one transaction, folds finished trips' wall kWh (and

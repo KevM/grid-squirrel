@@ -33,11 +33,10 @@ extension DemoCalendar {
                 .time(includingFractionalSeconds: true)))
     }
 
-    /// Nil for a car without an efficiency, such as one added in the demo: its page keeps the plain estimate.
     private func plan(
         for car: LoadProfile, trips: [EvTripForecast], source: Date, now: Date
     ) -> EvVehicleChargePlan? {
-        guard let settings = car.carSettings, settings.efficiencyMiPerKwh != nil else { return nil }
+        guard let settings = car.carSettings else { return nil }
         let floor = settings.comfortFloorPct ?? CarLoadSettings.defaultComfortFloorPct
         let efficiency = settings.chargingEfficiency ?? CarLoadSettings.defaultChargingEfficiency
         let driving = trips.reduce(0) { $0 + ($1.estimatedWallKwh ?? 0) }

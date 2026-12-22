@@ -115,5 +115,16 @@ public struct ProfileDraft: Identifiable, Equatable, Sendable {
     /// Whether closing the editor now would lose something the person typed.
     /// A value edited and put back is not a change, so the editor stays one
     /// swipe away unless there is genuinely something to discard.
-    public func hasUnsavedChanges(from original: ProfileDraft) -> Bool { self != original }
+    public func hasUnsavedChanges(from original: ProfileDraft) -> Bool {
+        var comparable = self
+        comparable.carSettings?.clearEfficiencyOnEncode = original.carSettings?.clearEfficiencyOnEncode ?? false
+        return comparable != original
+    }
+}
+
+extension LoadProfile {
+    public var efficiencyPromptDraft: ProfileDraft? {
+        guard kind == .car, let carSettings, carSettings.efficiencyMiPerKwh == nil else { return nil }
+        return ProfileDraft(profile: self)
+    }
 }

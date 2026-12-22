@@ -8,15 +8,15 @@ extension LoadTimingView {
             comparison: pass.priced.plan == nil ? pass.priced.evaluation?.result.comparison : nil,
             plan: pass.priced.plan, planExpiry: coordinator.evForecastState.nextPlanExpiry(now: pass.now),
             now: pass.now)
-        let summary = tripSummary(pass)
+        let summary = tripSummary(for: pass.job, now: pass.now, hasPlan: pass.priced.plan != nil)
         let hasMap = summary.map(tripsHaveMap) ?? false
         return SmartShiftPage(supportingScrolls: !hasMap, onScrollOffsetChange: scrollOffsetChanged) {
             primary(pass, answer: answer)
         } wideLeading: {
             // In two columns the list and the other cards sit on the left and the map alone fills the right.
             if let summary, hasMap {
-                tripsList(summary, job: pass.job)
-                supportingCards(pass)
+                tripsList(summary)
+                supportingCards(pass, summary: summary)
             }
         } supporting: {
             supporting(pass, summary: summary, hasMap: hasMap)
@@ -118,69 +118,75 @@ extension LoadTimingView {
     }
 
     private func confirmCharge(_ candidate: EvDetectedChargeCandidate, _ prompt: EvDetectedChargePrompt) {
+        guard !confirmingCharge else { return }
+        confirmingCharge = true
         Task {
-            let confirmed = await coordinator.confirmDetectedEvCharge(
+            defer { confirmingCharge = false }
+            await coordinator.confirmDetectedEvCharge(
                 vehicleJobID: candidate.vehicleJobId, socPct: candidate.estimatedSocPct,
-                chargeEndedAt: prompt.chargeEndedAt)
-            if confirmed { await profileStore.refresh() }
+                chargeEndedAt: prompt.chargeEndedAt, profileStore: profileStore)
         }
     }
 
     // MARK: - Supporting
 
-    /// A car's trips when its server plan answers; otherwise the start times, then the one prompt that fits.
+    /// Routed trips remain available alongside an on-device answer.
     @ViewBuilder
     private func supporting(_ pass: SmartShiftPass, summary: EvTripSummary?, hasMap: Bool) -> some View {
         if let summary {
-            SmartShiftTripMap(
-                summary: summary, timeZoneID: tripsTimeZone, mapStops: coordinator.evMapStops, state: $tripMap,
-                onSeeAll: { openAllTrips() })
-        } else if let verdict = pass.verdict {
-            SmartShiftStartTimesSection(choices: verdict.choices, suggested: verdict.choices.first?.id ?? .recommended)
+            tripMapView(summary)
         }
         // With a map, two columns give the right side to it alone and these cards move to the left.
-        SmartShiftHiddenInTwoColumns(isHidden: hasMap) { supportingCards(pass) }
+        SmartShiftHiddenInTwoColumns(isHidden: hasMap) { supportingCards(pass, summary: summary) }
     }
 
     @ViewBuilder
-    private func supportingCards(_ pass: SmartShiftPass) -> some View {
+    private func supportingCards(_ pass: SmartShiftPass, summary: EvTripSummary?) -> some View {
+        carPrompt(pass.job)
+        if let verdict = pass.verdict {
+            SmartShiftStartTimesSection(choices: verdict.choices, suggested: verdict.choices.first?.id ?? .recommended)
+        }
         // A car with a calendar but an on-device answer still reaches its trips.
-        if pass.job.kind == .car, pass.priced.plan == nil, coordinator.evCalendarForecast?.hasCalendars == true {
+        if pass.job.kind == .car, summary == nil, coordinator.evCalendarForecast?.hasCalendars == true {
             SmartShiftSeeAllTripsCard { openAllTrips() }
         }
-        carPrompt(pass)
         SolarLocationInvitationCard(coordinator: coordinator)
     }
 
-    /// The car's next trips, once its server plan answers.
-    private func tripSummary(_ pass: SmartShiftPass) -> EvTripSummary? {
-        pass.priced.plan == nil ? nil : EvTripSummary(trips: coordinator.evTrips, jobID: pass.job.id, now: Date())
+    func tripSummary(for job: LoadProfile, now: Date, hasPlan: Bool) -> EvTripSummary? {
+        guard job.kind == .car, coordinator.evCalendarForecast?.hasCalendars == true else { return nil }
+        let summary = EvTripSummary(trips: coordinator.evTrips, jobID: job.id, now: now)
+        return summary.shouldShow(hasPlan: hasPlan) ? summary : nil
     }
 
     var tripsTimeZone: String { coordinator.evCalendarForecast?.timeZone ?? timeZone }
 
     /// Whether any shown trip has a stop in memory, which is what makes room for a map.
-    private func tripsHaveMap(_ summary: EvTripSummary) -> Bool {
+    func tripsHaveMap(_ summary: EvTripSummary) -> Bool {
         !SmartShiftTripFraming.stops(
             for: summary.next.map(\.stableKey), in: coordinator.evMapStops?.stops ?? []).isEmpty
     }
 
-    private func tripsList(_ summary: EvTripSummary, job: LoadProfile) -> some View {
+    func tripMapView(_ summary: EvTripSummary) -> some View {
+        SmartShiftTripMap(
+            summary: summary, timeZoneID: tripsTimeZone, mapStops: coordinator.evMapStops, state: $tripMap,
+            onSeeAll: { openAllTrips() })
+    }
+
+    func tripsList(_ summary: EvTripSummary) -> some View {
         SmartShiftTripsSection(
             summary: summary, timeZoneID: tripsTimeZone,
             selectedKey: tripMap.selection.pick(among: summary.next.map(\.stableKey)),
             onSelect: { tripMap.selection.tap($0.stableKey) }, onSeeAll: { openAllTrips() })
     }
 
-    /// An estimate for a car says why it isn't the plan: no efficiency set, or no calendar linked yet.
     @ViewBuilder
-    private func carPrompt(_ pass: SmartShiftPass) -> some View {
-        if pass.job.kind == .car, pass.priced.plan == nil, let forecast = coordinator.evCalendarForecast {
+    func carPrompt(_ job: LoadProfile) -> some View {
+        if job.kind == .car, let forecast = coordinator.evCalendarForecast {
             if !forecast.hasCalendars {
                 SmartShiftCalendarInvitation { isCalendarSettingsPresented = true }
-            } else if forecast.vehicles.first(where: { $0.vehicleJobId == pass.job.id })?.status
-                == "missing_efficiency" {
-                SmartShiftEfficiencyPrompt { openJobEditor() }
+            } else if let draft = job.efficiencyPromptDraft {
+                SmartShiftEfficiencyPrompt { openJobEditor(draft, efficiencyFirst: true) }
             }
         }
     }

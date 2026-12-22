@@ -181,10 +181,10 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
         vehicleJobID: String,
         socPct: Double,
         chargeEndedAt _: String
-    ) async throws -> EvCalendarForecast {
+    ) async throws -> EvChargeConfirmation {
         confirmCalls.append(ConfirmCall(siteID: siteID, vehicleJobID: vehicleJobID, socPct: socPct))
         if let failure { throw failure }
-        return EvCalendarForecast(
+        let updated = EvCalendarForecast(
             siteId: forecast.siteId,
             timeZone: forecast.timeZone,
             currencyCode: forecast.currencyCode,
@@ -195,6 +195,7 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
             billSummary: forecast.billSummary,
             generatedAt: forecast.generatedAt
         )
+        return EvChargeConfirmation(forecast: updated, jobs: [])
     }
 
     func dismissDetectedEvCharge(siteID _: String, chargeEndedAt _: String) async throws -> EvCalendarForecast {

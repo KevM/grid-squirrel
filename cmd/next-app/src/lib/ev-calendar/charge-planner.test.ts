@@ -238,7 +238,7 @@ describe('planVehicleCharges', () => {
         expect(plan.total10DayWallKwh).toBeGreaterThan(90);
     });
 
-    it('returns missing_efficiency when efficiencyMiPerKwh is unset', () => {
+    it('plans a charge for a saved distance-only route using the crossover estimate', () => {
         const now = new Date('2026-12-06T16:00:00Z');
         const soc: VehicleCurrentSoc = {
             socPct: 50,
@@ -249,7 +249,7 @@ describe('planVehicleCharges', () => {
         const plan = planVehicleCharges({
             car: makeCar({ efficiencyMiPerKwh: null }),
             estimatedSoc: soc,
-            trips: [],
+            trips: [{ ...makeTrip(1, '2026-12-07', 18, 0), distanceMiles: 99, estimatedWallKwh: null }],
             timing: makeTiming(now.toISOString()),
             context: null,
             intervals: null,
@@ -258,8 +258,8 @@ describe('planVehicleCharges', () => {
             timeZone: TZ,
         });
 
-        expect(plan.status).toBe('missing_efficiency');
-        expect(plan.charge1).toBeNull();
+        expect(plan.total10DayWallKwh).toBeCloseTo(33.3, 1);
+        expect(plan.charge1).not.toBeNull();
     });
 
     it('waits for intervening driving headroom before scheduling Charge 2 under flat rates', () => {

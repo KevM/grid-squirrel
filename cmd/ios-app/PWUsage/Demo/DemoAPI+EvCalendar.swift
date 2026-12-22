@@ -96,7 +96,9 @@ extension DemoAPI: EvCalendarAPI {
     /// The demo detects no charges, so there is never one to confirm or dismiss.
     func confirmDetectedEvCharge(
         siteID _: String, vehicleJobID _: String, socPct _: Double, chargeEndedAt _: String
-    ) async throws -> EvCalendarForecast { evForecast }
+    ) async throws -> EvChargeConfirmation {
+        EvChargeConfirmation(forecast: evForecast, jobs: demoJobs)
+    }
 
     func dismissDetectedEvCharge(siteID _: String, chargeEndedAt _: String) async throws -> EvCalendarForecast {
         evForecast

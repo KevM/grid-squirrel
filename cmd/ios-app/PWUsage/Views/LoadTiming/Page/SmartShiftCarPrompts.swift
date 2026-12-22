@@ -1,36 +1,21 @@
+import PWUsageCore
 import SwiftUI
 
-/// A car that has a calendar but no driving efficiency can't be planned from its trips, so the page falls
-/// back to the on-device estimate and asks for the one thing that fixes it.
 struct SmartShiftEfficiencyPrompt: View {
-    static let text = "Set driving efficiency so Smart Shift can plan around your trips."
-    static let buttonTitle = "Set Efficiency"
-
     let onOpenCarSettings: () -> Void
 
     var body: some View {
-        LoadTimingCard {
-            // The words sit beside the button only when they fit on a line with it; a longer sentence, at any
-            // text size, puts the button under it instead of squeezing the words into a sliver.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    Text(Self.text).font(.subheadline).foregroundStyle(.secondary)
-                    Spacer(minLength: 8)
-                    button
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(Self.text).font(.subheadline).foregroundStyle(.secondary)
-                    button
-                }
+        Button(action: onOpenCarSettings) {
+            LoadTimingCard {
+                let value = CarDrivingUnits.crossoverMiPerKwh.formatted(.number.precision(.fractionLength(1)))
+                Text("We estimate driving efficiency at \(value) mi/kWh.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Text("Set Driving Efficiency")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Color.emphasis)
             }
+            .contentShape(Rectangle())
         }
-    }
-
-    private var button: some View {
-        Button(Self.buttonTitle, action: onOpenCarSettings)
-            .font(.subheadline.weight(.semibold))
-            .buttonStyle(.bordered)
-            .frame(minHeight: 44)
+        .buttonStyle(.plain)
     }
 }
 

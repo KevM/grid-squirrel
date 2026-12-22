@@ -346,19 +346,25 @@ extension DashboardCoordinator {
     }
 
     @discardableResult
-    func confirmDetectedEvCharge(vehicleJobID: String, socPct: Double, chargeEndedAt: String) async -> Bool {
+    func confirmDetectedEvCharge(
+        vehicleJobID: String, socPct: Double, chargeEndedAt: String, profileStore: LoadProfileStore? = nil
+    ) async -> Bool {
         guard canRequestAccountData, let evCalendarAPI else { return false }
         let siteID = selectedSiteID
         let generation = siteGeneration
         do {
-            let forecast = try await evCalendarAPI.confirmDetectedEvCharge(
+            await profileStore?.waitUntilIdle()
+            guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData,
+                  profileStore == nil || profileStore?.siteID == siteID else { return false }
+            let confirmation = try await evCalendarAPI.confirmDetectedEvCharge(
                 siteID: siteID,
                 vehicleJobID: vehicleJobID,
                 socPct: socPct,
                 chargeEndedAt: chargeEndedAt
             )
             guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData else { return false }
-            await applyEvCalendarForecast(forecast, generation: generation)
+            profileStore?.applyConfirmedCharge(jobs: confirmation.jobs, siteID: siteID)
+            await applyEvCalendarForecast(confirmation.forecast, generation: generation)
             return true
         } catch {
             guard generation == siteGeneration, siteID == selectedSiteID else { return false }

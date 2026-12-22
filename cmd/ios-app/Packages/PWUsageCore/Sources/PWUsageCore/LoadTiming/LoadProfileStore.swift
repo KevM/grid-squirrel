@@ -99,6 +99,20 @@ public final class LoadProfileStore: ObservableObject {
         await refresh()
     }
 
+    /// A confirmation is a server write. Discard older reads and preserve any newer queued edits.
+    public func applyConfirmedCharge(jobs: [SiteJob], siteID: String) {
+        guard !isInvalidated, siteID == self.siteID, state.fetched(jobs) else { return }
+        latestFetch += 1
+        publishFetchedJobs(jobs)
+    }
+
+    private func publishFetchedJobs(_ jobs: [SiteJob]) {
+        cache.save(jobs, siteID: siteID, at: now())
+        lastSyncedAt = now()
+        loadState = .loaded
+        publish()
+    }
+
     public func refresh() async {
         guard !isInvalidated else { return }
         fetchesInFlight += 1
@@ -118,10 +132,7 @@ public final class LoadProfileStore: ObservableObject {
                 if loadState == .loading { await refresh() }
                 return
             }
-            cache.save(jobs, siteID: siteID, at: now())
-            lastSyncedAt = now()
-            loadState = .loaded
-            publish()
+            publishFetchedJobs(jobs)
         } catch is CancellationError {
             return
         } catch {

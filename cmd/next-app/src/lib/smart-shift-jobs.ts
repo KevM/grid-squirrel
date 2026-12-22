@@ -1,3 +1,4 @@
+import { CROSSOVER_MI_PER_KWH } from './ev-calendar/efficiency-units';
 import type {
     SmartShiftCarSettingsDTO,
     SmartShiftLoadProfileDTO,
@@ -448,13 +449,12 @@ export function carDrivingSettingsChanged(
     );
 }
 
-/** Grid/wall kWh to replace a drive: `(miles / mi-per-kWh) / charging efficiency`; null without an efficiency. */
+/** Grid/wall kWh to replace a drive: `(miles / mi-per-kWh) / charging efficiency`. */
 export function drivingWallKwh(
     distanceMiles: number,
     settings: Pick<ResolvedCarDrivingSettings, 'efficiencyMiPerKwh' | 'chargingEfficiency'>,
-): number | null {
-    if (!settings.efficiencyMiPerKwh || settings.efficiencyMiPerKwh <= 0) return null;
-    return distanceMiles / settings.efficiencyMiPerKwh / settings.chargingEfficiency;
+): number {
+    return distanceMiles / (settings.efficiencyMiPerKwh ?? CROSSOVER_MI_PER_KWH) / settings.chargingEfficiency;
 }
 
 export interface ValidatedJobFields {
