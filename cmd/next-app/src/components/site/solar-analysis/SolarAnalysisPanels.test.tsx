@@ -30,6 +30,25 @@ describe('SolarAnalysisPanels after the full history finishes', () => {
     vi.unstubAllGlobals();
   });
 
+  it('explains the detected layout without asking for setup again or hiding the analysis', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ snapshot: {
+      computedAt: finishedAt, currency: 'USD', savingsUnavailable: 'no_history',
+      solarHealth: {
+        source: 'detected',
+        findings: [{ id: 'shade', title: 'Autumn shading', detail: 'Lower output in autumn.', meetsMinimumEvidence: true }],
+        trend: { years: [{ year: 2026, factor: 1, clearDays: 18 }] },
+      },
+    } })));
+    const panel = render(<SolarAnalysisPanels siteId="site-1" timeZone="UTC" surface="solar" />);
+    await flush();
+
+    expect(panel.getByText(/your detected panel layout/i)).toBeTruthy();
+    expect(panel.getByText(/manually entered layout/i)).toBeTruthy();
+    expect(panel.queryByText(/add your panel layout/i)).toBeNull();
+    expect(panel.getByText('Autumn shading')).toBeTruthy();
+    expect(panel.getByText(/18 clear days/)).toBeTruthy();
+  });
+
   it('re-reads the results until they are newer than the finish', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(snapshotAt('2026-12-12T11:00:00.000Z'))
