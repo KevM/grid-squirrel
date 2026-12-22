@@ -42,7 +42,7 @@ export interface DateDraft {
 
 export const EMPTY_DATES: DateDraft = { start: '', endChoice: 'unset', endDate: '' };
 
-function isCalendarDate(value: string): boolean {
+export function isCalendarDate(value: string): boolean {
   if (!ISO_DATE_RE.test(value)) return false;
   const [y, m, d] = value.split('-').map(Number);
   const check = new Date(Date.UTC(y, m - 1, d));
