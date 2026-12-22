@@ -179,6 +179,7 @@ extension DashboardCoordinator {
             historySync?.cancel()
         }
         launchSiteCheckHasFailed = true
+        settleOfflineReadings(at: now())
         refreshSettled = true
         // No bill and none coming: the screen says so rather than staying gray.
         if bill.response == nil { bill.isUnavailable = true }

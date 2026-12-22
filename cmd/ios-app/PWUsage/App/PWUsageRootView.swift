@@ -85,15 +85,6 @@ struct PWUsageRootView: View {
                     }
                 } else {
                     AppTabView(model: model, coordinator: coordinator, site: site)
-                        .safeAreaInset(edge: .top) {
-                            if !model.isDemo, !model.sessionVerified {
-                                if let date = model.cachedUpdate {
-                                    Text("Saved readings · Updated \(date.formatted())").font(.caption)
-                                } else {
-                                    Text("Saved readings · Update time unavailable").font(.caption)
-                                }
-                            }
-                        }
                         .environment(\.reconnectTesla,
                                      TeslaReconnectAction(owner: model) { await model.reconnectTesla() })
                 }
