@@ -27,7 +27,8 @@ struct BatteryHoldSheet: View {
     }
 
     private var lookup: Lookup? {
-        guard showingSetup, scenePhase == .active, coordinator.canRequestAccountData,
+        // Restore publishes idle setup before reconciliation finishes. Start polling only once it settles.
+        guard coordinator.batteryHold.canReadSetupReserve, scenePhase == .active, coordinator.canRequestAccountData,
               !coordinator.requiresTeslaReconnect, coordinator.selectedSiteID == site.id else { return nil }
         return Lookup(generation: coordinator.siteGeneration, request: lookupID)
     }
@@ -228,11 +229,9 @@ struct BatteryHoldSheet: View {
             return
         }
         while !Task.isCancelled, lookup == request {
-            if !coordinator.batteryHold.isSubmitting {
-                let result = await coordinator.readSetupReserve(siteID: site.id)
-                guard !Task.isCancelled, lookup == request else { return }
-                reserve.record(result, generation: request.generation)
-            }
+            let result = await coordinator.readSetupReserve(siteID: site.id)
+            guard !Task.isCancelled, lookup == request else { return }
+            reserve.record(result, generation: request.generation)
             do { try await Task.sleep(for: .seconds(90)) } catch { return }
         }
     }
