@@ -1,4 +1,5 @@
 import Combine
+import Network
 import PWUsageCore
 import SwiftUI
 
@@ -26,6 +27,15 @@ struct PWUsageRootView: View {
             configureWindowSizeRestrictions()
             model.scenePhaseChanged(isActive: scenePhase == .active)
             await model.bootstrap()
+        }
+        .task {
+            guard !model.isDemo else { return }
+            let monitor = NWPathMonitor()
+            defer { monitor.cancel() }
+            for await path in monitor {
+                guard !Task.isCancelled else { return }
+                model.networkPathChanged(available: path.status == .satisfied)
+            }
         }
         .task(id: model.offlineAccess?.id) { await model.watchAccess() }
         .task(id: navigationInbox.request?.id) {
