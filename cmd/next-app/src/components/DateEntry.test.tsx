@@ -134,3 +134,40 @@ it('revalidates a billing end date after correcting only the start', () => {
     fireEvent.click(screen.getByText('Apply'));
     expect(push).toHaveBeenCalledExactlyOnceWith('/site/home/usage?start=2026-03-01&end=2026-03-05');
 });
+
+it.each(['text', 'calendar'])('allows an optional blank after a rejected %s date', async mode => {
+    const solar = { installDate: '2024-10-15', price: 0.02, incentives: 0, taxCreditPercent: null };
+    const request = vi.fn().mockResolvedValueOnce(Response.json({ systemCosts: { solar, powerwall: null } }))
+        .mockResolvedValueOnce(Response.json({}));
+    vi.stubGlobal('fetch', request);
+    render(<SystemCostsEditor siteId="home" timeZone="America/Chicago" />);
+    fireEvent.click(screen.getByText('Edit System Costs'));
+    const button = await screen.findByRole('button', { name: 'Choose solar install date' });
+    if (mode === 'text') enter(screen.getAllByLabelText('Install date')[0], '02/30');
+    fireEvent.click(button);
+    const picker = screen.getByLabelText<HTMLInputElement>('Choose solar install date');
+    if (mode === 'calendar') {
+        enter(picker, '1999-12-31');
+        expect(picker.checkValidity()).toBe(false);
+        enter(picker, '');
+    }
+    expect(picker.value).toBe('');
+    expect(picker.checkValidity()).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByText('Save System Costs'));
+    await screen.findByText(/System Costs saved/);
+    expect(JSON.parse(request.mock.calls[1][1].body).solar.installDate).toBeNull();
+});
+
+it('drops an invalid History edit when switching to the selected calendar day', () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    render(<LoadAnalysisClientPage siteId="home" siteName="Home" siteTimezone="America/Chicago"
+        earliestDate="2025-01-01" displayMode="SITE" installed="2025-01-01" historyAccess={null} />);
+    enter(screen.getByRole('textbox', { name: 'Date' }), '2/30');
+    expect(screen.getByRole('alert')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open calendar' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Type Date' }));
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Date' }).value).toBe('12/31/2026');
+    expect(push).not.toHaveBeenCalled();
+});

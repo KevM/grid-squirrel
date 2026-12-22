@@ -157,7 +157,16 @@ export function DateField({ id, label, value, year, required, min, max, hintId, 
             </svg>
           </Button>
         ) : (
-          <Button type="button" variant="outline" appearance="glyph" className="shrink-0" aria-label={displayLabel ? "Open calendar" : label} title="Calendar" onClick={() => setShowNative(true)}>
+          <Button type="button" appearance="glyph" className="shrink-0"
+            aria-label={displayLabel ? 'Open calendar' : label} title="Calendar"
+            onClick={() => {
+              // The calendar starts from the committed value, including an optional
+              // blank. An abandoned text error must not invalidate that value.
+              setDraft(null);
+              setInvalid(false);
+              setShowNative(true);
+            }}
+          >
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <rect x="3" y="5" width="18" height="16" rx="2" />
               <path d="M3 10h18M8 3v4m8-4v4" />
