@@ -100,6 +100,86 @@ struct EvCalendarLocationTests {
         #expect(api.forcedSyncCount == 0)
     }
 
+    @Test("A distance reversal waits for the previous write even when the original value is still displayed")
+    func reverseDistanceDuringSave() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let model = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
+            .makeModel(generation: coordinator.siteGeneration)
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        api.settings.subscriptions = [sub]
+        await model.load()
+        api.settings.holdsNextUpdate = true
+        defer { api.settings.releaseHeldUpdate() }
+        var edit = EvCalendarFields(sub)
+        edit.maxRoundTripMiles += 10
+        let first = Task { await model.finishEditing(sub.id, fields: edit) }
+        try await eventually { api.settings.heldUpdate != nil }
+        var draftRead = false
+        let undo = Task {
+            await model.saveDistanceAfterPause(sub.id, miles: 400) {
+                draftRead = true
+                return EvCalendarFields(sub)
+            }
+        }
+        try await eventually { draftRead }
+        api.settings.releaseHeldUpdate()
+        _ = await first.value
+        _ = await undo.value
+        #expect(api.settings.subscriptions.first?.maxRoundTripMiles == 400)
+        #expect(coordinator.evTripsAreKnown)
+    }
+
+    @Test("Distance changes during Sync Now wait for sync and reload trips")
+    func distanceDuringSync() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let model = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
+            .makeModel(generation: coordinator.siteGeneration)
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        api.settings.subscriptions = [sub]
+        await model.load()
+        api.holdTrips = true
+        defer { api.releaseTrips() }
+        let sync = Task { await model.syncNow() }
+        try await eventually { api.tripsArePending }
+        var edit = EvCalendarFields(sub)
+        edit.maxRoundTripMiles += 10
+        let save = Task { await model.saveDistanceAfterPause(sub.id, miles: 410) { edit } }
+        try await eventually { coordinator.isUpdatingTrips }
+        api.holdTrips = false
+        api.releaseTrips()
+        await sync.value
+        _ = await save.value
+        #expect(api.settings.subscriptions.first?.maxRoundTripMiles == 410)
+        #expect(api.tripsFetchCount == 2)
+        #expect(model.errorMessage == nil)
+    }
+
+    @Test("A trip reload failure after narrowing the filter clears obsolete trips until retry")
+    func failedTripReloadAfterEdit() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let model = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
+            .makeModel(generation: coordinator.siteGeneration)
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        api.settings.subscriptions = [sub]
+        await model.load()
+        api.trips = [EvPlanFixtures.trip("excluded")]
+        await coordinator.refreshEvCalendarForecast()
+        await coordinator.refreshEvTripsIfNeeded(force: false)
+        #expect(coordinator.evTrips.count == 1)
+        api.tripsFailure = URLError(.notConnectedToInternet)
+        var edit = EvCalendarFields(sub)
+        edit.maxRoundTripMiles -= 10
+        await model.finishEditing(sub.id, fields: edit)
+        #expect(coordinator.evTrips.isEmpty)
+        #expect(coordinator.evForecastRefreshFailed)
+        #expect(!coordinator.isUpdatingTrips)
+        api.tripsFailure = nil
+        api.trips = []
+        await model.syncNow()
+        #expect(coordinator.evTripsAreKnown)
+        #expect(!coordinator.evForecastRefreshFailed)
+    }
+
     @Test("A failed filter save clears the shared trip progress")
     func failedFilterSaveClearsProgress() async throws {
         let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))

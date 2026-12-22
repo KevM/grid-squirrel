@@ -40,7 +40,7 @@ struct EvCalendarEditView: View {
                     .onChange(of: binding.wrappedValue.taggedOnly) { _, _ in Task { await save() } }
                 EvCalendarRoundTripStepper(miles: binding.maxRoundTripMiles)
                     .task(id: binding.wrappedValue.maxRoundTripMiles) {
-                        await saveDistanceAfterPause(subscription)
+                        await saveDistanceAfterPause()
                     }
             }
             if let errorMessage = errorMessage ?? model.errorMessage {
@@ -128,12 +128,12 @@ struct EvCalendarEditView: View {
         }
     }
 
-    // Each write syncs the calendar on the server. Group repeated taps into one save.
-    private func saveDistanceAfterPause(_ subscription: EvCalendarSubscription) async {
-        guard let miles = fields?.maxRoundTripMiles, miles != subscription.maxRoundTripMiles else { return }
-        do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
-        guard !Task.isCancelled, !isRemoved, !model.isSyncing, fields?.maxRoundTripMiles == miles else { return }
-        errorMessage = await model.finishEditing(subscriptionID, fields: fields)
+    private func saveDistanceAfterPause() async {
+        guard let miles = fields?.maxRoundTripMiles else { return }
+        let result = await model.saveDistanceAfterPause(subscriptionID, miles: miles) {
+            isRemoved ? nil : fields
+        }
+        if !Task.isCancelled { errorMessage = result }
     }
 
     private func save() async {

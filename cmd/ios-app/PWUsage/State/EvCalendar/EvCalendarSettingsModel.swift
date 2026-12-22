@@ -45,6 +45,7 @@ final class EvCalendarSettingsModel {
     private(set) var ignoredLocations: [EvIgnoredLocation] = []
     private(set) var errorMessage: String?
     private(set) var isSyncing = false
+    private var syncWaiters: [CheckedContinuation<Void, Never>] = []
 
     var showsEmptyState: Bool { phase == .loaded && subscriptions.isEmpty }
 
@@ -108,7 +109,11 @@ final class EvCalendarSettingsModel {
     func syncNow(saving edit: (id: String, fields: EvCalendarFields)? = nil) async {
         guard canSync, !isSyncing, !Task.isCancelled else { return }
         isSyncing = true
-        defer { isSyncing = false }
+        defer {
+            isSyncing = false
+            for waiter in syncWaiters { waiter.resume() }
+            syncWaiters.removeAll()
+        }
         errorMessage = nil
         if let edit {
             guard await update(edit.id, to: edit.fields) == nil else { return }
@@ -184,6 +189,14 @@ final class EvCalendarSettingsModel {
         }
     }
 
+    /// Read the latest draft after the pause. Only the serialized save can compare it with
+    /// the server value after earlier writes finish, including a quick change back.
+    func saveDistanceAfterPause(_ id: String, miles: Double, draft: () -> EvCalendarFields?) async -> String? {
+        do { try await Task.sleep(for: .milliseconds(600)) } catch { return nil }
+        guard !Task.isCancelled, let fields = draft(), fields.maxRoundTripMiles == miles else { return nil }
+        return await finishEditing(id, fields: fields)
+    }
+
     /// Both the stepper and a quick tab switch flush the latest draft. Once queued, the refresh
     /// must survive the editor disappearing or another tap cancelling the debounce task.
     @discardableResult
@@ -195,6 +208,10 @@ final class EvCalendarSettingsModel {
             let showProgress = isCurrent() && (changed || savedSinceLastRefresh)
             if showProgress { tripProgress(true) }
             defer { if showProgress { tripProgress(false) } }
+            // Let Sync Now finish reloading subscriptions before comparing or writing the draft.
+            if isSyncing {
+                await withCheckedContinuation { syncWaiters.append($0) }
+            }
             let error: String? = if let fields { await update(id, to: fields) } else { nil }
             await endEditing()
             return error

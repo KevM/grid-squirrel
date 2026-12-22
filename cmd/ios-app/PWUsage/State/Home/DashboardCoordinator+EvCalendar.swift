@@ -212,11 +212,14 @@ extension DashboardCoordinator {
     func refreshAfterCalendarEdit() async {
         let siteID = selectedSiteID
         let generation = siteGeneration
-        evTripsRequest.reset()
-        evTripsLoadedFor = nil
+        dropEvTrips()
         guard await refreshEvCalendarForecast(bypassCooldown: true),
-              canApplyEvAnswer(siteID: siteID, generation: generation) else { return }
+              canApplyEvAnswer(siteID: siteID, generation: generation),
+              !evForecastRefreshFailed, loadedEvForecast?.hasCalendars == true else { return }
+        let request = evCalendarRequestToken
         await refreshEvTripsIfNeeded(force: false)
+        if request == evCalendarRequestToken, canApplyEvAnswer(siteID: siteID, generation: generation),
+           !evTripsAreKnown { evForecastRefreshFailed = true }
     }
 
     /// Settings and Home Location need trips even when Smart Shift isn't on screen.
