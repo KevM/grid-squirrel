@@ -21,6 +21,7 @@ interface HomeLocationPickerProps {
   disabled?: boolean;
   /** When provided, selection is deferred to the parent form instead of calling the API immediately. */
   onSelectPending?: (location: SelectedLocationValue | null) => void;
+  onSavingChange?: (saving: boolean) => void;
   onSaved?: (data: unknown) => void;
 }
 
@@ -36,13 +37,18 @@ export function HomeLocationPicker({
   locationSource,
   disabled = false,
   onSelectPending,
+  onSavingChange,
   onSaved,
 }: HomeLocationPickerProps) {
   const [query, setQuery] = useState('');
   const [lastSearchedQuery, setLastSearchedQuery] = useState<string | null>(null);
   const [results, setResults] = useState<LocationSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [saving, setLocalSaving] = useState(false);
+  const setSaving = (value: boolean) => {
+    setLocalSaving(value);
+    onSavingChange?.(value);
+  };
   const [error, setError] = useState<string | null>(null);
   const [pendingLabel, setPendingLabel] = useState<string | null>(null);
 
