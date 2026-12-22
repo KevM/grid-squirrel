@@ -10,6 +10,11 @@ public struct EvTripSummary: Equatable, Sendable {
     public let plannedCount: Int
     public let unlocatedCount: Int
 
+    /// A plan can explain an empty list. Without one, keep the map and list for routed trips.
+    public func shouldShow(hasPlan: Bool) -> Bool {
+        hasPlan || !next.isEmpty
+    }
+
     public init(trips: [EvSavedTrip], jobID: String, now: Date) {
         let upcoming: [(trip: EvSavedTrip, start: Date)] = trips.compactMap { trip in
             guard trip.vehicleJobID == jobID, !trip.excluded,

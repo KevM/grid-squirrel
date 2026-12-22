@@ -1019,7 +1019,9 @@ describe('SmartShiftView revalidation via SiteStore', () => {
       ],
     };
 
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({ forecast: refreshedForecast }));
+    const fetchMock = vi.fn(async (url: string) => Response.json(
+      url.endsWith('/trips') ? { trips: [] } : { forecast: refreshedForecast },
+    ));
     vi.stubGlobal('fetch', fetchMock);
 
     render(
@@ -1040,7 +1042,7 @@ describe('SmartShiftView revalidation via SiteStore', () => {
       );
       expect(screen.getByText(/Enough charge for the next 10 days/i)).toBeTruthy();
     });
-    // Refreshed response has syncPending cleared so no second fetch loops.
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // Trips reload independently. Clearing syncPending must stop forecast polling.
+    expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/forecast')).length).toBe(1);
   });
 });

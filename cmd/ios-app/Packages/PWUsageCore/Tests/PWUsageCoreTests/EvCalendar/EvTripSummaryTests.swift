@@ -28,6 +28,16 @@ struct EvTripSummaryTests {
         #expect(summary.plannedCount == 1)
     }
 
+    @Test("A saved route shows without a plan only for its own car")
+    func savedRouteWithoutPlan() {
+        let trip = saved("route", start: "2026-12-11T09:00:00Z", end: "2026-12-11T10:00:00Z")
+        let selected = EvTripSummary(trips: [trip], jobID: "car-1", now: now)
+        let other = EvTripSummary(trips: [trip], jobID: "car-2", now: now)
+        #expect(selected.shouldShow(hasPlan: false))
+        #expect(!other.shouldShow(hasPlan: false))
+        #expect(other.shouldShow(hasPlan: true))
+    }
+
     @Test("a trip under way still counts")
     func underWay() {
         let trip = saved("a", start: "2026-12-10T11:00:00Z", end: "2026-12-10T13:00:00Z")

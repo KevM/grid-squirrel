@@ -1,3 +1,4 @@
+import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
 import { energyToAveragePower } from '../energy-utils';
 import { resolveCarDrivingSettings, snapCarCharge, type SiteLoadProfile } from '../smart-shift-jobs';
 import type { VehicleCurrentSoc, VehicleSocSnapshot } from './vehicle-soc-repo';
@@ -227,8 +228,6 @@ export function detectCompletedEvCharge(params: {
         if (
             rawSnapshot
             && driving.dailyBaselineMiles > 0
-            && driving.efficiencyMiPerKwh !== null
-            && driving.efficiencyMiPerKwh > 0
             && settings.capacityKwh > 0
         ) {
             const recordedMs = Date.parse(rawSnapshot.recordedAt);
@@ -236,7 +235,7 @@ export function detectCompletedEvCharge(params: {
                 ? (params.now.getTime() - recordedMs) / (24 * 60 * 60 * 1000)
                 : 0;
             if (elapsedDays > 0) {
-                const baselineDropPct = (((driving.dailyBaselineMiles * elapsedDays) / driving.efficiencyMiPerKwh) / settings.capacityKwh) * 100;
+                const baselineDropPct = (((driving.dailyBaselineMiles * elapsedDays) / (driving.efficiencyMiPerKwh ?? CROSSOVER_MI_PER_KWH)) / settings.capacityKwh) * 100;
                 unclampedCurrentSoc = rawBaseSoc - baselineDropPct;
             }
         }

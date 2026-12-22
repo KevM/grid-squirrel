@@ -152,7 +152,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         const trips = await repo.listTripForecasts('s1', undefined, now);
         expect(trips.length).toBe(1);
         expect(trips[0].distanceMiles).toBe(12.5);
-        expect(trips[0].estimatedWallKwh).toBeNull();
+        expect(trips[0].estimatedWallKwh).toBeCloseTo(12.5 / 3.3 / 0.9, 2);
         await repo.invalidateCarForecasts('s1', now);
         expect((await repo.listTripForecasts('s1', undefined, now)).length).toBe(1);
     });

@@ -40,30 +40,35 @@ struct CarDrivingForecastSection: View {
         }
     }
 
+    // Formatting a preset or switching units must not round the saved value.
+    private var efficiencyBinding: Binding<String> {
+        Binding(get: { efficiencyText }, set: { raw in
+            efficiencyText = raw
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                if settings.efficiencyMiPerKwh != nil {
+                    settings.clearEfficiencyOnEncode = true
+                }
+                settings.efficiencyMiPerKwh = nil
+                return
+            }
+            if let numeric = Self.parseDecimal(trimmed, locale: locale),
+               let miPerKwh = CarDrivingUnits.toMiPerKwh(numeric, unit: unit) {
+                settings.efficiencyMiPerKwh = miPerKwh
+                settings.clearEfficiencyOnEncode = false
+            }
+        })
+    }
+
     private var efficiencyRow: some View {
         HStack {
             Text("Driving efficiency")
             Spacer(minLength: 8)
-            TextField("Optional", text: $efficiencyText)
+            TextField("Optional", text: efficiencyBinding)
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
                 .monospacedDigit()
                 .frame(maxWidth: 96)
-                .onChange(of: efficiencyText) { _, raw in
-                    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if trimmed.isEmpty {
-                        if settings.efficiencyMiPerKwh != nil {
-                            settings.clearEfficiencyOnEncode = true
-                        }
-                        settings.efficiencyMiPerKwh = nil
-                        return
-                    }
-                    if let numeric = Self.parseDecimal(trimmed, locale: locale),
-                       let miPerKwh = CarDrivingUnits.toMiPerKwh(numeric, unit: unit) {
-                        settings.efficiencyMiPerKwh = miPerKwh
-                        settings.clearEfficiencyOnEncode = false
-                    }
-                }
             Text(unit.shortLabel).foregroundStyle(.secondary)
         }
     }

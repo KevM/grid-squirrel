@@ -92,8 +92,8 @@ describe('chainDailyTrips', () => {
             ['ioniq', 'At G', 6, false, null],
             ['m3', 'At B', 30, false, null],
         ]);
-        // No efficiency set on m3 yet: distance but no kWh.
-        expect(planned[2].estimatedWallKwh).toBeNull();
+        expect(planned[2].estimatedWallKwh).toBeCloseTo(30 / 3.3 / 0.9, 2);
+        expect(planned[2].returnWallKwh).toBeCloseTo(15 / 3.3 / 0.9, 2);
     });
 
     it('skips over-limit and unresolvable trips and keeps excluded ones out of the chain', async () => {

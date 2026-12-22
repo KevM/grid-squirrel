@@ -90,11 +90,12 @@ extension LoadTimingView {
 
     // MARK: - Edit a job
 
-    func openJobEditor() {
+    func openJobEditor(efficiencyFirst: Bool = false) {
         guard let job = selectedProfile else {
             isProfileSheetPresented = true
             return
         }
+        editingEfficiency = efficiencyFirst
         jobEditorError = nil
         editingJobDraft = ProfileDraft(profile: job)
     }
@@ -103,7 +104,7 @@ extension LoadTimingView {
         ProfileEditorSheet(
             draft: draft.applyingCalendarDefault(among: profileStore.profiles),
             isSaving: false,
-            errorMessage: $jobEditorError,
+            errorMessage: $jobEditorError, efficiencyFirst: editingEfficiency,
             onCancel: { editingJobDraft = nil },
             onSave: saveJobDraft
         )

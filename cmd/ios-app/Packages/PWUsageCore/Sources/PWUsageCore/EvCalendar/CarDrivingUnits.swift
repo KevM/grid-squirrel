@@ -44,9 +44,11 @@ public enum CarDrivingUnits {
     public static let minimumMiPerKwh = 0.5
     public static let maximumMiPerKwh = 10.0
 
+    public static let crossoverMiPerKwh = 3.3
+
     public static let presets: [EfficiencyPreset] = [
         EfficiencyPreset(id: "sedan", label: "Sedan", efficiencyMiPerKwh: 3.8),
-        EfficiencyPreset(id: "crossover", label: "Crossover", efficiencyMiPerKwh: 3.3),
+        EfficiencyPreset(id: "crossover", label: "Crossover", efficiencyMiPerKwh: crossoverMiPerKwh),
         EfficiencyPreset(id: "suv_truck", label: "SUV / Truck", efficiencyMiPerKwh: 2.3)
     ]
 

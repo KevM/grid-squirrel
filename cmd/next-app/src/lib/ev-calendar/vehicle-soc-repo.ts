@@ -1,3 +1,4 @@
+import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
 import type { Pool, PoolClient } from 'pg';
 import { pool as defaultPool } from '../db';
 import { resolveCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
@@ -119,11 +120,9 @@ export function resolveVehicleCurrentSoc(
     if (
         elapsedDays > 0
         && driving.dailyBaselineMiles > 0
-        && driving.efficiencyMiPerKwh !== null
-        && driving.efficiencyMiPerKwh > 0
         && capacityKwh > 0
     ) {
-        const baselineBatteryKwh = (driving.dailyBaselineMiles * elapsedDays) / driving.efficiencyMiPerKwh;
+        const baselineBatteryKwh = (driving.dailyBaselineMiles * elapsedDays) / (driving.efficiencyMiPerKwh ?? CROSSOVER_MI_PER_KWH);
         const dropPct = (baselineBatteryKwh / capacityKwh) * 100;
         if (dropPct >= 0.1) {
             const nextUnclamped = round(rawBase - dropPct, 2);

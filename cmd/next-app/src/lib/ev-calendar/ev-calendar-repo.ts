@@ -1,3 +1,4 @@
+import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { pool as defaultPool } from '../db';
@@ -162,6 +163,7 @@ interface RawSubscriptionRow {
 }
 
 interface RawTripRow {
+    driving_settings?: Parameters<typeof resolveCarDrivingSettings>[0] | null;
     id: string | number;
     subscription_id: string;
     vehicle_job_id: string;
@@ -201,6 +203,13 @@ function mapSubscription(row: RawSubscriptionRow): CalendarSubscription {
 }
 
 function mapTrip(row: RawTripRow): TripForecast {
+    // Older routed trips may predate energy estimates. Never expose car settings on a trip.
+    const miles = numberOrNull(row.distance_miles);
+    const energy = numberOrNull(row.estimated_wall_kwh) ?? (
+        miles !== null && !row.excluded && !row.skip_reason && row.driving_settings
+            ? roundTwo(drivingWallKwh(miles, resolveCarDrivingSettings(row.driving_settings)))
+            : null
+    );
     return {
         id: Number(row.id),
         subscriptionId: row.subscription_id,
@@ -212,8 +221,8 @@ function mapTrip(row: RawTripRow): TripForecast {
         departAt: iso(row.depart_at),
         returnAt: iso(row.return_at),
         displayTitle: row.display_title,
-        distanceMiles: numberOrNull(row.distance_miles),
-        estimatedWallKwh: numberOrNull(row.estimated_wall_kwh),
+        distanceMiles: miles,
+        estimatedWallKwh: energy,
         returnWallKwh: row.return_wall_kwh === undefined ? null : numberOrNull(row.return_wall_kwh),
         chainedFromPrevious: row.chained_from_previous,
         chainOverride: row.chain_override ?? null,
@@ -241,7 +250,11 @@ function validateMaxRoundTrip(value: unknown): number {
 const SUBSCRIPTION_COLUMNS = `id, site_id, label, url_host, encrypted_url, tagged_only, max_round_trip_miles,
     etag, last_modified, last_fetched_at, last_parsed_at, last_status, created_at, updated_at`;
 const TRIP_COLUMNS = `id, subscription_id, vehicle_job_id, event_uid_hash, to_char(trip_date, 'YYYY-MM-DD') AS trip_date,
-    start_at, end_at, depart_at, return_at, display_title, distance_miles, estimated_wall_kwh, return_wall_kwh, chained_from_previous, chain_override, excluded, skip_reason`;
+    start_at, end_at, depart_at, return_at, display_title, distance_miles, estimated_wall_kwh, return_wall_kwh, chained_from_previous, chain_override, excluded, skip_reason,
+    CASE WHEN estimated_wall_kwh IS NULL THEN (
+        SELECT j.car_settings FROM "SiteLoadProfile" j
+        WHERE j.site_id = "SiteCalendarTripForecast".site_id AND j.id = vehicle_job_id AND j.kind = 'car'
+    ) END AS driving_settings`;
 const MS_PER_DAY = 86_400_000;
 const roundTwo = (value: number) => Math.round(value * 100) / 100;
 
@@ -330,11 +343,9 @@ export function computeFinishedDriveDeductions(params: {
         const elapsedDays = Math.max(0, (nowMs - anchorMs) / MS_PER_DAY);
         const canDriftBaseline =
             car.driving.dailyBaselineMiles > 0
-            && car.driving.efficiencyMiPerKwh !== null
-            && car.driving.efficiencyMiPerKwh > 0
             && elapsedDays > 0;
         const baselineBatteryKwh = canDriftBaseline
-            ? (car.driving.dailyBaselineMiles * elapsedDays) / car.driving.efficiencyMiPerKwh!
+            ? (car.driving.dailyBaselineMiles * elapsedDays) / (car.driving.efficiencyMiPerKwh ?? CROSSOVER_MI_PER_KWH)
             : 0;
 
         const totalBatteryKwh = tripBatteryKwh + baselineBatteryKwh;
@@ -530,7 +541,7 @@ export class EvCalendarRepo {
             );
             for (const car of cars.rows) {
                 const perMile = drivingWallKwh(1, resolveCarDrivingSettings(car.car_settings));
-                if (perMile === null || !Number.isFinite(perMile)) continue;
+                if (!Number.isFinite(perMile)) continue;
                 // Only total distance is cached. Preserve the prior return leg's share.
                 await client.query(`UPDATE "SiteCalendarTripForecast"
                     SET estimated_wall_kwh = round((distance_miles * $4::float8)::numeric, 2),
@@ -852,6 +863,7 @@ export class EvCalendarRepo {
             vehicle_job_id: string;
             start_at: Date;
             end_at: Date;
+            distance_miles: number | string | null;
             estimated_wall_kwh: number | string | null;
             return_wall_kwh: number | string | null;
             excluded: boolean;
@@ -860,9 +872,9 @@ export class EvCalendarRepo {
             `SELECT event_uid_hash, vehicle_job_id,
                     start_at,
                     end_at,
-                    estimated_wall_kwh, return_wall_kwh, excluded, skip_reason
+                    distance_miles, estimated_wall_kwh, return_wall_kwh, excluded, skip_reason
              FROM "SiteCalendarTripForecast"
-             WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND estimated_wall_kwh IS NOT NULL`,
+             WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND (estimated_wall_kwh IS NOT NULL OR distance_miles IS NOT NULL)`,
             [siteId, now],
         );
 
@@ -953,12 +965,17 @@ export class EvCalendarRepo {
                 ]),
             );
 
+            const drivingByJob = new Map(cars.map(car => [car.jobId, car.driving]));
             const cachedFinished: FinishedTripForDeduction[] = finishedRes.rows.map(row => ({
                 eventUidHash: row.event_uid_hash,
                 vehicleJobId: row.vehicle_job_id,
                 startAt: row.start_at,
                 endAt: row.end_at,
-                estimatedWallKwh: numberOrNull(row.estimated_wall_kwh),
+                estimatedWallKwh: numberOrNull(row.estimated_wall_kwh) ?? (
+                    row.distance_miles != null && drivingByJob.has(row.vehicle_job_id)
+                        ? roundTwo(drivingWallKwh(Number(row.distance_miles), drivingByJob.get(row.vehicle_job_id)!))
+                        : null
+                ),
                 returnWallKwh: numberOrNull(row.return_wall_kwh),
                 excluded: row.excluded,
                 skipReason: row.skip_reason,

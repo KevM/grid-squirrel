@@ -173,7 +173,7 @@ describe('detectCompletedEvCharge', () => {
         expect(detected?.candidates.map(c => c.vehicleJobId)).toEqual(['model-y']);
     });
 
-    it('applies detected charge energy before clamping the drifted battery trajectory', () => {
+    it.each<[number | null, number]>([[3, 90], [null, 99]])('applies baseline drift before clamping with efficiency %s', (efficiency, miles) => {
         const watts = [
             ...Array(12).fill(500),
             ...Array(36).fill(10500), // 10 kW delta * 3h = 30 wall kWh -> 27 battery kWh (+45% on 60 kWh)
@@ -187,9 +187,9 @@ describe('detectCompletedEvCharge', () => {
                 initialStateOfCharge: 20,
                 targetStateOfCharge: 80,
                 chargingLevel: 'level2',
-                efficiencyMiPerKwh: 3,
+                efficiencyMiPerKwh: efficiency,
                 chargingEfficiency: 0.9,
-                dailyBaselineMiles: 90, // 30 kWh/day = -50% over 24h
+                dailyBaselineMiles: miles, // 30 kWh/day = -50% over 24h
             },
         };
         const detected = detectCompletedEvCharge({

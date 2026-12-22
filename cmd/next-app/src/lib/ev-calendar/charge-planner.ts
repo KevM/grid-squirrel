@@ -1,6 +1,7 @@
+import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
 import { Temporal } from '@js-temporal/polyfill';
 import { formatTouName } from '../format-utils';
-import { resolveCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
+import { drivingWallKwh, resolveCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
 import type {
     SmartShiftLoadTimingDTO,
     SmartShiftPlanningContextDTO,
@@ -257,7 +258,7 @@ function buildDailyDemands(params: {
     const nowSec = Math.floor(nowMs / 1000);
     const confirmedMs = params.confirmedAnchorMs ?? Number.NaN;
     const effectiveTripWallKwh = (trip: TripForecast): number => {
-        const wallKwh = trip.estimatedWallKwh ?? 0;
+        const wallKwh = trip.estimatedWallKwh ?? drivingWallKwh(trip.distanceMiles ?? 0, params);
         const eventStartMs = Date.parse(trip.startAt);
         const isMidTripCorrection =
             Number.isFinite(confirmedMs)
@@ -280,7 +281,7 @@ function buildDailyDemands(params: {
     const activeTripsByDate = new Map<string, TripForecast[]>();
     for (const trip of params.trips) {
         if (trip.vehicleJobId !== params.vehicleJobId) continue;
-        if (trip.excluded || trip.skipReason !== null || trip.estimatedWallKwh === null) continue;
+        if (trip.excluded || trip.skipReason !== null || (trip.estimatedWallKwh === null && trip.distanceMiles === null)) continue;
         if (tripAwayEndSec(trip) * 1000 <= nowMs) continue;
         // Carry unfinished trips that started before today onto today's forecast demand.
         const effectiveDate = trip.date < todayStr ? todayStr : trip.date;
@@ -743,20 +744,6 @@ export function planVehicleCharges(params: {
         estimatedSoc: params.estimatedSoc,
     };
 
-    if (!driving.efficiencyMiPerKwh || driving.efficiencyMiPerKwh <= 0) {
-        return {
-            ...basePlan,
-            status: 'missing_efficiency',
-            mode: null,
-            avoidedChargeNote: null,
-            total10DayWallKwh: 0,
-            coveredDays: 0,
-            dailyTotals: [],
-            charge1: null,
-            charge2: null,
-        };
-    }
-
     const nowInstant = Temporal.Instant.fromEpochMilliseconds(params.now.getTime());
     const nowSec = Math.floor(params.now.getTime() / 1000);
     const isDirectMeasurement = (source?: string) =>
@@ -776,7 +763,7 @@ export function planVehicleCharges(params: {
         trips: params.trips,
         visibleSubscriptionIds: params.visibleSubscriptionIds,
         vehicleJobId: params.car.id,
-        efficiencyMiPerKwh: driving.efficiencyMiPerKwh,
+        efficiencyMiPerKwh: driving.efficiencyMiPerKwh ?? CROSSOVER_MI_PER_KWH,
         chargingEfficiency: driving.chargingEfficiency,
         dailyBaselineMiles: driving.dailyBaselineMiles,
         confirmedAnchorMs,

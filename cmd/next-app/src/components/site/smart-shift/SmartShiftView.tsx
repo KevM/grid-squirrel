@@ -147,7 +147,7 @@ export function SmartShiftView({
         setEvForecast(initialEvForecast);
     }
     const [tappedPeriodKey, setTappedPeriodKey] = useState<string | null>(null);
-    const [manageOpen, setManageOpen] = useState(false);
+    const [manageOpen, setManageOpen] = useState<boolean | string>(false);
     const [isUpdating, setIsUpdating] = useState(false);
     const [hasPendingCarEdit, setHasPendingCarEdit] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -430,6 +430,9 @@ export function SmartShiftView({
 
             {evForecast && activeJob?.kind === 'car' ? (
                 <EvCalendarForecastCard
+                    key={JSON.stringify([siteId, activeJob.id])}
+                    efficiencyMiPerKwh={activeJob.carSettings?.efficiencyMiPerKwh}
+                    onEditEfficiency={() => setManageOpen(activeJob.id)}
                     siteId={siteId}
                     selectedJobId={activeJob.id}
                     forecast={evForecast}
@@ -516,7 +519,8 @@ export function SmartShiftView({
             </div>
 
             <ManageJobsDialog
-                open={manageOpen}
+                open={Boolean(manageOpen)}
+                editEfficiencyId={typeof manageOpen === 'string' ? manageOpen : null}
                 jobs={model.jobs}
                 onClose={() => setManageOpen(false)}
                 onCreateJob={handleCreateJob}

@@ -93,9 +93,15 @@ extension LoadTimingView {
 
     private var noResponsePage: some View {
         let message = LoadTimingPresentation.noResponseRecommendationMessage
-        return SmartShiftPage {
+        let summary = selectedProfile.flatMap { tripSummary(for: $0, now: Date(), hasPlan: false) }
+        let hasMap = summary.map(tripsHaveMap) ?? false
+        return SmartShiftPage(supportingScrolls: !hasMap) {
             SmartShiftAnswerCard(answer: SmartShiftAnswer(headline: message.title, detail: message.detail))
+            if let job = selectedProfile, summary != nil { carPrompt(job) }
+        } wideLeading: {
+            if let summary, hasMap { tripsList(summary) }
         } supporting: {
+            if let summary { tripMapView(summary) }
         } footer: {
         }
     }

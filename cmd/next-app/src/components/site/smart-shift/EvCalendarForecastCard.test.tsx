@@ -4,7 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EvCalendarForecastDTO } from '@/lib/ev-calendar/ev-calendar-forecast-service';
 import { BillPlannedEvCallout } from '../bill/BillPlannedEvCallout';
+import { ManageJobsDialog } from './ManageJobsDialog';
 import { EvCalendarForecastCard } from './EvCalendarForecastCard';
+
+vi.mock('./EvTripsMapKitView', () => ({
+    EvTripsMapKitView: ({ stops }: { stops: { title: string }[] }) => <div>{stops.map(stop => stop.title).join(',')}</div>,
+}));
 
 function makeForecast(overrides: Partial<EvCalendarForecastDTO> = {}): EvCalendarForecastDTO {
     return {
@@ -108,12 +113,14 @@ describe('EvCalendarForecastCard and BillPlannedEvCallout', () => {
     it('renders Next-2-Charges summary and 1-tap charge confirmation', async () => {
         const forecast = makeForecast();
         const updatedForecast = makeForecast({ detectedCharge: null });
-        const fetchMock = vi.fn(async () => new Response(JSON.stringify({ forecast: updatedForecast }), { status: 200 }));
+        const fetchMock = vi.fn(async (url: string) => new Response(JSON.stringify(
+            url.endsWith('/trips') ? { trips: [] } : { forecast: updatedForecast },
+        )));
         vi.stubGlobal('fetch', fetchMock);
         const onUpdated = vi.fn();
 
         render(
-            <EvCalendarForecastCard
+            <EvCalendarForecastCard onEditEfficiency={vi.fn()}
                 siteId="s1"
                 selectedJobId="car-1"
                 forecast={forecast}
@@ -122,6 +129,7 @@ describe('EvCalendarForecastCard and BillPlannedEvCallout', () => {
         );
 
         expect(screen.getByText(/Detected an estimated 34 kWh charge/)).toBeTruthy();
+        expect(screen.getByRole('button', { name: /3.3 mi/ })).toBeTruthy();
         expect(screen.getByText(/Charge about 22 kWh/)).toBeTruthy();
         expect(screen.getByText(/Next charge planned/)).toBeTruthy();
 
@@ -130,12 +138,63 @@ describe('EvCalendarForecastCard and BillPlannedEvCallout', () => {
     });
 
     it('shows the calendar assignment prompt even when tagged trips exist', () => {
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ trips: [] }))));
         const calendarSummary = '1 upcoming trip. Choose a default car for untagged events.';
         render(
-            <EvCalendarForecastCard siteId="s1" selectedJobId="car-1"
+            <EvCalendarForecastCard onEditEfficiency={vi.fn()} siteId="s1" selectedJobId="car-1"
                 forecast={makeForecast({ calendarSummary })} onForecastUpdated={vi.fn()} />,
         );
         expect(screen.getByText(calendarSummary).getAttribute('role')).toBe('status');
+    });
+
+    it('opens the selected car editor without a plan and hides the estimate for an explicit 3.3', async () => {
+        const edit = vi.fn();
+        const props = { siteId: 's1', selectedJobId: 'car-1', onEditEfficiency: edit,
+            forecast: makeForecast({ vehicles: [], detectedCharge: null }), onForecastUpdated: vi.fn() };
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(
+            url.endsWith('/trips') ? { trips: [
+                { vehicleJobId: 'car-1', date: '2030-01-01', id: 1, displayTitle: 'Practice', startAt: '2030-01-01T12:00:00Z' },
+                { vehicleJobId: 'car-2', date: '2030-01-01', id: 2, displayTitle: 'Other car' },
+            ] } : { stops: [
+                { vehicleJobId: 'car-1', date: '2030-01-01', title: 'Practice stop' },
+                { vehicleJobId: 'car-2', date: '2030-01-01', title: 'Private stop' },
+            ] },
+        ))));
+        const view = render(<EvCalendarForecastCard {...props} />);
+        expect(await screen.findByText('Practice')).toBeTruthy();
+        expect(await screen.findByText('Practice stop')).toBeTruthy();
+        expect(screen.queryByText(/Private stop/)).toBeNull();
+        expect(screen.queryByText('Other car')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: /3.3 mi/ }));
+        expect(edit).toHaveBeenCalledOnce();
+        view.rerender(<EvCalendarForecastCard {...props} efficiencyMiPerKwh={3.3} />);
+        expect(screen.queryByText(/3.3 mi/)).toBeNull();
+        view.rerender(<EvCalendarForecastCard {...props} efficiencyMiPerKwh={null} />);
+        expect(screen.getByText(/3.3 mi/)).toBeTruthy();
+    });
+
+    it.each(['blank', 'preset', 'clear'])('edits only the prompted car with %s efficiency', async action => {
+        const save = vi.fn();
+        const jobs = ['one', 'two'].map(id => ({
+            id, name: id, kind: 'car' as const, sortOrder: 0, isSelected: false, isLastEv: false,
+            energyKwh: 20, durationHours: 4,
+            carSettings: {
+                capacityKwh: 70, initialStateOfCharge: 20, targetStateOfCharge: 80, chargingLevel: 'level2' as const,
+                chargingEfficiency: 0.8, efficiencyMiPerKwh: action === 'clear' ? 4 : null,
+            },
+        }));
+        render(<ManageJobsDialog open editEfficiencyId="two" jobs={jobs} onClose={vi.fn()} onUpdateJob={save}
+            onDeleteJob={vi.fn()} onDuplicateJob={vi.fn()} onCreateJob={vi.fn()} onReorderJobs={vi.fn()} />);
+        const input = screen.getByLabelText('Driving efficiency') as HTMLInputElement;
+        expect(input.value).toBe(action === 'clear' ? '4' : '');
+        fireEvent.click(screen.getByRole('button', { name: 'km/kWh' }));
+        if (action === 'preset') fireEvent.click(screen.getByRole('button', { name: /Crossover.*5.3 km/ }));
+        if (action === 'clear') fireEvent.change(input, { target: { value: '' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Save Job' }));
+        await waitFor(() => expect(save).toHaveBeenCalledOnce());
+        expect(save.mock.calls[0][0]).toBe('two');
+        expect(save.mock.calls[0][1].carSettings.efficiencyMiPerKwh).toBe(action === 'preset' ? 3.3 : null);
+        expect(save.mock.calls[0][1].carSettings.chargingEfficiency).toBe(0.8);
     });
 
     it('renders BillPlannedEvCallout without per-trip distances', () => {

@@ -22,6 +22,8 @@ import {
     type UpdateJobInput,
 } from '@/lib/smart-shift-jobs';
 import {
+    CROSSOVER_MI_PER_KWH,
+    formatEfficiency,
     EFFICIENCY_PRESETS,
     EFFICIENCY_UNITS,
     fromMiPerKwh,
@@ -31,6 +33,7 @@ import {
 
 interface ManageJobsDialogProps {
     open: boolean;
+    editEfficiencyId: string | null;
     jobs: SiteLoadProfile[];
     onClose: () => void;
     onCreateJob: (input: CreateJobInput) => Promise<void>;
@@ -47,6 +50,7 @@ type DialogMode =
 
 export function ManageJobsDialog({
     open,
+    editEfficiencyId,
     jobs,
     onClose,
     onCreateJob,
@@ -55,6 +59,7 @@ export function ManageJobsDialog({
     onDuplicateJob,
     onReorderJobs,
 }: ManageJobsDialogProps) {
+    const [openedId, setOpenedId] = useState<string | null>(null);
     const [mode, setMode] = useState<DialogMode>({ view: 'list' });
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
@@ -70,6 +75,8 @@ export function ManageJobsDialog({
     const [targetSoc, setTargetSoc] = useState('80');
     const [chargingLevel, setChargingLevel] = useState<CarChargingLevel>('level2');
     const [efficiencyUnit, setEfficiencyUnit] = useState<EfficiencyUnit>('mi_per_kwh');
+    // Preserve canonical precision when only the display unit changes.
+    const [canonicalEfficiency, setCanonicalEfficiency] = useState<number | null>(null);
     const [efficiencyInput, setEfficiencyInput] = useState('');
     const [chargingEfficiencyPct, setChargingEfficiencyPct] = useState(String(Math.round(DEFAULT_CHARGING_EFFICIENCY * 100)));
     const [calendarTagsInput, setCalendarTagsInput] = useState('');
@@ -81,6 +88,7 @@ export function ManageJobsDialog({
         setMode({ view: 'list' });
         setConfirmDeleteId(null);
         setError(null);
+        setOpenedId(null);
         onClose();
     };
 
@@ -99,8 +107,9 @@ export function ManageJobsDialog({
             setChargingLevel(job.carSettings.chargingLevel);
             const driving = resolveCarDrivingSettings(job.carSettings);
             setEfficiencyUnit('mi_per_kwh');
+            setCanonicalEfficiency(driving.efficiencyMiPerKwh);
             setEfficiencyInput(driving.efficiencyMiPerKwh !== null ? String(driving.efficiencyMiPerKwh) : '');
-            setChargingEfficiencyPct(String(Math.round(driving.chargingEfficiency * 100)));
+            setChargingEfficiencyPct(String(Number((driving.chargingEfficiency * 100).toFixed(8))));
             setCalendarTagsInput(driving.calendarTags.map(t => `#${t}`).join(', '));
             setIsDefaultCalendarCar(job.carSettings.isDefaultCalendarCar
                 ?? !jobs.some(other => other.kind === 'car' && other.id !== job.id));
@@ -109,6 +118,12 @@ export function ManageJobsDialog({
         }
         setMode({ view: 'form', editingJobId: job.id, kind: job.kind });
     };
+
+    if (editEfficiencyId && openedId !== editEfficiencyId) {
+        setOpenedId(editEfficiencyId);
+        const car = jobs.find(job => job.id === editEfficiencyId && job.kind === 'car');
+        if (car) openEdit(car);
+    }
 
     const openTemplate = (template: JobTemplate) => {
         setError(null);
@@ -123,6 +138,7 @@ export function ManageJobsDialog({
             setTargetSoc(String(draft.carSettings.targetStateOfCharge));
             setChargingLevel(draft.carSettings.chargingLevel);
             setEfficiencyUnit('mi_per_kwh');
+            setCanonicalEfficiency(null);
             setEfficiencyInput('');
             setChargingEfficiencyPct(String(Math.round(DEFAULT_CHARGING_EFFICIENCY * 100)));
             setCalendarTagsInput('');
@@ -158,10 +174,7 @@ export function ManageJobsDialog({
         try {
             const trimmedName = name.trim();
             if (mode.kind === 'car') {
-                const parsedEff = efficiencyInput.trim() === ''
-                    ? null
-                    : toMiPerKwh(Number(efficiencyInput), efficiencyUnit);
-                if (efficiencyInput.trim() !== '' && parsedEff === null) {
+                if (efficiencyInput.trim() !== '' && canonicalEfficiency === null) {
                     setError('Enter a valid driving efficiency.');
                     setSaving(false);
                     return;
@@ -182,7 +195,7 @@ export function ManageJobsDialog({
                     initialStateOfCharge: Number(initialSoc),
                     targetStateOfCharge: Number(targetSoc),
                     chargingLevel,
-                    efficiencyMiPerKwh: parsedEff,
+                    efficiencyMiPerKwh: canonicalEfficiency,
                     chargingEfficiency: Number(chargingEfficiencyPct) / 100,
                     calendarTags: parsedTags,
                     isDefaultCalendarCar,
@@ -215,7 +228,8 @@ export function ManageJobsDialog({
                     });
                 }
             }
-            setMode({ view: 'list' });
+            if (editEfficiencyId) handleClose();
+            else setMode({ view: 'list' });
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not save job.');
         } finally {
@@ -502,12 +516,9 @@ export function ManageJobsDialog({
                                                         variant={efficiencyUnit === u.unit ? 'primary' : 'outline'}
                                                         aria-pressed={efficiencyUnit === u.unit}
                                                         onClick={() => {
-                                                            const currentCanonical = efficiencyInput.trim()
-                                                                ? toMiPerKwh(Number(efficiencyInput), efficiencyUnit)
-                                                                : null;
                                                             setEfficiencyUnit(u.unit);
-                                                            if (currentCanonical !== null) {
-                                                                const converted = fromMiPerKwh(currentCanonical, u.unit);
+                                                            if (canonicalEfficiency !== null) {
+                                                                const converted = fromMiPerKwh(canonicalEfficiency, u.unit);
                                                                 setEfficiencyInput(u.unit === 'wh_per_mi' ? converted.toFixed(0) : converted.toFixed(1));
                                                             }
                                                         }}
@@ -522,9 +533,13 @@ export function ManageJobsDialog({
                                             type="number"
                                             min={0.1}
                                             step="any"
-                                            placeholder="Optional (e.g. 3.3)"
+                                            autoFocus={editEfficiencyId === mode.editingJobId && editEfficiencyId !== null}
+                                            placeholder={`Estimated ${formatEfficiency(CROSSOVER_MI_PER_KWH, efficiencyUnit)}`}
                                             value={efficiencyInput}
-                                            onChange={e => setEfficiencyInput(e.target.value)}
+                                            onChange={e => {
+                                                setEfficiencyInput(e.target.value);
+                                                setCanonicalEfficiency(toMiPerKwh(Number(e.target.value), efficiencyUnit));
+                                            }}
                                             className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                                         />
                                         <div className="flex flex-wrap gap-1.5">
@@ -535,11 +550,12 @@ export function ManageJobsDialog({
                                                     size="sm"
                                                     variant="outline"
                                                     onClick={() => {
+                                                        setCanonicalEfficiency(preset.efficiencyMiPerKwh);
                                                         const val = fromMiPerKwh(preset.efficiencyMiPerKwh, efficiencyUnit);
                                                         setEfficiencyInput(efficiencyUnit === 'wh_per_mi' ? val.toFixed(0) : val.toFixed(1));
                                                     }}
                                                 >
-                                                    {preset.label} (~{preset.efficiencyMiPerKwh} mi/kWh)
+                                                    {preset.label} (~{formatEfficiency(preset.efficiencyMiPerKwh, efficiencyUnit)})
                                                 </Button>
                                             ))}
                                         </div>
@@ -555,7 +571,7 @@ export function ManageJobsDialog({
                                                 type="number"
                                                 min={50}
                                                 max={100}
-                                                step={1}
+                                                step="any"
                                                 value={chargingEfficiencyPct}
                                                 onChange={e => setChargingEfficiencyPct(e.target.value)}
                                                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"

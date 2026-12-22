@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ProfileEditorSheet: View {
     @State var draft: ProfileDraft
+    let efficiencyFirst: Bool
     let original: ProfileDraft
     let isSaving: Bool
     @Binding var errorMessage: String?
@@ -13,10 +14,11 @@ struct ProfileEditorSheet: View {
 
     init(
         draft: ProfileDraft, isSaving: Bool = false, errorMessage: Binding<String?> = .constant(nil),
-        onCancel: @escaping () -> Void,
+        efficiencyFirst: Bool = false, onCancel: @escaping () -> Void,
         onSave: @escaping (ProfileDraft) -> Void
     ) {
         _draft = State(initialValue: draft)
+        self.efficiencyFirst = efficiencyFirst
         original = draft
         self.isSaving = isSaving
         _errorMessage = errorMessage
@@ -38,6 +40,9 @@ struct ProfileEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if efficiencyFirst {
+                    CarDrivingForecastSection(settings: carDrivingSettingsBinding)
+                }
                 Section("Name") {
                     TextField(draft.kind == .car ? "Model Y" : "Bake bread", text: $draft.name)
                         .textContentType(.name)
@@ -77,7 +82,9 @@ struct ProfileEditorSheet: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    CarDrivingForecastSection(settings: carDrivingSettingsBinding)
+                    if !efficiencyFirst {
+                        CarDrivingForecastSection(settings: carDrivingSettingsBinding)
+                    }
                 }
             }
             .navigationTitle(draft.editorTitle)
