@@ -4,6 +4,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { Pool } from 'pg';
 import { createActivityTestDatabase, safeActivityTestSocket } from './battery-hold-activity-test-db';
 import { TrmnlInstallationRepo } from './trmnl-installation-repo';
+import { GET as manage } from '@/app/api/trmnl/manage/route';
+import { POST as webhook } from '@/app/api/trmnl/webhook/route';
+import { loadManageInitialData } from './trmnl-manage-client';
+
+vi.mock('./emergency-controls', () => ({ isPaused: async () => false }));
+vi.mock('./auth-checks', () => ({
+    getCurrentUser: async () => ({ id: 'installer' }),
+    getAuthorizedSiteIds: async () => ['home'],
+}));
 
 const query = vi.hoisted(() => vi.fn());
 vi.mock('./db', async importOriginal => ({
@@ -30,7 +39,7 @@ describe.skipIf(!safeActivityTestSocket)('loose TRMNL claims (PostgreSQL)', () =
                 access_token text,
                 refresh_token text,
                 installed_by_user_id text,
-                created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 json jsonb
             )
         `);
@@ -43,6 +52,32 @@ describe.skipIf(!safeActivityTestSocket)('loose TRMNL claims (PostgreSQL)', () =
 
     beforeEach(async () => {
         await pool.query('TRUNCATE "TrmnlInstallation"');
+    });
+
+    it('recovers Configure when TRMNL confirms the matching pending installation after the first read', async () => {
+        const id = await repo.create('home', null, null, {}, 'matching', 'installer');
+        const other = await repo.create('home', null, null, {}, 'unrelated', 'installer');
+        const statuses: number[] = [];
+        const result = await loadManageInitialData({
+            uuid: 'display', onRedirect: vi.fn(),
+            fetchImpl: async url => {
+                if (url === '/api/sites') return Response.json([{ id: 'home' }]);
+                const response = await manage(new Request(new URL(String(url), 'https://example.test')));
+                statuses.push(response.status);
+                if (statuses.length === 1) {
+                    const confirmation = await webhook(new Request('https://example.test/api/trmnl/webhook', {
+                        method: 'POST', headers: { Authorization: 'Bearer matching' },
+                        body: JSON.stringify({ user: { uuid: 'display', plugin_setting_id: 42 } }),
+                    }));
+                    expect(confirmation.status).toBe(200);
+                }
+                return response;
+            },
+        });
+        expect(statuses).toEqual([403, 200]);
+        expect(result.installData).toMatchObject({ site_id: 'home', plugin_setting_id: 42 });
+        expect((await repo.findByUuid('display'))?.id).toBe(id);
+        expect((await repo.findById(other!))?.uuid).toBeNull();
     });
 
     it('backfills legacy tokens and binds encrypted installations without storing raw credentials', async () => {

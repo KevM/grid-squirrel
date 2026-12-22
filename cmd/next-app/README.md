@@ -136,7 +136,11 @@ legacy diagnostic grants and audit records and unschedules their purge job.
 Site Settings opens an overview with links to Billing and Rate Plans, Solar
 System, Display, People, Connections, and Battery Saver. Each link opens a
 focused view of the same home. Connections contains the TRMNL device preview
-and setup alongside AI apps and integration tokens.
+and setup alongside AI apps and integration tokens. If Configure opens before
+TRMNL finishes linking a display, it retries the protected read for ten seconds.
+If it still cannot open, the installer can use Connections → Screens for a linked
+display. Check `trmnl.manage.unavailable` in Axiom for the reason (`uuid-not-linked`,
+`different-installer` or `home-access-denied`).
 
 The TRMNL energy chart shows today's solar forecast as a dotted line when a
 usable forecast is cached. Forecast refreshes run after the markup response.
