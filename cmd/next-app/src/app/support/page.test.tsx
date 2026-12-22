@@ -27,6 +27,7 @@ describe('/support', () => {
         expect(SUPPORT_EMAIL).toBe('support@gridsquirrel.app');
         expect(html).toContain(`mailto:${SUPPORT_EMAIL}`);
         expect(html).not.toContain('@fm.rodeo');
+        expect(html).not.toContain('Preview diagnostics');
         expect(html).not.toContain('discord.gg');
         expect(html).not.toContain('github.com/KevM/pwusage/issues');
     });

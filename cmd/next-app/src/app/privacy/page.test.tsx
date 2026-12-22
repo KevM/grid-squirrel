@@ -84,12 +84,13 @@ describe('/privacy', () => {
     it('names Resend and the unsubscribe terms', () => {
         const html = renderToStaticMarkup(<PrivacyPage />);
         expect(html).toContain('contact list at Resend');
-        expect(html).toContain('Previewing it sends nothing to support');
         expect(html).toContain('unsubscribe');
     });
 
     it('gives the Grid Squirrel support address', () => {
         const html = renderToStaticMarkup(<PrivacyPage />);
+        expect(html).toContain('If you email support, we receive your email address');
+        expect(html).not.toContain('preview a support report');
         expect(SUPPORT_EMAIL).toBe('support@gridsquirrel.app');
         expect(html).toContain(`mailto:${SUPPORT_EMAIL}`);
         expect(html).not.toContain('@fm.rodeo');

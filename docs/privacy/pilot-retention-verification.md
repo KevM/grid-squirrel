@@ -99,7 +99,6 @@ condition). Impact describes the consequence if unresolved.
 | --- | ---: | --- |
 | Known, open | 5 | High. Expiry projections cannot enforce limits. Keep disabled and close the evidence gates above. |
 | Known, partially addressed | 4 | High. Failed archive attempts can outlive seven days without staffed follow-up. Assign ownership and rehearse deadline reconciliation. |
-| Known timing risk, newly quantified | 3 | High. Two missed purge runs generally breach the cap. Verify both runs and define recovery before the next deadline using existing operations. |
 | Existing disclosure gate, open | 3 | High. Widget and recipient collection may be understated. Reconcile signed app, extensions, SDKs, Maps, calendars, diagnostics, identifiers, financial data, AI and marketing with actual processing and store answers. Hold submission. |
 | Newly observed wording drift | 5 | Medium. Correct the stale launch summary and specify masking during privacy copy review. No evidence of an unmasked disclosure in this check. |
 

@@ -81,6 +81,20 @@ while read -r stage file; do
   fi
   if [[ "$stage" == 20261221180615 ]]; then
     query <<'SQL'
+INSERT INTO "User" (id, roles, is_active) VALUES
+  ('retired-member', '{}', true), ('retired-admin', '{admin}', true);
+INSERT INTO "Site" (id, user_id, name, installed, timezone, json)
+VALUES ('retired-site', 'retired-member', 'Fixture', '2024-01-01', 'UTC', '{}');
+INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id)
+VALUES ('retired-site', 'retired-member', 'retired-site');
+INSERT INTO "SupportAccessGrant" (site_id, customer_id, admin_id, reason, started)
+VALUES ('retired-site', 'retired-member', 'retired-admin', 'Fixture', true);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM "SupportAccessGrant" WHERE site_id = 'retired-site') THEN
+    RAISE EXCEPTION 'Grant fixture missing';
+  END IF;
+END $$;
 INSERT INTO "SupportAccessAudit" (grant_id, admin_id, started_at, ended_at, deleted_at, notified)
 VALUES ('retired', 'fixture', now(), now(), now(), NULL);
 INSERT INTO "SupportAccessView" VALUES ('retired', now(), ARRAY['history_status']);
