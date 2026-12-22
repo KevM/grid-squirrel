@@ -4,8 +4,9 @@ import PWUsageCore
 import Testing
 
 extension PWUsageAppModelTests {
-    @Test("Failed checks do not extend saved viewing and expiry hides readings until verified")
-    func offlineExpiry() async throws {
+    @Test("Failed checks do not extend saved viewing and expiry hides readings until verified",
+          arguments: [false, true])
+    func offlineExpiry(accountsSignIn: Bool) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = SiteStore(fileURL: directory.appendingPathComponent("sites"))
@@ -13,8 +14,10 @@ extension PWUsageAppModelTests {
         let start = Date(timeIntervalSince1970: 1700000000)
         var now = start
         let api = ApplicationAPISpy(sites: [Self.site("home")])
+        let ready = AuthStatus(gate: .ready, accountsSignIn: accountsSignIn)
+        let accounts = AccountsAPIGateFake([ready, nil, ready])
         let model = PWUsageAppModel(configuration: try Self.makeConfiguration(), api: api,
-                                    now: { now }, userDefaults: defaults, siteStore: store)
+                                    now: { now }, userDefaults: defaults, siteStore: store, accountsAPI: accounts)
         await model.bootstrap()
         let dashboard = try #require(model.coordinator)
         let scope = try #require(model.offlineAccess?.scope)
@@ -43,6 +46,7 @@ extension PWUsageAppModelTests {
         #expect(model.screenState == .unavailable)
         api.sitesError = nil
         await model.reloadSitesAfterSignIn()
+        #expect(accounts.statusReads == 3)
         #expect(model.offlineAccess?.scope == scope)
         #expect(model.offlineAccess?.verifiedAt == now)
         #expect(model.coordinator?.today.isRestored == true)
