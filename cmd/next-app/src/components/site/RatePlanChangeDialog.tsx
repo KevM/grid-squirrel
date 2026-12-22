@@ -28,12 +28,12 @@ import {
   type TimelineGap,
 } from '@/lib/rate-plan-editor';
 import { publicPlanAvailability, rangeLabel } from '@/lib/rate-plan-presentation';
-import { useDeferredCommit } from '@/lib/use-deferred-commit';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
-import { Input, Label, Radio } from '@/components/ui/Form';
+import { Label, Radio } from '@/components/ui/Form';
 import { FixedComparisonFields, ManualRatePlanFields } from './ManualRatePlanFields';
 import { PublicPlanChooser } from './PublicPlanChooser';
+import { RatePlanDateField } from './RatePlanDateField';
 import { RatePlanReviewPanel } from './RatePlanReviewPanel';
 
 export type RatePlanEditorIntent =
@@ -54,8 +54,6 @@ interface RatePlanChangeDialogProps {
   /** Today in the site's time zone; injectable for tests. */
   now?: Date;
 }
-
-const isDateOrEmpty = (value: string) => value === '' || /^\d{4}-\d{2}-\d{2}$/.test(value);
 
 function dialogTitle(intent: RatePlanEditorIntent): string {
   if (intent.kind === 'restore') return 'Restore Tesla Plan';
@@ -114,7 +112,6 @@ export function RatePlanChangeDialog({ timeline, intent, client, onClose, onAppl
     edited();
   };
 
-  const startField = useDeferredCommit(dates.start, value => setDates({ ...dates, start: value }), isDateOrEmpty);
   const validDates = draftDates(dates, bounds);
   const currentPlan = timeline.periods.find(p => p.isCurrentToday) ?? timeline.periods[0] ?? null;
 
@@ -219,7 +216,14 @@ export function RatePlanChangeDialog({ timeline, intent, client, onClose, onAppl
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor="rate-plan-start">Starts</Label>
-                  <Input id="rate-plan-start" type="date" min={bounds.min} max={bounds.maxStart} {...startField} />
+                  <RatePlanDateField
+                    id="rate-plan-start"
+                    year={bounds.today.slice(0, 4)}
+                    min={bounds.min}
+                    max={bounds.maxStart}
+                    value={dates.start}
+                    onCommit={start => setDates({ ...dates, start })}
+                  />
                 </div>
                 <fieldset className="space-y-1">
                   <legend className="text-sm font-medium text-gray-700 dark:text-gray-300">Ends</legend>
@@ -238,16 +242,17 @@ export function RatePlanChangeDialog({ timeline, intent, client, onClose, onAppl
               {dates.endChoice === 'date' && (
                 <div className="space-y-1 sm:w-1/2">
                   <Label htmlFor="rate-plan-end">End date</Label>
-                  <Input
+                  <RatePlanDateField
                     id="rate-plan-end"
-                    type="date"
+                    year={bounds.today.slice(0, 4)}
                     min={dates.start || bounds.min}
                     value={dates.endDate}
-                    onChange={event => setDates({ ...dates, endDate: event.target.value })}
+                    onCommit={endDate => setDates({ ...dates, endDate })}
                   />
                 </div>
               )}
-              <p className="text-xs text-gray-700 dark:text-gray-300">
+              <p id="rate-plan-date-hint" className="text-xs text-gray-700 dark:text-gray-300">
+                Enter MM/DD for {bounds.today.slice(0, 4)}. For another year, enter two or four digits (25 means 2025).{' '}
                 Use the dates on your utility bill, on your home’s calendar ({timeline.timezone}). You can choose a date in the past.
               </p>
             </fieldset>
