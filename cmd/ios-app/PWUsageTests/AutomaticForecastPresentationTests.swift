@@ -50,6 +50,29 @@ struct AutomaticForecastPresentationTests {
         #expect(harness.coordinator.householdPattern != nil)
     }
 
+    @Test("Leaving during the first lookup keeps both tabs waiting for a completed lookup")
+    func cancelledFirstLookup() async throws {
+        let harness = await AutomaticForecastHarness()
+        let coordinator = harness.coordinator
+        await harness.automatic.setHold(true)
+        let first = Task { await coordinator.loadTimingDetailAppeared() }
+        try await eventually { coordinator.householdPattern != nil }
+        first.cancel()
+        await harness.automatic.resume()
+        await first.value
+        #expect(!coordinator.forecastOperationPending)
+        #expect(!coordinator.forecastLoadSettled)
+
+        await harness.automatic.setHold(true)
+        let retry = Task { await coordinator.loadTimingDetailAppeared() }
+        try await eventually { coordinator.forecastOperationPending }
+        #expect(coordinator.forecastConnectionForConsumers == .checking)
+        #expect(coordinator.billProjectionIsPending(at: coordinator.now()))
+        await harness.automatic.resume()
+        await retry.value
+        #expect(coordinator.forecastConnectionForConsumers == .ready)
+    }
+
     @Test("Returning to Smart Shift keeps the history estimate while solar retries")
     func returningWithHistory() async throws {
         let harness = await AutomaticForecastHarness()
@@ -61,7 +84,7 @@ struct AutomaticForecastPresentationTests {
 
         await harness.automatic.setFailing(false)
         await harness.automatic.setHold(true)
-        let retry = Task { await coordinator.loadTimingDetailAppeared(manual: true) }
+        let retry = Task { await coordinator.loadTimingDetailAppeared() }
         try await eventually { coordinator.forecastOperationPending }
         #expect(coordinator.forecastConnectionForConsumers == .notConnected)
         await harness.automatic.resume()
