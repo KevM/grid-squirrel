@@ -135,6 +135,8 @@ extension PWUsageAppModel {
             coordinator?.scenePhaseChanged(isActive: sceneIsActive)
         }
         screenState = .signedIn
+        // A successful response can finish installing after the network drops.
+        if networkPathAvailable == false { enterOfflineMode() }
         resolveBatteryHoldNavigation()
         resolveSmartShiftNavigation()
         updateSiteHistory()
