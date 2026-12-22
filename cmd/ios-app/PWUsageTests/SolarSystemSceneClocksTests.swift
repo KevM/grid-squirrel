@@ -11,6 +11,23 @@ struct SolarSystemSceneClocksTests {
         types.keys.sorted().map { SiteHistoryStatus.Day(day: $0, type: types[$0] ?? nil) }
     }
 
+    @Test(arguments: [280.0, 360.0, 640.0])
+    func onlyAVisibleHouseInterceptsDrags(width: CGFloat) {
+        var input = SolarSystemSceneInput(status: nil, layout: nil, isWaiting: false)
+        var clocks = SolarSystemSceneClocks()
+        func target(at time: Date) -> CGSize? {
+            SceneFrame(input: input, clocks: clocks, camera: .found, now: time).rotationTarget(width: width)
+        }
+        clocks.observe(days: [], columns: 0, hasLayout: false, now: now)
+        input.days = days(["2026-11-01": .clear])
+        clocks.observe(days: input.days, columns: 1, hasLayout: false, now: now)
+        #expect(target(at: now) == nil)
+        input.groups = [SolarSystemHouse.Group(azimuth: 180, tilt: 20, kilowatts: 8)]
+        clocks.observe(days: input.days, columns: 1, hasLayout: true, now: now)
+        #expect(target(at: now) == nil)
+        #expect(target(at: now.addingTimeInterval(10)) == CGSize(width: min(width, 300), height: 196))
+    }
+
     @Test func theFirstLookShowsTheCurrentStateWithoutReplaying() {
         var clocks = SolarSystemSceneClocks()
         clocks.observe(days: days(["2026-11-01": .clear, "2026-10-31": .cloudy]), columns: 2, hasLayout: true,
