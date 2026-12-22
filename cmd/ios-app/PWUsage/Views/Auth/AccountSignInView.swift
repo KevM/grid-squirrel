@@ -33,7 +33,8 @@ struct AccountSignInView: View {
             AccountGateScaffold(
                 title: Brand.name,
                 subtitle: Brand.tagline,
-                onTryDemo: model.step == .enterEmail && !model.isWorking && !passkeys.isWorking ? demoMode?.start : nil
+                onTryDemo: model.step == .enterEmail && !model.isWorking && !passkeys.isWorking ? demoMode?.start : nil,
+                centersPanelOnPad: true
             ) {
                 if let displayedMessage = passkeys.message ?? (model.step == .enterEmail ? message : nil) {
                     Text(displayedMessage)

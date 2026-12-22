@@ -5,18 +5,31 @@ struct AccountGateScaffold<Actions: View>: View {
     let title: String
     let subtitle: String
     var onTryDemo: (() -> Void)?
+    var centersPanelOnPad = false
     @ViewBuilder let actions: Actions
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @State private var panelHeight: CGFloat = 0
+
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(spacing: 24) {
-                    heading
-                    Spacer(minLength: dynamicTypeSize.isAccessibilitySize ? 24 : 160)
-                    actionPanel
+                    if centersPanelOnPad, UIDevice.current.userInterfaceIdiom == .pad {
+                        // Reserve room above the panel for the heading even in a short window.
+                        let spaceAbove = (proxy.size.height - panelHeight) / 2
+                        heading
+                            .frame(minHeight: max(0, spaceAbove - 48), alignment: .top)
+                        actionPanel
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
+                        Spacer(minLength: 0)
+                    } else {
+                        heading
+                        Spacer(minLength: dynamicTypeSize.isAccessibilitySize ? 24 : 160)
+                        actionPanel
+                    }
                 }
                 .frame(maxWidth: 460)
                 .padding(.horizontal, 20)
