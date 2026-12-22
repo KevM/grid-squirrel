@@ -144,7 +144,7 @@ export class SmartShiftJobsRepo {
     }
 
     /**
-     * Returns all saved jobs for `siteId`. Seeds the 6 starter jobs once when
+     * Returns all saved jobs for `siteId`. Seeds the starter jobs once when
      * `Site.load_profiles_seeded_at IS NULL`, then stamps `load_profiles_seeded_at`.
      * Deleting all jobs later returns `[]` without re-seeding.
      */
