@@ -4,6 +4,7 @@ import SwiftUI
 struct UtilityPickerView: View {
     @Bindable var model: UtilityPickerModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationStack {
@@ -20,11 +21,8 @@ struct UtilityPickerView: View {
             // Blocks taps without dimming, so the chosen row's spinner and check stay readable.
             .allowsHitTesting(!model.isSaving)
             .navigationTitle("Your Utility")
-            .searchable(
-                text: $model.query,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "Search utilities"
-            )
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $model.query, prompt: "Search utilities")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -35,6 +33,7 @@ struct UtilityPickerView: View {
             }
             .onDisappear { model.cancelSearch() }
         }
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
     }
 
     private var resultsSection: some View {
