@@ -35,6 +35,8 @@ const summary = {
 describe('backfill-history cron', () => {
   beforeEach(() => {
     vi.unstubAllEnvs();
+    // These mocked cron requests exercise hosted storage, not the test runner's local database.
+    vi.stubEnv('DATABASE_URL', undefined);
     vi.stubEnv('CRON_SECRET', 'secret');
     passMock.mockReset().mockResolvedValue(summary);
     logMock.mockReset();
