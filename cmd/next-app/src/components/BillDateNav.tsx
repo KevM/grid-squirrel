@@ -5,11 +5,14 @@ import Link from 'next/link';
 import React, { useId, useRef, useState } from 'react';
 import { DateNavigator, DateNavigatorButton, DateNavigatorContent, DateNavigatorLabel } from './ui/DateNavigator';
 import { Button } from './ui/Button';
-import { Input, Label } from './ui/Form';
+import { DateField } from './ui/DateField';
+import { todayDateStrInTimeZone } from '@/lib/format-utils';
+import { Label } from './ui/Form';
 import { useDeferredCommit } from '@/lib/use-deferred-commit';
 
 interface BillDateNavProps {
     siteId: string;
+    timeZone: string;
     billingDay: number;
     prevDateStr: string;
     nextDateStr: string;
@@ -24,8 +27,7 @@ interface BillDateNavProps {
 
 export function BillDateNav({
     siteId,
-    // startDate, // REMOVED
-    // endDate,   // REMOVED
+    timeZone,
     billingDay,
     prevDateStr,
     nextDateStr,
@@ -45,7 +47,6 @@ export function BillDateNav({
     const pickerId = `${id}-picker`;
     const anchorName = `--bill-date-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
     const pickerRef = useRef<HTMLDialogElement>(null);
-    const startInputRef = useRef<HTMLInputElement>(null);
 
     const closePicker = () => {
         const picker = pickerRef.current;
@@ -91,8 +92,11 @@ export function BillDateNav({
         router.push(`/site/${siteId}/usage?date=${targetDate}`);
     });
 
-    const applyCustomRange = () => {
-        if (startDate && endDate) {
+    const year = todayDateStrInTimeZone(timeZone).slice(0, 4);
+    const canApply = !!startDate && !!endDate && startDate <= endDate;
+    const applyCustomRange = (event: React.FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (canApply) {
             router.push(`/site/${siteId}/usage?start=${startDate}&end=${endDate}`);
             closePicker();
         }
@@ -193,38 +197,39 @@ export function BillDateNav({
                     onToggle={(event) => {
                         const isOpen = (event.nativeEvent as ToggleEvent).newState === 'open';
                         setShowCustomPicker(isOpen);
-                        if (isOpen) startInputRef.current?.focus();
+                        if (isOpen) pickerRef.current?.querySelector<HTMLInputElement>('input:enabled')?.focus();
                     }}
                     className="bill-date-popover p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl w-[300px] text-left text-foreground"
                 >
                     <h4 id={`${id}-title`} className="font-semibold mb-3 text-sm text-slate-900 dark:text-slate-100">Select Date Range</h4>
-                    <div className="space-y-3">
+                    <p className="mb-2 text-xs text-gray-700 dark:text-gray-300">MM/DD uses {year}. You can also enter a two- or four-digit year.</p>
+                    <form className="space-y-3" onSubmit={applyCustomRange}>
                         <div>
                             <Label htmlFor={`${id}-start`} className="block text-xs text-slate-500 dark:text-gray-400 mb-1">Start Date</Label>
-                            <Input
-                                ref={startInputRef}
+                            <DateField
                                 id={`${id}-start`}
-                                type="date"
-                                value={startDate || ''}
-                                onChange={(e) => setStartDate(e.target.value)}
-                                className="w-full h-9 text-sm bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
+                                label="Choose start date"
+                                required
+                                year={year}
+                                value={startDate}
+                                onCommit={setStartDate}
                             />
                         </div>
                         <div>
                             <Label htmlFor={`${id}-end`} className="block text-xs text-slate-500 dark:text-gray-400 mb-1">End Date</Label>
-                            <Input
+                            <DateField
                                 id={`${id}-end`}
-                                type="date"
-                                value={endDate || ''}
-                                onChange={(e) => setEndDate(e.target.value)}
-                                className="w-full h-9 text-sm bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
+                                label="Choose end date"
+                                required
+                                year={year}
+                                min={startDate || undefined}
+                                value={endDate}
+                                onCommit={setEndDate}
                             />
                         </div>
                         <div className="flex gap-2 pt-2">
                             <Button
-                                type="button"
-                                onClick={applyCustomRange}
-                                disabled={!startDate || !endDate}
+                                type="submit"
                                 className="flex-1"
                             >
                                 Apply
@@ -250,7 +255,7 @@ export function BillDateNav({
                                 </Button>
                             )}
                         </div>
-                    </div>
+                    </form>
                 </dialog>
 
                 <Link

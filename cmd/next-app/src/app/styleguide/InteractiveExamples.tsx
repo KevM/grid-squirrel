@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { Switch } from '@/components/ui/Switch';
 import { ToastProvider, useToast } from '@/components/ui/Toast';
+import { DateField } from '@/components/ui/DateField';
 import { Label } from '@/components/ui/Form';
 
 function ToastButtons() {
@@ -37,11 +38,21 @@ function ToastButtons() {
 }
 
 export function InteractiveExamples() {
+    const [date, setDate] = useState('');
     const [tab, setTab] = useState('bill');
     const [enabled, setEnabled] = useState(true);
 
     return (
         <div className="space-y-10">
+            <div className="max-w-sm space-y-2">
+                <Label htmlFor="example-date">DateField</Label>
+                <DateField id="example-date" label="Choose example date" year="2026" value={date} onCommit={setDate} />
+                <p className="text-sm text-gray-700 dark:text-gray-300">
+                    Enter MM/DD for the home’s current year (2026 in this example), MM/DD/YY or MM/DD/YYYY.
+                    Tab or Enter commits the date. The calendar also works without typing.
+                    Use ISO dates for the value and optional minimum and maximum.
+                </p>
+            </div>
             <div className="space-y-3">
                 <span className="text-xs text-gray-600 dark:text-gray-400 font-mono block">Tabs</span>
                 <Tabs value={tab} onValueChange={setTab}>

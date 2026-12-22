@@ -95,9 +95,27 @@ it.each(['throws', 'does nothing'])('exposes both native date fields when showPi
     expect(document.activeElement).toBe(picker);
     if (name === 'Choose start date') expect(picker.value).toBe('2025-01-02');
     else fireEvent.change(picker, { target: { value: '2025-01-31' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Type date' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Type Date' }));
   }
   expect(screen.getByLabelText<HTMLInputElement>('Starts').value).toBe('01/02/2025');
   expect(screen.getByLabelText<HTMLInputElement>('End date').value).toBe('01/31/2025');
   expect(load).toHaveBeenCalledWith('2025-01-02');
+});
+
+it('discards a pending review as soon as typing starts and lets suggestions replace the draft', () => {
+  const client = createRatePlanClient('site-1', vi.fn());
+  vi.spyOn(client, 'previewSelection').mockImplementation(() => new Promise(() => {}));
+  const site = timeline();
+  render(
+    <RatePlanChangeDialog timeline={site} intent={{ kind: 'restore', period: site.periods[0] }}
+      client={client} now={new Date('2027-01-01T01:00:00Z')}
+      onClose={vi.fn()} onApplied={vi.fn()} onTimelineUpdated={vi.fn()} />
+  );
+  fireEvent.click(screen.getByText('Use These Dates'));
+  fireEvent.click(screen.getByText('Review Change'));
+  expect(screen.getByText('Preparing your review…')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Starts'), { target: { value: '2/' } });
+  expect(screen.queryByText('Preparing your review…')).toBeNull();
+  fireEvent.click(screen.getByText('Use These Dates'));
+  expect(screen.getByLabelText<HTMLInputElement>('Starts').value).toBe('01/01/2026');
 });
