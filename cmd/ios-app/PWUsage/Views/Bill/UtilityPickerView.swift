@@ -16,12 +16,15 @@ struct UtilityPickerView: View {
                     }
                 }
                 resultsSection
-                skipSection
             }
             // Blocks taps without dimming, so the chosen row's spinner and check stay readable.
             .allowsHitTesting(!model.isSaving)
             .navigationTitle("Your Utility")
-            .searchable(text: $model.query, prompt: "Search utilities")
+            .searchable(
+                text: $model.query,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "Search utilities"
+            )
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -37,11 +40,22 @@ struct UtilityPickerView: View {
     private var resultsSection: some View {
         Section {
             resultRows
-        } header: {
-            Text("Your utility’s public rates fill days without a rate plan, so bills and savings can be estimated.")
         } footer: {
-            Text("Utility names and rates come from the OpenEI Utility Rate Database, which covers US homes. "
-                + "Only the utility name is sent; never your location.")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Your utility’s public rates help estimate bills and savings for days without a rate plan.")
+                Text("Rates and utility names come from the OpenEI Utility Rate Database for US homes. "
+                    + "Only the utility name is sent, never your location.")
+                Button {
+                    Task { await model.skip() }
+                } label: {
+                    Text("My Utility Isn’t Listed")
+                        .font(.subheadline)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                Text("Rate plans stay as they are. You can choose a utility later in Rate Plans.")
+            }
         }
     }
 
@@ -71,16 +85,14 @@ struct UtilityPickerView: View {
                 .foregroundStyle(.secondary)
         }
     }
+}
 
-    private var skipSection: some View {
-        Section {
-            Button("My Utility Isn’t Listed") {
-                Task { await model.skip() }
-            }
-        } footer: {
-            Text("Rate plans stay as they are. You can choose a utility later in Rate Plans.")
-        }
-    }
+#Preview("Before searching") {
+    UtilityPickerView(model: UtilityPickerModel(
+        search: { _ in ["Pacific Power"] },
+        setUtility: { _ in },
+        skipUtility: {}
+    ))
 }
 
 #Preview("Searching") {
