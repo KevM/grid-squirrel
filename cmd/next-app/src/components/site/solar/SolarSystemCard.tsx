@@ -32,7 +32,17 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
   const [loading, setLoading] = useState(true);
   const [restarting, setRestarting] = useState(false);
   const [clearingManual, setClearingManual] = useState(false);
+  const [savingLocation, setSavingLocation] = useState(false);
+  // Each write returns the entire card. Keep writes from racing each other.
+  const editing = savingLocation || restarting || clearingManual;
   const [dialogOpen, setDialogOpen] = useState(false);
+  // A history step includes the whole layout as it was read during that step.
+  // A successful edit supersedes every step already in flight.
+  const editRevision = useRef(0);
+  const applyEdit = (updated: unknown) => {
+    editRevision.current += 1;
+    setData(updated as SolarSystemResponse);
+  };
   const stepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -91,6 +101,7 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
 
     const stepOnce = async () => {
       if (cancelled || document.visibilityState !== 'visible') return;
+      const revision = editRevision.current;
       try {
         const res = await fetch(`/api/site/${siteId}/onboarding/step`, {
           method: 'POST',
@@ -101,7 +112,9 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
           outcome?: string;
           retryAfterSeconds?: number;
         };
-        if (json.presentation) {
+        if (cancelled) return;
+        const superseded = revision !== editRevision.current;
+        if (!superseded && json.presentation) {
           setData({
             onboarding: json.onboarding,
             solarLayout: json.solarLayout,
@@ -122,7 +135,9 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
           scheduleNext(Math.max(untilMs, 5_000));
           return;
         }
-        if (json.onboarding?.status === 'active' || json.onboarding?.status === 'running') {
+        // Keep server backoff above, but don't let an obsolete final step
+        // stop polling if the edit left onboarding active.
+        if (superseded || json.onboarding?.status === 'active' || json.onboarding?.status === 'running') {
           scheduleNext(200);
         }
       } catch {
@@ -157,7 +172,7 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
       });
       if (res.ok) {
         const json = (await res.json()) as SolarSystemResponse;
-        setData(json);
+        applyEdit(json);
       }
     } finally {
       setRestarting(false);
@@ -173,7 +188,7 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
       });
       if (res.ok) {
         const json = (await res.json()) as SolarSystemResponse;
-        setData(json);
+        applyEdit(json);
       }
     } finally {
       setClearingManual(false);
@@ -317,7 +332,7 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={restarting}
+                      disabled={editing}
                       onClick={handleRestart}
                     >
                       {restarting ? 'Checking…' : 'Check History Again'}
@@ -327,6 +342,7 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
                   type="button"
                   variant="outline"
                   size="sm"
+                  disabled={editing}
                   onClick={() => setDialogOpen(true)}
                 >
                   {presentation.hasManualLayout ? 'Edit' : 'Enter System Manually'}
@@ -336,7 +352,7 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={clearingManual}
+                    disabled={editing}
                     onClick={handleClearManual}
                   >
                     Clear Custom System
@@ -348,10 +364,12 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
             <div className="border-t border-gray-200 dark:border-slate-800 pt-4">
               <HomeLocationPicker
                 siteId={siteId}
+                disabled={editing}
+                onSavingChange={setSavingLocation}
                 latitude={solarLayout?.latitude ?? null}
                 longitude={solarLayout?.longitude ?? null}
                 locationSource={solarLayout?.locationSource ?? null}
-                onSaved={(updated) => setData(updated as SolarSystemResponse)}
+                onSaved={applyEdit}
               />
             </div>
 
@@ -361,7 +379,7 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
               initialManual={solarLayout?.manualLayout ?? null}
               detectedResult={solarLayout?.result ?? null}
               onClose={() => setDialogOpen(false)}
-              onSaved={(updated) => setData(updated as SolarSystemResponse)}
+              onSaved={applyEdit}
             />
           </>
         ) : null}
