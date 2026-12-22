@@ -62,6 +62,7 @@ final class EvCalendarSettingsModel {
     private let refreshForecast: @MainActor () async -> Void
     private let syncForecast: @MainActor () async -> Bool
     private let applyForecast: @MainActor (EvCalendarForecast) async -> Void
+    private let tripProgress: @MainActor (Bool) -> Void
     private var savedSinceLastRefresh = false
     /// The last save in line. Saves run one at a time, so each compares against the answer to the
     /// one before it and a quick change back is never skipped.
@@ -73,6 +74,7 @@ final class EvCalendarSettingsModel {
         refreshForecast: @escaping @MainActor () async -> Void,
         syncForecast: @escaping @MainActor () async -> Bool,
         isCurrent: @escaping @MainActor () -> Bool = { true },
+        tripProgress: @escaping @MainActor (Bool) -> Void = { _ in },
         applyForecast: @escaping @MainActor (EvCalendarForecast) async -> Void
     ) {
         self.siteID = siteID
@@ -80,6 +82,7 @@ final class EvCalendarSettingsModel {
         self.api = api
         self.refreshForecast = refreshForecast
         self.syncForecast = syncForecast
+        self.tripProgress = tripProgress
         self.applyForecast = applyForecast
     }
 
@@ -186,6 +189,12 @@ final class EvCalendarSettingsModel {
     @discardableResult
     func finishEditing(_ id: String, fields: EvCalendarFields?) async -> String? {
         await Task { @MainActor in
+            let changed = fields.map { draft in
+                subscriptions.contains { $0.id == id && EvCalendarFields($0) != draft.normalized }
+            } ?? false
+            let showProgress = isCurrent() && (changed || savedSinceLastRefresh)
+            if showProgress { tripProgress(true) }
+            defer { if showProgress { tripProgress(false) } }
             let error: String? = if let fields { await update(id, to: fields) } else { nil }
             await endEditing()
             return error

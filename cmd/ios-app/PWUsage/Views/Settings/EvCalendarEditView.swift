@@ -82,10 +82,14 @@ struct EvCalendarEditView: View {
     private func statusSection(for subscription: EvCalendarSubscription) -> some View {
         let status = EvCalendarSyncStatusPresentation.summary(for: subscription.lastStatus)
         return Section {
-            Label(status.label, systemImage: status.systemImage)
-                .foregroundStyle(status.color)
-            if let detail = status.detail {
-                Text(detail).font(.footnote).foregroundStyle(status.color)
+            if coordinator.isUpdatingTrips {
+                TripUpdateStatus()
+            } else {
+                Label(status.label, systemImage: status.systemImage)
+                    .foregroundStyle(status.color)
+                if let detail = status.detail {
+                    Text(detail).font(.footnote).foregroundStyle(status.color)
+                }
             }
             if model.needsHomeLocation(for: subscriptionID) {
                 CalendarHomeLocationButton(model: model, isPresented: $isHomeLocationPresented)
@@ -114,7 +118,7 @@ struct EvCalendarEditView: View {
                     Label(model.isSyncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
                 }
             }
-            .disabled(!model.canSync)
+            .disabled(!model.canSync || coordinator.isUpdatingTrips)
             .allowsHitTesting(!model.isSyncing)
             if coordinator.evForecastRefreshFailed, model.errorMessage == nil {
                 Text("Could not refresh calendar trips. Try syncing again.")

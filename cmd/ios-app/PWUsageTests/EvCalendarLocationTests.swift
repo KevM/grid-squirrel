@@ -81,8 +81,16 @@ struct EvCalendarLocationTests {
         var edit = EvCalendarFields(subscription)
         edit.maxRoundTripMiles += 50
         api.trips = [EvPlanFixtures.trip("newly-included")]
-        let error = await model.finishEditing(subscription.id, fields: edit)
+        api.holdTrips = true
+        defer { api.releaseTrips() }
+        let save = Task { await model.finishEditing(subscription.id, fields: edit) }
+        try await eventually { api.tripsArePending }
+        #expect(coordinator.isUpdatingTrips)
+        api.holdTrips = false
+        api.releaseTrips()
+        let error = await save.value
         #expect(error == nil)
+        #expect(!coordinator.isUpdatingTrips)
         #expect(api.settings.subscriptions.first?.maxRoundTripMiles == edit.maxRoundTripMiles)
         // Switching tabs after the stepper already saved must not trigger another refresh.
         await model.finishEditing(subscription.id, fields: edit)
@@ -90,6 +98,22 @@ struct EvCalendarLocationTests {
         #expect(coordinator.evTrips.count == 1)
         #expect(api.tripsFetchCount == 2)
         #expect(api.forcedSyncCount == 0)
+    }
+
+    @Test("A failed filter save clears the shared trip progress")
+    func failedFilterSaveClearsProgress() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let screen = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
+        let model = screen.makeModel(generation: coordinator.siteGeneration)
+        let subscription = EvCalendarSettingsAPIStub.subscription()
+        api.settings.subscriptions = [subscription]
+        await model.load()
+        api.settings.failure = URLError(.notConnectedToInternet)
+        var edit = EvCalendarFields(subscription)
+        edit.maxRoundTripMiles += 10
+        let error = await model.finishEditing(subscription.id, fields: edit)
+        #expect(error != nil)
+        #expect(!coordinator.isUpdatingTrips)
     }
 
     @Test("Sync Now requests the saved filter even when Smart Shift is already syncing")

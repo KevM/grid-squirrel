@@ -112,6 +112,14 @@ struct LoadTimingView: View {
             screenContent
                 .refreshable { await refreshAll() }
                 .background { SectionTheme.loadTiming.screenBackground.ignoresSafeArea() }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if coordinator.isUpdatingTrips {
+                        TripUpdateStatus()
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity)
+                            .background(.bar)
+                    }
+                }
                 .navigationTitle("Smart Shift")
                 .inlineNavigationTitle()
                 .toolbar { toolbarContent }
