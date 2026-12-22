@@ -4,6 +4,32 @@ import PWUsageCore
 import Testing
 
 extension PWUsageAppModelTests {
+    @Test("Network loss shows saved readings until a fresh site check succeeds without restarting")
+    func networkPathRechecksAccess() async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeModel(api: api, userDefaults: makeDefaults())
+        model.scenePhaseChanged(isActive: true)
+        defer { model.scenePhaseChanged(isActive: false) }
+        await model.bootstrap()
+        let coordinator = try #require(model.coordinator)
+        let initialChecks = api.siteFetchCount
+        model.networkPathChanged(available: true)
+        #expect(model.sessionVerified)
+        model.networkPathChanged(available: false)
+        #expect(!model.sessionVerified)
+        #expect(!coordinator.canRequestAccountData)
+        api.holdSites = true
+        model.networkPathChanged(available: true)
+        model.networkPathChanged(available: true)
+        try await waitUntil { api.siteFetchCount > initialChecks }
+        #expect(!model.sessionVerified)
+        #expect(!coordinator.canRequestAccountData)
+        api.resumeSites()
+        try await waitUntil { model.sessionVerified }
+        #expect(coordinator.canRequestAccountData)
+        #expect(api.siteFetchCount == initialChecks + 1)
+    }
+
     @Test("Failed checks do not extend saved viewing and expiry hides readings until verified",
           arguments: [false, true])
     func offlineExpiry(accountsSignIn: Bool) async throws {

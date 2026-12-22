@@ -47,6 +47,7 @@ extension LoadTimingView {
     private var calendarSettingsSheet: some View {
         NavigationStack {
             EvCalendarSettingsView(coordinator: coordinator, siteID: site.id)
+                .id(site.id)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { isCalendarSettingsPresented = false }

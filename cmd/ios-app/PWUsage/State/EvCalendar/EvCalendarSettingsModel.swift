@@ -48,10 +48,19 @@ final class EvCalendarSettingsModel {
 
     var showsEmptyState: Bool { phase == .loaded && subscriptions.isEmpty }
 
+    func needsHomeLocation(for subscriptionID: String? = nil) -> Bool {
+        subscriptions.contains {
+            (subscriptionID == nil || $0.id == subscriptionID) && $0.lastStatus == "no_home_location"
+        }
+    }
+
     private let siteID: String
+    private let isCurrent: @MainActor () -> Bool
+    private var loadRevision = 0
+    var canSync: Bool { api != nil && isCurrent() }
     private let api: (any EvCalendarSettingsAPI)?
     private let refreshForecast: @MainActor () async -> Void
-    private let syncForecast: @MainActor () async -> Void
+    private let syncForecast: @MainActor () async -> Bool
     private let applyForecast: @MainActor (EvCalendarForecast) async -> Void
     private var savedSinceLastRefresh = false
     /// The last save in line. Saves run one at a time, so each compares against the answer to the
@@ -62,10 +71,12 @@ final class EvCalendarSettingsModel {
         siteID: String,
         api: (any EvCalendarSettingsAPI)?,
         refreshForecast: @escaping @MainActor () async -> Void,
-        syncForecast: @escaping @MainActor () async -> Void,
+        syncForecast: @escaping @MainActor () async -> Bool,
+        isCurrent: @escaping @MainActor () -> Bool = { true },
         applyForecast: @escaping @MainActor (EvCalendarForecast) async -> Void
     ) {
         self.siteID = siteID
+        self.isCurrent = isCurrent
         self.api = api
         self.refreshForecast = refreshForecast
         self.syncForecast = syncForecast
@@ -73,44 +84,63 @@ final class EvCalendarSettingsModel {
     }
 
     func load() async {
-        guard let api else { return }
+        guard let api, isCurrent(), !Task.isCancelled else { return }
+        loadRevision += 1
+        let revision = loadRevision
         do {
             let response = try await api.fetchEvCalendarSubscriptions(siteID: siteID)
+            guard revision == loadRevision, isCurrent(), !Task.isCancelled else { return }
             shared = response.shared
             subscriptions = response.subscriptions
             ignoredLocations = response.ignoredLocations
             phase = .loaded
             errorMessage = nil
         } catch {
+            guard revision == loadRevision, isCurrent(), !Task.isCancelled else { return }
             let message = Self.message(error, fallback: "Could not load calendars.")
             if phase == .loaded { errorMessage = message } else { phase = .failed(message) }
         }
     }
 
-    func syncNow() async {
-        guard api != nil else { return }
+    func syncNow(saving edit: (id: String, fields: EvCalendarFields)? = nil) async {
+        guard canSync, !isSyncing, !Task.isCancelled else { return }
         isSyncing = true
         defer { isSyncing = false }
         errorMessage = nil
-        await syncForecast()
+        if let edit {
+            guard await update(edit.id, to: edit.fields) == nil else { return }
+        } else {
+            _ = await lastSave?.value
+        }
+        guard isCurrent(), !Task.isCancelled else { return }
+        let hadEdits = savedSinceLastRefresh
+        savedSinceLastRefresh = false
+        let succeeded = await syncForecast()
+        guard isCurrent(), !Task.isCancelled else { return }
+        if !succeeded, hadEdits { savedSinceLastRefresh = true }
         await load()
+        if !succeeded, isCurrent(), !Task.isCancelled {
+            errorMessage = "Could not sync calendar trips. Try again."
+        }
     }
 
     /// Adds a calendar. Returns nil on success, or the message to show in the Add sheet.
     func add(url: String, fields: EvCalendarFields) async -> String? {
-        guard let api else { return nil }
+        guard isCurrent(), let api else { return nil }
         let fields = fields.normalized
         do {
             let result = try await api.createEvCalendarSubscription(
                 siteID: siteID, url: url.trimmingCharacters(in: .whitespacesAndNewlines),
                 label: fields.label, taggedOnly: fields.taggedOnly, maxRoundTripMiles: fields.maxRoundTripMiles
             )
+            guard isCurrent() else { return nil }
             subscriptions = result.subscriptions
             phase = .loaded
             errorMessage = nil
             await refreshForecast()
             return nil
         } catch {
+            guard isCurrent() else { return nil }
             return Self.message(error, fallback: "Could not add calendar.")
         }
     }
@@ -130,7 +160,7 @@ final class EvCalendarSettingsModel {
     }
 
     private func save(_ id: String, _ fields: EvCalendarFields) async -> String? {
-        guard let api, let current = subscriptions.first(where: { $0.id == id }) else { return nil }
+        guard isCurrent(), let api, let current = subscriptions.first(where: { $0.id == id }) else { return nil }
         let fields = fields.normalized
         guard fields != EvCalendarFields(current) else { return nil }
         do {
@@ -138,11 +168,13 @@ final class EvCalendarSettingsModel {
                 siteID: siteID, subscriptionID: id,
                 label: fields.label, taggedOnly: fields.taggedOnly, maxRoundTripMiles: fields.maxRoundTripMiles
             )
+            guard isCurrent() else { return nil }
             subscriptions = result.subscriptions
             savedSinceLastRefresh = true
             errorMessage = nil
             return nil
         } catch {
+            guard isCurrent() else { return nil }
             let message = Self.message(error, fallback: "Could not update calendar.")
             errorMessage = message
             return message
@@ -160,13 +192,16 @@ final class EvCalendarSettingsModel {
     /// Returns whether the calendar was removed.
     @discardableResult
     func delete(_ id: String) async -> Bool {
-        guard let api else { return false }
+        guard isCurrent(), let api else { return false }
         do {
-            subscriptions = try await api.deleteEvCalendarSubscription(siteID: siteID, subscriptionID: id)
+            let remaining = try await api.deleteEvCalendarSubscription(siteID: siteID, subscriptionID: id)
+            guard isCurrent() else { return false }
+            subscriptions = remaining
             errorMessage = nil
             await refreshForecast()
             return true
         } catch {
+            guard isCurrent() else { return false }
             errorMessage = Self.message(error, fallback: "Could not remove calendar.")
             return false
         }
@@ -175,22 +210,27 @@ final class EvCalendarSettingsModel {
     /// Returns whether the place was added, so the field can clear.
     func addIgnoredPlace(_ text: String) async -> Bool {
         let place = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let api, !place.isEmpty else { return false }
+        guard isCurrent(), let api, !place.isEmpty else { return false }
         do {
             let result = try await api.addEvIgnoredLocation(siteID: siteID, location: place, label: place)
+            guard isCurrent() else { return false }
             await applyPlaceChange(result)
             return true
         } catch {
+            guard isCurrent() else { return false }
             errorMessage = Self.message(error, fallback: "Could not add ignored place.")
             return false
         }
     }
 
     func removeIgnoredPlace(_ id: Int) async {
-        guard let api else { return }
+        guard isCurrent(), let api else { return }
         do {
-            await applyPlaceChange(try await api.removeEvIgnoredLocation(siteID: siteID, ignoredID: id))
+            let result = try await api.removeEvIgnoredLocation(siteID: siteID, ignoredID: id)
+            guard isCurrent() else { return }
+            await applyPlaceChange(result)
         } catch {
+            guard isCurrent() else { return }
             errorMessage = Self.message(error, fallback: "Could not remove ignored place.")
         }
     }

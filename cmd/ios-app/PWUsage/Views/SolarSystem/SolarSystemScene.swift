@@ -82,11 +82,13 @@ struct SolarSystemVisual: View {
                 SolarSystemSceneCanvas(input: input, clocks: motion, frame: frame, now: now)
                     .frame(height: frame.sceneHeight)
                     .overlay {
-                        // Only the square around the model turns it, so the gutters still scroll.
-                        Color.clear
-                            .frame(width: min(width, Self.sceneHeight), height: frame.sceneHeight)
-                            .contentShape(Rectangle())
-                            .gesture(drag(sceneHeight: frame.sceneHeight))
+                        if let target = frame.rotationTarget(width: width) {
+                            Color.clear
+                                .frame(width: target.width, height: target.height)
+                                .contentShape(Rectangle())
+                                .gesture(drag(sceneHeight: target.height))
+                                .onDisappear { dragStart = nil }
+                        }
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(summary)
@@ -190,7 +192,6 @@ struct SolarSystemVisual: View {
     private func drag(sceneHeight: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 4)
             .onChanged { value in
-                guard input.isFound else { return }
                 let start = dragStart ?? camera
                 dragStart = start
                 // Like a turntable: the half under the finger follows it, so the near side turns the
@@ -212,6 +213,14 @@ struct SceneFrame {
     static let letterRadius = 10.1
 
     let camera: SolarSystemCamera
+    let houseTime: TimeInterval?
+
+    // A guard inside onChanged is too late: the gesture has already claimed
+    // the swipe. Leave the loading compass to the surrounding list.
+    func rotationTarget(width: CGFloat) -> CGSize? {
+        guard houseTime != nil else { return nil }
+        return CGSize(width: min(width, SolarSystemVisual.sceneHeight), height: sceneHeight)
+    }
     /// 0...1 through the tilt; 0 while still loading.
     let build: Double
     let wedgeCenter: Double
@@ -228,6 +237,8 @@ struct SceneFrame {
         input: SolarSystemSceneInput, clocks: SolarSystemSceneClocks, camera target: SolarSystemCamera, now: Date
     ) {
         let ease = SolarSystemSceneClocks.ease
+        let elapsed = clocks.houseTime(at: now)
+        houseTime = input.isFound && elapsed >= 0 ? elapsed : nil
         build = input.isFound ? clocks.build(at: now) : 0
         camera = input.isFound ? .tilting(to: target, progress: ease(build)) : .overhead
         wedgeOpacity = 1 - min(max((build - 0.35) / 0.3, 0), 1)
@@ -289,9 +300,9 @@ struct SolarSystemSceneCanvas: View {
         Canvas { context, size in
             let ground = frame.projection(width: size.width)
             drawCompass(context, ground)
-            if input.isFound, clocks.houseTime(at: now) >= 0 {
+            if let elapsed = frame.houseTime {
                 SolarSystemHouseDrawing(
-                    groups: input.groups, time: clocks.houseTime(at: now), health: input.healthOverlay)
+                    groups: input.groups, time: elapsed, health: input.healthOverlay)
                     .draw(context, ground)
             }
         }
@@ -326,24 +337,6 @@ struct SolarSystemSceneCanvas: View {
             ray.addLine(to: ground.point(azimuth: frame.rayAzimuth(day.day), distance: SceneFrame.rim))
             context.stroke(ray, with: .color(SolarSystemColors.ray.opacity(0.5 * frame.wedgeOpacity)), lineWidth: 1)
         }
-    }
-}
-
-/// World points to the canvas.
-struct SceneProjection {
-    let camera: SolarSystemCamera
-    let center: CGPoint
-    /// Points per world unit.
-    let scale: CGFloat
-
-    func project(_ point: SIMD3<Double>) -> CGPoint {
-        let flat = camera.project(point)
-        return CGPoint(x: center.x + flat.x * scale, y: center.y - flat.y * scale)
-    }
-
-    func point(azimuth: Double, distance: Double, height: Double = 0.02) -> CGPoint {
-        let radians = azimuth * .pi / 180
-        return project([sin(radians) * distance, cos(radians) * distance, height])
     }
 }
 

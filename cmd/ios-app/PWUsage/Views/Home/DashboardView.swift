@@ -195,7 +195,8 @@ struct DashboardView: View {
     private var todaySection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeading(
-                coordinator.today.isRestored ? "Energy · \(today?.localDate ?? "Last visit")" : "Today so far"
+                coordinator.today.isRestored || !coordinator.sessionVerified
+                    ? "Energy · \(today?.localDate ?? "Last visit")" : "Today so far"
             )
             Group {
                 if summaryPhase(at: .now) == .loaded, today != nil {
