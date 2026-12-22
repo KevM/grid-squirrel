@@ -29,15 +29,20 @@ extension PWUsageAppModel {
     /// that is what makes the screen retryable rather than a permanent spinner;
     /// a superseded attempt reaching them has already lost a race the newer
     /// attempt wins again immediately afterwards.
-    func installAuthorizedSites(_ availableSites: [MobileSite], generation: Int) async {
+    func installAuthorizedSites(_ availableSites: [MobileSite], generation: Int, gateRead: GateRead? = nil) async {
         guard !Task.isCancelled, !isSigningOut, !isGated, generation == siteInstallGeneration else { return }
         let verifiedAt = checkStartedAt ?? accessNow()
         let ids = Set(availableSites.map(\.id))
-        if let access = offlineAccess, !access.siteIDs.isSubset(of: ids) || enforceAccess() {
-            if offlineAccess != nil { discardHome() }
+        if let access = offlineAccess ?? expiredAccess, !access.siteIDs.isSubset(of: ids) {
+            discardHome()
             await bootstrap()
             return
         }
+        if enforceAccess() {
+            await bootstrap()
+            return
+        }
+        guard await canUnlockHome(gateRead, generation: generation) else { return }
         sites = availableSites
         authService.restoreAuthenticatedSession()
         let accountScopeID = ensureAccountScopeID()
@@ -57,6 +62,18 @@ extension PWUsageAppModel {
         saveVerification(availableSites, scope: accountScopeID, verifiedAt: verifiedAt)
     }
 
+    // Membership alone cannot clear a locked account's email or Tesla gate.
+    private func canUnlockHome(_ gateRead: GateRead?, generation: Int) async -> Bool {
+        guard expiredAccess != nil, accountsAPI != nil else { return true }
+        let result = if let gateRead { gateRead } else { await readGate() }
+        guard generation == siteInstallGeneration, !isGated, !isSigningOut else { return false }
+        guard case .applied = result else {
+            screenState = .unavailable
+            return false
+        }
+        return true
+    }
+
     private func saveVerification(_ availableSites: [MobileSite], scope: String, verifiedAt: Date) {
         if !isDemo, let siteStore {
             let access = OfflineAccess(scope: scope, siteIDs: Set(availableSites.map(\.id)), verifiedAt: verifiedAt)
@@ -71,6 +88,7 @@ extension PWUsageAppModel {
                 Task { await finishHomeCleanup() }
                 return
             }
+            expiredAccess = nil
             offlineAccess = access
         }
         publishSites(availableSites, accountScopeID: scope)

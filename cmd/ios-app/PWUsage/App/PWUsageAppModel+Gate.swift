@@ -117,7 +117,7 @@ extension PWUsageAppModel {
         case .teslaSignIn:
             if isGated { screenState = .signedOut }
         case .signIn, .confirmEmail, .connectTesla, .reconnectTesla:
-            if screenState == .signedIn {
+            if screenState == .signedIn || expiredAccess != nil {
                 discardHome()
                 Task { await finishHomeCleanup() }
                 // Teardown cancels the expiry observer. Build a new coordinator even for the same site.
@@ -131,9 +131,28 @@ extension PWUsageAppModel {
         }
     }
 
+    func reloadSitesAfterSignIn() async {
+        // Keep external navigation pending until the gate clears and reloads the sites.
+        guard !isGated, !isSigningOut else { return }
+        if pendingBatteryHoldSiteID != nil { batteryHoldNavigationMessage = nil }
+        if expiredAccess != nil {
+            screenState = .bootstrapping
+            await bootstrap()
+            return
+        }
+        await reloadUngatedSites()
+    }
+
     /// A gate that cleared while the app was away loads the sites the earlier gate held back.
     func refreshGateAfterForeground() async {
-        let result = await readGate()
+        if expiredAccess != nil {
+            if siteRequestCount == 0 { await reloadSitesAfterSignIn() }
+            return
+        }
+        await resumeAfterGateRead(await readGate())
+    }
+
+    private func resumeAfterGateRead(_ result: GateRead) async {
         guard !isDemo, !isSigningOut, result != .superseded else { return }
         // Until a new install claims this generation, any outstanding site requests
         // predate the revocation and cannot restore the discarded dashboard.

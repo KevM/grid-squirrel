@@ -188,6 +188,15 @@ extension PWUsageAppModelTests {
         #expect(!model.isSigningIn)
     }
 
+    private func finishReconnect(_ session: AppAuthWebSession) throws {
+        let url = try #require(session.loginURL)
+        let state = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "mobile_state" })?.value)
+        let callback = try #require(URL(string:
+            "pwusage://auth/callback?code=opaque&attempt=9b47b05a-3f0b-498e-b604-9e43fa7df015&state=\(state)"))
+        session.completion?(callback, nil)
+    }
+
     @Test("Reconnect handles exchange, site reload and confirmed expiry", arguments: [
         "exchangeFailure", "siteFailure", "success", "expired"
     ])
@@ -218,12 +227,7 @@ extension PWUsageAppModelTests {
 
         let reconnect = Task { await model.reconnectTesla() }
         try await waitUntil { session.completion != nil }
-        let url = try #require(session.loginURL)
-        let state = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "mobile_state" })?.value)
-        let callback = try #require(URL(string:
-            "pwusage://auth/callback?code=opaque&attempt=9b47b05a-3f0b-498e-b604-9e43fa7df015&state=\(state)"))
-        session.completion?(callback, nil)
+        try finishReconnect(session)
         await reconnect.value
 
         if outcome == "expired" {
@@ -231,12 +235,17 @@ extension PWUsageAppModelTests {
             #expect(!model.authService.isAuthenticated)
             #expect(model.coordinator == nil)
             #expect(api.cookieClearCount == 1)
+        } else if outcome == "siteFailure" {
+            #expect(model.screenState == .unavailable)
+            #expect(model.authService.isAuthenticated)
+            #expect(model.coordinator == nil)
+            #expect(model.sites.isEmpty)
         } else {
             #expect(model.screenState == .signedIn)
             #expect(model.authService.isAuthenticated)
-            #expect(model.coordinator === coordinator)
+            #expect((model.coordinator === coordinator) == (outcome == "exchangeFailure"))
             #expect(model.selectedSiteID == "site-1")
-            #expect(model.accountScopeID == accountScope)
+            #expect((model.accountScopeID == accountScope) == (outcome == "exchangeFailure"))
             #expect(api.cookieClearCount == 0)
             #expect(model.sites.count == (outcome == "success" ? 2 : 1))
         }
@@ -275,15 +284,12 @@ extension PWUsageAppModelTests {
 
         let reconnect = Task { await model.reconnectTesla() }
         try await waitUntil { session.completion != nil }
-        let url = try #require(session.loginURL)
-        let state = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "mobile_state" })?.value)
-        let callback = try #require(URL(string:
-            "pwusage://auth/callback?code=opaque&attempt=9b47b05a-3f0b-498e-b604-9e43fa7df015&state=\(state)"))
-        session.completion?(callback, nil)
+        try finishReconnect(session)
         try await waitUntil { api.todaySiteIDs.count > todayRequests }
         // The auth sheet is gone but Tesla is unconfirmed: still connecting, never the reconnect button.
-        try await staysTrue { coordinator.requiresTeslaReconnect && model.isSigningIn }
+        let replacement = try #require(model.coordinator)
+        #expect(replacement !== coordinator)
+        try await staysTrue { model.isSigningIn }
 
         if teslaConfirms {
             api.powerError = nil
@@ -293,7 +299,7 @@ extension PWUsageAppModelTests {
         api.resumeLiveRequests()
         await reconnect.value
         // A rejected reading brings the button back; a good one lands on the dashboard.
-        #expect(coordinator.requiresTeslaReconnect == !teslaConfirms)
+        #expect(replacement.requiresTeslaReconnect == !teslaConfirms)
         #expect(!model.isSigningIn)
         // One poll confirms the reconnect; recovery joins it instead of sending a second.
         #expect(api.todaySiteIDs.count == todayRequests + 1)

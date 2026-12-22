@@ -42,6 +42,7 @@ extension PWUsageAppModel {
         screenState = .signedOut
         var cleanupFailed = !teardownCoordinator()
         cleanupGeneration += 1
+        await expiryTask?.value
         await cleanupTask?.value
         await liveActivities?.signOut()
         pendingBatteryHoldSiteID = nil
@@ -88,6 +89,7 @@ extension PWUsageAppModel {
         screenState = .signedOut
         var cleanupFailed = !teardownCoordinator()
         cleanupGeneration += 1
+        await expiryTask?.value
         await cleanupTask?.value
         await EvChargeNotificationScheduler.shared.clearAllNotifications()
         await liveActivities?.sessionInvalidated()
@@ -122,23 +124,27 @@ extension PWUsageAppModel {
     /// for authenticated data after the user has signed out.
     @discardableResult
     func teardownCoordinator() -> Bool {
+        expiredAccess = nil
+        if !isDemo { userDefaults.set(true, forKey: Self.cleanupKey) }
+        stopHomeSession()
+        FullHistoryModel.clearNotices(in: userDefaults)
+        SiteJobsCache(userDefaults: userDefaults).removeAll()
+        JobPickStore(userDefaults: userDefaults).removeAll()
+        return clearSharedHome()
+    }
+
+    func stopHomeSession() {
         gateRequestSerial += 1
         offlineAccess = nil
-        if !isDemo { userDefaults.set(true, forKey: Self.cleanupKey) }
-        let cleared = clearSharedHome()
         siteHistory?.stop()
         solarProgress.stop()
         siteInstallGeneration += 1
         sessionVerified = false
-        FullHistoryModel.clearNotices(in: userDefaults)
         // End the stores first: a reply still on its way would otherwise save the Jobs again.
         jobsStores.values.forEach { $0.invalidate() }
         jobsStores.removeAll()
-        SiteJobsCache(userDefaults: userDefaults).removeAll()
-        JobPickStore(userDefaults: userDefaults).removeAll()
         coordinatorAuthSubscription = nil
         coordinator?.authenticationInvalidated()
         coordinator?.scenePhaseChanged(isActive: false)
-        return cleared
     }
 }

@@ -70,6 +70,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
     /// completion may only touch the slot while it is still the owner.
     private struct PendingSignIn {
         let generation: Int
+        let beforeStore: (@MainActor () -> Void)?
         var hasPausedHome = false
         let continuation: CheckedContinuation<Void, Error>
     }
@@ -145,11 +146,11 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
         return Callback(code: code, attemptID: attemptID, hasPausedHome: values["notice"] != nil, state: state)
     }
 
-    func signIn() async throws {
-        try await runWebLogin(connectTicket: nil)
+    func signIn(beforeStore: (@MainActor () -> Void)? = nil) async throws {
+        try await runWebLogin(connectTicket: nil, beforeStore: beforeStore)
     }
 
-    func runWebLogin(connectTicket: String?) async throws {
+    func runWebLogin(connectTicket: String?, beforeStore: (@MainActor () -> Void)? = nil) async throws {
         guard pendingSignIn == nil else { throw AuthError.alreadyInProgress }
         let material = try Self.makePKCEMaterial()
         let loginURL = try makeLoginURL(material: material, connectTicket: connectTicket)
@@ -162,7 +163,8 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
                     continuation.resume(throwing: AuthError.cancelled)
                     return
                 }
-                pendingSignIn = PendingSignIn(generation: generation, continuation: continuation)
+                pendingSignIn = PendingSignIn(generation: generation, beforeStore: beforeStore,
+                                              continuation: continuation)
                 activeAttempt = material
                 let session = sessionFactory(loginURL, Brand.legacyURLScheme) { [weak self] callbackURL, error in
                     guard let self else {
@@ -314,7 +316,6 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
         continuation: CheckedContinuation<Void, Error>,
         epoch: Int
     ) async {
-        // Cancellation/logout may have happened while waiting in the queue.
         guard sessionEpoch == epoch,
               pendingSignIn?.generation == generation,
               !Task.isCancelled else { return }
@@ -342,6 +343,7 @@ final class MobileAuthService: NSObject, ObservableObject, ASWebAuthenticationPr
         exchangeTask = nil
         switch result {
         case .success(let credential):
+            pendingSignIn?.beforeStore?()
             api.store(credential)
             hasPausedHome = pendingSignIn?.hasPausedHome == true
             completeSignIn(generation: generation, continuation, with: .success(()))

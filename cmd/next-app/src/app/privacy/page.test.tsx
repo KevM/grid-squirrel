@@ -47,6 +47,7 @@ describe('/privacy', () => {
         const html = renderToStaticMarkup(<PrivacyPage />);
         expect(html).toContain('up to seven days from the last successful check');
         expect(html).toContain('app hides home data');
+        expect(html).toContain('Saved home data stays on your device after offline access expires');
         expect(html).toContain('Cleanup can fail');
         expect(html).toContain('request updates independently');
         expect(html).toContain('Widget requests can leave your home’s identifier in our service logs');

@@ -22,7 +22,7 @@ extension PWUsageAppModel {
         now: Date,
         lowPowerMode: Bool
     ) async -> Bool {
-        guard !lowPowerMode, !Task.isCancelled, !isSigningOut,
+        guard expiredAccess == nil, !lowPowerMode, !Task.isCancelled, !isSigningOut,
               let service = forecastService,
               let account = userDefaults.string(forKey: Self.accountScopeDefaultsKey), !account.isEmpty,
               let siteID = userDefaults.string(forKey: Self.selectedSiteDefaultsKey), !siteID.isEmpty else {
