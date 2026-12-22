@@ -12,26 +12,22 @@ import { TeslaDisconnect } from './TeslaDisconnect';
 
 interface AccountDetailsProps {
     user: Pick<User, 'id' | 'created_at' | 'email' | 'email_verified_at' | 'tesla_email'>;
-    isAdmin: boolean;
     callback?: string;
 }
 
-export function AccountDetailsSection({ user, isAdmin, callback }: AccountDetailsProps) {
+export function AccountDetailsSection({ user, callback }: AccountDetailsProps) {
     const confirmedEmail = user.email_verified_at ? user.email ?? null : null;
     return (
         <SectionCard className="mt-6" bodyClassName="space-y-4 text-sm">
             <SignInEmail confirmedEmail={confirmedEmail} suggestedEmail={confirmedEmail ? null : user.tesla_email} callback={callback} />
-            <div className="flex flex-wrap items-baseline justify-between gap-3 border-t border-gray-200 dark:border-slate-700 pt-4">
-                {user.created_at && (
-                    <p className="text-gray-600 dark:text-gray-300">
-                        <span>Member since</span>{' '}
-                        {new Date(Number(user.created_at)).toLocaleDateString(undefined, {
-                            year: 'numeric', month: 'long', day: 'numeric',
-                        })}
-                    </p>
-                )}
-                {isAdmin && <Link tabIndex={0} className="underline" href="/admin">Admin dashboard</Link>}
-            </div>
+            {user.created_at && (
+                <p className="border-t border-gray-200 pt-4 text-gray-600 dark:border-slate-700 dark:text-gray-300">
+                    <span>Member since</span>{' '}
+                    {new Date(Number(user.created_at)).toLocaleDateString(undefined, {
+                        year: 'numeric', month: 'long', day: 'numeric',
+                    })}
+                </p>
+            )}
             <details className="text-gray-600 dark:text-gray-300">
                 <summary tabIndex={0} className="cursor-pointer">User ID</summary>
                 <p className="mt-1 break-all font-mono select-all">{user.id}</p>

@@ -83,7 +83,9 @@ describe('/account', () => {
             state: 'connected', fullName: 'Example Owner', email: 'owner@example.com', photoUrl: null, app: 'tesla:gridsquirrel',
         });
         render(await AccountPage({}));
-        expect(screen.getByRole('link', { name: 'Admin dashboard' }).getAttribute('href')).toBe('/admin');
+        const admin = screen.getByRole('link', { name: 'Admin dashboard' });
+        expect(admin.getAttribute('href')).toBe('/admin');
+        expect(screen.getAllByRole('link')[0]).toBe(admin);
         expect(screen.getByText('Example Owner')).toBeTruthy();
         expect(screen.getByText('owner@example.com')).toBeTruthy();
         expect(screen.getByRole('link', { name: 'Reconnect' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
