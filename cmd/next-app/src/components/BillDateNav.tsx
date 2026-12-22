@@ -215,7 +215,8 @@ export function BillDateNav({
                                 onCommit={setStartDate}
                             />
                         </div>
-                        <div>
+                        {/* Keep Apply under the pointer when a corrected start clears the range error on blur. */}
+                        <div className="min-h-[5.25rem]">
                             <Label htmlFor={`${id}-end`} className="block text-xs text-slate-500 dark:text-gray-400 mb-1">End Date</Label>
                             <DateField
                                 id={`${id}-end`}

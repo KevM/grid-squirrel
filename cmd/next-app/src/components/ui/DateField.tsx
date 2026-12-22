@@ -1,7 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState } from 'react';
-import { isCalendarDate, parseDate } from '@/lib/calendar-date';
+import { parseDate } from '@/lib/calendar-date';
 import { useDeferredCommit } from '@/lib/use-deferred-commit';
 import { Button } from './Button';
 import { Input } from './Form';
@@ -19,7 +19,7 @@ interface Props {
   onEdit?: () => void;
   /** Compact navigator caption while the field is idle. */
   displayLabel?: string;
-  /** ISO date or empty when cleared or invalid. */
+  /** ISO draft or empty if cleared/malformed. The caller validates its range before applying. */
   onCommit: (date: string) => void;
 }
 
@@ -62,13 +62,18 @@ export function DateField({ id, label, value, year, required, min, max, hintId, 
   };
   const commit = (raw: string) => {
     const date = parseDate(raw, year);
-    const rejected = !!raw.trim() && (!date || !!rangeError(date));
-    setInvalid(rejected);
-    setDraft(rejected ? raw : null);
-    const next = rejected ? '' : date;
-    if (next !== value) onCommit(next);
+    // A real date can become valid when the other endpoint changes. Keep it
+    // in the draft range so both fields revalidate without a second edit.
+    const incomplete = showNative && picker.current?.validity.badInput;
+    const malformed = !!incomplete || (!!raw.trim() && !date);
+    const outsideHistory = !!displayLabel && !!rangeError(date);
+    setInvalid(malformed || outsideHistory);
+    setDraft(malformed || outsideHistory ? raw : null);
+    if (!outsideHistory && date !== value) onCommit(date);
   };
-  const calendar = useDeferredCommit(value, commit, date => !date || isCalendarDate(date));
+  // Pass incomplete native years through validation too. Reverting them here
+  // would silently make the previous saved date eligible for submission.
+  const calendar = useDeferredCommit(value, commit, () => true);
   const error = invalid
     ? rangeError(parseDate(draft ?? '', year)) || 'Enter a valid date as MM/DD, MM/DD/YY or MM/DD/YYYY.'
     : rangeError(value);
@@ -121,7 +126,13 @@ export function DateField({ id, label, value, year, required, min, max, hintId, 
           min={min}
           max={max}
           {...calendar}
+          // History always has a selected day, even after the native Clear action.
+          value={calendar.value || (displayLabel ? value : '')}
           onChange={event => {
+            if (event.target.value === value && !event.target.validity.badInput) {
+              setInvalid(false);
+              setDraft(null);
+            }
             onEdit?.();
             calendar.onChange(event);
           }}

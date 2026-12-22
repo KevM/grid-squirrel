@@ -119,3 +119,18 @@ it('discards a pending review as soon as typing starts and lets suggestions repl
   fireEvent.click(screen.getByText('Use These Dates'));
   expect(screen.getByLabelText<HTMLInputElement>('Starts').value).toBe('01/01/2026');
 });
+
+it('accepts the original end date when the start is moved before it', () => {
+  const { start, load } = openDialog();
+  fireEvent.click(screen.getByLabelText('On a date'));
+  const end = screen.getByLabelText('End date');
+  for (const [field, value] of [[start, '3/10'], [end, '3/5']] as const) {
+    fireEvent.change(field, { target: { value } });
+    fireEvent.blur(field);
+  }
+  expect(load).not.toHaveBeenCalled();
+  fireEvent.change(start, { target: { value: '3/1' } });
+  fireEvent.blur(start);
+  expect(end.getAttribute('aria-invalid')).toBe('false');
+  expect(load).toHaveBeenCalledExactlyOnceWith('2026-03-01');
+});

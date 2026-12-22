@@ -60,6 +60,11 @@ it('navigates History only on commit and respects installation and site-local to
     expect(push).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(push).toHaveBeenCalledExactlyOnceWith('/history?tab=history&date=2025-01-02');
+    fireEvent.click(screen.getByRole('button', { name: 'Open calendar' }));
+    const calendar = screen.getByLabelText<HTMLInputElement>('Date');
+    enter(calendar, '');
+    expect(calendar.value).toBe('2025-01-02');
+    expect(push).toHaveBeenCalledTimes(1);
 });
 
 it('keeps saved costs, rejects invalid edits and sends an intentionally cleared install date as null', async () => {
@@ -96,4 +101,36 @@ it('replaces even an unblurred draft when the parent supplies another date', () 
     expect(field.value).toBe('03/04/2025');
     fireEvent.blur(field);
     expect(props.onCommit).not.toHaveBeenCalled();
+});
+
+it('blocks saving a partial native year instead of restoring the old installation date', async () => {
+    const solar = { installDate: '2024-10-15', price: 0.02, incentives: 0, taxCreditPercent: null };
+    const request = vi.fn().mockResolvedValueOnce(Response.json({ systemCosts: { solar, powerwall: null } }))
+        .mockResolvedValueOnce(Response.json({}));
+    vi.stubGlobal('fetch', request);
+    render(<SystemCostsEditor siteId="home" timeZone="America/Chicago" />);
+    fireEvent.click(screen.getByText('Edit System Costs'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose solar install date' }));
+    const picker = screen.getByLabelText<HTMLInputElement>('Choose solar install date');
+    fireEvent.keyDown(picker, { key: '2' });
+    enter(picker, '0002-10-15');
+    fireEvent.click(screen.getByText('Save System Costs'));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(picker.getAttribute('aria-invalid')).toBe('true');
+    enter(picker, '2025-10-15');
+    fireEvent.click(screen.getByText('Save System Costs'));
+    await screen.findByText(/System Costs saved/);
+    expect(JSON.parse(request.mock.calls[1][1].body).solar.installDate).toBe('2025-10-15');
+});
+
+it('revalidates a billing end date after correcting only the start', () => {
+    render(<BillDateNav siteId="home" timeZone="America/Chicago" billingDay={1} prevDateStr="2026-11-01"
+        nextDateStr="2027-01-01" isCurrentPeriod dateRangeLabel="Dec" currentMonthVal="2026-12" fullBillDateStr="2026-12-01" />);
+    const start = screen.getByLabelText('Start Date');
+    enter(start, '3/10');
+    enter(screen.getByLabelText('End Date'), '3/5');
+    expect(screen.getByText('Choose 03/10/2026 or later.')).toBeTruthy();
+    enter(start, '3/1');
+    fireEvent.click(screen.getByText('Apply'));
+    expect(push).toHaveBeenCalledExactlyOnceWith('/site/home/usage?start=2026-03-01&end=2026-03-05');
 });
