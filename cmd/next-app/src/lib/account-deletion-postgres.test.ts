@@ -12,6 +12,8 @@ vi.mock('./db', () => ({ pool: {
   connect: () => local.database.connect(),
 } }));
 
+import { objectStoreFromEnv } from './history-archive/config';
+import { LOCAL_BUCKET, LOCAL_PREFIX } from './history-archive/local-archive';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
 vi.mock('./site-membership-flag', () => ({ siteMembershipEnabled: () => true }));
 import { BatteryHoldRepo } from './battery-hold-repo';
@@ -161,6 +163,36 @@ const insertActiveHold = (siteId: string, startedBy = 'leaving') => local.databa
 describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
   afterAll(async () => { await local.database?.end(); });
 
+  it.runIf(process.env.TEST_LOCAL_S3MOCK === '1')('erases only the deleted home in local S3Mock', async () => {
+    const db = local.database = await createActivityTestDatabase('account_deletion_s3mock');
+    await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
+    await applyMigrationsTwice();
+    const site = randomUUID();
+    await seedAccount('leaving', site);
+    vi.stubEnv('PWUSAGE_LOCAL_ARCHIVE', 's3mock');
+    const store = objectStoreFromEnv();
+    if (!store || store.bucket !== LOCAL_BUCKET) throw new Error('Expected sandbox storage');
+    const key = `${LOCAL_PREFIX}v1/${site}/month`;
+    const sibling = `${LOCAL_PREFIX}v1/${site}-other/month`;
+    try {
+      await store.put(key, Buffer.from('sample'));
+      await store.put(sibling, Buffer.from('other'));
+      expect((await store.getRange(key, 1, 3)).toString() === 'amp').toBe(true);
+      await db.query('UPDATE "EnergyDayArchive" SET archive_bucket = $1, archive_object = $2 WHERE site_id = $3',
+        [LOCAL_BUCKET, key, site]);
+      await new AccountDeletionRepo().deleteAccount('leaving');
+      const { rows: [job] } = await db.query('SELECT id FROM "ArchiveErasure" WHERE site_id = $1', [site]);
+      expect(await attemptErasure(db, job.id, store)).toBe('verified');
+      expect(await countFor('User', 'id', 'leaving')).toBe(0);
+      expect(await store.head(key) === null).toBe(true);
+      expect((await store.head(sibling))?.size).toBe(5);
+    } finally {
+      vi.unstubAllEnvs();
+      await store.delete(key);
+      await store.delete(sibling);
+    }
+  });
+
   it('removes only departing OAuth grants after the household migrations', async () => {
     await local.database?.end();
     const db = local.database = await createActivityTestDatabase('account_deletion_household');
@@ -289,6 +321,8 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await db.query(`INSERT INTO "SiteDayYearFile" VALUES ('site-a', 'fixture', 'v1/site-a/days/year')`);
       await db.query(`INSERT INTO "ArchiveObjectTombstone" VALUES
         ('fixture', 'v1/site-a/month'), ('fixture', 'v1/site-ab/month')`);
+      // Model a hosted erasure manifest with the in-memory store.
+      vi.stubEnv('DATABASE_URL', undefined);
       vi.stubEnv('R2_HISTORY_BUCKET', 'fixture');
       vi.stubEnv('HISTORY_ARCHIVE_KEY_PREFIX', '');
       const result = await new AccountDeletionRepo().deleteAccount('leaving').finally(() => vi.unstubAllEnvs());

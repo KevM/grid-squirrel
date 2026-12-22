@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { pool } from '@/lib/db';
 import type { DayYearFileEntry, DayYearFilesManifest } from '@/lib/day-year-files-contract';
+import { LOCAL_BUCKET } from '@/lib/history-archive/local-archive';
 import { archiveKeyPrefix, objectStoreFromEnv } from '@/lib/history-archive/config';
 import { dayYearFileFolder, readCurrentYearFiles, YEAR_FILE_URL_SECONDS } from '@/lib/history-archive/day-year-files';
 import { observeRoute, setLogContext, setRequestMetrics } from '@/lib/observability';
@@ -46,7 +47,8 @@ async function listYearFiles(params: Promise<{ id: string }>): Promise<NextRespo
             const expiresAt = new Date(+now + YEAR_FILE_URL_SECONDS * 1000).toISOString();
             const objects = objectStoreFromEnv();
             const years: DayYearFileEntry[] = [];
-            if (objects) {
+            // Loopback URLs would point at the phone. Use the normal authenticated day reads.
+            if (objects && objects.bucket !== LOCAL_BUCKET) {
                 // Defence in depth: rows are selected by this site, and a key must also sit in its folder.
                 const folder = dayYearFileFolder({ prefix: archiveKeyPrefix(), siteId });
                 for (const file of await readCurrentYearFiles(pool, siteId, objects.bucket, now)) {
