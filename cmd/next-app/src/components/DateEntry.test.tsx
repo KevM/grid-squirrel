@@ -171,3 +171,38 @@ it('drops an invalid History edit when switching to the selected calendar day', 
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Date' }).value).toBe('12/31/2026');
     expect(push).not.toHaveBeenCalled();
 });
+
+it.each([
+    ['History', '2026-01-01', '2027-01-01'],
+    ['optional installation', '', '0002-10-15'],
+])('reopens the %s calendar from the accepted date after a rejected native edit', (kind, value, rejected) => {
+    const commit = vi.fn();
+    render(<DateField id="test" label="Date" value={value} year="2026" max="2026-12-31"
+        displayLabel={kind === 'History' ? 'Jan 1' : undefined} onCommit={commit} />);
+    const toggle = () => fireEvent.click(screen.getByRole('button'));
+    toggle();
+    const native = () => screen.getByLabelText<HTMLInputElement>('Date', { selector: 'input' });
+    enter(native(), rejected);
+    expect(screen.getByRole('alert')).toBeTruthy();
+    toggle();
+    if (!value) enter(screen.getByRole('textbox'), '');
+    toggle();
+    expect(native().value).toBe(value);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(commit).not.toHaveBeenCalled();
+});
+
+it('rejects a native three-digit billing year until completed', () => {
+    render(<BillDateNav siteId="home" timeZone="America/Chicago" billingDay={1} prevDateStr="2026-11-01"
+        nextDateStr="2027-01-01" isCurrentPeriod dateRangeLabel="Dec" currentMonthVal="2026-12" fullBillDateStr="2026-12-01" />);
+    enter(screen.getByLabelText('End Date'), '11/15/25');
+    fireEvent.click(screen.getByLabelText('Choose start date', { selector: 'button' }));
+    const start = screen.getByLabelText('Choose start date', { selector: 'input' });
+    fireEvent.keyDown(start, { key: '2' });
+    enter(start, '0202-10-15');
+    fireEvent.click(screen.getByText('Apply'));
+    expect(push).not.toHaveBeenCalled();
+    enter(start, '2025-10-15');
+    fireEvent.click(screen.getByText('Apply'));
+    expect(push).toHaveBeenCalledExactlyOnceWith('/site/home/usage?start=2025-10-15&end=2025-11-15');
+});

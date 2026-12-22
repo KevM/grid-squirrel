@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { parseDate } from '@/lib/calendar-date';
 import { useDeferredCommit } from '@/lib/use-deferred-commit';
 import { Button } from './Button';
@@ -71,9 +71,6 @@ export function DateField({ id, label, value, year, required, min, max, hintId, 
     setDraft(malformed || outsideHistory ? raw : null);
     if (!outsideHistory && date !== value) onCommit(date);
   };
-  // Pass incomplete native years through validation too. Reverting them here
-  // would silently make the previous saved date eligible for submission.
-  const calendar = useDeferredCommit(value, commit, () => true);
   const error = invalid
     ? rangeError(parseDate(draft ?? '', year)) || 'Enter a valid date as MM/DD, MM/DD/YY or MM/DD/YYYY.'
     : rangeError(value);
@@ -119,36 +116,22 @@ export function DateField({ id, label, value, year, required, min, max, hintId, 
             )}
           </div>
         )}
-        <Input
-          ref={picker}
-          type="date"
-          id={showNative ? id : id + '-picker'}
-          min={min}
-          max={max}
-          {...calendar}
-          // History always has a selected day, even after the native Clear action.
-          value={calendar.value || (displayLabel ? value : '')}
-          onChange={event => {
-            if (event.target.value === value && !event.target.validity.badInput) {
-              setInvalid(false);
-              setDraft(null);
-            }
-            onEdit?.();
-            calendar.onChange(event);
-          }}
-          onKeyDown={event => {
-            calendar.onKeyDown(event);
-            if (event.key === 'Enter') event.preventDefault();
-          }}
-          required={required}
-          disabled={!showNative}
-          aria-label={label}
-          aria-invalid={!!error}
-          aria-describedby={describedBy}
-          tabIndex={showNative ? 0 : -1}
-          aria-hidden={!showNative}
-          className={showNative ? 'min-w-0 px-1!' : 'hidden!'}
-        />
+        {showNative && (
+          <NativeDateInput
+            id={id}
+            label={label}
+            value={value}
+            min={min}
+            max={max}
+            required={required}
+            picker={picker}
+            describedBy={describedBy}
+            invalid={!!error}
+            retainDay={!!displayLabel}
+            onEdit={onEdit}
+            onCommit={commit}
+          />
+        )}
         {showNative ? (
           <Button type="button" appearance="glyph" className="shrink-0" aria-label="Type Date" title="Type Date" onClick={() => setShowNative(false)}>
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -177,5 +160,47 @@ export function DateField({ id, label, value, year, required, min, max, hintId, 
       {!hintId && <span className="sr-only" id={id + '-hint'}>Enter MM/DD for {year}, MM/DD/YY or MM/DD/YYYY.</span>}
       {error && <p id={id + '-error'} role="alert" className="text-xs text-red-700 dark:text-red-300">{error}</p>}
     </div>
+  );
+}
+
+// Keep the browser's deferred edit inside one calendar session. Switching to
+// text discards both the native input and any unfinished keyboard segments.
+interface NativeDateProps extends Pick<Props, 'id' | 'label' | 'value' | 'min' | 'max' | 'required' | 'onEdit' | 'onCommit'> {
+  picker: RefObject<HTMLInputElement | null>;
+  describedBy: string;
+  invalid: boolean;
+  retainDay: boolean;
+}
+
+function NativeDateInput({ picker, id, label, value, min, max, required, invalid, describedBy, retainDay, onEdit, onCommit }: NativeDateProps) {
+  // Send partial years through validation instead of reverting to a saved date.
+  const calendar = useDeferredCommit(value, onCommit, () => true);
+  return (
+    <Input
+      ref={picker}
+      type="date"
+      id={id}
+      min={min}
+      max={max}
+      {...calendar}
+      value={calendar.value || (retainDay ? value : '')}
+      onChange={event => {
+        onEdit?.();
+        // The hook skips unchanged values. Re-selecting the original date
+        // should still dismiss an error from a rejected edit.
+        if (invalid && event.target.value === value && !event.target.validity.badInput) onCommit(value);
+        calendar.onChange(event);
+      }}
+      onKeyDown={event => {
+        calendar.onKeyDown(event);
+        if (event.key === 'Enter') event.preventDefault();
+      }}
+      required={required}
+      aria-label={label}
+      aria-invalid={invalid}
+      aria-describedby={describedBy}
+      tabIndex={0}
+      className="min-w-0 px-1!"
+    />
   );
 }

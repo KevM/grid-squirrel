@@ -1,4 +1,6 @@
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+// Native date editors zero-pad a partially typed year (202 becomes 0202).
+// Require a complete four-digit year before loading or submitting a range.
+const ISO_DATE_RE = /^[1-9]\d{3}-\d{2}-\d{2}$/;
 
 export function isCalendarDate(value: string): boolean {
   if (!ISO_DATE_RE.test(value)) return false;
