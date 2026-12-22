@@ -183,8 +183,8 @@ extension LoadTimingView {
         if job.kind == .car, let forecast = coordinator.evCalendarForecast {
             if !forecast.hasCalendars {
                 SmartShiftCalendarInvitation { isCalendarSettingsPresented = true }
-            } else if let settings = job.carSettings, settings.efficiencyMiPerKwh == nil {
-                SmartShiftEfficiencyPrompt { openJobEditor(efficiencyFirst: true) }
+            } else if let draft = job.efficiencyPromptDraft {
+                SmartShiftEfficiencyPrompt { openJobEditor(draft, efficiencyFirst: true) }
             }
         }
     }

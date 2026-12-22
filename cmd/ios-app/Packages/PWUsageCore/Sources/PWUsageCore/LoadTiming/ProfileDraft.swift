@@ -117,3 +117,10 @@ public struct ProfileDraft: Identifiable, Equatable, Sendable {
     /// swipe away unless there is genuinely something to discard.
     public func hasUnsavedChanges(from original: ProfileDraft) -> Bool { self != original }
 }
+
+extension LoadProfile {
+    public var efficiencyPromptDraft: ProfileDraft? {
+        guard kind == .car, let carSettings, carSettings.efficiencyMiPerKwh == nil else { return nil }
+        return ProfileDraft(profile: self)
+    }
+}

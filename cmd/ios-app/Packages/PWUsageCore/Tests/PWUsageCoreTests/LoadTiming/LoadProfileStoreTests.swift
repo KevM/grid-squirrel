@@ -4,6 +4,34 @@ import Testing
 
 @Suite("Load Profile Store Tests")
 struct LoadProfileStoreTests {
+    @Test("The second car’s efficiency prompt opens its draft and follows confirmation and clearing")
+    @MainActor
+    func efficiencyPrompt() async throws {
+        let fixture = await JobsStoreFixture(server: [])
+        let store = fixture.store
+        let settings = try #require(ProfileDraft.newCar().carSettings)
+        let first = try await store.createCarProfile(name: "First", settings: settings)
+        let second = try await store.createCarProfile(name: "Second", settings: settings)
+        try store.selectProfile(id: second.id)
+        await store.waitUntilIdle()
+        let selectedID = try #require(store.selectedProfileID)
+        let selected = try #require(store.profile(id: selectedID))
+        var draft = try #require(selected.efficiencyPromptDraft)
+        #expect(draft.id == second.id)
+        #expect(draft.carSettings?.efficiencyMiPerKwh == nil)
+        for value: Double? in [3.3, nil] {
+            draft.carSettings?.setDrivingEfficiency(value)
+            try store.editProfile(id: selectedID, edit: ProfileEdit(
+                energyKwh: draft.energyKwh, durationHours: draft.durationHours, carSettings: draft.carSettings))
+            await store.waitUntilIdle()
+            let saved = try #require(store.profile(id: selectedID))
+            #expect(saved.carSettings?.efficiencyMiPerKwh == value)
+            #expect((saved.efficiencyPromptDraft != nil) == (value == nil))
+            #expect(store.profile(id: first.id)?.efficiencyPromptDraft != nil)
+            draft = ProfileDraft(profile: saved)
+        }
+    }
+
     @Test("Loads the server's Jobs on refresh")
     @MainActor
     func loadsFromServer() async {

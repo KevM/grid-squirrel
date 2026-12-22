@@ -963,11 +963,8 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('refetches the EV forecast in place when SSR deferred a stale calendar sync (syncPending)', async () => {
-    const car = makeCarJob('car-1', 'EV', true, 0);
-    const model = makeReadyModel([car], 'car-1');
-    const presentation = buildSmartShiftPresentation(model);
-    const staleForecast = {
+  function pendingForecast() {
+    return {
       siteId: 's1',
       timeZone: 'UTC',
       currencyCode: 'USD',
@@ -1005,6 +1002,38 @@ describe('SmartShiftView revalidation via SiteStore', () => {
       generatedAt: '2026-11-28T16:00:00Z',
       syncPending: true,
     };
+  }
+
+  it('waits for the current car charge before opening the efficiency editor', async () => {
+    const car = makeCarJob('car-1', 'EV', true, 0);
+    const model = makeReadyModel([car], car.id);
+    const forecast = { ...pendingForecast(), syncPending: false };
+    const updated = makeReadyModel([{ ...car, carSettings: { ...car.carSettings!, targetStateOfCharge: 65 } }], car.id);
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PATCH') return pending;
+      return Response.json(String(input).endsWith('/trips') ? { trips: [] } : { forecast });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<SmartShiftView siteId="s1" initialModel={model}
+      initialPresentation={buildSmartShiftPresentation(model)} initialEvForecast={forecast} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Increase target charge by 5%' }));
+    const prompt = screen.getByRole('button', { name: /3.3 mi/ });
+    fireEvent.click(prompt);
+    expect(screen.queryByLabelText('Driving efficiency') === null).toBe(true);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true));
+    expect(prompt.getAttribute('aria-disabled')).toBe('true');
+    await act(async () => finish(Response.json({ model: updated, presentation: buildSmartShiftPresentation(updated) })));
+    fireEvent.click(prompt);
+    expect((screen.getByLabelText('Target charge (%)') as HTMLInputElement).value).toBe('65');
+  });
+
+  it('refetches the EV forecast in place when SSR deferred a stale calendar sync (syncPending)', async () => {
+    const car = makeCarJob('car-1', 'EV', true, 0);
+    const model = makeReadyModel([car], 'car-1');
+    const presentation = buildSmartShiftPresentation(model);
+    const staleForecast = pendingForecast();
     const refreshedForecast = {
       ...staleForecast,
       lastSyncedAt: '2026-11-28T16:00:05Z',

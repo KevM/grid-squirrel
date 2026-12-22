@@ -25,6 +25,15 @@ public struct CarLoadSettings: Codable, Equatable, Sendable {
     public var targetStateOfCharge: Double
     public var chargingLevel: CarChargingLevel
     public var efficiencyMiPerKwh: Double?
+    public mutating func setDrivingEfficiency(_ value: Double?) {
+        if value == nil {
+            clearEfficiencyOnEncode = clearEfficiencyOnEncode || efficiencyMiPerKwh != nil
+        } else {
+            clearEfficiencyOnEncode = false
+        }
+        efficiencyMiPerKwh = value
+    }
+
     public var forecastMiPerKwh: Double { efficiencyMiPerKwh ?? CarDrivingUnits.crossoverMiPerKwh }
     public var chargingEfficiency: Double?
     public var calendarTags: [String]?

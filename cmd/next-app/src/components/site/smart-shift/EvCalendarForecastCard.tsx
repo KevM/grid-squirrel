@@ -21,6 +21,7 @@ interface EvCalendarForecastCardProps {
     siteId: string;
     selectedJobId: string;
     efficiencyMiPerKwh?: number | null;
+    updatingCar?: boolean;
     onEditEfficiency: () => void;
     forecast: EvCalendarForecastDTO;
     onForecastUpdated: (next: EvCalendarForecastDTO, jobsChanged?: boolean) => void;
@@ -30,6 +31,7 @@ export function EvCalendarForecastCard({
     siteId,
     selectedJobId,
     efficiencyMiPerKwh,
+    updatingCar,
     onEditEfficiency,
     forecast,
     onForecastUpdated,
@@ -66,26 +68,29 @@ export function EvCalendarForecastCard({
         const firstRouted = carTrips.find(t => !t.excluded && !t.skipReason && t.distanceMiles != null);
         const activeDate = preferredDate && dates.includes(preferredDate) ? preferredDate : (firstRouted?.date ?? dates[0] ?? null);
 
+        setError(previous => previous === 'Could not load upcoming trips.' ? null : previous);
         setTrips(carTrips);
         setSelectedDate(activeDate);
         setMapReady(false);
         setMapStops([]);
-        let nextHome = tripsData.home;
-        let nextStops: TransientMapStop[] = [];
-        if (activeDate) {
-            const stopsRes = await fetch(
+        setMapHome(tripsData.home);
+        if (!activeDate) return;
+
+        // Map data is optional. A failed request or malformed response must leave the list intact.
+        try {
+            const response = await fetch(
                 `/api/site/${encodeURIComponent(siteId)}/ev-calendar/map-stops?date=${encodeURIComponent(activeDate)}`,
                 { cache: 'no-store' },
-            ).catch(() => null);
-            if (stopsRes?.ok && !isCancelled?.()) {
-                const stopsData = (await stopsRes.json()) as { home: LatLng | null; stops: TransientMapStop[] };
-                nextHome = stopsData.home;
-                nextStops = stopsData.stops.filter(s => s.vehicleJobId === selectedJobId && s.date === activeDate);
-            }
+            );
+            if (!response.ok || isCancelled?.()) return;
+            const data = (await response.json()) as { home: LatLng | null; stops: TransientMapStop[] };
+            if (isCancelled?.()) return;
+            const stops = data.stops.filter(stop => stop.vehicleJobId === selectedJobId && stop.date === activeDate);
+            setMapHome(data.home);
+            setMapStops(stops);
+        } catch {
+            // The previous map was cleared before this request.
         }
-        if (isCancelled?.()) return;
-        setMapHome(nextHome);
-        setMapStops(nextStops);
     }, [siteId, selectedJobId]);
 
     useEffect(() => {
@@ -333,7 +338,7 @@ export function EvCalendarForecastCard({
                         </div>
 
                         {forecast.hasCalendars && efficiencyMiPerKwh == null ? (
-                            <Button type="button" variant="outline" onClick={onEditEfficiency} className="h-auto whitespace-normal text-left">
+                            <Button type="button" variant="outline" disabled={updatingCar || busy} onClick={onEditEfficiency} className="h-auto whitespace-normal text-left">
                                 We estimate driving efficiency at {formatEfficiency(CROSSOVER_MI_PER_KWH, 'mi_per_kwh')}. Set your car’s efficiency
                             </Button>
                         ) : null}

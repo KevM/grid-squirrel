@@ -46,16 +46,12 @@ struct CarDrivingForecastSection: View {
             efficiencyText = raw
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
-                if settings.efficiencyMiPerKwh != nil {
-                    settings.clearEfficiencyOnEncode = true
-                }
-                settings.efficiencyMiPerKwh = nil
+                settings.setDrivingEfficiency(nil)
                 return
             }
             if let numeric = Self.parseDecimal(trimmed, locale: locale),
                let miPerKwh = CarDrivingUnits.toMiPerKwh(numeric, unit: unit) {
-                settings.efficiencyMiPerKwh = miPerKwh
-                settings.clearEfficiencyOnEncode = false
+                settings.setDrivingEfficiency(miPerKwh)
             }
         })
     }
@@ -82,8 +78,7 @@ struct CarDrivingForecastSection: View {
                         fractionDigits: unit.fractionDigits
                     )
                     Button("\(preset.label) (~\(display))") {
-                        settings.efficiencyMiPerKwh = preset.efficiencyMiPerKwh
-                        settings.clearEfficiencyOnEncode = false
+                        settings.setDrivingEfficiency(preset.efficiencyMiPerKwh)
                         efficiencyText = display
                     }
                     .font(.caption)

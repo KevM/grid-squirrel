@@ -90,14 +90,18 @@ extension LoadTimingView {
 
     // MARK: - Edit a job
 
-    func openJobEditor(efficiencyFirst: Bool = false) {
+    func openJobEditor() {
         guard let job = selectedProfile else {
             isProfileSheetPresented = true
             return
         }
+        openJobEditor(ProfileDraft(profile: job), efficiencyFirst: false)
+    }
+
+    func openJobEditor(_ draft: ProfileDraft, efficiencyFirst: Bool) {
         editingEfficiency = efficiencyFirst
         jobEditorError = nil
-        editingJobDraft = ProfileDraft(profile: job)
+        editingJobDraft = draft
     }
 
     private func jobEditorSheet(_ draft: ProfileDraft) -> some View {

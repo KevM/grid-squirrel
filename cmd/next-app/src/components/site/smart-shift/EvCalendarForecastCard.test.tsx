@@ -173,6 +173,17 @@ describe('EvCalendarForecastCard and BillPlannedEvCallout', () => {
         expect(screen.getByText(/3.3 mi/)).toBeTruthy();
     });
 
+    it.each(['invalid JSON', '{}'])('keeps trips after a malformed map response (%s)', async payload => {
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/trips')
+            ? Response.json({ trips: [{ vehicleJobId: 'car-1', date: '2030-01-01', id: 1,
+                displayTitle: 'Practice', startAt: '2030-01-01T12:00:00Z' }] })
+            : new Response(payload)));
+        render(<EvCalendarForecastCard siteId="s1" selectedJobId="car-1" onEditEfficiency={vi.fn()}
+            forecast={makeForecast({ vehicles: [], detectedCharge: null })} onForecastUpdated={vi.fn()} />);
+        await waitFor(() => expect(screen.queryByText('Practice') !== null).toBe(true));
+        expect(screen.queryByRole('alert') === null).toBe(true);
+    });
+
     it.each(['blank', 'preset', 'clear'])('edits only the prompted car with %s efficiency', async action => {
         const save = vi.fn();
         const jobs = ['one', 'two'].map(id => ({

@@ -432,6 +432,7 @@ export function SmartShiftView({
                 <EvCalendarForecastCard
                     key={JSON.stringify([siteId, activeJob.id])}
                     efficiencyMiPerKwh={activeJob.carSettings?.efficiencyMiPerKwh}
+                    updatingCar={isUpdating || hasPendingCarEdit}
                     onEditEfficiency={() => setManageOpen(activeJob.id)}
                     siteId={siteId}
                     selectedJobId={activeJob.id}
