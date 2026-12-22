@@ -18,6 +18,53 @@ struct EvCalendarLocationTests {
         return coordinator
     }
 
+    @Test("An offline opening waits for verification before loading and syncing")
+    func openedOffline() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        coordinator.sessionVerified = false
+        let screen = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
+        #expect(screen.verifiedGeneration == nil)
+        coordinator.authenticationRestored()
+        let generation = try #require(screen.verifiedGeneration)
+        let model = screen.makeModel(generation: generation)
+        await model.load()
+        #expect(model.phase == .loaded)
+        await model.syncNow()
+        #expect(api.forcedSyncCount == 1)
+    }
+
+    @Test("Reverification replaces stale settings and accepts edits for the same home")
+    func sameHomeRecovery() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let screen = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
+        let generation = try #require(screen.verifiedGeneration)
+        api.settings.subscriptions = [EvCalendarSettingsAPIStub.subscription()]
+        let old = screen.makeModel(generation: generation)
+        await old.load()
+        api.holdForecast = true
+        let sync = Task { await old.syncNow() }
+        try await eventually { api.forecastIsPending }
+        coordinator.launchSiteCheckFailed()
+        #expect(screen.verifiedGeneration == nil)
+        api.holdForecast = false
+        api.releaseForecast()
+        coordinator.authenticationRestored()
+        await sync.value
+        #expect(!old.canSync)
+        #expect(api.settingsFetchCount == 1)
+        let restored = try #require(screen.verifiedGeneration)
+        #expect(restored != generation)
+        let fresh = screen.makeModel(generation: restored)
+        await fresh.load()
+        #expect(fresh.canSync)
+        #expect(await old.delete("sub-1") == false)
+        await fresh.update("sub-1", to: EvCalendarFields(label: "Work"))
+        #expect(fresh.subscriptions.first?.label == "Work")
+        await fresh.syncNow()
+        #expect(api.forcedSyncCount == 2)
+        #expect(api.settingsFetchCount == 3)
+    }
+
     @Test("A save bypasses cooldown and reloads trips even with the same forecast timestamp")
     func saveRefreshesTrips() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)

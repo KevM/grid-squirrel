@@ -135,8 +135,12 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
         EvTripMutationResponse(trips: [], forecast: forecast)
     }
 
-    func fetchEvCalendarSubscriptions(siteID _: String) async throws -> EvCalendarSubscriptionsResponse {
-        EvCalendarSubscriptionsResponse(subscriptions: [], ignoredLocations: [])
+    private(set) var settingsFetchCount = 0
+    let settings = EvCalendarSettingsAPIStub()
+
+    func fetchEvCalendarSubscriptions(siteID: String) async throws -> EvCalendarSubscriptionsResponse {
+        settingsFetchCount += 1
+        return try await settings.fetchEvCalendarSubscriptions(siteID: siteID)
     }
 
     func createEvCalendarSubscription(
@@ -148,18 +152,22 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     ) async throws -> EvSubscriptionMutationResponse { fatalError("unused") }
 
     func updateEvCalendarSubscription(
-        siteID _: String,
-        subscriptionID _: String,
-        label _: String,
-        taggedOnly _: Bool,
-        maxRoundTripMiles _: Double
-    ) async throws -> EvSubscriptionMutationResponse { fatalError("unused") }
+        siteID: String,
+        subscriptionID: String,
+        label: String,
+        taggedOnly: Bool,
+        maxRoundTripMiles: Double
+    ) async throws -> EvSubscriptionMutationResponse {
+        try await settings.updateEvCalendarSubscription(
+            siteID: siteID, subscriptionID: subscriptionID, label: label,
+            taggedOnly: taggedOnly, maxRoundTripMiles: maxRoundTripMiles)
+    }
 
     func deleteEvCalendarSubscription(
-        siteID _: String,
-        subscriptionID _: String
+        siteID: String,
+        subscriptionID: String
     ) async throws -> [EvCalendarSubscription] {
-        []
+        try await settings.deleteEvCalendarSubscription(siteID: siteID, subscriptionID: subscriptionID)
     }
 
     func confirmDetectedEvCharge(

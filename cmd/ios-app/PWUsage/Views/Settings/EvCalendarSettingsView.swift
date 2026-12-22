@@ -76,20 +76,31 @@ struct EvCalendarSettingsView: View {
         subscription.label.isEmpty ? subscription.urlHost : subscription.label
     }
 
-    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var coordinator: DashboardCoordinator
     let siteID: String
 
-    @State private var model: EvCalendarSettingsModel
-    @State private var isAddPresented = false
-    @State private var pendingRemoval: EvCalendarSubscription?
-    @State private var newIgnoredPlace = ""
+    var verifiedGeneration: Int? {
+        guard coordinator.canRequestAccountData, siteID == coordinator.selectedSiteID else { return nil }
+        return coordinator.siteGeneration
+    }
 
-    init(coordinator: DashboardCoordinator, siteID: String) {
-        self.coordinator = coordinator
-        self.siteID = siteID
-        let generation = coordinator.siteGeneration
-        _model = State(initialValue: EvCalendarSettingsModel(
+    var body: some View {
+        if let generation = verifiedGeneration {
+            EvCalendarSettingsContent(
+                coordinator: coordinator, siteID: siteID, model: makeModel(generation: generation)
+            )
+            .id(generation)
+        } else {
+            ContentUnavailableView(
+                "Calendars unavailable", systemImage: "calendar",
+                description: Text("Calendar settings will return when access to this home is verified.")
+            )
+            .navigationTitle("EV Calendars")
+        }
+    }
+
+    func makeModel(generation: Int) -> EvCalendarSettingsModel {
+        EvCalendarSettingsModel(
             siteID: siteID, api: coordinator.evCalendarAPI,
             refreshForecast: { [coordinator] in
                 guard coordinator.isCurrentEvSession(siteID: siteID, generation: generation) else { return }
@@ -98,8 +109,19 @@ struct EvCalendarSettingsView: View {
             syncForecast: { await coordinator.syncLinkedCalendars() },
             isCurrent: { coordinator.isCurrentEvSession(siteID: siteID, generation: generation) },
             applyForecast: { [coordinator] in await coordinator.applyEvCalendarForecast($0, generation: generation) }
-        ))
+        )
     }
+}
+
+private struct EvCalendarSettingsContent: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject var coordinator: DashboardCoordinator
+    let siteID: String
+
+    @State var model: EvCalendarSettingsModel
+    @State private var isAddPresented = false
+    @State private var pendingRemoval: EvCalendarSubscription?
+    @State private var newIgnoredPlace = ""
 
     var body: some View {
         List {
@@ -138,7 +160,7 @@ struct EvCalendarSettingsView: View {
         .toolbar { toolbarContent }
         .sheet(isPresented: $isAddPresented) { EvCalendarAddSheet(model: model) }
         .confirmationDialog(
-            pendingRemoval.map { "Remove \(Self.displayName($0))?" } ?? "",
+            pendingRemoval.map { "Remove \(EvCalendarSettingsView.displayName($0))?" } ?? "",
             isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
             titleVisibility: .visible,
             presenting: pendingRemoval
@@ -146,7 +168,7 @@ struct EvCalendarSettingsView: View {
             Button("Remove", role: .destructive) { Task { await model.delete(subscription.id) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text(Self.removeMessage)
+            Text(EvCalendarSettingsView.removeMessage)
         }
         .task(id: coordinator.evLocationSyncRevision) {
             await model.load()
@@ -236,7 +258,7 @@ struct EvCalendarSettingsView: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.displayName(subscription))
+                    Text(EvCalendarSettingsView.displayName(subscription))
                         .font(.subheadline.weight(.semibold))
                     Text("\(subscription.urlHost) · Max \(Int(subscription.maxRoundTripMiles)) mi")
                         .font(.caption)
