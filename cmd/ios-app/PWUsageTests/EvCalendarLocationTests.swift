@@ -84,6 +84,22 @@ struct EvCalendarLocationTests {
         #expect(coordinator.evLocationSyncRevision == 1)
     }
 
+    @Test("Location status waits for trips and never reloads a different home")
+    func locationStatusWaitsForTrips() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        api.holdTrips = true
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventually { api.tripsArePending }
+        #expect(coordinator.evLocationSyncRevision == 0)
+        coordinator.selectSite("site-b")
+        api.releaseTrips()
+        let result = await save.value
+        #expect(result == .cancelled)
+        #expect(coordinator.evLocationSyncRevision == 0)
+    }
+
     @Test("Wrong site and unverified sessions never sync")
     func invalidScope() async {
         let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))

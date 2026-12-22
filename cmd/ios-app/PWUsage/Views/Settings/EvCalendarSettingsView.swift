@@ -119,6 +119,7 @@ private struct EvCalendarSettingsContent: View {
     let siteID: String
 
     @State var model: EvCalendarSettingsModel
+    @State private var isHomeLocationPresented = false
     @State private var isAddPresented = false
     @State private var pendingRemoval: EvCalendarSubscription?
     @State private var newIgnoredPlace = ""
@@ -159,6 +160,11 @@ private struct EvCalendarSettingsContent: View {
         .inlineNavigationTitle()
         .toolbar { toolbarContent }
         .sheet(isPresented: $isAddPresented) { EvCalendarAddSheet(model: model) }
+        .sheet(isPresented: $isHomeLocationPresented) {
+            if model.canSync {
+                HomeLocationSheet(coordinator: coordinator) { _ in }
+            }
+        }
         .confirmationDialog(
             pendingRemoval.map { "Remove \(EvCalendarSettingsView.displayName($0))?" } ?? "",
             isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
@@ -237,7 +243,7 @@ private struct EvCalendarSettingsContent: View {
         case .loaded:
             Section("Linked Calendars") {
                 if model.needsHomeLocation() {
-                    CalendarHomeLocationButton(coordinator: coordinator, model: model)
+                    CalendarHomeLocationButton(model: model, isPresented: $isHomeLocationPresented)
                 }
                 ForEach(model.subscriptions) { subscription in
                     NavigationLink {
@@ -310,21 +316,15 @@ private struct EvCalendarSettingsContent: View {
 }
 
 struct CalendarHomeLocationButton: View {
-    @ObservedObject var coordinator: DashboardCoordinator
     let model: EvCalendarSettingsModel
-    @State private var presented = false
+    @Binding var isPresented: Bool
 
     var body: some View {
         Button {
-            presented = true
+            isPresented = true
         } label: {
             Label("Set Home Location", systemImage: "house")
         }
         .disabled(!model.canSync || model.isSyncing)
-        .sheet(isPresented: $presented) {
-            if model.canSync {
-                HomeLocationSheet(coordinator: coordinator) { _ in }
-            }
-        }
     }
 }

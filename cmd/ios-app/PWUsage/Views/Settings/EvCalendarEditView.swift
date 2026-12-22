@@ -10,6 +10,7 @@ struct EvCalendarEditView: View {
     let model: EvCalendarSettingsModel
     let subscriptionID: String
 
+    @State private var isHomeLocationPresented = false
     @State private var fields: EvCalendarFields?
     @State private var isConfirmingRemove = false
     @State private var isRemoved = false
@@ -52,6 +53,11 @@ struct EvCalendarEditView: View {
         }
         .navigationTitle(name)
         .inlineNavigationTitle()
+        .sheet(isPresented: $isHomeLocationPresented) {
+            if model.canSync {
+                HomeLocationSheet(coordinator: coordinator) { _ in }
+            }
+        }
         .confirmationDialog(
             "Remove \(name)?", isPresented: $isConfirmingRemove, titleVisibility: .visible
         ) {
@@ -82,7 +88,7 @@ struct EvCalendarEditView: View {
                 Text(detail).font(.footnote).foregroundStyle(status.color)
             }
             if model.needsHomeLocation(for: subscriptionID) {
-                CalendarHomeLocationButton(coordinator: coordinator, model: model)
+                CalendarHomeLocationButton(model: model, isPresented: $isHomeLocationPresented)
             }
             if let fetched = subscription.lastFetchedAt,
                let text = EvCalendarSyncStatusPresentation.lastChecked(fetched, locale: locale) {
