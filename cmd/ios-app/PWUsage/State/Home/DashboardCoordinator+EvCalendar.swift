@@ -55,8 +55,7 @@ extension DashboardCoordinator {
         generation == siteGeneration && siteID == selectedSiteID && canRequestAccountData && !Task.isCancelled
     }
 
-    /// Whether a screen opened for `siteID` under `generation` may still show or report an answer: false after
-    /// sign-out, a home switch, or a sign-out and sign-in again.
+    /// Reject screens from a previous home or sign-in, even after returning to the same home.
     func isCurrentEvSession(siteID: String, generation: Int) -> Bool {
         generation == siteGeneration && siteID == selectedSiteID && canRequestAccountData
     }
@@ -81,10 +80,8 @@ extension DashboardCoordinator {
         dropEvMapStops()
     }
 
-    /// Fetches the trips once per forecast `generatedAt`; `force` fetches again. Needs a loaded forecast
-    /// with calendars: a saved one proves nothing about today's trips. The coordinator owns the request, so a
-    /// caller that is cancelled (its view's task restarting for another car) doesn't cancel it, and a caller that
-    /// finds one running waits for its answer.
+    /// Share one coordinator-owned trip fetch per live forecast timestamp unless forced.
+    /// Cancelling a caller leaves the shared request running.
     func refreshEvTripsIfNeeded(force: Bool) async {
         guard canRequestAccountData, let evCalendarAPI, let forecast = loadedEvForecast,
               forecast.hasCalendars else { return }
@@ -129,18 +126,14 @@ extension DashboardCoordinator {
         }
     }
 
-    /// Refreshes the plan after the person's edits to this home's jobs, once the store has sent them all: a plan
-    /// fetched while a car's new charge level was still on its way would answer from the old one. A home
-    /// switched away from meanwhile is left alone.
+    /// Wait for all job writes so the plan reflects the new charge level. Ignore switches to another home.
     func refreshEvCalendarForecast(afterJobEditsIn store: LoadProfileStore, siteID: String) async {
         await store.waitUntilIdle()
         guard siteID == selectedSiteID else { return }
         await refreshEvCalendarForecast(forceSync: false, bypassCooldown: true)
     }
 
-    /// Asks for a new forecast when a plan the page shows has run out (a charge window ended, or a new day began
-    /// in the site's zone). Once per ended plan: a new answer that has also run out isn't asked for again. It
-    /// is shown as the estimate with the out-of-date notice rather than as gray blocks.
+    /// Refresh once per expired plan. If the replacement has expired too, show the stale estimate.
     func refetchExpiredEvForecast() async {
         guard canRequestAccountData, evCalendarAPI != nil,
               let expired = evForecastState.latestExpiredPlan(now: now()),
@@ -214,12 +207,22 @@ extension DashboardCoordinator {
         Task { await refreshEvCalendarForecast(bypassCooldown: true) }
     }
 
+    /// The edit already synced on the server. Reload even if the forecast timestamp is unchanged.
+    func refreshAfterCalendarEdit() async {
+        _ = await reloadCalendarTrips(forceSync: false, afterEdit: true, afterLocationSave: false)
+    }
+
     /// Settings and Home Location need trips even when Smart Shift isn't on screen.
-    func syncLinkedCalendars(afterLocationSave: Bool = false) async -> Bool {
+    func syncLinkedCalendars(afterLocationSave: Bool = false, afterEdit: Bool = false) async -> Bool {
+        await reloadCalendarTrips(forceSync: true, afterEdit: afterEdit, afterLocationSave: afterLocationSave)
+    }
+
+    private func reloadCalendarTrips(forceSync: Bool, afterEdit: Bool, afterLocationSave: Bool) async -> Bool {
         let siteID = selectedSiteID
         let generation = siteGeneration
-        // An in-flight Smart Shift sync may predate the saved filters or home coordinates.
-        guard await refreshEvCalendarForecast(forceSync: true, bypassCooldown: true),
+        // Never save the new forecast with trips excluded by the edited filter.
+        if afterEdit { dropEvTrips() }
+        guard await refreshEvCalendarForecast(forceSync: forceSync, bypassCooldown: true),
               canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
         // The forecast has answered. Dismissing the sheet while trips load must not hide
         // that status change from the same verified home.
@@ -230,8 +233,13 @@ extension DashboardCoordinator {
         }
         guard !evForecastRefreshFailed, let forecast = loadedEvForecast else { return false }
         guard forecast.hasCalendars else { return true }
+        let request = evCalendarRequestToken
         await refreshEvTripsIfNeeded(force: false)
-        return canApplyEvAnswer(siteID: siteID, generation: generation) && evTripsAreKnown
+        guard canApplyEvAnswer(siteID: siteID, generation: generation), request == evCalendarRequestToken else {
+            return false
+        }
+        if afterEdit, !evTripsAreKnown { evForecastRefreshFailed = true }
+        return evTripsAreKnown
     }
 
     /// Whether the request was answered: the forecast applied or the failure recorded. False when it was held

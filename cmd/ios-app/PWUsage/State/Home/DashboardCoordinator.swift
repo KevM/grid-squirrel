@@ -59,6 +59,9 @@ final class DashboardCoordinator: ObservableObject {
     weak var batteryHoldActivityObserver: (any BatteryHoldActivityObserving)?
     @Published var evForecastState: EvForecastState = .unsupported
     @Published var evTrips: [EvSavedTrip] = []
+    // A stepper save and the editor's final save can overlap across tabs.
+    @Published var calendarEditsInFlight = 0
+    var isUpdatingTrips: Bool { calendarEditsInFlight > 0 }
     /// The `generatedAt` of the forecast whose trips have landed, so "no trips" is only claimed from real data.
     var evTripsLoadedFor: String?
     @Published var evCalendarError: String?
@@ -176,7 +179,9 @@ final class DashboardCoordinator: ObservableObject {
     var billTask: Task<Void, Never>?
     var tariffsTask: Task<Void, Never>?
     var flowSyncTask: Task<Void, Never>?
-    var siteGeneration = 0
+    var siteGeneration = 0 {
+        didSet { if siteGeneration != oldValue { calendarEditsInFlight = 0 } }
+    }
     var forecastGeneration = 0
     var billSuccessGeneration = 0
     /// Counts bill launches so a refresh can tell whether another caller attempted the bill while it waited on live.

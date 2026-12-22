@@ -205,10 +205,12 @@ struct AppTabView: View {
             BillView(coordinator: coordinator, site: site, isSelected: model.selectedTab == .bill,
                      onOpenSmartShift: { model.selectTab(.smartShift) })
         case .smartShift:
+            // Reconnecting the same home replaces its jobs store. Drop drafts and tasks from the old session.
+            let store = model.loadProfileStore(siteID: site.id)
             LoadTimingView(coordinator: coordinator, site: site, isSelected: model.selectedTab == .smartShift,
-                           profileStore: model.loadProfileStore(siteID: site.id),
+                           profileStore: store,
                            retrySiteCheck: { if !model.sessionVerified { await model.reloadSitesAfterSignIn() } })
-                .id(site.id)
+                .id(ObjectIdentifier(store))
         case .settings:
             SettingsView(site: site, coordinator: coordinator,
                          onChooseSite: model.openSitePicker,

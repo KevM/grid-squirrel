@@ -2,7 +2,7 @@ import PWUsageCore
 import SwiftUI
 
 /// One linked calendar. Changes save as they happen: the #tag toggle at once, the label on Return or
-/// on leaving, the round trip on leaving. The forecast refreshes once, on leaving.
+/// on leaving, the distance after a pause in tapping or immediately on leaving.
 struct EvCalendarEditView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -39,6 +39,9 @@ struct EvCalendarEditView: View {
                 Toggle("Only events with a car #tag", isOn: binding.taggedOnly)
                     .onChange(of: binding.wrappedValue.taggedOnly) { _, _ in Task { await save() } }
                 EvCalendarRoundTripStepper(miles: binding.maxRoundTripMiles)
+                    .task(id: binding.wrappedValue.maxRoundTripMiles) {
+                        await saveDistanceAfterPause()
+                    }
             }
             if let errorMessage = errorMessage ?? model.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
@@ -72,20 +75,21 @@ struct EvCalendarEditView: View {
         .onDisappear {
             guard !isRemoved else { return }
             let pending = fields
-            Task {
-                if let pending { await model.update(subscriptionID, to: pending) }
-                await model.endEditing()
-            }
+            Task { await model.finishEditing(subscriptionID, fields: pending) }
         }
     }
 
     private func statusSection(for subscription: EvCalendarSubscription) -> some View {
         let status = EvCalendarSyncStatusPresentation.summary(for: subscription.lastStatus)
         return Section {
-            Label(status.label, systemImage: status.systemImage)
-                .foregroundStyle(status.color)
-            if let detail = status.detail {
-                Text(detail).font(.footnote).foregroundStyle(status.color)
+            if coordinator.isUpdatingTrips {
+                TripUpdateStatus()
+            } else {
+                Label(status.label, systemImage: status.systemImage)
+                    .foregroundStyle(status.color)
+                if let detail = status.detail {
+                    Text(detail).font(.footnote).foregroundStyle(status.color)
+                }
             }
             if model.needsHomeLocation(for: subscriptionID) {
                 CalendarHomeLocationButton(model: model, isPresented: $isHomeLocationPresented)
@@ -114,7 +118,7 @@ struct EvCalendarEditView: View {
                     Label(model.isSyncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
                 }
             }
-            .disabled(!model.canSync)
+            .disabled(!model.canSync || coordinator.isUpdatingTrips)
             .allowsHitTesting(!model.isSyncing)
             if coordinator.evForecastRefreshFailed, model.errorMessage == nil {
                 Text("Could not refresh calendar trips. Try syncing again.")
@@ -122,6 +126,14 @@ struct EvCalendarEditView: View {
         } footer: {
             Text("Syncs all your linked calendars for this home.")
         }
+    }
+
+    private func saveDistanceAfterPause() async {
+        guard let miles = fields?.maxRoundTripMiles else { return }
+        let result = await model.saveDistanceAfterPause(subscriptionID, miles: miles) {
+            isRemoved ? nil : fields
+        }
+        if !Task.isCancelled { errorMessage = result }
     }
 
     private func save() async {

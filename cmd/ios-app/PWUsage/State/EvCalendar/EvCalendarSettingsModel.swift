@@ -29,7 +29,7 @@ struct EvCalendarFields: Equatable {
 }
 
 /// Settings › EV Calendars: the home's linked calendars and ignored places, and the calls that change
-/// them. Edits save as they happen; the forecast refreshes once when the owner leaves a calendar.
+/// them. Edits save as they happen; distance edits refresh after a pause or on leaving.
 @MainActor
 @Observable
 final class EvCalendarSettingsModel {
@@ -60,8 +60,10 @@ final class EvCalendarSettingsModel {
     var canSync: Bool { api != nil && isCurrent() }
     private let api: (any EvCalendarSettingsAPI)?
     private let refreshForecast: @MainActor () async -> Void
-    private let syncForecast: @MainActor () async -> Bool
+    private let syncForecast: @MainActor (Bool) async -> Bool
     private let applyForecast: @MainActor (EvCalendarForecast) async -> Void
+    private let tripProgress: @MainActor (Bool) -> Void
+    private var pendingSaves = 0
     private var savedSinceLastRefresh = false
     /// The last save in line. Saves run one at a time, so each compares against the answer to the
     /// one before it and a quick change back is never skipped.
@@ -71,8 +73,9 @@ final class EvCalendarSettingsModel {
         siteID: String,
         api: (any EvCalendarSettingsAPI)?,
         refreshForecast: @escaping @MainActor () async -> Void,
-        syncForecast: @escaping @MainActor () async -> Bool,
+        syncForecast: @escaping @MainActor (Bool) async -> Bool,
         isCurrent: @escaping @MainActor () -> Bool = { true },
+        tripProgress: @escaping @MainActor (Bool) -> Void = { _ in },
         applyForecast: @escaping @MainActor (EvCalendarForecast) async -> Void
     ) {
         self.siteID = siteID
@@ -80,6 +83,7 @@ final class EvCalendarSettingsModel {
         self.api = api
         self.refreshForecast = refreshForecast
         self.syncForecast = syncForecast
+        self.tripProgress = tripProgress
         self.applyForecast = applyForecast
     }
 
@@ -106,16 +110,24 @@ final class EvCalendarSettingsModel {
         guard canSync, !isSyncing, !Task.isCancelled else { return }
         isSyncing = true
         defer { isSyncing = false }
-        errorMessage = nil
-        if let edit {
-            guard await update(edit.id, to: edit.fields) == nil else { return }
-        } else {
-            _ = await lastSave?.value
+        let sync = enqueue {
+            await self.performSync(saving: edit)
+            return nil
         }
+        await withTaskCancellationHandler {
+            _ = await sync.value
+        } onCancel: {
+            sync.cancel()
+        }
+    }
+
+    private func performSync(saving edit: (id: String, fields: EvCalendarFields)?) async {
+        errorMessage = nil
+        if let edit, await save(edit.id, edit.fields) != nil { return }
         guard isCurrent(), !Task.isCancelled else { return }
         let hadEdits = savedSinceLastRefresh
         savedSinceLastRefresh = false
-        let succeeded = await syncForecast()
+        let succeeded = await syncForecast(hadEdits)
         guard isCurrent(), !Task.isCancelled else { return }
         if !succeeded, hadEdits { savedSinceLastRefresh = true }
         await load()
@@ -150,13 +162,27 @@ final class EvCalendarSettingsModel {
     /// edit screen.
     @discardableResult
     func update(_ id: String, to fields: EvCalendarFields) async -> String? {
-        let previous = lastSave
-        let save = Task { @MainActor in
-            _ = await previous?.value
+        await enqueueSave(id, fields).value
+    }
+
+    private func enqueueSave(_ id: String, _ fields: EvCalendarFields) -> Task<String?, Never> {
+        pendingSaves += 1
+        return enqueue {
+            defer { self.pendingSaves -= 1 }
             return await self.save(id, fields)
         }
-        lastSave = save
-        return await save.value
+    }
+
+    /// Reserve the queue position before suspending. Sync Now includes its subscription reload
+    /// so a later draft always compares against the result of the preceding operation.
+    private func enqueue(_ operation: @escaping @MainActor () async -> String?) -> Task<String?, Never> {
+        let previous = lastSave
+        let task = Task { @MainActor in
+            _ = await previous?.value
+            return await operation()
+        }
+        lastSave = task
+        return task
     }
 
     private func save(_ id: String, _ fields: EvCalendarFields) async -> String? {
@@ -181,6 +207,32 @@ final class EvCalendarSettingsModel {
         }
     }
 
+    /// Read the latest draft after the pause. Only the serialized save can compare it with
+    /// the server value after earlier writes finish, including a quick change back.
+    func saveDistanceAfterPause(_ id: String, miles: Double, draft: () -> EvCalendarFields?) async -> String? {
+        do { try await Task.sleep(for: .milliseconds(600)) } catch { return nil }
+        guard !Task.isCancelled, let fields = draft(), fields.maxRoundTripMiles == miles else { return nil }
+        return await finishEditing(id, fields: fields)
+    }
+
+    /// Both the stepper and a quick tab switch flush the latest draft. Once queued, the refresh
+    /// must survive the editor disappearing or another tap cancelling the debounce task.
+    @discardableResult
+    func finishEditing(_ id: String, fields: EvCalendarFields?) async -> String? {
+        let changed = fields.map { draft in
+            subscriptions.contains { $0.id == id && EvCalendarFields($0) != draft.normalized }
+        } ?? false
+        let showProgress = isCurrent() && (changed || pendingSaves > 0 || savedSinceLastRefresh || isSyncing)
+        if showProgress { tripProgress(true) }
+        defer { if showProgress { tripProgress(false) } }
+        let save = fields.map { enqueueSave(id, $0) }
+        return await Task { @MainActor in
+            let error = await save?.value
+            await endEditing()
+            return error
+        }.value
+    }
+
     /// The owner left a calendar: refresh the forecast once if anything was saved.
     func endEditing() async {
         _ = await lastSave?.value
@@ -196,6 +248,7 @@ final class EvCalendarSettingsModel {
         do {
             let remaining = try await api.deleteEvCalendarSubscription(siteID: siteID, subscriptionID: id)
             guard isCurrent() else { return false }
+            savedSinceLastRefresh = false
             subscriptions = remaining
             errorMessage = nil
             await refreshForecast()

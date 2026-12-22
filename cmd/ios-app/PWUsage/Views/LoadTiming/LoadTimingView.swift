@@ -21,7 +21,7 @@ struct LoadTimingView: View {
         }
     }
 
-    @StateObject var profileStore: LoadProfileStore
+    @ObservedObject var profileStore: LoadProfileStore
     @State var isProfileSheetPresented = false
     /// The car whose charge sheet is open, fixed when it opened so a switch of job can't change it.
     @State var carSheet: SmartShiftCarSheetTarget?
@@ -77,18 +77,16 @@ struct LoadTimingView: View {
         let choice: SmartShiftChoiceID
     }
 
-    /// `profileStore` is an autoclosure so a caller that builds one on every
-    /// body pass only has it built once, like the `StateObject` it feeds.
     init(
         coordinator: DashboardCoordinator, site: MobileSite, isSelected: Bool = true,
-        profileStore: @autoclosure @escaping () -> LoadProfileStore,
+        profileStore: LoadProfileStore,
         retrySiteCheck: (() async -> Void)? = nil
     ) {
         self.coordinator = coordinator
         self.site = site
         self.isSelected = isSelected
         self.retrySiteCheck = retrySiteCheck
-        _profileStore = StateObject(wrappedValue: profileStore())
+        self.profileStore = profileStore
     }
 
     var response: MobileBillResponse? { coordinator.bill.response }
@@ -114,6 +112,14 @@ struct LoadTimingView: View {
             screenContent
                 .refreshable { await refreshAll() }
                 .background { SectionTheme.loadTiming.screenBackground.ignoresSafeArea() }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if coordinator.isUpdatingTrips {
+                        TripUpdateStatus()
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity)
+                            .background(.bar)
+                    }
+                }
                 .navigationTitle("Smart Shift")
                 .inlineNavigationTitle()
                 .toolbar { toolbarContent }

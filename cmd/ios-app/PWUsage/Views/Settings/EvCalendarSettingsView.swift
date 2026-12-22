@@ -104,10 +104,14 @@ struct EvCalendarSettingsView: View {
             siteID: siteID, api: coordinator.evCalendarAPI,
             refreshForecast: { [coordinator] in
                 guard coordinator.isCurrentEvSession(siteID: siteID, generation: generation) else { return }
-                _ = await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true)
+                await coordinator.refreshAfterCalendarEdit()
             },
-            syncForecast: { await coordinator.syncLinkedCalendars() },
+            syncForecast: { await coordinator.syncLinkedCalendars(afterEdit: $0) },
             isCurrent: { coordinator.isCurrentEvSession(siteID: siteID, generation: generation) },
+            tripProgress: { updating in
+                guard coordinator.siteGeneration == generation else { return }
+                coordinator.calendarEditsInFlight += updating ? 1 : -1
+            },
             applyForecast: { [coordinator] in await coordinator.applyEvCalendarForecast($0, generation: generation) }
         )
     }
@@ -131,6 +135,7 @@ private struct EvCalendarSettingsContent: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
+            if coordinator.isUpdatingTrips { TripUpdateStatus() }
             calendarsContent
             if let shared = model.shared, !shared.members.isEmpty {
                 Section("Other members") {
@@ -211,7 +216,7 @@ private struct EvCalendarSettingsContent: View {
     @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             if !model.subscriptions.isEmpty {
-                if model.isSyncing {
+                if model.isSyncing || coordinator.isUpdatingTrips {
                     ProgressView()
                 } else {
                     Button("Sync") { Task { await model.syncNow() } }
@@ -326,5 +331,16 @@ struct CalendarHomeLocationButton: View {
             Label("Set Home Location", systemImage: "house")
         }
         .disabled(!model.canSync || model.isSyncing)
+    }
+}
+
+struct TripUpdateStatus: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Updating trips…").font(.subheadline)
+        }
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
     }
 }
