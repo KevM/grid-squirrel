@@ -55,8 +55,7 @@ extension DashboardCoordinator {
         generation == siteGeneration && siteID == selectedSiteID && canRequestAccountData && !Task.isCancelled
     }
 
-    /// Whether a screen opened for `siteID` under `generation` may still show or report an answer: false after
-    /// sign-out, a home switch, or a sign-out and sign-in again.
+    /// Reject screens from a previous home or sign-in, even after returning to the same home.
     func isCurrentEvSession(siteID: String, generation: Int) -> Bool {
         generation == siteGeneration && siteID == selectedSiteID && canRequestAccountData
     }
@@ -81,10 +80,8 @@ extension DashboardCoordinator {
         dropEvMapStops()
     }
 
-    /// Fetches the trips once per forecast `generatedAt`; `force` fetches again. Needs a loaded forecast
-    /// with calendars: a saved one proves nothing about today's trips. The coordinator owns the request, so a
-    /// caller that is cancelled (its view's task restarting for another car) doesn't cancel it, and a caller that
-    /// finds one running waits for its answer.
+    /// Share one coordinator-owned trip fetch per live forecast timestamp unless forced.
+    /// Cancelling a caller leaves the shared request running.
     func refreshEvTripsIfNeeded(force: Bool) async {
         guard canRequestAccountData, let evCalendarAPI, let forecast = loadedEvForecast,
               forecast.hasCalendars else { return }
@@ -129,18 +126,14 @@ extension DashboardCoordinator {
         }
     }
 
-    /// Refreshes the plan after the person's edits to this home's jobs, once the store has sent them all: a plan
-    /// fetched while a car's new charge level was still on its way would answer from the old one. A home
-    /// switched away from meanwhile is left alone.
+    /// Wait for all job writes so the plan reflects the new charge level. Ignore switches to another home.
     func refreshEvCalendarForecast(afterJobEditsIn store: LoadProfileStore, siteID: String) async {
         await store.waitUntilIdle()
         guard siteID == selectedSiteID else { return }
         await refreshEvCalendarForecast(forceSync: false, bypassCooldown: true)
     }
 
-    /// Asks for a new forecast when a plan the page shows has run out (a charge window ended, or a new day began
-    /// in the site's zone). Once per ended plan: a new answer that has also run out isn't asked for again. It
-    /// is shown as the estimate with the out-of-date notice rather than as gray blocks.
+    /// Refresh once per expired plan. If the replacement has expired too, show the stale estimate.
     func refetchExpiredEvForecast() async {
         guard canRequestAccountData, evCalendarAPI != nil,
               let expired = evForecastState.latestExpiredPlan(now: now()),
