@@ -180,6 +180,49 @@ struct EvCalendarLocationTests {
         #expect(!coordinator.evForecastRefreshFailed)
     }
 
+    @Test("A failed forecast after a filter change cannot attach new trips to an old plan")
+    func failedForecastAfterEdit() async {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let model = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
+            .makeModel(generation: coordinator.siteGeneration)
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        api.settings.subscriptions = [sub]
+        await model.load()
+        await coordinator.refreshEvCalendarForecast()
+        api.failure = URLError(.notConnectedToInternet)
+        var edit = EvCalendarFields(sub)
+        edit.maxRoundTripMiles -= 10
+        await model.finishEditing(sub.id, fields: edit)
+        #expect(coordinator.evForecastRefreshFailed)
+        #expect(api.tripsFetchCount == 0)
+        #expect(!coordinator.evTripsAreKnown)
+        #expect(!coordinator.isUpdatingTrips)
+    }
+
+    @Test("Leaving during a pending tag reversal shows progress until refreshed")
+    func pendingTagReversal() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let model = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
+            .makeModel(generation: coordinator.siteGeneration)
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        api.settings.subscriptions = [sub]
+        await model.load()
+        api.settings.holdsNextUpdate = true
+        defer { api.settings.releaseHeldUpdate() }
+        var edit = EvCalendarFields(sub)
+        edit.taggedOnly = true
+        let first = Task { await model.update(sub.id, to: edit) }
+        try await eventually { api.settings.heldUpdate != nil }
+        let leave = Task { await model.finishEditing(sub.id, fields: EvCalendarFields(sub)) }
+        try await eventually { coordinator.isUpdatingTrips }
+        api.settings.releaseHeldUpdate()
+        _ = await first.value
+        _ = await leave.value
+        #expect(api.settings.subscriptions.first?.taggedOnly == false)
+        #expect(!coordinator.isUpdatingTrips)
+        #expect(coordinator.evTripsAreKnown)
+    }
+
     @Test("A failed filter save clears the shared trip progress")
     func failedFilterSaveClearsProgress() async throws {
         let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))

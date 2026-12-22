@@ -8,13 +8,15 @@ import UIKit
 @MainActor
 @Suite("Smart Shift sign-in warm-up and in-flight forecast sharing")
 struct SmartShiftWarmupTests {
-    @Test("Smart Shift loads the replacement session's jobs when returning to the same home")
-    func sameHomeReconnection() async throws {
+    @Test("Smart Shift loads the replacement session's jobs when returning to the same home",
+          arguments: [false, true])
+    func sameHomeReconnection(staysSelected: Bool) async throws {
         let site = PWUsageAppModelTests.site("site-1")
         let api = ApplicationAPISpy(sites: [site])
+        let defaults = try makeDefaults()
         let model = PWUsageAppModel(
             configuration: try PWUsageAppModelTests.makeConfiguration(),
-            api: api, userDefaults: try makeDefaults()
+            api: api, userDefaults: defaults
         )
         let coordinator = DashboardCoordinator(
             siteID: site.id, api: EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast()),
@@ -22,9 +24,14 @@ struct SmartShiftWarmupTests {
         )
         coordinator.evChargeNotificationScheduler = nil
         coordinator.evPlanStore = EvPlanFixtures.makeStore()
-        func screen(selected: Bool) -> LoadTimingView {
-            LoadTimingView(coordinator: coordinator, site: site, isSelected: selected,
-                           profileStore: model.loadProfileStore(siteID: site.id))
+        model.selectTab(.smartShift)
+        @ViewBuilder func screen(selected: Bool) -> some View {
+            if staysSelected {
+                AppTabView(model: model, coordinator: coordinator, site: site)
+            } else {
+                LoadTimingView(coordinator: coordinator, site: site, isSelected: selected,
+                               profileStore: model.loadProfileStore(siteID: site.id))
+            }
         }
 
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -37,12 +44,18 @@ struct SmartShiftWarmupTests {
             window.rootViewController = nil
         }
         host.view.layoutIfNeeded()
+        if staysSelected {
+            let original = model.loadProfileStore(siteID: site.id)
+            try await eventually { original.loadState == .loaded }
+        }
         model.stopHomeSession()
+        // A warm cache would satisfy the replacement store without the tab starting its task.
+        SiteJobsCache(userDefaults: defaults).removeAll()
         let replacement = model.loadProfileStore(siteID: site.id)
         host.rootView = screen(selected: true)
         host.view.layoutIfNeeded()
         try await eventually { replacement.loadState == .loaded }
-        #expect(api.jobsSiteIDs.count == 1)
+        #expect(api.jobsSiteIDs.count == (staysSelected ? 2 : 1))
     }
 
     @Test("A second non-forced EV forecast request joins the in-flight one instead of restarting it")

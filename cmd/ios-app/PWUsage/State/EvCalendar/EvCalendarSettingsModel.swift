@@ -64,6 +64,7 @@ final class EvCalendarSettingsModel {
     private let syncForecast: @MainActor () async -> Bool
     private let applyForecast: @MainActor (EvCalendarForecast) async -> Void
     private let tripProgress: @MainActor (Bool) -> Void
+    private var pendingSaves = 0
     private var savedSinceLastRefresh = false
     /// The last save in line. Saves run one at a time, so each compares against the answer to the
     /// one before it and a quick change back is never skipped.
@@ -158,6 +159,8 @@ final class EvCalendarSettingsModel {
     /// edit screen.
     @discardableResult
     func update(_ id: String, to fields: EvCalendarFields) async -> String? {
+        pendingSaves += 1
+        defer { pendingSaves -= 1 }
         let previous = lastSave
         let save = Task { @MainActor in
             _ = await previous?.value
@@ -205,7 +208,7 @@ final class EvCalendarSettingsModel {
             let changed = fields.map { draft in
                 subscriptions.contains { $0.id == id && EvCalendarFields($0) != draft.normalized }
             } ?? false
-            let showProgress = isCurrent() && (changed || savedSinceLastRefresh)
+            let showProgress = isCurrent() && (changed || pendingSaves > 0 || savedSinceLastRefresh)
             if showProgress { tripProgress(true) }
             defer { if showProgress { tripProgress(false) } }
             // Let Sync Now finish reloading subscriptions before comparing or writing the draft.
@@ -233,6 +236,7 @@ final class EvCalendarSettingsModel {
         do {
             let remaining = try await api.deleteEvCalendarSubscription(siteID: siteID, subscriptionID: id)
             guard isCurrent() else { return false }
+            savedSinceLastRefresh = false
             subscriptions = remaining
             errorMessage = nil
             await refreshForecast()
