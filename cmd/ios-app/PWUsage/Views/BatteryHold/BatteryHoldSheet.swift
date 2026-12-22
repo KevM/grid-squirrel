@@ -4,75 +4,74 @@ import SwiftUI
 struct BatteryHoldSheet: View {
     @ObservedObject var coordinator: DashboardCoordinator
     let site: MobileSite
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.reconnectTesla) private var reconnectTesla
     @Environment(BatteryHoldActivityCoordinator.self) private var liveActivities: BatteryHoldActivityCoordinator?
 
-    @State private var reading: BatteryReserveReading?
-    @State private var readingGeneration: Int?
-    @State private var checkingReserve = false
+    @State private var expanded = false
+    @State private var showingDetails = false
+    @State private var reserveChoice = 100
+    @State private var duration: BatterySaverDuration = .automatic
+    @State private var reserve = SetupReserveCache()
     @State private var lookupID = UUID()
 
     private var showingSetup: Bool {
         coordinator.batteryHold.response != nil && coordinator.batteryHold.response?.hold == nil
     }
 
+    private struct Lookup: Equatable {
+        let generation: Int
+        let request: UUID
+    }
+
+    private var lookup: Lookup? {
+        guard showingSetup, scenePhase == .active, coordinator.canRequestAccountData,
+              !coordinator.requiresTeslaReconnect, coordinator.selectedSiteID == site.id else { return nil }
+        return Lookup(generation: coordinator.siteGeneration, request: lookupID)
+    }
+
+    private var preferredSize: PresentationDetent {
+        let state = coordinator.batteryHold
+        guard !dynamicTypeSize.isAccessibilitySize, state.response?.notice == nil,
+              state.failure == nil else { return .large }
+        return .height(dynamicTypeSize > .xLarge ? 600 : 520)
+    }
+
+    private var selectedSize: Binding<PresentationDetent> {
+        Binding(get: { expanded ? .large : preferredSize }, set: { size in
+            if preferredSize != .large { expanded = size == .large }
+        })
+    }
+
     var body: some View {
         NavigationStack {
-            TimelineView(.periodic(from: .now, by: 30)) { context in
+            TimelineView(.periodic(from: .now, by: 30)) { _ in
                 Form {
-                    Section {
-                        Text("Keeps a big job, like charging the car, from running down your \(site.name) Powerwall.")
-                    }
+                    // Evaluate freshness when the rows read the snapshot, not at the previous tick.
+                    let now = Date.now
                     if let response = coordinator.batteryHold.response {
                         if let notice = response.notice {
                             BatteryHoldNoticeSection(
-                                notice: notice, canDismiss: canControl(at: context.date),
+                                notice: notice, canDismiss: canControl(at: now),
                                 onDismiss: dismissNotice)
                         }
-                        if !coordinator.batteryHold.statusIsCurrent(at: context.date) {
+                        if !coordinator.batteryHold.isSubmitting, !coordinator.batteryHold.statusIsCurrent(at: now) {
                             Section {
                                 Label("Showing last confirmed status", systemImage: "clock.badge.exclamationmark")
                                     .foregroundStyle(.secondary)
                                 Text("Current status is needed before changing Battery Saver. Try again to update it.")
                             }
                         }
-                        if let hold = response.hold {
-                            BatteryHoldActiveSection(
-                                hold: hold, timeZone: timeZone, now: context.date,
-                                canRestore: canControl(at: context.date), onRestore: restore,
-                                liveActivity: liveActivities?.offer(forHoldID: hold.id),
-                                // Only confirmed status is shown as current; starting a display never changes the hold.
-                                canShowLiveActivity: coordinator.batteryHold.statusIsCurrent(at: context.date),
-                                onShowLiveActivity: { showLiveActivity(hold) }
-                            )
-                        } else {
-                            let charge = coordinator.batteryHoldCharge(at: context.date)
-                            BatteryHoldSetupSection(
-                                charge: charge,
-                                currentReserve: currentReserve(at: context.date),
-                                checkingReserve: checkingReserve,
-                                hasTariff: hasTariff,
-                                requiresReserveChoice: coordinator.batteryHold.requiresReserveChoice,
-                                canStart: BatteryHoldPresentation.canStart(
-                                    state: coordinator.batteryHold,
-                                    stateOfCharge: charge?.percent,
-                                    hasTariff: hasTariff, at: context.date
-                                ),
-                                onStart: start
-                            )
-                            .id(coordinator.selectedSiteID)
-                        }
+                        saverContent(response, at: now)
                     } else if !coordinator.batteryHold.isRefreshing {
                         ContentUnavailableView("Battery Saver Unavailable", systemImage: "battery.0percent",
                                                description: Text("Refresh to load the current Battery Saver status."))
                     }
-                    if coordinator.batteryHold.isBusy {
+                    if BatteryHoldPresentation.showsProgress(coordinator.batteryHold) {
                         Section {
-                            ProgressView(
-                                coordinator.batteryHold.isSubmitting
-                                    ? "Updating Battery Saver…" : "Loading Battery Saver…")
+                            ProgressView("Loading Battery Saver…")
                         }
                     }
                     if let failure = coordinator.batteryHold.failure {
@@ -86,7 +85,7 @@ struct BatteryHoldSheet: View {
                             }
                         }
                     }
-                    if needsRetry(at: context.date) {
+                    if needsRetry(at: now) {
                         Section {
                             Button("Try Again", systemImage: "arrow.clockwise", action: refresh)
                                 .disabled(coordinator.batteryHold.isBusy)
@@ -97,8 +96,26 @@ struct BatteryHoldSheet: View {
             .navigationTitle("Battery Saver")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", action: close).disabled(coordinator.batteryHold.isSubmitting)
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark", action: close)
+                        .labelStyle(.iconOnly)
+                        .disabled(coordinator.batteryHold.isSubmitting)
+                }
+                if coordinator.batteryHold.response?.hold != nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Battery Saver Details", systemImage: "info.circle") { showingDetails = true }
+                            .labelStyle(.iconOnly)
+                    }
+                }
+            }
+            .navigationDestination(isPresented: $showingDetails) {
+                if let hold = coordinator.batteryHold.response?.hold {
+                    TimelineView(.periodic(from: .now, by: 30)) { _ in
+                        let now = Date.now
+                        BatteryHoldDetails(hold: hold, timeZone: timeZone, now: now,
+                                           current: coordinator.batteryHold.statusIsCurrent(at: now),
+                                           liveActivity: liveActivities?.offer(forHoldID: hold.id))
+                    }
                 }
             }
             .refreshable {
@@ -106,30 +123,118 @@ struct BatteryHoldSheet: View {
                 await refreshData()
                 if wasShowingSetup && showingSetup { lookupID = UUID() }
             }
-            .task(id: showingSetup ? lookupID : nil) { await checkReserve() }
-            .task(id: scenePhase) { await refreshWhileActive() }
-            .onChange(of: coordinator.selectedSiteID) { _, _ in dismiss() }
         }
+        .task(id: lookup) { [lookup] in await refreshReserve(lookup) }
+        .task(id: scenePhase) { await refreshWhileActive() }
+        .onChange(of: coordinator.batteryHold.response?.hold?.id) { _, _ in
+            duration = .automatic
+            reserveChoice = 100
+            showingDetails = false
+        }
+        .onChange(of: coordinator.selectedSiteID) { _, _ in dismiss() }
+        .presentationDetents([preferredSize, .large], selection: selectedSize)
+        .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(coordinator.batteryHold.isSubmitting)
     }
 
-    private func currentReserve(at date: Date) -> Int? {
-        guard readingGeneration == coordinator.siteGeneration, coordinator.canRequestAccountData,
-              site.id == coordinator.selectedSiteID, coordinator.batteryHold.statusIsCurrent(at: date)
-        else { return nil }
-        return reading?.currentReserve(for: site.id, at: date)
+    private func elevatedUsageKW(at now: Date) -> Double? {
+        guard coordinator.canRequestAccountData, !coordinator.requiresTeslaReconnect,
+              coordinator.selectedSiteID == site.id, !coordinator.livePowerIsUnavailable,
+              let power = coordinator.power.response, power.siteID == site.id,
+              let day = coordinator.todayFlowDay, !coordinator.todayFlowDayIsFromEarlierDay else { return nil }
+        return BatteryHoldPresentation.elevatedUsageKW(
+            day: day, liveWatts: power.live.loadPower, sampledAt: power.sources.liveStatusAt, now: now)
     }
 
-    private func checkReserve() async {
-        reading = nil
-        checkingReserve = showingSetup
-        guard showingSetup else { return }
-        let generation = coordinator.siteGeneration
-        let result = await coordinator.readSetupReserve(siteID: site.id)
-        guard !Task.isCancelled else { return }
-        readingGeneration = generation
-        reading = result
-        checkingReserve = false
+    private func siteHeader(active: Bool) -> some View {
+        HStack {
+            Text("\(site.name) Powerwall")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Spacer()
+            if active {
+                Label("On", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(Color.emphasis)
+                    .accessibilityLabel("Battery Saver on")
+            }
+        }
+    }
+
+    private func saverContent(_ response: BatteryHoldResponse, at now: Date) -> some View {
+        let charge = coordinator.batteryHoldCharge(at: now)
+        let progressTitle = BatteryHoldPresentation.progressTitle(for: coordinator.batteryHold.pendingCommand)
+        let preview = charge.flatMap {
+            BatteryHoldSetupPreview(charge: $0, requiresChoice: coordinator.batteryHold.requiresReserveChoice,
+                                    selection: reserveChoice)
+        }
+        return VStack(alignment: .leading, spacing: 12) {
+            siteHeader(active: response.hold != nil && coordinator.batteryHold.statusIsCurrent(at: now))
+            BatteryHoldReserveSummary(
+                charge: charge, target: response.hold?.targetReserve ?? preview?.target,
+                reserve: response.hold.map { .original($0.originalReserve) } ?? .setup(reserveStatus(at: now)),
+                elevatedUsageKW: response.hold == nil ? elevatedUsageKW(at: now) : nil,
+                chargeHistory: chargeHistory(charge), now: now
+            )
+            if let hold = response.hold {
+                BatteryHoldActiveSection(
+                    hold: hold, timeZone: timeZone, now: now,
+                    progressTitle: progressTitle, canRestore: canControl(at: now),
+                    restoreAvailable: BatteryHoldPresentation.controlsAvailable(
+                        state: coordinator.batteryHold, at: now),
+                    onRestore: restore,
+                    liveActivity: liveActivities?.offer(forHoldID: hold.id),
+                    // Only confirmed status is shown as current; starting a display never changes the hold.
+                    canShowLiveActivity: coordinator.batteryHold.statusIsCurrent(at: now),
+                    onShowLiveActivity: { showLiveActivity(hold) }
+                )
+            } else {
+                BatteryHoldSetupSection(
+                    preview: preview, refreshing: coordinator.batteryHold.isRefreshing,
+                    progressTitle: progressTitle, hasTariff: hasTariff,
+                    canConfigure: BatteryHoldPresentation.canConfigure(
+                        state: coordinator.batteryHold,
+                        stateOfCharge: charge?.percent,
+                        hasTariff: hasTariff, at: now
+                    ),
+                    onStart: start, duration: $duration, reserve: $reserveChoice
+                )
+            }
+        }
+        .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 12, trailing: 4))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    private func chargeHistory(_ charge: BatteryHoldCharge?) -> PowerSparkline? {
+        guard coordinator.canRequestAccountData, coordinator.selectedSiteID == site.id,
+              let charge, let day = coordinator.todayFlowDay, !coordinator.todayFlowDayIsFromEarlierDay
+        else { return nil }
+        return PowerSparklines.batteryCharge(day: day, currentCharge: charge.percent, currentChargeAt: charge.takenAt)
+    }
+
+    private func reserveStatus(at date: Date) -> SetupReserveCache.Status {
+        guard coordinator.canRequestAccountData, !coordinator.requiresTeslaReconnect,
+              coordinator.selectedSiteID == site.id else { return .unavailable }
+        return reserve.status(site: site.id, generation: coordinator.siteGeneration, at: date,
+                              statusCurrent: coordinator.batteryHold.statusIsCurrent(at: date))
+    }
+
+    private func refreshReserve(_ request: Lookup?) async {
+        guard let request else {
+            if !showingSetup || !coordinator.canRequestAccountData || coordinator.requiresTeslaReconnect {
+                reserve = SetupReserveCache()
+            }
+            return
+        }
+        while !Task.isCancelled, lookup == request {
+            if !coordinator.batteryHold.isSubmitting {
+                let result = await coordinator.readSetupReserve(siteID: site.id)
+                guard !Task.isCancelled, lookup == request else { return }
+                reserve.record(result, generation: request.generation)
+            }
+            do { try await Task.sleep(for: .seconds(90)) } catch { return }
+        }
     }
 
     private func needsRetry(at now: Date) -> Bool {

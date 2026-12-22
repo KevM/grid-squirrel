@@ -15,57 +15,128 @@ struct BatteryHoldSetupPreview {
     }
 }
 
+/// Sheet-local display only. Commands always verify the actual reserve on the server.
+struct SetupReserveCache {
+    enum Status: Equatable {
+        case checking, unavailable, current(Int), stale(Int)
+
+        var text: String {
+            switch self {
+            case .checking: "Checking…"
+            case .unavailable: "Unavailable"
+            case .current(let value): BatteryHoldPresentation.reserveText(value)
+            case .stale(let value): "\(value)% (stale)"
+            }
+        }
+    }
+
+    private var reading: BatteryReserveReading?
+    private var generation: Int?
+    private var failed = false
+
+    mutating func record(_ result: BatteryReserveReading?, generation: Int) {
+        if self.generation != generation || result != nil { reading = result }
+        self.generation = generation
+        failed = result == nil
+    }
+
+    func status(site: String, generation: Int, at date: Date, statusCurrent: Bool) -> Status {
+        guard self.generation == generation else { return .checking }
+        guard let reading, reading.siteID == site, (0 ... 100).contains(reading.reserve),
+              reading.checkedAt <= date else { return .unavailable }
+        guard !failed, statusCurrent, let value = reading.currentReserve(for: site, at: date)
+        else { return .stale(reading.reserve) }
+        return .current(value)
+    }
+}
+
 struct BatteryHoldReserveSummary: View {
-    let preview: BatteryHoldSetupPreview?
+    let charge: BatteryHoldCharge?
+    let target: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    let currentReserve: Int?
-    let checkingReserve: Bool
+    enum Row { case backup, temporary }
 
-    private var reserveText: String {
-        if let currentReserve { return BatteryHoldPresentation.reserveText(currentReserve) }
-        return checkingReserve ? "Checking…" : "Unavailable"
+    enum Reserve {
+        case setup(SetupReserveCache.Status)
+        case original(Int)
+
+        var rows: [Row] {
+            switch self {
+            case .setup: [.backup, .temporary]
+            case .original: [.temporary, .backup]
+            }
+        }
+    }
+
+    let reserve: Reserve
+    let elevatedUsageKW: Double?
+    let chargeHistory: PowerSparkline?
+    let now: Date
+
+    private func chargeHeader(_ charge: BatteryHoldCharge) -> some View {
+        let reading = BatteryChargeReading(charge: charge.percent, powerWatts: 0, reserve: target)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                reading.layoutPriority(1)
+                if let chargeHistory {
+                    Spacer(minLength: 8)
+                    BatteryChargeSparkline(values: chargeHistory.values)
+                }
+            }
+            reading
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let preview {
-                BatteryGaugeView(style: .bar, charge: preview.charge.percent, holdLevel: preview.target)
-                    .frame(height: 32)
-                    .accessibilityHidden(true)
-                Text("The fill shows charge. The dashed line shows the proposed reserve.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                reading("Battery charge", value: (preview.charge.percent / 100).formatted(
-                    .percent.precision(.fractionLength(0 ... 1))))
-                Text(preview.charge.takenAt, format: .dateTime.month().day().hour().minute())
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, -8)
+            if let charge {
+                chargeHeader(charge)
+                if now.timeIntervalSince(charge.takenAt) >= 300 {
+                    Text("Charge as of \(charge.takenAt, style: .time)")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             } else {
                 reading("Battery charge", value: "Unavailable")
             }
-            reading("Current backup reserve", value: reserveText)
-            if let preview {
-                reading("Proposed temporary reserve", value: BatteryHoldPresentation.reserveText(preview.target))
-                    .foregroundStyle(Color.emphasis)
+            if let elevatedUsageKW {
+                let rise = elevatedUsageKW.formatted(.number.precision(.fractionLength(1)))
+                Label("High usage detected · +\(rise) kW", systemImage: "bolt.fill")
+                    .font(.subheadline.weight(.medium))
+                    .accessibilityHint("Compared with recent low home usage")
             }
-            if currentReserve != nil {
-                reading("Expected reserve after Battery Saver", value: reserveText)
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(reserve.rows, id: \.self) { row in
+                    reserveRow(row)
+                }
             }
-            explanation
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: reserve.rows)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var explanation: Text {
-        var text = "Battery Saver checks your reserve with Tesla when it starts and restores that setting when it ends."
-        if currentReserve == nil && !checkingReserve {
-            text += " Pull down to check your reserve again."
+    @ViewBuilder private func reserveRow(_ row: Row) -> some View {
+        switch row {
+        case .backup:
+            switch reserve {
+            case .original(let value): reading("Original backup reserve", value: "\(value)%")
+            case .setup(let status): reading("Backup reserve", value: status.text)
+            }
+        case .temporary:
+            if let target {
+                HStack(spacing: 8) {
+                    Path { path in
+                        path.move(to: CGPoint(x: 2, y: 0))
+                        path.addLine(to: CGPoint(x: 2, y: 18))
+                    }
+                    .stroke(style: StrokeStyle(lineWidth: 2.5, dash: [3, 2.5]))
+                    .frame(width: 4, height: 18)
+                    .accessibilityHidden(true)
+                    reading("Temporary reserve", value: "\(target)%")
+                }
+                .foregroundStyle(Color.emphasis)
+            }
         }
-        return Text(text)
     }
 
     private func reading(_ title: String, value: String) -> some View {

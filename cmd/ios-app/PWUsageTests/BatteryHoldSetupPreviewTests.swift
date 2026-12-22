@@ -3,10 +3,122 @@ import Foundation
 import PWUsageCore
 import SwiftUI
 import Testing
+import UIKit
 
 @Suite("Battery Saver setup preview")
 struct BatteryHoldSetupPreviewTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    #if DEBUG
+        @MainActor
+        @Test("Idle and active Battery Saver stay compact across a status refresh on portrait iPhone")
+        func batterySaverSheetHeight() async throws {
+            for mode in [BatteryHoldPreviewAPI.Mode.idle, .monitoring, .active] {
+                try await checkSheetHeight(mode)
+            }
+        }
+
+        @MainActor
+        private func checkSheetHeight(_ mode: BatteryHoldPreviewAPI.Mode) async throws {
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            guard UIDevice.current.userInterfaceIdiom == .phone, window.bounds.height > 750 else { return }
+            let coordinator = DashboardCoordinator(
+                siteID: "preview-home", api: BatteryHoldPreviewAPI(mode: mode), timerInterval: nil)
+            await coordinator.refreshAll(trigger: .userGesture)
+            await coordinator.refreshBatteryHold()
+            #expect(coordinator.batteryHold.response != nil)
+            #expect((coordinator.batteryHold.response?.hold != nil) == (mode != .idle))
+            let site = MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility")
+            let host = UIHostingController(rootView: Color.clear.sheet(isPresented: .constant(true)) {
+                BatteryHoldSheet(coordinator: coordinator, site: site)
+                    .environment(\.dynamicTypeSize, .xxLarge)
+            })
+            window.rootViewController = host
+            window.isHidden = false
+            defer {
+                host.dismiss(animated: false)
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            for _ in 0 ..< 100 {
+                if let sheet = host.presentedViewController, !sheet.isBeingPresented,
+                   sheet.view.bounds.height > 0 { break }
+                try await Task.sleep(for: .milliseconds(30))
+            }
+            let sheet = try #require(host.presentedViewController)
+            let initial = sheet.view.bounds.height
+            #expect(initial > 400 && initial < window.bounds.height - 100)
+            for polling in [true, false] {
+                coordinator.batteryHold.isRefreshing = polling
+                try await Task.sleep(for: .milliseconds(100))
+                #expect(sheet.view.bounds.height == initial)
+            }
+            if mode == .idle {
+                let choice = BatteryHoldChoice(mode: .auto, durationHours: 4, reserveChoice: nil)
+                await coordinator.sendBatteryHoldCommand(.park(choice))
+                #expect(coordinator.batteryHold.response?.hold?.originalReserve == 20)
+                try await Task.sleep(for: .milliseconds(400))
+                #expect(host.presentedViewController === sheet)
+                #expect(sheet.view.bounds.height == initial)
+                await coordinator.sendBatteryHoldCommand(.restore)
+                #expect(coordinator.batteryHold.response?.hold == nil)
+                try await Task.sleep(for: .milliseconds(400))
+                #expect(host.presentedViewController === sheet)
+                #expect(sheet.view.bounds.height == initial)
+            }
+        }
+    #endif
+
+    @Test("Duration menu preserves each timer and the selected reserve")
+    func timerChoices() {
+        #expect(BatterySaverDuration.automatic.choice(reserve: nil).mode == .auto)
+        for hours in 1 ... 24 {
+            let choice = BatterySaverDuration.timer(hours).choice(reserve: 80)
+            #expect(choice.isValid)
+            #expect(choice.mode == .timer)
+            #expect(choice.durationHours == hours)
+            #expect(choice.reserveChoice == 80)
+        }
+    }
+
+    @MainActor
+    @Test("Timer choices keep the setup controls at the same height")
+    func timerLayout() throws {
+        let charge = try #require(BatteryHoldCharge(49, takenAt: now, now: now))
+        let preview = BatteryHoldSetupPreview(charge: charge, requiresChoice: false, selection: 100)
+        func height(_ duration: BatterySaverDuration) throws -> CGFloat {
+            let view = BatteryHoldSetupSection(
+                preview: preview, refreshing: false, progressTitle: nil, hasTariff: true, canConfigure: true,
+                onStart: { _ in }, duration: .constant(duration), reserve: .constant(100))
+                .environment(\.dynamicTypeSize, .xxLarge)
+            let renderer = ImageRenderer(content: view)
+            renderer.proposedSize = ProposedViewSize(width: 320, height: nil)
+            return try #require(renderer.uiImage?.size.height)
+        }
+        let initial = try height(.automatic)
+        for hours in [1, 4, 24] {
+            let timerHeight = try height(.timer(hours))
+            #expect(timerHeight == initial)
+        }
+    }
+
+    @Test("Progress follows the command even as the confirmed hold changes")
+    func commandProgress() {
+        let choice = BatteryHoldChoice(mode: .auto, durationHours: 4, reserveChoice: nil)
+        #expect(BatteryHoldPresentation.progressTitle(for: .park(choice)) == "Turning On Battery Saver")
+        #expect(BatteryHoldPresentation.progressTitle(for: .restore) == "Turning Off Battery Saver")
+        #expect(BatteryHoldPresentation.progressTitle(for: .dismiss) == nil)
+        #expect(BatteryHoldPresentation.progressTitle(for: nil) == nil)
+    }
+
+    @Test("The reserve in effect comes first, including after restoration")
+    func reserveOrder() {
+        typealias Reserve = BatteryHoldReserveSummary.Reserve
+        #expect(Reserve.setup(.current(20)).rows == [.backup, .temporary])
+        #expect(Reserve.original(20).rows == [.temporary, .backup])
+        #expect(Reserve.setup(.checking).rows == [.backup, .temporary])
+    }
 
     @Test("Automatic proposals can match charge without sending an explicit choice",
           arguments: [(67.0, 67), (67.9, 67), (83, 80), (95, 100), (100, 100)])
@@ -47,7 +159,9 @@ struct BatteryHoldSetupPreviewTests {
         for preview in [proposal, nil] {
             func size(_ type: DynamicTypeSize) throws -> CGSize {
                 let renderer = ImageRenderer(content: BatteryHoldReserveSummary(
-                    preview: preview, currentReserve: preview == nil ? nil : 20, checkingReserve: false)
+                    charge: preview?.charge, target: preview?.target,
+                    reserve: .setup(preview == nil ? .unavailable : .stale(20)), elevatedUsageKW: 7.2,
+                    chargeHistory: PowerSparkline(kilowatts: [1, 2, 1]), now: now)
                     .environment(\.dynamicTypeSize, type))
                 renderer.proposedSize = ProposedViewSize(width: 240, height: nil)
                 return try #require(renderer.uiImage?.size)
@@ -57,6 +171,64 @@ struct BatteryHoldSetupPreviewTests {
             #expect(large.width <= 240)
             #expect(large.height > standard.height)
         }
+    }
+
+    @Test("Background checks keep valid setup visible while commands remain blocked")
+    func backgroundRefresh() {
+        var state = BatteryHoldState(isRefreshing: true)
+        #expect(BatteryHoldPresentation.showsProgress(state))
+        state.response = .init(hold: nil, notice: nil)
+        state.isCurrent = true
+        state.fetchedAt = now
+        #expect(!BatteryHoldPresentation.showsProgress(state))
+        #expect(BatteryHoldPresentation.canConfigure(state: state, stateOfCharge: 50, hasTariff: true, at: now))
+        #expect(!BatteryHoldPresentation.canStart(state: state, stateOfCharge: 50, hasTariff: true, at: now))
+        state.isCurrent = false
+        #expect(!BatteryHoldPresentation.canConfigure(state: state, stateOfCharge: 50, hasTariff: true, at: now))
+        state.isRefreshing = false
+        state.pendingCommand = .restore
+        #expect(!BatteryHoldPresentation.showsProgress(state))
+        #expect(!BatteryHoldPresentation.canControl(state: state, at: now))
+    }
+
+    @Test("Usage compares fresh live power with quiet completed slots only")
+    func usageHint() {
+        func rise(_ watts: Double, age: Double = 0, samples: [Float?] = [50, 55, 60, 0]) -> Double? {
+            let sample = now.addingTimeInterval(-age)
+            let day = EnergyFlowDay(day: "today", dayStart: sample.addingTimeInterval(-900),
+                                    solarWh: [], loadWh: samples, gridWh: [], batteryWh: [], batterySoc: [])
+            return BatteryHoldPresentation.elevatedUsageKW(day: day, liveWatts: watts, sampledAt: sample, now: now)
+        }
+        #expect(rise(7800) == 7.2)
+        #expect(rise(1600) == 1)
+        #expect(rise(1599) == nil)
+        #expect(rise(7800, age: 301) == nil)
+        #expect(rise(7800, age: -1) == nil)
+        #expect(rise(7800, samples: [50, nil, 50]) == nil)
+        #expect(rise(.infinity) == nil)
+    }
+
+    @Test("Setup preserves only the same home and session’s reserve across expiry and failures")
+    func reserveDisplay() {
+        var cache = SetupReserveCache()
+        func status(_ seconds: Double, current: Bool = true) -> SetupReserveCache.Status {
+            cache.status(site: "home", generation: 1, at: now.addingTimeInterval(seconds), statusCurrent: current)
+        }
+        #expect(status(0) == .checking)
+        cache.record(nil, generation: 1)
+        #expect(status(0) == .unavailable)
+        cache.record(.init(siteID: "home", reserve: 20, checkedAt: now), generation: 1)
+        #expect(status(119) == .current(20))
+        #expect(status(120) == .stale(20))
+        #expect(status(60, current: false) == .stale(20))
+        cache.record(nil, generation: 1)
+        #expect(status(90) == .stale(20))
+        cache.record(.init(siteID: "home", reserve: 30, checkedAt: now.addingTimeInterval(100)), generation: 1)
+        #expect(status(121) == .current(30))
+        #expect(cache.status(site: "other", generation: 1, at: now, statusCurrent: true) == .unavailable)
+        #expect(cache.status(site: "home", generation: 2, at: now, statusCurrent: true) == .checking)
+        cache.record(nil, generation: 2)
+        #expect(cache.status(site: "home", generation: 2, at: now, statusCurrent: true) == .unavailable)
     }
 
     @Test("A reserve needs valid bounds, matching home and a recent lookup")

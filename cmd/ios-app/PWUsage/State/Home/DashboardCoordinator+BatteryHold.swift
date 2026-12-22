@@ -50,9 +50,9 @@ extension DashboardCoordinator {
         let generation = siteGeneration
         let siteID = selectedSiteID
         let previousHoldID = batteryHold.response?.hold?.id
-        batteryHold.isSubmitting = true
+        batteryHold.pendingCommand = command
         batteryHold.failure = nil
-        defer { if generation == siteGeneration { batteryHold.isSubmitting = false } }
+        defer { if generation == siteGeneration { batteryHold.pendingCommand = nil } }
         do {
             try await verifyCommandAccess?(siteID)
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,

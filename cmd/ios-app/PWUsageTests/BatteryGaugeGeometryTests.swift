@@ -85,6 +85,20 @@ struct BatteryGaugeGeometryTests {
         #expect(gauge.nub.maxX <= size.width && gauge.nub.minX > gauge.body.maxX)
     }
 
+    @Test("Setup keeps the reserve marker visible across the full charge scale", arguments: [0, 49, 80, 100])
+    func setupMarker(_ target: Int) throws {
+        let size = CGSize(width: 68, height: 32)
+        let gauge = geometry(.setup, size: size, charge: 49, hold: target)
+        let line = try #require(gauge.holdLine)
+        let fill = try #require(gauge.fill)
+        #expect(BatteryGaugeStyle.setup.dashedHoldLine)
+        #expect(gauge.inner.contains(line))
+        #expect(line.height >= 8)
+        #expect(gauge.nub.maxX <= size.width)
+        #expect(abs(line.midX - (gauge.inner.minX + gauge.inner.width * CGFloat(target) / 100)) <= line.width / 2)
+        #expect(abs(fill.width / gauge.inner.width - 0.49) < 0.001)
+    }
+
     @Test("The pwusage glyph ships as a template image")
     func glyphAsset() throws {
         let image = try #require(UIImage(named: BatteryHoldActivityPresentation.glyphName))
