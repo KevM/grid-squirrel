@@ -17,7 +17,10 @@ extension PWUsageAppModelTests {
                                     userDefaults: defaults, siteStore: SiteStore(fileURL: storeURL))
         first.scenePhaseChanged(isActive: true)
         await first.bootstrap()
-        try await waitUntil { first.coordinator?.bill.response != nil && first.coordinator?.today.response != nil }
+        try await waitUntil {
+            first.coordinator?.bill.response != nil && first.coordinator?.today.response != nil
+                && first.coordinator?.power.response != nil
+        }
         first.scenePhaseChanged(isActive: false)
 
         let offlineAPI = ApplicationAPISpy(sites: [], sitesError: URLError(.notConnectedToInternet))
@@ -29,6 +32,7 @@ extension PWUsageAppModelTests {
         #expect(relaunched.coordinator?.today.response == first.coordinator?.today.response)
         #expect(relaunched.coordinator?.power.response == first.coordinator?.power.response)
         #expect(relaunched.coordinator?.bill.response == first.coordinator?.bill.response)
+        try checkSavedHome(relaunched)
         #expect(offlineAPI.siteFetchCount == 0)
         relaunched.scenePhaseChanged(isActive: true)
         await relaunched.bootstrap()
@@ -37,6 +41,7 @@ extension PWUsageAppModelTests {
         #expect(offlineAPI.todaySiteIDs.isEmpty, "Poll only after sites have been authorized.")
         #expect(relaunched.coordinator?.today.cadence.lastAttempt == nil)
         #expect(relaunched.coordinator?.today.isRestored == true)
+        try checkSavedHome(relaunched)
         offlineAPI.sitesError = nil
         offlineAPI.sites = first.sites
         await relaunched.refreshDashboard()
@@ -54,6 +59,15 @@ extension PWUsageAppModelTests {
         #expect(relaunched.screenState == .signedOut)
         #expect(relaunched.coordinator == nil)
         #expect(SiteStore(fileURL: storeURL).snapshot.sites.isEmpty)
+    }
+
+    private func checkSavedHome(_ model: PWUsageAppModel) throws {
+        let restored = try #require(model.coordinator)
+        let home = DashboardView(coordinator: restored, site: try #require(model.sites.first), onOpenTab: { _ in })
+        #expect(home.livePhase(at: .now) == .loaded)
+        #expect(home.summaryPhase(at: .now) == .loaded)
+        #expect(home.billPhase(at: .now) == .loaded)
+        #expect(home.liveScoreboard(now: .now) == nil)
     }
 
     @Test("Restored detail actions wait for site authorization, including offline and pending launches")

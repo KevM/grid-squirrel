@@ -71,6 +71,7 @@ final class PWUsageAppModel: ObservableObject {
     /// would leave the sample home (an external launch, an account action).
     @Published var isDemoSheetPresented = false
     @Published var sessionVerified = false
+    var networkPathAvailable: Bool?
     @Published var offlineAccess: OfflineAccess?
     var checkStartedAt: Date?
     let accessNow: () -> Date

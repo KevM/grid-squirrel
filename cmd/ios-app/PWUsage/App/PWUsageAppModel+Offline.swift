@@ -37,6 +37,26 @@ extension PWUsageAppModel {
         }
     }
 
+    /// Losing the path suspends polling immediately. A path returning is only a
+    /// reason to verify access, never permission to resume account requests.
+    func networkPathChanged(available: Bool) {
+        let previous = networkPathAvailable
+        networkPathAvailable = available
+        guard previous != available, !isDemo, screenState == .signedIn, !isSigningOut else { return }
+        guard available else {
+            enterOfflineMode()
+            return
+        }
+        // Initial launch and foreground transitions already run their own checks.
+        guard previous == false, sceneIsActive, !sessionVerified, !isSigningIn else { return }
+        let generation = siteInstallGeneration
+        Task { [weak self] in
+            guard let self, networkPathAvailable == true, sceneIsActive, screenState == .signedIn,
+                  generation == siteInstallGeneration, !sessionVerified, !isSigningIn, !isSigningOut else { return }
+            await bootstrap()
+        }
+    }
+
     func enterOfflineMode() {
         sessionVerified = false
         siteHistory?.stop()
