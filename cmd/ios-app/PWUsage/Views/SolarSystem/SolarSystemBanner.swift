@@ -207,15 +207,20 @@ struct SolarSystemBanner: View {
                     }
                     .lineLimit(1)
                 }
-                Spacer(minLength: 0)
-                Color.clear.frame(width: isInline ? nil : 96, height: 2 * radius)
-                    .frame(maxWidth: isInline ? .infinity : nil)
+                // The label takes its natural width first. Only the remaining
+                // space belongs to the dots, even while the track is idle.
+                Spacer(minLength: 12)
+                    .anchorPreference(key: BannerTrackStart.self, value: .bounds) { $0 }
             }
-            .overlay {
-                Canvas { canvas, size in
-                    // A paused timeline keeps the date it paused at; a still frame draws the settled state.
+            .overlayPreferenceValue(BannerTrackStart.self) { anchor in
+                GeometryReader { geometry in
+                    let start = anchor.map { geometry[$0].minX } ?? geometry.size.width
+                    // A paused timeline keeps the date it paused at. Draw the settled state.
                     let settled = max(context.date, .now)
-                    draw(canvas, size: size, now: reduceMotion ? .distantFuture : animates ? context.date : settled)
+                    let now = reduceMotion ? Date.distantFuture : animates ? context.date : settled
+                    Canvas { canvas, size in
+                        draw(canvas, size: size, trackStart: start, now: now)
+                    }
                 }
                 .allowsHitTesting(false)
             }
@@ -233,7 +238,7 @@ struct SolarSystemBanner: View {
 
     // MARK: - Drawing
 
-    private func draw(_ context: GraphicsContext, size: CGSize, now: Date) {
+    private func draw(_ context: GraphicsContext, size: CGSize, trackStart: CGFloat, now: Date) {
         let center = CGPoint(x: radius, y: size.height / 2)
         func rim(_ azimuth: Double) -> CGPoint { rimPoint(azimuth, center: center) }
         var compass = context
@@ -243,7 +248,7 @@ struct SolarSystemBanner: View {
             ? SolarSystemWedge.bannerWidth(clearDays: landed, fittedRange: model.fittedRange) : nil
         drawCompass(compass, center: center, azimuth: model.wedgeCenter, width: width)
         let trackRight = size.width - 4
-        let trackLeft = isInline ? 2 * radius + 10 : max(trackRight - 96, 2 * radius + 10)
+        let trackLeft = isInline ? 2 * radius + 10 : max(trackRight - 96, trackStart)
         let ease = SolarSystemSceneClocks.ease
         for day in model.days.suffix(30) {
             if let glide = clocks.glide(day.day, at: now) {
@@ -295,5 +300,13 @@ struct SolarSystemBanner: View {
         } else {
             context.fill(shape, with: .color(SolarSystemColors.color(type).opacity(opacity)))
         }
+    }
+}
+
+private struct BannerTrackStart: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
     }
 }
