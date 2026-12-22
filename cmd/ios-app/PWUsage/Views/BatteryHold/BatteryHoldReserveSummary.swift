@@ -18,6 +18,14 @@ struct BatteryHoldSetupPreview {
 struct BatteryHoldReserveSummary: View {
     let preview: BatteryHoldSetupPreview?
 
+    let currentReserve: Int?
+    let checkingReserve: Bool
+
+    private var reserveText: String {
+        if let currentReserve { return BatteryHoldPresentation.reserveText(currentReserve) }
+        return checkingReserve ? "Checking…" : "Unavailable"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let preview {
@@ -37,17 +45,27 @@ struct BatteryHoldReserveSummary: View {
             } else {
                 reading("Battery charge", value: "Unavailable")
             }
-            reading("Current backup reserve", value: "Unavailable")
+            reading("Current backup reserve", value: reserveText)
             if let preview {
                 reading("Proposed temporary reserve", value: BatteryHoldPresentation.reserveText(preview.target))
                     .foregroundStyle(Color.emphasis)
             }
-            Text("When you turn on Battery Saver, it checks your reserve with Tesla and saves the setting. "
-                + "It restores that original reserve when it turns off.")
+            if currentReserve != nil {
+                reading("Expected reserve after Battery Saver", value: reserveText)
+            }
+            explanation
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var explanation: Text {
+        var text = "Battery Saver checks your reserve with Tesla when it starts and restores that setting when it ends."
+        if currentReserve == nil && !checkingReserve {
+            text += " Pull down to check your reserve again."
+        }
+        return Text(text)
     }
 
     private func reading(_ title: String, value: String) -> some View {

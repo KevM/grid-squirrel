@@ -3,6 +3,8 @@ import SwiftUI
 
 struct BatteryHoldSetupSection: View {
     let charge: BatteryHoldCharge?
+    let currentReserve: Int?
+    let checkingReserve: Bool
     let hasTariff: Bool
     let requiresReserveChoice: Bool
     let canStart: Bool
@@ -18,7 +20,8 @@ struct BatteryHoldSetupSection: View {
 
     var body: some View {
         Section("Turn On Battery Saver") {
-            BatteryHoldReserveSummary(preview: preview)
+            BatteryHoldReserveSummary(preview: preview, currentReserve: currentReserve,
+                                      checkingReserve: checkingReserve)
             if let preview {
                 if preview.showsChoice {
                     Picker("Temporary reserve", selection: $reserve) {

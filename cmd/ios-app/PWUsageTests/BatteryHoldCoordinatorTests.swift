@@ -315,7 +315,16 @@ struct BatteryHoldCoordinatorTests {
 }
 
 @MainActor
-private final class BatteryHoldAPISpy: MobileDashboardDataAPI, MobileBatteryHoldDataAPI {
+final class BatteryHoldAPISpy: MobileDashboardDataAPI, MobileBatteryHoldDataAPI, BatteryReserveReadingAPI {
+    var reserveReads = 0
+
+    func fetchBatteryReserve(siteID: String) async throws -> BatteryReserveReading {
+        reserveReads += 1
+        if pauseRead { await pause() }
+        if let error { throw error }
+        return .init(siteID: siteID, reserve: 20, checkedAt: .now)
+    }
+
     var response = BatteryHoldResponse(hold: nil, notice: nil)
     var commandResult = BatteryHoldCommandResult(status: .succeeded, hold: nil, current: nil)
     var error: (any Error)?

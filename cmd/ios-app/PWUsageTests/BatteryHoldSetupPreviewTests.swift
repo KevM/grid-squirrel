@@ -46,7 +46,8 @@ struct BatteryHoldSetupPreviewTests {
         let proposal = BatteryHoldSetupPreview(charge: charge, requiresChoice: false, selection: 100)
         for preview in [proposal, nil] {
             func size(_ type: DynamicTypeSize) throws -> CGSize {
-                let renderer = ImageRenderer(content: BatteryHoldReserveSummary(preview: preview)
+                let renderer = ImageRenderer(content: BatteryHoldReserveSummary(
+                    preview: preview, currentReserve: preview == nil ? nil : 20, checkingReserve: false)
                     .environment(\.dynamicTypeSize, type))
                 renderer.proposedSize = ProposedViewSize(width: 240, height: nil)
                 return try #require(renderer.uiImage?.size)
@@ -56,5 +57,53 @@ struct BatteryHoldSetupPreviewTests {
             #expect(large.width <= 240)
             #expect(large.height > standard.height)
         }
+    }
+
+    @Test("A reserve needs valid bounds, matching home and a recent lookup")
+    func reserveContract() throws {
+        let json = #"{"siteID":"home","reserve":20,"checkedAt":"2026-12-22T12:00:00.000Z"}"#
+        let reading = try MobileContractDecoder.make().decode(BatteryReserveReading.self, from: Data(json.utf8))
+        let date = reading.checkedAt
+        #expect(reading.currentReserve(for: "home", at: date) == 20)
+        #expect(reading.currentReserve(for: "other", at: date) == nil)
+        #expect(reading.currentReserve(for: "home", at: date.addingTimeInterval(-1)) == nil)
+        #expect(reading.currentReserve(for: "home", at: date.addingTimeInterval(120)) == nil)
+        for percent in [-1, 0, 100, 101] {
+            let sample = BatteryReserveReading(siteID: "home", reserve: percent, checkedAt: date)
+            #expect(sample.currentReserve(for: "home", at: date) == ([0, 100].contains(percent) ? percent : nil))
+        }
+    }
+
+    @MainActor
+    @Test("Status refresh never reads Tesla and a failed preview leaves commands alone")
+    func onDemand() async {
+        let api = BatteryHoldAPISpy()
+        let coordinator = DashboardCoordinator(siteID: "home", api: api, timerInterval: nil)
+        await coordinator.refreshBatteryHold()
+        #expect(api.reserveReads == 0)
+        let reading = await coordinator.readSetupReserve(siteID: "home")
+        #expect(reading?.reserve == 20)
+        await coordinator.refreshBatteryHold()
+        #expect(api.reserveReads == 1)
+        api.error = URLError(.notConnectedToInternet)
+        let offline = await coordinator.readSetupReserve(siteID: "home")
+        #expect(offline?.reserve == nil)
+        #expect(coordinator.batteryHold.isCurrent)
+        #expect(api.commands.isEmpty)
+    }
+
+    @MainActor
+    @Test("Late lookups are discarded after sign-out or changing homes", arguments: [false, true])
+    func lateReserve(signOut: Bool) async {
+        let api = BatteryHoldAPISpy()
+        let coordinator = DashboardCoordinator(siteID: "home", api: api, timerInterval: nil)
+        await coordinator.refreshBatteryHold()
+        api.pauseRead = true
+        let pending = Task { await coordinator.readSetupReserve(siteID: "home") }
+        await api.waitForCommand()
+        if signOut { coordinator.authenticationInvalidated() } else { coordinator.selectSite("other") }
+        api.resume()
+        let result = await pending.value
+        #expect(result?.reserve == nil)
     }
 }
