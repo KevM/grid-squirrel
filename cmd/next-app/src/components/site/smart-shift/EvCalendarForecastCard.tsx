@@ -1,6 +1,7 @@
 'use client';
 
 import { CROSSOVER_MI_PER_KWH, formatEfficiency } from '@/lib/ev-calendar/efficiency-units';
+import type { SiteLoadProfile } from '@/lib/smart-shift-jobs';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
@@ -24,7 +25,8 @@ interface EvCalendarForecastCardProps {
     updatingCar?: boolean;
     onEditEfficiency: () => void;
     forecast: EvCalendarForecastDTO;
-    onForecastUpdated: (next: EvCalendarForecastDTO, jobsChanged?: boolean) => void;
+    onConfirmingCharge?: (pending: boolean) => void;
+    onForecastUpdated: (next: EvCalendarForecastDTO, jobs?: SiteLoadProfile[]) => void;
 }
 
 export function EvCalendarForecastCard({
@@ -34,6 +36,7 @@ export function EvCalendarForecastCard({
     updatingCar,
     onEditEfficiency,
     forecast,
+    onConfirmingCharge,
     onForecastUpdated,
 }: EvCalendarForecastCardProps) {
     const vehiclePlan = forecast.vehicles.find(v => v.vehicleJobId === selectedJobId) ?? null;
@@ -133,6 +136,7 @@ export function EvCalendarForecastCard({
         if (!prompt) return;
         const candidate = prompt.candidates.find(c => c.vehicleJobId === detectedCarId) ?? prompt.candidates[0];
         if (!candidate) return;
+        onConfirmingCharge?.(true);
         setBusy(true);
         setError(null);
         try {
@@ -147,11 +151,12 @@ export function EvCalendarForecastCard({
                 }),
             });
             if (!res.ok) throw new Error('Could not update battery charge.');
-            const data = (await res.json()) as { forecast: EvCalendarForecastDTO };
-            onForecastUpdated(data.forecast, true);
+            const data = (await res.json()) as { forecast: EvCalendarForecastDTO; jobs: SiteLoadProfile[] };
+            onForecastUpdated(data.forecast, data.jobs);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not update battery charge.');
         } finally {
+            onConfirmingCharge?.(false);
             setBusy(false);
         }
     };
@@ -293,7 +298,7 @@ export function EvCalendarForecastCard({
                                 ) : null}
                             </div>
                             <div className="flex items-center gap-2">
-                                <Button type="button" size="sm" disabled={busy} onClick={() => void handleConfirmDetectedCharge()}>
+                                <Button type="button" size="sm" disabled={updatingCar || busy} onClick={() => void handleConfirmDetectedCharge()}>
                                     Update to {activeCandidate.estimatedSocPct}%
                                 </Button>
                                 <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void handleDismissDetectedCharge()}>

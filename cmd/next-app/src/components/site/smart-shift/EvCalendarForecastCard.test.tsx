@@ -114,7 +114,7 @@ describe('EvCalendarForecastCard and BillPlannedEvCallout', () => {
         const forecast = makeForecast();
         const updatedForecast = makeForecast({ detectedCharge: null });
         const fetchMock = vi.fn(async (url: string) => new Response(JSON.stringify(
-            url.endsWith('/trips') ? { trips: [] } : { forecast: updatedForecast },
+            url.endsWith('/trips') ? { trips: [] } : { forecast: updatedForecast, jobs: [] },
         )));
         vi.stubGlobal('fetch', fetchMock);
         const onUpdated = vi.fn();
@@ -134,7 +134,7 @@ describe('EvCalendarForecastCard and BillPlannedEvCallout', () => {
         expect(screen.getByText(/Next charge planned/)).toBeTruthy();
 
         fireEvent.click(screen.getByRole('button', { name: 'Update to 80%' }));
-        await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(updatedForecast, true));
+        await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(updatedForecast, []));
     });
 
     it('shows the calendar assignment prompt even when tagged trips exist', () => {

@@ -1038,6 +1038,53 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     expect(writes).toEqual(['/api/site/s1/jobs/car-1', '/api/site/s1/jobs/car-1']);
   });
 
+  it.each(['delayed', 'failed'])('preserves a confirmed charge across a %s pricing refresh', async outcome => {
+    const car = makeCarJob('car-1', 'EV', true, 0);
+    const model = makeReadyModel([car], car.id);
+    const confirmed = { ...car, carSettings: { ...car.carSettings!, initialStateOfCharge: 55 } };
+    const updated = makeReadyModel([confirmed], car.id);
+    const forecast = { ...pendingForecast(), syncPending: false };
+    const candidate = { vehicleJobId: car.id, vehicleName: car.name, estimatedSocPct: 55 };
+    const detectedCharge = { ...candidate, addedWallKwh: 14, chargeEndedAt: forecast.generatedAt, candidates: [candidate] };
+    let finish!: (response: Response) => void;
+    const waiting = new Promise<Response>(resolve => { finish = resolve; });
+    let savedCharge: number | undefined;
+    let refreshing = false;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/trips')) return Response.json({ trips: [] });
+      if (url.endsWith('/soc')) return Response.json({ jobs: [confirmed], forecast });
+      if (url.includes('/forecast')) return Response.json({ forecast });
+      if (init?.method === 'PATCH') {
+        savedCharge = JSON.parse(String(init.body)).carSettings.initialStateOfCharge;
+        return Response.json({});
+      }
+      if (!refreshing) {
+        refreshing = true;
+        return waiting;
+      }
+      const saved = makeReadyModel([{
+        ...confirmed, carSettings: { ...confirmed.carSettings, efficiencyMiPerKwh: 3.3 },
+      }], car.id);
+      return Response.json({ model: saved, presentation: buildSmartShiftPresentation(saved) });
+    }));
+    render(<SmartShiftView siteId="s1" initialModel={model} initialPresentation={buildSmartShiftPresentation(model)}
+      initialEvForecast={{ ...forecast, detectedCharge }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update to 55%' }));
+    await waitFor(() => expect(refreshing).toBe(true));
+    if (outcome === 'failed') await act(async () => finish(new Response(null, { status: 503 })));
+    fireEvent.click(screen.getByRole('button', { name: /3.3 mi/ }));
+    expect((screen.getByLabelText('Charge now (%)') as HTMLInputElement).value).toBe('55');
+    fireEvent.click(screen.getByRole('button', { name: /Crossover/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Job' }));
+    await waitFor(() => expect(savedCharge).toBe(55));
+    await waitFor(() => expect(screen.queryByLabelText('Driving efficiency') === null).toBe(true));
+    if (outcome === 'delayed') {
+      await act(async () => finish(Response.json({ model: updated, presentation: buildSmartShiftPresentation(updated) })));
+    }
+    expect(screen.queryByText(/We estimate driving efficiency/) === null).toBe(true);
+  });
+
   it('waits for the current car charge before opening the efficiency editor', async () => {
     const car = makeCarJob('car-1', 'EV', true, 0);
     const model = makeReadyModel([car], car.id);

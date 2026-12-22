@@ -8,6 +8,7 @@ interface JobSelectorBarProps {
     jobs: SiteLoadProfile[];
     selectedJobId: string | null;
     estimatedSocByJob?: ReadonlyMap<string, { socPct: number; confidence: string }>;
+    confirmingCharge?: boolean;
     isUpdating?: boolean;
     onSelectJob: (jobId: string) => void;
     onManageJobs: () => void;
@@ -18,6 +19,7 @@ export function JobSelectorBar({
     jobs,
     selectedJobId,
     estimatedSocByJob,
+    confirmingCharge = false,
     isUpdating = false,
     onSelectJob,
     onManageJobs,
@@ -26,7 +28,7 @@ export function JobSelectorBar({
     const selectedJob = jobs.find(j => j.id === selectedJobId) ?? jobs[0] ?? null;
 
     return (
-        <div className="space-y-3">
+        <div className="space-y-3" inert={confirmingCharge}>
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Saved jobs">
                     {jobs.map(job => {
@@ -56,7 +58,7 @@ export function JobSelectorBar({
                         );
                     })}
                 </div>
-                <Button type="button" size="sm" variant="outline" onClick={onManageJobs}>
+                <Button type="button" size="sm" variant="outline" disabled={isUpdating || confirmingCharge} onClick={onManageJobs}>
                     Manage Jobs
                 </Button>
             </div>
