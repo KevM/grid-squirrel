@@ -2,7 +2,7 @@ import PWUsageCore
 import SwiftUI
 
 /// One linked calendar. Changes save as they happen: the #tag toggle at once, the label on Return or
-/// on leaving, the round trip on leaving. The forecast refreshes once, on leaving.
+/// on leaving, the distance after a pause in tapping or immediately on leaving.
 struct EvCalendarEditView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -39,6 +39,9 @@ struct EvCalendarEditView: View {
                 Toggle("Only events with a car #tag", isOn: binding.taggedOnly)
                     .onChange(of: binding.wrappedValue.taggedOnly) { _, _ in Task { await save() } }
                 EvCalendarRoundTripStepper(miles: binding.maxRoundTripMiles)
+                    .task(id: binding.wrappedValue.maxRoundTripMiles) {
+                        await saveDistanceAfterPause(subscription)
+                    }
             }
             if let errorMessage = errorMessage ?? model.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
@@ -72,10 +75,7 @@ struct EvCalendarEditView: View {
         .onDisappear {
             guard !isRemoved else { return }
             let pending = fields
-            Task {
-                if let pending { await model.update(subscriptionID, to: pending) }
-                await model.endEditing()
-            }
+            Task { await model.finishEditing(subscriptionID, fields: pending) }
         }
     }
 
@@ -122,6 +122,14 @@ struct EvCalendarEditView: View {
         } footer: {
             Text("Syncs all your linked calendars for this home.")
         }
+    }
+
+    // Each write syncs the calendar on the server. Group repeated taps into one save.
+    private func saveDistanceAfterPause(_ subscription: EvCalendarSubscription) async {
+        guard let miles = fields?.maxRoundTripMiles, miles != subscription.maxRoundTripMiles else { return }
+        do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
+        guard !Task.isCancelled, !isRemoved, !model.isSyncing, fields?.maxRoundTripMiles == miles else { return }
+        errorMessage = await model.finishEditing(subscriptionID, fields: fields)
     }
 
     private func save() async {

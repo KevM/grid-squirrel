@@ -29,7 +29,7 @@ struct EvCalendarFields: Equatable {
 }
 
 /// Settings › EV Calendars: the home's linked calendars and ignored places, and the calls that change
-/// them. Edits save as they happen; the forecast refreshes once when the owner leaves a calendar.
+/// them. Edits save as they happen; distance edits refresh after a pause or on leaving.
 @MainActor
 @Observable
 final class EvCalendarSettingsModel {
@@ -179,6 +179,17 @@ final class EvCalendarSettingsModel {
             errorMessage = message
             return message
         }
+    }
+
+    /// Both the stepper and a quick tab switch flush the latest draft. Once queued, the refresh
+    /// must survive the editor disappearing or another tap cancelling the debounce task.
+    @discardableResult
+    func finishEditing(_ id: String, fields: EvCalendarFields?) async -> String? {
+        await Task { @MainActor in
+            let error: String? = if let fields { await update(id, to: fields) } else { nil }
+            await endEditing()
+            return error
+        }.value
     }
 
     /// The owner left a calendar: refresh the forecast once if anything was saved.

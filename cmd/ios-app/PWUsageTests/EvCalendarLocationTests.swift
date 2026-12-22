@@ -65,6 +65,33 @@ struct EvCalendarLocationTests {
         #expect(api.settingsFetchCount == 3)
     }
 
+    @Test("Leaving a wider distance filter reloads trips even when the forecast timestamp stays the same")
+    func distanceFilterRefreshesTrips() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let screen = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
+        let model = screen.makeModel(generation: coordinator.siteGeneration)
+        let subscription = EvCalendarSettingsAPIStub.subscription()
+        api.settings.subscriptions = [subscription]
+        await model.load()
+        await coordinator.refreshEvCalendarForecast()
+        await coordinator.refreshEvTripsIfNeeded(force: false)
+        #expect(coordinator.evTrips.isEmpty)
+        #expect(api.tripsFetchCount == 1)
+
+        var edit = EvCalendarFields(subscription)
+        edit.maxRoundTripMiles += 50
+        api.trips = [EvPlanFixtures.trip("newly-included")]
+        let error = await model.finishEditing(subscription.id, fields: edit)
+        #expect(error == nil)
+        #expect(api.settings.subscriptions.first?.maxRoundTripMiles == edit.maxRoundTripMiles)
+        // Switching tabs after the stepper already saved must not trigger another refresh.
+        await model.finishEditing(subscription.id, fields: edit)
+
+        #expect(coordinator.evTrips.count == 1)
+        #expect(api.tripsFetchCount == 2)
+        #expect(api.forcedSyncCount == 0)
+    }
+
     @Test("Sync Now requests the saved filter even when Smart Shift is already syncing")
     func syncAfterFilterEdit() async throws {
         let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))

@@ -214,6 +214,18 @@ extension DashboardCoordinator {
         Task { await refreshEvCalendarForecast(bypassCooldown: true) }
     }
 
+    /// The subscription write already requested a server sync. Reload its results even if the
+    /// forecast timestamp didn't change, and reject any trip response started before the edit.
+    func refreshAfterCalendarEdit() async {
+        let siteID = selectedSiteID
+        let generation = siteGeneration
+        evTripsRequest.reset()
+        evTripsLoadedFor = nil
+        guard await refreshEvCalendarForecast(bypassCooldown: true),
+              canApplyEvAnswer(siteID: siteID, generation: generation) else { return }
+        await refreshEvTripsIfNeeded(force: false)
+    }
+
     /// Settings and Home Location need trips even when Smart Shift isn't on screen.
     func syncLinkedCalendars(afterLocationSave: Bool = false) async -> Bool {
         let siteID = selectedSiteID

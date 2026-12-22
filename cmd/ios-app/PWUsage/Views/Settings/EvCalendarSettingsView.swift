@@ -104,7 +104,7 @@ struct EvCalendarSettingsView: View {
             siteID: siteID, api: coordinator.evCalendarAPI,
             refreshForecast: { [coordinator] in
                 guard coordinator.isCurrentEvSession(siteID: siteID, generation: generation) else { return }
-                _ = await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true)
+                await coordinator.refreshAfterCalendarEdit()
             },
             syncForecast: { await coordinator.syncLinkedCalendars() },
             isCurrent: { coordinator.isCurrentEvSession(siteID: siteID, generation: generation) },
