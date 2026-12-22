@@ -50,6 +50,25 @@ struct AutomaticForecastPresentationTests {
         #expect(harness.coordinator.householdPattern != nil)
     }
 
+    @Test("Returning to Smart Shift keeps the history estimate while solar retries")
+    func returningWithHistory() async throws {
+        let harness = await AutomaticForecastHarness()
+        let coordinator = harness.coordinator
+        await harness.automatic.setFailing(true)
+        await coordinator.loadTimingDetailAppeared()
+        try #require(coordinator.householdPattern != nil)
+        try #require(coordinator.forecastConnectionForConsumers == .notConnected)
+
+        await harness.automatic.setFailing(false)
+        await harness.automatic.setHold(true)
+        let retry = Task { await coordinator.loadTimingDetailAppeared(manual: true) }
+        try await eventually { coordinator.forecastOperationPending }
+        #expect(coordinator.forecastConnectionForConsumers == .notConnected)
+        await harness.automatic.resume()
+        await retry.value
+        #expect(coordinator.forecastConnectionForConsumers == .ready)
+    }
+
     @Test("Automatic forecasts trigger the same energy aging refresh as Solcast")
     func automaticEnergyAging() async throws {
         let harness = await AutomaticForecastHarness()

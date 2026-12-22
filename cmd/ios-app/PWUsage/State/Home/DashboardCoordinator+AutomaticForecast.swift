@@ -11,10 +11,11 @@ extension DashboardCoordinator {
     /// Unknown status stays on history until the server confirms the site's history availability.
     var usesAutomaticSolarForecast: Bool { historySync != nil && historyEnabled && solarLayoutStatus != .disabled }
 
-    /// What forecast consumers treat as the connection: a published automatic forecast is
-    /// ready, evaluating while pending, and not connected otherwise.
+    /// Only the first lookup blocks the estimate. On subsequent tab visits, keep pricing
+    /// from history while the forecast refreshes in the background.
     var forecastConnectionForConsumers: SolarForecastConnectionState {
         if solarForecastPublication != nil { return .ready }
+        if forecastLoadSettled { return .notConnected }
         if forecastOperationPending || (solarLayoutStatus == nil && solarForecastConnection == .checking) {
             return .checking
         }
