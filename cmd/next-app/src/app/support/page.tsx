@@ -1,4 +1,3 @@
-import { SupportDiagnostics } from '@/components/support-diagnostics';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -24,7 +23,6 @@ export default function SupportPage() {
                     <p>Email <a tabIndex={0} href={`mailto:${SUPPORT_EMAIL}`} className="text-primary underline">{SUPPORT_EMAIL}</a> for help.</p>
                     <p>Include what happened, what you expected, and how to reproduce it. On iPhone or iPad, open Settings, then About, and include the Version shown there along with your iOS or iPadOS version. For the website, include your browser and the page where it happened.</p>
                     <p>Leave passwords, authorization tokens, home addresses, and private account details out of your email. Hide sensitive information in screenshots.</p>
-                    <SupportDiagnostics />
                 </SectionCard>
                 <SectionCard title="Sign-in and connected sites" bodyClassName="space-y-4">
                     <p>Grid Squirrel requires a Tesla account with access to a supported energy site. Sign-in opens Tesla&apos;s secure login flow. If your session has expired, sign in again. A Tesla account that only has vehicles will not provide a Powerwall dashboard.</p>
