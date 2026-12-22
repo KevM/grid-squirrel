@@ -18,6 +18,7 @@ extension DashboardCoordinator {
     func refreshBatteryHold(force: Bool = true) async {
         guard canRequestAccountData, !Task.isCancelled, !batteryHold.isBusy,
               let holdAPI = api as? any MobileBatteryHoldDataAPI else { return }
+        if case .sending = batteryHold.recovery { return }
         if !force, batteryHold.isCurrent, let fetchedAt = batteryHold.fetchedAt,
            (0 ..< 60).contains(now().timeIntervalSince(fetchedAt)) { return }
         let generation = siteGeneration
@@ -30,6 +31,7 @@ extension DashboardCoordinator {
             batteryHold.response = response
             batteryHold.isCurrent = true
             batteryHold.fetchedAt = now()
+            confirmInterruptedCommand(using: response, siteID: siteID)
             reportBatteryHold(.refreshed(response), siteID: siteID)
             // A DB read cannot tell whether the Tesla token has command permission.
             if batteryHold.failure != .needsReauthentication && batteryHold.failure != .needsChoice {
@@ -57,9 +59,16 @@ extension DashboardCoordinator {
             try await verifyCommandAccess?(siteID)
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,
                   !requiresTeslaReconnect, batteryHold.statusIsCurrent(at: now()) else { return }
+            batteryHold.recovery = .sending(generation: generation)
             let result = try await holdAPI.sendBatteryHoldCommand(siteID: siteID, command: command)
                 .validating(siteID: siteID, command: command)
-            guard generation == siteGeneration, canRequestAccountData else { return }
+            guard batteryHold.recovery == .sending(generation: generation) else { return }
+            guard generation == siteGeneration, canRequestAccountData else {
+                batteryHold.recovery = .confirmation(for: command, result: result, previousHoldID: previousHoldID)
+                reconcileInterruptedCommand()
+                return
+            }
+            batteryHold.recovery = nil
             batteryHold.requiresReserveChoice = false
             // Once a command succeeds, the old snapshot is no longer authoritative.
             // Reconcile from the DB while keeping duplicate commands disabled.
@@ -72,8 +81,43 @@ extension DashboardCoordinator {
             batteryHold.fetchedAt = now()
             reportBatteryHold(.refreshed(response), siteID: siteID)
         } catch {
-            guard generation == siteGeneration else { return }
+            handleCommandFailure(error, generation: generation)
+        }
+    }
+
+    private func handleCommandFailure(_ error: Error, generation: Int) {
+        if generation == siteGeneration {
+            batteryHold.recovery = nil
             handleBatteryHoldError(error)
+        } else if batteryHold.recovery == .sending(generation: generation) {
+            batteryHold.recovery = .refresh
+            reconcileInterruptedCommand()
+        }
+    }
+
+    // Either verification or the command response can arrive first. Only re-read status.
+    func reconcileInterruptedCommand() {
+        guard canRequestAccountData, batteryHold.recovery != nil else { return }
+        if case .sending = batteryHold.recovery { return }
+        Task {
+            guard batteryHold.recovery != nil else { return }
+            await refreshBatteryHold()
+        }
+    }
+
+    private func confirmInterruptedCommand(using response: BatteryHoldResponse, siteID: String) {
+        guard let recovery = batteryHold.recovery else { return }
+        batteryHold.recovery = nil
+        switch recovery {
+        case .started(let id):
+            if let hold = response.hold, hold.id == id, hold.status == .active {
+                batteryHold.requiresReserveChoice = false
+                reportBatteryHold(.started(hold), siteID: siteID)
+            }
+        case .stopped(let id) where response.hold?.id != id:
+            reportBatteryHold(.stopped(holdID: id), siteID: siteID)
+        default:
+            break
         }
     }
 

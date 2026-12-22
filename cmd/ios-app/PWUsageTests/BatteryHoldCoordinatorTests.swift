@@ -144,6 +144,54 @@ struct BatteryHoldCoordinatorTests {
         #expect(coordinator.batteryHold.isSubmitting == false)
     }
 
+    @Test("An interrupted start reconciles once after verification without replay", arguments: [true, false])
+    func interruptedStart(reconnectFirst: Bool) async throws {
+        let api = BatteryHoldAPISpy()
+        let observer = ConfirmationRecorder()
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
+        coordinator.batteryHoldActivityObserver = observer
+        await coordinator.refreshBatteryHold()
+        let hold = try Self.hold()
+        api.pauseCommand = true
+        api.commandResult = .init(status: .succeeded, hold: hold, current: nil)
+        let pending = Task { await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto))) }
+        await api.waitForCommand()
+        coordinator.launchSiteCheckFailed()
+        if reconnectFirst { coordinator.authenticationRestored() }
+        api.response = .init(hold: hold, notice: nil)
+        api.resume()
+        await pending.value
+        if !reconnectFirst {
+            #expect(api.readCount == 1)
+            #expect(observer.events == ["refreshed:nil"])
+            coordinator.authenticationRestored()
+        }
+        try await eventually { coordinator.batteryHold.isCurrent }
+        #expect(observer.events == ["refreshed:nil", "started:\(hold.id)", "refreshed:\(hold.id)"])
+        #expect(api.commands.count == 1)
+        #expect(api.readCount == 2)
+    }
+
+    @Test("An interrupted start cannot create an activity for a hold that has already ended")
+    func endedBeforeReconnect() async throws {
+        let api = BatteryHoldAPISpy()
+        let observer = ConfirmationRecorder()
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
+        coordinator.batteryHoldActivityObserver = observer
+        await coordinator.refreshBatteryHold()
+        api.pauseCommand = true
+        api.commandResult = .init(status: .succeeded, hold: try Self.hold(), current: nil)
+        let pending = Task { await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto))) }
+        await api.waitForCommand()
+        coordinator.launchSiteCheckFailed()
+        api.resume()
+        await pending.value
+        coordinator.authenticationRestored()
+        try await eventually { coordinator.batteryHold.isCurrent }
+        #expect(observer.events == ["refreshed:nil", "refreshed:nil"])
+        #expect(api.commands.count == 1)
+    }
+
     @Test("Failed revalidation releases Battery Saver work and keeps saved status", arguments: [false, true])
     func suspendedRequest(command: Bool) async throws {
         let api = BatteryHoldAPISpy()
@@ -168,10 +216,15 @@ struct BatteryHoldCoordinatorTests {
         coordinator.authenticationRestored()
         api.resume()
         await pending.value
-        #expect(coordinator.batteryHold.response?.hold != nil)
-        #expect(!coordinator.batteryHold.isCurrent)
-        api.pauseRead = false
-        await coordinator.refreshBatteryHold()
+        if command {
+            try await eventually { coordinator.batteryHold.isCurrent }
+            #expect(api.commands.count == 1)
+        } else {
+            #expect(coordinator.batteryHold.response?.hold != nil)
+            #expect(!coordinator.batteryHold.isCurrent)
+            api.pauseRead = false
+            await coordinator.refreshBatteryHold()
+        }
         #expect(coordinator.batteryHold.isCurrent)
         #expect(coordinator.batteryHold.response?.hold == nil)
     }
@@ -312,59 +365,6 @@ struct BatteryHoldCoordinatorTests {
                                   with: "\"cancelled_observed_reserve\":45") : BatteryHoldTests.holdJSON
         return try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(json.utf8))
     }
-}
-
-@MainActor
-final class BatteryHoldAPISpy: MobileDashboardDataAPI, MobileBatteryHoldDataAPI, BatteryReserveReadingAPI {
-    var reserveReads = 0
-
-    func fetchBatteryReserve(siteID: String) async throws -> BatteryReserveReading {
-        reserveReads += 1
-        if pauseRead { await pause() }
-        if let error { throw error }
-        return .init(siteID: siteID, reserve: 20, checkedAt: .now)
-    }
-
-    var response = BatteryHoldResponse(hold: nil, notice: nil)
-    var commandResult = BatteryHoldCommandResult(status: .succeeded, hold: nil, current: nil)
-    var error: (any Error)?
-    var commands: [BatteryHoldCommand] = []
-    var readCount = 0
-    var pauseCommand = false
-    var pauseRead = false
-    private var continuation: CheckedContinuation<Void, Never>?
-    private var started: CheckedContinuation<Void, Never>?
-
-    func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse { throw URLError(.unsupportedURL) }
-    func refreshToday(
-        siteID: String,
-        request: SiteTodayRefreshRequest
-    ) async throws -> SiteTodayRefreshResponse { throw URLError(.unsupportedURL) }
-    func fetchBill(siteID: String) async throws -> MobileBillResponse { throw URLError(.unsupportedURL) }
-    func fetchBatteryHold(siteID: String) async throws -> BatteryHoldResponse {
-        readCount += 1
-        if pauseRead { await pause() }
-        if let error { throw error }
-        return response
-    }
-    func sendBatteryHoldCommand(siteID: String, command: BatteryHoldCommand) async throws -> BatteryHoldCommandResult {
-        commands.append(command)
-        if pauseCommand { await pause() }
-        if let error { throw error }
-        return commandResult
-    }
-    private func pause() async {
-        await withCheckedContinuation { continuation in
-            self.continuation = continuation
-            started?.resume()
-            started = nil
-        }
-    }
-    func waitForCommand() async {
-        guard continuation == nil else { return }
-        await withCheckedContinuation { started = $0 }
-    }
-    func resume() { continuation?.resume(); continuation = nil }
 }
 
 @MainActor
