@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Parser } from 'htmlparser2';
 import type { Temporal } from '@js-temporal/polyfill';
 import type { ResolvedCarDrivingSettings } from '../smart-shift-jobs';
 import type { EventInstance } from './ics-recurrence';
@@ -91,6 +92,41 @@ export function eventUidHash(subscriptionId: string, uid: string, recurrenceKey:
 
 const TAG = /(?:^|[\s(,;:])#([a-z0-9_-]{1,32})(?![a-z0-9_-])/gi;
 
+const NOTE_BREAKS = new Set([
+    'address', 'article', 'aside', 'blockquote', 'br', 'dd', 'div', 'dl', 'dt', 'footer',
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'ol', 'p', 'pre',
+    'section', 'table', 'td', 'th', 'tr', 'ul',
+]);
+const NON_TEXT = new Set(['head', 'script', 'style', 'template']);
+const DISPLAY_NONE = /(?:^|;)\s*display\s*:\s*none\s*(?:!\s*important\s*)?(?:;|$)/i;
+
+// Inline formatting can split a tag, word or URL. Join text exactly across inline
+// elements and separate blocks, without reading comments, attributes or CSS as tags.
+function calendarNoteText(description: string): string {
+    if (!description.includes('<') && !description.includes('&')) return description;
+    const parts: string[] = [];
+    let hiddenDepth = 0;
+    const parser = new Parser({
+        onopentag(name, attributes) {
+            if (hiddenDepth || NON_TEXT.has(name) || Object.hasOwn(attributes, 'hidden')
+                || DISPLAY_NONE.test(attributes.style ?? '')) {
+                hiddenDepth++;
+            } else if (NOTE_BREAKS.has(name)) {
+                parts.push(' ');
+            }
+        },
+        onclosetag(name) {
+            if (hiddenDepth) hiddenDepth--;
+            else if (NOTE_BREAKS.has(name)) parts.push(' ');
+        },
+        ontext(text) {
+            if (!hiddenDepth) parts.push(text);
+        },
+    }, { recognizeSelfClosing: true });
+    parser.end(description);
+    return parts.join('');
+}
+
 /** Lowercase `#tag` tokens (without `#`) from any of the texts, in first-seen order. */
 export function extractTags(...texts: string[]): string[] {
     const tags: string[] = [];
@@ -121,13 +157,13 @@ function isDeclined(instance: EventInstance, ownerEmails: readonly string[] | un
 }
 
 /**
- * Picks the car(s) for an event: every car whose tags it names; otherwise the default car unless
+ * Tagged events go only to matching cars. Untagged events use the default unless
  * the calendar is tagged-only. A lone EV job is the default when none is marked.
  */
 export function carsForEvent(tags: readonly string[], cars: readonly CalendarCar[], taggedOnly: boolean): CalendarCar[] {
-    const tagged = cars.filter(car => car.driving.calendarTags.some(tag => tags.includes(tag)));
-    if (tagged.length > 0) return tagged;
-    if (taggedOnly) return [];
+    const matched = cars.filter(car => car.driving.calendarTags.some(tag => tags.includes(tag)));
+    // A configured numeric tag wins. Otherwise references like "Room #204" are ordinary text.
+    if (matched.length > 0 || taggedOnly || tags.some(tag => !/^\d+$/.test(tag))) return matched;
     const marked = cars.find(car => car.driving.isDefaultCalendarCar);
     if (marked) return [marked];
     return cars.length === 1 ? [cars[0]] : [];
@@ -149,7 +185,8 @@ export function attributeTrips(instances: readonly EventInstance[], options: Att
         const hash = locationHash(options.siteId, location);
         if (options.ignoredLocationHashes.has(hash)) { excluded.ignored_location += 1; continue; }
 
-        const cars = carsForEvent(extractTags(event.summary, event.description), options.cars, options.taggedOnly);
+        const tags = extractTags(event.summary, calendarNoteText(event.description));
+        const cars = carsForEvent(tags, options.cars, options.taggedOnly);
         if (cars.length === 0) { excluded.no_vehicle += 1; continue; }
         const uidHash = eventUidHash(options.subscriptionId, event.uid, instance.recurrenceKey);
         for (const car of cars) {
