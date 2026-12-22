@@ -1,5 +1,6 @@
 -- Retire support access, including all grants, views and audit records.
 BEGIN;
+SET LOCAL lock_timeout = '5s';
 DO $$
 BEGIN
     IF to_regclass('cron.job') IS NOT NULL THEN

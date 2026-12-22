@@ -136,7 +136,7 @@ real Tesla commands** in any phase. If read-only operation cannot be assured, st
   before promising response times.
 - [ ] **C4 · Privacy and release owners** —
   Reconcile the 16 recorded [owner decisions](../privacy/owner-decisions.md) and sign off the
-  [privacy review](../privacy/launch-review.md) against B1–B3 and the D5 diagnostics checks,
+  [privacy review](../privacy/launch-review.md) against B1–B3,
   including retention by data type, shared visibility, deletion exceptions and backups, vendors, terms, launch regions, notification
   duties and App Store disclosures. Keep disconnected-home expiry disabled pending [policy
   approval](../../TODO.md#tesla-disconnection-and-retention-2026-12-16).
@@ -218,10 +218,7 @@ Apply the [domain rules](../../Authentication.md#domain-move-and-carry-over) for
   plan with UTC date, builds, owner, evidence, risks, rationale, cohort size and next review. Require
   the same gates as D3.
 - [ ] **D5 · Release owner** —
-  Assign the [recurring reviews](pilot-monitoring.md#expansion-and-ongoing-reviews) and verify diagnostics on web Support and iOS Settings → About.
-  Confirm no report appears before preview. Cancel must clear it. With synthetic data,
-  verify that copied or shared text matches the preview and excludes account details,
-  household identifiers, locations and calendar links. Stop if either client sends data automatically.
+  Assign the [recurring reviews](pilot-monitoring.md#expansion-and-ongoing-reviews) and verify the support email link from the website and iOS Settings → About → Support.
 
 ## Readiness plan coverage
 

@@ -2,7 +2,7 @@
 
 Grid Squirrel (code name PWUsage).
 
-Settings → About → Preview diagnostics shows the numeric app build and OS version. Cancel discards the preview. Share diagnostics opens the system share sheet with the displayed text. Grid Squirrel does not save or send the report.
+Settings → About shows the selectable version and links to Support and the Privacy Policy.
 
 This directory contains the SwiftUI app source and the XcodeGen specification. The generated `PWUsage.xcodeproj` and target `Info.plist` files are local build inputs and are ignored by git.
 

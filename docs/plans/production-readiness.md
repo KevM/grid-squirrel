@@ -76,5 +76,4 @@ The last three probes ran the matching application code locally against Dev. For
 
 ## Ongoing
 
-- [ ] Add opt-in diagnostics with a preview and redaction tests for credentials, calendar links, location, household details and identifiers.
 - [ ] Assign recurring reviews. Check failures and tickets daily, dependencies and costs weekly, access and retention monthly, restore and incident drills quarterly, secret recovery twice yearly and independent security review annually. Verify rollback and security regressions each release.

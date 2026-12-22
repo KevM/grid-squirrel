@@ -28,7 +28,7 @@ The [app manifest](../../cmd/ios-app/PWUsage/PrivacyInfo.xcprivacy#L5) declares 
 | Contact information and identifiers | Match sign-in and Tesla account data to email and user ID. Review site, installation and push identifiers separately for device linkage. |
 | Location | Distinguish rounded saved home coordinates and weather requests from event locations sent for routing. Check actual precision, recipients and persistence for each path. |
 | User content and other data | Map calendar titles, trip times, custom jobs, home details, energy readings, rate plans and bill estimates individually. Confirm what members can read and what leaves the device. |
-| Diagnostics, usage and support | Verify request metadata, errors, account linkage and support content. Distinguish existing operational events from user-shared diagnostic previews. |
+| Diagnostics, usage and support | Verify request metadata, errors, account linkage and support content. Distinguish existing operational events from information users email to support. |
 | Widget and Live Activities | The [widget refresh](ios-app-store-answers.md#widget-request-evidence) makes independent requests. Verify signed behavior and retention of linked events. Check server registration, push delivery and end-of-session cleanup. |
 
 For each flow record collection, purpose, linkage, tracking, optionality and supporting evidence. Separate web-only activity, device-only computation, server storage and third-party processing. Resolve differences before submitting answers or changing manifests.
