@@ -56,29 +56,57 @@ extension PWUsageAppModel {
         guard !isDemo, let siteStore else { return true }
         let scope = userDefaults.string(forKey: Self.accountScopeDefaultsKey)
         let cached = siteStore.snapshot.sites
+        let now = accessNow()
+        let locked = siteStore.accessFile.readLocked()
         guard !userDefaults.bool(forKey: Self.cleanupKey),
-              let access = siteStore.accessFile.read(),
-              access.canRestore(scope: scope, cachedSites: Set(cached.map(\.id)), at: accessNow()) else {
+              let access = locked ?? siteStore.accessFile.read(),
+              !access.scope.isEmpty, access.scope == scope, access.verifiedAt <= now,
+              access.siteIDs == Set(cached.map(\.id)) else {
             if scope != nil || !cached.isEmpty || siteStore.hasSavedFiles
                 || userDefaults.bool(forKey: Self.cleanupKey) {
                 discardHome()
             }
             return false
         }
+        if locked != nil || now >= access.expiresAt {
+            lockHome(access)
+            return false
+        }
         offlineAccess = access
         return true
     }
 
-    func discardHome() {
-        guard !isDemo else { return }
+    private func lockHome(_ access: OfflineAccess) {
+        siteStore?.accessFile.lock(access)
+        guard siteStore?.accessFile.readLocked() == access else {
+            discardHome()
+            return
+        }
+        expiredAccess = access
+        stopHomeSession()
+        siteStore?.selectWidgetSite(nil)
+        controlSiteStore?.clear()
+        hideHome()
+        expiryTask = Task { [liveActivities] in
+            await liveActivities?.sessionInvalidated()
+            await EvChargeNotificationScheduler.shared.clearAllNotifications()
+        }
+    }
+
+    private func hideHome() {
         screenState = .bootstrapping
-        teardownCoordinator()
         revokedHomeGeneration = siteInstallGeneration
         coordinator = nil
         sites = []
         selectedSiteID = nil
         isSitePickerPresented = false
         resetNavigation()
+    }
+
+    func discardHome() {
+        guard !isDemo else { return }
+        teardownCoordinator()
+        hideHome()
         userDefaults.removeObject(forKey: Self.selectedSiteDefaultsKey)
         userDefaults.removeObject(forKey: Self.accountScopeDefaultsKey)
         accountScopeID = nil
@@ -88,6 +116,7 @@ extension PWUsageAppModel {
     }
 
     func finishHomeCleanup() async {
+        await expiryTask?.value
         guard !isDemo, solarCleanupPending else { return }
         while solarCleanupPending, !isSigningOut {
             let generation = cleanupGeneration
@@ -108,11 +137,16 @@ extension PWUsageAppModel {
 
     @discardableResult
     func enforceAccess() -> Bool {
-        guard !isDemo, let offlineAccess else { return false }
-        guard accessNow() < offlineAccess.verifiedAt || accessNow() >= offlineAccess.expiresAt
-            || siteStore?.accessFile.read() != offlineAccess
-            || userDefaults.string(forKey: Self.accountScopeDefaultsKey) != offlineAccess.scope else { return false }
-        discardHome()
+        guard !isDemo, let access = offlineAccess ?? expiredAccess else { return false }
+        let saved = expiredAccess == nil ? siteStore?.accessFile.read() : siteStore?.accessFile.readLocked()
+        let now = accessNow()
+        guard saved == access, now >= access.verifiedAt,
+              userDefaults.string(forKey: Self.accountScopeDefaultsKey) == access.scope else {
+            discardHome()
+            return true
+        }
+        guard expiredAccess == nil, now >= access.expiresAt else { return false }
+        lockHome(access)
         return true
     }
 

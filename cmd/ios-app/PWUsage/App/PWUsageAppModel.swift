@@ -74,6 +74,8 @@ final class PWUsageAppModel: ObservableObject {
     @Published var offlineAccess: OfflineAccess?
     var checkStartedAt: Date?
     let accessNow: () -> Date
+    var expiredAccess: OfflineAccess?
+    var expiryTask: Task<Void, Never>?
     var cleanupTask: Task<Void, Never>?
     var hasBootstrapAttempted = false
     @Published var siteRequestCount = 0
@@ -298,7 +300,7 @@ final class PWUsageAppModel: ObservableObject {
     private func completeSignIn(generation: Int) async throws {
         try await authService.signIn()
         guard generation == siteInstallGeneration, !Task.isCancelled else { return }
-        if offlineAccess != nil {
+        if offlineAccess != nil || expiredAccess != nil {
             discardHome()
             await bootstrap()
             return
@@ -361,7 +363,7 @@ final class PWUsageAppModel: ObservableObject {
     /// A failed sites load keeps the session when the device is signed in or, with accounts on, the
     /// server just confirmed it; Tesla's sign-in screen would be wrong for an account session.
     private var keepsSession: Bool {
-        authService.isAuthenticated || (accountsSignIn && gate == .ready)
+        expiredAccess != nil || authService.isAuthenticated || (accountsSignIn && gate == .ready)
     }
 
     func reloadSitesAfterSignIn() async {

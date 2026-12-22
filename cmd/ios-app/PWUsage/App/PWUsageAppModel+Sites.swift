@@ -33,8 +33,12 @@ extension PWUsageAppModel {
         guard !Task.isCancelled, !isSigningOut, !isGated, generation == siteInstallGeneration else { return }
         let verifiedAt = checkStartedAt ?? accessNow()
         let ids = Set(availableSites.map(\.id))
-        if let access = offlineAccess, !access.siteIDs.isSubset(of: ids) || enforceAccess() {
-            if offlineAccess != nil { discardHome() }
+        if let access = offlineAccess ?? expiredAccess, !access.siteIDs.isSubset(of: ids) {
+            discardHome()
+            await bootstrap()
+            return
+        }
+        if enforceAccess() {
             await bootstrap()
             return
         }
@@ -71,6 +75,7 @@ extension PWUsageAppModel {
                 Task { await finishHomeCleanup() }
                 return
             }
+            expiredAccess = nil
             offlineAccess = access
         }
         publishSites(availableSites, accountScopeID: scope)

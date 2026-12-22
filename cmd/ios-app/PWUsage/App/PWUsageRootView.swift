@@ -204,7 +204,9 @@ struct PWUsageRootView: View {
         EmptyStateScreen(
             symbol: "wifi.exclamationmark",
             title: "Can’t connect right now",
-            message: "Check your connection and try loading your sites again.",
+            message: model.expiredAccess == nil
+                ? "Check your connection and try loading your sites again."
+                : "Your saved readings are hidden. Connect to the internet so we can verify access to your homes.",
             actionTitle: "Try again",
             action: { Task { await model.reloadSitesAfterSignIn() } }
         )

@@ -117,7 +117,7 @@ extension PWUsageAppModel {
         case .teslaSignIn:
             if isGated { screenState = .signedOut }
         case .signIn, .confirmEmail, .connectTesla, .reconnectTesla:
-            if screenState == .signedIn {
+            if screenState == .signedIn || expiredAccess != nil {
                 discardHome()
                 Task { await finishHomeCleanup() }
                 // Teardown cancels the expiry observer. Build a new coordinator even for the same site.
@@ -138,7 +138,7 @@ extension PWUsageAppModel {
         // Until a new install claims this generation, any outstanding site requests
         // predate the revocation and cannot restore the discarded dashboard.
         let resumeBootstrap = revokedHomeGeneration == siteInstallGeneration && screenState == .bootstrapping
-        let refreshDashboard = (sessionVerified || coordinator != nil) && siteRequestCount == 0
+        let refreshDashboard = (sessionVerified || coordinator != nil || expiredAccess != nil) && siteRequestCount == 0
         if !isGated, resumeBootstrap || refreshDashboard {
             if case .applied(reloadedSites: true) = result { return }
             await reloadSitesAfterSignIn()
