@@ -1,7 +1,7 @@
 import PWUsageCore
 import SwiftUI
 
-/// The Settings tab: site, Rate Plans, Solar System, Trmnl, Connections, About, and Sign Out
+/// The Settings tab: site, Rate Plans, Solar System, Trmnl, Connections, About, Sign Out and Danger zone
 /// (Exit Demo in the demo).
 /// It has no stack of its own; the tab's `NavigationStack` hosts the pushes.
 struct SettingsView: View {
@@ -140,6 +140,11 @@ struct SettingsView: View {
                 }
             } else {
                 signOutSection
+                Section("Danger zone") {
+                    DeleteAccountButton()
+                        .buttonStyle(.bordered)
+                        .tint(.red)
+                }
             }
         }
         .navigationTitle("Settings")
@@ -194,8 +199,7 @@ struct SettingsView: View {
 
     private var signOutSection: some View {
         Section {
-            DeleteAccountButton()
-            Button("Sign Out", role: .destructive) { isConfirmingSignOut = true }
+            Button("Sign Out") { isConfirmingSignOut = true }
                 .confirmationDialog("Sign out of \(Brand.name)?", isPresented: $isConfirmingSignOut,
                                     titleVisibility: .visible) {
                     Button("Sign Out", role: .destructive, action: onSignOut)
