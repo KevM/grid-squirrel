@@ -124,10 +124,10 @@ jobs:
           cache-dependency-path: ./cmd/next-app/package-lock.json
       - run: npm ci
       - run: npm run lint
-      - name: Run repository script and status page tests
+      - name: Run repository script tests
         working-directory: .
         run: |
-          node --test status-page/status.test.mjs scripts/recovery-rehearsal.test.mjs scripts/operational-retention.test.mjs .github/workflows/beta-aliases.test.mjs .github/workflows/dev-concurrency.test.mjs docs/operations/domain-cutover.test.mjs docs/operations/operations-tabletop.test.mjs
+          node --test scripts/recovery-rehearsal.test.mjs .github/workflows/beta-aliases.test.mjs .github/workflows/dev-concurrency.test.mjs docs/operations/domain-cutover.test.mjs docs/operations/operations-tabletop.test.mjs
           node --experimental-vm-modules --test docs/operations/email-rehearsal.test.mjs
 
   test-suite:

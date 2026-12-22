@@ -37,10 +37,9 @@ release owner approval.
   negative case to pass, including rejection of incomplete evidence and zero replay. Record test counts
   separately from restore measurements.
 - [ ] **A4 · Engineering** —
-  Using the [email capacity cases](email.md#shared-production-and-beta-capacity), simulate shared daily
-  and monthly warnings, stale or missing observations, throttling, exhaustion, bounce, retry and
-  recovery. Verify bounded retries, safe sign-in feedback, accurate counts and independent warning
-  routing to a test sink. Unknown capacity must block expansion.
+  Run the [email rehearsal](email.md#capacity-rehearsal-and-decision). Check throttling,
+  quota rejection, bounded retries, safe sign-in feedback and delivery failures.
+  Verify shared capacity separately before expanding the pilot.
 
 ## B. Owner-authorized isolated rehearsal
 
@@ -148,7 +147,7 @@ real Tesla commands** in any phase. If read-only operation cannot be assured, st
   independent five-minute home, health and sign-in checks on beta before cutover and production after
   cutover, legacy coverage and email and Discord outage and recovery receipt using a disposable target.
   Rehearse notices for all six service categories on private staging. Confirm fallback access during DNS
-  failure, expiry, customer-channel test receipt and backup escalation. Record both transitions
+  failure, customer-channel test receipt and backup escalation. Record both transitions
   separately. Silence alone fails verification.
 
 ### Signed-in matrix

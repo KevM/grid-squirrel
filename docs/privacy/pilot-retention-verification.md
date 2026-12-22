@@ -30,21 +30,17 @@ for the remaining signed-build and recipient questions.
 
 ## Original offline evidence
 
-75 passed, zero skipped. Node 26.15.1, Vitest 5.1.2. Used an isolated temporary
-source copy, clean process environment, empty home, installed dependencies,
-environment file loading disabled and no project startup. Run only the listed
-TypeScript suites with Vitest, mapping the app and library aliases to copied
-sources. Use throwing placeholders for mocked service dependencies. Run the
-operational suite separately with Node's test runner. Focused ESLint and strict
-TypeScript compilation passed for the new test. No full app build or database
-execution. Results cover control flow and projections only.
+The original run passed 75 tests on Node 26.15.1 and Vitest 5.1.2 in an isolated
+source copy without project configuration, application startup or database access.
+The counts below refer to that revision. The synthetic retention suites have
+since been removed.
 
 | Suites | Passed | Evidence and limits |
 | --- | ---: | --- |
 | account-deletion-request, account-deletion-service | 5 + 22 | Mock route, selection, shared homes, restoration and follow-up failures. No real transactions or hardware. |
-| retention/account, energy, report, rehearsal | 4 + 6 + 7 + 9 | Fixed clocks, activity attribution, notices, membership, incomplete evidence, deadline equality, late proof and unresolved business calendar. |
+| Account and energy projections (retired) | 4 + 6 + 7 + 9 | Fixed clocks, membership, notices and deadline checks. |
 | history-archive/erasure-storage, erasure-offline | 2 + 5 | Mock response and listing checks plus actual attempt logic against scripted query results and in-memory keys. The clean case saves the year and orphan before removal, checks each and relists. Retained object and late write escalate. Foreign locator and stale reservation leave both homes intact. |
-| scripts/operational-retention | 15 | Synthetic contact, delivery, recovery, log and support inventory. No evidence of provider enforcement. |
+| Operational projections (retired) | 15 | Synthetic inventory only. |
 
 ## Policy and implementation
 
@@ -62,19 +58,9 @@ execution. Results cover control flow and projections only.
   proof after deadline requires escalation. Verify writer drain, tombstones,
   references, full namespace, version history and backup expiry independently.
   No scheduled retry or observed deadline delivery. A cleared queue is insufficient.
-- **Disabled, decisions 1–3.** Account inactivity projects 12 months independently.
-  Interaction or successful attributed Tesla, Battery Saver or TRMNL use resets it.
-  Require recovery and a fresh activity, membership and restoration check.
-  Home clocks start together at the latest continuous inactive and disconnected
-  start across all members. Six months covers raw Tesla readings only. Twelve
-  covers remaining data including derived history. Other homes retain history
-  until deletion. Any member's reconnection or useful activity resets both.
-  Failed sync, maintenance and empty polls do not. UTC calendar month clamping
-  and exact notice timing are rehearsal assumptions. Both tracks need 30-day
-  and seven-day notices, per member and stage for homes, export for homes and
-  clear restoration. No expiry or notice execution in the rehearsal. Verify
-  complete events, receipts, locked rechecks, raw/derived separation across
-  compact records and archives, export and recovery fidelity before approval.
+- **Disabled, decisions 1–3.** Account inactivity and disconnected homes do
+  not trigger automatic expiry. The [owner decisions](owner-decisions.md)
+  describe notice, recovery and export requirements for any future implementation.
 - **Operations, decision 12.** Support is handled by email.
   Support cases use a separate 90 days from closure. Hosting and Axiom limits
   are one and 30 days from ingestion respectively. Recovery copies have a

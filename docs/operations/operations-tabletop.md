@@ -37,7 +37,7 @@ Use [launch verification](launch-verification.md) for ordering and the private
    and actual retention and recoverable boundaries against B6. Obtain separate
    credential-owner attestations. Carry P8 forward to C5 and keep C1 open until then.
 4. **Mail, support and privacy owners · C2–C3.** Approve test destinations and
-   communications separately. Check [headroom](email.md#capacity-rehearsal-and-decision)
+   communications separately. Check [headroom](email.md#shared-production-and-beta-capacity)
    before sending. Use the same approved outside mailbox for separate sign-in
    and ticket threads. Verify authentication, delivery event, receipt, assignment,
    reply and absent-assignee escalation. Run [support challenges](incident-response.md#support-rehearsal)
@@ -52,9 +52,9 @@ Use [launch verification](launch-verification.md) for ordering and the private
    Record Battery Saver trigger and recovery receipts separately from independent
    mail warnings and disposable uptime transitions. Verify both responders receive
    email and Discord outage and recovery, five-minute beta probes and legacy coverage.
-   Use one [private publishing session](pilot-monitoring.md#independent-publishing-drill)
-   for six services, DNS loss, expiry and fallback. Capture customer test receipt
-   separately. Withdraw notices and verify baseline. Repeat C2 and C5 after D2
+   Use the [service messages](pilot-monitoring.md#triage-and-escalation)
+   to test customer communication during DNS loss. Capture outage and recovery
+   receipts separately. Repeat C2 and C5 after D2
    on production under D3. Leave actual reserve observation to C9.
 
 Stop on uncertain target, unsafe egress, real commands, stale access, missing history,
