@@ -217,7 +217,8 @@ extension DashboardCoordinator {
     func syncLinkedCalendars(afterLocationSave: Bool = false) async -> Bool {
         let siteID = selectedSiteID
         let generation = siteGeneration
-        guard await refreshEvCalendarForecast(forceSync: true, bypassCooldown: afterLocationSave),
+        // An in-flight Smart Shift sync may predate the saved filters or home coordinates.
+        guard await refreshEvCalendarForecast(forceSync: true, bypassCooldown: true),
               canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
         // The forecast has answered. Dismissing the sheet while trips load must not hide
         // that status change from the same verified home.
@@ -237,7 +238,7 @@ extension DashboardCoordinator {
     @discardableResult
     func refreshEvCalendarForecast(forceSync: Bool = false, bypassCooldown: Bool = false) async -> Bool {
         guard canRequestAccountData, let evCalendarAPI, !Task.isCancelled else { return false }
-        // A location write must supersede a sync started with the old coordinates.
+        // Ordinary refreshes can share a forced sync already in progress.
         if evCalendarForceSync, let running = evCalendarTask, !bypassCooldown {
             let answered = await running.value
             return !Task.isCancelled && answered

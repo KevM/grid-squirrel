@@ -17,6 +17,7 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     private(set) var dismissCalls = 0
     private(set) var fetchCount = 0
     private(set) var forcedSyncCount = 0
+    private(set) var taggedOnlyAtSync: [Bool] = []
     var failure: (any Error)?
     var holdForecast = false
     private var pendingForecast: CheckedContinuation<Void, Never>?
@@ -87,7 +88,12 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     }
 
     func syncEvCalendar(siteID _: String, force: Bool) async throws -> EvCalendarForecast {
-        if force { forcedSyncCount += 1 }
+        if force {
+            forcedSyncCount += 1
+            if let subscription = settings.subscriptions.first {
+                taggedOnlyAtSync.append(subscription.taggedOnly)
+            }
+        }
         return try await answerForecast()
     }
 

@@ -65,6 +65,33 @@ struct EvCalendarLocationTests {
         #expect(api.settingsFetchCount == 3)
     }
 
+    @Test("Sync Now requests the saved filter even when Smart Shift is already syncing")
+    func syncAfterFilterEdit() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let screen = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
+        let model = screen.makeModel(generation: coordinator.siteGeneration)
+        let subscription = EvCalendarSettingsAPIStub.subscription()
+        api.settings.subscriptions = [subscription]
+        await model.load()
+        api.holdForecast = true
+        let earlier = Task { await coordinator.refreshEvCalendarForecast(forceSync: true) }
+        defer { api.releaseForecast() }
+        try await eventually { api.forecastIsPending }
+        api.holdForecast = false
+
+        var edit = EvCalendarFields(subscription)
+        edit.taggedOnly = true
+        let sync = Task { await model.syncNow(saving: (subscription.id, edit)) }
+        try await eventually { api.forcedSyncCount == 2 }
+        await sync.value
+        api.releaseForecast()
+        let acceptedEarlier = await earlier.value
+        #expect(!acceptedEarlier)
+        #expect(api.taggedOnlyAtSync == [false, true])
+        #expect(model.errorMessage == nil)
+        #expect(api.tripsFetchCount == 1)
+    }
+
     @Test("A save bypasses cooldown and reloads trips even with the same forecast timestamp")
     func saveRefreshesTrips() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
