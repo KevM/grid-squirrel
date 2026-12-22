@@ -1,4 +1,3 @@
-import { SupportDiagnostics } from '@/components/support-diagnostics';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -22,10 +21,8 @@ export default function SupportPage() {
             <div className="space-y-6 text-gray-700 dark:text-gray-300">
                 <SectionCard title="Contact and report a problem" bodyClassName="space-y-4">
                     <p>Email <a tabIndex={0} href={`mailto:${SUPPORT_EMAIL}`} className="text-primary underline">{SUPPORT_EMAIL}</a> for help.</p>
-                    <p>Join the <a tabIndex={0} href="https://discord.gg/KCweVtVNAB" className="text-primary underline" target="_blank" rel="noopener noreferrer">Discord community</a> for help from the maintainer and other users. You can also <a tabIndex={0} href="https://github.com/KevM/pwusage/issues" className="text-primary underline" target="_blank" rel="noopener noreferrer">report a bug on GitHub</a>.</p>
                     <p>Include what happened, what you expected, and how to reproduce it. On iPhone or iPad, open Settings, then About, and include the Version shown there along with your iOS or iPadOS version. For the website, include your browser and the page where it happened.</p>
-                    <p>Discord and GitHub are public channels. Do not post passwords, authorization tokens, home addresses, or private account information. Redact screenshots before sharing them.</p>
-                    <SupportDiagnostics />
+                    <p>Leave passwords, authorization tokens, home addresses, and private account details out of your email. Hide sensitive information in screenshots.</p>
                 </SectionCard>
                 <SectionCard title="Sign-in and connected sites" bodyClassName="space-y-4">
                     <p>Grid Squirrel requires a Tesla account with access to a supported energy site. Sign-in opens Tesla&apos;s secure login flow. If your session has expired, sign in again. A Tesla account that only has vehicles will not provide a Powerwall dashboard.</p>

@@ -63,7 +63,7 @@ exceptions. Optional use alone does not settle collection.
 | Other Financial Info | Classify rates, household costs, estimated bills, savings and payback. Check named bill access and AI recipients. Estimates alone do not show payment instrument collection. |
 | Sensitive Info and other content | Review calendar titles, ignored places, other people's events, feed access, pruning and consent. The [calendar review](ios-disclosure-audit.md#corrections-before-approval) distinguishes shared summaries, retained return times and delayed deletion. Local reminders alone do not establish collection. |
 | Product Interaction, Other Diagnostic Data, Performance Data, Crash Data, Analytics | Inspect app and widget request events, route timings, IP handling, account fingerprints, error reporting and SDK defaults. Distinguish service operation from behavioral measurement. Verify linkage before claiming anonymity. |
-| Customer Support, Email Address, diagnostics and attachments | Preview and cancel are local. Check actual submissions, retention, applicable exceptions and support recipients separately. |
+| Customer Support, Email Address, diagnostics and attachments | Check emailed submissions, retention, applicable exceptions and support recipients separately. |
 
 ## Approval record
 

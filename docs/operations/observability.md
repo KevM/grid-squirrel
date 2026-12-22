@@ -291,10 +291,8 @@ Each union branch keeps its own lookback and threshold. The outer range must cov
 
 **Pending verification and activation.** Deploying the app does not update Axiom. Apply the
 reviewed query to the existing Service failures monitor after verification.
-Test blocked, overdue, check-failed and verified-late archive events individually,
-plus a missed support audit purge. Expect zero breaches with no matching events
-and one breach per isolated simulated production failure. After a rollback,
-check the actual purge history before treating a missed heartbeat as a missed purge.
+Test blocked, overdue, check-failed and verified-late archive events individually.
+Expect zero breaches without matching events and one per simulated production failure.
 An interrupted deletion may emit no event. Continue reviewing outstanding erasure records
 by escalation deadline even when the monitor is quiet.
 
@@ -411,11 +409,6 @@ Never generate production abuse to test thresholds.
 For a dry run, copy the monitor query into Explore and override fields before aggregation
 with synthetic values. Verify the matching signal and the clean baseline without ingesting fixtures.
 
-
-**Support access audit failures (pending rollout).** Add the branch in the existing
-Service failures query without creating a monitor. Check the audit write and
-notification paths on a hit. Verify that revoked grants stay closed and the next
-reconciliation records missing end times. Never include customer details in alerts.
 
 Cron coverage today: **Cron job failures** alerts on any failed cron
 request, 5xx or 401 (a `CRON_SECRET` mismatch). **Cron heartbeat

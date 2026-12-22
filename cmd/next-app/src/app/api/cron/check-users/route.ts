@@ -1,5 +1,3 @@
-import { purgeSupportAudits } from '@/lib/support-access/retention';
-import { reconcileGrantEnds } from '@/lib/support-access/grants';
 import { authorizeCron } from '@/lib/cron-auth';
 import { flushLogEvents, logEvent, observeRoute } from '@/lib/observability';
 export const dynamic = 'force-dynamic';
@@ -32,14 +30,6 @@ async function handleGET(request: NextRequest) {
         const userRepo = new UserRepo();
         const shared = siteMembershipEnabled();
         const deadline = shared ? Date.now() + 50_000 : Infinity;
-        // Run before account verification can consume the daily time budget.
-        try {
-            const { overdue, missed } = await purgeSupportAudits(pool);
-            if (missed) logEvent('error', 'support-access.purge.missed');
-            if (overdue) logEvent('error', 'support-access.purge.overdue');
-        } catch {
-            logEvent('error', 'support-access.purge.failed');
-        }
         // Read-only backstop for crashes or failed follow-up. Only the operator
         // retry path may resume an outstanding erasure.
         try {
@@ -56,12 +46,6 @@ async function handleGET(request: NextRequest) {
         if (shared) await new SiteRepo().repairAllConnections();
         const memberships = shared ? await reconcileDueMemberships(deadline) : null;
         const result = await userRepo.verifyAllUserStatuses(deadline);
-
-        try {
-            await reconcileGrantEnds();
-        } catch {
-            logEvent('error', 'support-access.end-audit.failed');
-        }
 
         let oauthCleanup: OAuthCleanupCounts | null = null;
         try {

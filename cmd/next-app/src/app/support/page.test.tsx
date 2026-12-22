@@ -22,10 +22,13 @@ describe('/support', () => {
         expect(html.includes('check your backup reserve in the Tesla app')).toBe(true);
     });
 
-    it('gives the Grid Squirrel support address', () => {
+    it('directs support requests only to email', () => {
         const html = renderToStaticMarkup(<SupportPage />);
         expect(SUPPORT_EMAIL).toBe('support@gridsquirrel.app');
         expect(html).toContain(`mailto:${SUPPORT_EMAIL}`);
         expect(html).not.toContain('@fm.rodeo');
+        expect(html).not.toContain('Preview diagnostics');
+        expect(html).not.toContain('discord.gg');
+        expect(html).not.toContain('github.com/KevM/pwusage/issues');
     });
 });

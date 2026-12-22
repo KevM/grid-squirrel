@@ -55,7 +55,7 @@ export function inventory() {
 }
 
 // Review new tables explicitly. Never expand a reset via CASCADE or schema drops.
-const keep = ['BatterySaverControl', 'EmergencyControlAudit', 'ArchiveHistorySchedule', 'SupportAuditPurgeClock'];
+const keep = ['BatterySaverControl', 'EmergencyControlAudit', 'ArchiveHistorySchedule'];
 const clear = `
 ArchiveErasure ArchiveHealAttempt ArchiveObjectTombstone AuthRateLimit BatteryHold BatteryHoldActivity
 BatteryHoldStartClaim DayAttribution EmailChallenge EnergyDayArchive EnergyDaySummary GrantRateLimit
@@ -65,7 +65,7 @@ SiteCalendarSubscription SiteCalendarTripForecast SiteDayYearFile SiteDetectedCh
 SiteHistoryBackfill SiteHistoryOnboarding SiteIgnoredLocation SiteLoadProfile SiteMember
 SiteProcessedCalendarTrip SiteSolarLayout SiteSystemCost SiteTariffReattribution SiteUtility
 SolarAnalysisSnapshot SolarForecastCache SolarForecastHistory SolarForecastRefreshLease SolarHealthMonth
-SupportAccessAudit SupportAccessGrant SupportAccessView SystemAnnouncement Tariff TariffEffectivePeriod
+SystemAnnouncement Tariff TariffEffectivePeriod
 TariffReferencePeriod TariffSchedule TariffSeason TariffSelection TariffSelectionOriginal
 TariffSelectionVerification TariffUrdbSource TeslaTariffSyncAttempt TrmnlInstallation TrmnlManageHandoff
 User VehicleSocSnapshot WebAuthnChallenge`.trim().split(/\s+/);
@@ -86,9 +86,8 @@ async function reset(db) {
         OR EXISTS (SELECT FROM public."ArchiveObjectTombstone")
         -- TRUNCATE skips the row triggers that track external object cleanup.
         OR EXISTS (SELECT FROM public."EnergyDayArchive" WHERE archive_object IS NOT NULL)
-        OR EXISTS (SELECT FROM public."SiteDayYearFile")
-        OR EXISTS (SELECT FROM public."SupportAccessAudit" WHERE preserve_until > now())`);
-    requireSafe(!pending.rowCount, 'Resolve reserve, archive or audit obligations before resetting.');
+        OR EXISTS (SELECT FROM public."SiteDayYearFile")`);
+    requireSafe(!pending.rowCount, 'Resolve reserve or archive obligations before resetting.');
     await db.query('TRUNCATE TABLE ' + tables + ' RESTRICT');
 }
 
@@ -109,7 +108,7 @@ async function migrate(db, version, file) {
 async function activeJobs(db) {
     if (!(await db.query("SELECT to_regclass('cron.job') IS NOT NULL AS installed")).rows[0].installed) return [];
     return (await db.query(`SELECT jobid, xmin::text AS revision, ctid::text AS location,
-        CASE WHEN jobname IN ('restore-reserve-trigger', 'calendar-retention-trigger', 'support-audit-purge-trigger')
+        CASE WHEN jobname IN ('restore-reserve-trigger', 'calendar-retention-trigger')
             THEN jobname ELSE 'job #' || jobid END AS label FROM cron.job WHERE active`)).rows;
 }
 

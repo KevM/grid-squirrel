@@ -22,8 +22,8 @@ Verify these behaviors together on the integrated candidate. A green branch run 
 | Case | Changes since the historical fixture | Required regression on the integrated tree | Deployment or owner evidence still open |
 | --- | --- | --- | --- |
 | A1/B1 · Schema | #683 changes shared-home privacy at `20261220183000`. #684 changes support revocation at `20261220183004`. Both version numbers already existed in the historical fixture. Test customer deactivation separately at `20261220185801`. | Run the focused probe below and the full migration chain on fresh and previously migrated synthetic schemas. Compare ordered versions and contents, including parallel work. Check reapplication and fallback compatibility. | Database owner must reconcile applied history. If older contents ran, require a generated forward migration and rerun upgrade tests. A matching timestamp alone cannot prove the fix ran. |
-| B1/C3 · Consent | #683 cleans up failed activation, preserves a committed start after response loss and hides pending history. #684 checks matching, pending, unexpired, unrevoked consent before notification and ends grants on deactivation. | Combine support-access grants, audit and lifecycle PostgreSQL tests with account-deletion PostgreSQL eligibility cases. Race revocation, membership loss, demotion and deactivation before notification and during activation. Reject mismatched grants, prevent duplicate mail and views, preserve valid end history and require fresh consent after reactivation. | In isolated staging verify grantor-only mail sink and history, household revocation across instances, 24-hour expiry, named read-only access and separate emergency audit. Verify platform roles alone confer no home control. |
-| B1/B2 · Membership | #683 clears retired TRMNL handoffs and refuses merges with secondary support grants or installations. | Exercise site-membership and account-deletion PostgreSQL cases. Test handoff table present and absent, blocked merge with each dependency, uninstall and permission loss during grant exchange. Preserve unaffected installations, members and homes. | Verify old clients and pending requests cannot regain access. Check masked identity, owner-only integration management and each caller's Tesla authority with mocks. |
+| B1/C3 · Support | Support uses email. | Replay the removal migration twice against a populated disposable database. | Confirm the grant routes, audit tables and purge job are gone. Verify platform roles alone confer no home control. |
+| B1/B2 · Membership | #683 clears retired TRMNL handoffs and refuses merges with secondary installations. | Exercise site-membership and account-deletion PostgreSQL cases. Test handoff table present and absent, blocked merge with each dependency, uninstall and permission loss during grant exchange. Preserve unaffected installations, members and homes. | Verify old clients and pending requests cannot regain access. Check masked identity, owner-only integration management and each caller's Tesla authority with mocks. |
 | B1/B2 · Calendar jobs | #683 defers car routing after immediate forecast invalidation. #687 includes shared driving estimates, orphan cleanup and scheduled retention. | Run job-sync-hook, calendar-retention and cron route tests. Race a job edit with owner departure, unsubscribe and trip end. Require no stale repopulation or duplicate energy, including retry after failure and paused sync. | Show sharing notice before connection. Other members see only future departure, vehicle and estimate. Verify physical detail removal at deadline, retained energy, scheduler lag, legacy places and mapping approval. |
 
 ### Offline probes
@@ -45,13 +45,9 @@ env -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin HOME=/var/empty \
   scripts/operational-retention.test.mjs
 ```
 
-Before any upgrade, verify the applied operator and customer deactivation triggers
-against the merged migrations. A current admin role cannot establish uninterrupted
-consent. If either trigger was absent or incomplete, keep support reads disabled
-until all outstanding grants from that period have expired or been revoked and
-fresh consent has been obtained. The repair cannot reconstruct past deactivations.
-Verify the installed purge starts at 2,136 hours. Hold rollout for a forward
-migration if an earlier version was recorded with a different cutoff.
+The focused probe below covers historical migrations. The full migration chain retires
+support grants and their records. Keep the removal migration in any fallback and
+avoid deploying earlier code that queries the removed tables.
 
 On #687 the probe failed retired handoff cleanup, revocation for already inactive operators and
 revocation through reactivation. Inactive inserts, demotion through repromotion and the unaffected
@@ -69,14 +65,13 @@ source baseline. No deployment, signed archive or fallback artifact is certified
   exports. Binaryen 133 was unavailable. Repeat the optimized build and full
   web, iOS and widget checks against the final candidate. The isolated Webpack
   build passed after Turbopack stalled under network isolation.
-- Use #696 (`2e2f2e07`) as a compatibility reference only. Keep all 166 migrations,
-  including the support audit purge heartbeat. Preserve release guards, reserve
-  restoration and verification. A wholesale downgrade would remove archive
-  ownership checks, purge monitoring and webhook redaction. Prepare a selective
+- Use #696 (`2e2f2e07`) as a compatibility reference only. Preserve migration history,
+  release guards, reserve restoration and verification. A wholesale downgrade would remove archive
+  ownership checks and webhook redaction. Prepare a selective
   revert or forward fix that retains these protections.
-- The [D1 probe](pilot-rollback-probe.md#integration-check-after-696) predates
+- The [D1 probe](pilot-rollback-probe.md#historical-integration-check-after-696) predates
   the final webhook response change. Repeat the round trip on named builds.
-  Check the deployed ledger, both purge slots, archive ownership and webhook
+  Check the deployed ledger, archive ownership and webhook
   errors before acceptance. Confirm who can authorize rollback.
 - Follow the [operations drill handoff](operations-tabletop.md) for independent
   acceptance, delivery and escalation. Client fixtures cannot establish signed-in
@@ -112,7 +107,7 @@ D1 remains open. The legacy SQL pause and restoration cases and migration invent
 do not establish a safe application downgrade. On an owner-approved isolated target, repeat B4–B5
 on candidate, named fallback and candidate again. Verify an uncertain re-invite through sharing
 rollback, both hosts, old clients, retained integrations and scheduler compatibility. Keep B1–B3
-signed-in and physical-device checks, timed erasure and purge observations, measured recovery,
+signed-in and physical-device checks, timed erasure observations, measured recovery,
 independent review and owner decisions open. Repeat affected rows on any change.
 
 ## P0 · Before authorizing cutover
@@ -122,8 +117,8 @@ independent review and owner decisions open. Repeat affected rows on any change.
 | A1–A2/B1 | Account linking, passkeys, deletion and domain routes | Clean web lint, tests, build, iOS and widget lint, tests and archives. Include old clients, unrelated users, replay, removed credentials and account switches. Record exact suite counts and skipped database cases. | Independent security review and critical retests, C1 access and continuity attestations. |
 | B2/B5/C5 | #687 reconnection guards from `20261220200006` through `20261220202550` | Exercise `GS001` for known IDs, hardware and aliases. Race orphan cleanup with publication. Check web and iOS retry notices, healthy siblings, support status denial and restoration after verification. | Verify an uncertain re-invite suspends only the affected member across a sharing rollback. Preserve membership and Battery Saver restoration. |
 | B2/B5/C5 | #687 archive erasure manifest, object checks and bounded retries | Run account-deletion, erasure-storage and retry-archive-erasure cases. Exercise shared departure, last member, ambiguous restore, unavailable store, stale worker and exhausted retries. Require 409 with account intact when unsafe. After commit preserve surviving homes and distinguish primary success from pending erasure. | Independently verify drained writers and zero objects, references and tombstones within seven days. Verify blocked-case escalation within one business day and alert recovery within the existing three monitors. |
-| B3/C4/D5 | iOS deletion entry, OfflineAccess, HomeCleanup, OfflineWidget and local diagnostics | Test both sign-in modes, seven-day boundary, offline second device, reconnect, failed cleanup, account switch and widget, notification and activity remnants. Preview, cancel and compare shared diagnostic text on both clients. | Physical signed builds and browsers must match disclosed stale access, cleanup and redaction. Verify no automatic transmission before privacy approval. |
-| B2/B6/C4 · Parallel work | Audit redaction and purge are implemented. Energy retention is projection-only. Live verification remains open. | On deletion strip customer, home and free text from support audits. Test eligibility at 89 days, the 90-day deadline and documented exceptions. Preserve shared energy, test last-member removal, whole-roster clock resets, notices, export and restoration blocks. | Verify the 08:21 UTC account check and 20:21 UTC purge-only job remove eligible rows within the approved window, incident custodianship, historical orphan review and privacy approval. Keep six-month raw and twelve-month remaining-data expiry disabled. Verify recovery cannot resurrect removed data. |
+| B3/C4/D5 | iOS deletion entry, OfflineAccess, HomeCleanup and OfflineWidget | Test both sign-in modes, seven-day boundary, offline second device, reconnect, failed cleanup, account switch and widget, notification and activity remnants. | Physical signed builds and browsers must match disclosed stale access, cleanup and redaction. Verify no automatic transmission before privacy approval. |
+| B2/B6/C4 · Parallel work | Energy retention is projection-only. Live verification remains open. | Preserve shared energy, test last-member removal, whole-roster clock resets, notices, export and restoration blocks. | Keep six-month raw and twelve-month remaining-data expiry disabled. Verify recovery cannot resurrect removed data. |
 | A3–A4/B4–B6/C1–C5 | Recovery, mail, emergency and operational rehearsals | Measure isolated restore, deletion reconciliation, zero replay, all seven signed-in pauses, in-flight work and recovery. Exercise independent alerts, shared mail limits and incident drills. | Verify actual recovery coverage, staffed support, provider limits, status and alert delivery. Reconcile all [16 decisions](../privacy/owner-decisions.md), including account inactivity, backup and development copies, regional terms, each recipient and signed App Store answers. Block unresolved essential processing. |
 
 ## P1 · Controlled release sequence

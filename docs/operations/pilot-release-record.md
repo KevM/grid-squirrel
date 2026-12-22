@@ -49,7 +49,7 @@ incident details out. Use PASS, HOLD or unverified. Blank, skipped or stale evid
 | D2 | Release owner · separately authorized [cutover](domain-cutover.md) and iOS release checks | | |
 | D3 | Release owner · production C2, C5 and C6–C8 repeated, C9 applicability reconfirmed | | |
 | D4 | Release owner · seven [daily sheets](pilot-monitoring.md#daily-pilot-sheet--release-owner) and threshold review | | |
-| D5 | Release owner · recurring reviews assigned and diagnostics verified on both clients | | |
+| D5 | Release owner · recurring reviews assigned and support links verified on both clients | | |
 
 ## Blockers and retests
 

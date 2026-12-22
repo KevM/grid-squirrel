@@ -79,6 +79,28 @@ while read -r stage file; do
         -e '/^CREATE EXTENSION IF NOT EXISTS pg_net WITH SCHEMA extensions;$/d' "$file" > "$work/inert.sql"
     file="$work/inert.sql"
   fi
+  if [[ "$stage" == 20261221180615 ]]; then
+    query <<'SQL'
+INSERT INTO "User" (id, roles, is_active) VALUES
+  ('retired-member', '{}', true), ('retired-admin', '{admin}', true);
+INSERT INTO "Site" (id, user_id, name, installed, timezone, json)
+VALUES ('retired-site', 'retired-member', 'Fixture', '2024-01-01', 'UTC', '{}');
+INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id)
+VALUES ('retired-site', 'retired-member', 'retired-site');
+INSERT INTO "SupportAccessGrant" (site_id, customer_id, admin_id, reason, started)
+VALUES ('retired-site', 'retired-member', 'retired-admin', 'Fixture', true);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM "SupportAccessGrant" WHERE site_id = 'retired-site') THEN
+    RAISE EXCEPTION 'Grant fixture missing';
+  END IF;
+END $$;
+INSERT INTO "SupportAccessAudit" (grant_id, admin_id, started_at, ended_at, deleted_at, notified)
+VALUES ('retired', 'fixture', now(), now(), now(), NULL);
+INSERT INTO "SupportAccessView" VALUES ('retired', now(), ARRAY['history_status']);
+SQL
+    query -f "$file" </dev/null
+  fi
   query -f "$file" </dev/null
 done < "$work/ordered"
 if [[ ${2:-} == --maintenance ]]; then
@@ -86,6 +108,18 @@ if [[ ${2:-} == --maintenance ]]; then
   node scripts/manage-dev-database.checks.mjs "$work"
   exit
 fi
+stage=retired-support
+query <<'SQL'
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace
+             AND relname IN ('SupportAccessAudit','SupportAccessGrant','SupportAccessView','SupportAuditPurgeClock'))
+     OR EXISTS (SELECT FROM cron.job WHERE jobname='support-audit-purge-trigger')
+     OR EXISTS (SELECT FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname ~ '(^|_)support_') THEN
+    RAISE EXCEPTION 'Support objects survived removal';
+  END IF;
+END $$;
+SQL
 stage=scrub
 query --single-transaction -f scripts/sanitize-dev-copy.sql
 echo "Replayed ${#files[@]} migrations and verified isolated scrub"

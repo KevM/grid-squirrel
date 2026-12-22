@@ -10,8 +10,6 @@ struct AboutSheet: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    @State private var diagnostics = SupportDiagnostics()
-
     var version = AppVersion()
 
     private var brandLayout: AnyLayout {
@@ -51,7 +49,6 @@ struct AboutSheet: View {
                     Label("Privacy Policy", systemImage: "hand.raised")
                 }
             }
-            diagnosticsSection
             Section("Data Sources") {
                 if let url = Self.forecastSource.attributionURL {
                     Link("Solar forecasts and weather history by Open-Meteo.", destination: url)
@@ -62,26 +59,6 @@ struct AboutSheet: View {
         }
         .navigationTitle("About")
         .inlineNavigationTitle()
-    }
-
-    private var diagnosticsSection: some View {
-        Section {
-            if let report = diagnostics.report {
-                Text(verbatim: report)
-                ShareLink(item: report) {
-                    Label("Share diagnostics", systemImage: "square.and.arrow.up")
-                }
-                Button("Cancel", role: .cancel) { diagnostics.cancel() }
-            } else {
-                Button("Preview diagnostics") {
-                    diagnostics.preview(version: version, system: ProcessInfo.processInfo.operatingSystemVersion)
-                }
-            }
-        } header: {
-            Text("Support diagnostics")
-        } footer: {
-            Text("Review the app and system versions on this device. You choose whether and where to share them.")
-        }
     }
 }
 

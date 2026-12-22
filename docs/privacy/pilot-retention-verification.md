@@ -13,10 +13,7 @@ traces widget runtime logging and conditional export, and rejects padded member
 keys in the dry run. Neither expiry path has an execution adapter. The archive
 worker checks ownership again under lock and at proof, rejects ambiguous keys
 and distinguishes late verification. The daily user check reports outstanding
-escalations without resuming them. The two existing audit routes share a
-[slot clock](../../cmd/next-app/src/lib/support-access/README.md#rollout-and-verification).
-Apply its migration before either route. A slot gap is visible on recovery.
-Silence still requires operator review.
+escalations without resuming them.
 
 The follow-up used the same isolated approach plus component render and
 mocked cron tests. 81 Vitest and 15 Node tests passed. Scoped lint, TypeScript
@@ -78,23 +75,10 @@ execution. Results cover control flow and projections only.
   clear restoration. No expiry or notice execution in the rehearsal. Verify
   complete events, receipts, locked rechecks, raw/derived separation across
   compact records and archives, export and recovery fidelity before approval.
-- **Audit purge wired in source, decision 12.** First customer or home deletion
-  triggers redaction of both IDs, reason and notification state, rotates the
-  reference and restricts view categories to history_status. Administrator
-  identity and times remain. Revocation alone does not start expiry. Views
-  cascade. Eligibility starts at 2,136 elapsed hours inclusive, maximum 2,160,
-  subject to documented holds with explicit expiry. Verify removal at hold end.
+- **Operations, decision 12.** Support is handled by email.
   Support cases use a separate 90 days from closure. Hosting and Axiom limits
   are one and 30 days from ingestion respectively. Recovery copies have a
   separate 90-day cap from creation alongside count limits.
-- **Synthetic schedule check.** Extracted 08:21 and 20:21 UTC from the
-  check-users and second-purge migrations and eligibility from the retention
-  migration. For each of 1,440 minute-aligned deletion times, added 89 days
-  then selected the first, second or third eligible slot. Assuming instantaneous
-  success, no holds and no delay, worst ages were 89d 11h59m, 89d 23h59m and
-  90d 11h59m. With two consecutive misses 1,438 exceeded the cap and two hit
-  equality. This models timing only. Migration guards, deployment, permissions,
-  execution, backlog and overdue handling require separate verification.
 
 ## Disclosure comparison and follow-up
 
@@ -115,7 +99,6 @@ condition). Impact describes the consequence if unresolved.
 | --- | ---: | --- |
 | Known, open | 5 | High. Expiry projections cannot enforce limits. Keep disabled and close the evidence gates above. |
 | Known, partially addressed | 4 | High. Failed archive attempts can outlive seven days without staffed follow-up. Assign ownership and rehearse deadline reconciliation. |
-| Known timing risk, newly quantified | 3 | High. Two missed purge runs generally breach the cap. Verify both runs and define recovery before the next deadline using existing operations. |
 | Existing disclosure gate, open | 3 | High. Widget and recipient collection may be understated. Reconcile signed app, extensions, SDKs, Maps, calendars, diagnostics, identifiers, financial data, AI and marketing with actual processing and store answers. Hold submission. |
 | Newly observed wording drift | 5 | Medium. Correct the stale launch summary and specify masking during privacy copy review. No evidence of an unmasked disclosure in this check. |
 

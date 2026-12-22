@@ -207,17 +207,7 @@ export default async function IosPage() {
                         ready.
                     </p>
                     <p>
-                        Send feedback from TestFlight, on{' '}
-                        <a
-                            tabIndex={0}
-                            href="https://discord.gg/KCweVtVNAB"
-                            className="text-primary underline"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            Discord
-                        </a>
-                        , or by email at{' '}
+                        Email feedback and support requests to{' '}
                         <a tabIndex={0} href={`mailto:${SUPPORT_EMAIL}`} className="text-primary underline">
                             {SUPPORT_EMAIL}
                         </a>
