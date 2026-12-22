@@ -34,7 +34,7 @@ struct AccountSignInView: View {
                 title: Brand.name,
                 subtitle: Brand.tagline,
                 onTryDemo: model.step == .enterEmail && !model.isWorking && !passkeys.isWorking ? demoMode?.start : nil,
-                centersPanelOnPad: true
+                usesPadIllustration: true
             ) {
                 if let displayedMessage = passkeys.message ?? (model.step == .enterEmail ? message : nil) {
                     Text(displayedMessage)

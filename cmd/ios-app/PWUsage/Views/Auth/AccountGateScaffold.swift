@@ -1,37 +1,35 @@
 import SwiftUI
 
-/// The same Frankie artwork, wordmark layout and footer for both sign-in flows.
+/// Shared branding, action panel and footer for both sign-in flows.
 struct AccountGateScaffold<Actions: View>: View {
     let title: String
     let subtitle: String
     var onTryDemo: (() -> Void)?
-    var centersPanelOnPad = false
+    var usesPadIllustration = false
     @ViewBuilder let actions: Actions
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    @State private var panelHeight: CGFloat = 0
+    private var showsIllustration: Bool {
+        usesPadIllustration && UIDevice.current.userInterfaceIdiom == .pad
+    }
 
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
-                VStack(spacing: 24) {
-                    if centersPanelOnPad, UIDevice.current.userInterfaceIdiom == .pad {
-                        // Reserve room above the panel for the heading even in a short window.
-                        let spaceAbove = (proxy.size.height - panelHeight) / 2
-                        heading
-                            .frame(minHeight: max(0, spaceAbove - 48), alignment: .top)
-                        actionPanel
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
-                        Spacer(minLength: 0)
+                Group {
+                    if showsIllustration {
+                        illustratedForm(in: proxy.size)
                     } else {
-                        heading
-                        Spacer(minLength: dynamicTypeSize.isAccessibilitySize ? 24 : 160)
-                        actionPanel
+                        VStack(spacing: 24) {
+                            heading
+                            Spacer(minLength: dynamicTypeSize.isAccessibilitySize ? 24 : 160)
+                            actionPanel
+                        }
+                        .frame(maxWidth: 460)
                     }
                 }
-                .frame(maxWidth: 460)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 24)
                 .frame(maxWidth: .infinity, minHeight: proxy.size.height)
@@ -39,7 +37,35 @@ struct AccountGateScaffold<Actions: View>: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.hidden)
         }
-        .background { artwork }
+        .background {
+            if showsIllustration {
+                LinearGradient(colors: [skyTop, skyBottom], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+            } else {
+                artwork
+            }
+        }
+    }
+
+    /// Keep the field mounted when rotation moves Frankie above or beside the form.
+    private func illustratedForm(in size: CGSize) -> some View {
+        let wide = size.width >= 968 // 420 + 460, a 48-point gap and two 20-point margins.
+        let layout = wide ? AnyLayout(HStackLayout(spacing: 48)) : AnyLayout(VStackLayout(spacing: 32))
+        let markSize = wide ? min(360, max(144, size.height - 380)) : min(280, size.height * 0.24)
+        return layout {
+            VStack(spacing: 24) {
+                if wide { heading }
+                Image("BrandMark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: markSize, maxHeight: markSize)
+                    .accessibilityHidden(true)
+                if !wide { heading }
+            }
+            .frame(maxWidth: 420)
+            actionPanel
+                .frame(maxWidth: 460)
+        }
     }
 
     /// The wordmark sits on open sky. At accessibility sizes it can grow over the
@@ -56,8 +82,8 @@ struct AccountGateScaffold<Actions: View>: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(.primary)
-        .padding(.top, 24)
-        if dynamicTypeSize.isAccessibilitySize {
+        .padding(.top, showsIllustration ? 0 : 24)
+        if dynamicTypeSize.isAccessibilitySize, !showsIllustration {
             content
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
@@ -179,6 +205,12 @@ struct AccountGateScaffold<Actions: View>: View {
         colorScheme == .dark
             ? Color(red: 0.035, green: 0.059, blue: 0.2)
             : Color(red: 0.573, green: 0.851, blue: 1.0)
+    }
+
+    private var skyBottom: Color {
+        colorScheme == .dark
+            ? Color(red: 0.25, green: 0.13, blue: 0.40)
+            : Color(red: 0.91, green: 0.85, blue: 1)
     }
 
     private var ground: Color {
