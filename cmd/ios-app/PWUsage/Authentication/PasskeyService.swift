@@ -15,7 +15,7 @@ protocol PasskeyAuthorizing: Sendable {
     @MainActor func register(_ options: WebAuthnJSON.RegistrationOptions) async throws -> Data
 }
 
-/// Passkey sign-in, registration, and the one-time "Use Face ID next time?" offer.
+/// Passkey sign-in, registration, and the one-time offer to save a passkey.
 @MainActor
 final class PasskeyService: ObservableObject {
     static let offerSeenKey = "accounts.passkeyOfferSeen"
