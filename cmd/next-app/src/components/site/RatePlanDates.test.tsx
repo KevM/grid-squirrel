@@ -1,0 +1,91 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createRatePlanClient } from '@/lib/rate-plan-client';
+import { RatePlanChangeDialog } from './RatePlanChangeDialog';
+import { timeline } from './rate-plan-test-fixtures';
+
+afterEach(cleanup);
+
+function openDialog() {
+  const client = createRatePlanClient('site-1', vi.fn());
+  const load = vi.spyOn(client, 'loadPublicPlans').mockImplementation(() => new Promise(() => {}));
+  render(
+    <RatePlanChangeDialog timeline={timeline()} intent={{ kind: 'change', scope: 'actual' }}
+      client={client} now={new Date('2027-01-01T01:00:00Z')}
+      onClose={vi.fn()} onApplied={vi.fn()} onTimelineUpdated={vi.fn()} />
+  );
+  return { start: screen.getByLabelText<HTMLInputElement>('Starts'), load };
+}
+
+it('commits a month and day on blur with the home’s year, even across New Year in UTC', () => {
+  const { start, load } = openDialog();
+  fireEvent.click(screen.getByLabelText('Ongoing'));
+  fireEvent.keyDown(start, { key: '2' });
+  fireEvent.change(start, { target: { value: '0102' } });
+  expect(load).not.toHaveBeenCalled();
+  fireEvent.blur(start);
+  expect(start.value).toBe('01/02/2026');
+  expect(load).toHaveBeenCalledWith('2026-01-02');
+});
+
+it('preserves an explicit leap year and waits for a valid end date', () => {
+  const { start, load } = openDialog();
+  fireEvent.click(screen.getByLabelText('On a date'));
+  fireEvent.change(start, { target: { value: '2/29/2024' } });
+  fireEvent.blur(start);
+  const end = screen.getByLabelText<HTMLInputElement>('End date');
+  for (const value of ['2/29', '2/28/2024', '3/1/2', '3/1/202']) {
+    fireEvent.change(end, { target: { value } });
+    fireEvent.blur(end);
+    expect(load).not.toHaveBeenCalled();
+  }
+  fireEvent.change(end, { target: { value: '3/1' } });
+  fireEvent.keyDown(end, { key: 'Enter' });
+  expect(end.value).toBe('03/01/2026');
+  expect(load).toHaveBeenCalledWith('2024-02-29');
+});
+
+it('loads a calendar selection immediately and clears it after an invalid edit', () => {
+  const { start, load } = openDialog();
+  fireEvent.click(screen.getByLabelText('Ongoing'));
+  fireEvent.change(screen.getByLabelText('Choose start date', { selector: 'input' }), {
+    target: { value: '2026-05-01' },
+  });
+  expect(start.value).toBe('05/01/2026');
+  expect(load).toHaveBeenCalledWith('2026-05-01');
+  fireEvent.change(start, { target: { value: '2/30' } });
+  fireEvent.blur(start);
+  expect(start.getAttribute('aria-invalid')).toBe('true');
+  expect(screen.getByText('Choose the dates first.')).toBeTruthy();
+  expect(load).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['1/2/25', '01/02/2025', '2025-01-02'],
+  ['010225', '01/02/2025', '2025-01-02'],
+  ['02/29/24', '02/29/2024', '2024-02-29'],
+  ['01022025', '01/02/2025', '2025-01-02'],
+])('expands %s only when the user commits the date', (typed, displayed, iso) => {
+  const { start, load } = openDialog();
+  fireEvent.click(screen.getByLabelText('Ongoing'));
+  for (let length = 1; length <= typed.length; length++) {
+    fireEvent.change(start, { target: { value: typed.slice(0, length) } });
+    expect(load).not.toHaveBeenCalled();
+  }
+  fireEvent.keyDown(start, { key: 'Enter' });
+  expect(start.value).toBe(displayed);
+  expect(load).toHaveBeenCalledExactlyOnceWith(iso);
+});
+
+it('keeps shorthand entry available when the browser cannot open a picker programmatically', () => {
+  const { start } = openDialog();
+  const picker = screen.getByLabelText<HTMLInputElement>('Choose start date', { selector: 'input' });
+  picker.showPicker = () => { throw new Error('Unavailable'); };
+  fireEvent.change(start, { target: { value: '1/2/25' } });
+  fireEvent.blur(start);
+  fireEvent.click(screen.getByRole('button', { name: 'Choose start date' }));
+  expect(picker.value).toBe('2025-01-02');
+  fireEvent.click(screen.getByRole('button', { name: 'Type date' }));
+  expect(screen.getByLabelText<HTMLInputElement>('Starts').value).toBe('01/02/2025');
+});
