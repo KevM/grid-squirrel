@@ -3,6 +3,7 @@ import SwiftUI
 /// Sheet for choosing the utility whose public rates estimate days without a rate plan.
 struct UtilityPickerView: View {
     @Bindable var model: UtilityPickerModel
+    @State private var hasSearched = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -28,6 +29,9 @@ struct UtilityPickerView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .onChange(of: model.searchState, initial: true) { _, state in
+                if state != .idle { hasSearched = true }
+            }
             .onChange(of: model.isDone) { _, isDone in
                 if isDone { dismiss() }
             }
@@ -40,20 +44,18 @@ struct UtilityPickerView: View {
         Section {
             resultRows
         } footer: {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Your utility’s public rates help estimate bills and savings for days without a rate plan.")
-                Text("Rates and utility names come from the OpenEI Utility Rate Database for US homes. "
-                    + "Only the utility name is sent, never your location.")
+            if hasSearched {
                 Button {
                     Task { await model.skip() }
                 } label: {
-                    Text("My Utility Isn’t Listed")
+                    Text("My Utility Is Not Listed")
                         .font(.subheadline)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                Text("Rate plans stay as they are. You can choose a utility later in Rate Plans.")
+            } else {
+                Text("We use OpenEI rates to estimate bills. Only the utility name is sent, never your location.")
             }
         }
     }
