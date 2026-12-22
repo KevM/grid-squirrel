@@ -7,6 +7,7 @@ import { LEGACY_TESLA_APP, parseTeslaAppId } from '@/lib/tesla-apps';
 import { teslaRevokeConsentUrl } from '@/lib/tesla-revoke-url';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
+import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { readConnectNotice } from '@/lib/accounts/connect-notice-cookie';
@@ -78,7 +79,16 @@ export default observePage('/account', async function AccountPage({ searchParams
 
     return (
         <PageShell maxWidth="md">
-            <PageHeader title="Account" density="compact" className="mb-6" />
+            <PageHeader
+                title="Account"
+                density="compact"
+                className="mb-6"
+                actions={isAdmin && (
+                    <Link tabIndex={0} href="/admin" prefetch={false}>
+                        <Button renderAs="span" size="sm">Admin dashboard</Button>
+                    </Link>
+                )}
+            />
 
             <TeslaConnectionSection
                 connection={connection}
@@ -86,7 +96,7 @@ export default observePage('/account', async function AccountPage({ searchParams
                 disconnected={disconnected}
                 revokeUrl={connection.state === 'connected' || disconnected ? teslaRevokeConsentUrl(app, '/account') : null}
             />
-            <AccountDetailsSection user={user} isAdmin={isAdmin} callback={callback} />
+            <AccountDetailsSection user={user} callback={callback} />
             <SecuritySection passkeys={passkeys} />
             <DangerZoneSection />
         </PageShell>
