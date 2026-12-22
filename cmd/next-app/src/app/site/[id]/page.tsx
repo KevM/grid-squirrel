@@ -383,6 +383,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 ) : null}
                 billNavSlot={
                     <BillDateNav
+                        timeZone={site.timezone}
                         siteId={id}
                         billingDay={billingDay}
                         prevDateStr={prevDateStr}

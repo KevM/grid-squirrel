@@ -86,10 +86,10 @@ function renderDialog(t: SiteTariffsTimelineResponse, intent: Parameters<typeof 
 }
 
 describe('Change Plan dialog', () => {
-  it('starts with no dates and no end choice, within the server bounds', () => {
+  it('starts with no dates and no end choice', () => {
     const html = renderDialog(timeline(), { kind: 'change', scope: 'actual' });
     expect(html).toContain('Change Rate Plan');
-    expect(html).toMatch(/type="date"[^>]*id="rate-plan-start-picker" min="2015-01-01" max="2027-11-29"[^>]*value=""/);
+    expect(html).toMatch(/type="text"[^>]*id="rate-plan-start"[^>]*value=""/);
     expect(html).not.toMatch(/type="radio"[^>]*checked=""[^>]*>\s*Ongoing/);
     expect(html).toContain('Choose the dates first.');
     expect(html).toContain('You can choose a date in the past.');

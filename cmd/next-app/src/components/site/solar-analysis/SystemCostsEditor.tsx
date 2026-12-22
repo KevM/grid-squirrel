@@ -1,5 +1,8 @@
 'use client';
 
+import { DateField } from '@/components/ui/DateField';
+import { todayDateStrInTimeZone } from '@/lib/format-utils';
+import { addCalendarDays } from '@/lib/tariff-timeline';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Form';
@@ -21,7 +24,7 @@ function readComponent(form: FormData, component: Component): SystemCostDTO | nu
     };
 }
 
-export function SystemCostsEditor({ siteId }: { siteId: string }) {
+export function SystemCostsEditor({ siteId, timeZone }: { siteId: string; timeZone: string }) {
     const [costs, setCosts] = useState<SystemCostsDTO | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -75,9 +78,10 @@ export function SystemCostsEditor({ siteId }: { siteId: string }) {
         {error && <p role="alert">{error}</p>}
         {costs ? <form onSubmit={save} className="space-y-4">
             <p className="text-sm">Leave a price blank to remove that component’s costs.</p>
+            <p className="text-sm">Install dates are optional. MM/DD uses {todayDateStrInTimeZone(timeZone).slice(0, 4)}. You can also enter a two- or four-digit year.</p>
             <div className="grid gap-4 sm:grid-cols-2">
                 {components.map(component => (
-                    <CostFields key={component} component={component} cost={costs[component]} />
+                    <CostFields timeZone={timeZone} key={component} component={component} cost={costs[component]} />
                 ))}
             </div>
             <div className="flex flex-wrap gap-2">
@@ -93,7 +97,9 @@ export function SystemCostsEditor({ siteId }: { siteId: string }) {
     </SectionCard>;
 }
 
-function CostFields({ component, cost }: { component: Component; cost: SystemCostDTO | null }) {
+function CostFields({ component, cost, timeZone }: { component: Component; cost: SystemCostDTO | null; timeZone: string }) {
+    const [date, setDate] = useState(cost?.installDate ?? '');
+    const year = todayDateStrInTimeZone(timeZone).slice(0, 4);
     return <fieldset className="space-y-2">
         <legend className="font-semibold">{component === 'solar' ? 'Solar' : 'Powerwall'}</legend>
         <Label>Price<Input name={`${component}-price`} type="number" min="0" max="1000000" step="0.01"
@@ -102,7 +108,12 @@ function CostFields({ component, cost }: { component: Component; cost: SystemCos
             defaultValue={cost?.incentives ?? ''} /></Label>
         <Label>Tax credit (%)<Input name={`${component}-tax`} type="number" min="0" max="100" step="0.01"
             defaultValue={cost?.taxCreditPercent ?? ''} /></Label>
-        <Label>Install date<Input name={`${component}-date`} type="date" min="2000-01-01"
-            defaultValue={cost?.installDate ?? ''} /></Label>
+        <div className="space-y-1">
+            <Label htmlFor={`${component}-date`}>Install date</Label>
+            <DateField id={`${component}-date`} label={`Choose ${component} install date`}
+                year={year} min="2000-01-01" max={addCalendarDays(todayDateStrInTimeZone('UTC'), 1)}
+                value={date} onCommit={setDate} />
+            <input type="hidden" name={`${component}-date`} value={date} />
+        </div>
     </fieldset>;
 }

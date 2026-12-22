@@ -79,7 +79,7 @@ function SettingsPanel({ site, section, installations, memberEmails, tariffTimel
                 <SolarAnalysisPanels siteId={site.id} timeZone={site.timezone} surface="solar"
                     freshAfter={historyAccess?.completedAt ?? null}
                     historyNote={<FullHistoryNote siteId={site.id} access={historyAccess} installed={installed} />} />
-                <SystemCostsEditor siteId={site.id} />
+                <SystemCostsEditor siteId={site.id} timeZone={site.timezone} />
             </div>;
         case 'full-history':
             return <FullHistoryNote siteId={site.id} access={historyAccess} installed={installed} withReason />;
