@@ -154,6 +154,28 @@ struct EvCalendarSettingsModelTests {
         #expect(counters.refreshes == 0)
     }
 
+    @Test("Deletion waits for an outstanding edit and dismissal refreshes only once")
+    func deleteDuringEdit() async throws {
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        let model = await loadedModel(with: [sub])
+        api.holdsNextUpdate = true
+        let fields = EvCalendarFields(label: "Work", taggedOnly: true, maxRoundTripMiles: 400)
+        let edit = Task { await model.update(sub.id, to: fields) }
+        try await eventually { api.heldUpdate != nil }
+        let release = Task {
+            #expect(!api.calls.contains(.delete(id: sub.id)))
+            api.releaseHeldUpdate()
+        }
+        let removed = await model.delete(sub.id)
+        await release.value
+        _ = await edit.value
+        await model.finishEditing(sub.id, fields: fields)
+        #expect(removed)
+        #expect(model.subscriptions.isEmpty)
+        #expect(api.calls.last == .delete(id: sub.id))
+        #expect(counters.refreshes == 1)
+    }
+
     @Test("Deleting removes the calendar and refreshes")
     func deleteRemovesAndRefreshes() async {
         let sub = EvCalendarSettingsAPIStub.subscription()

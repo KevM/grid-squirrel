@@ -67,7 +67,7 @@ final class EvCalendarSettingsModel {
     private var savedSinceLastRefresh = false
     /// The last save in line. Saves run one at a time, so each compares against the answer to the
     /// one before it and a quick change back is never skipped.
-    private var lastSave: Task<String?, Never>?
+    private var lastSave: Task<Void, Never>?
 
     init(
         siteID: String,
@@ -112,10 +112,9 @@ final class EvCalendarSettingsModel {
         defer { isSyncing = false }
         let sync = enqueue {
             await self.performSync(saving: edit)
-            return nil
         }
         await withTaskCancellationHandler {
-            _ = await sync.value
+            await sync.value
         } onCancel: {
             sync.cancel()
         }
@@ -175,13 +174,15 @@ final class EvCalendarSettingsModel {
 
     /// Reserve the queue position before suspending. Sync Now includes its subscription reload
     /// so a later draft always compares against the result of the preceding operation.
-    private func enqueue(_ operation: @escaping @MainActor () async -> String?) -> Task<String?, Never> {
+    private func enqueue<Result: Sendable>(
+        _ operation: @escaping @MainActor () async -> Result
+    ) -> Task<Result, Never> {
         let previous = lastSave
         let task = Task { @MainActor in
-            _ = await previous?.value
+            await previous?.value
             return await operation()
         }
-        lastSave = task
+        lastSave = Task { _ = await task.value }
         return task
     }
 
@@ -235,7 +236,7 @@ final class EvCalendarSettingsModel {
 
     /// The owner left a calendar: refresh the forecast once if anything was saved.
     func endEditing() async {
-        _ = await lastSave?.value
+        await lastSave?.value
         guard savedSinceLastRefresh else { return }
         savedSinceLastRefresh = false
         await refreshForecast()
@@ -244,6 +245,10 @@ final class EvCalendarSettingsModel {
     /// Returns whether the calendar was removed.
     @discardableResult
     func delete(_ id: String) async -> Bool {
+        await enqueue { await self.removeSubscription(id) }.value
+    }
+
+    private func removeSubscription(_ id: String) async -> Bool {
         guard isCurrent(), let api else { return false }
         do {
             let remaining = try await api.deleteEvCalendarSubscription(siteID: siteID, subscriptionID: id)
