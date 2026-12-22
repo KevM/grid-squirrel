@@ -99,7 +99,7 @@ final class TripsAPIStub: EvCalendarAPI {
         -> [EvCalendarSubscription] { fatalError("unused") }
     func confirmDetectedEvCharge(
         siteID _: String, vehicleJobID _: String, socPct _: Double, chargeEndedAt _: String
-    ) async throws -> EvCalendarForecast { fatalError("unused") }
+    ) async throws -> EvChargeConfirmation { fatalError("unused") }
     func dismissDetectedEvCharge(siteID _: String, chargeEndedAt _: String) async throws -> EvCalendarForecast {
         fatalError("unused")
     }

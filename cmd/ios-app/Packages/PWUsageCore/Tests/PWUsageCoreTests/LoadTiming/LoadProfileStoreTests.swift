@@ -32,6 +32,25 @@ struct LoadProfileStoreTests {
         }
     }
 
+    @Test("A confirmed charge reaches the efficiency draft and cache without a jobs refresh")
+    @MainActor
+    func confirmedChargeBeforeEfficiencyEdit() async throws {
+        let fixture = await JobsStoreFixture()
+        let store = fixture.store
+        var jobs = SiteJob.starters()
+        let index = try #require(jobs.firstIndex { $0.id == "car" })
+        jobs[index].carSettings?.initialStateOfCharge = 55
+        jobs[index].carSettings?.efficiencyMiPerKwh = nil
+        store.applyConfirmedCharge(jobs: jobs, siteID: store.siteID)
+        let draft = try #require(store.profile(id: "car")?.efficiencyPromptDraft)
+        #expect(draft.carSettings?.initialStateOfCharge == 55)
+        let cached = fixture.cache.load(siteID: store.siteID)
+        #expect(cached?.jobs[index].carSettings?.initialStateOfCharge == 55)
+        jobs[index].carSettings?.initialStateOfCharge = 10
+        store.applyConfirmedCharge(jobs: jobs, siteID: "other")
+        #expect(store.profile(id: "car")?.carSettings?.initialStateOfCharge == 55)
+    }
+
     @Test("Loads the server's Jobs on refresh")
     @MainActor
     func loadsFromServer() async {

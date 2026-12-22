@@ -118,11 +118,13 @@ extension LoadTimingView {
     }
 
     private func confirmCharge(_ candidate: EvDetectedChargeCandidate, _ prompt: EvDetectedChargePrompt) {
+        guard !confirmingCharge else { return }
+        confirmingCharge = true
         Task {
-            let confirmed = await coordinator.confirmDetectedEvCharge(
+            defer { confirmingCharge = false }
+            await coordinator.confirmDetectedEvCharge(
                 vehicleJobID: candidate.vehicleJobId, socPct: candidate.estimatedSocPct,
-                chargeEndedAt: prompt.chargeEndedAt)
-            if confirmed { await profileStore.refresh() }
+                chargeEndedAt: prompt.chargeEndedAt, profileStore: profileStore)
         }
     }
 
