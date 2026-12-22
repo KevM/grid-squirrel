@@ -36,11 +36,37 @@ describe('trmnl-manage-client', () => {
 
   it('blocks the editor for signed-in non-installers without a login loop', async () => {
     const redirect = vi.fn();
-    await expect(loadManageInitialData({
-      uuid: 'device', onRedirect: redirect,
-      fetchImpl: async url => String(url) === '/api/sites' ? Response.json([]) : new Response(null, { status: 403 }),
-    })).rejects.toThrow(/installer/i);
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL) => String(url) === '/api/sites'
+      ? Response.json([{ id: 'home' }]) : new Response(null, { status: 403 }));
+    vi.useFakeTimers();
+    try {
+      const check = expect(loadManageInitialData({
+        uuid: 'device', onRedirect: redirect, fetchImpl,
+      })).rejects.toMatchObject({ message: expect.stringMatching(/installer/i), sites: [{ id: 'home' }] });
+      await vi.runAllTimersAsync();
+      await check;
+      expect(fetchImpl).toHaveBeenCalledTimes(5);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it('stops retrying when the installer leaves Configure during the delay', async () => {
+    const controller = createManageLaunchController();
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL) => String(url) === '/api/sites'
+      ? Response.json([]) : new Response(null, { status: 403 }));
+    vi.useFakeTimers();
+    try {
+      const entry = controller.launch({ uuid: 'device', pluginSettingId: null, fetchImpl, onRedirect: vi.fn() });
+      await vi.advanceTimersByTimeAsync(500);
+      controller.setActive(false);
+      await vi.runAllTimersAsync();
+      expect((await entry.promise).installData).toBeNull();
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('prevents a stale pending request from redirecting after navigating away', async () => {

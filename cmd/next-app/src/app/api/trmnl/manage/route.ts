@@ -13,8 +13,9 @@ import {
 } from '@/lib/trmnl-component-config';
 
 import { isCrossOriginRequest } from '@/lib/request-security';
+import { observeRoute, logEvent } from '@/lib/observability';
 
-export async function GET(request: Request) {
+export const GET = observeRoute('/api/trmnl/manage', async (request: Request) => {
     if (await isPaused('trmnl_paused')) return pausedResponse();
     const { searchParams } = new URL(request.url);
     const uuid = searchParams.get('uuid');
@@ -29,10 +30,12 @@ export async function GET(request: Request) {
     const viewer = await getCurrentUser();
     if (!viewer) return NextResponse.json({ error: 'Sign in required' }, { status: 401 });
     if (installation?.installed_by_user_id !== viewer.id) {
+        logEvent('info', 'trmnl.manage.unavailable', { reason: installation ? 'different-installer' : 'uuid-not-linked' });
         return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
 
     if (!(await getAuthorizedSiteIds()).includes(installation.site_id)) {
+        logEvent('info', 'trmnl.manage.unavailable', { reason: 'home-access-denied' });
         return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
     const screens = extractTrmnlComponentScreens(installation.json);
@@ -42,7 +45,7 @@ export async function GET(request: Request) {
         component_screens: screens,
         carousel_index: extractTrmnlCarouselIndex(installation.json, screens.length)
     }, { headers: { 'Cache-Control': 'private, no-store' } });
-}
+});
 
 export async function POST(request: Request) {
     if (await isPaused('trmnl_paused')) return pausedResponse();
