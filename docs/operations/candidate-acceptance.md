@@ -41,8 +41,7 @@ env -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin HOME=/var/empty \
   /bin/sh docs/operations/launch-migrations.sh --upgrade
 env -i PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin HOME=/var/empty \
   node --experimental-vm-modules --test docs/operations/domain-cutover.test.mjs \
-  docs/operations/email-rehearsal.test.mjs scripts/recovery-rehearsal.test.mjs \
-  scripts/operational-retention.test.mjs
+  docs/operations/email-rehearsal.test.mjs scripts/recovery-rehearsal.test.mjs
 ```
 
 The focused probe below covers historical migrations. The full migration chain retires
@@ -88,7 +87,7 @@ was identified. The results below use synthetic data and mocked services.
 | Focused SQL | 9/9 checks each on fresh and original #687 upgrade fixtures, including customer and operator reactivation and retired handoffs. |
 | Full SQL | 165 migrations and isolated scrub passed in clean order and with `scripts/test-dev-migrations.sh --production-order`. Separate full replays started with original #687 `e3acd95e` (155 + 10), merged #684 `15665221` (154 + 11) and merged #687 `b7f01d31` (162 + 3). Each passed through scrub. |
 | Deployment safeguards | 9/9 production migration checks passed, including rejection of an older inventory after newer SQL. |
-| Domain, mail, recovery and operational retention | 71/71 across the four Node suites above. These exercise simulated outcomes only. |
+| Domain, mail, recovery and operational retention | 71/71 across the four Node suites at that revision. These exercise simulated outcomes only. |
 | Web | 1,183/1,183 in 97 selected files, zero skipped. Includes 307 cases in 16 PostgreSQL files, among them 48 account deletion, 85 membership, 28 calendar and 15 emergency rehearsal cases. Also covered email, passkeys, account linking, session revocation, support consent, shared homes, integrations, archive retries and retention. |
 | iOS core | 39/39 across AuthGate, OfflineAccess, OneTimeCode, WebAuthnJSON and HistoryAccess on macOS. |
 
@@ -118,7 +117,7 @@ independent review and owner decisions open. Repeat affected rows on any change.
 | B2/B5/C5 | #687 reconnection guards from `20261220200006` through `20261220202550` | Exercise `GS001` for known IDs, hardware and aliases. Race orphan cleanup with publication. Check web and iOS retry notices, healthy siblings, support status denial and restoration after verification. | Verify an uncertain re-invite suspends only the affected member across a sharing rollback. Preserve membership and Battery Saver restoration. |
 | B2/B5/C5 | #687 archive erasure manifest, object checks and bounded retries | Run account-deletion, erasure-storage and retry-archive-erasure cases. Exercise shared departure, last member, ambiguous restore, unavailable store, stale worker and exhausted retries. Require 409 with account intact when unsafe. After commit preserve surviving homes and distinguish primary success from pending erasure. | Independently verify drained writers and zero objects, references and tombstones within seven days. Verify blocked-case escalation within one business day and alert recovery within the existing three monitors. |
 | B3/C4/D5 | iOS deletion entry, OfflineAccess, HomeCleanup and OfflineWidget | Test both sign-in modes, seven-day boundary, offline second device, reconnect, failed cleanup, account switch and widget, notification and activity remnants. | Physical signed builds and browsers must match disclosed stale access, cleanup and redaction. Verify no automatic transmission before privacy approval. |
-| B2/B6/C4 · Parallel work | Energy retention is projection-only. Live verification remains open. | Preserve shared energy, test last-member removal, whole-roster clock resets, notices, export and restoration blocks. | Keep six-month raw and twelve-month remaining-data expiry disabled. Verify recovery cannot resurrect removed data. |
+| B2/B6/C4 · Parallel work | Automatic expiry of disconnected homes remains disabled. | Preserve shared energy, test last-member removal, whole-roster clock resets, notices, export and restoration blocks. | Keep six-month raw and twelve-month remaining-data expiry disabled. Verify recovery cannot resurrect removed data. |
 | A3–A4/B4–B6/C1–C5 | Recovery, mail, emergency and operational rehearsals | Measure isolated restore, deletion reconciliation, zero replay, all seven signed-in pauses, in-flight work and recovery. Exercise independent alerts, shared mail limits and incident drills. | Verify actual recovery coverage, staffed support, provider limits, status and alert delivery. Reconcile all [16 decisions](../privacy/owner-decisions.md), including account inactivity, backup and development copies, regional terms, each recipient and signed App Store answers. Block unresolved essential processing. |
 
 ## P1 · Controlled release sequence

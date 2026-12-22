@@ -124,10 +124,10 @@ jobs:
           cache-dependency-path: ./cmd/next-app/package-lock.json
       - run: npm ci
       - run: npm run lint
-      - name: Run repository script and status page tests
+      - name: Run repository script tests
         working-directory: .
         run: |
-          node --test status-page/status.test.mjs scripts/recovery-rehearsal.test.mjs scripts/operational-retention.test.mjs .github/workflows/beta-aliases.test.mjs .github/workflows/dev-concurrency.test.mjs docs/operations/domain-cutover.test.mjs docs/operations/operations-tabletop.test.mjs
+          node --test scripts/recovery-rehearsal.test.mjs .github/workflows/beta-aliases.test.mjs .github/workflows/dev-concurrency.test.mjs docs/operations/domain-cutover.test.mjs docs/operations/operations-tabletop.test.mjs
           node --experimental-vm-modules --test docs/operations/email-rehearsal.test.mjs
 
   test-suite:
@@ -372,15 +372,29 @@ jobs:
             const { data: current } = await github.rest.pulls.get({
               ...context.repo, pull_number: tested.number,
             });
-            const { data: merge } = await github.rest.repos.getCommit({
-              ...context.repo, ref: context.sha,
-            });
-            const { data: base } = await github.rest.git.getRef({
-              ...context.repo, ref: 'heads/' + tested.base.ref,
-            });
+            // A stacked PR can be tested against its parent's temporary merge
+            // instead of the raw branch tip. Verify that chain down to a live tip.
+            const seen = new Set([tested.number]);
+            async function matches(pr, sha) {
+              const { data: merge } = await github.rest.repos.getCommit({ ...context.repo, ref: sha });
+              if (merge.parents.length !== 2 || merge.parents[1].sha !== pr.head.sha) return false;
+              const { data: base } = await github.rest.git.getRef({
+                ...context.repo, ref: 'heads/' + pr.base.ref,
+              });
+              const first = merge.parents[0].sha;
+              if (first === base.object.sha) return true;
+              const { data: parents } = await github.rest.pulls.list({
+                ...context.repo, state: 'open', head: context.repo.owner + ':' + pr.base.ref,
+              });
+              const parent = parents.find(p => p.state === 'open' && p.head.ref === pr.base.ref &&
+                p.head.repo?.full_name === pr.base.repo.full_name && p.head.sha === base.object.sha &&
+                p.merge_commit_sha === first);
+              if (!parent || seen.has(parent.number)) return false;
+              seen.add(parent.number);
+              return matches(parent, first);
+            }
             if (current.state !== 'open' || current.head.sha !== tested.head.sha ||
-                current.base.ref !== tested.base.ref || merge.parents.length !== 2 ||
-                merge.parents[0].sha !== base.object.sha || merge.parents[1].sha !== current.head.sha) {
+                current.base.ref !== tested.base.ref || !(await matches(current, context.sha))) {
               core.setFailed('PR head or base changed. Update the branch and run fresh checks.');
             }
       - name: Require the expected verification outcome

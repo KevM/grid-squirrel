@@ -65,77 +65,26 @@ Quota results are logged as `email.send.quota-exceeded`. Callers should show a r
 ### Shared production and beta capacity
 
 The [daily Axiom query](heartbeat-and-email-cap.apl#L13) counts production sends only.
-The [sharedQuota evaluator](../../cmd/next-app/src/lib/email/shared-quota.ts) is offline
-until an owner wires in aggregate usage and routes its warnings. It does not change
-send permissions, retry behavior, or the three existing monitors.
-
-Use one complete snapshot per evaluation. Set `asOfMs` to the observation time in Unix
-milliseconds. Each count pair contains UTC day-to-date and month-to-date totals through
-that same instant. Choose one source per snapshot.
-
-- Prefer `source: 'provider'` with one account-wide `total`. Include every sender sharing the allowance.
-- For `source: 'split'`, supply disjoint `production`, `beta` and `other` totals. Use explicit
-  zeroes only for verified zero usage. If any source is missing, delayed or overlaps,
-  pass `null`. Keep databases isolated and exchange only aggregate counts.
-
-Count each unique accepted message once upstream. A throttled attempt followed by acceptance
-uses one message. A new accepted user resend uses another. Exclude locally suppressed sends,
-rejected attempts and delivery events. Replace snapshots on refresh. Never add observations
-from successive polls or add local counts to a provider total.
-
-For example, 75 production and 5 beta sends with no other sends reach the daily warning.
-The evaluator returns `warn: true` at 80 daily or 2,400 monthly, and marks each window
-exhausted at its limit. Missing, invalid, future, previous UTC day or over 15-minute-old
-snapshots return `unknown` with a warning and no headroom estimate. Hold pilot expansion
-until fresh totals confirm capacity.
-
-Before rollout, the owner must verify plan limits and counting rules, select a trusted
-aggregate source, and arrange checks more often than every 15 minutes and after UTC
-rollover. Route warnings and missed checks through an independent channel. Rehearse
-warning, exhaustion, stale input and recovery with synthetic counts before relying on it.
+Check account-wide daily and monthly totals in the provider dashboard before
+expanding the pilot. Include beta and any other senders using the same allowance.
+If usage is uncertain, pause invitations until the remaining capacity is clear.
 
 ### Capacity rehearsal and decision
 
 Run from the repository root with Node 24+ in a clean shell. No installation or app
 startup is needed. The VM tests sender configuration, sign-in and delivery events
-with a fake SDK and logger. The forecast uses the app evaluator. The independent
-sink is a drill fixture only. No provider, webhook signature, UI or real route is tested.
+with a fake SDK and logger. It does not contact the provider or exercise live routes.
 
 ```sh
 env -i PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin HOME=/var/empty node --experimental-vm-modules --test docs/operations/email-rehearsal.test.mjs
 ```
-
-For each remaining UTC window add expected first sends, accepted resends, account
-notices, beta and other traffic to current usage. Include today's forecast once
-in the month. Separately check peak request rate including rejected retries.
-Use an upper estimate covering the invitation burst. Record assumptions and
-remaining counts privately. Budget the approved sign-in and
-[support routing test](incident-response.md#support-rehearsal) before sending. Include support
-replies if they share the allowance. When refreshing the snapshot, move accepted
-test sends out of remaining demand once included in usage. Keep uncertain sends
-in the forecast until reconciled. Example drill with 60 daily and 2,150 monthly used:
-
-| Remaining demand today / month | Projected remaining today / month | Decision |
-| --- | --- | --- |
-| 12 first sends + 3 resends + 4 other / 249 total | 21 / 601 | Below warnings, continue checks |
-| 20 / 249 | 20 / 601 | HOLD daily warning |
-| 19 / 250 | 21 / 600 | HOLD monthly warning |
-| 40 / 850 | 0 / 0 | HOLD both exhausted |
-
-Use both warning thresholds as conservative rehearsal limits pending owner
-approval. On warning, missing poll or exhaustion, freeze invitations and notify
-operations independently of mail. Reduce cohort or defer discretionary sends.
-Escalate widespread lockout under [triage](incident-response.md#triage).
-A daily reset cannot clear a monthly warning. Require a fresh forecast below both
-thresholds, restored delivery and acknowledged recovery before recommending GO.
 
 Inject a throttle then acceptance and require one 1.1-second wait and one accepted
 message. Repeat the throttle and require failure after two attempts. Suppression
 and failure both return generic sign-in feedback. Quota rejection must stop
 immediately with the correct UTC retry time. Inject a bounce after acceptance,
 confirm separate delivery failure and retain the acceptance count. Investigate
-delivery privately without repeated resends. Exercise a missed poll and both
-resets with the mail route unavailable.
+delivery privately without repeated resends.
 
 **Owner checks remain open.** With separate approval confirm actual plan and
 burst limits, sender verification, SPF and DKIM results and DMARC alignment on

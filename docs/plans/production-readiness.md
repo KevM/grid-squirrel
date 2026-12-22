@@ -65,7 +65,7 @@ The last three probes ran the matching application code locally against Dev. For
 - [ ] Rehearse locked-out, duplicate-account, shared-home removal and privacy requests. Verify no support path bypasses ownership checks. Agree staffed response hours before publishing targets.
 - [ ] Approve retention by data type, shared-home visibility, deletion exceptions, vendor disclosures, terms and notification obligations for launch regions. Keep disconnected-home expiry disabled pending [policy review](../../TODO.md#tesla-disconnection-and-retention-2026-12-16).
 - [ ] Provide a direct iOS deletion entry. Test sole and shared homes, offline caches, calendars, connected apps and active Battery Saver protections. Reconcile App Store disclosures with observed behavior.
-- [ ] Establish an independent status page and verify outage and recovery notices for app, sign-in, Tesla, readings, Battery Saver and integrations.
+- [ ] Verify outage and recovery notices for app, sign-in, Tesla, readings, Battery Saver and integrations.
 
 ## Cutover and pilot · Release owner
 

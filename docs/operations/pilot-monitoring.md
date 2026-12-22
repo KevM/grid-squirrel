@@ -1,33 +1,26 @@
-# Pilot monitoring and public status
+# Pilot monitoring and incident updates
 
 Owner checklist for [launch readiness](../plans/production-readiness.md#cutover-and-pilot--release-owner).
-Hosting, alert delivery, recovery and approval remain unverified. Record dates and
+Alert delivery, recovery and approval remain unverified. Record dates and
 sanitized outcomes privately. Keep names, contacts and incident details out of public copy.
 
 ## Before inviting anyone · operations and support
 
 1. Assign a primary and backup, staffed hours, escalation deadline and a contact
-   route independent of the affected provider. Confirm both can update the
-   [static page](../../status-page/README.md) during loss of app access. Choose
-   independent hosting and a fallback address reachable during primary DNS failure.
-   Serve only the public files over HTTPS with revalidation on every request.
-   Verify the host permits the page’s local and inline scripts. Share the address
-   with the cohort in advance. The page itself sends no notifications.
+   route independent of the affected provider. Confirm both responders can reach
+   the pilot cohort during loss of app access. Share the contact route in advance.
 2. Follow [independent uptime checks](observability.md#auth-abuse-and-production-health).
    Verify five-minute external keyword checks on the launch host gridsquirrel.app
    for the homepage title, the healthy result at `/api/health` and the actual
    sign-in heading at `/sign-in`. Check final destinations so a redirect to a
-   different page cannot pass. Retain legacy coverage through cutover. Separately
-   check the independent page title and that its notices file loads.
+   different page cannot pass. Retain legacy coverage through cutover.
 3. Use a disposable test target to rehearse failure and recovery without affecting
    customers. Confirm email and Discord receipt for both transitions by primary
    and backup. Compare with the manual Production uptime workflow after checking
    its target. Verify real email and passkey sign-in through dashboard access
    on web and iOS. A page heading alone cannot establish successful sign-in.
-4. In private staging rehearse maintenance, outage and recovery for each row below.
-   Verify text with a screen reader and narrow view, reload from an independent
-   connection, test expiry and confirm each notice reaches the chosen customer
-   channel. Record receipt times separately from operator alerts.
+4. Rehearse maintenance, outage and recovery messages with test recipients.
+   Record receipt times separately from operator alerts.
 
 ## Triage and escalation
 
@@ -42,9 +35,9 @@ probes and ingestion before drawing conclusions.
 Support posts verified impact and a next update time within staffed coverage.
 For maintenance use “We’re updating [service]. [Expected impact]. Our next
 update is due by [UTC time].” For continuing incidents use “We’re still
-investigating [impact]. [Safe workaround]. We’ll update this page by [UTC time].”
-Renew before expiry. Escalate missed updates to the backup. If the page is down,
-use the prearranged independent customer channel.
+investigating [impact]. [Safe workaround]. We’ll update you by [UTC time].”
+Escalate missed updates to the backup. If the usual channel fails, use the
+prearranged alternative.
 
 | Service | Outage copy | Owner evidence before recovery | Recovery copy |
 | --- | --- | --- | --- |
@@ -93,35 +86,3 @@ retention monthly. Engineering and operations rehearse restores and incidents
 quarterly. Security rehearses secret recovery twice yearly. Release commissions
 an independent security review annually. Engineering verifies rollback and
 security regressions every release.
-
-## Independent publishing drill
-
-Start with the [empty static page](../../status-page/README.md). From the repo root
-run `env -i PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin HOME=/var/empty node --test status-page/status.test.mjs`.
-The simulated page checks all six services, invalid notices, concurrent incidents
-and independent expiry. It cannot verify hosting, accessibility or delivery.
-
-**Pending owner authorization.** Use a private staging audience and fictional
-incidents only. Record one row per service and transition with UTC publish,
-independent reload, customer test receipt, responder acknowledgement, expiry,
-reviewer and outcome. Use the service table above for impact and recovery proof.
-
-1. With app sign-in and primary DNS unavailable to the test client, have the backup
-   independently access the host and publish maintenance at the fallback address.
-   Verify HTTPS and revalidation of both files from a second connection.
-2. Stage overlapping outages. Withhold primary acknowledgement and time backup
-   escalation. Recover one service only after the reviewer confirms its evidence.
-   Reload and verify the other outage still appears. Repeat for all six services.
-3. Let a notice expire on an open page. Require Unverified within one refresh
-   interval. Simulate a missing notices file and check the fallback text. If the
-   status host fails, keep it unavailable to the test audience through both
-   transitions for an affected service. Have the backup use a customer channel
-   accessible without the app, primary DNS, status host or transactional mail.
-   Confirm the test recipient sees the correct service and outage, then the
-   matching recovery after reviewer clearance. Record both receipt times.
-   Responder alerts and a later page reload cannot establish either receipt.
-   If the backup misses the agreed deadline, escalate independently to the
-   release owner and keep HOLD.
-4. Withdraw drill notices and verify the empty page independently. HOLD for stale
-   claims, missed deadlines, inaccessible fallback, missing receipts or inability
-   to publish without the app. Require a repeat pass before release review.

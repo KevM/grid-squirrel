@@ -3,63 +3,8 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 import vm from 'node:vm';
-import { sharedQuota } from '../../cmd/next-app/src/lib/email/shared-quota.ts';
 
 const now = new Date('2030-12-20T12:00:00Z');
-const asOfMs = now.getTime();
-const usage = {
-    source: 'split', asOfMs,
-    production: { day: 50, month: 2000 },
-    beta: { day: 5, month: 100 },
-    other: { day: 5, month: 50 },
-};
-
-// Drill policy only. Demand includes today's remaining sends in the monthly estimate.
-function forecast(snapshot, demand) {
-    const current = sharedQuota(snapshot, now);
-    if (current.status === 'unknown') return current;
-    const additional = sharedQuota({ source: 'provider', asOfMs, total: demand }, now);
-    if (additional.status === 'unknown') return additional;
-    return sharedQuota({ source: 'provider', asOfMs, total: {
-        day: current.day.used + demand.day,
-        month: current.month.used + demand.month,
-    } }, now);
-}
-
-test('shared forecast holds at either warning, exhaustion or incomplete coverage', () => {
-    const clear = forecast(usage, { day: 19, month: 249 });
-    assert.ok(!clear.warn && clear.day.remaining === 21 && clear.month.remaining === 601);
-    for (const [day, month, window, status] of [
-        [20, 249, 'day', 'warning'], [19, 250, 'month', 'warning'],
-        [40, 250, 'day', 'exhausted'], [19, 850, 'month', 'exhausted'],
-    ]) {
-        const result = forecast(usage, { day, month });
-        assert.ok(result.warn && result[window].status === status);
-    }
-    for (const snapshot of [null, { ...usage, beta: undefined },
-        { ...usage, asOfMs: asOfMs - 900001 }, { ...usage, asOfMs: asOfMs + 1 }]) {
-        assert.equal(forecast(snapshot, { day: 0, month: 0 }).status, 'unknown');
-    }
-    assert.equal(forecast(usage, { day: 1, month: 0 }).status, 'unknown');
-});
-
-test('simulated independent sink records warning, loss of coverage and confirmed recovery', () => {
-    const sink = [];
-    let previous = 'ok/ok';
-    for (const [day, month] of [[79, 2398], [80, 2399], [80, 2399], [100, 2419],
-        [null], [0, 2419], [0, 0]]) {
-        // Advance through a missed poll, midnight and then the next month.
-        const at = day !== 0 ? now : new Date(month ? '2030-12-21T00:00Z' : '2031-01-01T00:00Z');
-        const sample = sharedQuota(day === null ? null : {
-            source: 'provider', asOfMs: at.getTime(), total: { day, month },
-        }, at);
-        const state = sample.status === 'unknown' ? 'unknown'
-            : [sample.day.status, sample.month.status].join('/');
-        if (state !== previous) sink.push(state);
-        previous = state;
-    }
-    assert.equal(sink.join(','), 'warning/ok,exhausted/warning,unknown,ok/warning,ok/ok');
-});
 
 // Load only these sources. No app bootstrap, SDK, real config, logger or repository.
 async function exercise(responses, allowed = true) {
