@@ -235,7 +235,7 @@ struct TodayEnergyWidgetRefresh: Sendable {
             request.httpBody = try JSONEncoder().encode(SiteTodayRefreshRequest.automatic(knownEtag: knownEtag))
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else { return .failed }
-            if http.statusCode == 401 || http.statusCode == 403 { return .unauthorized }
+            if rejected(http) { return .unauthorized }
             guard (200 ..< 300).contains(http.statusCode) else { return .failed }
             let receivedAt = date ?? Date()
             let decoded = try MobileContractDecoder.make(now: { receivedAt })
@@ -244,6 +244,13 @@ struct TodayEnergyWidgetRefresh: Sendable {
         } catch {
             return .failed
         }
+    }
+
+    // A selection may disappear during a fetch. Denials belong to the original grant ID.
+    private func rejected(_ response: HTTPURLResponse) -> Bool {
+        guard response.statusCode == 401 || response.statusCode == 403 else { return false }
+        if let access { siteStoreFile?.accessFile.revoke(access) }
+        return true
     }
 
     private func fetchPower(
@@ -260,7 +267,7 @@ struct TodayEnergyWidgetRefresh: Sendable {
         do {
             let (data, response) = try await session.data(for: makeRequest(url))
             guard let http = response as? HTTPURLResponse else { return .failed }
-            if http.statusCode == 401 || http.statusCode == 403 { return .unauthorized }
+            if rejected(http) { return .unauthorized }
             guard (200 ..< 300).contains(http.statusCode) else { return .failed }
             let receivedAt = date ?? Date()
             let decoded = try MobileContractDecoder.make(now: { receivedAt })
@@ -341,13 +348,7 @@ struct TodayEnergyWidgetRefresh: Sendable {
         selection: TodayEnergySnapshot,
         today: CachedToday? = nil
     ) {
-        if let access {
-            guard siteStoreFile?.accessFile.read() == access else { return }
-            if snapshot == nil {
-                siteStoreFile?.accessFile.revoke(access)
-                return
-            }
-        }
+        if let access, snapshot == nil || siteStoreFile?.accessFile.read() != access { return }
         // Never write the app's selection file: a late widget write must not undo logout.
         let value = CachedRefresh(origin: origin, selection: selection, snapshot: snapshot,
                                   today: today, scope: access?.scope)

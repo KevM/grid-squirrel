@@ -225,6 +225,36 @@ final class TodayEnergyWidgetRefreshTests {
         #expect(!FileManager.default.fileExists(atPath: store.refreshFileURL.path))
     }
 
+    @Test("A late widget denial revokes only the original locked grant",
+          arguments: [401, 403], [false, true])
+    func denialAcrossExpiry(status: Int, renewed: Bool) async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let seeded = try Self.makeStores(in: dir, includeTariffs: false)
+        let store = seeded.widgetStore
+        let file = seeded.siteStoreFile.accessFile
+        let now = seeded.dayStart.addingTimeInterval(12 * 3600)
+        let original = OfflineAccess(scope: "a", siteIDs: ["site-1"], verifiedAt: now.addingTimeInterval(-604799))
+        let replacement = OfflineAccess(scope: "a", siteIDs: ["site-1"], verifiedAt: now)
+        file.save(original)
+        WidgetRefreshStubURLProtocol.requestHandler = { request in
+            let target = status == 401 ? "/power" : "/days/today/refresh"
+            guard request.url?.path.hasSuffix(target) == true else {
+                return (try Self.response(request, status: 500), Data())
+            }
+            file.lock(original)
+            store.clear()
+            if renewed { file.save(replacement) }
+            return (try Self.response(request, status: status), Data())
+        }
+        let refresher = TodayEnergyWidgetRefresh(
+            origin: origin, session: session, store: store, siteStoreFile: seeded.siteStoreFile, access: original
+        )
+        #expect(await refresher.load(at: now) == nil)
+        #expect(file.readLocked() == nil)
+        #expect(file.read() == (renewed ? replacement : nil))
+    }
+
     @Test("Ignores late widget completion after sign-out")
     func ignoresLateWriteAfterSignOut() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

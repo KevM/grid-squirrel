@@ -298,13 +298,8 @@ final class PWUsageAppModel: ObservableObject {
     }
 
     private func completeSignIn(generation: Int) async throws {
-        try await authService.signIn()
+        try await legacySignIn()
         guard generation == siteInstallGeneration, !Task.isCancelled else { return }
-        if offlineAccess != nil || expiredAccess != nil {
-            discardHome()
-            await bootstrap()
-            return
-        }
         let availableSites = try await api.fetchSites()
         await installAuthorizedSites(availableSites, generation: generation)
         _ = await refreshGate()

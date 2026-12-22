@@ -1,10 +1,27 @@
 import PWUsageCore
 
 extension PWUsageAppModel {
+    /// A legacy handoff can replace the account, even if the same homes are returned.
+    /// Invalidate the old scope before storing the cookie, including when expiry raced the sheet.
+    func legacySignIn() async throws {
+        let needsConfirmation = coordinator?.requiresTeslaReconnect == true
+        var discardedGeneration: Int?
+        try await authService.signIn { [weak self] in
+            guard let self, accountScopeID != nil || offlineAccess != nil || expiredAccess != nil else { return }
+            discardHome()
+            discardedGeneration = siteInstallGeneration
+        }
+        guard discardedGeneration == siteInstallGeneration, !isSigningOut else { return }
+        await bootstrap()
+        if needsConfirmation, let coordinator, coordinator.canRequestAccountData {
+            await coordinator.refreshAll(trigger: .automaticRecovery)
+        }
+    }
+
     /// The Tesla login sheet. With accounts on, a single-use ticket first ties the sheet to the
     /// signed-in account (the sheet shares no cookies with the app); off, it is today's sign-in.
     func runTeslaLogin() async throws {
-        guard accountsSignIn, let accountsAPI else { return try await authService.signIn() }
+        guard accountsSignIn, let accountsAPI else { return try await legacySignIn() }
         let ticket = try await accountsAPI.connectTicket()
         try await authService.connectTesla(ticket: ticket)
     }
