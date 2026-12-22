@@ -48,7 +48,7 @@ removes or disables that active schedule rolls back. Existing unchanged jobs kee
 pending versions after either write.
 
 **Before resuming Preview traffic**, check the paused jobs reported by the command.
-Retention jobs need prompt review so calendar cleanup and support audit purges continue.
+Review the calendar retention job promptly so cleanup continues.
 If output was lost, inspect only job IDs, names, schedules and active flags in
 `cron.job`. Verify the intended Dev destination and provisioning against the
 reviewed migrations without printing job commands or credentials. In the confirmed
@@ -60,7 +60,7 @@ SELECT cron.alter_job(jobid, active => true)
 FROM cron.job WHERE jobid = 123 AND jobname = 'calendar-retention-trigger' AND NOT active;
 ```
 
-Repeat for `support-audit-purge-trigger` if paused and approved. Confirm each job is
+Confirm each approved job is
 active and verify the next scheduled runs. Keep local callbacks disabled.
 
 **Reset affects every account on the target.** Stop writers and jobs first.
@@ -71,7 +71,7 @@ state. It leaves R2 objects and other external storage untouched. Any retained
 archive objects still require separate handling.
 
 Reset refuses unfamiliar tables, unresolved Battery Saver work, pending archive
-cleanup, external day or year file references and protected support audits.
+cleanup or external day or year file references.
 If archive references exist, use apply without reset. Complete separately authorized
 archive erasure and verification before attempting a reset. Never clear pointers
 to bypass this guard. A refusal rolls back the entire transaction,

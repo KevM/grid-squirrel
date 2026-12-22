@@ -125,7 +125,9 @@ passkeys, callbacks, existing integrations and consented reconnect. Require
 the separate existing C9 observation and owner sign-off before D2. Keep the
 three-monitor configuration unchanged.
 
-## Integration check after #696
+## Historical integration check after #696
+
+The current probe covers Battery Saver and emergency controls. Support grants and their purge job have since been retired.
 
 The combined security and retention branch at `078ea373` passed the three
 probe phases against one disposable, socket-only PostgreSQL cluster. After

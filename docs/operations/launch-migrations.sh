@@ -92,4 +92,9 @@ if [ "$baseline" = "$dir" ]; then
     query -f "$dir/20261220183004_end_support_on_demotion.sql" >/dev/null
 fi
 apply_migrations
+# Retire populated grants on both upgrade paths, including without pg_cron.
+for pass in 1 2; do
+    query -f "$dir/20261221180615_remove_support_access.sql" >/dev/null
+done
+check retired-grants "SELECT to_regclass('public.\"SupportAccessGrant\"') IS NULL" t
 exit "$result"

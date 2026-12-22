@@ -73,10 +73,10 @@ async function exercise() {
         stage = 'upgrade';
         const result = await maintain(db, preview);
         check(result.versions.length === pending.length);
-        check(['calendar-retention-trigger', 'support-audit-purge-trigger'].every(name => result.paused.includes(name)));
+        check(result.paused.includes('calendar-retention-trigger'));
         check((await db.query("SELECT 1 FROM cron.job WHERE jobname='untouched' AND active")).rowCount === 1);
         check((await maintain(db, preview)).versions.length === 0 && await users() === 1);
-        check((await db.query("SELECT 1 FROM cron.job WHERE jobname IN ('calendar-retention-trigger','support-audit-purge-trigger') AND NOT active")).rowCount === 2);
+        check((await db.query("SELECT 1 FROM cron.job WHERE jobname='calendar-retention-trigger' AND NOT active")).rowCount === 1);
         stage = 'Preview restore continuity';
         const reschedule = new Map(files);
         reschedule.set('20990101000000', files.get('20261218181626'));

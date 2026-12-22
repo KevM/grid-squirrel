@@ -6,13 +6,6 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
-## Support access
-
-Before restoring support access in Account, add an admin workflow for issuing
-single-use invitations after an email request. Require approval by the intended
-member, make revocation and personal history discoverable, and verify both sides
-of the flow. The public help page remains available at `/support`.
-
 ## Production readiness
 
 2026-12-18 · `docs/production-readiness` · Track launch work in the [production readiness plan](docs/plans/production-readiness.md). Keep the detailed cutover steps below.

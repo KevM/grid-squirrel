@@ -112,7 +112,7 @@ evidence only and grants no permissions. Connection failover, refreshes and rejo
 A null value means the creator is unknown or the account was deleted. Never infer the creator from
 `user_id`, `tesla_connection_user_id` or the oldest remaining membership.
 
-## Home authorization and support
+## Home authorization
 
 Administrator roles grant platform operations only. Battery Saver starts and rate plan sync use the
 signed-in member’s own Tesla mapping, checked again before each request. Tesla enforces command
@@ -123,19 +123,8 @@ is disabled. Battery Saver checks for missing hardware IDs before claiming a hom
 stops if the reserve read identifies different equipment. Account deletion checks the live
 reserve before restoration, including for homes that are hidden from the preview.
 
-The public support page at `/support` links to the support email address. Support grants are API-only
-while the customer and administrator workflows are unfinished.
-
-Members can POST to `/api/site/[id]/support-access` with `adminId`, `reason` and the explicit
-`category` of `history_status`. GET lists current grants and DELETE accepts `grantId` from any
-current member. Only the named administrator can GET `/api/admin/support-access/[grantId]`,
-which returns the latest archived day’s status. Access expires in SQL after 24 hours. The daily
-user check reconciles expired grants, retries end audits and purges redacted audits
-starting 89 days after customer or home deletion to meet the 90-day limit, subject to incident holds.
-The purge-only route runs 12 hours later. Both record the last successful UTC slot
-and report missed slots. The daily user check also reports outstanding archive
-escalations without retrying removal. The [audit service](src/lib/support-access/README.md)
-requires confirmed notification before activation and preserves the first recorded end time.
+Support requests go to the email address on `/support`. The removal migration drops all
+legacy diagnostic grants and audit records and unschedules their purge job.
 
 ## Site Settings
 

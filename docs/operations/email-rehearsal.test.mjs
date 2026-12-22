@@ -62,13 +62,12 @@ test('simulated independent sink records warning, loss of coverage and confirmed
 });
 
 // Load only these sources. No app bootstrap, SDK, real config, logger or repository.
-async function exercise(responses, allowed = true, support = false) {
+async function exercise(responses, allowed = true) {
     const events = [];
     const waits = [];
     let attempts = 0;
     let routed = true;
     let timer;
-    const steps = [];
     const failures = [];
     const outcomes = [];
     const recipient = 'pilot@example.invalid';
@@ -96,44 +95,21 @@ async function exercise(responses, allowed = true, support = false) {
     const signin = source('accounts/email-sign-in-service');
     const brand = source('brand');
     const config = source('email/email-config');
-    const audit = source('support-access/audit');
-    const grants = source('support-access/grants');
-    const db = stub({ pool: { async query(sql) {
-        if (sql.includes('INSERT INTO "SupportAccessGrant"')) {
-            steps.push('pending');
-            return { rows: [{ grantId: 'fixture', siteId: 'home', customerId: 'member',
-                adminId: 'agent', reason: 'history', createdAt: now }] };
-        }
-        if (sql.includes('INSERT INTO "SupportAccessAudit"')) {
-            steps.push('audit');
-            return { rows: [{ email: recipient }] };
-        }
-        if (sql.includes('SET notified = true')) steps.push('notified');
-        else if (sql.includes('SET started = true')) steps.push('active');
-        else if (sql.includes('DELETE FROM "SupportAccessGrant"') && sql.includes('NOT started')) {
-            steps.push('discard');
-        } else throw new Error('Unexpected support query');
-        return { rowCount: 1 };
-    } } });
     const logger = stub({ errorFields: () => ({}), logEvent(_, name, fields) {
         events.push(name);
         if (name === 'email.send.failed') failures.push(fields.errorName);
         if (name.startsWith('email.delivery.')) outcomes.push(
-            fields.category === 'support_access' && fields.resendId === 'fixture');
+            fields.category === 'sign_in' && fields.resendId === 'fixture');
     } });
     const modules = new Map([
-        ['./membership', source('support-access/membership')],
-        ['@/lib/brand', brand], ['./audit', audit], ['@/lib/db', db], ['../db', db],
-        ['../history-archive/paused-alias', stub({ PAUSED_SITE_IDS: '' })],
-        ['@/lib/site-membership-flag', stub({ siteMembershipEnabled: () => true })],
+        ['@/lib/brand', brand],
         ['../observability', logger], ['@/lib/observability', logger],
         ['./email-config', config], ['@/lib/email/email-config', config],
         ['./send-email', sender],
         ['resend', stub({ Resend: class {
             emails = { send: async (payload, options) => {
-                steps.push('send');
                 routed &&= payload.to === recipient && payload.replyTo === 'support@gridsquirrel.app'
-                    && payload.tags[0].value === (support ? 'support_access' : 'sign_in');
+                    && payload.tags[0].value === 'sign_in';
                 const response = responses[attempts++];
                 if (response === 'offline') throw new Error('Offline');
                 if (response === 'stall') {
@@ -150,16 +126,11 @@ async function exercise(responses, allowed = true, support = false) {
             sendEmail: message => sender.namespace.sendEmail(message, now, ms => waits.push(ms)),
         })],
     ]);
-    for (const module of [brand, config, sender, delivery, signin, audit, grants]) {
+    for (const module of [brand, config, sender, delivery, signin]) {
         await module.link(name => modules.get(name));
         await module.evaluate();
     }
-    const trace = { waits, events, delivery: delivery.namespace, steps, failures, outcomes };
-    if (support) {
-        const active = await grants.namespace.startGrant('home', 'member', 'agent', 'history')
-            .then(Boolean, () => false);
-        return { ...trace, attempts, routed, active };
-    }
+    const trace = { waits, events, delivery: delivery.namespace, failures, outcomes };
     const result = await signin.namespace.startEmailChallenge({
         purpose: 'sign_in', email: 'pilot@example.invalid', ip: '192.0.2.1', appUrl: 'https://example.invalid',
     });
@@ -203,21 +174,11 @@ test('provider loss, timeout after throttle and incomplete acceptance keep sign-
     }
 });
 
-test('support cannot activate on suppression, quota, persistent throttling or provider loss', async () => {
-    for (const responses of [[], [{ error: { name: 'daily_quota_exceeded' } }],
-        [throttle, throttle], ['offline'], ['stall']]) {
-        const run = await exercise(responses, responses.length > 0, true);
-        assert.ok(!run.active && run.attempts === responses.length && run.events.includes('support.audit.failed'));
-        assert.ok(run.steps.join() === ['pending', 'audit', ...responses.map(() => 'send'), 'discard'].join());
-    }
-});
-
-test('support activation follows acceptance, later delivery failures are separate signals', async () => {
-    const run = await exercise([throttle, { data: { id: 'fixture' } }], true, true);
-    assert.ok(run.active && run.routed && run.steps.join() === 'pending,audit,send,send,notified,active');
+test('delivery failures are separate from provider acceptance', async () => {
+    const run = await exercise([throttle, { data: { id: 'fixture' } }]);
     for (const kind of ['bounced', 'failed', 'suppressed', 'complained']) {
         run.delivery.logDeliveryEvent({ type: 'email.' + kind,
-            data: { email_id: 'fixture', tags: { category: 'support_access' } } });
+            data: { email_id: 'fixture', tags: { category: 'sign_in' } } });
         assert.ok(run.events.at(-1) === 'email.delivery.' + kind && run.outcomes.at(-1));
     }
 });
