@@ -78,14 +78,26 @@ it.each([
   expect(load).toHaveBeenCalledExactlyOnceWith(iso);
 });
 
-it('keeps shorthand entry available when the browser cannot open a picker programmatically', () => {
-  const { start } = openDialog();
-  const picker = screen.getByLabelText<HTMLInputElement>('Choose start date', { selector: 'input' });
-  picker.showPicker = () => { throw new Error('Unavailable'); };
+it.each(['throws', 'does nothing'])('exposes both native date fields when showPicker %s', mode => {
+  const { start, load } = openDialog();
   fireEvent.change(start, { target: { value: '1/2/25' } });
   fireEvent.blur(start);
-  fireEvent.click(screen.getByRole('button', { name: 'Choose start date' }));
-  expect(picker.value).toBe('2025-01-02');
-  fireEvent.click(screen.getByRole('button', { name: 'Type date' }));
+  fireEvent.click(screen.getByLabelText('On a date'));
+
+  for (const name of ['Choose start date', 'Choose end date']) {
+    const picker = screen.getByLabelText<HTMLInputElement>(name, { selector: 'input' });
+    picker.showPicker = () => {
+      if (mode === 'throws') throw new Error('Unavailable');
+    };
+    fireEvent.click(screen.getByRole('button', { name }));
+    expect(picker.tabIndex).toBe(0);
+    expect(picker.getAttribute('aria-hidden')).not.toBe('true');
+    expect(document.activeElement).toBe(picker);
+    if (name === 'Choose start date') expect(picker.value).toBe('2025-01-02');
+    else fireEvent.change(picker, { target: { value: '2025-01-31' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Type date' }));
+  }
   expect(screen.getByLabelText<HTMLInputElement>('Starts').value).toBe('01/02/2025');
+  expect(screen.getByLabelText<HTMLInputElement>('End date').value).toBe('01/31/2025');
+  expect(load).toHaveBeenCalledWith('2025-01-02');
 });

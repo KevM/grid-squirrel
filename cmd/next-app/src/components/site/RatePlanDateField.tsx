@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Form';
 import { isCalendarDate } from '@/lib/rate-plan-editor';
@@ -38,6 +38,18 @@ export function RatePlanDateField({ id, value, year, min, max, onCommit }: Props
   }
   const picker = useRef<HTMLInputElement>(null);
   const [showNative, setShowNative] = useState(false);
+  useLayoutEffect(() => {
+    const input = picker.current;
+    if (!showNative || !input) return;
+    // Some browsers silently ignore showPicker. Leave the native control visible
+    // and focused so it can also be operated directly.
+    input.focus();
+    try {
+      input.showPicker?.();
+    } catch {
+      // The browser may require a tap on the input itself.
+    }
+  }, [showNative]);
   const calendar = useDeferredCommit(value, date => {
     setDraft(null);
     onCommit(date);
@@ -83,19 +95,15 @@ export function RatePlanDateField({ id, value, year, min, max, onCommit }: Props
           aria-label={label}
           tabIndex={showNative ? 0 : -1}
           aria-hidden={!showNative}
-          className={showNative ? '' : 'absolute size-px! overflow-hidden p-0! opacity-0 pointer-events-none'}
+          className={showNative ? 'min-w-0' : 'hidden!'}
         />
         {showNative ? (
           <Button type="button" variant="outline" onClick={() => setShowNative(false)}>Type date</Button>
         ) : (
           <Button type="button" variant="outline" aria-label={label} onClick={() => {
-            try {
-              picker.current?.showPicker();
-            } catch {
-              setDraft(null);
-              setInvalid(false);
-              setShowNative(true);
-            }
+            setDraft(null);
+            setInvalid(false);
+            setShowNative(true);
           }}>
             Calendar
           </Button>
