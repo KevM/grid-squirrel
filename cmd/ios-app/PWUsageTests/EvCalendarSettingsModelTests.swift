@@ -9,6 +9,7 @@ struct EvCalendarSettingsModelTests {
     private final class Counters {
         var refreshes = 0
         var syncs = 0
+        var isCurrent = true
         var applied: [EvCalendarForecast] = []
     }
 
@@ -20,7 +21,10 @@ struct EvCalendarSettingsModelTests {
         return EvCalendarSettingsModel(
             siteID: "site-1", api: api ?? self.api,
             refreshForecast: { counters.refreshes += 1 },
-            syncForecast: { counters.syncs += 1 },
+            syncForecast: {
+                counters.syncs += 1
+                return true
+            },
             applyForecast: { counters.applied.append($0) }
         )
     }
@@ -214,5 +218,58 @@ struct EvCalendarSettingsModelTests {
         api.failure = nil
         _ = await model.addIgnoredPlace("Office")
         #expect(model.errorMessage == nil)
+    }
+
+    @Test("Sync Now saves pending edits once and ignores a second tap while saving")
+    func syncPendingEdit() async throws {
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        let model = await loadedModel(with: [sub])
+        api.holdsNextUpdate = true
+        let sync = Task { await model.syncNow(saving: (sub.id, EvCalendarFields(label: "New"))) }
+        try await eventually { api.heldUpdate != nil }
+        #expect(model.isSyncing)
+        await model.syncNow()
+        #expect(counters.syncs == 0)
+        api.releaseHeldUpdate()
+        await sync.value
+        await model.endEditing()
+        #expect(!model.isSyncing)
+        #expect(counters.syncs == 1)
+        #expect(counters.refreshes == 0)
+    }
+
+    @Test("A successful status reload preserves a sync failure and a stale session cannot retry")
+    func syncFailure() async {
+        let counters = counters
+        let model = EvCalendarSettingsModel(
+            siteID: "site-1", api: api, refreshForecast: {},
+            syncForecast: {
+                counters.syncs += 1
+                return false
+            },
+            isCurrent: { counters.isCurrent },
+            applyForecast: { _ in })
+        await model.syncNow()
+        #expect(model.errorMessage != nil)
+        #expect(!model.isSyncing)
+        counters.isCurrent = false
+        await model.syncNow()
+        #expect(counters.syncs == 1)
+        #expect(api.calls.count == 1)
+    }
+
+    @Test("Only affected calendars offer Home Location and the action clears after reloading")
+    func homeLocationWarning() async {
+        let missing = EvCalendarSubscription(
+            id: "sub-1", siteId: "site-1", label: "Trips", urlHost: "example.invalid",
+            taggedOnly: false, maxRoundTripMiles: 400, lastStatus: "no_home_location")
+        let model = await loadedModel(with: [missing, EvCalendarSettingsAPIStub.subscription(id: "sub-2")])
+        #expect(model.needsHomeLocation())
+        #expect(model.needsHomeLocation(for: "sub-1"))
+        #expect(!model.needsHomeLocation(for: "sub-2"))
+        api.subscriptions = [EvCalendarSettingsAPIStub.subscription()]
+        await model.load()
+        #expect(!model.needsHomeLocation())
+        #expect(!model.needsHomeLocation(for: "sub-1"))
     }
 }

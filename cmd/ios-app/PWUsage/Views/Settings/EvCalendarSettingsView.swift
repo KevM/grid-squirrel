@@ -17,7 +17,7 @@ enum EvCalendarSyncStatusPresentation {
         case "ok", "not_modified":
             Summary(label: "Synced", detail: nil, systemImage: "checkmark.circle.fill", color: .green, isProblem: false)
         case "no_home_location":
-            warning("Home address needed", "Add your home address in Site Settings to calculate drive distances.")
+            warning("Home location needed", "Set your home location to calculate driving distances.")
         case "no_cars":
             warning("EV setup needed", "Add an electric car with driving efficiency in Smart Shift → Manage Jobs.")
         case "maps_unavailable":
@@ -88,13 +88,16 @@ struct EvCalendarSettingsView: View {
     init(coordinator: DashboardCoordinator, siteID: String) {
         self.coordinator = coordinator
         self.siteID = siteID
+        let generation = coordinator.siteGeneration
         _model = State(initialValue: EvCalendarSettingsModel(
             siteID: siteID, api: coordinator.evCalendarAPI,
             refreshForecast: { [coordinator] in
+                guard coordinator.isCurrentEvSession(siteID: siteID, generation: generation) else { return }
                 _ = await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true)
             },
-            syncForecast: { [coordinator] in _ = await coordinator.refreshEvCalendarForecast(forceSync: true) },
-            applyForecast: { [coordinator] in await coordinator.applyEvCalendarForecast($0) }
+            syncForecast: { await coordinator.syncLinkedCalendars() },
+            isCurrent: { coordinator.isCurrentEvSession(siteID: siteID, generation: generation) },
+            applyForecast: { [coordinator] in await coordinator.applyEvCalendarForecast($0, generation: generation) }
         ))
     }
 
@@ -118,7 +121,7 @@ struct EvCalendarSettingsView: View {
                 sharedTrips(shared)
             }
             if !model.subscriptions.isEmpty {
-                if coordinator.evForecastRefreshFailed {
+                if coordinator.evForecastRefreshFailed, model.errorMessage == nil {
                     Text("Could not refresh calendar trips. Try syncing again.")
                 } else if let forecast = coordinator.loadedEvForecast, forecast.siteId == siteID,
                           let summary = forecast.calendarSummary {
@@ -145,7 +148,7 @@ struct EvCalendarSettingsView: View {
         } message: { _ in
             Text(Self.removeMessage)
         }
-        .task(id: siteID) {
+        .task(id: coordinator.evLocationSyncRevision) {
             await model.load()
             await coordinator.syncEvNotificationsIfNeeded()
         }
@@ -184,6 +187,7 @@ struct EvCalendarSettingsView: View {
                     ProgressView()
                 } else {
                     Button("Sync") { Task { await model.syncNow() } }
+                        .disabled(!model.canSync)
                 }
             }
             Button { isAddPresented = true } label: {
@@ -210,9 +214,12 @@ struct EvCalendarSettingsView: View {
             }
         case .loaded:
             Section("Linked Calendars") {
+                if model.needsHomeLocation() {
+                    CalendarHomeLocationButton(coordinator: coordinator, model: model)
+                }
                 ForEach(model.subscriptions) { subscription in
                     NavigationLink {
-                        EvCalendarEditView(model: model, subscriptionID: subscription.id)
+                        EvCalendarEditView(coordinator: coordinator, model: model, subscriptionID: subscription.id)
                     } label: {
                         subscriptionRow(subscription)
                     }
@@ -276,6 +283,26 @@ struct EvCalendarSettingsView: View {
         let place = newIgnoredPlace
         Task {
             if await model.addIgnoredPlace(place) { newIgnoredPlace = "" }
+        }
+    }
+}
+
+struct CalendarHomeLocationButton: View {
+    @ObservedObject var coordinator: DashboardCoordinator
+    let model: EvCalendarSettingsModel
+    @State private var presented = false
+
+    var body: some View {
+        Button {
+            presented = true
+        } label: {
+            Label("Set Home Location", systemImage: "house")
+        }
+        .disabled(!model.canSync || model.isSyncing)
+        .sheet(isPresented: $presented) {
+            if model.canSync {
+                HomeLocationSheet(coordinator: coordinator) { _ in }
+            }
         }
     }
 }

@@ -16,6 +16,7 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     private(set) var confirmCalls: [ConfirmCall] = []
     private(set) var dismissCalls = 0
     private(set) var fetchCount = 0
+    private(set) var forcedSyncCount = 0
     var failure: (any Error)?
     var holdForecast = false
     private var pendingForecast: CheckedContinuation<Void, Never>?
@@ -85,8 +86,9 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
         try await answerForecast()
     }
 
-    func syncEvCalendar(siteID _: String, force _: Bool) async throws -> EvCalendarForecast {
-        try await answerForecast()
+    func syncEvCalendar(siteID _: String, force: Bool) async throws -> EvCalendarForecast {
+        if force { forcedSyncCount += 1 }
+        return try await answerForecast()
     }
 
     func fetchEvCalendarTrips(siteID _: String) async throws -> EvCalendarTripsResponse {

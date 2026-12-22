@@ -213,11 +213,29 @@ extension DashboardCoordinator {
         Task { await refreshEvCalendarForecast(bypassCooldown: true) }
     }
 
+    /// Settings and Home Location need trips even when Smart Shift isn't on screen.
+    func syncLinkedCalendars(afterLocationSave: Bool = false) async -> Bool {
+        let siteID = selectedSiteID
+        let generation = siteGeneration
+        guard await refreshEvCalendarForecast(forceSync: true, bypassCooldown: afterLocationSave),
+              canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
+        if afterLocationSave { evLocationSyncRevision += 1 }
+        guard !evForecastRefreshFailed, let forecast = loadedEvForecast else { return false }
+        guard forecast.hasCalendars else { return true }
+        await refreshEvTripsIfNeeded(force: false)
+        return canApplyEvAnswer(siteID: siteID, generation: generation) && evTripsAreKnown
+    }
+
     /// Whether the request was answered: the forecast applied or the failure recorded. False when it was held
     /// back, cancelled or dropped for a changed home, so a caller can try again.
     @discardableResult
     func refreshEvCalendarForecast(forceSync: Bool = false, bypassCooldown: Bool = false) async -> Bool {
         guard canRequestAccountData, let evCalendarAPI, !Task.isCancelled else { return false }
+        // A location write must supersede a sync started with the old coordinates.
+        if evCalendarForceSync, let running = evCalendarTask, !bypassCooldown {
+            let answered = await running.value
+            return !Task.isCancelled && answered
+        }
         if !forceSync, !bypassCooldown {
             if let lastLoaded = evCalendarLastLoadedAt, now().timeIntervalSince(lastLoaded) < 20 {
                 await syncEvNotificationsIfNeeded()
@@ -238,6 +256,7 @@ extension DashboardCoordinator {
             await performEvCalendarForecast(
                 api: evCalendarAPI, siteID: siteID, generation: generation, token: token, forceSync: forceSync)
         }
+        evCalendarForceSync = forceSync
         evCalendarTask = task
         let answered = await task.value
         return !Task.isCancelled && answered
@@ -255,12 +274,18 @@ extension DashboardCoordinator {
         defer {
             if evCalendarRequestToken == token { evCalendarTask = nil }
         }
+        guard canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
         do {
             let forecast = forceSync
                 ? try await api.syncEvCalendar(siteID: siteID, force: true)
                 : try await api.fetchEvCalendarForecast(siteID: siteID, syncIfStale: true)
             guard canApplyEvAnswer(siteID: siteID, generation: generation), token == evCalendarRequestToken else {
                 return false
+            }
+            guard forecast.siteId == siteID else { throw PWUsageAPIError.invalidResponse }
+            if forceSync {
+                evTripsRequest.reset()
+                evTripsLoadedFor = nil
             }
             await applyEvCalendarForecast(forecast, generation: generation)
             return true
@@ -288,7 +313,7 @@ extension DashboardCoordinator {
         saveEvPlan(forecast: forecast)
         evCalendarLastLoadedAt = now()
         evCalendarError = nil
-        evForecastRefreshFailed = false
+        evForecastRefreshFailed = forecast.syncStatus == "sync_failed"
         // Already asked once for this expiry: an answer that has also run out is a failure, not more waiting.
         if let expired = evForecastState.latestExpiredPlan(now: now()), let handled = evHandledExpiry,
            expired <= handled { evForecastRefreshFailed = true }
