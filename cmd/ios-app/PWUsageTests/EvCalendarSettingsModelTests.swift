@@ -21,7 +21,7 @@ struct EvCalendarSettingsModelTests {
         return EvCalendarSettingsModel(
             siteID: "site-1", api: api ?? self.api,
             refreshForecast: { counters.refreshes += 1 },
-            syncForecast: {
+            syncForecast: { _ in
                 counters.syncs += 1
                 return true
             },
@@ -243,7 +243,7 @@ struct EvCalendarSettingsModelTests {
         let counters = counters
         let model = EvCalendarSettingsModel(
             siteID: "site-1", api: api, refreshForecast: {},
-            syncForecast: {
+            syncForecast: { _ in
                 counters.syncs += 1
                 return false
             },

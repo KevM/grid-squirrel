@@ -129,8 +129,8 @@ struct EvCalendarLocationTests {
         #expect(coordinator.evTripsAreKnown)
     }
 
-    @Test("Distance changes during Sync Now wait for sync and reload trips")
-    func distanceDuringSync() async throws {
+    @Test("Distance changes during Sync Now preserve later tag edits", arguments: [false, true])
+    func distanceDuringSync(changeTag: Bool) async throws {
         let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
         let model = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
             .makeModel(generation: coordinator.siteGeneration)
@@ -145,17 +145,28 @@ struct EvCalendarLocationTests {
         edit.maxRoundTripMiles += 10
         let save = Task { await model.saveDistanceAfterPause(sub.id, miles: 410) { edit } }
         try await eventually { coordinator.isUpdatingTrips }
+        var submitted = false
+        let later = Task {
+            var newest = edit
+            newest.taggedOnly = true
+            submitted = true
+            if changeTag { await model.update(sub.id, to: newest) }
+        }
+        try await eventually { submitted }
         api.holdTrips = false
         api.releaseTrips()
         await sync.value
         _ = await save.value
+        await later.value
+        #expect(api.settings.subscriptions.first?.taggedOnly == changeTag)
         #expect(api.settings.subscriptions.first?.maxRoundTripMiles == 410)
         #expect(api.tripsFetchCount == 2)
         #expect(model.errorMessage == nil)
     }
 
-    @Test("A trip reload failure after narrowing the filter clears obsolete trips until retry")
-    func failedTripReloadAfterEdit() async throws {
+    @Test("A trip reload failure after narrowing the filter clears obsolete trips until retry",
+          arguments: [false, true])
+    func failedTripReloadAfterEdit(manual: Bool) async throws {
         let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
         let model = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
             .makeModel(generation: coordinator.siteGeneration)
@@ -169,7 +180,13 @@ struct EvCalendarLocationTests {
         api.tripsFailure = URLError(.notConnectedToInternet)
         var edit = EvCalendarFields(sub)
         edit.maxRoundTripMiles -= 10
-        await model.finishEditing(sub.id, fields: edit)
+        if manual {
+            await model.syncNow(saving: (sub.id, edit))
+        } else {
+            await model.finishEditing(sub.id, fields: edit)
+        }
+        let scope = try #require(coordinator.solarScope)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips.isEmpty == true)
         #expect(coordinator.evTrips.isEmpty)
         #expect(coordinator.evForecastRefreshFailed)
         #expect(!coordinator.isUpdatingTrips)

@@ -106,7 +106,7 @@ struct EvCalendarSettingsView: View {
                 guard coordinator.isCurrentEvSession(siteID: siteID, generation: generation) else { return }
                 await coordinator.refreshAfterCalendarEdit()
             },
-            syncForecast: { await coordinator.syncLinkedCalendars() },
+            syncForecast: { await coordinator.syncLinkedCalendars(afterEdit: $0) },
             isCurrent: { coordinator.isCurrentEvSession(siteID: siteID, generation: generation) },
             tripProgress: { updating in
                 guard coordinator.siteGeneration == generation else { return }

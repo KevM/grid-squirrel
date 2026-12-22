@@ -207,27 +207,22 @@ extension DashboardCoordinator {
         Task { await refreshEvCalendarForecast(bypassCooldown: true) }
     }
 
-    /// The subscription write already requested a server sync. Reload its results even if the
-    /// forecast timestamp didn't change, and reject any trip response started before the edit.
+    /// The edit already synced on the server. Reload even if the forecast timestamp is unchanged.
     func refreshAfterCalendarEdit() async {
-        let siteID = selectedSiteID
-        let generation = siteGeneration
-        dropEvTrips()
-        guard await refreshEvCalendarForecast(bypassCooldown: true),
-              canApplyEvAnswer(siteID: siteID, generation: generation),
-              !evForecastRefreshFailed, loadedEvForecast?.hasCalendars == true else { return }
-        let request = evCalendarRequestToken
-        await refreshEvTripsIfNeeded(force: false)
-        if request == evCalendarRequestToken, canApplyEvAnswer(siteID: siteID, generation: generation),
-           !evTripsAreKnown { evForecastRefreshFailed = true }
+        _ = await reloadCalendarTrips(forceSync: false, afterEdit: true, afterLocationSave: false)
     }
 
     /// Settings and Home Location need trips even when Smart Shift isn't on screen.
-    func syncLinkedCalendars(afterLocationSave: Bool = false) async -> Bool {
+    func syncLinkedCalendars(afterLocationSave: Bool = false, afterEdit: Bool = false) async -> Bool {
+        await reloadCalendarTrips(forceSync: true, afterEdit: afterEdit, afterLocationSave: afterLocationSave)
+    }
+
+    private func reloadCalendarTrips(forceSync: Bool, afterEdit: Bool, afterLocationSave: Bool) async -> Bool {
         let siteID = selectedSiteID
         let generation = siteGeneration
-        // An in-flight Smart Shift sync may predate the saved filters or home coordinates.
-        guard await refreshEvCalendarForecast(forceSync: true, bypassCooldown: true),
+        // Never save the new forecast with trips excluded by the edited filter.
+        if afterEdit { dropEvTrips() }
+        guard await refreshEvCalendarForecast(forceSync: forceSync, bypassCooldown: true),
               canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
         // The forecast has answered. Dismissing the sheet while trips load must not hide
         // that status change from the same verified home.
@@ -238,8 +233,13 @@ extension DashboardCoordinator {
         }
         guard !evForecastRefreshFailed, let forecast = loadedEvForecast else { return false }
         guard forecast.hasCalendars else { return true }
+        let request = evCalendarRequestToken
         await refreshEvTripsIfNeeded(force: false)
-        return canApplyEvAnswer(siteID: siteID, generation: generation) && evTripsAreKnown
+        guard canApplyEvAnswer(siteID: siteID, generation: generation), request == evCalendarRequestToken else {
+            return false
+        }
+        if afterEdit, !evTripsAreKnown { evForecastRefreshFailed = true }
+        return evTripsAreKnown
     }
 
     /// Whether the request was answered: the forecast applied or the failure recorded. False when it was held
