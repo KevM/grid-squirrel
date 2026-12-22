@@ -123,7 +123,7 @@ is disabled. Battery Saver checks for missing hardware IDs before claiming a hom
 stops if the reserve read identifies different equipment. Account deletion checks the live
 reserve before restoration, including for homes that are hidden from the preview.
 
-The public support page at `/support` lists contact options. Support grants are API-only
+The public support page at `/support` links to the support email address. Support grants are API-only
 while the customer and administrator workflows are unfinished.
 
 Members can POST to `/api/site/[id]/support-access` with `adminId`, `reason` and the explicit
