@@ -1,3 +1,4 @@
+import { isCalendarDate } from './calendar-date';
 import type {
   TariffPeriodDTO,
   TariffPeriodName,
@@ -17,7 +18,6 @@ import { TOU_PERIOD_LABELS } from './format-utils';
 
 // The earliest start the server accepts (validateEffectiveDates); the latest is a year from today.
 const MIN_START = '2015-01-01';
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface DateBounds {
   min: string;
@@ -41,13 +41,6 @@ export interface DateDraft {
 }
 
 export const EMPTY_DATES: DateDraft = { start: '', endChoice: 'unset', endDate: '' };
-
-export function isCalendarDate(value: string): boolean {
-  if (!ISO_DATE_RE.test(value)) return false;
-  const [y, m, d] = value.split('-').map(Number);
-  const check = new Date(Date.UTC(y, m - 1, d));
-  return check.getUTCFullYear() === y && check.getUTCMonth() + 1 === m && check.getUTCDate() === d;
-}
 
 export function formatCalendarDate(ymd: string): string {
   const [y, m, d] = ymd.split('-').map(Number);

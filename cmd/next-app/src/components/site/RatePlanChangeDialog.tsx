@@ -33,7 +33,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Label, Radio } from '@/components/ui/Form';
 import { FixedComparisonFields, ManualRatePlanFields } from './ManualRatePlanFields';
 import { PublicPlanChooser } from './PublicPlanChooser';
-import { RatePlanDateField } from './RatePlanDateField';
+import { DateField } from '@/components/ui/DateField';
 import { RatePlanReviewPanel } from './RatePlanReviewPanel';
 
 export type RatePlanEditorIntent =
@@ -76,6 +76,8 @@ export function RatePlanChangeDialog({ timeline, intent, client, onClose, onAppl
   const scope: TariffSelectionScope = intent.kind === 'restore' ? 'actual' : intent.scope;
   const bounds = useMemo(() => dateBounds(timeline.timezone, now), [timeline.timezone, now]);
   const availability = publicPlanAvailability(timeline);
+  // Applying the same suggestion again must also replace a half-typed date.
+  const [dateRevision, setDateRevision] = useState(0);
   const [dates, setDatesState] = useState<DateDraft>(EMPTY_DATES);
   const [method, setMethodState] = useState<Method>(availability.kind === 'outside_us' ? 'manual' : 'public');
   const [publicPlan, setPublicPlanState] = useState<PublicUtilityPlanDTO | null>(null);
@@ -201,13 +203,14 @@ export function RatePlanChangeDialog({ timeline, intent, client, onClose, onAppl
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() =>
+                    onClick={() => {
+                      setDateRevision(revision => revision + 1);
                       setDates({
                         start: suggested.from,
                         endChoice: suggested.to ? 'date' : 'ongoing',
                         endDate: suggested.to ?? '',
-                      })
-                    }
+                      });
+                    }}
                   >
                     Use These Dates
                   </Button>
@@ -216,8 +219,11 @@ export function RatePlanChangeDialog({ timeline, intent, client, onClose, onAppl
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor="rate-plan-start">Starts</Label>
-                  <RatePlanDateField
+                  <DateField key={dateRevision}
                     id="rate-plan-start"
+                    label="Choose start date"
+                    hintId="rate-plan-date-hint"
+                    onEdit={edited}
                     year={bounds.today.slice(0, 4)}
                     min={bounds.min}
                     max={bounds.maxStart}
@@ -242,8 +248,11 @@ export function RatePlanChangeDialog({ timeline, intent, client, onClose, onAppl
               {dates.endChoice === 'date' && (
                 <div className="space-y-1 sm:w-1/2">
                   <Label htmlFor="rate-plan-end">End date</Label>
-                  <RatePlanDateField
+                  <DateField key={dateRevision}
                     id="rate-plan-end"
+                    label="Choose end date"
+                    hintId="rate-plan-date-hint"
+                    onEdit={edited}
                     year={bounds.today.slice(0, 4)}
                     min={dates.start || bounds.min}
                     value={dates.endDate}

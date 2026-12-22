@@ -109,7 +109,7 @@ describe('form controls have names', () => {
         ['Sankey style', <SankeyRendererForm key="c" siteId="1" initialRenderer="direct" options={[{ id: 'direct', label: 'Direct' }]} />],
         ['site setup', <SiteSetup key="d" siteId="1" />],
         ['Battery Saver', <ConfirmHoldModal key="f" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />],
-        ['bill date', <BillDateNav key="g" siteId="1" billingDay={1} prevDateStr="2026-10-01" nextDateStr="2026-12-01" isCurrentPeriod={false} dateRangeLabel="Nov 1" currentMonthVal="2026-11" fullBillDateStr="2026-11-01" />],
+        ['bill date', <BillDateNav timeZone="UTC" key="g" siteId="1" billingDay={1} prevDateStr="2026-10-01" nextDateStr="2026-12-01" isCurrentPeriod={false} dateRangeLabel="Nov 1" currentMonthVal="2026-11" fullBillDateStr="2026-11-01" />],
         ...rateEditors,
     ])('%s', (_name, element) => {
         expect(unnamedControls(html(element))).toEqual([]);

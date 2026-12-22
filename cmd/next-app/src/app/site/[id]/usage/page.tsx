@@ -184,6 +184,7 @@ export default async function UsagePage({ params, searchParams }: {
                     density="compact"
                     actions={(
                         <BillDateNav
+                        timeZone={site.timezone}
                         siteId={id}
                         billingDay={site.billing_start_day || 1}
                         prevDateStr={fmtDate(prevDate)}

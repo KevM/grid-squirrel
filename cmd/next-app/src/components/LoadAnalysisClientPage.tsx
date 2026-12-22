@@ -2,13 +2,13 @@
 
 import React, { useState, useEffect } from 'react';
 import NILMChart, { type HistoryPowerPoint } from '@/components/NILMChart';
-import { DateNavigator, DateNavigatorButton, DateNavigatorContent, DateNavigatorLabel } from '@/components/ui/DateNavigator';
+import { DateNavigator, DateNavigatorButton, DateNavigatorContent } from '@/components/ui/DateNavigator';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Alert, AlertDescription } from '@/components/ui/Alert';
 import { Spinner } from '@/components/ui/Spinner';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { todayDateStrInTimeZone } from '@/lib/format-utils';
-import { useDeferredCommit } from '@/lib/use-deferred-commit';
+import { DateField } from './ui/DateField';
 import { HISTORY_CHANGED_EVENT, changedDaysTouchDate, type HistoryChangedDetail } from '@/lib/data-sync-client';
 import { historyDaysUrl, historyPickerMinDate, neighbourHistoryDaysUrls } from '@/lib/history-days-urls';
 import { energyToAveragePower } from '@/lib/energy-utils';
@@ -243,12 +243,12 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
 
     const displayDateStr = React.useMemo(() => {
         const [y, m, d] = date.split('-').map(Number);
-        const dt = new Date(y, m - 1, d, 12, 0, 0);
+        const dt = new Date(Date.UTC(y, m - 1, d));
         return new Intl.DateTimeFormat('en-US', {
             weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
-            timeZone: displayMode === 'SITE' ? siteTimezone : undefined,
+            timeZone: 'UTC',
         }).format(dt);
-    }, [date, siteTimezone, displayMode]);
+    }, [date]);
 
     const isToday = React.useMemo(() => {
         const now = new Date();
@@ -344,15 +344,12 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
         return () => clearInterval(interval);
     }, [isToday, fetchData]);
 
-    const dateField = useDeferredCommit(
-        date,
-        (next) => {
-            setDate(next);
-            updateUrl(next);
-        },
-        // A year still being typed reads as 0002, 0020, ...
-        (next) => next >= minDate && next <= todayDateStrInTimeZone(siteTimezone),
-    );
+    const today = todayDateStrInTimeZone(siteTimezone);
+    const selectDate = (next: string) => {
+        if (!next || next === date) return;
+        setDate(next);
+        updateUrl(next);
+    };
 
     const changeDate = (days: number) => {
         const d = new Date(date + 'T00:00:00');
@@ -371,8 +368,8 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                 <CardHeader className="bg-gray-50 dark:bg-gray-900/50 flex flex-col sm:flex-row sm:flex-wrap gap-4 sm:justify-between sm:items-center">
                     <CardTitle>Usage History</CardTitle>
 
-                    <div className="@container flex w-80 max-w-full items-center self-end sm:self-auto">
-                        <DateNavigator className="w-full">
+                    <div className="flex w-80 max-w-full items-center self-end sm:self-auto">
+                        <DateNavigator className="w-full items-start! [&>button]:mt-1">
                             <DateNavigatorButton
                                 onClick={() => changeDate(-1)}
                                 direction="prev"
@@ -380,29 +377,16 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                             />
 
                             <DateNavigatorContent>
-                                <DateNavigatorLabel className="min-h-12 @min-[20rem]:min-h-8 decoration-blue-500 decoration-2 underline-offset-4 group-hover:underline">
-                                    {displayDateStr}
-                                    {isToday && ' (Today)'}
-                                </DateNavigatorLabel>
-                                {/* Invisible over the label until it has focus, so typing can be seen. */}
-                                <input
-                                    type="date"
-                                    aria-label="Date"
-                                    aria-describedby="history-date-hint"
-                                    title="Click to pick a date, or type one and press Enter"
-                                    className="absolute inset-0 w-full h-full cursor-pointer z-10 rounded bg-bg-base text-center text-sm text-foreground opacity-0 focus:opacity-100"
+                                <DateField
+                                    id="history-date"
+                                    label="Date"
+                                    value={date}
+                                    year={today.slice(0, 4)}
                                     min={minDate}
-                                    max={todayDateStrInTimeZone(siteTimezone)}
-                                    {...dateField}
-                                    onClick={(e) => {
-                                        try {
-                                            e.currentTarget.showPicker();
-                                        } catch {
-                                            // Browsers without showPicker keep their own behavior.
-                                        }
-                                    }}
+                                    max={today}
+                                    onCommit={selectDate}
+                                    displayLabel={displayDateStr + (isToday ? ' (Today)' : '')}
                                 />
-                                <span id="history-date-hint" className="sr-only">Type a date and press Enter to load it</span>
                             </DateNavigatorContent>
 
                             <DateNavigatorButton
