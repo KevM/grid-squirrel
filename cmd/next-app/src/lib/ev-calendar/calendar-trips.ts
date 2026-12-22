@@ -121,12 +121,13 @@ function isDeclined(instance: EventInstance, ownerEmails: readonly string[] | un
 }
 
 /**
- * Picks the car(s) for an event: every car whose tags it names; otherwise the default car unless
+ * Tagged events go only to matching cars. Untagged events use the default unless
  * the calendar is tagged-only. A lone EV job is the default when none is marked.
  */
 export function carsForEvent(tags: readonly string[], cars: readonly CalendarCar[], taggedOnly: boolean): CalendarCar[] {
-    const tagged = cars.filter(car => car.driving.calendarTags.some(tag => tags.includes(tag)));
-    if (tagged.length > 0) return tagged;
+    if (tags.length > 0) {
+        return cars.filter(car => car.driving.calendarTags.some(tag => tags.includes(tag)));
+    }
     if (taggedOnly) return [];
     const marked = cars.find(car => car.driving.isDefaultCalendarCar);
     if (marked) return [marked];

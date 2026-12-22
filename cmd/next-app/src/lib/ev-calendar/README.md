@@ -40,7 +40,8 @@ injected dependencies:
 4. **Filter and attribute** (`calendar-trips.ts`): drops events with no location, virtual
    locations (meeting links, phone numbers, "Online", "WFH", …), `TRANSP:TRANSPARENT`, declined
    events, all-day and cancelled events, and ignored places. `#tags` in `SUMMARY`/`DESCRIPTION`
-   pick every matching car; untagged events go to the car marked `isDefaultCalendarCar` (or the
+   pick every matching car. Events with tags that match no car are skipped.
+   Untagged events go to the car marked `isDefaultCalendarCar` (or the
    only EV job) unless the calendar is tagged-only. Starter cars are explicit defaults. Adding a
    second car preserves a legacy implicit default unless the owner chose otherwise. With multiple
    cars and no default, the forecast's optional `calendarSummary` prompts the owner to choose one.

@@ -83,11 +83,12 @@ describe('carsForEvent', () => {
     const ioniq = car('ioniq', { calendarTags: ['ioniq5'] });
     const model3 = car('model3', { calendarTags: ['m3'], isDefaultCalendarCar: true });
 
-    it('matches every tagged car, else the default, unless tagged-only', () => {
+    it('matches every tagged car and uses the default only for untagged events', () => {
         expect(carsForEvent(['ioniq5'], [ioniq, model3], false).map(c => c.jobId)).toEqual(['ioniq']);
         expect(carsForEvent(['ioniq5', 'm3'], [ioniq, model3], false).map(c => c.jobId)).toEqual(['ioniq', 'model3']);
         expect(carsForEvent([], [ioniq, model3], false).map(c => c.jobId)).toEqual(['model3']);
-        expect(carsForEvent(['unknown'], [ioniq, model3], false).map(c => c.jobId)).toEqual(['model3']);
+        expect(carsForEvent(['bolt'], [ioniq, model3], false)).toEqual([]);
+        expect(carsForEvent(['bolt', 'ioniq5'], [ioniq, model3], false)).toEqual([ioniq]);
         expect(carsForEvent([], [ioniq, model3], true)).toEqual([]);
     });
 
@@ -98,6 +99,17 @@ describe('carsForEvent', () => {
 });
 
 describe('attributeTrips', () => {
+    it('skips unmatched tags in titles and notes even with a single default car', () => {
+        const onlyCar = car('ionic5', { calendarTags: ['ionic5'], isDefaultCalendarCar: true });
+        const result = attributeTrips([
+            instance({ uid: 'title', summary: 'Practice #bolt' }),
+            instance({ uid: 'notes', description: 'Drive #Bolt' }),
+            instance({ uid: 'untagged', summary: 'Groceries' }),
+        ], options([onlyCar]));
+        expect(result.excluded.no_vehicle).toBe(2);
+        expect(result.trips.map(trip => trip.displayTitle)).toEqual(['Groceries']);
+    });
+
     it('filters non-drives and counts each reason', () => {
         const ignored = locationHash('s1', 'Office');
         const result = attributeTrips([
