@@ -314,3 +314,21 @@ struct SolarSystemCamera: Equatable {
 private func cross(_ lhs: SIMD3<Double>, _ rhs: SIMD3<Double>) -> SIMD3<Double> {
     SIMD3(lhs.y * rhs.z - lhs.z * rhs.y, lhs.z * rhs.x - lhs.x * rhs.z, lhs.x * rhs.y - lhs.y * rhs.x)
 }
+
+/// World points to the canvas.
+struct SceneProjection {
+    let camera: SolarSystemCamera
+    let center: CGPoint
+    /// Points per world unit.
+    let scale: CGFloat
+
+    func project(_ point: SIMD3<Double>) -> CGPoint {
+        let flat = camera.project(point)
+        return CGPoint(x: center.x + flat.x * scale, y: center.y - flat.y * scale)
+    }
+
+    func point(azimuth: Double, distance: Double, height: Double = 0.02) -> CGPoint {
+        let radians = azimuth * .pi / 180
+        return project([sin(radians) * distance, cos(radians) * distance, height])
+    }
+}
