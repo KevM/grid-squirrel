@@ -129,7 +129,8 @@ function PanelHealth({ snapshot }: { snapshot: SolarAnalysisSnapshot }) {
                         </p>
                     </div>
                 ) : <p>{health.source === 'detected'
-                    ? 'Add your panel layout to see a score against your system when new.'
+                    ? 'We use your detected panel layout to track changes in output. '
+                        + 'Scoring your panels against their performance when new requires a manually entered layout.'
                     : 'More clear-day history is needed for a score.'}</p>}
                 {snapshot.weatherComplete === false && <p>Historical weather coverage is incomplete.</p>}
                 {snapshot.weatherFrom && snapshot.weatherThrough && (
