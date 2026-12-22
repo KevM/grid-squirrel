@@ -235,10 +235,18 @@ on sheet entry before starting a hold. Try Again appears when charge or hold
 status needs recovery; pull-to-refresh remains available. Stopping a hold does
 not require charge data and explicitly confirms resetting the original reserve.
 
-Setup dates the charge reading and marks the proposed temporary reserve with the Live Activity
-gauge’s dashed line. Opening idle setup or pulling to refresh separately requests
-`GET /api/site/[id]/battery-hold/reserve` once using the signed-in member’s Tesla mapping.
-That preview expires after two minutes. Older servers or failed reads show an unavailable reserve.
+The Duration menu offers automatic detection, quick timers and all 1–24 hour durations without resizing the sheet.
+Setup and active Battery Saver share the charge, history, reserve marker and primary button layout.
+Setup marks the proposed reserve. While active, the marker uses the confirmed target and the
+original reserve remains visible even without charge data. The active reserve moves to the top. The toolbar info button
+opens monitoring and Live Activity details separately from the turn-off control. Turning off still requires confirmation.
+A high-usage hint compares live home power (at most five minutes old) with the quietest decile
+of completed five-minute readings from the last two hours of today. It requires at least three
+readings and a rise of 1 kW. It does not identify appliances or control the Powerwall.
+Setup uses Home’s battery charge sparkline when history and space permit. The charge reading time
+appears after five minutes. While idle setup is visible and active, the sheet reads the member’s
+reserve from `GET /api/site/[id]/battery-hold/reserve` on entry, on pull-to-refresh and every 90 seconds.
+The last reading is marked stale after two minutes or a failed refresh and stays local to the sheet.
 The server recalculates the target from live charge and saves the original reserve at start.
 
 Starting a hold validates Tesla's current backup reserve before sending any

@@ -26,6 +26,7 @@ import {
 } from '@/lib/trmnl-component-config';
 import {
     createManageLaunchController,
+    ManageAccessError,
     stripManageCredentialsFromUrl
 } from '@/lib/trmnl-manage-client';
 
@@ -56,7 +57,7 @@ function ManageContent() {
     const [componentScreens, setComponentScreens] = useState<TrmnlComponentScreen[]>(buildDefaultTrmnlComponentScreens());
     const [editingScreenId, setEditingScreenId] = useState<string>('screen-1');
     const [loading, setLoading] = useState<boolean>(Boolean(uuid));
-    const [error, setError] = useState<string>(uuid ? '' : 'Missing UUID');
+    const [error, setError] = useState<string>(uuid ? '' : 'Open Configure from the TRMNL plugin, or open Screens from Settings → Connections.');
     const [success, setSuccess] = useState('');
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState('');
@@ -146,8 +147,13 @@ function ManageContent() {
                     }
                 }
             } catch (cause) {
-                if (!cancelled) setError(cause instanceof Error && cause.message.startsWith('Only the installer')
-                    ? cause.message : 'Could not load display settings.');
+                if (cancelled) return;
+                if (cause instanceof ManageAccessError) {
+                    setSites(cause.sites);
+                    setError(cause.message);
+                } else {
+                    setError('Could not load display settings.');
+                }
             } finally {
                 if (!cancelled && !loadEntry.redirected) setLoading(false);
             }
@@ -375,7 +381,20 @@ function ManageContent() {
     if (error) {
         return (
             <PageShell maxWidth="7xl" className="px-4 py-6 md:px-8 lg:px-16">
-                <ErrorPanel title="Failed to load Trmnl connection" message={error} />
+                <ErrorPanel
+                    title="Couldn’t open TRMNL settings"
+                    message={error}
+                    action={
+                        <div className="flex flex-wrap items-center gap-3">
+                            {uuid && <Button onClick={() => window.location.reload()}>Try again</Button>}
+                            {sites.map(site => (
+                                <Link tabIndex={0} key={site.id} href={siteSettingsHref(site.id, 'connections')}>
+                                    {site.name} · Connections
+                                </Link>
+                            ))}
+                        </div>
+                    }
+                />
             </PageShell>
         );
     }

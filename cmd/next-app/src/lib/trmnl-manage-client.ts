@@ -43,6 +43,12 @@ export function buildManageLoginRedirectUrl(params: {
     return `/login?callback=${callbackUrl}`;
 }
 
+export class ManageAccessError extends Error {
+    constructor(readonly sites: ManageInitialLoadResult['sites']) {
+        super('Setup may still be finishing. Try again in a minute, or open Screens in Connections. Only the installer with access to this home can manage the display.');
+    }
+}
+
 export async function loadManageInitialData(params: {
     uuid: string;
     pluginSettingId?: string | null;
@@ -50,17 +56,29 @@ export async function loadManageInitialData(params: {
     onRedirect: (loginUrl: string) => void;
     isCancelled?: () => boolean;
 }): Promise<ManageInitialLoadResult> {
-    const [sitesRes, installRes] = await Promise.all([
+    const readDisplay = () => params.fetchImpl(
+        `/api/trmnl/manage?uuid=${encodeURIComponent(params.uuid)}`, { credentials: 'include' }
+    );
+    const [sitesRes, firstRead] = await Promise.all([
         params.fetchImpl('/api/sites', { credentials: 'include' }),
-        params.fetchImpl(`/api/trmnl/manage?uuid=${encodeURIComponent(params.uuid)}`, { credentials: 'include' }),
+        readDisplay(),
     ]);
     const empty = { redirecting: false, sites: [], installData: null };
+    let installRes = firstRead;
+    // Configure can beat the webhook. Missing and inaccessible UUIDs deliberately
+    // look alike. Retry only the protected read, never setup or a pending claim.
+    for (const delay of [1000, 3000, 6000]) {
+        if (!sitesRes.ok || installRes.status !== 403 || params.isCancelled?.()) break;
+        await new Promise(resolve => setTimeout(resolve, delay));
+        if (params.isCancelled?.()) return empty;
+        installRes = await readDisplay();
+    }
     if (params.isCancelled?.()) return empty;
     if (installRes.status === 401 || sitesRes.status === 401) {
         params.onRedirect(buildManageLoginRedirectUrl(params));
         return { ...empty, redirecting: true };
     }
-    if (installRes.status === 403) throw new Error('Only the installer with access to this home can manage this display.');
+    if (installRes.status === 403) throw new ManageAccessError(sitesRes.ok ? await sitesRes.json() : []);
     if (!sitesRes.ok || !installRes.ok) throw new Error('Could not load display settings.');
     const installData = await installRes.json();
     if (!installData?.site_id) throw new Error('This display is not linked to a home.');
@@ -106,7 +124,7 @@ export function createManageLaunchController() {
                 uuid: params.uuid,
                 pluginSettingId: params.pluginSettingId,
                 fetchImpl: params.fetchImpl,
-                isCancelled: () => !active,
+                isCancelled: () => !active || inFlight !== entry,
                 onRedirect: (loginUrl) => {
                     if (!active) return;
                     entry.redirected = true;

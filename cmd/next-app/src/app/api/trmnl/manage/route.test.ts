@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadManageInitialData } from '@/lib/trmnl-manage-client';
 import { GET, POST } from './route';
 
 const state = vi.hoisted(() => ({
@@ -35,6 +36,31 @@ describe('installer-only settings', () => {
         state.installed = true;
         state.homes = ['home'];
         state.save.mockClear();
+    });
+    it('opens Configure when the webhook binds the UUID after the first read', async () => {
+        state.installed = false;
+        const statuses: number[] = [];
+        vi.useFakeTimers();
+        try {
+            const loaded = loadManageInitialData({
+                uuid: 'device', onRedirect: vi.fn(),
+                fetchImpl: async url => {
+                    if (url === '/api/sites') return Response.json([{ id: 'home' }]);
+                    expect(url).toBe('/api/trmnl/manage?uuid=device');
+                    const response = await read();
+                    statuses.push(response.status);
+                    state.installed = true;
+                    return response;
+                },
+            });
+            const check = expect(loaded).resolves.toMatchObject({ installData: { site_id: 'home' } });
+            await vi.runAllTimersAsync();
+            await check;
+            expect(statuses).toEqual([403, 200]);
+            expect(state.save).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
     });
     it('denies device-only reads even when the device still exists', async () => {
         state.viewer = '';

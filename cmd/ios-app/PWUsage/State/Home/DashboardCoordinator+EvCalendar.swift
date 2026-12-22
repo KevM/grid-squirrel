@@ -163,7 +163,7 @@ extension DashboardCoordinator {
             batteryHold.isCurrent = false
             // The generation change prevents pending requests from clearing their own flags.
             batteryHold.isRefreshing = false
-            batteryHold.isSubmitting = false
+            batteryHold.pendingCommand = nil
             stopTimer()
             siteGeneration += 1
             _ = beginForecastOperation()

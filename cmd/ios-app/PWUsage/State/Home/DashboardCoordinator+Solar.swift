@@ -55,7 +55,8 @@ extension DashboardCoordinator {
 
     func finishForecastOperation() {
         forecastOperationPending = false
-        forecastLoadSettled = true
+        // Leaving a tab can cancel the first lookup before it produces an answer.
+        if !Task.isCancelled { forecastLoadSettled = true }
     }
 
     func resetForecastEnhancement(state: SolarForecastEnhancementState, connection: SolarForecastConnectionState) {

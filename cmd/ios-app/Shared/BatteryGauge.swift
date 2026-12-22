@@ -3,7 +3,7 @@ import SwiftUI
 /// Sizes of the drawn battery: the Lock Screen card's background, the expanded
 /// Dynamic Island bar, and the compact/minimal Dynamic Island glyph.
 enum BatteryGaugeStyle {
-    case card, bar, mini
+    case card, bar, mini, setup
 
     /// A dash vanishes at mini size, so the mini hold mark is a solid tick instead.
     var dashedHoldLine: Bool { self != .mini }
@@ -14,6 +14,10 @@ enum BatteryGaugeStyle {
 /// `strict_fileprivate` rule asks for.
 private func batteryGaugeMetrics(for style: BatteryGaugeStyle) -> BatteryGaugeMetrics {
     switch style {
+    case .setup:
+        // Match Home's bold battery silhouette, with a continuous scale for the reserve.
+        .init(insets: .init(top: 2.5, leading: 2.5, bottom: 2.5, trailing: 10.5), nubGap: 6, nubWidth: 4.5,
+              nubHeightFraction: 0.45, cornerRadius: 9, lineWidth: 5, holdLineWidth: 2.5)
     case .card:
         .init(insets: .init(top: 8, leading: 8, bottom: 8, trailing: 18), nubGap: 3, nubWidth: 5,
               nubHeightFraction: 0.3, cornerRadius: 16, lineWidth: 1.5, holdLineWidth: 2)
@@ -48,6 +52,7 @@ struct BatteryGaugeGeometry: Equatable {
     let nub: CGRect
     let cornerRadius: CGFloat
     let lineWidth: CGFloat
+    var innerRadius: CGFloat { max(0, cornerRadius - (inner.minX - body.minX)) }
     /// The charge, from the leading edge. nil when the charge is unknown.
     let fill: CGRect?
     /// The held reserve: a line inside the outline, shortened where the corners curve in.
@@ -58,7 +63,8 @@ struct BatteryGaugeGeometry: Equatable {
         let body = CGRect(x: metrics.insets.leading, y: metrics.insets.top,
                           width: max(0, size.width - metrics.insets.leading - metrics.insets.trailing),
                           height: max(0, size.height - metrics.insets.top - metrics.insets.bottom))
-        let inner = body.insetBy(dx: metrics.lineWidth, dy: metrics.lineWidth)
+        let inset = style == .setup ? metrics.lineWidth / 2 : metrics.lineWidth
+        let inner = body.insetBy(dx: inset, dy: inset)
         let nubHeight = body.height * metrics.nubHeightFraction
         self.body = body
         self.inner = inner
@@ -82,7 +88,7 @@ struct BatteryGaugeGeometry: Equatable {
             // line would poke past the outline (most visibly at a 100% hold).
             let cornerInset = Self.cornerInset(
                 lineX: lineX, in: inner,
-                radius: max(0, (metrics.cornerRadius ?? body.height * 0.32) - metrics.lineWidth))
+                radius: max(0, (metrics.cornerRadius ?? body.height * 0.32) - inset))
             let top = inner.minY + cornerInset
             let bottom = inner.maxY - cornerInset
             holdLine = CGRect(x: lineX - holdWidth / 2, y: top, width: holdWidth, height: bottom - top)
@@ -108,6 +114,8 @@ struct BatteryGaugeGeometry: Equatable {
 /// charge, and the held reserve in the accent color. Stale states drop the green
 /// (a stale green fill reads as fresh); final states draw fainter, without the hold.
 struct BatteryGaugeView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let style: BatteryGaugeStyle
     let charge: Double?
     let holdLevel: Int?
@@ -119,14 +127,15 @@ struct BatteryGaugeView: View {
             let gauge = BatteryGaugeGeometry(
                 style: style, size: proxy.size, charge: charge, holdLevel: isFinal ? nil : holdLevel)
             let faint = isFinal ? 0.6 : 1.0
-            let outline = Color.primary.opacity((style == .card ? 0.16 : 0.45) * faint)
+            let outline = style == .setup ? Color.batteryCharge(in: colorScheme)
+                : Color.primary.opacity((style == .card ? 0.16 : 0.45) * faint)
             ZStack(alignment: .topLeading) {
                 if let fill = gauge.fill, fill.width > 0 {
                     Path(fill)
                         .fill(fillStyle)
                         .clipShape(
                             Path(roundedRect: gauge.inner,
-                                 cornerRadius: max(0, gauge.cornerRadius - gauge.lineWidth), style: .continuous))
+                                 cornerRadius: gauge.innerRadius, style: .continuous))
                 }
                 Path(roundedRect: gauge.body, cornerRadius: gauge.cornerRadius, style: .continuous)
                     .stroke(outline, lineWidth: gauge.lineWidth)
@@ -134,11 +143,14 @@ struct BatteryGaugeView: View {
                     .fill(outline)
                 if let line = gauge.holdLine {
                     if style.dashedHoldLine {
-                        Path { path in
+                        let marker = Path { path in
                             path.move(to: CGPoint(x: line.midX, y: line.minY))
                             path.addLine(to: CGPoint(x: line.midX, y: line.maxY))
                         }
-                        .stroke(
+                        if style == .setup {
+                            marker.stroke(Color(.systemBackground), lineWidth: line.width + 2)
+                        }
+                        marker.stroke(
                             Color.emphasis,
                             style: StrokeStyle(lineWidth: line.width, dash: style == .card ? [5, 4] : [3, 2.5]))
                     } else {
@@ -158,8 +170,19 @@ struct BatteryGaugeView: View {
             return AnyShapeStyle(Color.secondary.opacity((style == .card ? 0.18 : 0.55) * fade))
         }
         let (start, end) = style == .card ? (0.06, 0.30) : (0.40, 0.70)
+        let green = Color.batteryCharge(in: colorScheme)
+        if style == .setup { return AnyShapeStyle(green) }
         return AnyShapeStyle(LinearGradient(
-            colors: [Color.green.opacity(start * fade), Color.green.opacity(end * fade)],
+            colors: [green.opacity(start * fade), green.opacity(end * fade)],
             startPoint: .leading, endPoint: .trailing))
+    }
+}
+
+extension Color {
+    static func batteryCharge(in scheme: ColorScheme) -> Color {
+        // Battery swatches from the web styleguide (#10b981 / #4ade80).
+        scheme == .dark
+            ? Color(red: 74 / 255, green: 222 / 255, blue: 128 / 255)
+            : Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255)
     }
 }
