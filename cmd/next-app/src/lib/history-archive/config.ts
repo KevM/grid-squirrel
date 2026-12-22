@@ -1,3 +1,4 @@
+import { archiveTarget, LOCAL_PREFIX } from './local-archive';
 import type { ArchiveObjectStore } from './object-store';
 import { R2ObjectStore } from './r2-object-store';
 
@@ -7,7 +8,7 @@ export function historyArchiveEnabled(): boolean {
 
 /** Key prefix inside the bucket; 'dev/' in Dev/beta. */
 export function archiveKeyPrefix(): string {
-  return process.env.HISTORY_ARCHIVE_KEY_PREFIX ?? '';
+  return archiveTarget() === 'local' ? LOCAL_PREFIX : process.env.HISTORY_ARCHIVE_KEY_PREFIX ?? '';
 }
 
 /** Comma-separated site ids to archive; null = all sites. */
@@ -46,6 +47,7 @@ export function backfillMaxDbBytes(): number {
   return (Number.isFinite(mb) && mb > 0 ? mb : DEFAULT_BACKFILL_MAX_DB_MB) * 1024 * 1024;
 }
 
+let localStore: ArchiveObjectStore | undefined;
 let cached: { key: string; store: ArchiveObjectStore } | null = null;
 
 /**
@@ -53,6 +55,9 @@ let cached: { key: string; store: ArchiveObjectStore } | null = null;
  * client and connection pool) is reused while the env stays the same.
  */
 export function objectStoreFromEnv(): ArchiveObjectStore | null {
+  const target = archiveTarget();
+  if (target === 'disabled') return null;
+  if (target === 'local') return localStore ??= new R2ObjectStore({ local: true });
   const accountId = process.env.R2_ACCOUNT_ID;
   const accessKeyId = process.env.R2_ACCESS_KEY_ID;
   const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;

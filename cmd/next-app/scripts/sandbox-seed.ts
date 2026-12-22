@@ -8,14 +8,12 @@
  *   npm run sandbox:seed -- --replace  # copy again, discarding sandbox changes to those sites
  *
  * DATABASE_URL (the local sandbox) and DEV_DATABASE_URL come from ~/.pwusage-sandbox/env.
- * Archive objects are read with the signed-in `wrangler` CLI.
+ * Archived days require a pre-staged local S3Mock copy. Never fetch from a remote bucket.
  */
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { R2ObjectStore } from '../src/lib/history-archive/r2-object-store';
 import { config } from 'dotenv';
 import { Pool, type PoolClient } from 'pg';
 import { resolveDatabaseConnection } from '../src/lib/db-ssl';
@@ -217,15 +215,15 @@ export async function seedSandbox(options: SeedOptions): Promise<SeedResult> {
     }
 }
 
-async function readWithWrangler(bucket: string, key: string): Promise<Buffer> {
-    const directory = await mkdtemp(path.join(tmpdir(), 'sandbox-seed-'));
-    try {
-        const file = path.join(directory, 'object');
-        await promisify(execFile)('wrangler', ['r2', 'object', 'get', `${bucket}/${key}`, '--remote', '--file', file]);
-        return await readFile(file);
-    } finally {
-        await rm(directory, { recursive: true, force: true });
+async function readLocalCopy(bucket: string, key: string): Promise<Buffer> {
+    const store = new R2ObjectStore({ local: true });
+    const staged = `seed/${bucket}/${key}`;
+    if (staged.split('/').some(part => !part || part === '.' || part === '..' || /[%\\]/.test(part))) {
+        throw new Error('Invalid staged archive path');
     }
+    const metadata = await store.head(staged);
+    if (!metadata) throw new Error('Missing local S3Mock seed object. Refusing to fetch from remote storage.');
+    return store.getRange(staged, 0, metadata.size);
 }
 
 async function main(): Promise<void> {
@@ -242,7 +240,7 @@ async function main(): Promise<void> {
     const target = new Pool({ connectionString: targetUrl, max: 2 });
     try {
         const result = await seedSandbox({
-            source, target, readObject: readWithWrangler, replace: process.argv.includes('--replace'),
+            source, target, readObject: readLocalCopy, replace: process.argv.includes('--replace'),
         });
         console.log(`Copied ${result.sites.length} site(s) from Dev.`);
         for (const [table, count] of Object.entries(result.rows)) if (count) console.log(`  ${table}: ${count}`);

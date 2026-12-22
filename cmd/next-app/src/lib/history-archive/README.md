@@ -3,6 +3,12 @@
 Moves settled day-record payloads (`EnergyDayArchive.payload`) from Postgres into Cloudflare R2.
 Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
 
+- `local-archive.ts` — `dev.sh` selects S3Mock only with a local database. Without
+  that explicit selection, loopback databases and development servers disable archive
+  storage. The sandbox never returns signed loopback URLs to a phone. Clients use
+  authenticated day requests instead. See [sandbox setup](../../../README.md#testing-on-a-device).
+  With S3Mock running, set `TEST_LOCAL_S3MOCK=1` for the disposable PostgreSQL
+  account deletion suite to verify erasure and sibling isolation.
 - `object-store.ts` — `ArchiveObjectStore` interface plus `ObjectExistsError` (conditional put hit an
   existing key) and `ArchiveReadError` (any R2 read failure or short read). No `copy`: copying is
   head + `getRange` + `put`. `put` takes an optional content type; `signedGetUrl` presigns one GET

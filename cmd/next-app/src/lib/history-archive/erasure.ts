@@ -1,3 +1,5 @@
+import { archiveBucket } from './local-archive';
+import { archiveKeyPrefix } from './config';
 import type { Pool, PoolClient } from 'pg';
 import { assertBucketMatchesDatabase, DEV_KEY_PREFIX, isDevDatabase } from './bucket-guard';
 import type { ArchiveObjectStore } from './object-store';
@@ -30,7 +32,7 @@ export async function recordErasure(client: PoolClient, sites: string[]) {
       ) ref
     ), '[]'::jsonb)
     FROM "Site" s WHERE s.id = ANY($1::text[])`,
-  [sites, process.env.R2_HISTORY_BUCKET || null, process.env.HISTORY_ARCHIVE_KEY_PREFIX ?? '']);
+  [sites, archiveBucket(), archiveKeyPrefix()]);
 }
 
 /** Transfer the trigger's work atomically so a second queue cannot bypass the attempt cap. */

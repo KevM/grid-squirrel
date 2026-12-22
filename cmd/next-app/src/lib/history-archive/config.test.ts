@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   archiveKeyPrefix,
   archiveSiteAllowlist,
@@ -10,6 +10,8 @@ import {
   yearRollupEnabled,
 } from './config';
 
+// Exercise hosted configuration without the test runner's loopback database.
+beforeEach(() => { vi.stubEnv('DATABASE_URL', undefined); });
 afterEach(() => vi.unstubAllEnvs());
 
 const R2 = {
@@ -23,7 +25,7 @@ describe('history-archive config', () => {
   it('objectStoreFromEnv is null when any R2 var is missing', () => {
     for (const missing of Object.keys(R2)) {
       for (const [k, v] of Object.entries(R2)) vi.stubEnv(k, k === missing ? '' : v);
-      expect(objectStoreFromEnv()).toBeNull();
+      expect(objectStoreFromEnv() === null).toBe(true);
     }
   });
 
@@ -35,13 +37,13 @@ describe('history-archive config', () => {
   it('objectStoreFromEnv reuses the store while the env is unchanged and rebuilds when it changes', () => {
     for (const [k, v] of Object.entries(R2)) vi.stubEnv(k, v);
     const first = objectStoreFromEnv();
-    expect(objectStoreFromEnv()).toBe(first);
+    expect(objectStoreFromEnv() === first).toBe(true);
     vi.stubEnv('R2_HISTORY_BUCKET', 'other');
     const second = objectStoreFromEnv();
-    expect(second).not.toBe(first);
+    expect(second === first).toBe(false);
     expect(second?.bucket).toBe('other');
     vi.stubEnv('R2_SECRET_ACCESS_KEY', 'rotated');
-    expect(objectStoreFromEnv()).not.toBe(second);
+    expect(objectStoreFromEnv() === second).toBe(false);
   });
 
   it("archiveSiteAllowlist parses '1, 2' to ['1','2'] and unset to null", () => {

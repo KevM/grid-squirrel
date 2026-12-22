@@ -42,7 +42,7 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 - `JWT_REFRESH_THRESHOLD_HOURS`: Refresh token if expiration is within this many hours (default: `24`).
 - `CRON_SECRET`: Per-environment bearer credential for requests from Supabase schedules. See [cron authorization](#cron-authorization).
 - `DATA_RETENTION_DAYS`: Number of days of raw energy data kept before it becomes eligible for archival (default: `365`). It controls archive/trim eligibility, not automatic deletion.
-- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_HISTORY_BUCKET`: Cloudflare R2 credentials and bucket (`pwusage-history-prod` in prod, `pwusage-history-dev` in Dev/beta) for the history archive. Without all four the archive cron does nothing.
+- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_HISTORY_BUCKET`: Cloudflare R2 credentials and bucket (`pwusage-history-prod` in prod, `pwusage-history-dev` in Dev/beta) for the history archive. Hosted archive jobs require all four. The local sandbox uses Docker S3Mock instead.
 - `HISTORY_ARCHIVE_ENABLED`: set to `true` to let the daily archive cron run (unset in Dev and beta, where the copied job is a no-op).
 - `HISTORY_ARCHIVE_KEY_PREFIX`: object key prefix inside the bucket (`dev/` in Dev/beta; empty in prod).
 - `HISTORY_ARCHIVE_SITE_IDS`: optional comma-separated site ids to restrict archiving to (default: all sites).
@@ -314,6 +314,17 @@ file.
 - `--xcode` sets Xcode to run on your phone (press Run). The first time, macOS asks whether your
   terminal may control Xcode; allow it.
 
+The sandbox starts Docker S3Mock on `127.0.0.1:19190` and waits for the
+`pwusage-history-local` bucket. Local history uses the `sandbox/` prefix. No R2
+settings are needed. If S3Mock stops, restart it from the repository root with
+`docker compose --env-file /dev/null -f compose.sandbox.yaml up -d s3mock`.
+There is no fallback to Cloudflare.
+
+Docker mounts the named volume `pwusage-sandbox-s3mock` at `/s3mockroot`.
+All worktrees using the shared sandbox share this volume. It survives container
+replacement and database resets. Database snapshots and restores do not include
+archive files. Removing the volume can break existing archive references.
+
 Scheduled jobs go nowhere in the sandbox. **A battery hold started there changes the real
 Powerwall and is not restored automatically.**
 
@@ -350,8 +361,10 @@ npm run sandbox:seed               # first copy
 npm run sandbox:seed -- --replace  # again, discarding sandbox changes to those sites
 ```
 
-It never touches the sandbox's sign-in, copies no one else's sites, and reads archived
-history with the signed-in `wrangler` CLI.
+The seed reads your sites from the hosted Dev database and preserves the local sign-in.
+For days stored externally, first stage an authorized copy in the local S3Mock bucket
+at `seed/<source-bucket>/<original-object-key>`. A missing copy stops the import.
+The seed command never downloads from R2.
 
 
 Solar Health and Savings replay tests use the same JSON fixtures as the native
