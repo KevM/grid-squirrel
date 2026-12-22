@@ -1,6 +1,6 @@
 # Email (Resend)
 
-Outbound email for sign-in codes, email change confirmations, passkey registration alerts, support access notices and occasional announcements. Code: `cmd/next-app/src/lib/email/`.
+Outbound email covers sign-in codes, email change confirmations, passkey registration alerts and occasional announcements. See `cmd/next-app/src/lib/email/`.
 
 ## Sender
 
@@ -97,8 +97,8 @@ warning, exhaustion, stale input and recovery with synthetic counts before relyi
 ### Capacity rehearsal and decision
 
 Run from the repository root with Node 24+ in a clean shell. No installation or app
-startup is needed. The VM runs sender configuration, sign-in, support grant and
-audit logic and delivery event handling with a fake SDK, database and logger. The forecast uses the app evaluator. The independent
+startup is needed. The VM tests sender configuration, sign-in and delivery events
+with a fake SDK and logger. The forecast uses the app evaluator. The independent
 sink is a drill fixture only. No provider, webhook signature, UI or real route is tested.
 
 ```sh
@@ -136,13 +136,6 @@ immediately with the correct UTC retry time. Inject a bounce after acceptance,
 confirm separate delivery failure and retain the acceptance count. Investigate
 delivery privately without repeated resends. Exercise a missed poll and both
 resets with the mail route unavailable.
-
-For [support access](../../cmd/next-app/src/lib/support-access/README.md),
-check the granting member as recipient and the support mailbox as Reply-To.
-Suppression, quota rejection, timeout and persistent throttling must block
-activation. An accepted notice can still bounce after activation. The delivery
-handler only logs the outcome. It cannot revoke access or prove receipt.
-A start email alone also cannot prove activation. Check current grants separately.
 
 **Owner checks remain open.** With separate approval confirm actual plan and
 burst limits, sender verification, SPF and DKIM results and DMARC alignment on

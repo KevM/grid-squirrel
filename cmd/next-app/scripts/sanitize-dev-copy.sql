@@ -46,6 +46,7 @@ BEGIN
             commands_denied_at = coalesce(commands_denied_at, now())
         FROM numbered WHERE m.site_id = numbered.site_id AND m.user_id = numbered.user_id;
     END IF;
+    -- Older backups can predate the removal of diagnostic grants.
     IF to_regclass('public."SupportAccessGrant"') IS NOT NULL THEN
         EXECUTE 'DELETE FROM public."SupportAccessGrant"';
     END IF;
