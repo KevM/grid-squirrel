@@ -9,6 +9,15 @@ struct BatteryHoldSheet: View {
     @Environment(\.reconnectTesla) private var reconnectTesla
     @Environment(BatteryHoldActivityCoordinator.self) private var liveActivities: BatteryHoldActivityCoordinator?
 
+    @State private var reading: BatteryReserveReading?
+    @State private var readingGeneration: Int?
+    @State private var checkingReserve = false
+    @State private var lookupID = UUID()
+
+    private var showingSetup: Bool {
+        coordinator.batteryHold.response != nil && coordinator.batteryHold.response?.hold == nil
+    }
+
     var body: some View {
         NavigationStack {
             TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -39,13 +48,16 @@ struct BatteryHoldSheet: View {
                                 onShowLiveActivity: { showLiveActivity(hold) }
                             )
                         } else {
+                            let charge = coordinator.batteryHoldCharge(at: context.date)
                             BatteryHoldSetupSection(
-                                stateOfCharge: coordinator.batteryHoldStateOfCharge(at: context.date),
+                                charge: charge,
+                                currentReserve: currentReserve(at: context.date),
+                                checkingReserve: checkingReserve,
                                 hasTariff: hasTariff,
                                 requiresReserveChoice: coordinator.batteryHold.requiresReserveChoice,
                                 canStart: BatteryHoldPresentation.canStart(
                                     state: coordinator.batteryHold,
-                                    stateOfCharge: coordinator.batteryHoldStateOfCharge(at: context.date),
+                                    stateOfCharge: charge?.percent,
                                     hasTariff: hasTariff, at: context.date
                                 ),
                                 onStart: start
@@ -89,11 +101,35 @@ struct BatteryHoldSheet: View {
                     Button("Done", action: close).disabled(coordinator.batteryHold.isSubmitting)
                 }
             }
-            .refreshable { await refreshData() }
+            .refreshable {
+                let wasShowingSetup = showingSetup
+                await refreshData()
+                if wasShowingSetup && showingSetup { lookupID = UUID() }
+            }
+            .task(id: showingSetup ? lookupID : nil) { await checkReserve() }
             .task(id: scenePhase) { await refreshWhileActive() }
             .onChange(of: coordinator.selectedSiteID) { _, _ in dismiss() }
         }
         .interactiveDismissDisabled(coordinator.batteryHold.isSubmitting)
+    }
+
+    private func currentReserve(at date: Date) -> Int? {
+        guard readingGeneration == coordinator.siteGeneration, coordinator.canRequestAccountData,
+              site.id == coordinator.selectedSiteID, coordinator.batteryHold.statusIsCurrent(at: date)
+        else { return nil }
+        return reading?.currentReserve(for: site.id, at: date)
+    }
+
+    private func checkReserve() async {
+        reading = nil
+        checkingReserve = showingSetup
+        guard showingSetup else { return }
+        let generation = coordinator.siteGeneration
+        let result = await coordinator.readSetupReserve(siteID: site.id)
+        guard !Task.isCancelled else { return }
+        readingGeneration = generation
+        reading = result
+        checkingReserve = false
     }
 
     private func needsRetry(at now: Date) -> Bool {

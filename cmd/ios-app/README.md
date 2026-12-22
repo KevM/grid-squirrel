@@ -207,8 +207,8 @@ The tariff sheet reads saved seasons, periods, rates, and current activity with 
 The battery button beside the Load Timing gear opens a native sheet using the
 existing `GET` and `POST /api/site/[id]/battery-hold` endpoint and authenticated
 cookie transport. Hold status refreshes once per minute while Load Timing or the
-sheet is visible, and on foregrounding. GET reads saved state and does not call
-Tesla. Only explicit hold/stop commands invoke Tesla controls. The toolbar uses
+sheet is visible, and on foregrounding. This status GET only reads saved state.
+Only explicit hold/stop commands invoke Tesla controls. The toolbar uses
 an unaccented battery glyph while idle, and an accented battery with the
 confirmed hold reserve while active (not live battery charge). The accessibility label identifies the
 Battery Hold controls and their state; failed or stale refreshes disable controls
@@ -234,6 +234,12 @@ The permanent refresh button has been removed. Missing charge data is refreshed
 on sheet entry before starting a hold. Try Again appears when charge or hold
 status needs recovery; pull-to-refresh remains available. Stopping a hold does
 not require charge data and explicitly confirms resetting the original reserve.
+
+Setup dates the charge reading and marks the proposed temporary reserve with the Live Activity
+gauge’s dashed line. Opening idle setup or pulling to refresh separately requests
+`GET /api/site/[id]/battery-hold/reserve` once using the signed-in member’s Tesla mapping.
+That preview expires after two minutes. Older servers or failed reads show an unavailable reserve.
+The server recalculates the target from live charge and saves the original reserve at start.
 
 Starting a hold validates Tesla's current backup reserve before sending any
 command. During the first minute after stopping a prior hold, a reading

@@ -2,7 +2,9 @@ import PWUsageCore
 import SwiftUI
 
 struct BatteryHoldSetupSection: View {
-    let stateOfCharge: Double?
+    let charge: BatteryHoldCharge?
+    let currentReserve: Int?
+    let checkingReserve: Bool
     let hasTariff: Bool
     let requiresReserveChoice: Bool
     let canStart: Bool
@@ -11,16 +13,18 @@ struct BatteryHoldSetupSection: View {
     @State private var hours = 4
     @State private var reserve = 100
 
-    private var plan: BatteryHoldReservePlan? { stateOfCharge.flatMap(BatteryHoldReservePlan.make) }
-    private var showsChoice: Bool { requiresReserveChoice || plan?.requiresChoice == true }
-    private var target: Int { showsChoice ? reserve : (plan?.target ?? 0) }
+    private var preview: BatteryHoldSetupPreview? {
+        guard let charge else { return nil }
+        return BatteryHoldSetupPreview(charge: charge, requiresChoice: requiresReserveChoice, selection: reserve)
+    }
 
     var body: some View {
         Section("Turn On Battery Saver") {
-            if let stateOfCharge, let plan {
-                LabeledContent("Battery charge", value: "\(Int(stateOfCharge.rounded(.down)))%")
-                if showsChoice {
-                    Picker("Backup reserve", selection: $reserve) {
+            BatteryHoldReserveSummary(preview: preview, currentReserve: currentReserve,
+                                      checkingReserve: checkingReserve)
+            if let preview {
+                if preview.showsChoice {
+                    Picker("Temporary reserve", selection: $reserve) {
                         Text("80%").tag(80)
                         Text("100%").tag(100)
                     }
@@ -29,12 +33,9 @@ struct BatteryHoldSetupSection: View {
                     Text("80% lets your Powerwall power your home down to 80%, then saves the rest. "
                         + "100% keeps it from discharging at all.")
                         .font(.subheadline).foregroundStyle(.secondary)
-                } else {
-                    LabeledContent("Backup reserve", value: BatteryHoldPresentation.reserveText(plan.target))
-                    if plan.target == 80 && stateOfCharge > 80 {
-                        Text("Your Powerwall can discharge to 80% before Battery Saver keeps the rest.")
-                            .foregroundStyle(.secondary)
-                    }
+                } else if preview.target == 80 && preview.charge.percent > 80 {
+                    Text("Your Powerwall can discharge to 80% before Battery Saver keeps the rest.")
+                        .foregroundStyle(.secondary)
                 }
                 Picker("Duration", selection: $mode) {
                     Text("Auto-detect").tag(BatteryHoldMode.auto)
@@ -61,10 +62,12 @@ struct BatteryHoldSetupSection: View {
                     Text("Stays on for the full duration, even if the job finishes early.")
                         .foregroundStyle(.secondary)
                 }
-                Button("Turn On at \(BatteryHoldPresentation.reserveText(target))",
-                       systemImage: "battery.100percent", action: confirm)
-                    .disabled(!canStart)
-                    .accessibilityInputLabels(["Turn on Battery Saver", "Battery Saver"])
+                Button("Turn On at \(BatteryHoldPresentation.reserveText(preview.target))",
+                       systemImage: "battery.100percent", action: {
+                           onStart(.init(mode: mode, durationHours: hours, reserveChoice: preview.reserveChoice))
+                       })
+                       .disabled(!canStart)
+                       .accessibilityInputLabels(["Turn on Battery Saver", "Battery Saver"])
             } else {
                 Text("A recent battery charge reading is needed to turn on Battery Saver. Try again to update it.")
                     .foregroundStyle(.secondary)
@@ -75,9 +78,5 @@ struct BatteryHoldSetupSection: View {
             }
         }
         .disabled(!canStart)
-    }
-
-    private func confirm() {
-        onStart(.init(mode: mode, durationHours: hours, reserveChoice: showsChoice ? reserve : nil))
     }
 }
