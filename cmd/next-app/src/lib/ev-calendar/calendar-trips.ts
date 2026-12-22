@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Parser } from 'htmlparser2';
 import type { Temporal } from '@js-temporal/polyfill';
 import type { ResolvedCarDrivingSettings } from '../smart-shift-jobs';
 import type { EventInstance } from './ics-recurrence';
@@ -91,20 +92,34 @@ export function eventUidHash(subscriptionId: string, uid: string, recurrenceKey:
 
 const TAG = /(?:^|[\s(,;:])#([a-z0-9_-]{1,32})(?![a-z0-9_-])/gi;
 
-// Rich-text notes can contain CSS colors that look like car tags. Keep text between
-// elements, including a tag immediately following the opening markup.
+const NOTE_BREAKS = new Set([
+    'address', 'article', 'aside', 'blockquote', 'br', 'dd', 'div', 'dl', 'dt', 'footer',
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'ol', 'p', 'pre',
+    'section', 'table', 'td', 'th', 'tr', 'ul',
+]);
+const NON_TEXT = new Set(['head', 'script', 'style', 'template']);
+
+// Inline formatting can split a tag, word or URL. Join text exactly across inline
+// elements and separate blocks, without reading comments, attributes or CSS as tags.
 function calendarNoteText(description: string): string {
-    if (!description.includes('<')) return description;
+    if (!description.includes('<') && !description.includes('&')) return description;
     const parts: string[] = [];
-    let start = 0;
-    let inStyle = false;
-    for (const match of description.matchAll(/<(\/?)([a-z][\w:-]*)(?:\s[^<>]*)?\/?>/gi)) {
-        if (!inStyle) parts.push(description.slice(start, match.index));
-        if (match[2].toLowerCase() === 'style') inStyle = !match[1];
-        start = match.index + match[0].length;
-    }
-    if (!inStyle) parts.push(description.slice(start));
-    return parts.join(' ');
+    let hiddenDepth = 0;
+    const parser = new Parser({
+        onopentagname(name) {
+            if (NON_TEXT.has(name)) hiddenDepth++;
+            if (!hiddenDepth && NOTE_BREAKS.has(name)) parts.push(' ');
+        },
+        onclosetag(name) {
+            if (NON_TEXT.has(name)) hiddenDepth--;
+            if (!hiddenDepth && NOTE_BREAKS.has(name)) parts.push(' ');
+        },
+        ontext(text) {
+            if (!hiddenDepth) parts.push(text);
+        },
+    });
+    parser.end(description);
+    return parts.join('');
 }
 
 /** Lowercase `#tag` tokens (without `#`) from any of the texts, in first-seen order. */

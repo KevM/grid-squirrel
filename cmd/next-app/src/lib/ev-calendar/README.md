@@ -41,7 +41,8 @@ injected dependencies:
    locations (meeting links, phone numbers, "Online", "WFH", …), `TRANSP:TRANSPARENT`, declined
    events, all-day and cancelled events, and ignored places. `#tags` in `SUMMARY`/`DESCRIPTION`
    pick every matching car. Events with tags that match no car are skipped.
-   Ignore HTML formatting and style blocks in notes. Numeric references such as
+   Parse rich-text notes with `htmlparser2` so inline formatting preserves word boundaries
+   and comments, attributes and styles cannot supply car tags. Numeric references such as
    `Room #204` count as tags only when configured on a car.
    Untagged events go to the car marked `isDefaultCalendarCar` (or the
    only EV job) unless the calendar is tagged-only. Starter cars are explicit defaults. Adding a

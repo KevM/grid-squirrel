@@ -128,6 +128,24 @@ describe('attributeTrips', () => {
         expect(result.trips.map(trip => trip.vehicleJobId)).toEqual(['default']);
     });
 
+    it.each([
+        ['https://example.org/<b>#anchor</b>', ['default']],
+        ['C<b>#sharp</b>', ['default']],
+        ['<!-- #bolt -->Office', ['default']],
+        ['<b>#m3</b>0', []],
+        ['<b>#m</b>3', ['other']],
+        ['Office<br>#m3', ['other']],
+        ['<p>Office</p><p>#bolt</p>', []],
+        ['Office&nbsp;#m3', ['other']],
+    ])('matches tags in the visible text of %s', (description, expected) => {
+        const cars = [
+            car('default', { isDefaultCalendarCar: true }),
+            car('other', { calendarTags: ['m3'] }),
+        ];
+        const result = attributeTrips([instance({ description })], options(cars));
+        expect(result.trips.map(trip => trip.vehicleJobId)).toEqual(expected);
+    });
+
     it('reads visible tags in formatted notes alongside title tags', () => {
         const cars = [car('default'), car('other', { calendarTags: ['m3'] })];
         const result = attributeTrips([
