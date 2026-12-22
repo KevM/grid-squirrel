@@ -1,3 +1,4 @@
+import { archiveTarget, LOCAL_BUCKET, LOCAL_PREFIX } from './local-archive';
 import type { Pool } from 'pg';
 import type { ArchiveObjectStore } from './object-store';
 
@@ -29,6 +30,12 @@ export async function assertBucketMatchesDatabase(
   prefix: string,
   env: Record<string, string | undefined> = process.env,
 ): Promise<void> {
+  if (archiveTarget(env) === 'local' || objects.bucket === LOCAL_BUCKET) {
+    if (archiveTarget(env) !== 'local' || objects.bucket !== LOCAL_BUCKET || prefix !== LOCAL_PREFIX) {
+      throw new Error('Refusing mismatched sandbox archive scope');
+    }
+    return;
+  }
   const devBucket = env.R2_DEV_BUCKET || DEFAULT_DEV_BUCKET;
   if (await isDevDatabase(pool)) {
     const prodBucket = env.R2_PROD_BUCKET || DEFAULT_PROD_BUCKET;

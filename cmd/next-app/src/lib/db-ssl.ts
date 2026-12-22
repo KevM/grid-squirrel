@@ -49,7 +49,7 @@ function isSslParam(name: string): boolean {
   return name.startsWith('ssl') || name === 'uselibpqcompat';
 }
 
-function isLocal(connectionString: string): boolean {
+export function isLocalDatabase(connectionString: string): boolean {
   try {
     const url = new URL(connectionString);
     // pg lets a `host` query parameter override the URL's hostname. It may be a Unix
@@ -94,7 +94,7 @@ function resolveCa(env: DatabaseSslEnv): string {
  * against a pinned CA; there is no unverified fallback.
  */
 export function resolveDatabaseConnection(connectionString: string, env: DatabaseSslEnv = process.env): DatabaseConnection {
-  if (isLocal(connectionString)) return { connectionString, ssl: undefined };
+  if (isLocalDatabase(connectionString)) return { connectionString, ssl: undefined };
   return {
     connectionString: stripSslParams(connectionString),
     ssl: { rejectUnauthorized: true, ca: resolveCa(env) },

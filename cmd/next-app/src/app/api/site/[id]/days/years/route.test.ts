@@ -49,6 +49,14 @@ describe('GET /api/site/[id]/days/years', () => {
         expect(filesMock).not.toHaveBeenCalled();
     });
 
+    it('keeps sandbox clients on day reads instead of issuing loopback URLs', async () => {
+        storeMock.mockReturnValue(new MemoryObjectStore('pwusage-history-local'));
+        const response = await get();
+        expect(response.status).toBe(200);
+        expect((await response.json()).years.length).toBe(0);
+        expect(filesMock).not.toHaveBeenCalled();
+    });
+
     it("lists only this site's current files in this environment's bucket, each with a five-minute signed link", async () => {
         const res = await get();
         expect(res.status).toBe(200);
