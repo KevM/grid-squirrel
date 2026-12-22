@@ -235,6 +235,11 @@ on sheet entry before starting a hold. Try Again appears when charge or hold
 status needs recovery; pull-to-refresh remains available. Stopping a hold does
 not require charge data and explicitly confirms resetting the original reserve.
 
+Setup dates the charge reading and marks the proposed temporary reserve with the Live Activity
+gauge’s dashed line. The idle status has no current reserve. The tariff snapshot comes from saved
+site metadata and can default to zero, so setup shows the current reserve as unavailable.
+The server recalculates the target from live charge and saves the original reserve at start.
+
 Starting a hold validates Tesla's current backup reserve before sending any
 command. During the first minute after stopping a prior hold, a reading
 that still matches that prior hold's target is treated as pending synchronization

@@ -101,13 +101,17 @@ extension DashboardCoordinator {
     }
 
     func batteryHoldStateOfCharge(at date: Date) -> Double? {
+        batteryHoldCharge(at: date)?.percent
+    }
+
+    func batteryHoldCharge(at date: Date) -> BatteryHoldCharge? {
         if let response = power.response, response.siteID == selectedSiteID, !power.isUnavailable {
-            return MobileLivePowerResponse.validatedStateOfCharge(
+            return BatteryHoldCharge(
                 response.stateOfCharge, takenAt: response.sources.stateOfChargeAt, now: date
             )
         }
-        guard !today.isUnavailable else { return nil }
-        return todaySummary?.batteryStateOfCharge(at: date)
+        guard !today.isUnavailable, let summary = todaySummary else { return nil }
+        return BatteryHoldCharge(summary.latestBatterySoc, takenAt: summary.latestBatterySocAt, now: date)
     }
 
     func handleBatteryHoldError(_ error: any Error) {
@@ -142,5 +146,18 @@ extension DashboardCoordinator {
             batteryHold.isCurrent = false
             batteryHold.failure = .unavailable
         }
+    }
+}
+
+struct BatteryHoldCharge {
+    let percent: Double
+    let takenAt: Date
+
+    init?(_ reported: Double?, takenAt: Date?, now: Date) {
+        guard let takenAt, let percent = MobileLivePowerResponse.validatedStateOfCharge(
+            reported, takenAt: takenAt, now: now
+        ) else { return nil }
+        self.percent = percent
+        self.takenAt = takenAt
     }
 }

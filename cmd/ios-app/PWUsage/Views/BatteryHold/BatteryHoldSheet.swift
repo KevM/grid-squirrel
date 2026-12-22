@@ -39,13 +39,14 @@ struct BatteryHoldSheet: View {
                                 onShowLiveActivity: { showLiveActivity(hold) }
                             )
                         } else {
+                            let charge = coordinator.batteryHoldCharge(at: context.date)
                             BatteryHoldSetupSection(
-                                stateOfCharge: coordinator.batteryHoldStateOfCharge(at: context.date),
+                                charge: charge,
                                 hasTariff: hasTariff,
                                 requiresReserveChoice: coordinator.batteryHold.requiresReserveChoice,
                                 canStart: BatteryHoldPresentation.canStart(
                                     state: coordinator.batteryHold,
-                                    stateOfCharge: coordinator.batteryHoldStateOfCharge(at: context.date),
+                                    stateOfCharge: charge?.percent,
                                     hasTariff: hasTariff, at: context.date
                                 ),
                                 onStart: start
