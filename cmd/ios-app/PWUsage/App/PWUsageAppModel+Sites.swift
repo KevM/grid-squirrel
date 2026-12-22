@@ -135,8 +135,11 @@ extension PWUsageAppModel {
             coordinator?.scenePhaseChanged(isActive: sceneIsActive)
         }
         screenState = .signedIn
-        // A successful response can finish installing after the network drops.
-        if networkPathAvailable == false { enterOfflineMode() }
+        // A successful check outweighs an older path hint (for example, an on-demand VPN).
+        // A loss during this check can still make its response stale.
+        if networkPathAvailable == false, pathLossGeneration == siteInstallGeneration {
+            enterOfflineMode()
+        }
         resolveBatteryHoldNavigation()
         resolveSmartShiftNavigation()
         updateSiteHistory()

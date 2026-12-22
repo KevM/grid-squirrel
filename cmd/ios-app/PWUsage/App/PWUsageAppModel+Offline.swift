@@ -42,6 +42,7 @@ extension PWUsageAppModel {
     func networkPathChanged(available: Bool) {
         let previous = networkPathAvailable
         networkPathAvailable = available
+        if previous != available, !available { pathLossGeneration = siteInstallGeneration }
         guard previous != available, !isDemo, screenState == .signedIn, !isSigningOut else { return }
         guard available else {
             enterOfflineMode()

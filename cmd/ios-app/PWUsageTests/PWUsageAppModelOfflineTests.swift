@@ -4,6 +4,27 @@ import PWUsageCore
 import Testing
 
 extension PWUsageAppModelTests {
+    @Test("A stale path cannot defeat verification, but a newer loss suspends the result")
+    func networkLossOrdering() async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeModel(api: api, userDefaults: makeDefaults())
+        model.networkPathChanged(available: false)
+        await model.bootstrap()
+        let dashboard = try #require(model.coordinator)
+        #expect(model.sessionVerified)
+        #expect(dashboard.canRequestAccountData)
+        model.networkPathChanged(available: true)
+        api.holdSites = true
+        let count = api.siteFetchCount
+        let reload = Task { await model.reloadSitesAfterSignIn() }
+        try await waitUntil { api.siteFetchCount > count }
+        model.networkPathChanged(available: false)
+        api.resumeSites()
+        await reload.value
+        #expect(!model.sessionVerified)
+        #expect(!dashboard.canRequestAccountData)
+    }
+
     @Test("Network loss shows saved readings until a fresh site check succeeds without restarting")
     func networkPathRechecksAccess() async throws {
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])
