@@ -43,19 +43,26 @@ struct UtilityPickerView: View {
     private var resultsSection: some View {
         Section {
             resultRows
+        } header: {
+            if case .results = model.searchState {
+                Text("Utilities")
+            }
         } footer: {
             if hasSearched {
                 Button {
                     Task { await model.skip() }
                 } label: {
                     Text("My Utility Is Not Listed")
-                        .font(.subheadline)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        .font(.subheadline.weight(.medium))
+                        .multilineTextAlignment(.center)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.bordered)
+                .controlSize(.large)
             } else {
-                Text("We use OpenEI rates to estimate bills. Only the utility name is sent, never your location.")
+                Text("""
+                We use [public utility rates](https://apps.openei.org/USURDB/) to estimate bills. \
+                Only the utility name is sent, never your location.
+                """)
             }
         }
     }

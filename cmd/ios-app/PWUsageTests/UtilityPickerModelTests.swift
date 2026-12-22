@@ -86,6 +86,23 @@ struct UtilityPickerModelTests {
         #expect(stub.searched == ["abc"])
     }
 
+    @Test("Refining a search keeps the current rows through debounce and until the response arrives")
+    func refiningSearchKeepsResultsVisible() async throws {
+        let stub = UtilityStub()
+        stub.immediate["pa"] = ["Pacific Power", "Park Electric"]
+        let model = stub.model()
+        model.query = "pa"
+        try await eventually { model.searchState == .results(["Pacific Power", "Park Electric"]) }
+
+        let previous = model.searchState
+        model.query = "pac"
+        #expect(model.searchState == previous)
+        try await eventually { stub.pending["pac"] != nil }
+        #expect(model.searchState == previous)
+        stub.pending["pac"]?.resume(returning: ["Pacific Power"])
+        try await eventually { model.searchState == .results(["Pacific Power"]) }
+    }
+
     @Test("A slower earlier query never overwrites a newer result")
     func staleSearchIsIgnored() async throws {
         let stub = UtilityStub()

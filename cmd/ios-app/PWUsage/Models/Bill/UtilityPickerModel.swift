@@ -65,10 +65,14 @@ final class UtilityPickerModel {
 
     /// Drops any in-flight or pending search, so a late answer cannot land after the sheet goes away.
     func cancelSearch() {
+        invalidateSearch()
+        searchState = .idle
+    }
+
+    private func invalidateSearch() {
         searchGeneration += 1
         searchTask?.cancel()
         searchTask = nil
-        searchState = .idle
     }
 
     /// Server names in their order, without repeats, so each row has a distinct identity.
@@ -78,10 +82,14 @@ final class UtilityPickerModel {
     }
 
     private func scheduleSearch() {
-        cancelSearch()
-        let generation = searchGeneration
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard term.count >= Self.minimumQueryLength else { return }
+        guard term.count >= Self.minimumQueryLength else {
+            cancelSearch()
+            return
+        }
+        // Keep the last response visible through debounce and loading so the list stays in place.
+        invalidateSearch()
+        let generation = searchGeneration
         searchTask = Task {
             do {
                 try await Task.sleep(for: debounce)
