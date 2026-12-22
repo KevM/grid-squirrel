@@ -98,6 +98,7 @@ const NOTE_BREAKS = new Set([
     'section', 'table', 'td', 'th', 'tr', 'ul',
 ]);
 const NON_TEXT = new Set(['head', 'script', 'style', 'template']);
+const DISPLAY_NONE = /(?:^|;)\s*display\s*:\s*none\s*(?:!\s*important\s*)?(?:;|$)/i;
 
 // Inline formatting can split a tag, word or URL. Join text exactly across inline
 // elements and separate blocks, without reading comments, attributes or CSS as tags.
@@ -106,13 +107,17 @@ function calendarNoteText(description: string): string {
     const parts: string[] = [];
     let hiddenDepth = 0;
     const parser = new Parser({
-        onopentagname(name) {
-            if (NON_TEXT.has(name)) hiddenDepth++;
-            if (!hiddenDepth && NOTE_BREAKS.has(name)) parts.push(' ');
+        onopentag(name, attributes) {
+            if (hiddenDepth || NON_TEXT.has(name) || Object.hasOwn(attributes, 'hidden')
+                || DISPLAY_NONE.test(attributes.style ?? '')) {
+                hiddenDepth++;
+            } else if (NOTE_BREAKS.has(name)) {
+                parts.push(' ');
+            }
         },
         onclosetag(name) {
-            if (NON_TEXT.has(name)) hiddenDepth--;
-            if (!hiddenDepth && NOTE_BREAKS.has(name)) parts.push(' ');
+            if (hiddenDepth) hiddenDepth--;
+            else if (NOTE_BREAKS.has(name)) parts.push(' ');
         },
         ontext(text) {
             if (!hiddenDepth) parts.push(text);
