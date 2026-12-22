@@ -11,6 +11,8 @@ private final class UtilityStub {
     private(set) var skipCount = 0
     var immediate: [String: [String]] = [:]
     var pending: [String: CheckedContinuation<[String], any Error>] = [:]
+    var saveGate: CheckedContinuation<Void, Never>?
+    var holdSave = false
     var setFailure: (any Error)?
 
     func search(_ term: String) async throws -> [String] {
@@ -20,11 +22,13 @@ private final class UtilityStub {
     }
 
     func setUtility(_ name: String) async throws {
+        if holdSave { await withCheckedContinuation { saveGate = $0 } }
         if let setFailure { throw setFailure }
         selected.append(name)
     }
 
     func skipUtility() async throws {
+        if holdSave { await withCheckedContinuation { saveGate = $0 } }
         if let setFailure { throw setFailure }
         skipCount += 1
     }
@@ -205,6 +209,59 @@ struct UtilityPickerModelTests {
         holdGate?.resume()
         await saving.value
         #expect(model.isDone)
+    }
+
+    @Test("A refined search cannot remove the selected row during confirmation")
+    func retainedRowStaysChecked() async throws {
+        let stub = UtilityStub()
+        let model = try await pendingRefinement(stub)
+        var confirmation: CheckedContinuation<Void, Never>?
+        model.sleep = { _ in await withCheckedContinuation { confirmation = $0 } }
+        let save = Task { await model.select("Park Electric") }
+        try await eventually { confirmation != nil }
+        defer { confirmation?.resume() }
+        stub.pending["pac"]?.resume(returning: ["Pacific Power"])
+        try await staysTrue {
+            model.choice == .saved("Park Electric") && model.searchState == .results(["Park Electric"])
+        }
+        confirmation?.resume()
+        confirmation = nil
+        await save.value
+        #expect(model.isDone)
+    }
+
+    @Test("A failed selection or skip reveals the refined results received while saving", arguments: [true, false])
+    func failedSaveShowsRefinement(skip: Bool) async throws {
+        let stub = UtilityStub()
+        stub.holdSave = true
+        stub.setFailure = StubFailure()
+        let model = try await pendingRefinement(stub)
+        let save = Task {
+            if skip {
+                await model.skip()
+            } else {
+                await model.select("Park Electric")
+            }
+        }
+        try await eventually { stub.saveGate != nil }
+        defer { stub.saveGate?.resume() }
+        stub.pending["pac"]?.resume(returning: ["Pacific Power"])
+        try await staysTrue { model.searchState == .results(["Park Electric"]) }
+        stub.saveGate?.resume()
+        stub.saveGate = nil
+        await save.value
+        try await eventually { model.searchState == .results(["Pacific Power"]) }
+        #expect(model.errorMessage != nil)
+    }
+
+    private func pendingRefinement(_ stub: UtilityStub) async throws -> UtilityPickerModel {
+        stub.immediate["pa"] = ["Park Electric"]
+        let model = stub.model()
+        model.query = "pa"
+        try await eventually { model.searchState == .results(["Park Electric"]) }
+        model.query = "pac"
+        try await eventually { stub.pending["pac"] != nil }
+        return model
     }
 
     @Test("Not listed skips the utility and finishes")

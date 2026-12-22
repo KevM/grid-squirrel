@@ -25,7 +25,11 @@ final class UtilityPickerModel {
         }
     }
 
-    private(set) var searchState: SearchState = .idle
+    // Keep the list steady during selection or skip while newer answers arrive behind it.
+    private var selectionSnapshot: SearchState?
+    private var latestSearch: SearchState = .idle
+    var searchState: SearchState { selectionSnapshot ?? latestSearch }
+
     /// The utility being saved or just saved; nil while nothing is chosen.
     private(set) var choice: PickerChoice?
     private(set) var isSaving = false
@@ -66,7 +70,7 @@ final class UtilityPickerModel {
     /// Drops any in-flight or pending search, so a late answer cannot land after the sheet goes away.
     func cancelSearch() {
         invalidateSearch()
-        searchState = .idle
+        latestSearch = .idle
     }
 
     private func invalidateSearch() {
@@ -96,10 +100,10 @@ final class UtilityPickerModel {
                 let found = try await searchUtilities(term)
                 guard generation == searchGeneration else { return }
                 let names = Self.uniqueNames(found)
-                searchState = names.isEmpty ? .empty(query: term) : .results(names)
+                latestSearch = names.isEmpty ? .empty(query: term) : .results(names)
             } catch {
                 guard generation == searchGeneration, !(error is CancellationError) else { return }
-                searchState = .failed
+                latestSearch = .failed
             }
         }
     }
@@ -109,6 +113,7 @@ final class UtilityPickerModel {
         guard !isSaving else { return }
         isSaving = true
         errorMessage = nil
+        selectionSnapshot = latestSearch
         choice = name.map(PickerChoice.saving)
         defer { isSaving = false }
         do {
@@ -119,6 +124,7 @@ final class UtilityPickerModel {
             }
             isDone = true
         } catch {
+            selectionSnapshot = nil
             choice = nil
             errorMessage = Self.saveFailureMessage
         }

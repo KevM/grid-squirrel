@@ -23,7 +23,7 @@ struct UtilityPickerView: View {
             .allowsHitTesting(!model.isSaving)
             .navigationTitle("Your Utility")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $model.query, prompt: "Search utilities")
+            .searchable(text: $model.query, placement: searchPlacement, prompt: "Search utilities")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -38,6 +38,13 @@ struct UtilityPickerView: View {
             .onDisappear { model.cancelSearch() }
         }
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+    }
+
+    private var searchPlacement: SearchFieldPlacement {
+        if #available(iOS 26, *) {
+            return .automatic
+        }
+        return .navigationBarDrawer(displayMode: .always)
     }
 
     private var resultsSection: some View {
