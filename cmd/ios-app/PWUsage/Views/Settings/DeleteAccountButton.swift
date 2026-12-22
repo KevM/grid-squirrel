@@ -16,7 +16,7 @@ struct DeleteAccountButton: View {
         }
         .accessibilityIdentifier("account.delete")
         .accessibilityHint("Asks before opening the account deletion page in your browser")
-        .confirmationDialog("Review account deletion?", isPresented: $reviewingDeletion, titleVisibility: .visible) {
+        .alert("Review account deletion?", isPresented: $reviewingDeletion) {
             Button("Continue in browser") {
                 guard let url = AccountSettingsPresentation.deletionURL(
                     isDemo: model.isDemo, apiOrigin: model.apiOrigin
