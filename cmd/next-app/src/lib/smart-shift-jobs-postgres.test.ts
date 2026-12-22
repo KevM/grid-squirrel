@@ -56,16 +56,13 @@ describe.skipIf(!safeSocket)('SiteLoadProfile (isolated PostgreSQL)', () => {
         expect(grantees.has('authenticated')).toBe(false);
     });
 
-    it('seeds 6 starter jobs once and never re-seeds after deleting all jobs', async () => {
+    it('seeds three starter jobs once and never re-seeds after deleting all jobs', async () => {
         const first = await repo.listOrSeed('s1');
-        expect(first).toHaveLength(6);
+        expect(first).toHaveLength(3);
         expect(first.map(j => j.id)).toEqual([
             'car',
-            'dishwasher',
-            'washer',
-            'dryer',
             'washer-dryer-combo',
-            'custom-example',
+            'dishwasher',
         ]);
         expect(first[0].carSettings?.isDefaultCalendarCar).toBe(true);
         expect(first[0].isSelected).toBe(true);
@@ -77,6 +74,18 @@ describe.skipIf(!safeSocket)('SiteLoadProfile (isolated PostgreSQL)', () => {
 
         const afterDelete = await repo.listOrSeed('s1');
         expect(afterDelete).toEqual([]);
+    });
+
+    it('preserves an edited former starter job without adding new defaults', async () => {
+        await pool.query(`
+            UPDATE "Site" SET load_profiles_seeded_at = now() WHERE id = 's1';
+            INSERT INTO "SiteLoadProfile" (site_id, id, name, kind, energy_kwh, duration_hours, is_selected)
+            VALUES ('s1', 'dryer', 'Dry towels', 'appliance', 4, 1, true)
+        `);
+
+        expect(await repo.listOrSeed('s1')).toMatchObject([
+            { id: 'dryer', name: 'Dry towels', energyKwh: 4, isSelected: true },
+        ]);
     });
 
     it('reads already-seeded jobs without waiting on a Site row lock', async () => {
@@ -171,8 +180,8 @@ describe.skipIf(!safeSocket)('SiteLoadProfile (isolated PostgreSQL)', () => {
     it('cascades deletes when Site is deleted and updates selected/lastEv on delete', async () => {
         await repo.listOrSeed('s1');
         const remaining = await repo.delete('s1', 'car');
-        expect(remaining).toHaveLength(5);
-        expect(remaining[0].id).toBe('dishwasher');
+        expect(remaining).toHaveLength(2);
+        expect(remaining[0].id).toBe('washer-dryer-combo');
         expect(remaining[0].isSelected).toBe(true);
 
         await pool.query(`DELETE FROM "Site" WHERE id = 's1'`);
