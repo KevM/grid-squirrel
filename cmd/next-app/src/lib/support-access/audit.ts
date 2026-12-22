@@ -43,7 +43,7 @@ async function persist(event: SupportAccessEvent) {
             SELECT email FROM recipient CROSS JOIN attempt`, values);
         const to = result.rows[0]?.email;
         if (!to) throw new Error();
-        const text = `Grid Squirrel support began read-only access to your home at ${occurredAt.toUTCString()}. Access lasts up to 24 hours. You can review support access history in Account. If you didn’t approve this, contact ${SUPPORT_EMAIL} right away.`;
+        const text = `Grid Squirrel support began read-only access to your home at ${occurredAt.toUTCString()}. Access lasts up to 24 hours. If you didn’t approve this, contact ${SUPPORT_EMAIL} right away.`;
         const delivery = await sendEmail({
             to, category: 'support_access', subject: 'Grid Squirrel support access started',
             text, html: `<p>${text}</p>`, idempotencyKey: `support-start/${grantId}`,

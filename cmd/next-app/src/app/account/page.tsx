@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import type { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
@@ -99,12 +98,6 @@ export default observePage('/account', async function AccountPage({ searchParams
             />
             <AccountDetailsSection user={user} callback={callback} />
             <SecuritySection passkeys={passkeys} />
-            <Link href="/account/support-access" tabIndex={0} prefetch={false} className="my-4 mr-4 inline-block underline">
-                Manage support access
-            </Link>
-            <Link href="/account/support-history" tabIndex={0} prefetch={false} className="my-4 inline-block underline">
-                Support access history
-            </Link>
             <DangerZoneSection />
         </PageShell>
     );

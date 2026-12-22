@@ -22,8 +22,9 @@ new consent. Grant insertion locks both user rows so concurrent status changes
 cannot miss a grant.
 History counts an unclosed session as ended after 24 hours.
 
-Only the granting member receives the start email and sees that session in
-Account → Support access history while authorized for that home.
+Only the granting member receives the start email. The history query returns
+that member’s sessions while they remain authorized for the home. Account
+does not currently expose support access or history.
 Suspension and pending archive erasure hide the entry and current home name.
 In shared mode, other current members can see and revoke active grants without
 seeing the reason or personal history. Legacy mode limits these actions to the
