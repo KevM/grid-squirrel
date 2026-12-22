@@ -55,6 +55,12 @@ export function DateField({ id, label, value, year, required, min, max, hintId, 
     }
   }, [showNative]);
 
+  const switchMode = () => {
+    // Neither editor should inherit the other editor's rejected draft.
+    setDraft(null);
+    setInvalid(false);
+    setShowNative(!showNative);
+  };
   const rangeError = (date: string) => {
     if (date && min && date < min) return `Choose ${displayDate(min)} or later.`;
     if (date && max && date > max) return `Choose ${displayDate(max)} or earlier.`;
@@ -120,7 +126,7 @@ export function DateField({ id, label, value, year, required, min, max, hintId, 
           <NativeDateInput
             id={id}
             label={label}
-            value={value}
+            value={invalid && !displayLabel && draft !== null ? draft : value}
             min={min}
             max={max}
             required={required}
@@ -133,7 +139,7 @@ export function DateField({ id, label, value, year, required, min, max, hintId, 
           />
         )}
         {showNative ? (
-          <Button type="button" appearance="glyph" className="shrink-0" aria-label="Type Date" title="Type Date" onClick={() => setShowNative(false)}>
+          <Button type="button" appearance="glyph" className="shrink-0" aria-label="Type Date" title="Type Date" onClick={switchMode}>
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <rect x="2" y="5" width="20" height="14" rx="2" />
               <path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M8 15h8" />
@@ -142,13 +148,7 @@ export function DateField({ id, label, value, year, required, min, max, hintId, 
         ) : (
           <Button type="button" appearance="glyph" className="shrink-0"
             aria-label={displayLabel ? 'Open calendar' : label} title="Calendar"
-            onClick={() => {
-              // The calendar starts from the committed value, including an optional
-              // blank. An abandoned text error must not invalidate that value.
-              setDraft(null);
-              setInvalid(false);
-              setShowNative(true);
-            }}
+            onClick={switchMode}
           >
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <rect x="3" y="5" width="18" height="16" rx="2" />
@@ -184,6 +184,16 @@ function NativeDateInput({ picker, id, label, value, min, max, required, invalid
       max={max}
       {...calendar}
       value={calendar.value || (retainDay ? value : '')}
+      onBlur={event => {
+        calendar.onBlur();
+        // An incomplete segment and a cleared field both expose an empty
+        // value, so React may never receive a change between the two.
+        if (event.currentTarget.validity.badInput && !value) onCommit('');
+      }}
+      onInput={event => {
+        const input = event.currentTarget;
+        if (invalid && !value && !input.value && !input.validity.badInput) onCommit('');
+      }}
       onChange={event => {
         onEdit?.();
         // The hook skips unchanged values. Re-selecting the original date

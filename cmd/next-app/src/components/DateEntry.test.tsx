@@ -117,6 +117,7 @@ it('blocks saving a partial native year instead of restoring the old installatio
     fireEvent.click(screen.getByText('Save System Costs'));
     expect(request).toHaveBeenCalledTimes(1);
     expect(picker.getAttribute('aria-invalid')).toBe('true');
+    expect(picker.value).toBe('0002-10-15');
     enter(picker, '2025-10-15');
     fireEvent.click(screen.getByText('Save System Costs'));
     await screen.findByText(/System Costs saved/);
@@ -185,7 +186,8 @@ it.each([
     enter(native(), rejected);
     expect(screen.getByRole('alert')).toBeTruthy();
     toggle();
-    if (!value) enter(screen.getByRole('textbox'), '');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe(value ? '01/01/2026' : '');
     toggle();
     expect(native().value).toBe(value);
     expect(screen.queryByRole('alert')).toBeNull();
@@ -205,4 +207,17 @@ it('rejects a native three-digit billing year until completed', () => {
     enter(start, '2025-10-15');
     fireEvent.click(screen.getByText('Apply'));
     expect(push).toHaveBeenCalledExactlyOnceWith('/site/home/usage?start=2025-10-15&end=2025-11-15');
+});
+
+it('distinguishes an unfinished native segment from clearing an already empty optional date', () => {
+    render(<DateField id="test" label="Date" value="" year="2026" onCommit={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button'));
+    const picker = screen.getByLabelText<HTMLInputElement>('Date', { selector: 'input' });
+    Object.defineProperty(picker.validity, 'badInput', { value: true, configurable: true });
+    fireEvent.blur(picker);
+    expect(screen.getByRole('alert')).toBeTruthy();
+    Object.defineProperty(picker.validity, 'badInput', { value: false, configurable: true });
+    fireEvent.input(picker);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(picker.checkValidity()).toBe(true);
 });
