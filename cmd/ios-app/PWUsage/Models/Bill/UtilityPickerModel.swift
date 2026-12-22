@@ -25,7 +25,11 @@ final class UtilityPickerModel {
         }
     }
 
-    private(set) var searchState: SearchState = .idle
+    // Keep the list steady during selection or skip while newer answers arrive behind it.
+    private var selectionSnapshot: SearchState?
+    private var latestSearch: SearchState = .idle
+    var searchState: SearchState { selectionSnapshot ?? latestSearch }
+
     /// The utility being saved or just saved; nil while nothing is chosen.
     private(set) var choice: PickerChoice?
     private(set) var isSaving = false
@@ -65,10 +69,14 @@ final class UtilityPickerModel {
 
     /// Drops any in-flight or pending search, so a late answer cannot land after the sheet goes away.
     func cancelSearch() {
+        invalidateSearch()
+        latestSearch = .idle
+    }
+
+    private func invalidateSearch() {
         searchGeneration += 1
         searchTask?.cancel()
         searchTask = nil
-        searchState = .idle
     }
 
     /// Server names in their order, without repeats, so each row has a distinct identity.
@@ -78,20 +86,24 @@ final class UtilityPickerModel {
     }
 
     private func scheduleSearch() {
-        cancelSearch()
-        let generation = searchGeneration
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard term.count >= Self.minimumQueryLength else { return }
+        guard term.count >= Self.minimumQueryLength else {
+            cancelSearch()
+            return
+        }
+        // Keep the last response visible through debounce and loading so the list stays in place.
+        invalidateSearch()
+        let generation = searchGeneration
         searchTask = Task {
             do {
                 try await Task.sleep(for: debounce)
                 let found = try await searchUtilities(term)
                 guard generation == searchGeneration else { return }
                 let names = Self.uniqueNames(found)
-                searchState = names.isEmpty ? .empty(query: term) : .results(names)
+                latestSearch = names.isEmpty ? .empty(query: term) : .results(names)
             } catch {
                 guard generation == searchGeneration, !(error is CancellationError) else { return }
-                searchState = .failed
+                latestSearch = .failed
             }
         }
     }
@@ -101,6 +113,7 @@ final class UtilityPickerModel {
         guard !isSaving else { return }
         isSaving = true
         errorMessage = nil
+        selectionSnapshot = latestSearch
         choice = name.map(PickerChoice.saving)
         defer { isSaving = false }
         do {
@@ -111,6 +124,7 @@ final class UtilityPickerModel {
             }
             isDone = true
         } catch {
+            selectionSnapshot = nil
             choice = nil
             errorMessage = Self.saveFailureMessage
         }
