@@ -26,19 +26,19 @@ extension DashboardView {
     }
 
     func liveScoreboard(now: Date) -> DashboardPresentation.LiveScoreboard? {
-        guard livePhase(at: now) == .loaded else { return nil }
+        guard coordinator.sessionVerified, livePhase(at: now) == .loaded else { return nil }
         return liveReadings(now: now).flatMap {
             DashboardPresentation.liveScoreboard(flow: $0.flow, stateOfCharge: $0.charge)
         }
     }
 
     private func liveSection(now: Date) -> some View {
-        let livePowerIsCurrent = !coordinator.livePowerIsUnavailable && power.map {
+        let livePowerIsCurrent = coordinator.sessionVerified && !coordinator.livePowerIsUnavailable && power.map {
             DashboardPresentation.liveFreshnessNotice($0.sources.liveStatusAt, now: now) == nil
         } == true
         let isLoaded = livePhase(at: now) == .loaded
         return VStack(alignment: .leading, spacing: 12) {
-            sectionHeading("Live power")
+            sectionHeading(coordinator.sessionVerified ? "Live power" : "Last recorded power")
             Group {
                 if isLoaded, let power, let readings = liveReadings(now: now) {
                     StatusCard {

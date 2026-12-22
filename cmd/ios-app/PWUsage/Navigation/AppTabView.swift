@@ -44,6 +44,8 @@ struct AppTabView: View {
         }
     }
 
+    private var showsSavedReadings: Bool { !model.isDemo && !model.sessionVerified }
+
     @ViewBuilder private var tabs: some View {
         // As in Settings: without the beta, the banner would open a screen with nothing to show.
         let status = coordinator.solarLayoutStatus == .disabled ? nil : model.siteHistoryStatus
@@ -67,8 +69,11 @@ struct AppTabView: View {
                 isHistoryOfferDismissed: historyOfferDismissals.isDismissed(siteID: site.id),
                 yieldsTo: hold != nil || deep != nil || showsBanner
             )
-            tabView.tabViewBottomAccessory(isEnabled: hold != nil || deep != nil || showsBanner || estimate != nil) {
-                if let hold {
+            let enabled = showsSavedReadings || hold != nil || deep != nil || showsBanner || estimate != nil
+            tabView.tabViewBottomAccessory(isEnabled: enabled) {
+                if showsSavedReadings {
+                    SavedReadingsAccessory(updated: model.cachedUpdate)
+                } else if let hold {
                     BatteryHoldAccessory(model: hold) { coordinator.isBatteryHoldSheetPresented = true }
                 } else if let deep {
                     FullHistoryAccessory(
@@ -95,7 +100,13 @@ struct AppTabView: View {
             }
             .onChange(of: banner.days, initial: true) { bannerClocks.observe(days: banner.days, now: .now) }
         } else {
-            tabView
+            VStack(spacing: 0) {
+                tabView
+                if showsSavedReadings {
+                    SavedReadingsAccessory(updated: model.cachedUpdate)
+                        .padding(.vertical, 6)
+                }
+            }
         }
     }
 

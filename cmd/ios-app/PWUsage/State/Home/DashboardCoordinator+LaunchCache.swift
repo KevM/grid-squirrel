@@ -9,6 +9,11 @@ extension DashboardCoordinator {
         self.sessionVerified = sessionVerified
         self.siteStore = siteStore
         if sessionVerified { siteStore?.selectWidgetSite(selectedSiteID) }
+        // The factory initialized Home before attaching the store. Those empty-card
+        // waits must not make a newly attached, recent snapshot look stale.
+        today.freshReadingWait = nil
+        power.freshReadingWait = nil
+        bill.freshReadingWait = nil
         restoreCachedReadings()
     }
 

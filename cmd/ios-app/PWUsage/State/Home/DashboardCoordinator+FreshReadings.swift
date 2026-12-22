@@ -39,6 +39,16 @@ extension DashboardCoordinator {
         }
     }
 
+    /// No poll can complete until verification succeeds. Show saved values under
+    /// the saved-readings notice, or a retry state when a snapshot is missing.
+    func settleOfflineReadings(at date: Date) {
+        let missing = FreshReadingWait(since: date, hasFailed: true)
+        today.freshReadingWait = today.response == nil ? missing : nil
+        power.freshReadingWait = power.response == nil ? missing : nil
+        bill.freshReadingWait = bill.response == nil ? missing : nil
+        tariffs.freshReadingWait = canFetchTariffs && activeTariffTimeline == nil ? missing : nil
+    }
+
     /// A pull to refresh sends every failed card back to waiting.
     func retryFailedWaits(at date: Date) {
         if today.freshReadingWait?.hasFailed == true { today.freshReadingWait = FreshReadingWait(since: date) }
