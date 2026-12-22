@@ -103,6 +103,9 @@ struct BackgroundSolarForecastTests {
         let fetches = harness.api.siteFetches
         harness.api.clock.set(expiry)
         await model.refreshBackgroundForecast()
+        #expect(model.expiredAccess != nil)
+        let refreshed = await model.refreshBackgroundForecast(using: harness.api, now: expiry, lowPowerMode: false)
+        #expect(!refreshed)
         #expect(harness.api.siteFetches == fetches)
         #expect(model.offlineAccess == nil)
         #expect(model.coordinator == nil)

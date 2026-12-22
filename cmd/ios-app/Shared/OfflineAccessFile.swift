@@ -51,7 +51,7 @@ struct OfflineAccessFile: Sendable {
     }
 
     func clear() {
-        if let access = read() { revoke(access) }
+        if let access = read() ?? readLocked() { revoke(access) }
         try? Data().write(to: url, options: .atomic)
         try? FileManager.default.removeItem(at: url)
     }

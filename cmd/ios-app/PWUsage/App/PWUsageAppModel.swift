@@ -74,7 +74,7 @@ final class PWUsageAppModel: ObservableObject {
     @Published var offlineAccess: OfflineAccess?
     var checkStartedAt: Date?
     let accessNow: () -> Date
-    var expiredAccess: OfflineAccess?
+    @Published var expiredAccess: OfflineAccess?
     var expiryTask: Task<Void, Never>?
     var cleanupTask: Task<Void, Never>?
     var hasBootstrapAttempted = false
@@ -201,17 +201,18 @@ final class PWUsageAppModel: ObservableObject {
         // The generation is claimed first: a gate that holds the sites back bumps it, so the fetch
         // result is then discarded rather than published over the gate.
         let generation = claimSiteInstall()
-        async let gateRead: Void = { _ = await refreshGate() }()
+        async let gateRead = readGate()
         let fetched: Result<[MobileSite], any Error>
         do {
             fetched = try await .success(api.fetchSites())
         } catch {
             fetched = .failure(error)
         }
-        await gateRead
+        let result = await gateRead
         guard generation == siteInstallGeneration, canBootstrap else { return }
         switch fetched {
-        case let .success(availableSites): await installAuthorizedSites(availableSites, generation: generation)
+        case let .success(availableSites):
+            await installAuthorizedSites(availableSites, generation: generation, gateRead: result)
         case let .failure(error): await handleBootstrapError(error, generation: generation)
         }
     }
@@ -361,10 +362,7 @@ final class PWUsageAppModel: ObservableObject {
         expiredAccess != nil || authService.isAuthenticated || (accountsSignIn && gate == .ready)
     }
 
-    func reloadSitesAfterSignIn() async {
-        // Keep external navigation pending until the gate clears and reloads the sites.
-        guard !isGated, !isSigningOut else { return }
-        if pendingBatteryHoldSiteID != nil { batteryHoldNavigationMessage = nil }
+    func reloadUngatedSites() async {
         siteRequestCount += 1
         defer { siteRequestCount -= 1 }
         let generation = claimSiteInstall()

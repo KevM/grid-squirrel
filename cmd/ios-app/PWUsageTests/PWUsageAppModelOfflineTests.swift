@@ -145,6 +145,143 @@ extension PWUsageAppModelTests {
         #expect(reopened.coordinator?.today.response == nil)
     }
 
+    @Test("Locked retry must apply account gates before restoring cached homes",
+          arguments: [AuthGate.confirmEmail, .connectTesla, .reconnectTesla, .signIn(passkeysAvailable: true)])
+    func lockedRetryGate(gate: AuthGate) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = SiteStore(fileURL: directory.appendingPathComponent("sites"))
+        let defaults = makeDefaults()
+        let access = OfflineAccess(scope: "old", siteIDs: ["home"], verifiedAt: Date())
+        defaults.set(access.scope, forKey: PWUsageAppModel.accountScopeDefaultsKey)
+        store.storeSites([Self.site("home")])
+        store.accessFile.save(access)
+        let accounts = AccountsAPIGateFake([nil])
+        let api = ApplicationAPISpy(sites: [Self.site("home")], sitesError: URLError(.notConnectedToInternet))
+        let model = PWUsageAppModel(configuration: try Self.makeConfiguration(), api: api,
+                                    now: { access.expiresAt }, userDefaults: defaults, siteStore: store,
+                                    accountsAPI: accounts)
+        await model.bootstrap()
+        #expect(model.screenState == .unavailable)
+        api.sitesError = nil
+        await model.reloadSitesAfterSignIn()
+        #expect(model.screenState == .unavailable)
+        #expect(store.accessFile.readLocked() == access)
+        accounts.statuses = [AuthStatus(gate: gate, accountsSignIn: true)]
+        if case .signIn = gate { api.sitesError = PWUsageAPIError.signInRequired }
+        await model.reloadSitesAfterSignIn()
+        await model.finishHomeCleanup()
+        #expect(model.screenState == .accountGate(gate))
+        #expect(model.coordinator == nil)
+        #expect(!store.hasSavedFiles)
+        #expect(defaults.string(forKey: PWUsageAppModel.accountScopeDefaultsKey) == nil)
+    }
+
+    @Test("Locked data clears on sign-out, rejection, clock invalidation or loss of one home",
+          arguments: ["signOut", "rejected", "rollback", "partialLoss", "foreground"])
+    func lockedRecovery(outcome: String) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = SiteStore(fileURL: directory.appendingPathComponent("sites"))
+        let defaults = makeDefaults()
+        let access = OfflineAccess(scope: "old", siteIDs: ["a", "b"], verifiedAt: Date())
+        defaults.set(access.scope, forKey: PWUsageAppModel.accountScopeDefaultsKey)
+        let sites = [Self.site("a"), Self.site("b")]
+        store.storeSites(sites)
+        store.accessFile.lock(access)
+        let api = ApplicationAPISpy(sites: sites, sitesError: URLError(.notConnectedToInternet))
+        let now = outcome == "rollback" ? access.verifiedAt.addingTimeInterval(-1) : access.expiresAt
+        let model = PWUsageAppModel(configuration: try Self.makeConfiguration(), api: api,
+                                    now: { now }, userDefaults: defaults, siteStore: store)
+        await model.bootstrap()
+        #expect(model.screenState == .unavailable)
+        switch outcome {
+        case "signOut": await model.signOut()
+        case "rejected":
+            api.sitesError = PWUsageAPIError.signInRequired
+            await model.reloadSitesAfterSignIn()
+        case "partialLoss", "foreground":
+            api.sitesError = nil
+            if outcome == "partialLoss" { api.sites.removeLast() }
+            await model.refreshGateAfterForeground()
+            #expect(model.screenState == .signedIn)
+            #expect((model.accountScopeID == access.scope) == (outcome == "foreground"))
+            #expect(store.snapshot.sites == api.sites)
+            return
+        default: break
+        }
+        #expect(!store.hasSavedFiles)
+        #expect(model.coordinator == nil)
+        #expect(defaults.string(forKey: PWUsageAppModel.accountScopeDefaultsKey) == nil)
+    }
+
+    @Test("Locking removes widget files, control choices and Live Activities")
+    func lockDisplays() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let widget = TodayEnergySnapshotStore(fileURL: directory.appendingPathComponent("widget"))
+        let controls = BatteryHoldControlSiteStore(fileURL: directory.appendingPathComponent("controls"))
+        var reloads: [String] = []
+        let store = SiteStore(fileURL: directory.appendingPathComponent("sites"), widgetStore: widget,
+                              reloadTimelines: { reloads.append($0) })
+        let host = FakeActivityHost()
+        let live = BatteryHoldActivityCoordinator(
+            host: host, api: FakeActivityAPI(), apnsEnvironment: .sandbox,
+            store: .init(defaults: makeDefaults()), sleep: { _ in })
+        var now = Date()
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = PWUsageAppModel(configuration: try Self.makeConfiguration(), api: api, now: { now },
+                                    userDefaults: makeDefaults(), siteStore: store, controlSiteStore: controls,
+                                    liveActivities: live)
+        await model.bootstrap()
+        let hold = try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(BatteryHoldTests.holdJSON.utf8))
+        live.show(hold, siteID: "site-1", timeZone: nil)
+        let activity = try #require(host.handles.first)
+        store.storeToday(.init(
+            timeZoneIdentifier: "UTC", localDate: "2023-11-14", status: .current,
+            day: nil, etag: nil, savedAt: now, checkedAt: now
+        ), for: "site-1")
+        try Data("{}".utf8).write(to: widget.refreshFileURL)
+        #expect(widget.load() != nil)
+        #expect(!controls.load().isEmpty)
+        reloads.removeAll()
+        now = try #require(model.offlineAccess?.expiresAt)
+        #expect(model.enforceAccess())
+        await model.finishHomeCleanup()
+        #expect(widget.load() == nil)
+        #expect(!FileManager.default.fileExists(atPath: widget.refreshFileURL.path))
+        #expect(reloads == [TodayEnergySnapshot.widgetKind, TodayEnergySnapshot.metricWidgetKind])
+        #expect(controls.load().isEmpty)
+        #expect(activity.ends.first?.immediately == true)
+        #expect(store.today(siteID: "site-1") != nil)
+    }
+
+    @Test("A failed lock write hides the dashboard and schedules full cleanup")
+    func failedLockWrite() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let manager = FileManager.default
+        defer {
+            try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+            try? manager.removeItem(at: directory)
+        }
+        let store = SiteStore(fileURL: directory.appendingPathComponent("sites"))
+        let defaults = makeDefaults()
+        var now = Date()
+        let api = ApplicationAPISpy(sites: [Self.site("home")])
+        let model = PWUsageAppModel(configuration: try Self.makeConfiguration(), api: api,
+                                    now: { now }, userDefaults: defaults, siteStore: store)
+        await model.bootstrap()
+        now = try #require(model.offlineAccess?.expiresAt)
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        #expect(model.enforceAccess())
+        #expect(model.coordinator == nil)
+        #expect(model.expiredAccess == nil)
+        #expect(defaults.bool(forKey: PWUsageAppModel.cleanupKey))
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        await model.finishHomeCleanup()
+        #expect(!store.hasSavedFiles)
+    }
+
     @Test("A different local account cannot reopen even a shared home")
     func offlineScopeMismatch() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

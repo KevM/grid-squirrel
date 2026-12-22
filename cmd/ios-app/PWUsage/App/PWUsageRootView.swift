@@ -4,6 +4,7 @@ import SwiftUI
 
 struct PWUsageRootView: View {
     @StateObject private var navigationInbox = BatteryHoldNavigationInbox.shared
+    @State private var confirmingLockedSignOut = false
     @EnvironmentObject private var model: PWUsageAppModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.demoMode) private var demoMode
@@ -204,12 +205,22 @@ struct PWUsageRootView: View {
         EmptyStateScreen(
             symbol: "wifi.exclamationmark",
             title: "Can’t connect right now",
-            message: model.expiredAccess == nil
+            message: model.expiredAccess?.siteIDs.isEmpty != false
                 ? "Check your connection and try loading your sites again."
                 : "Your saved readings are hidden. Connect to the internet so we can verify access to your homes.",
             actionTitle: "Try again",
             action: { Task { await model.reloadSitesAfterSignIn() } }
         )
+        .safeAreaInset(edge: .bottom) {
+            if model.expiredAccess != nil {
+                Button("Sign Out", role: .destructive) { confirmingLockedSignOut = true }
+                    .confirmationDialog("Sign out and clear saved home data?", isPresented: $confirmingLockedSignOut,
+                                        titleVisibility: .visible) {
+                        Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
+                        Button("Cancel", role: .cancel) {}
+                    }
+            }
+        }
     }
 }
 
