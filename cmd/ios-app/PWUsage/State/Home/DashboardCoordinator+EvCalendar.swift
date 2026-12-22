@@ -219,9 +219,10 @@ extension DashboardCoordinator {
         let generation = siteGeneration
         guard await refreshEvCalendarForecast(forceSync: true, bypassCooldown: afterLocationSave),
               canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
-        // Reload calendar status only once the trip request settles for the same home.
+        // The forecast has answered. Dismissing the sheet while trips load must not hide
+        // that status change from the same verified home.
         defer {
-            if afterLocationSave, canApplyEvAnswer(siteID: siteID, generation: generation) {
+            if afterLocationSave, isCurrentEvSession(siteID: siteID, generation: generation) {
                 evLocationSyncRevision += 1
             }
         }

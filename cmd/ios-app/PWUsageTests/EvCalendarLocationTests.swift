@@ -100,6 +100,20 @@ struct EvCalendarLocationTests {
         #expect(coordinator.evLocationSyncRevision == 0)
     }
 
+    @Test("Dismissing during trips still reloads the saved location status for this home")
+    func cancelDuringTrips() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        api.holdTrips = true
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventually { api.tripsArePending }
+        save.cancel()
+        api.releaseTrips()
+        _ = await save.value
+        #expect(coordinator.evLocationSyncRevision == 1)
+    }
+
     @Test("Wrong site and unverified sessions never sync")
     func invalidScope() async {
         let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
