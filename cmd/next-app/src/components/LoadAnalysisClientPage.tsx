@@ -368,11 +368,11 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
     return (
         <div className="text-gray-900 dark:text-gray-100 font-sans transition-colors duration-300">
             <Card className="mb-8 overflow-hidden">
-                <CardHeader className="bg-gray-50 dark:bg-gray-900/50 flex flex-col sm:flex-row gap-4 sm:justify-between sm:items-center">
+                <CardHeader className="bg-gray-50 dark:bg-gray-900/50 flex flex-col sm:flex-row sm:flex-wrap gap-4 sm:justify-between sm:items-center">
                     <CardTitle>Usage History</CardTitle>
 
-                    <div className="flex gap-2 items-center self-end sm:self-auto">
-                        <DateNavigator>
+                    <div className="@container flex w-80 max-w-full items-center self-end sm:self-auto">
+                        <DateNavigator className="w-full">
                             <DateNavigatorButton
                                 onClick={() => changeDate(-1)}
                                 direction="prev"
@@ -380,7 +380,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                             />
 
                             <DateNavigatorContent>
-                                <DateNavigatorLabel className="decoration-blue-500 decoration-2 underline-offset-4 group-hover:underline">
+                                <DateNavigatorLabel className="min-h-12 @min-[20rem]:min-h-8 decoration-blue-500 decoration-2 underline-offset-4 group-hover:underline">
                                     {displayDateStr}
                                     {isToday && ' (Today)'}
                                 </DateNavigatorLabel>
