@@ -70,15 +70,66 @@ test('the required check rejects stale reruns and retargeted stacks', async () =
         ['new', 'parent', 'original', false],
     ]) {
         let passed = true;
-        await check({ sha: 'merge', payload: { pull_request: tested } }, { rest: {
+        await check({ repo: { owner: 'org', repo: 'repo' }, sha: 'merge', payload: { pull_request: tested } }, { rest: {
             repos: { getCommit: async ({ ref }) => {
                 ok(ref === 'merge');
                 return { data: { parents: [{ sha: parent }, { sha: second }] } };
             } },
-            pulls: { get: async () => ({ data: { state: 'open', head: { sha: head }, base: { ref } } }) },
+            pulls: { get: async () => ({ data: { state: 'open', head: { sha: head }, base: { ref } } }),
+                list: async () => ({ data: [] }) },
             git: { getRef: async () => ({ data: { object: { sha } } }) },
         } }, { setFailed() { passed = false; } });
         ok(passed === expected);
+    }
+});
+
+test('stacked checks require the current open PR and both live parents at every layer', async () => {
+    const script = job('verify-db-result').split('          script: |\n')[1].split('\n      - name:')[0];
+    const check = new Function('context', 'github', 'core', 'return (async () => {' + script + '})()');
+    const repo = { full_name: 'org/repo' };
+    const branch = ref => ({ ref, sha: ref + '-tip', repo });
+    const pr = (number, head, base) => ({
+        number, state: 'open', head: branch(head), base: branch(base), merge_commit_sha: head + '-merge',
+    });
+    for (const scenario of ['current', 'advanced root', 'advanced parent', 'closed', 'retargeted',
+        'other head', 'other merge', 'wrong repo', 'extra parent', 'cycle', 'missing parent']) {
+        const child = pr(3, 'child', 'middle');
+        const middle = pr(2, 'middle', 'bottom');
+        const bottom = pr(1, 'bottom', 'main');
+        const parents = {
+            'child-merge': ['middle-merge', 'child-tip'],
+            'middle-merge': ['bottom-merge', 'middle-tip'],
+            'bottom-merge': ['main-tip', 'bottom-tip'],
+        };
+        if (scenario === 'closed') bottom.state = 'closed';
+        if (scenario === 'retargeted') middle.base = branch('other');
+        if (scenario === 'other head') parents['middle-merge'][1] = 'old';
+        if (scenario === 'other merge') middle.merge_commit_sha = 'new-merge';
+        if (scenario === 'wrong repo') bottom.head.repo = { full_name: 'other/repo' };
+        if (scenario === 'extra parent') parents['bottom-merge'].push('third');
+        if (scenario === 'cycle') {
+            bottom.base = branch('middle');
+            parents['bottom-merge'][0] = 'middle-merge';
+        }
+        let passed = true;
+        await check({ repo: { owner: 'org', repo: 'repo' }, sha: 'child-merge',
+            payload: { pull_request: child } }, { rest: {
+            repos: { getCommit: async ({ ref }) => ({
+                data: { parents: parents[ref].map(sha => ({ sha })) },
+            }) },
+            pulls: {
+                get: async () => ({ data: child }),
+                list: async ({ head }) => ({ data: [middle, bottom].filter(p =>
+                    head === 'org:' + p.head.ref && !(scenario === 'missing parent' && p === bottom)) }),
+            },
+            git: { getRef: async ({ ref }) => {
+                const name = ref.slice('heads/'.length);
+                const changed = (scenario === 'advanced root' && name === 'main') ||
+                    (scenario === 'advanced parent' && name === 'middle');
+                return { data: { object: { sha: changed ? 'new' : branch(name).sha } } };
+            } },
+        } }, { setFailed() { passed = false; } });
+        ok(passed === (scenario === 'current'), scenario);
     }
 });
 
