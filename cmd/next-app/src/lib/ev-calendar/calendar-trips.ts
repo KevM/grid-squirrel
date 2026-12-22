@@ -117,7 +117,7 @@ function calendarNoteText(description: string): string {
         ontext(text) {
             if (!hiddenDepth) parts.push(text);
         },
-    });
+    }, { recognizeSelfClosing: true });
     parser.end(description);
     return parts.join('');
 }

@@ -95,6 +95,8 @@ describe('carsForEvent', () => {
     it('honors configured numeric tags but treats other numbers as ordinary references', () => {
         const numbered = car('numbered', { calendarTags: ['1'] });
         expect(carsForEvent(['1'], [numbered, model3], false)).toEqual([numbered]);
+        expect(carsForEvent(['204'], [numbered, model3], false)).toEqual([model3]);
+        expect(carsForEvent(['1'], [numbered, model3], true)).toEqual([numbered]);
         expect(carsForEvent(['204'], [numbered, model3], true)).toEqual([]);
         expect(carsForEvent(['204', 'bolt'], [ioniq], false)).toEqual([]);
         expect(carsForEvent(['bolt', 'ioniq5'], [ioniq, model3], true)).toEqual([ioniq]);
@@ -134,6 +136,9 @@ describe('attributeTrips', () => {
         ['<!-- #bolt -->Office', ['default']],
         ['<b>#m3</b>0', []],
         ['<b>#m</b>3', ['other']],
+        ['<style/>#m3', ['other']],
+        ['<span title="a > b" style="color:#1a73e8">Office</span>', ['default']],
+        ['<head><title>#bolt</title></head><script> #bolt </script><template>#bolt</template>Office', ['default']],
         ['Office<br>#m3', ['other']],
         ['<p>Office</p><p>#bolt</p>', []],
         ['Office&nbsp;#m3', ['other']],
