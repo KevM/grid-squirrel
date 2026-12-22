@@ -61,6 +61,22 @@ describe('detectCompletedEvCharge', () => {
         expect(detected!.estimatedSocPct).toBe(75);
     });
 
+    it('uses the same estimated baseline for current charge and finished drive deductions', () => {
+        const car = makeCar();
+        const settings = { ...car.carSettings!, capacityKwh: 50, dailyBaselineMiles: 33, efficiencyMiPerKwh: null };
+        const now = new Date('2026-12-08T00:00:00Z');
+        const anchor: VehicleSocSnapshot = {
+            id: 1, vehicleJobId: car.id, socPct: 80, source: 'manual', confidence: 'anchored',
+            recordedAt: '2026-12-07T00:00:00Z',
+        };
+        expect(resolveVehicleCurrentSoc({ carSettings: settings }, anchor, now).socPct).toBe(60);
+        const deductions = computeFinishedDriveDeductions({
+            cars: [{ jobId: car.id, capacityKwh: 50, initialStateOfCharge: 80, driving: resolveCarDrivingSettings(settings) }],
+            latestSnapshots: new Map([[car.id, anchor]]), finishedTrips: [], earliestSubscriptionCreatedAt: now, now,
+        });
+        expect(deductions[0]?.socPct).toBe(60);
+    });
+
     it('ignores an ongoing charge that has not returned to baseline', () => {
         const watts = [
             ...Array(12).fill(500),

@@ -10,6 +10,7 @@ struct ProfileEditorSheet: View {
     let onCancel: () -> Void
     let onSave: (ProfileDraft) -> Void
     @FocusState var nameFocused: Bool
+    @State private var efficiencyValid = true
     @State var isConfirmingDiscard = false
 
     init(
@@ -37,11 +38,15 @@ struct ProfileEditorSheet: View {
         }
     }
 
+    private var drivingSection: some View {
+        CarDrivingForecastSection(settings: carDrivingSettingsBinding, efficiencyValid: $efficiencyValid)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                if efficiencyFirst {
-                    CarDrivingForecastSection(settings: carDrivingSettingsBinding)
+                if efficiencyFirst, draft.kind == .car {
+                    drivingSection
                 }
                 Section("Name") {
                     TextField(draft.kind == .car ? "Model Y" : "Bake bread", text: $draft.name)
@@ -83,7 +88,7 @@ struct ProfileEditorSheet: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if !efficiencyFirst {
-                        CarDrivingForecastSection(settings: carDrivingSettingsBinding)
+                        drivingSection
                     }
                 }
             }
@@ -94,7 +99,8 @@ struct ProfileEditorSheet: View {
                     Button("Cancel", action: requestDismiss)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    ToolbarBusyButton(title: "Save", busyTitle: "Saving", isBusy: isSaving, isEnabled: draft.isValid) {
+                    ToolbarBusyButton(title: "Save", busyTitle: "Saving", isBusy: isSaving,
+                                      isEnabled: draft.isValid && efficiencyValid) {
                         nameFocused = false
                         onSave(draft)
                     }

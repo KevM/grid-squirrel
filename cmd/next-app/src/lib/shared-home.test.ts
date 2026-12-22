@@ -18,8 +18,9 @@ it('masks addresses for both member lists and deletion review', () => {
 it('projects shared trips to exactly three fields and excludes ended trips', async () => {
     query.mockResolvedValueOnce({ rows: [{ name: 'Rae', email: 'rae@example.test' }] })
         .mockResolvedValueOnce({ rows: [{ label: 'Calendar' }] })
-        .mockResolvedValueOnce({ rows: [{ departure: new Date(0), vehicle: 'Car', energy: 4, title: 'private' }] });
+        .mockResolvedValueOnce({ rows: [{ departure: new Date(0), vehicle: 'Car', energy: null, miles: 29.7, driving: null, charging: null, title: 'private' }] });
     const summary = await sharedHome('home', 'other');
+    expect(summary.trips[0].energy).toBeCloseTo(10);
     expect(Object.keys(summary.trips[0]).sort()).toEqual(['departure', 'energy', 'vehicle']);
     expect(summary.integrations).toEqual(['Calendar']);
     expect(summary.members).toEqual(['Rae · r***@e***']);

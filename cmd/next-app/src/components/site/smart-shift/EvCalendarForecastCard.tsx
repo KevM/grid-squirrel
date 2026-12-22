@@ -413,7 +413,7 @@ export function EvCalendarForecastCard({
                                                 variant={selectedDate === date ? 'primary' : 'outline'}
                                                 aria-pressed={selectedDate === date}
                                                 onClick={() => {
-                                                    if (selectedDate === date) return;
+                                                    if (selectedDate === date && (!requestedDate || requestedDate === date)) return;
                                                     setMapReady(false);
                                                     setMapStops([]);
                                                     setRequestedDate(date);

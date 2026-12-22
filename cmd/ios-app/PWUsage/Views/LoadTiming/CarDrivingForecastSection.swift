@@ -5,6 +5,7 @@ import SwiftUI
 struct CarDrivingForecastSection: View {
     @Environment(\.locale) private var locale
     @Binding var settings: CarLoadSettings
+    @Binding var efficiencyValid: Bool
     @State private var unit: EfficiencyUnit = .miPerKwh
     @State private var efficiencyText = ""
     @State private var tagsText = ""
@@ -14,6 +15,10 @@ struct CarDrivingForecastSection: View {
         Section("Calendar Driving Forecast") {
             unitPicker
             efficiencyRow
+            if !efficiencyValid {
+                Text("Check your driving efficiency and unit, or clear the field to use the estimate.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             presetRow
             chargingEfficiencyStepper
             tagsField
@@ -31,6 +36,10 @@ struct CarDrivingForecastSection: View {
             }
         }
         .onChange(of: unit) { _, newUnit in
+            if !efficiencyValid {
+                efficiencyValid = Self.applyEfficiency(efficiencyText, unit: newUnit, locale: locale, to: &settings)
+                return
+            }
             guard let miPerKwh = settings.efficiencyMiPerKwh else {
                 efficiencyText = ""
                 return
@@ -44,16 +53,21 @@ struct CarDrivingForecastSection: View {
     private var efficiencyBinding: Binding<String> {
         Binding(get: { efficiencyText }, set: { raw in
             efficiencyText = raw
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty {
-                settings.setDrivingEfficiency(nil)
-                return
-            }
-            if let numeric = Self.parseDecimal(trimmed, locale: locale),
-               let miPerKwh = CarDrivingUnits.toMiPerKwh(numeric, unit: unit) {
-                settings.setDrivingEfficiency(miPerKwh)
-            }
+            efficiencyValid = Self.applyEfficiency(raw, unit: unit, locale: locale, to: &settings)
         })
+    }
+
+    static func applyEfficiency(
+        _ raw: String, unit: EfficiencyUnit, locale: Locale, to settings: inout CarLoadSettings
+    ) -> Bool {
+        if raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            settings.setDrivingEfficiency(nil)
+            return true
+        }
+        guard let numeric = parseDecimal(raw, locale: locale),
+              let value = CarDrivingUnits.toMiPerKwh(numeric, unit: unit) else { return false }
+        settings.setDrivingEfficiency(value)
+        return true
     }
 
     private var efficiencyRow: some View {
@@ -78,6 +92,7 @@ struct CarDrivingForecastSection: View {
                         fractionDigits: unit.fractionDigits
                     )
                     Button("\(preset.label) (~\(display))") {
+                        efficiencyValid = true
                         settings.setDrivingEfficiency(preset.efficiencyMiPerKwh)
                         efficiencyText = display
                     }
@@ -198,6 +213,9 @@ struct CarDrivingForecastSection: View {
     static func parseDecimal(_ raw: String, locale: Locale = .current) -> Double? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        guard trimmed.allSatisfy({ $0.isNumber || $0 == "." || String($0) == locale.decimalSeparator }) else {
+            return nil
+        }
         let formatter = NumberFormatter()
         formatter.locale = locale
         formatter.numberStyle = .decimal

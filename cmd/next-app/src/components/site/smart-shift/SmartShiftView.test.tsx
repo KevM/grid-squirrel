@@ -1004,6 +1004,40 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     };
   }
 
+  it('confirms and clears the estimate on the selected second car', async () => {
+    const cars = [makeCarJob('first', 'First', false, 0), makeCarJob('car-1', 'Second', true, 1)];
+    const forecast = { ...pendingForecast(), syncPending: false };
+    const model = makeReadyModel(cars, 'car-1');
+    const writes: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === 'PATCH') {
+        writes.push(url);
+        cars[1] = { ...cars[1], carSettings: JSON.parse(String(init.body)).carSettings };
+        return Response.json({});
+      }
+      if (url.endsWith('/trips')) return Response.json({ trips: [] });
+      if (url.includes('/forecast')) return Response.json({ forecast });
+      const updated = makeReadyModel([...cars], 'car-1');
+      return Response.json({ model: updated, presentation: buildSmartShiftPresentation(updated) });
+    }));
+    render(<SmartShiftView siteId="s1" initialModel={model}
+      initialPresentation={buildSmartShiftPresentation(model)} initialEvForecast={forecast} />);
+    fireEvent.click(screen.getByRole('button', { name: /3.3 mi/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Crossover/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Job' }));
+    await waitFor(() => expect(screen.queryByLabelText('Driving efficiency') === null).toBe(true));
+    expect(screen.queryByText(/We estimate driving efficiency/) === null).toBe(true);
+    expect(cars[1].carSettings?.efficiencyMiPerKwh).toBe(3.3);
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Jobs' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1]);
+    fireEvent.change(screen.getByLabelText('Driving efficiency'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Job' }));
+    await waitFor(() => expect(screen.queryByText(/We estimate driving efficiency/) !== null).toBe(true));
+    expect(cars[1].carSettings?.efficiencyMiPerKwh).toBeNull();
+    expect(writes).toEqual(['/api/site/s1/jobs/car-1', '/api/site/s1/jobs/car-1']);
+  });
+
   it('waits for the current car charge before opening the efficiency editor', async () => {
     const car = makeCarJob('car-1', 'EV', true, 0);
     const model = makeReadyModel([car], car.id);

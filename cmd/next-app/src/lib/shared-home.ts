@@ -1,3 +1,4 @@
+import { DEFAULT_CHARGING_EFFICIENCY, drivingWallKwh } from './smart-shift-jobs';
 import { pool } from './db';
 import { memberLabel, type MemberIdentity } from './member-identity';
 
@@ -9,8 +10,14 @@ export async function sharedHome(siteId: string, memberId: string) {
             FROM "SiteMember" m JOIN "User" u ON m.user_id = u.id AND u.is_active
             WHERE m.site_id = $1 AND m.user_id <> $2 AND m.access_suspended_at IS NULL ORDER BY m.joined_at, u.id`, params),
         sharedIntegrations(siteId, memberId),
-        pool.query<{ departure: Date; vehicle: string; energy: number | null }>(`
-            SELECT t.depart_at AS departure, j.name AS vehicle, t.estimated_wall_kwh AS energy
+        pool.query<{
+            departure: Date; vehicle: string; energy: number | null;
+            miles: number; driving: number | null; charging: number | null;
+        }>(`
+            SELECT t.depart_at AS departure, j.name AS vehicle, t.estimated_wall_kwh AS energy,
+                   t.distance_miles AS miles,
+                   (j.car_settings->>'efficiencyMiPerKwh')::float8 AS driving,
+                   (j.car_settings->>'chargingEfficiency')::float8 AS charging
             FROM "SiteCalendarTripForecast" t
             JOIN "SiteCalendarSubscription" s ON s.site_id = t.site_id AND s.id = t.subscription_id
             JOIN "SiteMember" m ON m.site_id = s.site_id AND m.user_id = s.created_by_user_id
@@ -26,7 +33,10 @@ export async function sharedHome(siteId: string, memberId: string) {
         trips: trips.rows.map(row => ({
             departure: row.departure.toISOString(),
             vehicle: row.vehicle,
-            energy: row.energy === null ? null : Number(row.energy),
+            energy: row.energy === null ? Math.round(drivingWallKwh(Number(row.miles), {
+                efficiencyMiPerKwh: row.driving,
+                chargingEfficiency: row.charging ?? DEFAULT_CHARGING_EFFICIENCY,
+            }) * 100) / 100 : Number(row.energy),
         })),
     };
 }

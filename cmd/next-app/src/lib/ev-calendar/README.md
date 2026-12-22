@@ -6,8 +6,8 @@ Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC e
 The [emergency calendar switch](../../../../../docs/operations/incident-response.md#emergency-controls) returns `paused` before new syncs, including forced refreshes. Transient map requests return no stops while paused. Map coordinates live only during the request. Recheck current trips after geocoding.
 
 Routed trips and maps are independent of charge plans. Missing driving efficiency uses the crossover estimate (3.3 mi/kWh) for calculations only, including saved routes and baseline miles. The job stays unset until the owner supplies a value. Shared car changes reject in-flight plans. Active trips keep their saved distances and return times.
-Energy is recalculated from distance and current efficiency when available, preserving the estimated
-return share. Otherwise the previous estimate remains until the owner refreshes. Restoring an
+Energy is recalculated from distance using the current or estimated efficiency, preserving the estimated
+return share. Restoring an
 excluded trip requires a fresh route. Only the editor’s feeds refresh immediately. Other owners replan on their next sync, even if their calendar provider has no new events.
 
 Suspending a home membership pauses that member’s feeds and excludes their trips from shared

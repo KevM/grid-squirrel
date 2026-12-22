@@ -31,6 +31,19 @@ struct DemoCalendarTests {
             energyKwh: car.energyKwh, durationHours: car.durationHours, carSettings: settings)), siteID: "demo")
     }
 
+    @Test("Clearing driving efficiency keeps the demo route and charge plan")
+    func estimatedDriving() async throws {
+        try await editCar { $0.setDrivingEfficiency(nil) }
+        let estimated = try await trips()
+        let estimatedPlan = try await plan()
+        try await editCar { $0.setDrivingEfficiency(3.3) }
+        let confirmed = try await trips()
+        #expect(!estimated.isEmpty)
+        #expect(estimated.allSatisfy { $0.estimatedWallKwh != nil })
+        #expect(estimated.map(\.estimatedWallKwh) == confirmed.map(\.estimatedWallKwh))
+        #expect(estimatedPlan.vehicleJobId == "car")
+    }
+
     @Test("At every hour, also across a clock change, the first car charges at Off-peak before its first trip")
     func storyHoldsAllDay() async throws {
         for day in ["2026-10-31", "2026-12-11", "2027-03-13"] {

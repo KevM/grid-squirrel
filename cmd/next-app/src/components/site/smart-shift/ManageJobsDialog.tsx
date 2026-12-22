@@ -228,7 +228,7 @@ export function ManageJobsDialog({
                     });
                 }
             }
-            if (editEfficiencyId) handleClose();
+            if (editEfficiencyId && mode.editingJobId === editEfficiencyId) handleClose();
             else setMode({ view: 'list' });
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not save job.');
