@@ -335,4 +335,53 @@ struct EvCalendarSettingsModelTests {
         #expect(!model.needsHomeLocation())
         #expect(!model.needsHomeLocation(for: "sub-1"))
     }
+
+    @Test("Initial load still supplies independent fields after a subscription was added")
+    func addDuringLoad() async throws {
+        api.ignored = [.init(id: 1, label: "Work", createdAt: "2026-12-01T00:00:00Z")]
+        let json = #"{"members":["Sam"],"integrations":[],"trips":[]}"#
+        api.shared = try JSONDecoder().decode(SharedHomeSummary.self, from: Data(json.utf8))
+        let model = makeModel()
+        api.holdFetch = true
+        let load = Task { await model.load() }
+        defer { api.releaseFetch() }
+        try await eventually { api.heldFetch != nil }
+        _ = await model.add(url: "https://example.org/cal", fields: EvCalendarFields(label: "Work"))
+        api.releaseFetch()
+        await load.value
+        #expect(model.subscriptions.count == 1)
+        #expect(model.shared?.members == ["Sam"])
+        #expect(model.ignoredLocations == api.ignored)
+    }
+
+    @Test("A stale load cannot overwrite an ignored place or lose unrelated subscriptions")
+    func ignoreDuringLoad() async throws {
+        api.subscriptions = [EvCalendarSettingsAPIStub.subscription()]
+        let model = makeModel()
+        api.holdFetch = true
+        let load = Task { await model.load() }
+        defer { api.releaseFetch() }
+        try await eventually { api.heldFetch != nil }
+        #expect(await model.addIgnoredPlace("Work"))
+        api.releaseFetch()
+        await load.value
+        #expect(model.ignoredLocations == api.ignored)
+        #expect(model.subscriptions == api.subscriptions)
+    }
+
+    @Test("An ignored place removal waits for the preceding addition to publish")
+    func orderedPlaceChanges() async throws {
+        let model = await loadedModel(with: [])
+        api.holdPlace = true
+        let add = Task { await model.addIgnoredPlace("Work") }
+        defer { api.heldPlace?.resume() }
+        try await eventually { api.heldPlace != nil }
+        let remove = Task { await model.removeIgnoredPlace(1) }
+        try await staysTrue { !api.calls.contains(.removePlace(1)) }
+        api.heldPlace?.resume()
+        api.heldPlace = nil
+        _ = await add.value
+        await remove.value
+        #expect(model.ignoredLocations.isEmpty)
+    }
 }

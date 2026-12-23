@@ -2,7 +2,7 @@
 
 Grid Squirrel (code name PWUsage).
 
-Settings → About shows the selectable version and links to Support and the Privacy Policy.
+Settings → About shows the selectable version, the active environment and links to Support and the Privacy Policy. Dev and Beta also show the selectable server address. Production and Demo hide it.
 
 This directory contains the SwiftUI app source and the XcodeGen specification. The generated `PWUsage.xcodeproj` and target `Info.plist` files are local build inputs and are ignored by git.
 

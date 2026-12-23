@@ -33,13 +33,116 @@ extension EvCalendarLocationTests {
         let harness = await AutomaticForecastHarness(seedDetected: false)
         await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
         let coordinator = makeCoordinator(harness)
+        api.trips = [EvPlanFixtures.trip("previous-location")]
+        await coordinator.refreshEvCalendarForecast()
+        await coordinator.refreshEvTripsIfNeeded(force: false)
+        let scope = try #require(coordinator.solarScope)
+        try #require(coordinator.evPlanStore.snapshot(for: scope)?.trips.count == 1)
+        api.holdForecast = true
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        defer { api.releaseForecast() }
+        try await eventually { api.forecastIsPending }
+        let page = Task { await coordinator.refreshEvTripsIfNeeded(force: false) }
+        try await staysTrue { api.tripsFetchCount == 1 }
         api.tripsFailure = URLError(.timedOut)
-        #expect(await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") == .shared)
+        api.holdForecast = false
+        api.releaseForecast()
+        #expect(await save.value == .shared)
+        await page.value
         #expect(coordinator.evForecastRefreshFailed)
+        #expect(coordinator.evTrips.isEmpty)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips.isEmpty == true)
         #expect(coordinator.evLocationSyncRevision == 1)
         api.tripsFailure = nil
         #expect(await coordinator.syncLinkedCalendars())
         #expect(coordinator.evTripsAreKnown)
+        #expect(!coordinator.evForecastRefreshFailed)
+    }
+
+    @Test("A trip mutation during the location trip read still refreshes its own snapshot",
+          arguments: [true, false])
+    func mutationDuringLocationTrips(newForecast: Bool) async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        api.trips = [EvPlanFixtures.trip("before")]
+        api.holdTrips = true
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        defer { api.releaseTrips() }
+        try await eventually { api.tripsArePending }
+        api.trips = [EvPlanFixtures.trip("after")]
+        if newForecast {
+            let newer = EvPlanFixtures.forecast(siteID: "site-a", generatedAt: "2026-12-10T03:00:00Z")
+            await coordinator.applyEvCalendarForecast(newer)
+        }
+        let mutation = Task { await coordinator.refreshEvTripsIfNeeded(force: !newForecast) }
+        try await staysTrue { api.tripsFetchCount == 1 }
+        api.holdTrips = false
+        api.releaseTrips()
+        _ = await save.value
+        await mutation.value
+        let scope = try #require(coordinator.solarScope)
+        #expect(api.tripsFetchCount == 2)
+        #expect(!coordinator.evForecastRefreshFailed)
+        #expect(coordinator.evTrips.map(\.stableKey) == ["after:car-1"])
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips.map(\.stableKey) == ["after:car-1"])
+    }
+
+    @Test("Location status waits for trips and never reloads a different home")
+    func locationStatusWaitsForTrips() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        api.holdTrips = true
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventually { api.tripsArePending }
+        #expect(coordinator.evLocationSyncRevision == 0)
+        let queued = Task { await coordinator.refreshEvTripsIfNeeded(force: true) }
+        defer { api.releaseTrips() }
+        try await staysTrue { api.tripsFetchCount == 1 }
+        coordinator.selectSite("site-b")
+        api.holdTrips = false
+        api.releaseTrips()
+        await queued.value
+        #expect(api.tripsFetchCount == 1)
+        let result = await save.value
+        #expect(result == .cancelled)
+        #expect(coordinator.evLocationSyncRevision == 0)
+    }
+
+    @Test("A failed location forecast cannot pair new trips with the previous forecast",
+          arguments: [false, true], [false, true])
+    func failedLocationForecast(force: Bool, cancelled: Bool) async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        api.trips = [EvPlanFixtures.trip("previous")]
+        await coordinator.refreshEvCalendarForecast()
+        await coordinator.refreshEvTripsIfNeeded(force: false)
+        let scope = try #require(coordinator.solarScope)
+        let previous = try #require(coordinator.evPlanStore.snapshot(for: scope))
+        api.trips = [EvPlanFixtures.trip("new")]
+        api.holdForecast = true
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        defer { api.releaseForecast() }
+        try await eventually { api.forecastIsPending }
+        let queued = Task { await coordinator.refreshEvTripsIfNeeded(force: force) }
+        try await staysTrue { api.tripsFetchCount == 1 }
+        api.failure = cancelled ? CancellationError() : URLError(.timedOut)
+        api.holdForecast = false
+        api.releaseForecast()
+        _ = await save.value
+        await queued.value
+        await coordinator.refreshEvTripsIfNeeded(force: true)
+        #expect(api.tripsFetchCount == 1)
+        #expect(!coordinator.evTripsAreKnown)
+        #expect(coordinator.evTrips.isEmpty)
+        #expect(coordinator.evForecastRefreshFailed)
+        #expect(coordinator.loadedEvForecast == nil)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips == previous.trips)
+        api.failure = nil
+        #expect(await coordinator.syncLinkedCalendars())
+        #expect(coordinator.evTrips.map(\.stableKey) == ["new:car-1"])
         #expect(!coordinator.evForecastRefreshFailed)
     }
 }
