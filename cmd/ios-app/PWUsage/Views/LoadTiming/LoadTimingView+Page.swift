@@ -142,6 +142,14 @@ extension LoadTimingView {
 
     @ViewBuilder
     private func supportingCards(_ pass: SmartShiftPass, summary: EvTripSummary?) -> some View {
+        let generation = coordinator.siteGeneration
+        if pass.job.kind == .car, isSelected, coordinator.isForeground,
+           coordinator.isCurrentEvSession(siteID: site.id, generation: generation) {
+            SmartShiftSharedTrips(
+                coordinator: coordinator, siteID: site.id, generation: generation,
+                revision: sharedTripsRevision, timeZoneID: tripsTimeZone)
+                .id(generation)
+        }
         carPrompt(pass.job)
         if let verdict = pass.verdict {
             SmartShiftStartTimesSection(choices: verdict.choices, suggested: verdict.choices.first?.id ?? .recommended)
