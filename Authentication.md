@@ -1003,7 +1003,7 @@ Page: `/trmnl/install`
 Route: `POST /api/trmnl/setup`
 - Requires `{ code, site_id }` and rejects cross-origin browser requests.
 - Verifies user can access `site_id` via `verifySiteAccess`.
-- Exchanges Trmnl OAuth code for Trmnl access token.
+- Requires `TRMNL_CLIENT_ID` for JWT verification. The [installation exchange](https://docs.trmnl.com/go/plugin-marketplace/plugin-installation-flow) sends only the form-encoded `code` to `https://trmnl.com/oauth/token`. No client secret is needed.
 - Uses installation identifiers from the OAuth response or its token payload when present. The account profile endpoint does not supply an installation UUID.
 - Any client-supplied `uuid` is treated as a hint only: mismatches against the
   provider UUID are rejected with `403`, and an unverified client `uuid` is
