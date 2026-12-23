@@ -43,3 +43,13 @@ To configure CI/CD, set the following secrets in your GitHub repository (**Setti
 | `VERCEL_PROJECT_ID` | Vercel Deployment | Vercel Project ID. |
 | `DISCORD_WEBHOOK` | Notifications | Discord webhook URL used to send deployment status notifications. |
 | `DISCORD_EGRESS_WEBHOOK_URL` | Notifications | Discord webhook URL for the weekly egress check report (#egress channel). |
+
+## License
+
+pwusage is source-available under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE.md)
+(FSL-1.1-ALv2), copyright RSMH LLC. You may use, modify and self-host it for any purpose except a
+Competing Use, such as offering it, or a substitute for it, as a commercial product or service. Each
+version becomes available under the Apache License 2.0 two years after it is released.
+
+The license grants no rights to the pwusage name, logo or app icon. Tesla and Powerwall are
+trademarks of Tesla, Inc.; pwusage is not affiliated with Tesla.
