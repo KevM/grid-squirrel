@@ -32,8 +32,6 @@ struct LoadTimingView: View {
     @State var editingEfficiency = false
     @State var editingJobDraft: ProfileDraft?
     @State var jobEditorError: String?
-    /// True while Retry's fetch runs, so the button can't start a second one.
-    @State var isRetrying = false
     @State var detailsSnapshot: SmartShiftDetailsSnapshot?
     /// Set when the details sheet asks for the solar settings; the second sheet opens once the first is gone.
     @State var solarHandoff = SmartShiftSheetHandoff()

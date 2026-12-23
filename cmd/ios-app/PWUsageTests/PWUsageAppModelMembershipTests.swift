@@ -106,4 +106,71 @@ extension PWUsageAppModelTests {
         #expect(model.authService.isAuthenticated)
         #expect(api.cookieClearCount == 0)
     }
+
+    @Test("Battery Saver retry rechecks membership after a transient outage", arguments: [true, false])
+    func retryBatterySaver(removed: Bool) async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("home")])
+        let model = try makeModel(api: api)
+        await model.bootstrap()
+        let dashboard = try #require(model.coordinator)
+        api.sitesError = URLError(.timedOut)
+        model.sceneIsActive = true
+        await model.checkForegroundMembership()
+        #expect(!dashboard.canRequestAccountData)
+        api.sitesError = nil
+        if removed { api.sites = [] }
+        let checks = api.siteFetchCount
+        let sheet = BatteryHoldSheet(coordinator: dashboard, site: Self.site("home"))
+        await sheet.refreshData(verify: { await model.verifyRefreshAccess() })
+        #expect(api.siteFetchCount > checks)
+        #expect(dashboard.batteryHold.isCurrent == !removed)
+        #expect(model.screenState == (removed ? .noSites : .signedIn))
+        #expect(api.holdCommands.isEmpty)
+    }
+
+    @Test("A rejected home cannot relaunch offline while account status is pending or after a network loss")
+    func rejectedHomeDuringGate() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("sites")
+        let defaults = makeDefaults()
+        let api = ApplicationAPISpy(sites: [Self.site("home")])
+        let ready = AuthStatus(gate: .ready, accountsSignIn: true)
+        let accounts = AccountsAPIGateFake([ready])
+        let model = PWUsageAppModel(configuration: try Self.makeConfiguration(), api: api,
+                                    userDefaults: defaults, siteStore: SiteStore(fileURL: url), accountsAPI: accounts)
+        await model.bootstrap()
+        model.networkPathChanged(available: true)
+        let dashboard = try #require(model.coordinator)
+        accounts.holdStatuses = true
+        api.powerError = PWUsageAPIError.signInRequired
+        api.sitesError = URLError(.timedOut)
+        await dashboard.refreshPower(force: true)
+        try await waitUntil { accounts.heldStatusCount == 1 }
+        #expect(SiteStore(fileURL: url).accessFile.read() == nil)
+        model.networkPathChanged(available: false)
+        accounts.resumeStatus(0, with: ready)
+        try await waitUntil { model.siteRequestCount == 0 && model.screenState == .unavailable }
+        let restored = try makeModel(api: api, siteStore: SiteStore(fileURL: url), userDefaults: defaults)
+        #expect(restored.coordinator == nil)
+        #expect(restored.sites.isEmpty)
+        #expect(api.cookieClearCount == 0)
+    }
+
+    @Test("An idle server error retries soon and recovers without another path change")
+    func idleMembershipRetry() async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("home")])
+        let model = try makeModel(api: api)
+        await model.bootstrap()
+        model.sceneIsActive = true
+        api.sitesError = PWUsageAPIError.recoverableServerError(statusCode: 503)
+        var delays: [Duration] = []
+        await model.watchMembership { delay in
+            delays.append(delay)
+            if delays.count == 2 { api.sitesError = nil }
+            if delays.count == 3 { throw CancellationError() }
+        }
+        #expect(delays == [.seconds(300), .seconds(20), .seconds(300)])
+        #expect(model.coordinator?.canRequestAccountData == true)
+    }
 }

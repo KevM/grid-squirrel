@@ -3,11 +3,16 @@ import PWUsageCore
 
 extension PWUsageAppModel {
     /// Independent of dashboard polling and the offline grant's expiry.
-    func watchMembership() async {
+    func watchMembership(sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
         guard !isDemo else { return }
+        var delay = 300
+        var retryDelay = 20
         while !Task.isCancelled {
-            do { try await Task.sleep(for: .seconds(300)) } catch { return }
+            do { try await sleep(.seconds(delay)) } catch { return }
             await checkForegroundMembership()
+            let retry = screenState == .signedIn && !sessionVerified && networkPathAvailable != false
+            delay = retry ? retryDelay : 300
+            retryDelay = retry ? min(300, retryDelay * 2) : 20
         }
     }
 
@@ -27,15 +32,8 @@ extension PWUsageAppModel {
             && sessionVerified && dashboard.canRequestAccountData
     }
 
-    /// A site's 401 can mean that one home was removed from a valid account.
-    /// Only the account gate or the account-wide sites endpoint can end the session.
-    @discardableResult
-    func checkMembership(_ dashboard: DashboardCoordinator) async -> Bool {
+    private func checkMembership(_ dashboard: DashboardCoordinator) async -> Bool {
         guard coordinator === dashboard, !isSigningOut, !isDemo else { return false }
-        if dashboard.requiresSignIn {
-            await refreshGate()
-            guard coordinator === dashboard, !isSigningOut, dashboard.requiresSignIn else { return false }
-        }
         guard sessionVerified else {
             await reloadSitesAfterSignIn()
             return sessionVerified
@@ -52,10 +50,7 @@ extension PWUsageAppModel {
             guard generation == siteInstallGeneration, coordinator === dashboard else { return false }
             let ids = Set(authorized.map(\.id))
             if sites.contains(where: { !ids.contains($0.id) }) {
-                await removeLostHomes(remaining: ids)
-            } else if dashboard.requiresSignIn {
-                // Conflicting answers: avoid endlessly retrying the rejected endpoint.
-                await hideRejectedHome()
+                await removeLostHomes()
             } else {
                 return true
             }
@@ -63,8 +58,6 @@ extension PWUsageAppModel {
             guard generation == siteInstallGeneration, coordinator === dashboard else { return false }
             if error as? PWUsageAPIError == .signInRequired {
                 await sessionExpired()
-            } else if dashboard.requiresSignIn {
-                await hideRejectedHome()
             } else {
                 enterOfflineMode()
             }
@@ -72,18 +65,38 @@ extension PWUsageAppModel {
         return false
     }
 
-    private func hideRejectedHome() async {
-        discardHome()
-        screenState = .unavailable
-        await finishHomeCleanup()
-    }
-
-    func removeLostHomes(remaining: Set<String>) async {
-        let names = sites.filter { !remaining.contains($0.id) }.map(\.name)
+    /// A home request can be denied while the account remains valid. Invalidate
+    /// saved access synchronously, even if the app quits during the account check.
+    func homeRequestRejected() {
+        guard !isDemo, !isSigningOut, let dashboard = coordinator else { return }
+        let rejected = dashboard.selectedSiteID
+        let previous = sites
+        // The coordinator is already publishing its invalidation. Detach it before
+        // teardown so we do not publish requiresSignIn recursively.
+        coordinatorAuthSubscription = nil
+        dashboard.scenePhaseChanged(isActive: false)
+        coordinator = nil
         discardHome()
         let generation = siteInstallGeneration
-        await bootstrap()
-        if screenState == .signedIn, siteInstallGeneration == generation + 1, !names.isEmpty {
+        Task {
+            guard generation == siteInstallGeneration else { return }
+            await reloadAfterRemoval(previous: previous, rejected: rejected)
+        }
+    }
+
+    func removeLostHomes() async {
+        let previous = sites
+        discardHome()
+        await reloadAfterRemoval(previous: previous, rejected: nil)
+    }
+
+    private func reloadAfterRemoval(previous: [MobileSite], rejected: String?) async {
+        let generation = siteInstallGeneration
+        await bootstrap(rejectedSiteID: rejected)
+        guard screenState == .signedIn, siteInstallGeneration == generation + 1 else { return }
+        let remaining = Set(sites.map(\.id))
+        let names = previous.filter { !remaining.contains($0.id) }.map(\.name)
+        if !names.isEmpty {
             removedHomesMessage = "You no longer have access to \(names.formatted(.list(type: .and)))."
         }
     }

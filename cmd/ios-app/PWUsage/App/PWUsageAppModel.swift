@@ -188,7 +188,7 @@ final class PWUsageAppModel: ObservableObject {
     /// latch set on entry would strand it with no way back. A generation token
     /// instead: a retry is free to run alongside the attempt it supersedes, and
     /// the older one cannot publish.
-    func bootstrap() async {
+    func bootstrap(rejectedSiteID: String? = nil) async {
         guard !isSigningOut else { return }
         enforceAccess()
         await finishHomeCleanup()
@@ -215,6 +215,11 @@ final class PWUsageAppModel: ObservableObject {
         guard generation == siteInstallGeneration, canBootstrap else { return }
         switch fetched {
         case let .success(availableSites):
+            // A conflicting list must not restart polling the same rejected home in a loop.
+            if let rejectedSiteID, availableSites.contains(where: { $0.id == rejectedSiteID }) {
+                screenState = .unavailable
+                return
+            }
             await installAuthorizedSites(availableSites, generation: generation, gateRead: result)
         case let .failure(error): await handleBootstrapError(error, generation: generation)
         }
