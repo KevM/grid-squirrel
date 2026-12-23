@@ -22,8 +22,7 @@ extension PWUsageAppModel {
                 fetchSites: { try await Set(self.api.fetchSites().map(\.id)) },
                 previouslyAuthorized: offlineAccess?.siteIDs ?? [],
                 revoked: {
-                    self.discardHome()
-                    await self.bootstrap()
+                    await self.removeLostHomes()
                 }
             )
         } catch {

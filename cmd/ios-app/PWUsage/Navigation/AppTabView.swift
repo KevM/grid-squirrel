@@ -208,8 +208,7 @@ struct AppTabView: View {
             // Reconnecting the same home replaces its jobs store. Drop drafts and tasks from the old session.
             let store = model.loadProfileStore(siteID: site.id)
             LoadTimingView(coordinator: coordinator, site: site, isSelected: model.selectedTab == .smartShift,
-                           profileStore: store,
-                           retrySiteCheck: { if !model.sessionVerified { await model.reloadSitesAfterSignIn() } })
+                           profileStore: store)
                 .id(ObjectIdentifier(store))
         case .settings:
             SettingsView(site: site, apiOrigin: model.isDemo ? nil : model.apiOrigin, coordinator: coordinator,

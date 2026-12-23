@@ -37,6 +37,9 @@ struct PWUsageRootView: View {
                 model.networkPathChanged(available: path.status == .satisfied)
             }
         }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await model.watchMembership() }
+        }
         .task(id: model.offlineAccess?.id) { await model.watchAccess() }
         .task(id: navigationInbox.request?.id) {
             if let url = navigationInbox.take() { await model.openNavigationURL(url) }
@@ -81,20 +84,23 @@ struct PWUsageRootView: View {
         case .signedIn:
             if let coordinator = model.coordinator,
                let site = model.sites.first(where: { $0.id == model.selectedSiteID }) {
-                if coordinator.requiresSignIn, model.accountsSignIn {
-                    // The model is already ending the session and moving to the account sign-in;
-                    // Tesla's sign-in is never offered with accounts on.
+                if coordinator.requiresSignIn {
                     connectingScreen
-                } else if coordinator.requiresSignIn {
-                    SignInView(
-                        isWorking: model.isSigningIn || model.isSigningOut,
-                        workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
-                        message: "Your session expired. Sign in to continue."
-                    ) {
-                        Task { await model.signIn() }
-                    }
                 } else {
                     AppTabView(model: model, coordinator: coordinator, site: site)
+                        .environment(\.verifyHomeRefresh, { [weak model, weak coordinator] in
+                            guard let model, let coordinator, model.coordinator === coordinator,
+                                  model.selectedSiteID == site.id else { return false }
+                            return await model.verifyRefreshAccess()
+                        })
+                        .alert("Home access changed", isPresented: Binding(
+                            get: { model.removedHomesMessage != nil },
+                            set: { if !$0 { model.removedHomesMessage = nil } }
+                        )) {
+                            Button("OK") { model.removedHomesMessage = nil }
+                        } message: {
+                            Text(model.removedHomesMessage ?? "")
+                        }
                         .environment(\.reconnectTesla,
                                      TeslaReconnectAction(owner: model) { await model.reconnectTesla() })
                 }
@@ -105,7 +111,7 @@ struct PWUsageRootView: View {
             EmptyStateScreen(
                 symbol: "house.badge.exclamationmark",
                 title: "No Powerwall access",
-                message: "This account no longer has access to a Powerwall. "
+                message: "You’re still signed in, but this account has no Powerwall access. "
                     + "If someone removed your access in Tesla, ask them to add you again.",
                 actionTitle: "Sign out",
                 action: { Task { await model.signOut() } }
