@@ -19,9 +19,13 @@ async function handleGET(request: NextRequest) {
     try {
         const unauthorized = authorizeCron(request);
         if (unauthorized) return unauthorized;
-        // pg_cron schedules this on the dev copy too (migrations may not name the dev marker);
-        // its scrubbed accounts have no tokens, so a check would only rewrite their status.
         if (await isDevDatabase(pool)) {
+            // Only connected testers can reconcile. Keep all other maintenance off Dev.
+            if (process.env.VERCEL_ENV === 'preview' && siteMembershipEnabled()) {
+                const memberships = await reconcileDueMemberships(Date.now() + 50_000, 'preview');
+                logEvent('info', 'cron.check-users.preview', { ...memberships });
+                return NextResponse.json({ success: true, memberships });
+            }
             return NextResponse.json({ success: true, stopped: 'dev-database' });
         }
 

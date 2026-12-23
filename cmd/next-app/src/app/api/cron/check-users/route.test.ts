@@ -3,6 +3,8 @@ import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
+  shared: vi.fn(() => false),
+  reconcile: vi.fn(),
   log: vi.fn(),
   isDevDatabase: vi.fn(async () => false),
   verifyAllUserStatuses: vi.fn(async () => ({ total: 0, skipped: 0, active: 0, inactive: 0, errors: 0 })),
@@ -17,8 +19,8 @@ vi.mock('@/lib/history-archive/bucket-guard', () => ({ isDevDatabase: mocks.isDe
 vi.mock('@/lib/user-repo', () => ({
   UserRepo: class { verifyAllUserStatuses = mocks.verifyAllUserStatuses; },
 }));
-vi.mock('@/lib/site-membership-flag', () => ({ siteMembershipEnabled: () => false }));
-vi.mock('@/lib/site-membership-daily', () => ({ reconcileDueMemberships: vi.fn() }));
+vi.mock('@/lib/site-membership-flag', () => ({ siteMembershipEnabled: mocks.shared }));
+vi.mock('@/lib/site-membership-daily', () => ({ reconcileDueMemberships: mocks.reconcile }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class {} }));
 vi.mock('@/lib/oauth/oauth-repo', () => ({ cleanupExpiredOAuthRecords: mocks.cleanupExpiredOAuthRecords }));
 
@@ -45,6 +47,19 @@ describe('check-users cron', () => {
     const response = await GET(request());
     expect(response.status).toBe(200);
     expect(mocks.verifyAllUserStatuses).toHaveBeenCalledOnce();
+  });
+
+  it('only reconciles memberships on opted-in Preview with a Dev marker', async () => {
+    vi.stubEnv('VERCEL_ENV', 'preview');
+    mocks.isDevDatabase.mockResolvedValue(true);
+    mocks.shared.mockReturnValueOnce(true);
+    mocks.reconcile.mockResolvedValueOnce({ checked: 2, failed: 0 });
+    const response = await GET(request());
+    expect(await response.json()).toEqual({ success: true, memberships: { checked: 2, failed: 0 } });
+    expect(mocks.reconcile).toHaveBeenCalledWith(expect.any(Number), 'preview');
+    expect(mocks.verifyAllUserStatuses).not.toHaveBeenCalled();
+    expect(mocks.query).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
   });
 
   it('leaves the dev copy alone: its scrubbed accounts would be rewritten every day', async () => {
