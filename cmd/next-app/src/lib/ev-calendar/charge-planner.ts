@@ -870,6 +870,13 @@ export function planVehicleCharges(params: {
         const recoveryDeadline = nextTripDay ? nextTripDay.firstDepartureSec : demands[0].dayEndSec + 8 * 3600;
         d1DeadlineSec = Math.max(d1DeadlineSec, recoveryDeadline);
     }
+    // Empty days before recovery have no driving deadline of their own.
+    // Keep real trips and daily mileage at their original deadlines.
+    const emptyRecovery = d1Index === 0 && demands[0].tripCount === 0
+        && demands[0].totalBatteryKwh === 0 && currentBatteryKwh < floorKwh;
+    const earlierDeadline = (day: DayDemand) => emptyRecovery && day.totalBatteryKwh === 0
+        ? Math.max(day.firstDepartureSec, d1DeadlineSec)
+        : day.firstDepartureSec;
     const batteryBeforeD1 = currentBatteryKwh - demands.slice(0, d1Index).reduce((s, d) => s + d.totalBatteryKwh, 0);
     const minNeededForD1Battery = Math.max(0, floorKwh - (batteryBeforeD1 - demands[d1Index].totalBatteryKwh));
     const maxAddToFullBeforeD1 = Math.max(0, settings.capacityKwh - Math.max(0, batteryBeforeD1));
@@ -921,7 +928,7 @@ export function planVehicleCharges(params: {
                 const rescheduling = startAt < earliest;
                 const earlierDays = demands.slice(0, index);
                 if (rescheduling) {
-                    for (const day of earlierDays) boundaries.add(day.firstDepartureSec);
+                    for (const day of earlierDays) boundaries.add(earlierDeadline(day));
                 }
                 for (const event of events) boundaries.add(event.atSec);
                 for (const away of awayIntervals) {
@@ -941,9 +948,11 @@ export function planVehicleCharges(params: {
                     const room = settings.capacityKwh - currentBatteryKwh - alreadyAdded + used;
                     remaining = Math.min(remaining, room);
                     // Reserve enough of the total for earlier departures.
-                    const reserve = rescheduling ? Math.max(0, earlierDays.reduce((sum, day) =>
-                        day.firstDepartureSec <= start ? sum + day.totalBatteryKwh : sum,
-                    floorKwh - currentBatteryKwh)) : 0;
+                    const beforeRecovery = emptyRecovery && start < d1DeadlineSec;
+                    const reserve = rescheduling && !beforeRecovery ? Math.max(0, earlierDays.reduce(
+                        (sum, day) => earlierDeadline(day) <= start ? sum + day.totalBatteryKwh : sum,
+                        floorKwh - currentBatteryKwh,
+                    )) : 0;
                     const wall = Math.min((remaining - reserve) / driving.chargingEfficiency, maxWallForHomeDuration(end - start));
                     if (wall <= 0) continue;
                     windows.unshift({ start, end, wallKwh: wall });
@@ -967,7 +976,7 @@ export function planVehicleCharges(params: {
                     const atStart = batteryAtTime(demands, currentBatteryKwh + prior, result.best.startSec);
                     const gain = window.wallKwh * driving.chargingEfficiency;
                     const due = findFirstDeadline(demands, 0, currentBatteryKwh + prior, floorKwh);
-                    if (due !== null && due < index && demands[due].firstDepartureSec < result.best.endSec) {
+                    if (due !== null && due < index && earlierDeadline(demands[due]) < result.best.endSec) {
                         meetsDeadlines = false;
                     }
                     prior += gain;
