@@ -108,8 +108,7 @@ export async function POST(request: Request) {
             // unverified browser hints when UUID discovery fails, or a signed webhook for
             // another household's plugin_setting_id could claim this pending row.
             if (providerPluginSettingId !== null) {
-                logEvent('info', 'trmnl.setup.pending-verified');
-                await service.createInstallation(
+                const pendingId = await service.createInstallation(
                     site_id,
                     null,
                     providerPluginSettingId,
@@ -118,6 +117,11 @@ export async function POST(request: Request) {
                     installer.id,
                     { pluginSettingIdVerified: true }
                 );
+                if (pendingId === null) {
+                    logEvent('warn', 'trmnl.setup.plugin-conflict');
+                    return NextResponse.json({ error: 'TRMNL installation conflict' }, { status: 409 });
+                }
+                logEvent('info', 'trmnl.setup.pending-verified');
                 return NextResponse.json({ success: true, status: 'pending_webhook' });
             }
 

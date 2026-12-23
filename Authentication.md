@@ -1000,6 +1000,9 @@ Route: `POST /api/trmnl/setup`
 
 Pending flows:
 - If the exchange lacks a UUID, record a pending installation for the authenticated success webhook. When both identifiers are missing, repeated setup for the same installer, site and token refreshes the single pending row within 15 minutes. See [the claim safeguards](DesignDecisions.md#3-loose-pending-trmnl-installation-flow).
+- If TRMNL supplies a verified plugin setting ID without a UUID, reuse a single pending
+  record only for the same plugin ID, installer, site and credential. A conflicting or
+  already linked ID returns `409`. Browser hints cannot reserve an ID.
 
 ### 3. Webhook finalization
 Route: `POST /api/trmnl/webhook`
@@ -1012,10 +1015,11 @@ Route: `POST /api/trmnl/webhook`
 - For signed JWT webhooks, matches by verified `uuid` or `plugin_setting_id`;
   if neither correlates to an installation, loose pending rows are left
   untouched for authenticated completion.
-- Pending claims execute atomically (`WHERE id = $4 AND uuid IS NULL AND (plugin_setting_id IS NULL OR plugin_setting_id = $2)`):
-  legitimate retries by the same device are idempotent (`200`), while competing
-  claims return `409`.
-- Also opportunistically backfills user email when possible.
+- Multiple pending matches for one plugin ID return `409`. A mismatched opaque
+  credential for a verified ID returns `401` without trying loose records.
+- A claim requires the same unclaimed row and a unique plugin ID at write time.
+  Verified claims recheck the ID and verification flag. Loose claims recheck the
+  credential, age and uniqueness. Retries for the same device are idempotent.
 
 ### 4. Manage page and manage API
 Page: `/trmnl/manage?uuid=...&token=...` (provider launch format)

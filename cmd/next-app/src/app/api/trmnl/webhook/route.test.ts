@@ -177,6 +177,18 @@ describe('POST /api/trmnl/webhook', () => {
         expect(data.error).toContain('Plugin ID mismatch');
     });
 
+    it.each(['signed.jwt.token', 'opaque'])('rejects ambiguous plugin IDs with %s authentication', async token => {
+        mocks.getInstallationByUuid.mockResolvedValueOnce(null);
+        mocks.getInstallationByPendingPluginId.mockResolvedValueOnce('ambiguous');
+        const response = await POST(new Request('http://localhost/api/trmnl/webhook', {
+            method: 'POST', headers: { Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ user: { uuid: 'device', plugin_setting_id: 10 } }),
+        }));
+        expect(response.status).toBe(409);
+        expect(mocks.getRecentLoosePendingInstallations).not.toHaveBeenCalled();
+        expect(mocks.claimPendingInstallationById).not.toHaveBeenCalled();
+    });
+
     it('claims pending install by plugin_setting_id', async () => {
         mocks.verifyTrmnlToken.mockResolvedValue({
             sub: 'dev-1',
@@ -426,7 +438,7 @@ describe('POST /api/trmnl/webhook', () => {
         });
         const res = await POST(req);
         expect(res.status).toBe(200);
-        expect(mocks.getInstallationByPendingPluginId).toHaveBeenCalledWith(999, { requireVerified: true });
+        expect(mocks.getInstallationByPendingPluginId).toHaveBeenCalledWith(999);
         expect(mocks.claimPendingInstallationById).not.toHaveBeenCalled();
     });
 

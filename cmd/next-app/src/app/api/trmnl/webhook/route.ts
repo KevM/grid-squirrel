@@ -13,6 +13,11 @@ import type { TrmnlInstallation } from '@/lib/db';
 import { LOOSE_PENDING_MAX_AGE_MS, type LoosePendingClaim } from '@/lib/trmnl-installation-repo';
 
 
+function ambiguousPending() {
+    logEvent('warn', 'trmnl.webhook.ambiguous');
+    return NextResponse.json({ error: 'Conflict: Ambiguous pending installation' }, { status: 409 });
+}
+
 export async function POST(request: Request) {
     if (await isPaused('trmnl_paused')) return pausedResponse();
     try {
@@ -67,7 +72,12 @@ export async function POST(request: Request) {
             // 2. Check pending by plugin_setting_id
             if (!matchedInstallation && bodyPluginIdForLookup !== null) {
                 const pending = await service.getInstallationByPendingPluginId(bodyPluginIdForLookup);
-                if (pending && pending.access_token && safeTimingSafeEqual(token, pending.access_token)) {
+                if (pending === 'ambiguous') return ambiguousPending();
+                if (pending) {
+                    if (!safeTimingSafeEqual(token, pending.access_token)) {
+                        logEvent('warn', 'trmnl.webhook.installation-mismatch');
+                        return NextResponse.json({ error: 'Unauthorized: Invalid opaque token' }, { status: 401 });
+                    }
                     matchedInstallation = pending;
                 }
             }
@@ -80,10 +90,7 @@ export async function POST(request: Request) {
                     new Date(candidate.created_at).getTime() > cutoff &&
                     candidate.access_token && safeTimingSafeEqual(token, candidate.access_token)
                 );
-                if (matches.length > 1) {
-                    logEvent('warn', 'trmnl.webhook.ambiguous');
-                    return NextResponse.json({ error: 'Conflict: Ambiguous pending installation' }, { status: 409 });
-                }
+                if (matches.length > 1) return ambiguousPending();
                 matchedInstallation = matches[0];
                 if (matchedInstallation) looseClaim = { accessToken: token, maxAgeMs: LOOSE_PENDING_MAX_AGE_MS };
             }
@@ -193,7 +200,8 @@ export async function POST(request: Request) {
                 const conflict = await updateExistingRow(existing);
                 if (conflict) return conflict;
             } else {
-                const pending = await service.getInstallationByPendingPluginId(tokenPluginId, { requireVerified: true });
+                const pending = await service.getInstallationByPendingPluginId(tokenPluginId);
+                if (pending === 'ambiguous') return ambiguousPending();
                 if (pending && pending.plugin_setting_id_verified === true) {
                     const conflictOrRetry = await claimPendingRow(pending);
                     if (conflictOrRetry) return conflictOrRetry;

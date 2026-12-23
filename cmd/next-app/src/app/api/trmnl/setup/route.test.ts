@@ -269,6 +269,17 @@ describe('POST /api/trmnl/setup', () => {
         );
     });
 
+    it('returns conflict when a verified plugin ID is already reserved', async () => {
+        mocks.verifySiteAccess.mockResolvedValue(true);
+        mocks.getSite.mockResolvedValue({ id: 'site-1' });
+        mocks.exchangeCodeForToken.mockResolvedValueOnce({ access_token: 'opaque', plugin_setting_id: 42 });
+        mocks.createInstallation.mockResolvedValueOnce(null);
+        const res = await POST(new Request('http://localhost/api/trmnl/setup', {
+            method: 'POST', body: JSON.stringify({ code: 'fixture', site_id: 'site-1' }),
+        }));
+        expect(res.status).toBe(409);
+    });
+
     it('creates pending_webhook installation when UUID discovery fails but provider returns plugin_setting_id', async () => {
         mocks.verifySiteAccess.mockResolvedValue(true);
         mocks.getSite.mockResolvedValue({ id: 'site-1' });
