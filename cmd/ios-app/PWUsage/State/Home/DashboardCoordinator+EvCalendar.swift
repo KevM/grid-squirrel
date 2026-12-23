@@ -298,7 +298,7 @@ extension DashboardCoordinator {
             guard canApplyEvAnswer(siteID: siteID, generation: generation), token == evCalendarRequestToken else {
                 return false
             }
-            guard forecast.siteId == siteID else { throw PWUsageAPIError.invalidResponse }
+            try validateRequestedForecast(forecast, siteID: siteID)
             if forceSync {
                 evTripsRequest.reset()
                 evTripsLoadedFor = nil
@@ -320,7 +320,7 @@ extension DashboardCoordinator {
     /// `generation` is the `siteGeneration` the caller's request began under, when it knows it. Without it the
     /// answer is still dropped after sign-out or for another home, but not across sign-out and sign-in again.
     func applyEvCalendarForecast(_ forecast: EvCalendarForecast, generation: Int? = nil) async {
-        guard canRequestAccountData, forecast.siteId == selectedSiteID,
+        guard !awaitingLocationForecast, canRequestAccountData, forecast.siteId == selectedSiteID,
               generation.map({ $0 == siteGeneration }) ?? true else { return }
         evForecastState = .loaded(forecast)
         if !forecast.hasCalendars {
