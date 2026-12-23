@@ -47,30 +47,39 @@ export const GET = observeRoute('/api/trmnl/manage', async (request: Request) =>
     }, { headers: { 'Cache-Control': 'private, no-store' } });
 });
 
-export async function POST(request: Request) {
+function rejectSave(status: number, reason: string, error: string) {
+    logEvent('warn', 'trmnl.manage.save-rejected', { status, reason });
+    return NextResponse.json({ error }, { status });
+}
+
+export const POST = observeRoute('/api/trmnl/manage', async (request: Request) => {
     if (await isPaused('trmnl_paused')) return pausedResponse();
     try {
-        if (isCrossOriginRequest(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        if (isCrossOriginRequest(request)) return rejectSave(403, 'cross-origin', 'Forbidden');
         const body = await request.json();
         const { uuid, site_id } = body;
         if (Array.isArray(body.component_screens) && (body.component_screens.length === 0 || body.component_screens.length > MAX_TRMNL_COMPONENT_SCREENS)) {
-            return NextResponse.json({ error: `component_screens must have 1-${MAX_TRMNL_COMPONENT_SCREENS} entries` }, { status: 400 });
+            return rejectSave(400, 'screen-count', `component_screens must have 1-${MAX_TRMNL_COMPONENT_SCREENS} entries`);
         }
         const componentScreens = normalizeTrmnlComponentScreens(body.component_screens);
 
         if (!uuid || !site_id) {
-            return NextResponse.json({ error: 'Missing uuid or site_id' }, { status: 400 });
+            return rejectSave(400, 'missing-fields', 'Missing uuid or site_id');
         }
 
-        const trmnlService = new TrmnlService();
-        const existingInstallation = await trmnlService.getInstallationByUuid(uuid);
         const viewer = await getCurrentUser();
-        const homes = await getAuthorizedSiteIds();
-        if (!viewer) return NextResponse.json({ error: 'Sign in required' }, { status: 401 });
-        if (existingInstallation?.installed_by_user_id !== viewer.id
-            || !homes.includes(existingInstallation.site_id) || !homes.includes(site_id)) {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+        if (!viewer) return rejectSave(401, 'sign-in-required', 'Sign in required');
+
+        const existingInstallation = await new TrmnlService().getInstallationByUuid(uuid);
+        // Only operators should be able to distinguish missing links from access denials.
+        if (!existingInstallation) return rejectSave(403, 'uuid-not-linked', 'Unauthorized');
+        if (existingInstallation.installed_by_user_id !== viewer.id) {
+            return rejectSave(403, 'different-installer', 'Unauthorized');
         }
+        const homes = await getAuthorizedSiteIds();
+        if (!homes.includes(existingInstallation.site_id)) return rejectSave(403, 'home-access-denied', 'Unauthorized');
+        if (!homes.includes(site_id)) return rejectSave(403, 'target-home-access-denied', 'Unauthorized');
+
         const mergedJson = mergeTrmnlComponentScreensIntoInstallationJson(
             existingInstallation?.json ?? null,
             componentScreens
@@ -79,11 +88,11 @@ export async function POST(request: Request) {
         const savedId = await installationRepo.upsertSettings(uuid, site_id, mergedJson, viewer.id);
 
         if (!savedId) {
-            return NextResponse.json({ error: 'Device no longer available' }, { status: 404 });
+            return rejectSave(404, 'installation-changed', 'Device no longer available');
         }
 
         return NextResponse.json({ success: true });
     } catch {
         return NextResponse.json({ error: 'Could not save settings' }, { status: 500 });
     }
-}
+});
