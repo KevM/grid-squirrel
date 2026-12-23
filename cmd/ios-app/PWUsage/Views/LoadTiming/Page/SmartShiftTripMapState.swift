@@ -28,11 +28,14 @@ struct SmartShiftTripMapState {
     private struct Fit {
         let region: EvMapRegion
         let layout: SmartShiftTripMapLayout
+        let viewport: CGSize?
     }
 
     /// False until the camera has been sent to a first region; the map stays out of sight until then, so it
     /// never shows its automatic camera.
     var hasFit: Bool { framed != nil }
+
+    var fittedViewport: CGSize? { framed?.viewport }
 
     /// A different job has its own trips.
     mutating func reset() { self = Self() }
@@ -48,20 +51,32 @@ struct SmartShiftTripMapState {
     /// map is refitted.
     mutating func nextFit(
         region: EvMapRegion?, layout: SmartShiftTripMapLayout, cameraMovedByUser: Bool,
-        keepsDraggedCamera: Bool = false
+        keepsDraggedCamera: Bool = false, viewport: CGSize? = nil
     ) -> SmartShiftTripFitStep? {
         let pickChanged = selection.tripKey != seenKey
         seenKey = selection.tripKey
         guard let region else { return nil }
+        let sameLayout = framed?.layout == layout && framed?.viewport == viewport
         if let framed, framed.region == region, !(pickChanged && cameraMovedByUser) {
-            if framed.layout == layout { return nil }
+            if sameLayout { return nil }
             if keepsDraggedCamera, cameraMovedByUser {
-                self.framed = Fit(region: region, layout: layout)
+                self.framed = Fit(region: region, layout: layout, viewport: viewport)
                 return nil
             }
         }
-        let animated = framed?.layout == layout
-        framed = Fit(region: region, layout: layout)
-        return SmartShiftTripFitStep(region: region, animated: animated)
+        framed = Fit(region: region, layout: layout, viewport: viewport)
+        return SmartShiftTripFitStep(region: padded(region, in: viewport), animated: sameLayout)
+    }
+
+    private func padded(_ region: EvMapRegion, in viewport: CGSize?) -> EvMapRegion {
+        guard let viewport else { return region }
+        // A repeated region is ignored even after the map shrinks. Size the pin margins in points
+        // so the requested span changes with the available space.
+        let horizontal = 1 + 64 / max(100, viewport.width - 64)
+        let vertical = 1 + 48 / max(100, viewport.height - 48)
+        return EvMapRegion(
+            center: region.center,
+            latitudeDelta: min(180, region.latitudeDelta * vertical),
+            longitudeDelta: min(360, region.longitudeDelta * horizontal))
     }
 }
