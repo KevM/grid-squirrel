@@ -333,6 +333,7 @@ describe('POST /api/trmnl/setup', () => {
 
         const req = new Request('http://localhost/api/trmnl/setup', {
             method: 'POST',
+            headers: { Origin: 'http://localhost' },
             body: JSON.stringify({
                 code: 'oauth-code',
                 site_id: 'site-1',

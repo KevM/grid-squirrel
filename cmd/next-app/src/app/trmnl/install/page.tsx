@@ -13,6 +13,8 @@ import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 
 function trustedCallback(value: string): boolean {
+    // Require an absolute HTTPS URL. A browser can resolve "https:host" relative to this page.
+    if (!/^https:\/\//i.test(value)) return false;
     try {
         const url = new URL(value);
         return url.protocol === 'https:' && url.origin === 'https://trmnl.com' && !url.username && !url.password;
