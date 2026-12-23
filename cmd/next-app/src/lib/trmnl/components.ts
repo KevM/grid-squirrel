@@ -8,6 +8,7 @@
 import { RenderContext, TariffGroup } from './types';
 import { wattsToKilowatts } from '../energy-utils';
 import { CHARGING_ICON, DISCHARGING_ICON } from './icons';
+import { renderMashupCharts, type MashupPane } from './mashup-charts';
 import { escapeHtml } from '../trmnl-renderer';
 
 /* ------------------------------------------------------------------ */
@@ -139,7 +140,7 @@ export function renderBatterySocStandalone(soc?: number | null): string {
 /*  Alternative Layout Entry Points                                   */
 /* ------------------------------------------------------------------ */
 
-function renderMashup(ctx: RenderContext, pane: 'half_vertical' | 'half_horizontal' | 'quadrant', content: string): string {
+function renderMashup(ctx: RenderContext, pane: MashupPane, content: string): string {
     return `
         <div class="view view--${pane}">
             <div class="layout layout--col gap--small">
@@ -157,6 +158,9 @@ function renderMashup(ctx: RenderContext, pane: 'half_vertical' | 'half_horizont
 }
 
 export function renderHalfVertical(ctx: RenderContext): string {
+    const charts = renderMashupCharts(ctx, 'half_vertical');
+    if (charts) return charts;
+
     const readings = [
         { label: 'Home', value: ctx.todayHome },
         { label: 'Solar', value: ctx.todaySolar },
@@ -182,6 +186,9 @@ export function renderHalfVertical(ctx: RenderContext): string {
 }
 
 function renderCompactMashup(ctx: RenderContext, pane: 'half_horizontal' | 'quadrant'): string {
+    const charts = renderMashupCharts(ctx, pane);
+    if (charts) return charts;
+
     const wide = pane === 'half_horizontal';
     const battery = renderBatteryStatus(ctx.batterySoc, ctx.batteryStatus);
     const bill = `

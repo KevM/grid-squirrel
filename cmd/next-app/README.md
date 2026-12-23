@@ -150,9 +150,15 @@ tab still points to the previous installation. For rejected saves, see the
 
 The TRMNL energy chart shows today's solar forecast as a dotted line when a
 usable forecast is cached. Forecast refreshes run after the markup response.
-TRMNL mashups use fixed summaries. Half panes and quadrants show the billing
-period and cost or credit, battery level, and today's solar and net grid energy.
-Both half panes also show today's home use.
+TRMNL mashups follow the active screen's energy and battery chart selections.
+When both are selected, vertical halves stack the charts and horizontal halves
+place them side by side. Half panes plot measured power in kW and battery level
+in percent. Quadrants use simplified trends for home power and battery level.
+The home total is today's energy in kWh. Forecasts remain full-screen only.
+Charts take priority over other components. Without either chart (including
+battery glyph mode alone), mashups show the billing period and cost or credit,
+battery level, and today's solar and net grid energy. Both half panes also
+show today's home use.
 
 ## Active days and full history
 

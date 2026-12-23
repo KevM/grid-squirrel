@@ -201,7 +201,12 @@ describe('/api/trmnl/markup', () => {
         })));
         const response = await GET(new Request('http://localhost/api/trmnl/markup?site_id=site-1'));
         expect(response.status).toBe(200);
-        const { markup } = await response.json();
+        const { markup, markup_half_horizontal, markup_half_vertical, markup_quadrant } = await response.json();
+        for (const pane of [markup_half_horizontal, markup_half_vertical, markup_quadrant]) {
+            expect(pane).toContain('data-chart="energy"');
+            expect(pane).toContain('data-chart="battery"');
+            expect(pane).toContain('<path');
+        }
         expect(markup).toContain('>Solar</span>');
         expect(markup).not.toContain('data-series="solar-forecast"');
     });
