@@ -139,17 +139,7 @@ export function renderBatterySocStandalone(soc?: number | null): string {
 /*  Alternative Layout Entry Points                                   */
 /* ------------------------------------------------------------------ */
 
-function renderMashup(ctx: RenderContext, pane: 'half_vertical' | 'half_horizontal' | 'quadrant'): string {
-    const tall = pane === 'half_vertical';
-    const wide = pane === 'half_horizontal';
-    const battery = renderBatteryStatus(ctx.batterySoc, ctx.batteryStatus);
-    const bill = `
-        <div class="flex flex--col gap--xsmall">
-            <span class="label">${escapeHtml(ctx.costLabel)}</span>
-            <span class="${tall ? 'value' : 'value value--small'}">${escapeHtml(ctx.displayCost)}</span>
-        </div>
-    `;
-
+function renderMashup(ctx: RenderContext, pane: 'half_vertical' | 'half_horizontal' | 'quadrant', content: string): string {
     return `
         <div class="view view--${pane}">
             <div class="layout layout--col gap--small">
@@ -159,18 +149,7 @@ function renderMashup(ctx: RenderContext, pane: 'half_vertical' | 'half_horizont
                         <span class="title title--small" style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(ctx.siteName)}</span>
                         <span class="label" style="flex-shrink: 0; white-space: nowrap;">${escapeHtml(ctx.dateRange)}</span>
                     </div>
-                    ${wide ? '' : `
-                    <div class="flex ${tall ? 'flex--col gap--large' : 'flex--row flex--between'} w--full">
-                        ${bill}
-                        ${battery}
-                    </div>`}
-                    <div class="flex flex--row flex--evenly w--full">
-                        ${wide ? bill : ''}
-                        ${wide ? renderHorizontalStat('Home', summaryStat(ctx, 'home')) : ''}
-                        ${renderHorizontalStat('Solar', summaryStat(ctx, 'solar'))}
-                        ${renderHorizontalStat('Grid', summaryStat(ctx, 'grid'))}
-                        ${wide ? battery : ''}
-                    </div>
+                    ${content}
                 </div>
             </div>
         </div>
@@ -178,15 +157,62 @@ function renderMashup(ctx: RenderContext, pane: 'half_vertical' | 'half_horizont
 }
 
 export function renderHalfVertical(ctx: RenderContext): string {
-    return renderMashup(ctx, 'half_vertical');
+    const readings = [
+        { label: 'Home', value: ctx.todayHome },
+        { label: 'Solar', value: ctx.todaySolar },
+        { label: 'Grid', value: ctx.todayGrid },
+    ].map(({ label, value }) => `
+        <div class="flex flex--row flex--between flex--center-y w--full">
+            <span class="title title--medium">${label}</span>
+            <span class="value value--small">${typeof value === 'number' ? value.toFixed(1) + ' kWh' : '--'}</span>
+        </div>
+    `).join('');
+
+    return renderMashup(ctx, 'half_vertical', `
+        <div class="flex flex--row flex--between flex--center-y w--full">
+            <span class="title title--medium">${escapeHtml(ctx.costLabel)}</span>
+            <span class="value">${escapeHtml(ctx.displayCost)}</span>
+        </div>
+        ${renderBatteryStatusLarge(ctx.batterySoc, ctx.batteryStatus)}
+        <div class="flex flex--col gap--medium w--full">
+            <span class="label label--underline w--full">Today</span>
+            ${readings}
+        </div>
+    `);
+}
+
+function renderCompactMashup(ctx: RenderContext, pane: 'half_horizontal' | 'quadrant'): string {
+    const wide = pane === 'half_horizontal';
+    const battery = renderBatteryStatus(ctx.batterySoc, ctx.batteryStatus);
+    const bill = `
+        <div class="flex flex--col gap--xsmall">
+            <span class="label">${escapeHtml(ctx.costLabel)}</span>
+            <span class="value value--small">${escapeHtml(ctx.displayCost)}</span>
+        </div>
+    `;
+
+    return renderMashup(ctx, pane, `
+        ${wide ? '' : `
+        <div class="flex flex--row flex--between w--full">
+            ${bill}
+            ${battery}
+        </div>`}
+        <div class="flex flex--row flex--evenly w--full">
+            ${wide ? bill : ''}
+            ${wide ? renderHorizontalStat('Home', summaryStat(ctx, 'home')) : ''}
+            ${renderHorizontalStat('Solar', summaryStat(ctx, 'solar'))}
+            ${renderHorizontalStat('Grid', summaryStat(ctx, 'grid'))}
+            ${wide ? battery : ''}
+        </div>
+    `);
 }
 
 export function renderHalfHorizontal(ctx: RenderContext): string {
-    return renderMashup(ctx, 'half_horizontal');
+    return renderCompactMashup(ctx, 'half_horizontal');
 }
 
 export function renderQuadrant(ctx: RenderContext): string {
-    return renderMashup(ctx, 'quadrant');
+    return renderCompactMashup(ctx, 'quadrant');
 }
 
 export function renderTariffTables(

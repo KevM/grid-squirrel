@@ -152,7 +152,7 @@ The TRMNL energy chart shows today's solar forecast as a dotted line when a
 usable forecast is cached. Forecast refreshes run after the markup response.
 TRMNL mashups use fixed summaries. Half panes and quadrants show the billing
 period and cost or credit, battery level, and today's solar and net grid energy.
-The horizontal half also shows today's home use.
+Both half panes also show today's home use.
 
 ## Active days and full history
 
