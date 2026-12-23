@@ -80,6 +80,8 @@ export interface VehicleChargePlanDTO {
     dailyTotals: DailyDrivingTotalDTO[];
     charge1: PlannedChargeSessionDTO | null;
     charge2: PlannedChargeSessionDTO | null;
+    /** Wire-only first top-up when even a full battery cannot cover the drive. */
+    stopCharge?: PlannedChargeSessionDTO;
     additionalCharges?: PlannedChargeSessionDTO[];
     /** Even a full home charge cannot preserve the reserve for a driving block. */
     needsChargingStop?: boolean;

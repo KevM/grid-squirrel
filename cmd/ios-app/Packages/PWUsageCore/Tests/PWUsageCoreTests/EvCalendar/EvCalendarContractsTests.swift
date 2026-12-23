@@ -42,6 +42,20 @@ struct EvCalendarContractsTests {
         #expect(decoded.forecast.billSummary.totalExportCushionKwh == 8.0)
     }
 
+    @Test("A home top-up with a required stop survives decoding and saving exactly once")
+    func stopCharge() throws {
+        let json = sampleForecastJSON
+            .replacingOccurrences(of: "charge_planned", with: "exceeds_capacity")
+            .replacingOccurrences(of: #""charge1": {"#,
+                                  with: #""charge1": null, "stopCharge": {"needsChargingStop": true,"#)
+        let envelope = try JSONDecoder().decode(EvCalendarForecastEnvelope.self, from: Data(json.utf8))
+        let plan = try #require(envelope.forecast.vehicles.first)
+        #expect(plan.charge1?.needsChargingStop == true)
+        #expect(plan.sessions.count == 1)
+        let saved = try JSONEncoder().encode(plan)
+        #expect(try JSONDecoder().decode(EvVehicleChargePlan.self, from: saved) == plan)
+    }
+
     private var sampleForecastJSON: String {
         """
         {

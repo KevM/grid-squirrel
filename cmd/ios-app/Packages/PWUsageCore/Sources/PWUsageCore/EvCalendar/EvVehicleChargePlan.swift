@@ -53,7 +53,18 @@ public struct EvVehicleChargePlan: Codable, Equatable, Identifiable, Sendable {
     public let total10DayWallKwh: Double
     public let coveredDays: Int
     public let dailyTotals: [EvDailyDrivingTotal]
-    public let charge1: EvPlannedChargeSession?
+    // The server leaves charge1 empty for older clients that can't warn alongside a session.
+    private let regularCharge: EvPlannedChargeSession?
+    private let stopCharge: EvPlannedChargeSession?
+    public var charge1: EvPlannedChargeSession? { regularCharge ?? stopCharge }
+
+    private enum CodingKeys: String, CodingKey {
+        case vehicleJobId, vehicleName, capacityKwh, targetStateOfCharge, comfortFloorPct
+        case estimatedSoc, status, mode, avoidedChargeNote, total10DayWallKwh, coveredDays, dailyTotals
+        case regularCharge = "charge1"
+        case stopCharge, charge2, additionalCharges, needsChargingStop
+    }
+
     public let charge2: EvPlannedChargeSession?
     public let additionalCharges: [EvPlannedChargeSession]?
     public let needsChargingStop: Bool?
@@ -87,7 +98,8 @@ public struct EvVehicleChargePlan: Codable, Equatable, Identifiable, Sendable {
         self.total10DayWallKwh = total10DayWallKwh
         self.coveredDays = coveredDays
         self.dailyTotals = dailyTotals
-        self.charge1 = charge1
+        regularCharge = charge1
+        stopCharge = nil
         self.charge2 = charge2
         self.additionalCharges = additionalCharges
         self.needsChargingStop = needsChargingStop

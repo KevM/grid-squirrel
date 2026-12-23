@@ -4,9 +4,9 @@ import Testing
 
 @Suite("Household battery projection")
 struct EvBatteryProjectionTests {
-    private func plan(charging: Bool = true, extra: Double = 0) -> EvVehicleChargePlan {
+    private func plan(charging: Bool = true, extra: Double = 0, day: String = "08") -> EvVehicleChargePlan {
         let session = EvPlannedChargeSession(
-            startAt: "2026-03-08T05:00:00Z", endAt: "2026-03-08T07:00:00Z",
+            startAt: "2026-03-\(day)T05:00:00Z", endAt: "2026-03-\(day)T07:00:00Z",
             deadlineAt: "", wallKwh: 20, fromSocPct: 30, toSocPct: 50,
             periodName: "", estimatedCost: 0, baselineCost: 0, estimatedSavings: 0,
             usesExportCushion: false, exportCushionKwh: 0, gridKwh: 20, coveredThroughDate: "")
@@ -25,6 +25,15 @@ struct EvBatteryProjectionTests {
         let now = try Date("2026-03-08T01:00:00Z", strategy: .iso8601)
         return try #require(EvBatteryProjection(
             plan: plan, efficiency: 0.9, now: now, timeZoneID: "America/Chicago"))
+    }
+
+    @Test("Yesterday’s forecast is hidden before a future charge and during an overnight charge")
+    func staleProjection() throws {
+        let now = try Date("2026-03-08T06:30:00Z", strategy: .iso8601)
+        for day in ["08", "10"] {
+            #expect(EvBatteryProjection(plan: plan(day: day), efficiency: 0.9,
+                                        now: now, timeZoneID: "America/Chicago") == nil)
+        }
     }
 
     @Test("Each day's demand counts once and an overnight charge spans two local days across spring forward")

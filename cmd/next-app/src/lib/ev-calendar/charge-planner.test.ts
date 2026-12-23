@@ -2,6 +2,7 @@ import { Temporal } from '@js-temporal/polyfill';
 import { describe, expect, it } from 'vitest';
 import type { SiteLoadProfile } from '../smart-shift-jobs';
 import type { SmartShiftLoadTimingDTO, SmartShiftTariffSegmentDTO } from '../smart-shift-wasm';
+import { needsSeparateStopWarning } from './forecast-presentation';
 import { planVehicleCharges } from './charge-planner';
 import type { TripForecast } from './ev-calendar-repo';
 import type { VehicleCurrentSoc } from './vehicle-soc-repo';
@@ -392,6 +393,22 @@ describe('planVehicleCharges', () => {
         expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(Date.parse(thursday.endAt));
         expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(Date.parse(saturday.startAt));
         expect(plan.charge1!.periodName).toBe('Off-Peak');
+    });
+
+    it('warns when a later oversized drive has no home window after the first session', () => {
+        const now = new Date('2026-12-06T16:00:00Z');
+        const first = makeTrip(1, '2026-12-07', 9, 40);
+        const later = makeTrip(2, '2026-12-08', 9, 90);
+        const plan = planVehicleCharges({
+            car: makeCar({ capacityKwh: 60 }),
+            estimatedSoc: { socPct: 20, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [{ ...first, endAt: later.startAt }, later],
+            timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400, timeZone: TZ,
+        });
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).toBeNull();
+        expect(needsSeparateStopWarning(plan)).toBe(true);
     });
 
     it('rolls through four separate driving days without spending any energy twice', () => {

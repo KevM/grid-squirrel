@@ -474,7 +474,11 @@ export async function getEvCalendarForecastForSite(
         syncStatus,
         calendarSummary: visible.length ? calendarSummary : undefined,
         detectedCharge,
-        vehicles,
+        // Older apps treat any charge1 as sufficient, even with exceeds_capacity.
+        // Keep their warning path intact on every endpoint that returns a forecast.
+        vehicles: vehicles.map(plan => plan.charge1?.needsChargingStop
+            ? { ...plan, status: 'exceeds_capacity', mode: null, stopCharge: plan.charge1, charge1: null }
+            : plan),
         billSummary: summarizeBillImpact(vehicles, currencyCode),
         generatedAt: now.toISOString(),
         ...(syncPending ? { syncPending: true } : {}),

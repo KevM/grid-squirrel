@@ -34,6 +34,10 @@ public struct EvBatteryProjection: Sendable {
         calendar.timeZone = zone
         let today = calendar.startOfDay(for: now)
         let key = Date.ISO8601FormatStyle(timeZone: zone).year().month().day()
+        // The server starts the daily horizon on the date of the SoC estimate. A saved
+        // recommendation can outlive that day, but its starting battery is no longer current.
+        let todayKey = key.format(today)
+        guard !plan.dailyTotals.contains(where: { $0.date < todayKey }) else { return nil }
         guard let end = calendar.date(byAdding: .day, value: 7, to: today) else { return nil }
         var sessions: [Window] = []
         for session in plan.sessions {

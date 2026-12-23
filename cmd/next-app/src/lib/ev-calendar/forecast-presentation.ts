@@ -6,6 +6,12 @@ import type { DetectedEvChargePrompt } from './ev-charge-detection';
 // Calm, benefit-first user-facing strings for the calendar EV charging forecast,
 // following docs/voice-and-terms.md (per-charge and per-day totals only).
 
+export function needsSeparateStopWarning(plan: VehicleChargePlanDTO): boolean {
+    return plan.needsChargingStop === true
+        && ![plan.charge1, plan.stopCharge, plan.charge2, ...plan.additionalCharges ?? []]
+            .some(charge => charge?.needsChargingStop);
+}
+
 function formatWhenInZone(iso: string, nowIso: string, timeZone: string): string {
     const targetMs = Date.parse(iso);
     const nowMs = Date.parse(nowIso);

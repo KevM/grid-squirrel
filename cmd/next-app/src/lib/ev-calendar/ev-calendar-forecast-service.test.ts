@@ -224,6 +224,19 @@ describe('getEvCalendarForecastForSite', () => {
         expect(JSON.stringify(viewer.charge1) === JSON.stringify(owner.charge1)).toBe(true);
     });
 
+    it('keeps the legacy stop warning while pricing the optional home top-up once', async () => {
+        const { options } = scenario('2026-12-18T08:00:00Z');
+        const repo = options.deps!.calendarRepo!;
+        const [trip] = await repo.listTripForecasts('site-1');
+        repo.listTripForecasts = async () => [{ ...trip, estimatedWallKwh: 120 }];
+        const forecast = (await getEvCalendarForecastForSite('site-1', options))!;
+        const car = forecast.vehicles[0];
+        // Legacy iOS checks charge1 before looking at status.
+        expect(car.charge1 ? 'covered_by_charge' : car.status).toBe('exceeds_capacity');
+        expect(car.stopCharge).toMatchObject({ needsChargingStop: true, toSocPct: 100 });
+        expect(forecast.billSummary.totalPlannedWallKwh).toBe(car.stopCharge!.wallKwh);
+    });
+
     it('counts every rolling home charge once for a member without calendars', async () => {
         const { options, jobs } = scenario('2026-12-18T08:00:00Z');
         jobs[0].carSettings!.dailyBaselineMiles = 0;
