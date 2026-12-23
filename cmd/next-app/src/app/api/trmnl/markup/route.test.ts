@@ -140,6 +140,36 @@ describe('/api/trmnl/markup', () => {
         }
     });
 
+    it.each([
+        ['latest', -500], ['latest', 500],
+        ['series', -500], ['series', 500],
+    ] as const)('shows fresh %s charge without stale power direction (%i W)', async (source, battery_power) => {
+        const now = Date.now();
+        const timestamp = new Date(now - 5 * 60_000);
+        mocks.getSite.mockResolvedValue({
+            id: 'site-1', name: 'Home', timezone: 'UTC', tariffs: [],
+            last_live_refresh_at: now,
+            live_status_cache: { percentage_charged: 87, battery_power, timestamp: new Date(now - 3600000).toISOString() },
+        });
+        if (source === 'latest') {
+            mocks.getLatestEnergyData.mockResolvedValue({ timestamp, batterySoc: 64 });
+        } else {
+            mocks.getRawEnergyData.mockResolvedValue([{
+                timestamp, battery_soc: 64, load_power: 100, grid_power: 100, solar_power: 0, battery_power: 0,
+            }]);
+        }
+        const url = new URL('https://pwusage.test/api/trmnl/markup?site_id=site-1');
+        url.searchParams.set('component_config', JSON.stringify({ showEnergyChart: false, showBatterySoc: false }));
+        const response = await GET(new Request(url));
+        expect(response.headers.get('X-SOC-Age-Minutes')).toMatch(/^stale:/);
+        const body = await response.json();
+        for (const pane of [body.markup, body.markup_half_horizontal, body.markup_half_vertical, body.markup_quadrant]) {
+            expect(pane.replace(/<[^>]+>/g, '').replace(/\s/g, '')).toContain('64%');
+            expect(pane).not.toContain(CHARGING_ICON);
+            expect(pane).not.toContain(DISCHARGING_ICON);
+        }
+    });
+
     it('returns DB markup on a cache miss without awaiting Tesla', async () => {
         mocks.getSite.mockResolvedValue({ id: 'site-1', name: 'Home', timezone: 'UTC', tariffs: [], refresh_token: 'r' });
         mocks.refreshLive.mockImplementation(() => new Promise(() => {}));
