@@ -1,28 +1,20 @@
 import SwiftUI
 
-/// Shown on EV Calendars until a calendar is linked: what the feature does, and a way to start.
+/// The first calendar belongs to the signed-in member, even in a shared home.
 struct EvCalendarEmptyStateCard: View {
     let onAdd: () -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "calendar.badge.plus")
-                .font(.system(size: 40))
-                .foregroundStyle(Color.emphasis)
-                .accessibilityHidden(true)
-            Text("Plan charging around your drives")
-                .font(.headline)
-                .multilineTextAlignment(.center)
-            Text("Link a calendar and Smart Shift finds upcoming trips, works out the miles, "
-                + "and makes sure the car is charged in time.")
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Help Smart Shift estimate the charge you’ll need for trips.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button("Add Calendar", action: onAdd)
-                .buttonStyle(.borderedProminent)
-                .padding(.top, 4)
+            Button(action: onAdd) {
+                Text("Add Your Calendar")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .emphasisProminentButton()
+            .controlSize(.large)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 16)
+        .padding(.vertical, 6)
     }
 }
