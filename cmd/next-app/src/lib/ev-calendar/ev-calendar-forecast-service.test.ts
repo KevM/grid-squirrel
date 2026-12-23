@@ -163,6 +163,37 @@ function scenario(rateEnd = '2026-12-09T04:00:00Z') {
 }
 
 describe('getEvCalendarForecastForSite', () => {
+    it.each([true, false])('reports unrefreshed household distances without exposing the owner (viewer calendar %s)', async owns => {
+        const { options } = scenario();
+        const repo = options.deps!.calendarRepo!;
+        const [owner] = await repo.listSubscriptions('site-1');
+        const visible = owns ? [{ ...owner, id: 'mine' }] : [];
+        options.deps!.viewerRepo = { listSubscriptions: async () => visible };
+        repo.listSubscriptions = async () => [...visible, { ...owner, lastParsedAt: null, lastStatus: 'pending' }];
+        const stale = await getEvCalendarForecastForSite('site-1', options);
+        expect(stale?.subscriptions).toEqual(visible);
+        expect(stale?.syncStatus).toBe(owns ? 'ok' : null);
+        expect(stale?.hasStaleTripEstimates).toBe(true);
+        repo.listSubscriptions = async () => [...visible, owner];
+        expect((await getEvCalendarForecastForSite('site-1', options))?.hasStaleTripEstimates).toBe(false);
+    });
+
+    it('keeps fresh driving estimates usable when another feed failed and its routes were cleared', async () => {
+        const { options, syncCalendars } = scenario();
+        const repo = options.deps!.calendarRepo!;
+        const [healthy] = await repo.listSubscriptions('site-1');
+        const broken = { ...healthy, id: 'broken', lastParsedAt: null, lastStatus: 'http_error' };
+        repo.listSubscriptions = async () => [{ ...healthy, lastParsedAt: null }, broken];
+        syncCalendars.mockImplementation(async () => {
+            repo.listSubscriptions = async () => [healthy, broken];
+            return { status: 'ok', subscriptions: [] };
+        });
+        const forecast = await getEvCalendarForecastForSite('site-1', options);
+        expect(forecast?.syncStatus).toBe('http_error');
+        expect(forecast?.hasStaleTripEstimates).toBe(false);
+        expect(forecast!.vehicles[0].total10DayWallKwh).toBeGreaterThan(0);
+    });
+
     it('keeps shared energy planning but hides other calendar metadata and refuses forced fetches', async () => {
         const { syncCalendars, options } = scenario();
         options.deps!.viewerRepo = { listSubscriptions: async () => [] };

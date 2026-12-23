@@ -17,8 +17,7 @@ public struct EvCalendarSubscription: Codable, Equatable, Identifiable, Sendable
     public let lastStatus: String?
 
     public init(
-        id: String, siteId: String, label: String, urlHost: String,
-        taggedOnly: Bool, maxRoundTripMiles: Double,
+        id: String, siteId: String, label: String, urlHost: String, taggedOnly: Bool, maxRoundTripMiles: Double,
         lastFetchedAt: String? = nil, lastParsedAt: String? = nil, lastStatus: String? = nil
     ) {
         self.id = id
@@ -243,6 +242,7 @@ public struct EvCalendarForecast: Codable, Equatable, Sendable {
     public let subscriptions: [EvCalendarSubscription]
     public let lastSyncedAt: String?
     public let syncStatus: String?
+    public let hasStaleTripEstimates: Bool?
     public let calendarSummary: String?
     public let detectedCharge: EvDetectedChargePrompt?
     public let vehicles: [EvVehicleChargePlan]
@@ -251,11 +251,10 @@ public struct EvCalendarForecast: Codable, Equatable, Sendable {
 
     public init(
         siteId: String, timeZone: String, currencyCode: String, hasCalendars: Bool,
-        subscriptions: [EvCalendarSubscription], lastSyncedAt: String? = nil,
-        syncStatus: String? = nil, calendarSummary: String? = nil,
-        detectedCharge: EvDetectedChargePrompt? = nil,
-        vehicles: [EvVehicleChargePlan], billSummary: EvCalendarBillSummary,
-        generatedAt: String
+        subscriptions: [EvCalendarSubscription], lastSyncedAt: String? = nil, syncStatus: String? = nil,
+        hasStaleTripEstimates: Bool? = nil, calendarSummary: String? = nil,
+        detectedCharge: EvDetectedChargePrompt? = nil, vehicles: [EvVehicleChargePlan],
+        billSummary: EvCalendarBillSummary, generatedAt: String
     ) {
         self.siteId = siteId
         self.timeZone = timeZone
@@ -264,6 +263,7 @@ public struct EvCalendarForecast: Codable, Equatable, Sendable {
         self.subscriptions = subscriptions
         self.lastSyncedAt = lastSyncedAt
         self.syncStatus = syncStatus
+        self.hasStaleTripEstimates = hasStaleTripEstimates
         self.calendarSummary = calendarSummary
         self.detectedCharge = detectedCharge
         self.vehicles = vehicles

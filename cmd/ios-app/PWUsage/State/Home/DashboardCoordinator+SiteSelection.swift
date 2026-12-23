@@ -6,6 +6,7 @@ extension DashboardCoordinator {
         presentedSheet = nil
         selectedSiteID = siteID
         siteGeneration += 1
+        awaitingLocationForecast = false
         forecastGeneration += 1
         cancelInFlightRequests()
         historySync?.cancel()

@@ -16,7 +16,7 @@ struct EvPlanDetails: Equatable {
         let rows: [Row]
     }
 
-    static let beforeTripLabel = "Charging right before your trip"
+    static let latestStartLabel = "Latest start with known rates"
 
     let charges: [Charge]
 
@@ -46,7 +46,7 @@ struct EvPlanDetails: Equatable {
         }
         let cost = { DashboardPresentation.currency($0, code: currencyCode, locale: locale) }
         rows.append(Row(label: "Cost", value: cost(session.estimatedCost)))
-        rows.append(Row(label: beforeTripLabel, value: cost(session.baselineCost)))
+        rows.append(Row(label: latestStartLabel, value: cost(session.baselineCost)))
         return rows
     }
 
