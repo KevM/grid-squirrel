@@ -910,7 +910,8 @@ export function planVehicleCharges(params: {
             if (slot.wall * driving.chargingEfficiency < minimum - 1e-6) slot = fit(minimum);
             const wallKwh = Math.min(desired / driving.chargingEfficiency, slot.wall);
             const short = wallKwh * driving.chargingEfficiency < minimum - 1e-6;
-            if (short && !needsChargingStop) break;
+            const slow = settings.chargingLevel === 'level1';
+            if (short && !needsChargingStop && !slow) break;
 
             // Work backwards from departure. The cumulative charge before any
             // boundary must fit even if all later charging is still outstanding.
@@ -955,6 +956,7 @@ export function planVehicleCharges(params: {
             const price = (windows: typeof slots, prior: number, balance: Map<string, number>) => {
                 const charges: PlannedChargeSessionDTO[] = [];
                 let meetsDeadlines = true;
+                const dependent: PlannedChargeSessionDTO[] = [];
                 for (const window of windows) {
                     const result = findBestWindow({
                         earliestStartSec: window.start, deadlineSec: window.end, wallKwh: window.wallKwh,
@@ -976,22 +978,26 @@ export function planVehicleCharges(params: {
                         toSocPct: Math.min(100, 100 * (atStart + gain) / settings.capacityKwh),
                         coveredThroughDate: coveredThrough(prior),
                     });
-                    if (needsChargingStop && due === index) session.needsChargingStop = true;
+                    if (due === index) dependent.push(session);
                     charges.push(session);
                 }
-                return { charges, prior, balance, meetsDeadlines };
+                return { charges, prior, balance, meetsDeadlines, dependent };
             };
             let priced = price(slots, added, banks);
             // A slow charger may need idle time before an already planned session.
             // Reprice from the original banks and keep the replacement only if it
             // improves departure energy without missing any earlier deadline.
-            if (short && sessions.length > 0 && settings.chargingLevel === 'level1'
+            if (short && sessions.length > 0 && slow
                 && priced.prior < added + minimum - 1e-6) {
                 const alternative = price(homeSlots(nowSec, 0), 0, initialBanks);
                 if (alternative.meetsDeadlines && alternative.prior > priced.prior + 1e-6) {
                     sessions = [];
                     priced = alternative;
                 }
+            }
+            if (slow && priced.prior + 1e-6 < added + required) needsChargingStop = true;
+            if (needsChargingStop) {
+                for (const session of priced.dependent) session.needsChargingStop = true;
             }
             sessions.push(...priced.charges);
             added = priced.prior;
