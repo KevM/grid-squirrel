@@ -50,26 +50,42 @@ struct SmartShiftPageTests {
     static let ioniq = EvDetectedChargeCandidate(vehicleJobId: "ioniq", vehicleName: "Ioniq 5", estimatedSocPct: 78.4)
     static let model3 = EvDetectedChargeCandidate(vehicleJobId: "m3", vehicleName: "Model 3", estimatedSocPct: 62.6)
 
+    private func calendar(_ status: String) -> EvCalendarForecast {
+        let subscription = EvCalendarSubscription(
+            id: "personal", siteId: "site-1", label: "Personal", urlHost: "example.org",
+            taggedOnly: false, maxRoundTripMiles: 300, lastStatus: status)
+        let base = EvPlanFixtures.forecast()
+        return EvCalendarForecast(
+            siteId: base.siteId, timeZone: base.timeZone, currencyCode: base.currencyCode, hasCalendars: true,
+            subscriptions: [subscription], syncStatus: status, calendarSummary: "Calendar synced. 3 upcoming trips.",
+            vehicles: base.vehicles, billSummary: base.billSummary, generatedAt: base.generatedAt)
+    }
+
+    @Test(arguments: ["ok", "not_modified"])
+    func successfulSyncLeavesTheAnswerFirst(status: String) {
+        #expect(SmartShiftNotice.first(isOutOfDate: false, forecast: calendar(status), detected: nil) == nil)
+    }
+
     @Test func outOfDateComesFirst() {
         let prompt = Self.detected(candidates: [Self.ioniq])
-        #expect(SmartShiftNotice.first(isOutOfDate: true, calendarProblem: "Sign in again", detected: prompt)
+        #expect(SmartShiftNotice.first(isOutOfDate: true, forecast: calendar("http_error"), detected: prompt)
             == .outOfDate)
     }
 
     @Test func calendarProblemBeatsDetectedCharge() {
         let prompt = Self.detected(candidates: [Self.ioniq])
-        #expect(SmartShiftNotice.first(isOutOfDate: false, calendarProblem: "Sign in again", detected: prompt)
-            == .calendarProblem("Sign in again"))
+        #expect(SmartShiftNotice.first(isOutOfDate: false, forecast: calendar("http_error"), detected: prompt)
+            == .calendarProblem("Could not reach calendar"))
     }
 
     @Test func detectedChargeShowsWhenNothingElseDoes() {
         let prompt = Self.detected(candidates: [Self.ioniq])
-        #expect(SmartShiftNotice.first(isOutOfDate: false, calendarProblem: nil, detected: prompt)
+        #expect(SmartShiftNotice.first(isOutOfDate: false, forecast: nil, detected: prompt)
             == .detectedCharge(prompt))
     }
 
     @Test func noNoticeWhenNothingApplies() {
-        #expect(SmartShiftNotice.first(isOutOfDate: false, calendarProblem: nil, detected: nil) == nil)
+        #expect(SmartShiftNotice.first(isOutOfDate: false, forecast: nil, detected: nil) == nil)
     }
 
     @Test func detectedChargeAsksAboutOneCar() {

@@ -52,11 +52,6 @@ extension LoadTimingView {
                     Task { await coordinator.dismissDetectedEvCharge(chargeEndedAt: prompt.chargeEndedAt) }
                 })
         }
-        if pass.job.kind == .car, !coordinator.evForecastRefreshFailed,
-           let forecast = coordinator.loadedEvForecast, calendarProblem(in: forecast) == nil,
-           let summary = forecast.calendarSummary {
-            Text(summary).font(.footnote).foregroundStyle(.secondary)
-        }
         SmartShiftAnswerCard(answer: answer)
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .named(SmartShiftPageLayout.scrollSpace))
@@ -120,18 +115,11 @@ extension LoadTimingView {
 
     private func notice(for pass: SmartShiftPass) -> SmartShiftNotice? {
         let isCar = pass.job.kind == .car
-        let problem = isCar ? coordinator.evCalendarForecast.flatMap(calendarProblem) : nil
         return SmartShiftNotice.first(
             isOutOfDate: isCar && SmartShiftNotice.isOutOfDate(
                 state: coordinator.evForecastState, refreshFailed: coordinator.evForecastRefreshFailed),
-            calendarProblem: problem,
+            forecast: isCar ? coordinator.evCalendarForecast : nil,
             detected: coordinator.loadedEvForecast?.detectedCharge)
-    }
-
-    private func calendarProblem(in forecast: EvCalendarForecast) -> String? {
-        forecast.subscriptions
-            .map { EvCalendarSyncStatusPresentation.summary(for: $0.lastStatus) }
-            .first(where: \.isProblem)?.label
     }
 
     private func confirmCharge(_ candidate: EvDetectedChargeCandidate, _ prompt: EvDetectedChargePrompt) {
