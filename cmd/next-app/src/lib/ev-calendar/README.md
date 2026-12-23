@@ -82,6 +82,7 @@ injected dependencies:
    charge against an urgent split (minimum for `D1` plus a 5% margin before departure, followed by a
    cheaper post-trip top-up to target when the same total energy saves at least `$0.50` and no
    cheaper pre-`D1` window fits the full charge), then repeats the home-window search through day 10.
+   Savings compare the cheapest fully priced home window with the latest fully priced one before departure.
    Later sessions follow `charge1` and `charge2` in `additionalCharges`. Each uses only the remaining
    export banks. If a block exceeds usable capacity, price a feasible home top-up, flag the charging
    stop and stop planning beyond that unknown charge. If Level 1 charging after an earlier session

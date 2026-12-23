@@ -607,21 +607,8 @@ function findBestWindow(params: {
     const candidates = [...candidateSet]
         .filter(startSec => !overlapsAway(startSec, startSec + durationSec, away))
         .sort((a, b) => a - b);
-    if (candidates.length === 0) return null;
-
-    const baselineStartSec = candidates[candidates.length - 1];
-    const baseline = scoreWindow({
-        startSec: baselineStartSec,
-        wallKwh: params.wallKwh,
-        durationSec,
-        timeline: params.timeline,
-        initialBanks: params.initialBanks,
-        ratesByKey: params.ratesByKey,
-        billingCycleEndSec: params.billingCycleEndSec,
-    });
-    if (!baseline) return null;
-
-    let best = baseline;
+    let baseline: ScoredWindow | null = null;
+    let best: ScoredWindow | null = null;
     for (const startSec of candidates) {
         const scored = scoreWindow({
             startSec,
@@ -633,13 +620,15 @@ function findBestWindow(params: {
             billingCycleEndSec: params.billingCycleEndSec,
         });
         if (!scored) continue;
+        // Candidates are chronological, so the last complete price is the baseline.
+        baseline = scored;
         // Earliest start wins ties within $0.005.
-        if (scored.cost < best.cost - 0.005 || (Math.abs(scored.cost - best.cost) <= 0.005 && scored.startSec < best.startSec)) {
+        if (!best || scored.cost < best.cost - 0.005) {
             best = scored;
         }
     }
 
-    return { best, baseline };
+    return best && baseline ? { best, baseline } : null;
 }
 
 function buildChargeSessionDTO(params: {

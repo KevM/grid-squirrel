@@ -526,6 +526,40 @@ describe('planVehicleCharges', () => {
         expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(Date.parse('2026-12-08T00:00:00Z'));
     });
 
+    describe('missing prices before departure', () => {
+        const now = new Date('2026-12-06T16:00:00Z'); // Sunday 08:00 Pacific
+        const nowSec = now.getTime() / 1000;
+        const timing = makeTiming(now.toISOString());
+        const planWith = (tariffTimeline: SmartShiftTariffSegmentDTO[]) => planVehicleCharges({
+            car: makeCar({ capacityKwh: 60, initialStateOfCharge: 35 }),
+            estimatedSoc: { socPct: 35, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [makeTrip(1, '2026-12-07', 8, 30)],
+            timing: { ...timing, tariffTimeline },
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: nowSec + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        it('compares the cheapest full charge with the last fully priced one', () => {
+            // No rates from Sunday 21:00 through Monday departure. A 30 kWh
+            // session fits both the morning at $0.08 and the afternoon at $0.12.
+            const segments = timing.tariffTimeline;
+            const plan = planWith([...segments.slice(0, 2), ...segments.slice(4)]);
+            expect(plan.charge1).toMatchObject({
+                startAt: now.toISOString(), wallKwh: 30, estimatedCost: 2.4, baselineCost: 3.6, estimatedSavings: 1.2,
+            });
+        });
+
+        it('offers no charge when only part of a session can be priced', () => {
+            const segments = timing.tariffTimeline;
+            const plan = planWith([{ ...segments[0], end: nowSec + 3600 }, ...segments.slice(4)]);
+            expect(plan.charge1).toBeNull();
+            expect(plan.status).toBe('insufficient_time');
+        });
+    });
+
     it('prices each overlapping tariff segment using its own rate when periodKey rates change', () => {
         const now = new Date('2026-12-06T16:00:00Z');
         const nowSec = Math.floor(now.getTime() / 1000);
