@@ -87,7 +87,7 @@ POST /api/trmnl/webhook
 
 The webhook claims Alice's pending row, rewrites it to the attacker's UUID, and silently sets `User.email = attacker@evil.com` if it was NULL. Alice's real device subsequently fails to fetch markup. The attacker can't read Alice's data (the bearer check on `/api/trmnl/markup` preserves Alice's `access_token`) — but they've tampered with the linked User row and broken her install.
 
-**Fix:** Require Trmnl signature verification on the webhook. Reuse the existing `verifyTrmnlToken` helper (or validate an HMAC header derived from `TRMNL_CLIENT_SECRET`). Reject any request whose verified `sub` ≠ `user.uuid` or whose claim ≠ `plugin_setting_id`. Remove the email-overwrite path from this endpoint, or gate it behind verification.
+**Fix:** Require Trmnl signature verification on the webhook. Reuse the existing `verifyTrmnlToken` helper. Reject any request whose verified `sub` ≠ `user.uuid` or whose claim ≠ `plugin_setting_id`. Remove the email-overwrite path from this endpoint, or gate it behind verification.
 
 ---
 

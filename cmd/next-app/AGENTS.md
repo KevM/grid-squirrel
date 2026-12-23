@@ -189,7 +189,7 @@ record's segment timeline.
   - Tesla token encryption at rest: `TOKEN_ENCRYPTION_KEYS` (`keyId:base64`, comma-separated,
     first is active) and `TOKEN_FINGERPRINT_KEY` (32-byte base64). Required wherever tokens are
     written; see [`Authentication.md`](../../Authentication.md).
-  - TRMNL: `TRMNL_CLIENT_ID`, `TRMNL_CLIENT_SECRET`, `TRMNL_API_URL`.
+  - TRMNL: `TRMNL_CLIENT_ID`, `TRMNL_API_URL`.
   - Battery-hold Live Activities (APNs, optional): `APNS_KEY_ID`, `APNS_TEAM_ID`,
     `APNS_PRIVATE_KEY` (the `.p8` PEM) and optional `APNS_BUNDLE_ID`. Unset means the delivery cron
     is a no-op. Production APNs is used only when `VERCEL_ENV=production`; previews send sandbox
