@@ -892,6 +892,11 @@ export function planVehicleCharges(params: {
         }
         if (cursor < horizonEndSec) unavailable.push({ startSec: cursor, endSec: horizonEndSec });
 
+        // Empty calendar days do not consume energy. A scheduled first trip
+        // needs the reserve at departure, while daily mileage can begin now.
+        const firstDrive = demands.find(day => day.tripCount > 0 || day.totalBatteryKwh > 0);
+        const firstTripSec = firstDrive?.tripCount ? firstDrive.firstDepartureSec : nowSec;
+        const earlierDeadline = (day: DayDemand) => Math.max(day.firstDepartureSec, firstTripSec);
         let needsChargingStop = false;
         let previous = -1;
         while (true) {
@@ -921,7 +926,6 @@ export function planVehicleCharges(params: {
             const wallKwh = Math.min(desired / driving.chargingEfficiency, slot.wall);
             const short = wallKwh * driving.chargingEfficiency < minimum - 1e-6;
             const slow = settings.chargingLevel === 'level1';
-            if (short && !needsChargingStop && !slow) break;
 
             // Work backwards from departure. The cumulative charge before any
             // boundary must fit even if all later charging is still outstanding.
@@ -931,7 +935,7 @@ export function planVehicleCharges(params: {
                 const rescheduling = startAt < earliest;
                 const earlierDays = demands.slice(0, index);
                 if (rescheduling) {
-                    for (const day of earlierDays) boundaries.add(day.firstDepartureSec);
+                    for (const day of earlierDays) boundaries.add(earlierDeadline(day));
                 }
                 for (const event of events) boundaries.add(event.atSec);
                 for (const away of unavailable) {
@@ -951,8 +955,8 @@ export function planVehicleCharges(params: {
                     const room = settings.capacityKwh - currentBatteryKwh - alreadyAdded + used;
                     remaining = Math.min(remaining, room);
                     // Reserve enough of the total for earlier departures.
-                    const reserve = rescheduling ? Math.max(0, earlierDays.reduce((sum, day) =>
-                        day.firstDepartureSec <= start ? sum + day.totalBatteryKwh : sum,
+                    const reserve = rescheduling && start >= firstTripSec ? Math.max(0, earlierDays.reduce((sum, day) =>
+                        earlierDeadline(day) <= start ? sum + day.totalBatteryKwh : sum,
                     floorKwh - currentBatteryKwh)) : 0;
                     const wall = Math.min((remaining - reserve) / driving.chargingEfficiency, maxWallForHomeDuration(end - start));
                     if (wall <= 0) continue;
@@ -977,7 +981,7 @@ export function planVehicleCharges(params: {
                     const atStart = batteryAtTime(demands, currentBatteryKwh + prior, result.best.startSec);
                     const gain = window.wallKwh * driving.chargingEfficiency;
                     const due = findFirstDeadline(demands, 0, currentBatteryKwh + prior, floorKwh);
-                    if (due !== null && due < index && demands[due].firstDepartureSec < result.best.endSec) {
+                    if (due !== null && due < index && earlierDeadline(demands[due]) < result.best.endSec) {
                         meetsDeadlines = false;
                     }
                     prior += gain;
@@ -994,10 +998,10 @@ export function planVehicleCharges(params: {
                 return { charges, prior, balance, meetsDeadlines, dependent };
             };
             let priced = price(slots, added, banks);
-            // A slow charger may need idle time before an already planned session.
+            // A later drive may require charging earlier than the cheapest first session.
             // Reprice from the original banks and keep the replacement only if it
             // improves departure energy without missing any earlier deadline.
-            if (short && sessions.length > 0 && slow
+            if (short && sessions.length > 0
                 && priced.prior < added + minimum - 1e-6) {
                 const alternative = price(homeSlots(nowSec, 0), 0, initialBanks);
                 if (alternative.meetsDeadlines && alternative.prior > priced.prior + 1e-6) {
@@ -1005,7 +1009,7 @@ export function planVehicleCharges(params: {
                     priced = alternative;
                 }
             }
-            if (slow && priced.prior + 1e-6 < added + required) needsChargingStop = true;
+            if ((slow || short) && priced.prior + 1e-6 < added + required) needsChargingStop = true;
             if (needsChargingStop) {
                 for (const session of priced.dependent) session.needsChargingStop = true;
             }

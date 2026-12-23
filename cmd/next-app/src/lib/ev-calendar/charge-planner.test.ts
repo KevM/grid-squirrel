@@ -520,6 +520,75 @@ describe('planVehicleCharges', () => {
         expect(departure?.toSocPct).toBe(expectedSoc);
     });
 
+    it.each([
+        ['2026-12-07', 23, '2026-12-08', 1],
+        ['2026-12-08', 0, '2026-12-08', 2],
+        ['2026-12-10', 0, '2026-12-10', 2],
+    ] as const)('recovers the initial deficit before Level 2 drives starting %s at %i', (date, hour, nextDate, nextHour) => {
+        const now = new Date('2026-12-08T00:00:00Z'); // Monday 4 PM Pacific
+        const first = makeTrip(1, date, hour, 40);
+        const second = makeTrip(2, nextDate, nextHour, 26);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel: 'level2', targetStateOfCharge: 80 }),
+            estimatedSoc: { socPct: 15, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [first, second], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        expect(plan.needsChargingStop).toBeFalsy();
+        const sessions = [plan.charge1, plan.charge2, ...plan.additionalCharges ?? []].filter(c => c !== null);
+        let charged = 0;
+        for (const session of sessions) {
+            expect(Date.parse(session.endAt)).toBeLessThanOrEqual(Date.parse(second.startAt));
+            expect(Date.parse(session.endAt) <= Date.parse(first.startAt)
+                || Date.parse(session.startAt) >= Date.parse(first.endAt)).toBe(true);
+            charged += session.wallKwh;
+        }
+        const before = sessions.filter(c => Date.parse(c.endAt) <= Date.parse(first.startAt));
+        expect(before.at(-1)?.toSocPct).toBeGreaterThanOrEqual(86);
+        // Cover both drives plus the 5% deficit, allowing for rounding to tenths.
+        expect(charged).toBeGreaterThanOrEqual(66 + 77 * 0.05 / 0.9 - sessions.length * 0.05);
+    });
+
+    it('starts Level 2 charging earlier when only one hour at home separates two drives', () => {
+        const now = new Date('2026-12-08T00:00:00Z'); // Monday 4 PM Pacific
+        const first = makeTrip(1, '2026-12-08', 0, 40);
+        const second = makeTrip(2, '2026-12-08', 2, 30);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel: 'level2', targetStateOfCharge: 80 }),
+            estimatedSoc: { socPct: 50, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [first, second], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        expect(plan.needsChargingStop).toBeFalsy();
+        expect(plan.charge1?.wallKwh).toBeCloseTo(35.3, 1);
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(Date.parse(first.startAt));
+        expect(plan.charge2?.wallKwh).toBe(9);
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(Date.parse(first.endAt));
+        expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(Date.parse(second.startAt));
+        expect(plan.charge2?.toSocPct).toBe(55);
+    });
+
+    it.each([12, 17])('checks Level 2 time between two drives before a %i:00 departure', hour => {
+        const now = new Date('2026-12-07T17:00:00Z');
+        const first = makeTrip(1, '2026-12-09', 8, 68);
+        const second = makeTrip(2, '2026-12-09', hour, 60);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel: 'level2', targetStateOfCharge: 100 }),
+            estimatedSoc: { socPct: 50, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [first, second], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        expect(plan.charge1?.toSocPct).toBe(100);
+        expect(plan.charge1?.needsChargingStop).toBeFalsy();
+        expect(plan.charge2).not.toBeNull();
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(Date.parse(first.endAt));
+        expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(Date.parse(second.startAt));
+        // Three hours at 9 kW only restore 24.3 kWh after losses. Eight hours suffice.
+        if (hour === 12) expect(plan.charge2?.wallKwh).toBe(27);
+        expect(!!plan.charge2?.needsChargingStop).toBe(hour === 12);
+        expect(!!plan.needsChargingStop).toBe(hour === 12);
+    });
+
     it('warns when a later oversized drive has no home window after the first session', () => {
         const now = new Date('2026-12-06T16:00:00Z');
         const first = makeTrip(1, '2026-12-07', 9, 40);
