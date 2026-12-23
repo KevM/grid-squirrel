@@ -424,6 +424,28 @@ describe('planVehicleCharges', () => {
         expect(plan.charge1!.periodName).toBe('Off-Peak');
     });
 
+    it('moves Level 1 charging around a missing Friday afternoon price', () => {
+        const now = new Date('2026-12-07T17:00:00Z');
+        const trip = makeTrip(1, '2026-12-12', 5, 40);
+        const timing = makeTiming(now.toISOString());
+        const gapStart = Date.parse('2026-12-12T00:00:00Z'); // Friday 4 PM Pacific
+        const gapEnd = gapStart + 5 * 3600_000;
+        timing.tariffTimeline = timing.tariffTimeline.filter(seg => seg.start !== gapStart / 1000);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel: 'level1', dailyBaselineMiles: 30 }),
+            estimatedSoc: { socPct: 50, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [trip], timing, context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        const sessions = [plan.charge1, plan.charge2, ...plan.additionalCharges ?? []].filter(c => c !== null);
+        const before = sessions.filter(c => Date.parse(c.endAt) <= Date.parse(trip.startAt));
+        expect(before.at(-1)?.toSocPct).toBeGreaterThanOrEqual(67);
+        expect(plan.needsChargingStop).toBeFalsy();
+        for (const session of sessions) {
+            expect(Date.parse(session.endAt) <= gapStart || Date.parse(session.startAt) >= gapEnd).toBe(true);
+        }
+    });
+
     function levelOneWeek(scenario: 'recovery' | 'full', trips: [number, number, number, number][]) {
         const recovery = scenario === 'recovery';
         const socPct = recovery ? 10 : 65;
