@@ -358,7 +358,7 @@ struct BatteryHoldCoordinatorTests {
         #expect(observer.events.count == before)
     }
 
-    private static func hold(cancelled: Bool = false) throws -> BatteryHold {
+    static func hold(cancelled: Bool = false) throws -> BatteryHold {
         let json = cancelled ? BatteryHoldTests.holdJSON
             .replacingOccurrences(of: "\"active\"", with: "\"cancelled\"")
             .replacingOccurrences(of: "\"cancelled_observed_reserve\":null",
@@ -368,7 +368,7 @@ struct BatteryHoldCoordinatorTests {
 }
 
 @MainActor
-private final class ConfirmationRecorder: BatteryHoldActivityObserving {
+final class ConfirmationRecorder: BatteryHoldActivityObserving {
     var events: [String] = []
     var siteIDs: Set<String> = []
     func batteryHoldConfirmed(_ confirmation: BatteryHoldConfirmation, siteID: String, timeZone: String?) {

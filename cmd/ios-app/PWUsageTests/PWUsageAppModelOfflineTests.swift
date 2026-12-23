@@ -4,6 +4,25 @@ import PWUsageCore
 import Testing
 
 extension PWUsageAppModelTests {
+    @Test("The first path sample is a hint even if site verification has started", arguments: [true, false])
+    func initialOfflineSample(duringFetch: Bool) async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeModel(api: api, userDefaults: makeDefaults())
+        if duringFetch {
+            api.holdSites = true
+            let launch = Task { await model.bootstrap() }
+            try await waitUntil { api.siteFetchCount > 0 }
+            model.networkPathChanged(available: false)
+            api.resumeSites()
+            await launch.value
+        } else {
+            await model.bootstrap()
+            model.networkPathChanged(available: false)
+        }
+        #expect(model.sessionVerified)
+        #expect(model.coordinator?.canRequestAccountData == true)
+    }
+
     @Test("A stale path cannot defeat verification, but a newer loss suspends the result")
     func networkLossOrdering() async throws {
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])
