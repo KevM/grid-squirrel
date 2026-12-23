@@ -6,7 +6,7 @@ FSL-1.1-ALv2
 
 ## Notice
 
-Copyright 2024-2026 RSMH LLC
+Copyright 2024-2026 Kevin Miller
 
 ## Terms and Conditions
 
