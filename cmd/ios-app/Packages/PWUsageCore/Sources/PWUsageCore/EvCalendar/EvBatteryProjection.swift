@@ -1,0 +1,69 @@
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// Display only. Daily driving already includes shared demand and the usual driving allowance.
+public struct EvBatteryProjection: Sendable {
+    public struct Day: Sendable {
+        public let date: Date
+        public let planned: Double
+        public let withoutCharging: Double
+        public let charging: Bool
+    }
+
+    public let current: Double
+    public let floor: Double
+    public let days: [Day]
+    public let windows: [DateInterval]
+    public let timeZone: TimeZone
+
+    public init?(plan: EvVehicleChargePlan, efficiency: Double, now: Date, timeZoneID: String) {
+        guard let zone = TimeZone(identifier: timeZoneID), plan.capacityKwh > 0,
+              (0.5 ... 1).contains(efficiency), (0 ... 100).contains(plan.estimatedSoc.socPct),
+              !plan.dailyTotals.isEmpty, plan.dailyTotals.allSatisfy({ $0.totalWallKwh >= 0 }) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let today = calendar.startOfDay(for: now)
+        let key = Date.ISO8601FormatStyle(timeZone: zone).year().month().day()
+        guard let end = calendar.date(byAdding: .day, value: 7, to: today) else { return nil }
+        var sessions: [DateInterval] = []
+        var charges: [Double] = []
+        for session in [plan.charge1, plan.charge2].compactMap(\.self) {
+            guard let start = EvChargeNotificationPlanner.parseISO(session.startAt),
+                  let finish = EvChargeNotificationPlanner.parseISO(session.endAt),
+                  finish > start, finish > now, session.wallKwh >= 0 else { return nil }
+            if start < end {
+                sessions.append(DateInterval(start: start, end: finish))
+                charges.append(session.wallKwh)
+            }
+        }
+        let scale = 100 * efficiency / plan.capacityKwh
+        // Ongoing driving can be in the total without a public date. Reserve it once, allowing for
+        // the planner rounding each daily total and the horizon total to tenths.
+        let remainder = plan.total10DayWallKwh - plan.dailyTotals.reduce(0) { $0 + $1.totalWallKwh }
+        var driving = remainder > Double(plan.dailyTotals.count + 1) * 0.05 ? remainder : 0
+        var result: [Day] = []
+        let initial = plan.estimatedSoc.socPct
+        for offset in 0 ..< 7 {
+            guard let date = calendar.date(byAdding: .day, value: offset, to: today),
+                  let tomorrow = calendar.date(byAdding: .day, value: offset + 1, to: today) else { return nil }
+            let dayKey = key.format(date)
+            driving += plan.dailyTotals.first { $0.date == dayKey }?.totalWallKwh ?? 0
+            let added = zip(sessions, charges).reduce(0.0) { total, pair in
+                let elapsed = tomorrow.timeIntervalSince(pair.0.start)
+                return total + pair.1 * min(1, max(0, elapsed / pair.0.duration))
+            }
+            let baseline = initial - driving * scale
+            result.append(Day(date: date, planned: min(100, max(0, baseline + added * scale)),
+                              withoutCharging: max(0, baseline),
+                              charging: sessions.contains { $0.start < tomorrow && $0.end > date }))
+        }
+        current = initial
+        floor = plan.comfortFloorPct
+        days = result
+        windows = sessions
+        timeZone = zone
+    }
+}

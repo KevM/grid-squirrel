@@ -72,16 +72,33 @@ extension LoadTimingView {
                 // After a switch the new page may have set these first; only the leaving job's own go.
                 if barAnswer.release(for: pass.job.id) { heroTracking.frame = .zero }
             }
-        batteryCard(pass)
+        if !usesHouseholdPlanOnly(pass) { batteryCard(pass) }
         SmartShiftJobsOfflineNote(store: profileStore)
+    }
+
+    // Without a personal calendar the forecast takes the place of the trips panel on iPad.
+    private func usesHouseholdPlanOnly(_ pass: SmartShiftPass) -> Bool {
+        pass.priced.plan != nil && coordinator.evCalendarForecast?.subscriptions.isEmpty == true
+    }
+
+    private var hasPersonalCalendar: Bool {
+        guard let forecast = coordinator.evCalendarForecast else { return false }
+        return forecast.hasCalendars && !forecast.subscriptions.isEmpty
     }
 
     @ViewBuilder
     private func batteryCard(_ pass: SmartShiftPass) -> some View {
-        if let level = SmartShiftBatteryLevel(profile: pass.job, plan: batteryPlan(for: pass)) {
-            SmartShiftBatteryCard(level: level) {
+        let plan = batteryPlan(for: pass)
+        if let level = SmartShiftBatteryLevel(profile: pass.job, plan: plan) {
+            let projection = pass.priced.plan == nil ? nil : plan.flatMap {
+                EvBatteryProjection(
+                    plan: $0,
+                    efficiency: pass.job.carSettings?.chargingEfficiency ?? CarLoadSettings.defaultChargingEfficiency,
+                    now: pass.now, timeZoneID: tripsTimeZone)
+            }
+            SmartShiftBatteryCard(level: level, projection: projection) {
                 // The sheet opens on the level the card shows, not the job's older saved one.
-                let shown = batteryPlan(for: pass) == nil ? nil : level.percent
+                let shown = plan == nil ? nil : level.percent
                 openCarSheet(for: pass.job, shownCharge: shown)
             }
         }
@@ -142,27 +159,20 @@ extension LoadTimingView {
 
     @ViewBuilder
     private func supportingCards(_ pass: SmartShiftPass, summary: EvTripSummary?) -> some View {
-        let generation = coordinator.siteGeneration
-        if pass.job.kind == .car, isSelected, coordinator.isForeground,
-           coordinator.isCurrentEvSession(siteID: site.id, generation: generation) {
-            SmartShiftSharedTrips(
-                coordinator: coordinator, siteID: site.id, generation: generation,
-                revision: sharedTripsRevision, timeZoneID: tripsTimeZone)
-                .id(generation)
-        }
+        if usesHouseholdPlanOnly(pass) { batteryCard(pass) }
         carPrompt(pass.job)
         if let verdict = pass.verdict {
             SmartShiftStartTimesSection(choices: verdict.choices, suggested: verdict.choices.first?.id ?? .recommended)
         }
         // A car with a calendar but an on-device answer still reaches its trips.
-        if pass.job.kind == .car, summary == nil, coordinator.evCalendarForecast?.hasCalendars == true {
+        if pass.job.kind == .car, summary == nil, hasPersonalCalendar {
             SmartShiftSeeAllTripsCard { openAllTrips() }
         }
         SolarLocationInvitationCard(coordinator: coordinator)
     }
 
     func tripSummary(for job: LoadProfile, now: Date, hasPlan: Bool) -> EvTripSummary? {
-        guard job.kind == .car, coordinator.evCalendarForecast?.hasCalendars == true else { return nil }
+        guard job.kind == .car, hasPersonalCalendar else { return nil }
         let summary = EvTripSummary(trips: coordinator.evTrips, jobID: job.id, now: now)
         return summary.shouldShow(hasPlan: hasPlan) ? summary : nil
     }

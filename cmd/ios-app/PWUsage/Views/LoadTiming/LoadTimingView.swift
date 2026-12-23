@@ -57,7 +57,6 @@ struct LoadTimingView: View {
     /// The trip picked on the page and where the map looks, kept here because the page rebuilds its trips when the
     /// width crosses the two-column line.
     @State var tripMap = SmartShiftTripMapState()
-    @State var sharedTripsRevision = 0
 
     /// What re-arms the page's refresh task: the next time one is due, and how many have fired.
     struct RefreshKey: Equatable {
@@ -258,7 +257,6 @@ struct LoadTimingView: View {
     /// Pull to refresh asks for a new forecast and calendar sync, and forces a car page's trips and map stops.
     func refreshAll() async {
         await retrySiteCheck?()
-        sharedTripsRevision &+= 1
         await coordinator.loadTimingDetailRefreshed()
         if tripsLoadKey != nil {
             await coordinator.refreshEvTripsIfNeeded(force: true)

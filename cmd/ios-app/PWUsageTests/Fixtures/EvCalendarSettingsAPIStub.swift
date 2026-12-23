@@ -21,7 +21,6 @@ final class EvCalendarSettingsAPIStub: EvCalendarSettingsAPI {
     }
 
     var subscriptions: [EvCalendarSubscription] = []
-    var shared: SharedHomeSummary?
     var ignored: [EvIgnoredLocation] = []
     var forecastOnPlaceChange: EvCalendarForecast?
     var failure: (any Error)?
@@ -59,8 +58,7 @@ final class EvCalendarSettingsAPIStub: EvCalendarSettingsAPI {
 
     func fetchEvCalendarSubscriptions(siteID _: String) async throws -> EvCalendarSubscriptionsResponse {
         try record(.fetch)
-        let snapshot = EvCalendarSubscriptionsResponse(
-            subscriptions: subscriptions, ignoredLocations: ignored, shared: shared)
+        let snapshot = EvCalendarSubscriptionsResponse(subscriptions: subscriptions, ignoredLocations: ignored)
         if holdFetch { await withCheckedContinuation { heldFetch = $0 } }
         return snapshot
     }

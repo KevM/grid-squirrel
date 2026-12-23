@@ -157,7 +157,7 @@ after a user asks for it. Demo analysis continues to use bundled fixtures.
 
 ## First-release behavior
 
-- Smart Shift car pages show other members’ upcoming departures in a separate read-only card, even without a personal calendar. Expand it for later departures and available energy estimates. These summaries come from the subscriptions response, expire at departure and stay out of saved plans, maps and reminders. EV Calendars retains member and integration visibility alongside personal calendar management.
+- Smart Shift car pages show seven end-of-day battery estimates when a current charging plan supplies daily driving totals. The chart combines household driving with planned charges. Personal trips stay on the map. EV Calendars retains member and integration labels and ignores other members’ departures.
 - EV charging reminders use the bundled Tap sound (`PWUsage/Resources/ChargeTap.wav`) when notification sounds are enabled.
 - The native dashboard shows live solar, home, battery, and grid power; today’s energy totals; the active tariff; and the current bill estimate.
 - Home, Bill, and Smart Shift share the bill response. Bill and Smart Shift can revalidate it on appearance after the five-minute floor.
