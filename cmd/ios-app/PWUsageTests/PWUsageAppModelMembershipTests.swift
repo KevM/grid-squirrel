@@ -176,6 +176,37 @@ extension PWUsageAppModelTests {
 }
 
 extension PWUsageAppModelTests {
+    @Test("Trips opened offline start once after the same home is verified", arguments: [true, false])
+    func openTripsOffline(removed: Bool) async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("a"), Self.site("b")])
+        let app = try makeModel(api: api)
+        await app.bootstrap()
+        let dashboard = try #require(app.coordinator)
+        api.sitesError = URLError(.timedOut)
+        #expect(await !app.verifyRefreshAccess())
+        let trips = TripsAPIStub()
+        let sheet = EvTripsPresentation(coordinator: dashboard, siteID: "a", jobID: "car", api: trips)
+        let offline = sheet.model
+        await offline.reload()
+        guard case .failed = offline.phase else { Issue.record("Expected a retry action"); return }
+        sheet.resumeIfVerified()
+        #expect(sheet.model === offline)
+        api.sitesError = nil
+        if removed { api.sites = [Self.site("b")] }
+        let verified = await app.verifyRefreshAccess()
+        #expect(verified == !removed)
+        sheet.resumeIfVerified()
+        await offline.reload()
+        #expect(trips.fetchCount == 0)
+        let current = sheet.model
+        #expect((current === offline) == removed)
+        await current.reload()
+        #expect(trips.fetchCount == (removed ? 0 : 1))
+        if !removed { #expect(current.phase == .ready) }
+        sheet.resumeIfVerified()
+        #expect(sheet.model === current)
+    }
+
     @Test("Open trips recover only for the same verified home", arguments: [true, false])
     func retryOpenTrips(removed: Bool) async throws {
         let api = ApplicationAPISpy(sites: [Self.site("a"), Self.site("b")])

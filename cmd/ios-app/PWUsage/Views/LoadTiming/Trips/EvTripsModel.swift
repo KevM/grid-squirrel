@@ -66,8 +66,12 @@ final class EvTripsModel: Identifiable {
         self.api = api
         self.siteID = siteID
         self.jobID = jobID
-        self.isCurrent = isCurrent
+        // Restoring access need not advance the generation. A model opened offline
+        // must stay inactive so the cover starts a fresh load on verification.
+        let verifiedAtOpen = isCurrent()
+        self.isCurrent = { verifiedAtOpen && isCurrent() }
         self.onChanged = onChanged
+        if !verifiedAtOpen { phase = .failed("Check your connection and try again.") }
     }
 
     // MARK: - Reading
