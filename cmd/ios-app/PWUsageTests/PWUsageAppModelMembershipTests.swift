@@ -174,3 +174,50 @@ extension PWUsageAppModelTests {
         #expect(model.coordinator?.canRequestAccountData == true)
     }
 }
+
+extension PWUsageAppModelTests {
+    @Test("Open trips recover only for the same verified home", arguments: [true, false])
+    func retryOpenTrips(removed: Bool) async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("a"), Self.site("b")])
+        let app = try makeModel(api: api)
+        await app.bootstrap()
+        let dashboard = try #require(app.coordinator)
+        let trips = TripsAPIStub()
+        let sheet = EvTripsPresentation(coordinator: dashboard, siteID: "a", jobID: "car", api: trips)
+        let original = sheet.model
+        trips.fetchFailure = URLError(.timedOut)
+        await original.reload()
+        guard case .failed = original.phase else { Issue.record("Expected failed load"); return }
+        trips.fetchFailure = nil
+        trips.holdFetch = true
+        let delayed = Task { await original.reload() }
+        defer { trips.releaseFetches() }
+        try await waitUntil { trips.heldFetchCount == 1 }
+        api.sitesError = URLError(.timedOut)
+        #expect(await !app.verifyRefreshAccess())
+        sheet.resumeIfVerified()
+        #expect(sheet.model === original)
+        api.sitesError = nil
+        if removed { api.sites = [Self.site("b")] }
+        let verified = await app.verifyRefreshAccess()
+        #expect(verified == !removed)
+        trips.holdFetch = false
+        sheet.resumeIfVerified()
+        await original.reload()
+        #expect(trips.fetchCount == 2)
+        if removed {
+            #expect(sheet.model === original)
+        } else {
+            let replacement = sheet.model
+            #expect(replacement !== original)
+            #expect(replacement.jobID == "car")
+            await replacement.reload()
+            #expect(replacement.phase == .ready)
+            sheet.resumeIfVerified()
+            #expect(sheet.model === replacement)
+        }
+        trips.releaseFetches()
+        await delayed.value
+        #expect(original.phase != .ready)
+    }
+}

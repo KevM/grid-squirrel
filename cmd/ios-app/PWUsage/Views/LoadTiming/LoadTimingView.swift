@@ -27,7 +27,7 @@ struct LoadTimingView: View {
     @State var isCalendarSettingsPresented = false
     /// The full-screen trips map while it is open, opened by "See all trips" or a tap on the page's map. It is
     /// made when opened, so it holds the car, home and sign-in it was opened for.
-    @State var allTrips: EvTripsModel?
+    @State var allTrips: EvTripsPresentation?
     @State var confirmingCharge = false
     @State var editingEfficiency = false
     @State var editingJobDraft: ProfileDraft?
@@ -147,7 +147,7 @@ struct LoadTimingView: View {
             // A car deleted elsewhere closes its charge sheet and its full-screen trips rather than leaving
             // them blank.
             carSheet = carSheet?.staying(jobIDs: ids)
-            if let model = allTrips, !model.isOpen(forJobs: ids) { allTrips = nil }
+            if let sheet = allTrips, !sheet.model.isOpen(forJobs: ids) { allTrips = nil }
         }
         // These are here and not on the page, which gives way to the loading page and takes its handlers with it:
         // another job has other trips, so its pick and map position start over, and a trip that is gone can't
