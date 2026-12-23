@@ -83,8 +83,8 @@ extension DashboardCoordinator {
     /// Share one coordinator-owned trip fetch per live forecast timestamp unless forced.
     /// Cancelling a caller leaves the shared request running.
     func refreshEvTripsIfNeeded(force: Bool, afterLocationSave: Bool = false) async {
-        // Only the location sync can read trips while the previous forecast is still visible.
-        guard afterLocationSave || locationCalendarSync == nil else { return }
+        // Queue page and mutation reads behind the sync, then use the latest verified forecast.
+        if !afterLocationSave, !(await waitForLocationSync()) { return }
         guard canRequestAccountData, let evCalendarAPI, let forecast = loadedEvForecast,
               forecast.hasCalendars else { return }
         let key = forecast.generatedAt
@@ -220,8 +220,7 @@ extension DashboardCoordinator {
         if afterEdit || afterLocationSave { dropEvTrips() }
         guard await requestCalendarForecast(forceSync: forceSync, bypassCooldown: true),
               canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
-        // The forecast has answered. Dismissing the sheet while trips load must not hide
-        // that status change from the same verified home.
+        // A dismissed sheet still owes the verified home its status update.
         defer {
             if afterLocationSave, isCurrentEvSession(siteID: siteID, generation: generation) {
                 evLocationSyncRevision += 1
@@ -231,7 +230,8 @@ extension DashboardCoordinator {
         guard forecast.hasCalendars else { return true }
         let request = evCalendarRequestToken
         await refreshEvTripsIfNeeded(force: false, afterLocationSave: afterLocationSave)
-        guard canApplyEvAnswer(siteID: siteID, generation: generation), request == evCalendarRequestToken else {
+        guard canApplyEvAnswer(siteID: siteID, generation: generation),
+              request == evCalendarRequestToken, forecast.generatedAt == loadedEvForecast?.generatedAt else {
             return false
         }
         if afterEdit || afterLocationSave, !evTripsAreKnown { evForecastRefreshFailed = true }
