@@ -68,16 +68,11 @@ export class TrmnlService {
         return this.dbRepo.deleteIfTokenMatches(uuid, token);
     }
 
-    async exchangeCodeForToken(code: string, clientId: string, clientSecret: string): Promise<{ access_token: string, user_uuid?: string, uuid?: string, user?: { uuid?: string } }> {
+    async exchangeCodeForToken(code: string): Promise<{ access_token: string, user_uuid?: string, uuid?: string, user?: { uuid?: string } }> {
         const response = await fetch('https://trmnl.com/oauth/token', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                code,
-                client_id: clientId,
-                client_secret: clientSecret,
-                grant_type: 'authorization_code'
-            })
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ code }).toString()
         });
 
         if (!response.ok) {

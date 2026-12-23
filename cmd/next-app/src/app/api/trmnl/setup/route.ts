@@ -30,15 +30,13 @@ export async function POST(request: Request) {
         const { code, site_id, uuid } = body;
         const pluginSettingId = coercePositiveInt(body.plugin_setting_id);
 
-        if (!code || !site_id) {
+        if (typeof code !== 'string' || !code.trim() || !site_id) {
             return NextResponse.json({ error: 'Missing code or site_id' }, { status: 400 });
         }
 
-        const clientId = process.env.TRMNL_CLIENT_ID;
-        const clientSecret = process.env.TRMNL_CLIENT_SECRET;
-
-        if (!clientId || !clientSecret) {
-            return NextResponse.json({ error: 'Server misconfigured: Missing Trmnl credentials' }, { status: 500 });
+        // Keep the JWT audience configured before accepting a new installation.
+        if (!process.env.TRMNL_CLIENT_ID?.trim()) {
+            return NextResponse.json({ error: 'Server misconfigured: Missing TRMNL client ID' }, { status: 500 });
         }
 
         if (!await verifySiteAccess(site_id) || !(await getAuthorizedSiteIds()).includes(site_id)) {
@@ -62,7 +60,7 @@ export async function POST(request: Request) {
             buildDefaultTrmnlComponentScreens()
         );
 
-        const tokenData = await service.exchangeCodeForToken(code, clientId, clientSecret);
+        const tokenData = await service.exchangeCodeForToken(code);
         const accessToken = tokenData.access_token;
         if (typeof accessToken !== 'string' || !accessToken.trim()) throw new Error('Missing installation token');
         const bodyUuid = typeof uuid === 'string' && uuid.trim() ? uuid.trim() : null;

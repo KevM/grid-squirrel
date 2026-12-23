@@ -56,11 +56,8 @@ describe('POST /api/trmnl/setup', () => {
         mocks.getAuthorizedSiteIds.mockResolvedValue(['site-1']);
         mocks.getInstallationByUuid.mockResolvedValue(null);
         mocks.createInstallation.mockResolvedValue(1);
-        process.env = {
-            ...origEnv,
-            TRMNL_CLIENT_ID: 'client-id-123',
-            TRMNL_CLIENT_SECRET: 'client-secret-456'
-        };
+        process.env = { ...origEnv, TRMNL_CLIENT_ID: 'client-id-123' };
+        delete process.env.TRMNL_CLIENT_SECRET;
     });
 
     afterEach(() => {
@@ -68,7 +65,7 @@ describe('POST /api/trmnl/setup', () => {
         process.env = origEnv;
     });
 
-    it('returns 500 when TRMNL client credentials are missing in env', async () => {
+    it('returns 500 when the TRMNL client ID is missing', async () => {
         delete process.env.TRMNL_CLIENT_ID;
 
         const req = new Request('http://localhost/api/trmnl/setup', {
@@ -78,7 +75,16 @@ describe('POST /api/trmnl/setup', () => {
         const res = await POST(req);
         expect(res.status).toBe(500);
         const data = await res.json();
-        expect(data.error).toContain('Missing Trmnl credentials');
+        expect(data.error).toContain('Missing TRMNL client ID');
+        expect(mocks.exchangeCodeForToken).not.toHaveBeenCalled();
+    });
+
+    it.each(['   ', ['code'], 123])('rejects invalid codes before form encoding (%j)', async code => {
+        const res = await POST(new Request('http://localhost/api/trmnl/setup', {
+            method: 'POST', body: JSON.stringify({ code, site_id: 'site-1' }),
+        }));
+        expect(res.status).toBe(400);
+        expect(mocks.exchangeCodeForToken).not.toHaveBeenCalled();
     });
 
     it('refuses to create an unclaimable setup without an installation token', async () => {
@@ -343,6 +349,7 @@ describe('POST /api/trmnl/setup', () => {
         const res = await POST(req);
         expect(res.status).toBe(200);
         const data = await res.json();
+        expect(mocks.exchangeCodeForToken).toHaveBeenCalledWith('oauth-code');
         expect(data.status).toBe('pending_webhook');
         expect(mocks.createInstallation).toHaveBeenCalledWith(
             'site-1',
