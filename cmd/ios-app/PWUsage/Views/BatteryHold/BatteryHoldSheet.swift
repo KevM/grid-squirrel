@@ -62,7 +62,8 @@ struct BatteryHoldSheet: View {
                             Section {
                                 ProgressView("Waiting for Battery Saver to respond…")
                             }
-                        } else if !coordinator.batteryHold.isSubmitting,
+                        } else if !BatteryHoldPresentation.showsProgress(coordinator.batteryHold),
+                                  !coordinator.batteryHold.isSubmitting,
                                   !coordinator.batteryHold.statusIsCurrent(at: now) {
                             Section {
                                 Label("Showing last confirmed status", systemImage: "clock.badge.exclamationmark")
@@ -70,7 +71,9 @@ struct BatteryHoldSheet: View {
                                 Text("Current status is needed before changing Battery Saver. Try again to update it.")
                             }
                         }
-                        saverContent(response, at: now)
+                        if response.hold != nil || BatteryHoldPresentation.showsSetup(coordinator.batteryHold) {
+                            saverContent(response, at: now)
+                        }
                     } else if !coordinator.batteryHold.isRefreshing {
                         ContentUnavailableView("Battery Saver Unavailable", systemImage: "battery.0percent",
                                                description: Text("Refresh to load the current Battery Saver status."))
@@ -242,10 +245,9 @@ struct BatteryHoldSheet: View {
     }
 
     private func needsRetry(at now: Date) -> Bool {
-        guard !coordinator.batteryHold.awaitingInterruptedCommand, !coordinator.batteryHold.isBusy,
-              coordinator.batteryHold.failure != .needsReauthentication else { return false }
-        return !coordinator.batteryHold.statusIsCurrent(at: now)
-            || (coordinator.batteryHold.response?.hold == nil && coordinator.batteryHoldStateOfCharge(at: now) == nil)
+        BatteryHoldPresentation.needsRetry(
+            coordinator.batteryHold, charge: coordinator.batteryHoldStateOfCharge(at: now), at: now
+        )
     }
 
     private var hasTariff: Bool {

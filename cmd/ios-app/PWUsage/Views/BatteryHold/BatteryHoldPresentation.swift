@@ -11,8 +11,19 @@ enum BatteryHoldPresentation {
         }
     }
 
+    static func showsSetup(_ state: BatteryHoldState) -> Bool {
+        state.response?.hold == nil && (state.recovery == nil || state.isSubmitting)
+    }
+
+    static func needsRetry(_ state: BatteryHoldState, charge: Double?, at now: Date) -> Bool {
+        guard !state.awaitingInterruptedCommand, !state.isBusy, state.failure != .needsReauthentication else {
+            return false
+        }
+        return !state.statusIsCurrent(at: now) || (state.response?.hold == nil && charge == nil)
+    }
+
     static func showsProgress(_ state: BatteryHoldState) -> Bool {
-        state.isRefreshing && state.response == nil
+        state.isRefreshing && (state.response == nil || state.recovery != nil)
     }
 
     /// Advisory only. Match the automatic monitor's quiet percentile and rise threshold
