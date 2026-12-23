@@ -52,7 +52,7 @@ struct SmartShiftDetailsTests {
             "Export cushion: 5.0 kWh",
             "From the grid: 25.0 kWh",
             "Cost: $3.00",
-            "Charging right before your trip: $10.50"
+            "Latest start with known rates: $10.50"
         ])
     }
 
