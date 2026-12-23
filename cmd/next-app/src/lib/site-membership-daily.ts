@@ -2,7 +2,7 @@ import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { createHash } from 'node:crypto';
 import { isDevDatabase } from './history-archive/bucket-guard';
 import { pool } from './db';
-import { withIoDeadline, checkIoDeadline } from './io-deadline';
+import { withIoDeadline, checkIoDeadline, IoDeadlineError } from './io-deadline';
 import { Importer } from './importer';
 import { accountFingerprint, errorFields, logEvent } from './observability';
 import { siteMembershipEnabled } from './site-membership-flag';
@@ -38,20 +38,26 @@ async function checkMembership(userId: string, budgetMs?: number) {
     let phase: 'client' | 'products' | 'sync' = 'client';
     try {
         // Bound Tesla I/O, never race the membership writes that enforce removals.
-        const lookup = async () => {
-            const client = budgetMs === undefined ? await createTeslaClientForUser(userId)
-                : await createTeslaClientForUser(userId, { rateLimit: 'surface', deadlineMs: Date.now() + budgetMs });
-            if (!client) return null;
-            checkIoDeadline();
-            const fetchedAt = new Date();
-            phase = 'products';
-            return { client, fetchedAt, products: await client.getProducts() };
+        const deadlineMs = budgetMs === undefined ? undefined : Date.now() + budgetMs;
+        const withinBudget = async <T>(read: () => Promise<T>) => {
+            if (deadlineMs === undefined) return read();
+            const remaining = deadlineMs - Date.now();
+            if (remaining <= 0) throw new IoDeadlineError();
+            return withIoDeadline(remaining, read);
         };
-        const result = budgetMs === undefined ? await lookup() : await withIoDeadline(budgetMs, lookup);
-        if (!result) return 'skipped';
-        const { client, fetchedAt, products } = result;
+        // Matching a Powerwall can require verifying other members and their replacement aliases.
+        const clientForUser = (id: string) => withinBudget(() => deadlineMs === undefined
+            ? createTeslaClientForUser(id)
+            : createTeslaClientForUser(id, { rateLimit: 'surface', deadlineMs }));
+        const client = await clientForUser(userId);
+        if (!client) return 'skipped';
+        checkIoDeadline();
+        const fetchedAt = new Date();
+        phase = 'products';
+        const products = await withinBudget(() => client.getProducts());
         phase = 'sync';
-        await new SiteMembershipService(client, new Importer(client)).syncLogin(userId, products, fetchedAt);
+        await new SiteMembershipService(client, new Importer(client), undefined, undefined, clientForUser)
+            .syncLogin(userId, products, fetchedAt);
         return 'checked';
     } catch (error) {
         logEvent('warn', 'site.member.reconcile-failed', {

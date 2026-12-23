@@ -82,6 +82,7 @@ describe('reconcileDueMemberships failure logging', () => {
         expect(result).toEqual({ checked: 1, failed: 0, deadRemoved: 0, orphanedPurged: 0 });
         expect(h.query).toHaveBeenCalledWith(expect.stringContaining('NULLIF(refresh_token'));
         expect(h.query).toHaveBeenCalledTimes(2);
+        expect(h.client).toHaveBeenCalledWith('user-1');
         expect(h.sync).toHaveBeenCalledOnce();
     });
 
