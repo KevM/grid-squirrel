@@ -384,6 +384,12 @@ export class TrmnlInstallationRepo {
                 RETURNING id
             `, params);
             return rows.length === 1;
+        }).catch((error: unknown) => {
+            // Distinct plugin locks can race for one device. After rollback the
+            // webhook can use its existing retry/conflict check on the pending row.
+            if (error && typeof error === 'object' && 'code' in error && error.code === '23505'
+                && 'constraint' in error && error.constraint === 'TrmnlInstallation_uuid_key') return false;
+            throw error;
         });
     }
 

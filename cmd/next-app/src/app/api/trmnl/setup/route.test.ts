@@ -112,6 +112,16 @@ describe('POST /api/trmnl/setup', () => {
         expect(Object.keys(fields ?? {}).sort().join(',')).toBe('errorName,errorStatus');
     });
 
+    it.each(['https://other.example', 'null'])('rejects cross-origin setup from %s before exchange', async origin => {
+        const res = await POST(new Request('http://localhost/api/trmnl/setup', {
+            method: 'POST', headers: { origin },
+            body: JSON.stringify({ code: 'fixture', site_id: 'site-1' }),
+        }));
+        expect(res.status).toBe(403);
+        expect(mocks.verifySiteAccess).not.toHaveBeenCalled();
+        expect(mocks.exchangeCodeForToken).not.toHaveBeenCalled();
+    });
+
     it('returns 403 when site_id is unauthorized before token exchange', async () => {
         mocks.verifySiteAccess.mockResolvedValue(false);
 
@@ -329,6 +339,7 @@ describe('POST /api/trmnl/setup', () => {
 
         const req = new Request('http://localhost/api/trmnl/setup', {
             method: 'POST',
+            headers: { Origin: 'http://localhost' },
             body: JSON.stringify({
                 code: 'oauth-code',
                 site_id: 'site-1',

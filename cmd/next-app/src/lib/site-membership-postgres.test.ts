@@ -16,6 +16,7 @@ vi.mock('./site-membership-service', () => ({
   SiteMembershipService: class { syncLogin = daily.sync; },
 }));
 import { changeControl, readControls, isPaused } from './emergency-controls';
+import { restoreBattery } from './battery-hold-service';
 import { BatteryHoldRepo } from './battery-hold-repo';
 import { BatteryHoldActivityRepo } from './battery-hold-activity-repo';
 import { SiteRepo } from './site-repo';
@@ -68,9 +69,11 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       '20260525000000_add_battery_hold.sql',
       '20260525010000_battery_hold_enhancements.sql',
       '20260525020000_add_cancelled_observed_reserve.sql',
+      '20261002135116_battery_hold_monitoring.sql',
       '20261014133344_battery_hold_monitor_claim.sql',
       '20261015110716_battery_hold_activities.sql',
       '20261015124139_battery_hold_activity_ended_token.sql',
+      '20261218181607_battery_reserve_verification.sql',
     ]) await local.database.query(await readFile(`db-migrations/${file}`, 'utf8'));
     await local.database.query(`INSERT INTO "User" (id, refresh_token) VALUES ('u1', 'r1')`);
     await local.database.query(`INSERT INTO "Site" (id, user_id, json) VALUES ('s1', 'u1', '{"id":"hardware-1"}')`);
@@ -1169,6 +1172,44 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     expect((await local.database.query(`SELECT commands_denied_at FROM "SiteMember" WHERE site_id='s1'`)).rows[0].commands_denied_at).toBeInstanceOf(Date);
     await repo.clearCommandsDenied('s1', 'u1');
     expect((await local.database.query(`SELECT commands_denied_at FROM "SiteMember" WHERE site_id='s1'`)).rows[0].commands_denied_at).toBeNull();
+  });
+
+  it.each([true, false])('keeps an overdue restore tied to the original home across a re-invite (hardware known %s)', async known => {
+    const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
+    await local.database.query(`UPDATE "Site" SET tesla_hardware_id='unrelated' WHERE id='s2'`);
+    const users = new UserRepo();
+    const hold = await repo.createHold({ siteId: 's1', originalReserve: 20, targetReserve: 100,
+      parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() - 12 * 60_000), startedByUserId: 'u1' });
+    const service = new SiteMembershipService({
+      getEnergySiteInfo: async () => ({ id: known ? 'hardware-1' : '' }) as EnergySiteInfo,
+    }, { ensureSite: async () => undefined });
+    await service.syncLogin('u1', [{ energy_site_id: 47 } as FleetProduct], new Date(Date.now() + 1000));
+
+    expect(await repo.getRestoreCandidates(hold.id)).toEqual(['u1']);
+    const grant = await users.getTokensForSiteMember('s1', 'u1');
+    expect(grant?.tesla_energy_site_id).toBe(known ? '47' : 's1');
+    if (!known) expect(await users.getTokensForSiteMember('s1', 'u1', true)).toBeNull();
+    expect(await repo.retireUnrestorableHold(hold.id)).toBe(false);
+    expect((await repo.getActiveHoldForClaim('hardware-1'))?.id).toBe(hold.id);
+    const owner = randomUUID();
+    expect(await repo.claimHold(hold.id, owner)).toBe(true);
+    await local.database.query(`UPDATE "User" SET access_token='test-access' WHERE id='u1'`);
+    const send = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('response lost'));
+    try {
+      const result = await restoreBattery({ client: null, repo, siteId: 's1', reason: 'safety_timeout',
+        expectedHoldId: hold.id, leaseOwner: owner });
+      expect(result.status).toBe('error');
+      expect(send).toHaveBeenCalledTimes(1);
+      const [url, options] = send.mock.calls[0];
+      expect(new URL(String(url)).pathname).toBe(`/api/1/energy_sites/${known ? '47' : 's1'}/backup`);
+      expect(options?.body).toBe(JSON.stringify({ backup_reserve_percent: 20 }));
+    } finally {
+      send.mockRestore();
+    }
+    // Age only an actual unresolved attempt and the scheduled reserve check.
+    await local.database.query(`UPDATE "BatteryHold" SET restore_attempted_at=restore_attempted_at-interval '12 minutes',
+      verify_due_at=verify_due_at-interval '30 minutes' WHERE id=$1`, [hold.id]);
+    expect(await repo.restoreHealth()).toMatchObject({ expired: 1, uncertain: 1, verificationLate: 1 });
   });
 
   it('orders usable restore grants, moving recently denied members to the end', async () => {

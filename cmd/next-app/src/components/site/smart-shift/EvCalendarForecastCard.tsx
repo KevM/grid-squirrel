@@ -11,6 +11,7 @@ import type { EvCalendarForecastDTO } from '@/lib/ev-calendar/ev-calendar-foreca
 import type { TripForecast } from '@/lib/ev-calendar/ev-calendar-repo';
 import {
     formatCharge1Summary,
+    needsSeparateStopWarning,
     formatCharge2Summary,
     formatDetectedChargeBanner,
 } from '@/lib/ev-calendar/forecast-presentation';
@@ -40,6 +41,7 @@ export function EvCalendarForecastCard({
     onForecastUpdated,
 }: EvCalendarForecastCardProps) {
     const vehiclePlan = forecast.vehicles.find(v => v.vehicleJobId === selectedJobId) ?? null;
+    const firstCharge = vehiclePlan?.charge1 ?? vehiclePlan?.stopCharge;
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [detectedCarOverride, setDetectedCarOverride] = useState<{ endedAt: string; carId: string } | null>(null);
@@ -364,16 +366,16 @@ export function EvCalendarForecastCard({
                             <p className="text-sm text-amber-800 dark:text-amber-300">
                                 Not enough time to charge before your next trip at this charging level. Start charging now if you can.
                             </p>
-                        ) : vehiclePlan.status === 'exceeds_capacity' ? (
+                        ) : vehiclePlan.status === 'exceeds_capacity' && !firstCharge ? (
                             <p className="text-sm text-amber-800 dark:text-amber-300">
                                 Planned driving on your next trip day exceeds a full battery charge above your comfort floor. Plan a public fast charge along the way.
                             </p>
                         ) : (
                             <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-900/60">
-                                {vehiclePlan.charge1 ? (
+                                {firstCharge ? (
                                     <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
                                         {formatCharge1Summary(
-                                            vehiclePlan.charge1,
+                                            firstCharge,
                                             forecast.generatedAt,
                                             forecast.timeZone,
                                             forecast.currencyCode,
@@ -384,15 +386,17 @@ export function EvCalendarForecastCard({
                                     <p className="text-xs text-emerald-700 dark:text-emerald-300">
                                         {vehiclePlan.avoidedChargeNote}
                                     </p>
-                                ) : vehiclePlan.charge2 ? (
-                                    <p className="text-xs text-slate-700 dark:text-slate-300">
-                                        {formatCharge2Summary(
-                                            vehiclePlan.charge2,
-                                            forecast.generatedAt,
-                                            forecast.timeZone,
-                                        )}
-                                    </p>
                                 ) : null}
+                                {[vehiclePlan.charge2, ...vehiclePlan.additionalCharges ?? []].map(charge => charge && (
+                                    <p key={charge.startAt} className="text-xs text-slate-700 dark:text-slate-300">
+                                        {formatCharge2Summary(charge, forecast.generatedAt, forecast.timeZone)}
+                                    </p>
+                                ))}
+                                {needsSeparateStopWarning(vehiclePlan) && (
+                                    <p className="text-sm text-amber-800 dark:text-amber-300">
+                                        Plan a charging stop along the way.
+                                    </p>
+                                )}
                             </div>
                         )}
 
