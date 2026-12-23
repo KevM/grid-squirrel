@@ -16,7 +16,7 @@ export type SessionMethod = 'tesla' | 'email' | 'passkey' | 'carry-over';
  * for having zero sites: email and passkey accounts can have none. Callers decide
  * their own redirect rules (the Tesla callback still sends zero-site users to /no-sites).
  */
-/** Sets the site_auth cookie; false only when a continued session has ended (nothing is set). */
+/** Sets the site_auth cookie; false when access ended during sign-in or continuation (nothing is set). */
 export async function issueWebSession(
     userId: string,
     request: Request,
@@ -24,8 +24,12 @@ export async function issueWebSession(
     claims?: { siteIds: string[]; roles: string[] },
     options: { continuingSessionVersion?: number; sessionId?: string; originalIat?: number } = {},
 ): Promise<boolean> {
+    let signInVersion: number | undefined;
     // Tesla callbacks already reconcile. Carry-over continues an existing session.
     if (process.env.VERCEL_ENV === 'preview' && (method === 'email' || method === 'passkey')) {
+        const initial = await new UserRepo().getAuthState(userId);
+        if (!initial?.isActive) return false;
+        signInVersion = initial.sessionVersion;
         const { reconcilePreviewSignIn } = await import('./site-membership-daily');
         await reconcilePreviewSignIn(userId);
     }
@@ -35,6 +39,7 @@ export async function issueWebSession(
         claims ? null : new SiteRepo().getSitesForUser(userId),
         new UserRepo().getAuthState(userId),
     ]);
+    if (signInVersion !== undefined && (!authState?.isActive || authState.sessionVersion !== signInVersion)) return false;
     const siteIds = claims ? claims.siteIds : (sites ?? []).map(site => site.id);
     const roles = claims ? claims.roles : (authState?.roles ?? []);
     // A fresh sign-in stamps the current session_version, so it is not treated as revoked after a

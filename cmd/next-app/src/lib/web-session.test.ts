@@ -69,6 +69,19 @@ describe('issueWebSession', () => {
         }
     });
 
+    it.each(['email', 'passkey'] as const)('rejects %s sign-in revoked during Preview reconciliation', async method => {
+        vi.stubEnv('VERCEL_ENV', 'preview');
+        try {
+            mocks.reconcile.mockImplementationOnce(async () => {
+                mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 4, roles: ['user'] });
+            });
+            expect(await issueWebSession('user-1', new Request('https://pwusage.test/x'), method)).toBe(false);
+            expect(mocks.cookieSet).not.toHaveBeenCalled();
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
     it('clears a leftover connect notice so a new session starts clean', async () => {
         await issueWebSession('user-1', new Request('https://pwusage.test/x'), 'email');
         expect(mocks.cookieDelete).toHaveBeenCalledWith('connect_notice');

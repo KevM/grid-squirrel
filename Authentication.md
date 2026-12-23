@@ -141,6 +141,11 @@ Session issuance:
   `session_version`) and a random `sid` retained across refreshes. Fresh logins (web callback and mobile exchange) stamp the
   current DB value so a login after a sign-out-everywhere bump is not treated as
   a revoked session.
+- Preview email and passkey sign-ins check the active account and session version
+  before and after refreshing memberships. Signing out everywhere during that
+  refresh invalidates the attempt. A slow Tesla product lookup falls back to
+  current database memberships after three seconds. Membership writes still finish
+  before the session is issued.
 - Sets `site_auth` cookie.
 - Clears only this attempt's one-time cookie (legacy callbacks clear legacy cookies).
 - Redirects to saved callback (or `/`).

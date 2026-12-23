@@ -194,7 +194,7 @@ export async function finishAuthentication(input: {
         logFailure('authenticate', 'unknown_credential');
         return { status: 'failed' };
     }
-    await issueWebSession(passkey.userId, input.request, 'passkey');
+    if (!await issueWebSession(passkey.userId, input.request, 'passkey')) return { status: 'failed' };
     logEvent('info', 'auth.passkey.signed-in', { account: accountFingerprint(passkey.userId) });
     return { status: 'ok', userId: passkey.userId };
 }
