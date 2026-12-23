@@ -424,6 +424,41 @@ describe('planVehicleCharges', () => {
         expect(plan.charge1!.periodName).toBe('Off-Peak');
     });
 
+    it.each([undefined, new Date('2026-12-09T20:00:00Z')])('uses idle Level 1 time before an oversized drive (away until %s)', unavailableUntil => {
+        const now = new Date('2026-12-07T17:00:00Z'); // Monday 9 AM Pacific
+        const long = makeTrip(1, '2026-12-12', 5, 80);
+        const sharedBanksRef = { current: new Map([['Unknown\u0000OFF_PEAK', 10]]) };
+        const plan = planVehicleCharges({
+            sharedBanksRef, unavailableUntil,
+            car: makeCar({ chargingLevel: 'level1', dailyBaselineMiles: 30, initialStateOfCharge: 50 }),
+            estimatedSoc: { socPct: 50, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [long], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        const sessions = [plan.charge1, plan.charge2, ...plan.additionalCharges ?? []].filter(c => c !== null);
+        let previousEnd = (unavailableUntil ?? now).getTime();
+        let wall = 0;
+        for (const session of sessions) {
+            expect(Date.parse(session.startAt)).toBeGreaterThanOrEqual(previousEnd);
+            previousEnd = Date.parse(session.endAt);
+            expect(previousEnd).toBeLessThanOrEqual(Date.parse(long.startAt));
+            expect(Math.abs(session.fromSocPct + session.wallKwh * 90 / 77 - session.toSocPct)).toBeLessThan(1.1);
+            wall += session.wallKwh;
+        }
+        // Thursday and Friday at 8 AM must still cover that day's driving above the 20% floor.
+        for (const [day, fullDays] of [[10, 3], [11, 4]]) {
+            const deadline = Date.parse(`2026-12-${day}T16:00:00Z`);
+            const charged = sessions.filter(s => Date.parse(s.endAt) <= deadline).reduce((sum, s) => sum + s.wallKwh, 0);
+            expect(77 * 0.5 + charged * 0.9 - (fullDays + 15 / 24) * 30 / 3.5).toBeGreaterThanOrEqual(77 * 0.2 - 0.1);
+        }
+        expect(sessions.reduce((sum, s) => sum + s.exportCushionKwh, 0)).toBeCloseTo(10, 1);
+        const debited = 10 - [...sharedBanksRef.current.values()].reduce((sum, value) => sum + value, 0);
+        expect(Math.abs(debited - wall)).toBeLessThan(0.1);
+        expect(sessions.at(-1)?.needsChargingStop).toBe(true);
+        expect(plan.needsChargingStop).toBe(true);
+        expect(sessions.at(-1)?.toSocPct).toBe(98);
+    });
+
     it('warns when a later oversized drive has no home window after the first session', () => {
         const now = new Date('2026-12-06T16:00:00Z');
         const first = makeTrip(1, '2026-12-07', 9, 40);

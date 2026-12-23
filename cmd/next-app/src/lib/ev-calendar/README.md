@@ -84,7 +84,10 @@ injected dependencies:
    cheaper pre-`D1` window fits the full charge), then repeats the home-window search through day 10.
    Later sessions follow `charge1` and `charge2` in `additionalCharges`. Each uses only the remaining
    export banks. If a block exceeds usable capacity, price a feasible home top-up, flag the charging
-   stop and stop planning beyond that unknown charge. When this is the first session, the service
+   stop and stop planning beyond that unknown charge. If Level 1 charging after an earlier session
+   leaves the car short, also try scheduling from now using the original export banks. Use that
+   schedule only if it preserves earlier departures and adds more energy before the long drive.
+   When this is the first session, the service
    returns it as `stopCharge` with `charge1: null` and `exceeds_capacity` so older apps still warn.
    A second window requiring a stop leads `additionalCharges` with `charge2: null`, keeping legacy
    details from showing dependent windows on their own. The service detects recent home EV-scale loads
