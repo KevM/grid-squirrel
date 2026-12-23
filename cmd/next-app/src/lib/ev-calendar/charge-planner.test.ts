@@ -378,6 +378,35 @@ describe('planVehicleCharges', () => {
         expect(plan.charge2).toBeNull();
     });
 
+    it.each(['level1', 'level2'] as const)('uses earlier home time before an oversized drive on %s', chargingLevel => {
+        const now = new Date('2026-12-07T17:00:00Z'); // Monday 9 AM Pacific
+        const slow = chargingLevel === 'level1';
+        const socPct = slow ? 70 : 50;
+        const weekdays = slow ? ['07', '08', '09', '10', '11'].map((day, i) =>
+            makeTrip(i + 1, `2026-12-${day}`, 17, 8)) : [];
+        const long = slow ? makeTrip(6, '2026-12-12', 8, 100) : makeTrip(6, '2026-12-10', 4, 100);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel, dailyBaselineMiles: slow ? 0 : 20 }),
+            estimatedSoc: { socPct, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [...weekdays, long], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400, timeZone: TZ,
+        });
+        const sessions = [plan.charge1!, plan.charge2, ...plan.additionalCharges ?? []].filter(c => c !== null);
+        expect(sessions.at(-1)?.toSocPct).toBe(100);
+        expect(plan.charge1?.needsChargingStop).toBe(true);
+        let end = now.getTime();
+        for (const session of sessions) {
+            expect(Date.parse(session.startAt)).toBeGreaterThanOrEqual(end);
+            end = Date.parse(session.endAt);
+            expect(end).toBeLessThanOrEqual(Date.parse(long.startAt));
+            expect(session.toSocPct).toBeLessThanOrEqual(100);
+            expect(Math.abs(session.fromSocPct + session.wallKwh * 90 / 77 - session.toSocPct)).toBeLessThan(1.1);
+        }
+        const consumed = slow ? 5 * 8 * 0.9 : (2 + 15 / 24) * 20 / 3.5;
+        const gained = sessions.reduce((sum, session) => sum + session.wallKwh * 0.9, 0);
+        expect(Math.abs(77 * socPct / 100 + gained - consumed - 77)).toBeLessThan(0.2);
+    });
+
     it('waits for intervening driving before a weekend top-up and warns about the stop', () => {
         const now = new Date('2026-12-09T16:00:00Z');
         const thursday = makeTrip(2, '2026-12-10', 12, 20);
@@ -400,7 +429,7 @@ describe('planVehicleCharges', () => {
         const first = makeTrip(1, '2026-12-07', 9, 40);
         const later = makeTrip(2, '2026-12-08', 9, 90);
         const plan = planVehicleCharges({
-            car: makeCar({ capacityKwh: 60 }),
+            car: makeCar({ capacityKwh: 60, targetStateOfCharge: 100 }),
             estimatedSoc: { socPct: 20, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
             trips: [{ ...first, endAt: later.startAt }, later],
             timing: makeTiming(now.toISOString()), context: null, intervals: null, now,

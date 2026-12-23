@@ -920,25 +920,56 @@ export function planVehicleCharges(params: {
             let slot = fit(desired);
             if (slot.wall * driving.chargingEfficiency < minimum - 1e-6) slot = fit(minimum);
             const wallKwh = Math.min(desired / driving.chargingEfficiency, slot.wall);
-            if (wallKwh <= 0 || (!needsChargingStop && wallKwh * driving.chargingEfficiency < minimum - 1e-6)) break;
-            const result = findBestWindow({
-                earliestStartSec: slot.start, deadlineSec, wallKwh, powerKw, timeline, initialBanks: banks,
-                ratesByKey, billingCycleEndSec: params.billingCycleEndSec, awayIntervals,
-            });
-            if (!result) break;
-            const atStart = batteryAtTime(demands, available, result.best.startSec);
-            const gain = wallKwh * driving.chargingEfficiency;
-            added += gain;
-            banks = result.best.remainingBanks;
-            earliest = result.best.endSec;
-            const session = buildChargeSessionDTO({
-                result, deadlineSec, wallKwh,
-                fromSocPct: 100 * atStart / settings.capacityKwh,
-                toSocPct: Math.min(100, 100 * (atStart + gain) / settings.capacityKwh),
-                coveredThroughDate: coveredThrough(added),
-            });
-            if (needsChargingStop) session.needsChargingStop = true;
-            sessions.push(session);
+            const slots = [{ start: slot.start, end: deadlineSec, wallKwh }];
+            if (wallKwh * driving.chargingEfficiency < minimum - 1e-6) {
+                if (!needsChargingStop) break;
+                // Fill the last home window first. Carry only the unmet amount back
+                // across returns and daily driving deductions, respecting capacity
+                // at every boundary. Price the resulting windows in time order.
+                slots.length = 0;
+                const boundaries = new Set([earliest, deadlineSec]);
+                for (const event of collectConsumptionEvents(demands)) boundaries.add(event.atSec);
+                for (const away of awayIntervals) {
+                    boundaries.add(away.startSec);
+                    boundaries.add(away.endSec);
+                }
+                const times = [...boundaries].filter(t => t >= earliest && t <= deadlineSec).sort((a, b) => a - b);
+                let remaining = minimum;
+                for (let i = times.length - 1; i > 0 && remaining > 1e-6; i--) {
+                    const start = times[i - 1];
+                    const end = times[i];
+                    if (overlapsAway(start, end, awayIntervals)) continue;
+                    const room = settings.capacityKwh - batteryAtTime(demands, available, start);
+                    remaining = Math.min(remaining, room);
+                    const wall = Math.min(remaining / driving.chargingEfficiency, maxWallForHomeDuration(end - start));
+                    if (wall <= 0) continue;
+                    slots.unshift({ start, end, wallKwh: wall });
+                    remaining -= wall * driving.chargingEfficiency;
+                }
+            }
+            const first = sessions.length;
+            for (const window of slots) {
+                const result = findBestWindow({
+                    earliestStartSec: window.start, deadlineSec: window.end, wallKwh: window.wallKwh,
+                    powerKw, timeline, initialBanks: banks, ratesByKey,
+                    billingCycleEndSec: params.billingCycleEndSec, awayIntervals,
+                });
+                if (!result) continue;
+                const atStart = batteryAtTime(demands, currentBatteryKwh + added, result.best.startSec);
+                const gain = window.wallKwh * driving.chargingEfficiency;
+                added += gain;
+                banks = result.best.remainingBanks;
+                earliest = result.best.endSec;
+                const session = buildChargeSessionDTO({
+                    result, deadlineSec: window.end, wallKwh: window.wallKwh,
+                    fromSocPct: 100 * atStart / settings.capacityKwh,
+                    toSocPct: Math.min(100, 100 * (atStart + gain) / settings.capacityKwh),
+                    coveredThroughDate: coveredThrough(added),
+                });
+                if (needsChargingStop) session.needsChargingStop = true;
+                sessions.push(session);
+            }
+            if (sessions.length === first) break;
             // An unknown public charge cannot be priced or credited to the home.
             if (needsChargingStop) break;
         }

@@ -67,10 +67,10 @@ struct SmartShiftBatteryChart: View {
         if projection.needsChargingStop {
             return "Even a full charge may leave you below \(floor)%. The chart includes only home charging."
         }
-        if let low = projection.days.first(where: { $0.planned < projection.floor }) {
+        if let low = projection.firstLowDay {
             return "You may finish \(weekday(low.date)) below \(floor)%. Check your charging plan."
         }
-        if hasCharge, let low = projection.days.first(where: { $0.withoutCharging < projection.floor }) {
+        if hasCharge, let low = projection.firstLowDayWithoutCharging {
             return "Without charging, you may finish \(weekday(low.date)) below \(floor)%."
         }
         return "You’re on track to end each of the next 7 days at or above \(floor)%."

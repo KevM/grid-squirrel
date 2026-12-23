@@ -70,6 +70,23 @@ struct EvBatteryProjectionTests {
         #expect(chart.days.last?.withoutCharging == 0)
     }
 
+    @Test("Rounded daily energy suppresses only the rounding-sized shortfall")
+    func floorWarning() throws {
+        let vehicle = EvVehicleChargePlan(
+            vehicleJobId: "car", vehicleName: "SUV", capacityKwh: 90, targetStateOfCharge: 80,
+            comfortFloorPct: 20, estimatedSoc: plan().estimatedSoc, status: "planned",
+            total10DayWallKwh: 41.1, coveredDays: 2,
+            dailyTotals: [
+                EvDailyDrivingTotal(date: "2026-03-07", totalWallKwh: 20, tripCount: 1),
+                EvDailyDrivingTotal(date: "2026-03-08", totalWallKwh: 20.1, tripCount: 1),
+                EvDailyDrivingTotal(date: "2026-03-09", totalWallKwh: 1, tripCount: 1)
+            ], charge1: plan().charge1)
+        let chart = try projection(vehicle)
+        #expect(chart.days[1].planned < chart.floor)
+        #expect(chart.firstLowDay?.date == chart.days[2].date)
+        #expect(chart.firstLowDayWithoutCharging?.date == chart.days[1].date)
+    }
+
     @Test("Undated demand is reserved once without inventing a departure")
     func reserved() throws {
         let chart = try projection(plan(charging: false, extra: 15))
