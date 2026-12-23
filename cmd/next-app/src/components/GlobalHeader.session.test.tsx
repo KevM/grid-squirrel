@@ -44,6 +44,20 @@ describe('GlobalHeader account controls', () => {
         expect(screen.getAllByRole('button', { name: 'Logout' }).length).toBeGreaterThan(0);
     });
 
+    it('hides both development guide links for ordinary members', async () => {
+        stubStatus(() => new Response(null, { status: 204 }));
+        const { container } = render(<GlobalHeader />);
+        await waitFor(() => expect(container.querySelector('nav')?.className).not.toContain('invisible'));
+        expect(container.querySelector('a[href="/styleguide"]')).toBeNull();
+    });
+
+    it('shows the guide in both menus after admin confirmation', async () => {
+        stubStatus(() => new Response(null, { status: 204, headers: { 'X-Style-Guide': 'on' } }));
+        const { container } = render(<GlobalHeader />);
+        expect(container.querySelector('a[href="/styleguide"]')).toBeNull();
+        await waitFor(() => expect(container.querySelectorAll('a[href="/styleguide"]')).toHaveLength(2));
+    });
+
     it('hides profile and sign-out when signed out', async () => {
         stubStatus(() => Response.json({ error: 'Unauthorized', reason: 'signed-out' }, { status: 401 }));
         const { container } = render(<GlobalHeader />);

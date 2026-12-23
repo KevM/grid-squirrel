@@ -17,7 +17,7 @@ const LOGO = { alt: '', width: 40, height: 40, loading: 'eager' } as const;
 const { props: { srcSet: logoDarkSrcSet } } = getImageProps({ ...LOGO, src: iconDark });
 const { props: logoLightProps } = getImageProps({ ...LOGO, src: iconLight });
 
-type SessionPresence = 'unknown' | 'signed-in' | 'signed-out';
+type SessionPresence = 'unknown' | 'signed-in' | 'signed-out' | 'signed-in-with-guide';
 
 /**
  * Whether this browser has a session, from /api/auth/status (site_auth is httpOnly, and
@@ -33,7 +33,7 @@ function useSessionPresence(enabled: boolean, pathname: string | null): SessionP
     const [presence, setPresence] = useState<SessionPresence>('unknown');
     const known = useRef<SessionPresence>('unknown');
     useEffect(() => {
-        if (!enabled || known.current === 'signed-in') return;
+        if (!enabled || known.current === 'signed-in' || known.current === 'signed-in-with-guide') return;
         let live = true;
         const settle = (value: SessionPresence) => {
             if (!live) return;
@@ -42,6 +42,9 @@ function useSessionPresence(enabled: boolean, pathname: string | null): SessionP
         };
         fetch('/api/auth/status', { cache: 'no-store' })
             .then(async response => {
+                if (response.status === 204 && response.headers.get('X-Style-Guide') === 'on') {
+                    return settle('signed-in-with-guide');
+                }
                 if (response.status !== 401) return settle('signed-in');
                 const body: unknown = await response.json().catch(() => null);
                 const signedOut = typeof body === 'object' && body !== null && 'reason' in body && body.reason === 'signed-out';
@@ -53,11 +56,7 @@ function useSessionPresence(enabled: boolean, pathname: string | null): SessionP
     return presence;
 }
 
-interface GlobalHeaderProps {
-    showStyleGuide?: boolean;
-}
-
-export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
+export function GlobalHeader() {
     const params = useParams();
     const pathname = usePathname();
     const onHome = pathname === '/';
@@ -68,6 +67,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
 
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const session = useSessionPresence(!onHome, pathname);
+    const showStyleGuide = session === 'signed-in-with-guide';
     const showAccountControls = !onHome && session !== 'signed-out';
     const menuRef = useRef<HTMLDivElement>(null);
 
