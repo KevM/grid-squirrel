@@ -3,7 +3,7 @@ import { backfillTrmnlTokens } from './trmnl-token-backfill';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { createActivityTestDatabase, safeActivityTestSocket } from './battery-hold-activity-test-db';
-import { TrmnlInstallationRepo } from './trmnl-installation-repo';
+import { TrmnlInstallationRepo, TrmnlPluginConflictError } from './trmnl-installation-repo';
 import { GET as manage } from '@/app/api/trmnl/manage/route';
 import { POST as webhook } from '@/app/api/trmnl/webhook/route';
 import { loadManageInitialData } from './trmnl-manage-client';
@@ -20,7 +20,7 @@ vi.mock('./db', async importOriginal => ({
     pool: { query, connect },
 }));
 
-describe.skipIf(!safeActivityTestSocket)('loose TRMNL claims (PostgreSQL)', () => {
+describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
     let pool: Pool;
     const repo = new TrmnlInstallationRepo();
     const maxAgeMs = 15 * 60 * 1000;
@@ -37,6 +37,7 @@ describe.skipIf(!safeActivityTestSocket)('loose TRMNL claims (PostgreSQL)', () =
                 uuid text UNIQUE,
                 site_id text NOT NULL,
                 plugin_setting_id integer,
+                plugin_setting_id_verified boolean NOT NULL DEFAULT false,
                 access_token text,
                 refresh_token text,
                 installed_by_user_id text,
@@ -59,6 +60,122 @@ describe.skipIf(!safeActivityTestSocket)('loose TRMNL claims (PostgreSQL)', () =
         method: 'POST', headers: { Authorization: 'Bearer shared' },
         body: JSON.stringify({ user: { uuid: 'display', plugin_setting_id: 42 } }),
     }));
+
+    const verified = (home = 'home', installer = 'installer', token = 'shared') =>
+        repo.create(home, null, 42, {}, token, installer, { pluginSettingIdVerified: true });
+
+    it('distinguishes a reserved plugin from a rejected ownership check', async () => {
+        const link = (installer: string, pluginId: number) =>
+            repo.create('home', 'display', pluginId, {}, 'token', installer, { allowedExistingSiteIds: ['home'] });
+        await verified();
+        await expect(link('installer', 42)).rejects.toBeInstanceOf(TrmnlPluginConflictError);
+        expect(await link('installer', 43)).toBeTypeOf('number');
+        expect(await link('someone-else', 43)).toBeNull();
+        expect((await repo.findByUuid('display'))?.installed_by_user_id).toBe('installer');
+    });
+
+    it.each(['setup', 'metadata'])('serializes linked %s with a competing reservation', async source => {
+        const link = (pluginId: number | null) => repo.create('other', 'display', pluginId, {}, 'other-token', 'other', {
+            allowedExistingSiteIds: ['other'],
+        });
+        const id = source === 'metadata' ? await link(null) : null;
+        const [pending, linked] = await Promise.all([
+            verified(),
+            source === 'setup' ? link(42).catch(error => {
+                if (error instanceof TrmnlPluginConflictError) return null;
+                throw error;
+            }) : repo.updateWebhookMetadata(id!, 'display', 'other', 42, {}),
+        ]);
+        expect([pending, linked].filter(Boolean)).toHaveLength(1);
+        expect((await pool.query('SELECT id FROM "TrmnlInstallation" WHERE plugin_setting_id = 42')).rows).toHaveLength(1);
+    });
+
+    it('rechecks loose expiry after waiting for the plugin lock', async () => {
+        const id = await repo.create('home', null, null, {}, 'shared', 'installer');
+        const blocker = await pool.connect();
+        await blocker.query('BEGIN');
+        let claim;
+        try {
+            await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended('trmnl:plugin:42', 0))");
+            claim = repo.claimPendingById(id!, 'display', 42, {}, { accessToken: 'shared', maxAgeMs });
+            // Put expiry between transaction start and lock release without relying on timer precision.
+            await vi.waitFor(async () => {
+                const result = await pool.query(`
+                    UPDATE "TrmnlInstallation" SET created_at = a.xact_start - interval '15 minutes' + interval '1 ms'
+                    FROM pg_stat_activity a WHERE a.datname = current_database() AND a.wait_event = 'advisory'
+                      AND a.xact_start < clock_timestamp() - interval '1 ms' AND id = $1
+                `, [id]);
+                expect(result.rowCount).toBe(1);
+            });
+        } finally {
+            await blocker.query('ROLLBACK');
+            blocker.release();
+        }
+        expect(await claim).toBe(false);
+    });
+
+    it('serializes verified setup retries and leaves claimed displays alone', async () => {
+        const ids = await Promise.all([verified(), verified(), verified()]);
+        expect(new Set(ids).size).toBe(1);
+        expect(ids[0]).not.toBeNull();
+        expect((await confirm()).status).toBe(200);
+        expect((await repo.findByUuid('display'))?.id).toBe(ids[0]);
+        expect(await verified()).toBeNull();
+        expect((await pool.query('SELECT id FROM "TrmnlInstallation"')).rows).toEqual([{ id: ids[0] }]);
+    });
+
+    it.each([
+        ['other', 'installer', 'shared'],
+        ['home', 'other', 'shared'],
+        ['home', 'installer', 'different'],
+    ])('rejects competing verified setup for %s / %s / %s', async (home, installer, token) => {
+        const ids = await Promise.all([verified(), verified(home, installer, token)]);
+        expect(ids.filter(id => id !== null)).toHaveLength(1);
+        expect((await pool.query('SELECT id FROM "TrmnlInstallation"')).rows).toHaveLength(1);
+    });
+
+    it('rechecks verification and the exact plugin ID before binding a UUID', async () => {
+        const id = await verified();
+        expect(await repo.claimPendingById(id!, 'display', 43, {})).toBe(false);
+        await pool.query('UPDATE "TrmnlInstallation" SET plugin_setting_id_verified = false');
+        expect(await repo.claimPendingById(id!, 'display', 42, {})).toBe(false);
+        expect(await repo.findByUuid('display')).toBeUndefined();
+    });
+
+    it('allows only one competing UUID to claim a verified setup', async () => {
+        const id = await verified();
+        const results = await Promise.all(['first', 'second'].map(uuid => repo.claimPendingById(id!, uuid, 42, {})));
+        expect(results.sort()).toEqual([false, true]);
+    });
+
+    it('serializes a loose claim racing a verified reservation for the same plugin', async () => {
+        const loose = await repo.create('other', null, null, {}, 'other-token', 'other');
+        const [reservation, claim] = await Promise.all([
+            verified(),
+            repo.claimPendingById(loose!, 'display', 42, {}, { accessToken: 'other-token', maxAgeMs }),
+        ]);
+        expect(claim).toBe(reservation === null);
+        expect((await pool.query('SELECT id FROM "TrmnlInstallation" WHERE plugin_setting_id = 42')).rows)
+            .toEqual([{ id: reservation ?? loose }]);
+    });
+
+    it('rejects duplicate plugin IDs at lookup and again at claim without falling back to loose setup', async () => {
+        const id = await verified();
+        await repo.create('home', null, null, {}, 'shared', 'installer');
+        await pool.query(`INSERT INTO "TrmnlInstallation" (site_id, plugin_setting_id, plugin_setting_id_verified)
+                          VALUES ('other', 42, true)`);
+        expect((await confirm()).status).toBe(409);
+        expect(await verified()).toBeNull();
+        expect(await repo.claimPendingById(id!, 'display', 42, {})).toBe(false);
+        expect(await repo.findByUuid('display')).toBeUndefined();
+    });
+
+    it('never falls through to a loose match on a plugin credential mismatch', async () => {
+        await verified('other', 'other', 'different');
+        await repo.create('home', null, null, {}, 'shared', 'installer');
+        expect((await confirm()).status).toBe(401);
+        expect(await repo.findByUuid('display')).toBeUndefined();
+    });
 
     it('coalesces simultaneous setup retries and refreshes the window for the one-shot webhook', async () => {
         const setup = () => repo.create('home', null, null, {}, 'shared', 'installer');

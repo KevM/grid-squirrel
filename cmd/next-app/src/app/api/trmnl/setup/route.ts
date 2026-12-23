@@ -1,6 +1,7 @@
 import { errorFields, logEvent } from '@/lib/observability';
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
+import { TrmnlPluginConflictError } from '@/lib/trmnl-installation-repo';
 import { TrmnlService } from '@/lib/trmnl-service';
 import { getAuthorizedSiteIds, getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { SiteRepo } from '@/lib/site-repo';
@@ -10,6 +11,11 @@ import {
     coercePositiveInt,
     mergeTrmnlComponentScreensIntoInstallationJson
 } from '@/lib/trmnl-component-config';
+
+function pluginConflict() {
+    logEvent('warn', 'trmnl.setup.plugin-conflict');
+    return NextResponse.json({ error: 'TRMNL installation conflict' }, { status: 409 });
+}
 
 export async function POST(request: Request) {
     if (await isPaused('trmnl_paused')) return pausedResponse();
@@ -108,8 +114,7 @@ export async function POST(request: Request) {
             // unverified browser hints when UUID discovery fails, or a signed webhook for
             // another household's plugin_setting_id could claim this pending row.
             if (providerPluginSettingId !== null) {
-                logEvent('info', 'trmnl.setup.pending-verified');
-                await service.createInstallation(
+                const pendingId = await service.createInstallation(
                     site_id,
                     null,
                     providerPluginSettingId,
@@ -118,6 +123,8 @@ export async function POST(request: Request) {
                     installer.id,
                     { pluginSettingIdVerified: true }
                 );
+                if (pendingId === null) return pluginConflict();
+                logEvent('info', 'trmnl.setup.pending-verified');
                 return NextResponse.json({ success: true, status: 'pending_webhook' });
             }
 
@@ -152,7 +159,7 @@ export async function POST(request: Request) {
         const savedId = await service.createInstallation(
             site_id,
             providerUuid,
-            pluginSettingId,
+            providerPluginSettingId,
             defaultInstallationJson,
             accessToken,
             installer.id,
@@ -165,6 +172,7 @@ export async function POST(request: Request) {
 
         return NextResponse.json({ success: true });
         } catch (error) {
+            if (error instanceof TrmnlPluginConflictError) return pluginConflict();
             logEvent('error', 'trmnl.setup.failed', errorFields(error));
             return NextResponse.json({ error: 'Unable to set up TRMNL.' }, { status: 500 });
         }

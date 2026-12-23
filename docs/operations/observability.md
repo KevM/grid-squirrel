@@ -23,7 +23,10 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   screens, inline live-refresh failures, background refresh exceptions.
   Check `trmnl.markup.carousel-failed` if devices stop rotating. Setup and markup
   failures use fixed event names without device IDs or upstream error text.
-  Check `trmnl.setup.failed` and `trmnl.setup.lookup-failed` in runtime logs.
+  Check runtime logs for `trmnl.setup.failed` or `trmnl.setup.plugin-conflict`.
+  For a 409, check whether the plugin ID is already linked or reserved by a different
+  setup. `trmnl.webhook.ambiguous` means multiple pending rows matched. Never
+  select an installer by timestamp.
 - `/api/site/[id]/power` and `/api/site/[id]/days/today/refresh`: request outcome/duration, today's
   refresh outcome (`mobile.history.checked`) and Tesla refresh events.
 - `/api/site/[id]/activity` (POST): request outcome/duration only (no success event). The

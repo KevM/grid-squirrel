@@ -1,3 +1,5 @@
+import type { PoolClient } from 'pg';
+import { tryRollback } from './pg-transaction';
 import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { pool, TrmnlInstallation } from './db';
 import { siteMembershipEnabled } from './site-membership-flag';
@@ -16,6 +18,52 @@ function decode(row: TrmnlInstallation | undefined): TrmnlInstallation | undefin
     })) };
 }
 
+
+export type PendingLookup = TrmnlInstallation | 'ambiguous' | undefined;
+
+const pluginLock = (id: number) => `trmnl:plugin:${id}`;
+
+// Read after acquiring the lock so a waiting transaction sees the winner's commit.
+async function withSetupLock<T>(key: string, run: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await pool.connect();
+    let discard = false;
+    try {
+        await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [key]);
+        const result = await run(client);
+        await client.query('COMMIT');
+        return result;
+    } catch (error) {
+        discard = !(await tryRollback(client));
+        throw error;
+    } finally {
+        client.release(discard);
+    }
+}
+
+export class TrmnlPluginConflictError extends Error {
+    constructor() {
+        super('TRMNL plugin ID already reserved');
+    }
+}
+
+// Linked setup and authenticated metadata must respect the same reservation as pending claims.
+async function writeInstallation(uuid: string | null, pluginId: number | null, sql: string, params: unknown[]): Promise<number | null | 'plugin-conflict'> {
+    if (pluginId === null) {
+        const { rows } = await pool.query<{ id: number }>(sql, params);
+        return rows[0]?.id ?? null;
+    }
+    return withSetupLock(pluginLock(pluginId), async client => {
+        const conflict = await client.query(`
+            SELECT 1 FROM "TrmnlInstallation"
+            WHERE plugin_setting_id = $1 AND (uuid IS NULL OR uuid IS DISTINCT FROM $2)
+            LIMIT 1
+        `, [pluginId, uuid]);
+        if (conflict.rows.length) return 'plugin-conflict' as const;
+        const { rows } = await client.query<{ id: number }>(sql, params);
+        return rows[0]?.id ?? null;
+    });
+}
 
 export const LOOSE_PENDING_MAX_AGE_MS = 15 * 60 * 1000;
 
@@ -98,15 +146,13 @@ export class TrmnlInstallationRepo {
         return decode(rows[0] as TrmnlInstallation | undefined);
     }
 
-    async findPendingByPluginId(
-        pluginSettingId: number,
-        options?: { requireVerified?: boolean }
-    ): Promise<TrmnlInstallation | undefined> {
-        const query = options?.requireVerified
-            ? 'SELECT * FROM "TrmnlInstallation" WHERE plugin_setting_id = $1 AND uuid IS NULL AND plugin_setting_id_verified = true'
-            : 'SELECT * FROM "TrmnlInstallation" WHERE plugin_setting_id = $1 AND uuid IS NULL';
-        const { rows } = await pool.query(query, [pluginSettingId]);
-        return decode(rows[0] as TrmnlInstallation | undefined);
+    async findPendingByPluginId(pluginSettingId: number): Promise<PendingLookup> {
+        const { rows } = await pool.query<TrmnlInstallation>(`
+            SELECT * FROM "TrmnlInstallation"
+            WHERE plugin_setting_id = $1 AND uuid IS NULL LIMIT 2
+        `, [pluginSettingId]);
+        if (rows.length > 1) return 'ambiguous';
+        return rows[0]?.plugin_setting_id_verified ? decode(rows[0]) : undefined;
     }
 
     async findLatestLoosePending(): Promise<TrmnlInstallation | undefined> {
@@ -134,10 +180,7 @@ export class TrmnlInstallationRepo {
     // TRMNL can return the same credential on another setup attempt. Serialize
     // those attempts, then take a fresh snapshot before looking for a pending row.
     private async saveLooseSetup(siteId: string, installer: string, tokenFp: string, encrypted: string, json: unknown) {
-        const client = await pool.connect();
-        try {
-            await client.query('BEGIN');
-            await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [tokenFp]);
+        return withSetupLock(tokenFp, async client => {
             const refreshed = await client.query<{ id: number }>(`
                 UPDATE "TrmnlInstallation" SET created_at = statement_timestamp()
                 WHERE site_id = $1 AND installed_by_user_id = $2 AND access_token_fp = $3
@@ -151,14 +194,28 @@ export class TrmnlInstallationRepo {
                 INSERT INTO "TrmnlInstallation" (site_id, installed_by_user_id, access_token_fp, access_token, json)
                 VALUES ($1, $2, $3, $4, $5) RETURNING id
             `, [siteId, installer, tokenFp, encrypted, json])).rows[0].id;
-            await client.query('COMMIT');
             return id;
-        } catch (error) {
-            await client.query('ROLLBACK');
-            throw error;
-        } finally {
-            client.release();
-        }
+        });
+    }
+
+    private async saveVerifiedSetup(pluginId: number, siteId: string, installer: string, tokenFp: string, encrypted: string, json: unknown) {
+        return withSetupLock(pluginLock(pluginId), async client => {
+            // Only a single, identical pending setup is a retry. Never overwrite an
+            // existing link, switch owners, or infer identity from the newest row.
+            const { rows } = await client.query<{ id: number, same_setup: boolean }>(`
+                SELECT id, (uuid IS NULL AND plugin_setting_id_verified
+                    AND site_id = $2 AND installed_by_user_id = $3 AND access_token_fp = $4) AS same_setup
+                FROM "TrmnlInstallation" WHERE plugin_setting_id = $1 LIMIT 2 FOR UPDATE
+            `, [pluginId, siteId, installer, tokenFp]);
+            if (rows.length) return rows.length === 1 && rows[0].same_setup ? rows[0].id : null;
+
+            const inserted = await client.query<{ id: number }>(`
+                INSERT INTO "TrmnlInstallation" (site_id, plugin_setting_id, json, access_token,
+                    installed_by_user_id, plugin_setting_id_verified, access_token_fp)
+                VALUES ($1, $2, $3, $4, $5, true, $6) RETURNING id
+            `, [siteId, pluginId, json, encrypted, installer, tokenFp]);
+            return inserted.rows[0].id;
+        });
     }
 
     async create(
@@ -193,18 +250,14 @@ export class TrmnlInstallationRepo {
                   AND "TrmnlInstallation".installed_by_user_id = EXCLUDED.installed_by_user_id
                 RETURNING id
             `;
-            const { rows } = await pool.query(query, params);
-            return (rows[0]?.id as number | undefined) ?? null;
+            const result = await writeInstallation(uuid, pluginSettingId, query, params);
+            if (result === 'plugin-conflict') throw new TrmnlPluginConflictError();
+            return result;
         }
 
         if (!uuid && pluginSettingIdVerified) {
-            const params = [siteId, null, pluginSettingId, json, accessToken, installedByUserId, true, tokenFp];
-            const { rows } = await pool.query(`
-                INSERT INTO "TrmnlInstallation" (site_id, uuid, plugin_setting_id, json, access_token, installed_by_user_id, plugin_setting_id_verified, access_token_fp)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-                RETURNING id
-            `, params);
-            return rows[0].id;
+            if (!pluginSettingId || !installedByUserId || !tokenFp || !accessToken) return null;
+            return this.saveVerifiedSetup(pluginSettingId, siteId, installedByUserId, tokenFp, accessToken, json);
         }
 
         const params = [siteId, uuid || null, pluginSettingId, json, accessToken, installedByUserId, tokenFp];
@@ -225,25 +278,17 @@ export class TrmnlInstallationRepo {
             VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING id
         `;
-        const { rows } = await pool.query(query, params);
-        return rows[0]?.id ?? null;
+        const result = await writeInstallation(uuid, pluginSettingId, query, params);
+        return result === 'plugin-conflict' ? null : result;
     }
 
-    async upsertSettings(uuid: string, siteId: string, json: unknown, pluginSettingId: number | null, memberId: string): Promise<number | null> {
+    async upsertSettings(uuid: string, siteId: string, json: unknown, memberId: string): Promise<number | null> {
         const { rows } = await pool.query(`
-            UPDATE "TrmnlInstallation" SET site_id = $2, json = $3,
-                plugin_setting_id = COALESCE($4, plugin_setting_id)
-            WHERE uuid = $1 AND installed_by_user_id = $5
+            UPDATE "TrmnlInstallation" SET site_id = $2, json = $3
+            WHERE uuid = $1 AND installed_by_user_id = $4
             RETURNING id
-        `, [uuid, siteId, json, pluginSettingId, memberId]);
+        `, [uuid, siteId, json, memberId]);
         return rows[0]?.id ?? null;
-    }
-
-    async updatePluginId(uuid: string, pluginSettingId: number): Promise<void> {
-        await pool.query(
-            'UPDATE "TrmnlInstallation" SET plugin_setting_id = $1 WHERE uuid = $2',
-            [pluginSettingId, uuid]
-        );
     }
 
     async updateWebhookMetadata(
@@ -253,7 +298,7 @@ export class TrmnlInstallationRepo {
         pluginSettingId: number,
         json: unknown
     ): Promise<boolean> {
-        const { rows } = await pool.query(`
+        const updatedId = await writeInstallation(uuid, pluginSettingId, `
             UPDATE "TrmnlInstallation"
             SET plugin_setting_id = COALESCE($4, plugin_setting_id),
                 json = $5
@@ -262,7 +307,7 @@ export class TrmnlInstallationRepo {
               AND site_id = $3
             RETURNING id
         `, [id, uuid, expectedSiteId, pluginSettingId, json]);
-        return rows.length === 1;
+        return typeof updatedId === 'number';
     }
 
     async updateJson(id: number, json: unknown): Promise<void> {
@@ -291,34 +336,31 @@ export class TrmnlInstallationRepo {
         const looseMatch = loose ? `
               AND plugin_setting_id IS NULL
               AND (access_token_fp = $7 OR (access_token_fp IS NULL AND access_token = $5))
-              AND created_at > NOW() - ($6 * interval '1 millisecond')
+              AND created_at > statement_timestamp() - ($6 * interval '1 millisecond')
               AND NOT EXISTS (
                   SELECT 1 FROM "TrmnlInstallation" other
                   WHERE other.id <> $4
                     AND other.uuid IS NULL
                     AND other.plugin_setting_id IS NULL
                     AND (other.access_token_fp = $7 OR (other.access_token_fp IS NULL AND other.access_token = $5))
-                    AND other.created_at > NOW() - ($6 * interval '1 millisecond')
+                    AND other.created_at > statement_timestamp() - ($6 * interval '1 millisecond')
               )` : '';
         const params = [uuid, pluginSettingId, json, id];
         if (loose) params.push(loose.accessToken, loose.maxAgeMs, fingerprint(loose.accessToken));
-        const { rows } = await pool.query(`
-            UPDATE "TrmnlInstallation"
-            SET uuid = $1, plugin_setting_id = $2, json = $3
-            WHERE id = $4
-              AND uuid IS NULL
-              AND (plugin_setting_id IS NULL OR plugin_setting_id = $2)${looseMatch}
-            RETURNING id
-        `, params);
-        return rows.length === 1;
-    }
-
-    async claimPending(pluginSettingId: number, uuid: string, json: unknown): Promise<void> {
-        await pool.query(`
-            UPDATE "TrmnlInstallation"
-            SET uuid = $1, json = $2
-            WHERE plugin_setting_id = $3 AND uuid IS NULL
-        `, [uuid, json, pluginSettingId]);
+        return withSetupLock(pluginLock(pluginSettingId), async client => {
+            const { rows } = await client.query(`
+                UPDATE "TrmnlInstallation"
+                SET uuid = $1, plugin_setting_id = $2, json = $3
+                WHERE id = $4 AND uuid IS NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM "TrmnlInstallation" other
+                      WHERE other.id <> $4 AND other.plugin_setting_id = $2
+                  )
+                  ${loose ? looseMatch : 'AND plugin_setting_id = $2 AND plugin_setting_id_verified'}
+                RETURNING id
+            `, params);
+            return rows.length === 1;
+        });
     }
 
     async delete(uuid: string): Promise<void> {

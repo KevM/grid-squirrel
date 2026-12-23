@@ -1,5 +1,5 @@
 import { TrmnlInstallation } from './db';
-import { TrmnlInstallationRepo, type LoosePendingClaim } from './trmnl-installation-repo';
+import { TrmnlInstallationRepo, type LoosePendingClaim, type PendingLookup } from './trmnl-installation-repo';
 
 export class TrmnlService {
     private dbRepo = new TrmnlInstallationRepo();
@@ -18,10 +18,6 @@ export class TrmnlService {
 
     async getInstallationById(id: number): Promise<TrmnlInstallation | undefined> {
         return this.dbRepo.findById(id);
-    }
-
-    async updateInstallation(uuid: string, pluginSettingId: number) {
-        await this.dbRepo.updatePluginId(uuid, pluginSettingId);
     }
 
     async updateWebhookMetadata(
@@ -92,11 +88,8 @@ export class TrmnlService {
         return data;
     }
 
-    async getInstallationByPendingPluginId(
-        pluginSettingId: number,
-        options?: { requireVerified?: boolean }
-    ): Promise<TrmnlInstallation | undefined> {
-        return this.dbRepo.findPendingByPluginId(pluginSettingId, options);
+    async getInstallationByPendingPluginId(pluginSettingId: number): Promise<PendingLookup> {
+        return this.dbRepo.findPendingByPluginId(pluginSettingId);
     }
 
     async getLatestLoosePendingInstallation(): Promise<TrmnlInstallation | undefined> {
@@ -111,9 +104,5 @@ export class TrmnlService {
         id: number, uuid: string, pluginSettingId: number, json: unknown, loose?: LoosePendingClaim
     ): Promise<boolean> {
         return this.dbRepo.claimPendingById(id, uuid, pluginSettingId, json, loose);
-    }
-
-    async claimPendingInstallation(pluginSettingId: number, uuid: string, json: unknown) {
-        await this.dbRepo.claimPending(pluginSettingId, uuid, json);
     }
 }

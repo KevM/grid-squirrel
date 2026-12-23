@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 import { PageBreadcrumbs } from '@/components/PageBreadcrumbs';
@@ -33,15 +33,23 @@ function InstallContent() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
-    const [autoConnecting, setAutoConnecting] = useState(false);
+    const submitting = useRef(false);
+    const [status, setStatus] = useState<'idle' | 'connecting' | 'complete'>('idle');
+    const connecting = status === 'connecting';
+    const homeName = sites.find(site => site.id === selectedSite)?.name || 'your home';
 
     const performSetup = async (
         siteId: string,
         authCode: string,
         callbackUrl: string | null,
         uuid: string | null,
-        pluginSettingId: string | null = null,
     ) => {
+        // Guard repeated clicks before React renders the disabled controls.
+        if (submitting.current) return;
+        submitting.current = true;
+        setStatus('connecting');
+        setError('');
+        const pluginSettingId = callbackUrl?.match(/\/plugin_settings\/(\d+)/)?.[1] ?? null;
         try {
             const res = await fetch('/api/trmnl/setup', {
                 method: 'POST',
@@ -61,12 +69,13 @@ function InstallContent() {
             if (callbackUrl) {
                 window.location.href = callbackUrl;
             } else {
-                alert('Setup complete! You can close this window.');
+                setStatus('complete');
             }
-        } catch (err) {
-            setError((err as Error).message);
+        } catch {
+            submitting.current = false;
+            setError('Couldn’t connect to TRMNL. Try again.');
             setLoading(false);
-            setAutoConnecting(false);
+            setStatus('idle');
         }
     };
 
@@ -89,7 +98,12 @@ function InstallContent() {
                     window.location.assign(`/login?callback=${callbackUrl}`);
                     return null;
                 }
-                return res.json();
+                if (!res.ok) throw new Error('Failed to load sites');
+                const sites = await res.json();
+                if (!Array.isArray(sites) || !sites.every(site =>
+                    typeof site?.id === 'string' && site.id && typeof site.name === 'string'
+                )) throw new Error('Invalid sites response');
+                return sites;
             })
             .then(data => {
                 if (!data) return; // Handled redirect or error
@@ -101,14 +115,7 @@ function InstallContent() {
 
                     // Auto-connect if only one site
                     if (data.length === 1) {
-                        setAutoConnecting(true);
-                        // Extract plugin ID here too for auto-connect
-                        let pluginSettingId: string | null = null;
-                        if (installationCallbackUrl) {
-                            const match = installationCallbackUrl.match(/\/plugin_settings\/(\d+)/);
-                            if (match) pluginSettingId = match[1];
-                        }
-                        void performSetup(firstSiteId, code, installationCallbackUrl, installationUuid, pluginSettingId);
+                        void performSetup(firstSiteId, code, installationCallbackUrl, installationUuid);
                     } else if (!redirecting) {
                         setLoading(false);
                     }
@@ -122,30 +129,26 @@ function InstallContent() {
             });
     }, [code, installationCallbackUrl, installationUuid]); // Only run once on mount (with code)
 
-    const handleSetup = () => {
-        // Extract plugin_setting_id from callback URL if possible for robust linking
-        let pluginSettingId: string | null = null;
-        if (installationCallbackUrl) {
-            const match = installationCallbackUrl.match(/\/plugin_settings\/(\d+)/);
-            if (match) {
-                pluginSettingId = match[1];
-            }
-        }
-        void performSetup(selectedSite, code!, installationCallbackUrl, installationUuid, pluginSettingId);
-    };
+    if (status === 'complete') {
+        return (
+            <PageShell maxWidth="md" className="pt-10">
+                <Alert variant="success">Setup complete. You can close this window.</Alert>
+            </PageShell>
+        );
+    }
 
-    if (loading || autoConnecting) {
+    if (loading) {
         return (
             <PageShell maxWidth="md" className="pt-10">
                 <LoadingPanel
                     title="Connecting to Trmnl..."
-                    description={autoConnecting && sites.length > 0 ? `Linking to ${sites[0].name}` : undefined}
+                    description={connecting ? `Linking to ${homeName}` : undefined}
                 />
             </PageShell>
         );
     }
 
-    if (error) {
+    if (error && sites.length === 0) {
         return (
             <PageShell maxWidth="md" className="pt-10">
                 <ErrorPanel title="Error" message={error} />
@@ -167,6 +170,7 @@ function InstallContent() {
                         <Label htmlFor="trmnl-site-select">Select Site to Display</Label>
                         <Select
                             id="trmnl-site-select"
+                            disabled={connecting}
                             value={selectedSite}
                             onChange={(e) => setSelectedSite(e.target.value)}
                         >
@@ -191,13 +195,16 @@ function InstallContent() {
                     </div>
                 )}
 
+                {error && <Alert variant="danger" className="mb-4">{error}</Alert>}
                 <div className="flex flex-col gap-4 sm:flex-row">
                     <Button
-                        onClick={handleSetup}
-                        disabled={!selectedSite || !code}
+                        onClick={() => {
+                            if (code) void performSetup(selectedSite, code, installationCallbackUrl, installationUuid);
+                        }}
+                        disabled={connecting || !selectedSite || !code}
                         className="flex-1"
                     >
-                        Connect
+                        {connecting ? `Connecting to ${homeName}…` : 'Connect'}
                     </Button>
 
                     <a

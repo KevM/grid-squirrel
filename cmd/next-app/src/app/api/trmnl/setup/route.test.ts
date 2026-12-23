@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
     isUserAdmin: vi.fn(),
     getSite: vi.fn(),
     exchangeCodeForToken: vi.fn(),
-    fetchMe: vi.fn(),
     getInstallationByUuid: vi.fn(),
     createInstallation: vi.fn(),
     withRequestContext: vi.fn((fn: () => unknown) => fn()),
@@ -35,7 +34,6 @@ vi.mock('@/lib/site-repo', () => ({
 vi.mock('@/lib/trmnl-service', () => ({
     TrmnlService: class {
         exchangeCodeForToken = mocks.exchangeCodeForToken;
-        fetchMe = mocks.fetchMe;
         getInstallationByUuid = mocks.getInstallationByUuid;
         createInstallation = mocks.createInstallation;
     }
@@ -45,6 +43,7 @@ vi.mock('@/lib/request-context', () => ({
     withRequestContext: mocks.withRequestContext
 }));
 
+import { TrmnlPluginConflictError } from '@/lib/trmnl-installation-repo';
 import { POST } from './route';
 
 describe('POST /api/trmnl/setup', () => {
@@ -65,6 +64,7 @@ describe('POST /api/trmnl/setup', () => {
     });
 
     afterEach(() => {
+        vi.unstubAllGlobals();
         process.env = origEnv;
     });
 
@@ -182,13 +182,30 @@ describe('POST /api/trmnl/setup', () => {
         expect(mocks.createInstallation).not.toHaveBeenCalled();
     });
 
+    it('returns a generic 409 for a verified UUID with a reserved plugin ID', async () => {
+        mocks.verifySiteAccess.mockResolvedValue(true);
+        mocks.getSite.mockResolvedValue({ id: 'site-1' });
+        mocks.exchangeCodeForToken.mockResolvedValueOnce({
+            access_token: 'opaque', user_uuid: 'display', plugin_setting_id: 42,
+        });
+        mocks.getInstallationByUuid.mockResolvedValueOnce(null);
+        mocks.createInstallation.mockRejectedValueOnce(new TrmnlPluginConflictError());
+        const res = await POST(new Request('http://localhost/api/trmnl/setup', {
+            method: 'POST', body: JSON.stringify({ code: 'fixture', site_id: 'site-1' }),
+        }));
+        expect(res.status).toBe(409);
+        expect(await res.json()).toEqual({ error: 'TRMNL installation conflict' });
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'trmnl.setup.plugin-conflict');
+    });
+
     it('returns 403 when concurrent write ownership guard rejects overwrite', async () => {
         mocks.verifySiteAccess.mockResolvedValue(true);
         mocks.getAuthorizedSiteIds.mockResolvedValue(['site-1']);
         mocks.getSite.mockResolvedValue({ id: 'site-1' });
         mocks.exchangeCodeForToken.mockResolvedValue({
             access_token: 'access-token-1',
-            user_uuid: 'device-b-uuid'
+            user_uuid: 'device-b-uuid',
+            plugin_setting_id: 42,
         });
         mocks.getInstallationByUuid.mockResolvedValue(null);
         mocks.createInstallation.mockResolvedValue(null);
@@ -203,6 +220,20 @@ describe('POST /api/trmnl/setup', () => {
         });
         const res = await POST(req);
         expect(res.status).toBe(403);
+    });
+
+    it.each([null, 42])('persists only the provider plugin ID (%s) for a verified UUID', async providerId => {
+        mocks.verifySiteAccess.mockResolvedValue(true);
+        mocks.getSite.mockResolvedValue({ id: 'site-1' });
+        mocks.exchangeCodeForToken.mockResolvedValue({
+            access_token: 'opaque', user_uuid: 'display', plugin_setting_id: providerId,
+        });
+        const res = await POST(new Request('http://localhost/api/trmnl/setup', {
+            method: 'POST',
+            body: JSON.stringify({ code: 'code', site_id: 'site-1', plugin_setting_id: providerId ? null : 999 }),
+        }));
+        expect(res.status).toBe(200);
+        expect(mocks.createInstallation.mock.calls[0][2]).toBe(providerId);
     });
 
     it('allows legitimate setup when body UUID hint matches provider UUID and relinking across owned sites', async () => {
@@ -269,6 +300,19 @@ describe('POST /api/trmnl/setup', () => {
         );
     });
 
+    it('returns conflict when a verified plugin ID is already reserved', async () => {
+        mocks.verifySiteAccess.mockResolvedValue(true);
+        mocks.getSite.mockResolvedValue({ id: 'site-1' });
+        mocks.exchangeCodeForToken.mockResolvedValueOnce({ access_token: 'opaque', plugin_setting_id: 42 });
+        mocks.createInstallation.mockResolvedValueOnce(null);
+        const res = await POST(new Request('http://localhost/api/trmnl/setup', {
+            method: 'POST', body: JSON.stringify({ code: 'fixture', site_id: 'site-1' }),
+        }));
+        expect(res.status).toBe(409);
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'trmnl.setup.plugin-conflict');
+        expect(mocks.logEvent).not.toHaveBeenCalledWith('info', 'trmnl.setup.pending-verified');
+    });
+
     it('creates pending_webhook installation when UUID discovery fails but provider returns plugin_setting_id', async () => {
         mocks.verifySiteAccess.mockResolvedValue(true);
         mocks.getSite.mockResolvedValue({ id: 'site-1' });
@@ -301,6 +345,9 @@ describe('POST /api/trmnl/setup', () => {
     });
 
     it('ignores unverified browser plugin_setting_id hint when UUID discovery fails (creates pending_loose)', async () => {
+        // The exchange is mocked. No account API lookup should follow it.
+        const outbound = vi.fn();
+        vi.stubGlobal('fetch', outbound);
         mocks.verifySiteAccess.mockResolvedValue(true);
         mocks.getSite.mockResolvedValue({ id: 'site-1' });
         mocks.exchangeCodeForToken.mockResolvedValue({ access_token: 'opaque-access-token' });
@@ -316,7 +363,7 @@ describe('POST /api/trmnl/setup', () => {
         const res = await POST(req);
         expect(res.status).toBe(200);
         const data = await res.json();
-        expect(mocks.fetchMe).not.toHaveBeenCalled();
+        expect(outbound).not.toHaveBeenCalled();
         expect(data.status).toBe('pending_loose');
         expect(mocks.createInstallation).toHaveBeenCalledWith(
             'site-1',

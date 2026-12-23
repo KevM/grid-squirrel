@@ -75,9 +75,8 @@ export async function POST(request: Request) {
             existingInstallation?.json ?? null,
             componentScreens
         );
-        const pluginSettingId = existingInstallation.plugin_setting_id;
         const installationRepo = new TrmnlInstallationRepo();
-        const savedId = await installationRepo.upsertSettings(uuid, site_id, mergedJson, pluginSettingId, viewer.id);
+        const savedId = await installationRepo.upsertSettings(uuid, site_id, mergedJson, viewer.id);
 
         if (!savedId) {
             return NextResponse.json({ error: 'Device no longer available' }, { status: 404 });

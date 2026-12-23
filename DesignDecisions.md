@@ -160,6 +160,13 @@ the same installer, site and fingerprint can refresh its 15-minute window.
 Expired attempts stay expired. Conflicting homes or installers stay separate
 so the webhook still rejects ambiguous claims. Existing duplicates roll back.
 
+When the provider supplies a plugin setting ID before the UUID, setup and
+webhook claims serialize on that ID. Locking only by credential would allow
+two different credentials to reserve the same ID. After taking the lock we
+read a fresh snapshot at READ COMMITTED. We reject duplicate matches rather
+than assigning ownership by row order. A verified ID does not use the loose
+credential window.
+
 **Guardrails — do not "simplify" by:**
 - Deleting the loose-pending fallback because the UUID "should always be
   available." It isn't always; removing it makes installs silently fail when
