@@ -36,7 +36,7 @@ function InstallContent() {
     const submitting = useRef(false);
     const [status, setStatus] = useState<'idle' | 'connecting' | 'complete'>('idle');
     const connecting = status === 'connecting';
-    const homeName = sites.find(site => site.id === selectedSite)?.name;
+    const homeName = sites.find(site => site.id === selectedSite)?.name || 'your home';
 
     const performSetup = async (
         siteId: string,
@@ -73,7 +73,7 @@ function InstallContent() {
             }
         } catch {
             submitting.current = false;
-            setError('Couldn’t connect to TRMNL. Please try again.');
+            setError('Couldn’t connect to TRMNL. Try again.');
             setLoading(false);
             setStatus('idle');
         }
@@ -98,7 +98,12 @@ function InstallContent() {
                     window.location.assign(`/login?callback=${callbackUrl}`);
                     return null;
                 }
-                return res.json();
+                if (!res.ok) throw new Error('Failed to load sites');
+                const sites = await res.json();
+                if (!Array.isArray(sites) || !sites.every(site =>
+                    typeof site?.id === 'string' && site.id && typeof site.name === 'string'
+                )) throw new Error('Invalid sites response');
+                return sites;
             })
             .then(data => {
                 if (!data) return; // Handled redirect or error

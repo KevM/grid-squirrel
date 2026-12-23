@@ -41,6 +41,24 @@ async function withSetupLock<T>(key: string, run: (client: PoolClient) => Promis
     }
 }
 
+// Linked setup and authenticated metadata must respect the same reservation as pending claims.
+async function writeInstallation(uuid: string | null, pluginId: number | null, sql: string, params: unknown[]): Promise<number | null> {
+    if (pluginId === null) {
+        const { rows } = await pool.query<{ id: number }>(sql, params);
+        return rows[0]?.id ?? null;
+    }
+    return withSetupLock(pluginLock(pluginId), async client => {
+        const conflict = await client.query(`
+            SELECT 1 FROM "TrmnlInstallation"
+            WHERE plugin_setting_id = $1 AND (uuid IS NULL OR uuid IS DISTINCT FROM $2)
+            LIMIT 1
+        `, [pluginId, uuid]);
+        if (conflict.rows.length) return null;
+        const { rows } = await client.query<{ id: number }>(sql, params);
+        return rows[0]?.id ?? null;
+    });
+}
+
 export const LOOSE_PENDING_MAX_AGE_MS = 15 * 60 * 1000;
 
 export interface LoosePendingClaim {
@@ -226,8 +244,7 @@ export class TrmnlInstallationRepo {
                   AND "TrmnlInstallation".installed_by_user_id = EXCLUDED.installed_by_user_id
                 RETURNING id
             `;
-            const { rows } = await pool.query(query, params);
-            return (rows[0]?.id as number | undefined) ?? null;
+            return writeInstallation(uuid, pluginSettingId, query, params);
         }
 
         if (!uuid && pluginSettingIdVerified) {
@@ -253,25 +270,16 @@ export class TrmnlInstallationRepo {
             VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING id
         `;
-        const { rows } = await pool.query(query, params);
-        return rows[0]?.id ?? null;
+        return writeInstallation(uuid, pluginSettingId, query, params);
     }
 
-    async upsertSettings(uuid: string, siteId: string, json: unknown, pluginSettingId: number | null, memberId: string): Promise<number | null> {
+    async upsertSettings(uuid: string, siteId: string, json: unknown, memberId: string): Promise<number | null> {
         const { rows } = await pool.query(`
-            UPDATE "TrmnlInstallation" SET site_id = $2, json = $3,
-                plugin_setting_id = COALESCE($4, plugin_setting_id)
-            WHERE uuid = $1 AND installed_by_user_id = $5
+            UPDATE "TrmnlInstallation" SET site_id = $2, json = $3
+            WHERE uuid = $1 AND installed_by_user_id = $4
             RETURNING id
-        `, [uuid, siteId, json, pluginSettingId, memberId]);
+        `, [uuid, siteId, json, memberId]);
         return rows[0]?.id ?? null;
-    }
-
-    async updatePluginId(uuid: string, pluginSettingId: number): Promise<void> {
-        await pool.query(
-            'UPDATE "TrmnlInstallation" SET plugin_setting_id = $1 WHERE uuid = $2',
-            [pluginSettingId, uuid]
-        );
     }
 
     async updateWebhookMetadata(
@@ -281,7 +289,7 @@ export class TrmnlInstallationRepo {
         pluginSettingId: number,
         json: unknown
     ): Promise<boolean> {
-        const { rows } = await pool.query(`
+        const updatedId = await writeInstallation(uuid, pluginSettingId, `
             UPDATE "TrmnlInstallation"
             SET plugin_setting_id = COALESCE($4, plugin_setting_id),
                 json = $5
@@ -290,7 +298,7 @@ export class TrmnlInstallationRepo {
               AND site_id = $3
             RETURNING id
         `, [id, uuid, expectedSiteId, pluginSettingId, json]);
-        return rows.length === 1;
+        return updatedId !== null;
     }
 
     async updateJson(id: number, json: unknown): Promise<void> {
@@ -319,14 +327,14 @@ export class TrmnlInstallationRepo {
         const looseMatch = loose ? `
               AND plugin_setting_id IS NULL
               AND (access_token_fp = $7 OR (access_token_fp IS NULL AND access_token = $5))
-              AND created_at > NOW() - ($6 * interval '1 millisecond')
+              AND created_at > statement_timestamp() - ($6 * interval '1 millisecond')
               AND NOT EXISTS (
                   SELECT 1 FROM "TrmnlInstallation" other
                   WHERE other.id <> $4
                     AND other.uuid IS NULL
                     AND other.plugin_setting_id IS NULL
                     AND (other.access_token_fp = $7 OR (other.access_token_fp IS NULL AND other.access_token = $5))
-                    AND other.created_at > NOW() - ($6 * interval '1 millisecond')
+                    AND other.created_at > statement_timestamp() - ($6 * interval '1 millisecond')
               )` : '';
         const params = [uuid, pluginSettingId, json, id];
         if (loose) params.push(loose.accessToken, loose.maxAgeMs, fingerprint(loose.accessToken));

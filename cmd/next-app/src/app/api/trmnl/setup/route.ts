@@ -156,7 +156,7 @@ export async function POST(request: Request) {
         const savedId = await service.createInstallation(
             site_id,
             providerUuid,
-            pluginSettingId,
+            providerPluginSettingId,
             defaultInstallationJson,
             accessToken,
             installer.id,

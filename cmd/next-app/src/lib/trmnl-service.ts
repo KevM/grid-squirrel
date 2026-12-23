@@ -20,10 +20,6 @@ export class TrmnlService {
         return this.dbRepo.findById(id);
     }
 
-    async updateInstallation(uuid: string, pluginSettingId: number) {
-        await this.dbRepo.updatePluginId(uuid, pluginSettingId);
-    }
-
     async updateWebhookMetadata(
         id: number,
         uuid: string,

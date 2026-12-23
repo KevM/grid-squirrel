@@ -58,3 +58,11 @@ it('auto-connects a single home and permits manual retry if it fails', async () 
     await screen.findByText(/setup complete/i);
     expect(request).toHaveBeenCalledTimes(3);
 });
+
+it.each([500, 200])('shows an error for a non-list sites response (%i)', async status => {
+    const request = vi.fn().mockResolvedValue(Response.json({ error: 'Unavailable' }, { status }));
+    vi.stubGlobal('fetch', request);
+    render(<Page />);
+    await screen.findByText('Failed to load sites');
+    expect(request).toHaveBeenCalledTimes(1);
+});

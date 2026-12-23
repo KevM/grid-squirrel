@@ -18,6 +18,11 @@ describe('TrmnlInstallationRepo', () => {
     beforeEach(() => {
         queryMock.mockReset();
         connect.mockReset();
+        connect.mockResolvedValue({
+            query: async (sql: string, params: unknown[]) =>
+                sql.includes('RETURNING id') ? queryMock(sql, params) : { rows: [] },
+            release: vi.fn(),
+        });
         process.env.TOKEN_ENCRYPTION_KEYS = `test:${Buffer.alloc(32, 1).toString('base64')}`;
         process.env.TOKEN_FINGERPRINT_KEY = Buffer.alloc(32, 2).toString('base64');
     });
@@ -97,20 +102,10 @@ describe('TrmnlInstallationRepo', () => {
     it('upsertSettings saves settings payload', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 12 }] });
         const repo = new TrmnlInstallationRepo();
-        await repo.upsertSettings('uuid-1', 'site-1', { a: 1 }, 777, 'installer');
+        await repo.upsertSettings('uuid-1', 'site-1', { a: 1 }, 'installer');
         expect(queryMock).toHaveBeenCalledWith(
-            expect.stringContaining('WHERE uuid = $1 AND installed_by_user_id = $5'),
-            ['uuid-1', 'site-1', { a: 1 }, 777, 'installer']
-        );
-    });
-
-    it('updatePluginId updates plugin mapping', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new TrmnlInstallationRepo();
-        await repo.updatePluginId('uuid-1', 123);
-        expect(queryMock).toHaveBeenCalledWith(
-            expect.stringContaining('UPDATE "TrmnlInstallation" SET plugin_setting_id = $1 WHERE uuid = $2'),
-            [123, 'uuid-1']
+            expect.stringContaining('WHERE uuid = $1 AND installed_by_user_id = $4'),
+            ['uuid-1', 'site-1', { a: 1 }, 'installer']
         );
     });
 
@@ -159,6 +154,7 @@ describe('TrmnlInstallationRepo', () => {
         connect.mockResolvedValueOnce(client);
         const repo = new TrmnlInstallationRepo();
         await expect(repo.claimPendingById(5, 'device', 99, {})).rejects.toBe(failure);
+        expect(client.query).toHaveBeenNthCalledWith(1, 'BEGIN ISOLATION LEVEL READ COMMITTED');
         expect(client.query).toHaveBeenLastCalledWith('ROLLBACK');
         expect(client.release).toHaveBeenCalledWith(true);
     });

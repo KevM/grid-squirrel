@@ -64,6 +64,43 @@ describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
     const verified = (home = 'home', installer = 'installer', token = 'shared') =>
         repo.create(home, null, 42, {}, token, installer, { pluginSettingIdVerified: true });
 
+    it.each(['setup', 'metadata'])('serializes linked %s with a competing reservation', async source => {
+        const link = (pluginId: number | null) => repo.create('other', 'display', pluginId, {}, 'other-token', 'other', {
+            allowedExistingSiteIds: ['other'],
+        });
+        const id = source === 'metadata' ? await link(null) : null;
+        const [pending, linked] = await Promise.all([
+            verified(),
+            source === 'setup' ? link(42) : repo.updateWebhookMetadata(id!, 'display', 'other', 42, {}),
+        ]);
+        expect([pending, linked].filter(Boolean)).toHaveLength(1);
+        expect((await pool.query('SELECT id FROM "TrmnlInstallation" WHERE plugin_setting_id = 42')).rows).toHaveLength(1);
+    });
+
+    it('rechecks loose expiry after waiting for the plugin lock', async () => {
+        const id = await repo.create('home', null, null, {}, 'shared', 'installer');
+        const blocker = await pool.connect();
+        await blocker.query('BEGIN');
+        let claim;
+        try {
+            await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended('trmnl:plugin:42', 0))");
+            claim = repo.claimPendingById(id!, 'display', 42, {}, { accessToken: 'shared', maxAgeMs });
+            // Put expiry between transaction start and lock release without relying on timer precision.
+            await vi.waitFor(async () => {
+                const result = await pool.query(`
+                    UPDATE "TrmnlInstallation" SET created_at = a.xact_start - interval '15 minutes' + interval '1 ms'
+                    FROM pg_stat_activity a WHERE a.datname = current_database() AND a.wait_event = 'advisory'
+                      AND a.xact_start < clock_timestamp() - interval '1 ms' AND id = $1
+                `, [id]);
+                expect(result.rowCount).toBe(1);
+            });
+        } finally {
+            await blocker.query('ROLLBACK');
+            blocker.release();
+        }
+        expect(await claim).toBe(false);
+    });
+
     it('serializes verified setup retries and leaves claimed displays alone', async () => {
         const ids = await Promise.all([verified(), verified(), verified()]);
         expect(new Set(ids).size).toBe(1);
