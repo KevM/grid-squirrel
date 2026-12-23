@@ -4,6 +4,32 @@ import PWUsageCore
 import Testing
 
 extension BatteryHoldCoordinatorTests {
+    @Test("Recovery hides setup until confirmation and offers retry only after the read", arguments: [nil, 55.0])
+    func recoveryPresentation(charge: Double?) {
+        var state = BatteryHoldState()
+        state.response = .init(hold: nil, notice: nil)
+        state.recovery = .sending(generation: 1)
+        #expect(state.awaitingInterruptedCommand)
+        #expect(!BatteryHoldPresentation.showsSetup(state))
+        #expect(!BatteryHoldPresentation.needsRetry(state, charge: charge, at: .now))
+        for recovery in [BatteryHoldState.Recovery.started(1), .stopped(1), .refresh] {
+            state.recovery = recovery
+            state.isRefreshing = true
+            #expect(!state.canReadSetupReserve)
+            #expect(!BatteryHoldPresentation.showsSetup(state))
+            #expect(BatteryHoldPresentation.showsProgress(state))
+            #expect(!BatteryHoldPresentation.needsRetry(state, charge: charge, at: .now))
+            state.isRefreshing = false
+            #expect(BatteryHoldPresentation.needsRetry(state, charge: charge, at: .now))
+        }
+        state.recovery = nil
+        state.isCurrent = true
+        state.fetchedAt = .now
+        #expect(state.canReadSetupReserve)
+        #expect(BatteryHoldPresentation.showsSetup(state))
+        #expect(BatteryHoldPresentation.needsRetry(state, charge: charge, at: .now) == (charge == nil))
+    }
+
     @Test("A failed interrupted send and failed recovery read allow a status retry only", arguments: [true, false])
     func interruptedFailure(reconnectFirst: Bool) async throws {
         let api = BatteryHoldAPISpy()
@@ -31,6 +57,7 @@ extension BatteryHoldCoordinatorTests {
         #expect(!coordinator.batteryHold.isCurrent)
         #expect(coordinator.batteryHold.recovery == .refresh)
         #expect(!coordinator.batteryHold.awaitingInterruptedCommand)
+        #expect(!coordinator.batteryHold.canReadSetupReserve)
         #expect(observer.events == ["refreshed:nil"])
         api.error = nil
         api.pauseCommand = false

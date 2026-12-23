@@ -43,7 +43,7 @@ struct BatteryHoldState: Equatable {
     }
 
     var canReadSetupReserve: Bool {
-        response != nil && response?.hold == nil && !isSubmitting && !awaitingInterruptedCommand
+        response != nil && response?.hold == nil && !isSubmitting && recovery == nil
     }
     var isBusy: Bool { isRefreshing || isSubmitting }
     func statusIsCurrent(at now: Date) -> Bool {
