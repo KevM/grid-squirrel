@@ -950,7 +950,10 @@ export function planVehicleCharges(params: {
                     const room = settings.capacityKwh - currentBatteryKwh - alreadyAdded + used;
                     remaining = Math.min(remaining, room);
                     // Reserve enough of the total for earlier departures.
-                    const reserve = rescheduling ? Math.max(0, earlierDays.reduce((sum, day) =>
+                    // For a scheduled first trip the initial deficit is due at departure,
+                    // not before the first home window. Daily driving can begin immediately.
+                    const beforeFirstTrip = demands[0].tripCount > 0 && start < demands[0].firstDepartureSec;
+                    const reserve = rescheduling && !beforeFirstTrip ? Math.max(0, earlierDays.reduce((sum, day) =>
                         day.firstDepartureSec <= start ? sum + day.totalBatteryKwh : sum,
                     floorKwh - currentBatteryKwh)) : 0;
                     const wall = Math.min((remaining - reserve) / driving.chargingEfficiency, maxWallForHomeDuration(end - start));

@@ -520,6 +520,24 @@ describe('planVehicleCharges', () => {
         expect(departure?.toSocPct).toBe(expectedSoc);
     });
 
+    it('can recover the initial deficit before two Level 2 departures across midnight', () => {
+        const now = new Date('2026-12-08T00:00:00Z'); // Monday 4 PM Pacific
+        const first = makeTrip(1, '2026-12-07', 23, 40);
+        const second = makeTrip(2, '2026-12-08', 1, 26);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel: 'level2', targetStateOfCharge: 80 }),
+            estimatedSoc: { socPct: 15, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [first, second], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        expect(plan.needsChargingStop).toBeFalsy();
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(Date.parse(first.startAt));
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(Date.parse(first.endAt));
+        expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(Date.parse(second.startAt));
+        // Cover both drives plus the 5% deficit, allowing for rounding to tenths.
+        expect(plan.charge1!.wallKwh + plan.charge2!.wallKwh).toBeCloseTo(66 + 77 * 0.05 / 0.9, 1);
+    });
+
     it('starts Level 2 charging earlier when only one hour at home separates two drives', () => {
         const now = new Date('2026-12-08T00:00:00Z'); // Monday 4 PM Pacific
         const first = makeTrip(1, '2026-12-08', 0, 40);
