@@ -983,10 +983,10 @@ export function planVehicleCharges(params: {
                 return { charges, prior, balance, meetsDeadlines, dependent };
             };
             let priced = price(slots, added, banks);
-            // A slow charger may need idle time before an already planned session.
+            // A later drive may require charging earlier than the cheapest first session.
             // Reprice from the original banks and keep the replacement only if it
             // improves departure energy without missing any earlier deadline.
-            if (short && sessions.length > 0 && slow
+            if (short && sessions.length > 0
                 && priced.prior < added + minimum - 1e-6) {
                 const alternative = price(homeSlots(nowSec, 0), 0, initialBanks);
                 if (alternative.meetsDeadlines && alternative.prior > priced.prior + 1e-6) {

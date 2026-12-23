@@ -85,7 +85,7 @@ injected dependencies:
    Savings compare the cheapest fully priced home window with the latest fully priced one before departure.
    Later sessions follow `charge1` and `charge2` in `additionalCharges`. Each uses only the remaining
    export banks. If a block exceeds usable capacity, price a feasible home top-up, flag the charging
-   stop and stop planning beyond that unknown charge. If Level 1 charging after an earlier session
+   stop and stop planning beyond that unknown charge. If charging after an earlier session
    leaves the car short, also try scheduling from now using the original export banks. Use that
    schedule only if it preserves earlier departures and adds more energy before the long drive.
    On either charging level, if the available hours cannot cover the drive and comfort floor, flag a stop

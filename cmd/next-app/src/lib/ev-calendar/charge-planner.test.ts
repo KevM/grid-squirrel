@@ -498,6 +498,25 @@ describe('planVehicleCharges', () => {
         expect(departure?.toSocPct).toBe(expectedSoc);
     });
 
+    it('starts Level 2 charging earlier when only one hour at home separates two drives', () => {
+        const now = new Date('2026-12-08T00:00:00Z'); // Monday 4 PM Pacific
+        const first = makeTrip(1, '2026-12-08', 0, 40);
+        const second = makeTrip(2, '2026-12-08', 2, 30);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel: 'level2', targetStateOfCharge: 80 }),
+            estimatedSoc: { socPct: 50, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [first, second], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        expect(plan.needsChargingStop).toBeFalsy();
+        expect(plan.charge1?.wallKwh).toBeCloseTo(35.3, 1);
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(Date.parse(first.startAt));
+        expect(plan.charge2?.wallKwh).toBe(9);
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(Date.parse(first.endAt));
+        expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(Date.parse(second.startAt));
+        expect(plan.charge2?.toSocPct).toBe(55);
+    });
+
     it.each([12, 17])('checks Level 2 time between two drives before a %i:00 departure', hour => {
         const now = new Date('2026-12-07T17:00:00Z');
         const first = makeTrip(1, '2026-12-09', 8, 68);
