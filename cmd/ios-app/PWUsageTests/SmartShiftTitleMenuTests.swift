@@ -91,7 +91,7 @@ struct SmartShiftTitleMenuTests {
         let priced = Self.pricing(state: Self.loaded).price(Self.car)
         #expect(priced.source == .plan(Self.planned))
         #expect(priced.answer?.headline.hasPrefix("Plug in") == true)
-        #expect(priced.answer?.detail?.hasPrefix("Covers your trips through") == true)
+        #expect(priced.answer?.detail?.contains("for your trips through") == true)
     }
 
     @Test func aCarNeverBorrowsAnotherCarsPlan() {

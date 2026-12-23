@@ -169,6 +169,22 @@ function calendarFeedback({
     return `${summary} Check event locations and ignored places.`;
 }
 
+// Legacy iOS treats charge1 as sufficient and independently lists charge2 in details.
+// Expose only the ordinary prefix there. Stop-dependent windows must stay together
+// for modern clients, ordered after any ordinary sessions. Bill the original plan.
+function forForecastClients(plan: VehicleChargePlanDTO): VehicleChargePlanDTO {
+    const firstStop = plan.charge1?.needsChargingStop ? plan.charge1 : null;
+    const secondStop = plan.charge2?.needsChargingStop ? plan.charge2 : null;
+    if (!firstStop && !secondStop) return plan;
+    return {
+        ...plan,
+        ...(firstStop ? { status: 'exceeds_capacity' as const, stopCharge: firstStop, charge1: null } : {}),
+        mode: firstStop ? null : 'single_big_charge',
+        charge2: null,
+        additionalCharges: [...(plan.charge2 ? [plan.charge2] : []), ...plan.additionalCharges ?? []],
+    };
+}
+
 function summarizeBillImpact(vehicles: readonly VehicleChargePlanDTO[], currencyCode: string): EvCalendarBillSummaryDTO {
     let totalPlannedWallKwh = 0;
     let totalEstimatedCost = 0;
@@ -177,7 +193,7 @@ function summarizeBillImpact(vehicles: readonly VehicleChargePlanDTO[], currency
     let hasPlannedCharges = false;
 
     for (const vehicle of vehicles) {
-        for (const charge of [vehicle.charge1, vehicle.charge2]) {
+        for (const charge of [vehicle.charge1, vehicle.charge2, ...vehicle.additionalCharges ?? []]) {
             if (!charge) continue;
             hasPlannedCharges = true;
             totalPlannedWallKwh += charge.wallKwh;
@@ -474,7 +490,7 @@ export async function getEvCalendarForecastForSite(
         syncStatus,
         calendarSummary: visible.length ? calendarSummary : undefined,
         detectedCharge,
-        vehicles,
+        vehicles: vehicles.map(forForecastClients),
         billSummary: summarizeBillImpact(vehicles, currencyCode),
         generatedAt: now.toISOString(),
         ...(syncPending ? { syncPending: true } : {}),

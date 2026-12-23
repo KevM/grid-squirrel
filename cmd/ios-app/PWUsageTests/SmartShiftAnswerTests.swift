@@ -51,11 +51,23 @@ struct SmartShiftAnswerTests {
                                 menuLine: normalized(raw.menuLine))
     }
 
+    @Test func longDriveStillHasAHomeWindow() {
+        let start = Self.iso(days: 1, hour: 21)
+        let charge = EvPlannedChargeSession(
+            startAt: start, endAt: Self.iso(days: 2, hour: 5), deadlineAt: Self.iso(days: 2, hour: 8),
+            wallKwh: 55, fromSocPct: 20, toSocPct: 100, periodName: "Off-peak", estimatedCost: 4,
+            baselineCost: 7, estimatedSavings: 3, usesExportCushion: false, exportCushionKwh: 0,
+            gridKwh: 55, coveredThroughDate: "", needsChargingStop: true)
+        let answer = Self.answer(Self.plan(charge1: charge))
+        #expect(answer.headline == "Plug in tomorrow at 9:00 PM")
+        #expect(answer.detail == "Charge to 100%. Plan a charging stop along the way.")
+    }
+
     @Test func chargeToday() {
         let result = Self.answer(Self.plan(charge1: Self.session(startAt: Self.iso(days: 0, hour: 19))))
         #expect(result.headline == "Plug in at 7:00 PM")
         #expect(result.savings == "Save about $7.56")
-        #expect(result.detail == "Covers your trips through Sat, Dec 19")
+        #expect(result.detail == "Charge to 80% for your trips through Sat, Dec 19.")
         #expect(result.nextCharge == nil)
         #expect(result.menuLine == "Today 7:00 PM")
     }
@@ -111,7 +123,7 @@ struct SmartShiftAnswerTests {
     @Test func noPlannedTripsSaysUsualDriving() {
         let charge = Self.session(startAt: Self.iso(days: 1, hour: 19))
         #expect(Self.answer(Self.plan(charge1: charge), trips: 0).detail
-            == "Covers your usual driving through Sat, Dec 19")
+            == "Charge to 80% for your usual driving through Sat, Dec 19.")
         #expect(Self.answer(Self.plan(status: "covered"), trips: 0).detail == "Enough for your usual driving")
         #expect(Self.answer(Self.plan(status: "covered"), trips: 4).detail == "Enough for your next 10 days of trips")
     }
@@ -144,8 +156,8 @@ struct SmartShiftAnswerTests {
         #expect(soon == SmartShiftAnswer(headline: "Plug in now", detail: "Your next trip is soon", menuLine: "Now"))
         let full = Self.answer(Self.plan(status: "exceeds_capacity"))
         #expect(full == SmartShiftAnswer(
-            headline: "Charge to 100%",
-            detail: "Your trips need more than a full battery. Plan a stop to charge.", menuLine: "Charge to 100%"))
+            headline: "Plan a charging stop",
+            detail: "Even a full charge may leave you below your minimum.", menuLine: "Plan a charging stop"))
     }
 
     @Test func anUnknownStatusIsBlocked() {

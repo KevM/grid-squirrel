@@ -7,6 +7,7 @@ import {
     formatBillPlannedEvFunding,
     formatBillPlannedEvHeadline,
     formatCharge1Summary,
+    needsSeparateStopWarning,
     formatCharge2Summary,
 } from '@/lib/ev-calendar/forecast-presentation';
 
@@ -49,25 +50,26 @@ export function BillPlannedEvCallout({ siteId, forecast }: BillPlannedEvCalloutP
                 <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
                     {forecast.vehicles.map(vehicle => (
                         <li key={vehicle.vehicleJobId}>
-                            {vehicle.charge1 ? (
+                            {vehicle.charge1 || vehicle.stopCharge ? (
                                 <span>
                                     {vehicle.vehicleName} · {formatCharge1Summary(
-                                        vehicle.charge1,
+                                        vehicle.charge1 ?? vehicle.stopCharge!,
                                         forecast.generatedAt,
                                         forecast.timeZone,
                                         forecast.currencyCode,
                                     )}
                                 </span>
                             ) : null}
-                            {vehicle.charge2 ? (
-                                <span className="block text-slate-500 dark:text-slate-400">
+                            {[vehicle.charge2, ...vehicle.additionalCharges ?? []].map(charge => charge && (
+                                <span key={charge.startAt} className="block text-slate-500 dark:text-slate-400">
                                     {vehicle.vehicleName} · {formatCharge2Summary(
-                                        vehicle.charge2,
-                                        forecast.generatedAt,
-                                        forecast.timeZone,
+                                        charge, forecast.generatedAt, forecast.timeZone,
                                     )}
                                 </span>
-                            ) : null}
+                            ))}
+                            {needsSeparateStopWarning(vehicle) && (
+                                <span className="block">{vehicle.vehicleName} · Plan a charging stop along the way.</span>
+                            )}
                         </li>
                     ))}
                 </ul>

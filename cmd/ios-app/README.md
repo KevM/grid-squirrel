@@ -157,6 +157,7 @@ after a user asks for it. Demo analysis continues to use bundled fixtures.
 
 ## First-release behavior
 
+- Smart Shift car pages show seven end-of-day battery estimates when a current charging plan supplies daily driving totals. The chart combines household driving with each planned home charge and its target. A charging stop away from home is flagged separately and contributes no assumed energy or cost. Personal trips stay on the map. EV Calendars retains member and integration labels and ignores other members’ departures.
 - EV charging reminders use the bundled Tap sound (`PWUsage/Resources/ChargeTap.wav`) when notification sounds are enabled.
 - The native dashboard shows live solar, home, battery, and grid power; today’s energy totals; the active tariff; and the current bill estimate.
 - Home, Bill, and Smart Shift share the bill response. Bill and Smart Shift can revalidate it on appearance after the five-minute floor.
