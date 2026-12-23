@@ -211,6 +211,9 @@ describe('/api/trmnl/markup', () => {
         const response = await GET(new Request('http://localhost/api/trmnl/markup?site_id=site-1'));
         const body = await response.json();
         expect(response.status).toBe(200);
+        expect(body.markup_half_vertical).toContain('class="view view--half_vertical"');
+        expect(body.markup_half_horizontal).toContain('class="view view--half_horizontal"');
+        expect(body.markup_quadrant).toContain('class="view view--quadrant"');
         for (const markup of Object.values(body)) expect(markup).toContain('Reconnect Tesla to update your data.');
         expect(mocks.refreshLive).not.toHaveBeenCalled();
         expect(mocks.after).not.toHaveBeenCalled();
@@ -381,6 +384,9 @@ describe('/api/trmnl/markup', () => {
             const body = await response.json();
 
             expect(response.status).toBe(200);
+            expect(body.markup_half_vertical).toContain('class="view view--half_vertical"');
+            expect(body.markup_half_horizontal).toContain('class="view view--half_horizontal"');
+            expect(body.markup_quadrant).toContain('class="view view--quadrant"');
             expect(body.markup).toContain('<span class="title title--small">Confirm your email</span>');
             expect(body.markup).toContain('<span class="label">Scan to confirm</span>');
             expect(body.markup).not.toContain('Oakridge');

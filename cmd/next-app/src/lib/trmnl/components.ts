@@ -66,7 +66,7 @@ export function renderBatteryStatus(soc?: number | null, status?: 'charging' | '
 
     return `
         <div class="flex flex--row flex--center-y gap--xsmall">
-            <span class="value value--large">${text}</span>
+            <span class="value value--small">${text}</span>
             <span class="value value--xsmall">%</span>
             ${batterySvg}
             ${icon ? `<div>${icon}</div>` : ''}
@@ -139,81 +139,54 @@ export function renderBatterySocStandalone(soc?: number | null): string {
 /*  Alternative Layout Entry Points                                   */
 /* ------------------------------------------------------------------ */
 
-export function renderHalfVertical(ctx: RenderContext): string {
-    const gridValue = summaryStat(ctx, 'grid');
-    const solarValue = summaryStat(ctx, 'solar');
+function renderMashup(ctx: RenderContext, pane: 'half_vertical' | 'half_horizontal' | 'quadrant'): string {
+    const tall = pane === 'half_vertical';
+    const wide = pane === 'half_horizontal';
+    const battery = renderBatteryStatus(ctx.batterySoc, ctx.batteryStatus);
+    const bill = `
+        <div class="flex flex--col gap--xsmall">
+            <span class="label">${escapeHtml(ctx.costLabel)}</span>
+            <span class="${tall ? 'value' : 'value value--small'}">${escapeHtml(ctx.displayCost)}</span>
+        </div>
+    `;
 
     return `
-        <div class="view view--half-vertical">
-             <div class="layout layout--col" style="padding: 10px; height: 100%;">${ctx.connectionMessage ? `<span class="label label--small">${escapeHtml(ctx.connectionMessage)}</span>` : ''}
-                
-                <div class="flex flex--row flex--center-y" style="justify-content: space-between; width: 100%; margin-bottom: 10px;">
-                     <span class="title title--small">${escapeHtml(ctx.siteName)}</span>
-                     ${renderBatteryStatus(ctx.batterySoc, ctx.batteryStatus)}
-                </div>
-
-                <div class="flex flex--col flex--center-x" style="flex-grow: 1;">
-                     <span class="label">${escapeHtml(ctx.costLabel)}</span>
-                     <span class="title title--medium">${escapeHtml(ctx.displayCost)}</span>
-                </div>
-
-                <div class="flex flex--row" style="gap: 10px; width: 100%; margin-top: auto;">
-                    <div class="flex flex--col flex--center-x" style="flex: 1;">
-                        <span class="label">Grid</span>
-                        <span class="value">${gridValue}</span>
+        <div class="view view--${pane}">
+            <div class="layout layout--col gap--small">
+                ${ctx.connectionMessage ? `<span class="label label--small">${escapeHtml(ctx.connectionMessage)}</span>` : ''}
+                <div class="flex flex--col flex--evenly w--full h--full gap--small">
+                    <div class="flex flex--row flex--between w--full">
+                        <span class="title title--small" style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(ctx.siteName)}</span>
+                        <span class="label" style="flex-shrink: 0; white-space: nowrap;">${escapeHtml(ctx.dateRange)}</span>
                     </div>
-                     <div class="flex flex--col flex--center-x" style="flex: 1;">
-                        <span class="label">Solar</span>
-                        <span class="value">${solarValue}</span>
+                    ${wide ? '' : `
+                    <div class="flex ${tall ? 'flex--col gap--large' : 'flex--row flex--between'} w--full">
+                        ${bill}
+                        ${battery}
+                    </div>`}
+                    <div class="flex flex--row flex--evenly w--full">
+                        ${wide ? bill : ''}
+                        ${wide ? renderHorizontalStat('Home', summaryStat(ctx, 'home')) : ''}
+                        ${renderHorizontalStat('Solar', summaryStat(ctx, 'solar'))}
+                        ${renderHorizontalStat('Grid', summaryStat(ctx, 'grid'))}
+                        ${wide ? battery : ''}
                     </div>
                 </div>
             </div>
         </div>
     `;
+}
+
+export function renderHalfVertical(ctx: RenderContext): string {
+    return renderMashup(ctx, 'half_vertical');
 }
 
 export function renderHalfHorizontal(ctx: RenderContext): string {
-    const homeValue = summaryStat(ctx, 'home');
-    const solarValue = summaryStat(ctx, 'solar');
-    const gridValue = summaryStat(ctx, 'grid');
-
-    return `
-        <div class="view view--half-horizontal">
-            <div class="layout layout--col" style="padding: 15px; height: 100%;">${ctx.connectionMessage ? `<span class="label label--small">${escapeHtml(ctx.connectionMessage)}</span>` : ''}
-                <div class="flex flex--row flex--center-y" style="justify-content: space-between; width: 100%;">
-                    <div class="flex flex--col">
-                        <span class="title title--small">${escapeHtml(ctx.siteName)}</span>
-                        <span class="label">${escapeHtml(ctx.dateRange)}</span>
-                    </div>
-                    <div class="flex flex--col" style="text-align: right; align-items: flex-end;">
-                         <span class="label">${escapeHtml(ctx.costLabel)}</span>
-                         <span class="title title--medium">${escapeHtml(ctx.displayCost)}</span>
-                    </div>
-                </div>
-
-                <div class="flex flex--row flex--center-y" style="justify-content: space-between; width: 100%; margin-top: auto;">
-                      ${renderHorizontalStat('Home', homeValue)}
-                      ${renderHorizontalStat('Solar', solarValue)}
-                      ${renderHorizontalStat('Grid', gridValue)}
-                      <div style="margin-left: 10px;">
-                         ${renderBatteryStatus(ctx.batterySoc, ctx.batteryStatus)}
-                      </div>
-                </div>
-            </div>
-        </div>
-    `;
+    return renderMashup(ctx, 'half_horizontal');
 }
 
-
 export function renderQuadrant(ctx: RenderContext): string {
-    return `
-        <div class="view view--quadrant">
-            <div class="layout layout--col layout--center" style="padding: 10px; width: 100%; height: 100%;">${ctx.connectionMessage ? `<span class="label label--small">${escapeHtml(ctx.connectionMessage)}</span>` : ''}
-                <span class="label mb-2">${escapeHtml(ctx.costLabel)}</span>
-                <span class="title title--medium">${escapeHtml(ctx.displayCost)}</span>
-            </div>
-        </div>
-    `;
+    return renderMashup(ctx, 'quadrant');
 }
 
 export function renderTariffTables(

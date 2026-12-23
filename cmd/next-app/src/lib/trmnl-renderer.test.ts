@@ -1,6 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { TrmnlRenderer, RenderContext } from './trmnl-renderer';
 
+describe('TRMNL mashups', () => {
+    it('keeps daily energy and unknown battery visible in a quadrant without pricing', () => {
+        const markup = TrmnlRenderer.renderQuadrant({
+            siteName: 'Oak & Pine',
+            dateRange: '11/25 - 12/25',
+            tariffGroups: [],
+            totalCost: 0,
+            currency: '$',
+            displayCost: '--',
+            costLabel: 'Pricing unavailable',
+            batterySoc: null,
+            todaySolar: 100.1,
+            todayGrid: -105.6,
+        });
+
+        expect(markup).toContain('Oak &amp; Pine');
+        expect(markup).toContain('Pricing unavailable');
+        expect(markup).toContain('100.1 kWh');
+        expect(markup).toContain('-105.6 kWh');
+        expect(markup).toMatch(/>--<\/span>\s*<span[^>]*>%/);
+    });
+});
+
 describe('TrmnlRenderer bill formatting', () => {
     it('renders negative period costs as credits in the bill table', () => {
         const ctx: RenderContext = {
