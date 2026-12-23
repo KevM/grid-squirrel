@@ -951,6 +951,24 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     afterAll(() => { delete process.env.SITE_MEMBERSHIP_ENABLED; });
     const synced = () => daily.sync.mock.calls.map(call => call[0] as string);
 
+    it('checks shared accounts every two hours and single-home accounts daily in Preview', async () => {
+      await local.database.query(`INSERT INTO "User" (id, refresh_token) VALUES ('u3','r3');
+        INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id) VALUES ('s1','u3','alias');
+        UPDATE "User" SET memberships_checked_at = now()`);
+      await reconcileDueMemberships(farFuture(), 'preview');
+      expect(synced()).toEqual([]);
+      await local.database.query(`UPDATE "User" SET memberships_checked_at = now() - interval '2 hours' WHERE id IN ('u1','u3')`);
+      await reconcileDueMemberships(farFuture(), 'preview');
+      expect(synced().sort()).toEqual(['u1','u3']);
+      daily.sync.mockClear();
+      await local.database.query(`UPDATE "User" SET memberships_checked_at = now() - interval '24 hours' WHERE id='u2'`);
+      await reconcileDueMemberships(farFuture(), 'preview');
+      expect(synced().sort()).toEqual(['u1','u2','u3']);
+      daily.sync.mockClear();
+      await reconcileDueMemberships(farFuture());
+      expect(synced()).toEqual(['u2']);
+    });
+
     it('skips accounts whose Tesla grant is definitively unusable instead of letting them fill the batch', async () => {
       await local.database.query(`INSERT INTO "User" (id, refresh_token, auth_status)
         SELECT 'dead' || n, NULL, 'active' FROM generate_series(1, 55) n`);

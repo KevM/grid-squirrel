@@ -16,7 +16,8 @@ vi.mock('./observability', async (importOriginal) => ({
     ...await importOriginal<typeof import('./observability')>(), logEvent: h.logEvent,
 }));
 
-import { reconcileDueMemberships } from './site-membership-daily';
+vi.mock('./history-archive/bucket-guard', () => ({ isDevDatabase: async () => true }));
+import { reconcileDueMemberships, reconcilePreviewSignIn } from './site-membership-daily';
 import { TeslaApiError } from './tesla-client';
 import { accountFingerprint } from './observability';
 
@@ -31,12 +32,26 @@ describe('reconcileDueMemberships failure logging', () => {
         ));
     });
 
+    it('checks a connected sign-in immediately without the scheduled cutoff', async () => {
+        vi.stubEnv('VERCEL_ENV', 'preview');
+        try {
+            h.query.mockResolvedValueOnce({ rows: [{ id: 'user-1' }] });
+            h.client.mockResolvedValue({ getProducts: vi.fn().mockResolvedValue([]) });
+            h.sync.mockResolvedValue([]);
+            await reconcilePreviewSignIn('user-1');
+            expect(h.query).toHaveBeenCalledWith(expect.not.stringContaining('memberships_checked_at'), ['user-1']);
+            expect(h.sync).toHaveBeenCalledWith('user-1', [], expect.any(Date));
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
     it('checks connected Preview members without any stale or orphan cleanup', async () => {
         h.client.mockResolvedValue({ getProducts: vi.fn().mockResolvedValue([]) });
         h.sync.mockResolvedValue([]);
         const result = await reconcileDueMemberships(farFuture(), 'preview');
         expect(result).toEqual({ checked: 1, failed: 0, deadRemoved: 0, orphanedPurged: 0 });
-        expect(h.query).toHaveBeenCalledWith(expect.stringContaining('NULLIF(refresh_token'), ['10 minutes']);
+        expect(h.query).toHaveBeenCalledWith(expect.stringContaining('NULLIF(refresh_token'));
         expect(h.query).toHaveBeenCalledTimes(2);
         expect(h.sync).toHaveBeenCalledOnce();
     });

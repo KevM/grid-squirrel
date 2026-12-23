@@ -24,6 +24,11 @@ export async function issueWebSession(
     claims?: { siteIds: string[]; roles: string[] },
     options: { continuingSessionVersion?: number; sessionId?: string; originalIat?: number } = {},
 ): Promise<boolean> {
+    // Tesla callbacks already reconcile. Carry-over continues an existing session.
+    if (process.env.VERCEL_ENV === 'preview' && (method === 'email' || method === 'passkey')) {
+        const { reconcilePreviewSignIn } = await import('./site-membership-daily');
+        await reconcilePreviewSignIn(userId);
+    }
     // `claims` is what this sign-in just resolved (the Tesla callback passes its result).
     // Without it, sites and roles are read from the DB.
     const [sites, authState] = await Promise.all([
