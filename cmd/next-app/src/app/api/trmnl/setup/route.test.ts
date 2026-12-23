@@ -43,6 +43,7 @@ vi.mock('@/lib/request-context', () => ({
     withRequestContext: mocks.withRequestContext
 }));
 
+import { TrmnlPluginConflictError } from '@/lib/trmnl-installation-repo';
 import { POST } from './route';
 
 describe('POST /api/trmnl/setup', () => {
@@ -181,13 +182,30 @@ describe('POST /api/trmnl/setup', () => {
         expect(mocks.createInstallation).not.toHaveBeenCalled();
     });
 
+    it('returns a generic 409 for a verified UUID with a reserved plugin ID', async () => {
+        mocks.verifySiteAccess.mockResolvedValue(true);
+        mocks.getSite.mockResolvedValue({ id: 'site-1' });
+        mocks.exchangeCodeForToken.mockResolvedValueOnce({
+            access_token: 'opaque', user_uuid: 'display', plugin_setting_id: 42,
+        });
+        mocks.getInstallationByUuid.mockResolvedValueOnce(null);
+        mocks.createInstallation.mockRejectedValueOnce(new TrmnlPluginConflictError());
+        const res = await POST(new Request('http://localhost/api/trmnl/setup', {
+            method: 'POST', body: JSON.stringify({ code: 'fixture', site_id: 'site-1' }),
+        }));
+        expect(res.status).toBe(409);
+        expect(await res.json()).toEqual({ error: 'TRMNL installation conflict' });
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'trmnl.setup.plugin-conflict');
+    });
+
     it('returns 403 when concurrent write ownership guard rejects overwrite', async () => {
         mocks.verifySiteAccess.mockResolvedValue(true);
         mocks.getAuthorizedSiteIds.mockResolvedValue(['site-1']);
         mocks.getSite.mockResolvedValue({ id: 'site-1' });
         mocks.exchangeCodeForToken.mockResolvedValue({
             access_token: 'access-token-1',
-            user_uuid: 'device-b-uuid'
+            user_uuid: 'device-b-uuid',
+            plugin_setting_id: 42,
         });
         mocks.getInstallationByUuid.mockResolvedValue(null);
         mocks.createInstallation.mockResolvedValue(null);

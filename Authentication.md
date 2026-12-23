@@ -996,6 +996,8 @@ Route: `POST /api/trmnl/setup`
 - If the resolved device UUID already exists on another site, requires
   membership of that existing site and enforces the ownership
   condition atomically at the SQL write (`WHERE "TrmnlInstallation".site_id = ANY(...)`).
+- With a verified UUID, a plugin ID reserved by another installation returns `409`.
+  A failed ownership check returns `403`. Neither response identifies the other installation.
 - Creates/updates `TrmnlInstallation` with `site_id`, `uuid` (if known), plugin setting id, and Trmnl token.
 
 Pending flows:

@@ -3,7 +3,7 @@ import { backfillTrmnlTokens } from './trmnl-token-backfill';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { createActivityTestDatabase, safeActivityTestSocket } from './battery-hold-activity-test-db';
-import { TrmnlInstallationRepo } from './trmnl-installation-repo';
+import { TrmnlInstallationRepo, TrmnlPluginConflictError } from './trmnl-installation-repo';
 import { GET as manage } from '@/app/api/trmnl/manage/route';
 import { POST as webhook } from '@/app/api/trmnl/webhook/route';
 import { loadManageInitialData } from './trmnl-manage-client';
@@ -64,6 +64,16 @@ describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
     const verified = (home = 'home', installer = 'installer', token = 'shared') =>
         repo.create(home, null, 42, {}, token, installer, { pluginSettingIdVerified: true });
 
+    it('distinguishes a reserved plugin from a rejected ownership check', async () => {
+        const link = (installer: string, pluginId: number) =>
+            repo.create('home', 'display', pluginId, {}, 'token', installer, { allowedExistingSiteIds: ['home'] });
+        await verified();
+        await expect(link('installer', 42)).rejects.toBeInstanceOf(TrmnlPluginConflictError);
+        expect(await link('installer', 43)).toBeTypeOf('number');
+        expect(await link('someone-else', 43)).toBeNull();
+        expect((await repo.findByUuid('display'))?.installed_by_user_id).toBe('installer');
+    });
+
     it.each(['setup', 'metadata'])('serializes linked %s with a competing reservation', async source => {
         const link = (pluginId: number | null) => repo.create('other', 'display', pluginId, {}, 'other-token', 'other', {
             allowedExistingSiteIds: ['other'],
@@ -71,7 +81,10 @@ describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
         const id = source === 'metadata' ? await link(null) : null;
         const [pending, linked] = await Promise.all([
             verified(),
-            source === 'setup' ? link(42) : repo.updateWebhookMetadata(id!, 'display', 'other', 42, {}),
+            source === 'setup' ? link(42).catch(error => {
+                if (error instanceof TrmnlPluginConflictError) return null;
+                throw error;
+            }) : repo.updateWebhookMetadata(id!, 'display', 'other', 42, {}),
         ]);
         expect([pending, linked].filter(Boolean)).toHaveLength(1);
         expect((await pool.query('SELECT id FROM "TrmnlInstallation" WHERE plugin_setting_id = 42')).rows).toHaveLength(1);

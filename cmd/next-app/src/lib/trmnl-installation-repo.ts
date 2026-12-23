@@ -41,8 +41,14 @@ async function withSetupLock<T>(key: string, run: (client: PoolClient) => Promis
     }
 }
 
+export class TrmnlPluginConflictError extends Error {
+    constructor() {
+        super('TRMNL plugin ID already reserved');
+    }
+}
+
 // Linked setup and authenticated metadata must respect the same reservation as pending claims.
-async function writeInstallation(uuid: string | null, pluginId: number | null, sql: string, params: unknown[]): Promise<number | null> {
+async function writeInstallation(uuid: string | null, pluginId: number | null, sql: string, params: unknown[]): Promise<number | null | 'plugin-conflict'> {
     if (pluginId === null) {
         const { rows } = await pool.query<{ id: number }>(sql, params);
         return rows[0]?.id ?? null;
@@ -53,7 +59,7 @@ async function writeInstallation(uuid: string | null, pluginId: number | null, s
             WHERE plugin_setting_id = $1 AND (uuid IS NULL OR uuid IS DISTINCT FROM $2)
             LIMIT 1
         `, [pluginId, uuid]);
-        if (conflict.rows.length) return null;
+        if (conflict.rows.length) return 'plugin-conflict' as const;
         const { rows } = await client.query<{ id: number }>(sql, params);
         return rows[0]?.id ?? null;
     });
@@ -244,7 +250,9 @@ export class TrmnlInstallationRepo {
                   AND "TrmnlInstallation".installed_by_user_id = EXCLUDED.installed_by_user_id
                 RETURNING id
             `;
-            return writeInstallation(uuid, pluginSettingId, query, params);
+            const result = await writeInstallation(uuid, pluginSettingId, query, params);
+            if (result === 'plugin-conflict') throw new TrmnlPluginConflictError();
+            return result;
         }
 
         if (!uuid && pluginSettingIdVerified) {
@@ -270,7 +278,8 @@ export class TrmnlInstallationRepo {
             VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING id
         `;
-        return writeInstallation(uuid, pluginSettingId, query, params);
+        const result = await writeInstallation(uuid, pluginSettingId, query, params);
+        return result === 'plugin-conflict' ? null : result;
     }
 
     async upsertSettings(uuid: string, siteId: string, json: unknown, memberId: string): Promise<number | null> {
@@ -298,7 +307,7 @@ export class TrmnlInstallationRepo {
               AND site_id = $3
             RETURNING id
         `, [id, uuid, expectedSiteId, pluginSettingId, json]);
-        return updatedId !== null;
+        return typeof updatedId === 'number';
     }
 
     async updateJson(id: number, json: unknown): Promise<void> {
