@@ -4,6 +4,32 @@ import PWUsageCore
 import Testing
 
 extension PWUsageAppModelTests {
+    @Test("A cached launch stays read-only until verification succeeds despite an initial offline sample")
+    func cachedLaunchPathHint() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = SiteStore(fileURL: directory.appendingPathComponent("sites"))
+        let defaults = makeDefaults()
+        let access = OfflineAccess(scope: "a", siteIDs: ["home"], verifiedAt: Date())
+        defaults.set(access.scope, forKey: PWUsageAppModel.accountScopeDefaultsKey)
+        store.storeSites([Self.site("home")])
+        store.accessFile.save(access)
+        let api = ApplicationAPISpy(sites: [Self.site("home")])
+        let model = PWUsageAppModel(configuration: try Self.makeConfiguration(), api: api,
+                                    userDefaults: defaults, siteStore: store)
+        let dashboard = try #require(model.coordinator)
+        api.holdSites = true
+        let launch = Task { await model.bootstrap() }
+        try await waitUntil { api.siteFetchCount > 0 }
+        model.networkPathChanged(available: false)
+        #expect(!model.sessionVerified)
+        #expect(!dashboard.canRequestAccountData)
+        api.resumeSites()
+        await launch.value
+        #expect(model.sessionVerified)
+        #expect(dashboard.canRequestAccountData)
+    }
+
     @Test("The first path sample is a hint even if site verification has started", arguments: [true, false])
     func initialOfflineSample(duringFetch: Bool) async throws {
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])

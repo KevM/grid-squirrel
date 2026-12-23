@@ -58,7 +58,12 @@ struct BatteryHoldSheet: View {
                                 notice: notice, canDismiss: canControl(at: now),
                                 onDismiss: dismissNotice)
                         }
-                        if !coordinator.batteryHold.isSubmitting, !coordinator.batteryHold.statusIsCurrent(at: now) {
+                        if coordinator.batteryHold.awaitingInterruptedCommand {
+                            Section {
+                                ProgressView("Waiting for Battery Saver to respond…")
+                            }
+                        } else if !coordinator.batteryHold.isSubmitting,
+                                  !coordinator.batteryHold.statusIsCurrent(at: now) {
                             Section {
                                 Label("Showing last confirmed status", systemImage: "clock.badge.exclamationmark")
                                     .foregroundStyle(.secondary)
@@ -237,7 +242,7 @@ struct BatteryHoldSheet: View {
     }
 
     private func needsRetry(at now: Date) -> Bool {
-        guard !coordinator.batteryHold.isBusy,
+        guard !coordinator.batteryHold.awaitingInterruptedCommand, !coordinator.batteryHold.isBusy,
               coordinator.batteryHold.failure != .needsReauthentication else { return false }
         return !coordinator.batteryHold.statusIsCurrent(at: now)
             || (coordinator.batteryHold.response?.hold == nil && coordinator.batteryHoldStateOfCharge(at: now) == nil)

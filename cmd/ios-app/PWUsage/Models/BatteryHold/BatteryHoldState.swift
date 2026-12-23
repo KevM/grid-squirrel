@@ -37,7 +37,14 @@ struct BatteryHoldState: Equatable {
     }
 
     var isSubmitting: Bool { pendingCommand != nil }
-    var canReadSetupReserve: Bool { response != nil && response?.hold == nil && !isSubmitting }
+    var awaitingInterruptedCommand: Bool {
+        guard case .sending = recovery else { return false }
+        return !isSubmitting
+    }
+
+    var canReadSetupReserve: Bool {
+        response != nil && response?.hold == nil && !isSubmitting && !awaitingInterruptedCommand
+    }
     var isBusy: Bool { isRefreshing || isSubmitting }
     func statusIsCurrent(at now: Date) -> Bool {
         guard isCurrent, let fetchedAt else { return false }

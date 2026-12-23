@@ -15,6 +15,8 @@ extension BatteryHoldCoordinatorTests {
         let pending = Task { await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto))) }
         await api.waitForCommand()
         coordinator.launchSiteCheckFailed()
+        #expect(coordinator.batteryHold.awaitingInterruptedCommand)
+        #expect(!coordinator.batteryHold.canReadSetupReserve)
         if reconnectFirst {
             coordinator.authenticationRestored()
             await coordinator.refreshBatteryHold()
@@ -27,6 +29,8 @@ extension BatteryHoldCoordinatorTests {
         if !reconnectFirst { coordinator.authenticationRestored() }
         try await eventually { api.readCount == 2 && !coordinator.batteryHold.isRefreshing }
         #expect(!coordinator.batteryHold.isCurrent)
+        #expect(coordinator.batteryHold.recovery == .refresh)
+        #expect(!coordinator.batteryHold.awaitingInterruptedCommand)
         #expect(observer.events == ["refreshed:nil"])
         api.error = nil
         api.pauseCommand = false
