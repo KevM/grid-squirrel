@@ -4,6 +4,7 @@ import SwiftUI
 struct BatteryHoldSheet: View {
     @ObservedObject var coordinator: DashboardCoordinator
     let site: MobileSite
+    @Environment(\.verifyHomeRefresh) var verifyHomeRefresh
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -129,7 +130,7 @@ struct BatteryHoldSheet: View {
             }
             .refreshable {
                 let wasShowingSetup = showingSetup
-                await refreshData()
+                await refreshData(verify: verifyHomeRefresh)
                 if wasShowingSetup && showingSetup { lookupID = UUID() }
             }
         }
@@ -288,9 +289,10 @@ struct BatteryHoldSheet: View {
         Task { await reconnectTesla.perform() }
     }
 
-    private func refresh() { Task { await refreshData() } }
+    private func refresh() { Task { await refreshData(verify: verifyHomeRefresh) } }
 
-    private func refreshData() async {
+    func refreshData(verify: (@MainActor @Sendable () async -> Bool)?) async {
+        if let verify, !(await verify()) { return }
         guard coordinator.selectedSiteID == site.id else { return }
         await coordinator.refreshAll(trigger: .userGesture)
         guard coordinator.selectedSiteID == site.id, !Task.isCancelled else { return }

@@ -68,18 +68,12 @@ extension LoadTimingView {
     }
 
     var jobsUnavailableView: some View {
-        EmptyStateScreen(
+        HomeRetryScreen(
             symbol: "wifi.exclamationmark", title: SmartShiftJobsNotice.unavailableTitle,
-            message: SmartShiftJobsNotice.unavailableDetail, actionTitle: "Retry",
-            isBusy: isRetrying,
-            action: {
-                guard !isRetrying else { return }
-                isRetrying = true
-                Task {
-                    await profileStore.refresh()
-                    isRetrying = false
-                }
-            })
+            message: SmartShiftJobsNotice.unavailableDetail, actionTitle: "Retry"
+        ) {
+            await profileStore.refresh()
+        }
     }
 
     private var noJobsCard: some View {

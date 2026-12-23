@@ -48,7 +48,7 @@ final class EvTripsModel: Identifiable {
     @ObservationIgnored private let siteID: String
     @ObservationIgnored let jobID: String?
     /// False once the sign-in or home this screen opened for has changed: nothing is then written or reported.
-    @ObservationIgnored private let isCurrent: @MainActor () -> Bool
+    @ObservationIgnored let isCurrent: @MainActor () -> Bool
     /// Told, after a batch of changes was sent, so the page behind can fetch its forecast, trips and stops.
     @ObservationIgnored private let onChanged: @MainActor (EvCalendarForecast?) -> Void
     /// What the server last answered with, before this screen's waiting changes were laid over it, so a change it
@@ -66,8 +66,12 @@ final class EvTripsModel: Identifiable {
         self.api = api
         self.siteID = siteID
         self.jobID = jobID
-        self.isCurrent = isCurrent
+        // Restoring access need not advance the generation. A model opened offline
+        // must stay inactive so the cover starts a fresh load on verification.
+        let verifiedAtOpen = isCurrent()
+        self.isCurrent = { verifiedAtOpen && isCurrent() }
         self.onChanged = onChanged
+        if !verifiedAtOpen { phase = .failed("Check your connection and try again.") }
     }
 
     // MARK: - Reading
@@ -183,6 +187,7 @@ final class EvTripsModel: Identifiable {
     /// Loads the trips. A failure replaces a list not yet loaded with the failure, but leaves a list on screen
     /// alone and only says why. Changes still waiting stay applied over what the server answers.
     func reload() async {
+        guard isCurrent() else { return }
         guard let api else {
             phase = .ready
             return

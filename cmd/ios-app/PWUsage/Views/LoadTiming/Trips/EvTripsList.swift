@@ -11,6 +11,7 @@ struct EvTripsList: View {
     /// False with no map: tapping a trip or a day then has nothing to show, so they are plain rows.
     var selectsOnMap = true
 
+    @Environment(\.verifyHomeRefresh) var verifyHomeRefresh
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// The trip the person is asked to confirm ignoring the place of.
     @State private var ignoring: EvTripForecast?
@@ -41,8 +42,13 @@ struct EvTripsList: View {
             } description: {
                 Text(message)
             } actions: {
-                Button("Try Again") { Task { await model.reload() } }
-                    .frame(minHeight: 44)
+                Button("Try Again") {
+                    Task {
+                        if let verifyHomeRefresh, !(await verifyHomeRefresh()) { return }
+                        await model.reload()
+                    }
+                }
+                .frame(minHeight: 44)
             }
         case .ready where model.days.isEmpty:
             ContentUnavailableView(
