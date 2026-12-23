@@ -185,7 +185,6 @@ final class DashboardCoordinator: ObservableObject {
                 calendarEditsInFlight = 0
                 locationCalendarSync?.cancel()
                 locationCalendarSync = nil
-                awaitingLocationForecast = false
             }
         }
     }
@@ -198,6 +197,7 @@ final class DashboardCoordinator: ObservableObject {
     var historyGeneration = 0
     var planningContextCache: [String: PlanningContextCacheEntry] = [:]
     var planningContextTasks: [String: PlanningContextTask] = [:]
+    /// Unlike in-flight reads, a saved location survives temporary loss of connectivity.
     var awaitingLocationForecast = false
     var locationCalendarSync: Task<Void, Never>?
     var evCalendarTask: Task<Bool, Never>?
@@ -341,6 +341,7 @@ final class DashboardCoordinator: ObservableObject {
         sessionVerified = false
         forecastGeneration += 1
         siteGeneration += 1
+        awaitingLocationForecast = false
         cancelInFlightRequests()
         refreshSettled = false
         batteryHold = BatteryHoldState()

@@ -110,6 +110,42 @@ extension EvCalendarLocationTests {
         #expect(coordinator.evLocationSyncRevision == 0)
     }
 
+    @Test("Rechecking the same home after network loss still requires fresh distances", arguments: [true, false])
+    func reconnectAfterMove(hasOwnFeed: Bool) async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        api.trips = [EvPlanFixtures.trip("previous")]
+        await coordinator.refreshEvCalendarForecast()
+        await coordinator.refreshEvTripsIfNeeded(force: false)
+        let scope = try #require(coordinator.solarScope)
+        let previous = try #require(coordinator.evPlanStore.snapshot(for: scope))
+        api.failure = URLError(.notConnectedToInternet)
+        #expect(await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") == .shared)
+        coordinator.launchSiteCheckFailed()
+
+        api.failure = nil
+        api.forecast = EvPlanFixtures.forecast(
+            siteID: "site-a", syncStatus: hasOwnFeed ? "ok" : nil, hasStaleTripEstimates: true)
+        let before = api.fetchCount
+        coordinator.authenticationRestored()
+        try await eventually { api.fetchCount > before && coordinator.evCalendarTask == nil }
+        #expect(coordinator.loadedEvForecast == nil)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips == previous.trips)
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", hasStaleTripEstimates: false)
+        #expect(await coordinator.refreshEvCalendarForecast())
+        #expect(coordinator.loadedEvForecast == api.forecast)
+        #expect(!coordinator.awaitingLocationForecast)
+    }
+
+    @Test("A pending location check belongs only to the current session and home", arguments: [true, false])
+    func endLocationCheck(signOut: Bool) async {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        coordinator.awaitingLocationForecast = true
+        if signOut { coordinator.authenticationInvalidated() } else { coordinator.selectSite("site-b") }
+        #expect(!coordinator.awaitingLocationForecast)
+    }
+
     @Test("A location save before adding a car keeps the calendar setup guidance")
     func locationBeforeCar() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
