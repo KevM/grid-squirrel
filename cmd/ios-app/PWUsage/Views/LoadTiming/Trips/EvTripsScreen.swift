@@ -4,12 +4,13 @@ import SwiftUI
 
 /// Every trip of a car on a full-screen map.
 ///
-/// - One column: the map fills the screen and the list is a sheet over it that drags between small, medium and
+/// - Narrow phones: the map fills the screen and the list is a sheet over it that drags between small, medium and
 ///   large. The sheet can't be swiped away, and it goes with the screen. Done is on the map, and in the sheet
 ///   at large, where the sheet covers the map. Swiping the list scrolls it and never grows the sheet, and a
 ///   trip or day tapped at large brings the sheet down to medium, so the map it moves is in sight. The map is
 ///   fitted to the part the sheet leaves free, and Apple's logo and legal link stay above its smallest height.
-/// - Two columns (640 pt of width, never at accessibility text sizes): the list is a panel on the left.
+/// - Wide windows: the list is a panel on the left.
+/// - Tall or narrow tablet and desktop windows: an expandable list below the map.
 /// - No stop for any trip: the list alone.
 ///
 /// While a day or trip is picked, its drives are drawn as Apple Maps suggests them (`EvTripRoutes`). The pins never
@@ -37,7 +38,11 @@ struct EvTripsScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var smallDetentHeight: CGFloat = 150
 
-    private static let panelWidth: CGFloat = 380
+    @State private var expanded = false
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 80
+
+    private var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+
     private static let pinHeadroom: CGFloat = 36
     /// Room kept between the sheet's top edge and the map's bottom, so Apple's logo and legal link stay clear of it.
     private static let legalLinkClearance: CGFloat = 24
@@ -69,17 +74,14 @@ struct EvTripsScreen: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let isWide = SmartShiftPageLayout.usesTwoColumns(
-                width: proxy.size.width, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+            let layout = EvTripsLayout(
+                size: proxy.size, isPhone: isPhone, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
             let fullHeight = proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
             Group {
                 if !hasMap {
                     listAlone
-                } else if isWide {
-                    HStack(spacing: 0) {
-                        panel.frame(width: min(Self.panelWidth, proxy.size.width * 0.45))
-                        map(layout: .wide, inset: 0)
-                    }
+                } else if layout != .sheet {
+                    window(layout, size: proxy.size)
                 } else {
                     let inset = sheetInset(fullHeight: fullHeight)
                     map(layout: .overlaid(inset: Int(inset.rounded())), inset: inset)
@@ -116,12 +118,42 @@ struct EvTripsScreen: View {
         }
     }
 
-    private var panel: some View {
-        NavigationStack {
-            EvTripsList(model: model, timeZoneID: timeZoneID)
+    private func window(_ layout: EvTripsLayout, size: CGSize) -> some View {
+        let stacked = layout == .stacked
+        let panel = layout.panelSize(in: size, tripCount: model.trips.count, rowHeight: rowHeight, expanded: expanded)
+        let viewport = CGSize(
+            width: stacked ? size.width : size.width - panel.width,
+            height: stacked ? size.height - panel.height : size.height)
+        // Stable identities across rotation keep the list, its actions and the interactive map alive.
+        return ZStack(alignment: .bottomLeading) {
+            map(layout: stacked ? .stacked : .wide, inset: 0, viewport: isPhone ? nil : viewport)
+                .frame(width: viewport.width, height: viewport.height)
+                .padding(.leading, stacked ? 0 : panel.width)
+                .padding(.bottom, stacked ? panel.height : 0)
+            NavigationStack {
+                ScrollViewReader { scroller in
+                    EvTripsList(model: model, timeZoneID: timeZoneID)
+                        .onChange(of: panel) {
+                            if let key = model.focusedRowKey { scroller.scrollTo(key, anchor: .center) }
+                        }
+                }
                 .navigationTitle("Upcoming Trips")
                 .inlineNavigationTitle()
-                .toolbar { toolbar(showsDone: true) }
+                .toolbar {
+                    toolbar(showsDone: true)
+                    if stacked {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button(
+                                expanded ? "Collapse trip list" : "Expand trip list",
+                                systemImage: expanded ? "chevron.down" : "chevron.up"
+                            ) { expanded.toggle() }
+                                .labelStyle(.iconOnly)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                    }
+                }
+            }
+            .frame(width: panel.width, height: panel.height)
         }
     }
 
@@ -198,7 +230,7 @@ struct EvTripsScreen: View {
         (detent == .height(smallDetentHeight) ? smallDetentHeight : fullHeight / 2) + Self.legalLinkClearance
     }
 
-    private func map(layout: SmartShiftTripMapLayout, inset: CGFloat) -> some View {
+    private func map(layout: SmartShiftTripMapLayout, inset: CGFloat, viewport: CGSize? = nil) -> some View {
         let legs = model.routeLegs(stops: stops, home: home)
         return Map(position: $mapState.camera) {
             ForEach(routes.drawn(legs), id: \.leg) { route in
@@ -209,14 +241,20 @@ struct EvTripsScreen: View {
         }
         .mapStyle(.standard)
         .safeAreaPadding(.top, Self.pinHeadroom)
-        .safeAreaPadding(.bottom, inset)
+        .safeAreaPadding(.bottom, viewport == nil ? inset : Self.legalLinkClearance)
         .opacity(mapState.hasFit ? 1 : 0)
         .task(id: legs) { await routes.load(legs) }
-        .onChange(of: FitTrigger(region: region, layout: layout, key: fitKey), initial: true) { fit(layout) }
+        .task(id: FitTrigger(region: region, layout: layout, key: fitKey, viewport: viewport)) {
+            // MapKit otherwise fits against the previous frame during a window resize.
+            if let viewport, mapState.hasFit, viewport != mapState.fittedViewport {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            }
+            fit(layout, viewport: viewport)
+        }
         // Contain, so the label names the map and its pins stay reachable one by one.
         .accessibilityElement(children: .contain)
         .accessibilityLabel(mapLabel)
-        .ignoresSafeArea(edges: layout == .wide ? [] : .all)
+        .ignoresSafeArea(edges: viewport != nil || layout == .wide ? [] : .all)
     }
 
     private var region: EvMapRegion? { model.region(stops: stops, home: home) }
@@ -238,14 +276,15 @@ struct EvTripsScreen: View {
         let region: EvMapRegion?
         let layout: SmartShiftTripMapLayout
         let key: String
+        let viewport: CGSize?
     }
 
-    private func fit(_ layout: SmartShiftTripMapLayout) {
+    private func fit(_ layout: SmartShiftTripMapLayout, viewport: CGSize?) {
         if case .overlaid(let inset) = layout, inset == 0 { return }
         mapState.selection.tripKey = fitKey
         guard let step = mapState.nextFit(
             region: region, layout: layout, cameraMovedByUser: mapState.camera.positionedByUser,
-            keepsDraggedCamera: true) else { return }
+            keepsDraggedCamera: true, viewport: viewport) else { return }
         let target = MapCameraPosition.region(MKCoordinateRegion(
             center: SmartShiftTripPins.coordinate(step.region.center.latitude, step.region.center.longitude),
             span: MKCoordinateSpan(

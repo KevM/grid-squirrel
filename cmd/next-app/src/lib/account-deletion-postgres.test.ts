@@ -406,6 +406,49 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(Number((await local.database.query('SELECT count(*) FROM "SystemAnnouncement" WHERE author_id IS NULL')).rows[0].count)).toBe(1);
     });
 
+    it.each([0, 2001])('verifies a Dev archive of %i objects only after a complete retry', async count => {
+      const db = local.database;
+      const store = new MemoryObjectStore('pwusage-history-dev');
+      await db.query("CREATE SCHEMA pwusage_env; CREATE TABLE pwusage_env.environment AS SELECT 'dev' AS name");
+      try {
+        const prefix = 'dev/v1/retired/';
+        const sibling = 'dev/v1/retired-other/keep';
+        await store.put(sibling, Buffer.from('keep'));
+        for (let i = 0; i < count; i++) await store.put(prefix + i, Buffer.from('day'));
+        const { rows: [job] } = await db.query(`INSERT INTO "ArchiveErasure" (site_id, bucket, key_prefix, objects)
+          VALUES ('retired', $1, 'dev/', '[]') RETURNING id, verify_by`, [store.bucket]);
+        const retry = () => retryArchiveErasure(['--retry', job.id], id => attemptErasure(db, id, store));
+        const due = () => db.query('UPDATE "ArchiveErasure" SET retry_at = now() WHERE id = $1', [job.id]);
+        expect(await attemptErasure(db, job.id, null)).toBe('escalate');
+        expect(await retry()).toBe('skipped');
+        await due();
+        if (count) {
+          const remove = store.delete.bind(store);
+          let removed = 0;
+          vi.spyOn(store, 'delete').mockImplementation(async key => {
+            if (removed++ === 1000) throw new Error('interrupted');
+            await remove(key);
+          });
+          expect(await retry()).toBe('escalate');
+          expect((await db.query(`SELECT verified_at, jsonb_array_length(objects) AS pending,
+            escalate_at <= now() AS blocked FROM "ArchiveErasure" WHERE id = $1`, [job.id])).rows)
+            .toEqual([{ verified_at: null, pending: count, blocked: true }]);
+          await due();
+        }
+        const checked = vi.spyOn(store, 'head');
+        expect(await retry()).toBe('verified');
+        expect(new Set(checked.mock.calls.map(([key]) => key)).size).toBe(count);
+        expect((await db.query(`SELECT checked_count, attempts, verify_by, site_id, objects,
+          verified_at <= verify_by AS timely FROM "ArchiveErasure" WHERE id = $1`, [job.id])).rows)
+          .toEqual([{ checked_count: count, attempts: count ? 3 : 2, verify_by: job.verify_by,
+            site_id: null, objects: null, timely: true }]);
+        expect(await store.head(sibling)).not.toBeNull();
+        expect(await retry()).toBe('skipped');
+      } finally {
+        await db.query('DROP TABLE pwusage_env.environment; DROP SCHEMA pwusage_env');
+      }
+    });
+
     it('keeps the original deadline through failed verification and a late recovery', async () => {
       const db = local.database;
       const { rows: [job] } = await db.query(`INSERT INTO "ArchiveErasure"

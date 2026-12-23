@@ -1,3 +1,4 @@
+import Foundation
 @testable import PWUsage
 import PWUsageCore
 import Testing
@@ -9,6 +10,26 @@ struct SmartShiftTripMapStateTests {
     private let picked = EvMapRegion(
         center: EvLatLng(latitude: 37.4, longitude: -122.1), latitudeDelta: 0.05, longitudeDelta: 0.06)
     private let narrow = SmartShiftTripMapLayout.overlaid(inset: 220)
+
+    @Test("Resizing within a layout refits the overview but respects a manual pan")
+    func resize() throws {
+        var state = SmartShiftTripMapState()
+        let small = CGSize(width: 500, height: 400)
+        let large = CGSize(width: 500, height: 750)
+        let initial = state.nextFit(
+            region: overview, layout: .stacked, cameraMovedByUser: false, viewport: small)
+        let first = try #require(initial)
+        let resized = state.nextFit(
+            region: overview, layout: .stacked, cameraMovedByUser: false, viewport: large)
+        let step = try #require(resized)
+        #expect(!step.animated)
+        #expect(first.region.latitudeDelta > step.region.latitudeDelta)
+        #expect(step.region.longitudeDelta > overview.longitudeDelta)
+        #expect(step.region.center == overview.center)
+        #expect(state.nextFit(
+            region: overview, layout: .stacked, cameraMovedByUser: true,
+            keepsDraggedCamera: true, viewport: small) == nil)
+    }
 
     @Test("The first fit moves the camera, without animation, and shows the map")
     func firstFit() {
