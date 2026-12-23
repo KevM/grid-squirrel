@@ -9,8 +9,11 @@ import { createTeslaClientForUser } from './tesla-client-factory';
 import { SiteRepo } from './site-repo';
 
 /** Check each account's own Tesla list, independently of import's last_checked_at. */
-export async function reconcileDueMemberships(deadlineMs: number): Promise<{ checked: number; failed: number; deadRemoved: number; orphanedPurged: number }> {
+export async function reconcileDueMemberships(deadlineMs: number, mode: 'daily' | 'preview' = 'daily'): Promise<{ checked: number; failed: number; deadRemoved: number; orphanedPurged: number }> {
     if (!siteMembershipEnabled()) return { checked: 0, failed: 0, deadRemoved: 0, orphanedPurged: 0 };
+    // Preview runs every quarter hour. Leave room for scheduler jitter and
+    // skip recently checked accounts if the job is retried.
+    const interval = mode === 'preview' ? '10 minutes' : '24 hours';
     const { rows } = await pool.query<{ id: string }>(`
         SELECT id FROM "User"
         WHERE is_active = true
@@ -18,8 +21,8 @@ export async function reconcileDueMemberships(deadlineMs: number): Promise<{ che
           AND auth_status IS DISTINCT FROM 'revoked'
           AND tesla_refresh_state IS DISTINCT FROM 'uncertain'
           AND tesla_refresh_state IS DISTINCT FROM 'reconnect_required'
-          AND (memberships_checked_at IS NULL OR memberships_checked_at < now() - interval '24 hours')
-        ORDER BY memberships_attempted_at NULLS FIRST, memberships_checked_at NULLS FIRST, id LIMIT 50`);
+          AND (memberships_checked_at IS NULL OR memberships_checked_at < now() - $1::interval)
+        ORDER BY memberships_attempted_at NULLS FIRST, memberships_checked_at NULLS FIRST, id LIMIT 50`, [interval]);
     let checked = 0;
     let failed = 0;
     let deadRemoved = 0;
@@ -46,6 +49,8 @@ export async function reconcileDueMemberships(deadlineMs: number): Promise<{ che
             });
         }
     }
+    // Dev must never run daily dead-account or orphan cleanup.
+    if (mode === 'preview') return { checked, failed, deadRemoved, orphanedPurged };
     if (Date.now() < deadlineMs - 5_000) {
         const stale = await pool.query<{ site_id: string; user_id: string; tesla_energy_site_id: string }>(`
             SELECT m.site_id, m.user_id, m.tesla_energy_site_id

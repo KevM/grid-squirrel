@@ -31,6 +31,16 @@ describe('reconcileDueMemberships failure logging', () => {
         ));
     });
 
+    it('checks connected Preview members without any stale or orphan cleanup', async () => {
+        h.client.mockResolvedValue({ getProducts: vi.fn().mockResolvedValue([]) });
+        h.sync.mockResolvedValue([]);
+        const result = await reconcileDueMemberships(farFuture(), 'preview');
+        expect(result).toEqual({ checked: 1, failed: 0, deadRemoved: 0, orphanedPurged: 0 });
+        expect(h.query).toHaveBeenCalledWith(expect.stringContaining('NULLIF(refresh_token'), ['10 minutes']);
+        expect(h.query).toHaveBeenCalledTimes(2);
+        expect(h.sync).toHaveBeenCalledOnce();
+    });
+
     it('records the Tesla status and the failing step, never the message', async () => {
         h.client.mockResolvedValue({
             getProducts: vi.fn().mockRejectedValue(new TeslaApiError('Tesla API Error: 404 body with refresh_token=secret', 404)),
