@@ -1,4 +1,6 @@
 import type { PoolClient } from 'pg';
+import { safeTimingSafeEqual } from './trmnl-auth';
+import { logEvent } from './observability';
 import { tryRollback } from './pg-transaction';
 import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { pool, TrmnlInstallation } from './db';
@@ -8,6 +10,19 @@ import { decryptSecret, encryptSecret, isEncryptedToken, tokenFingerprint } from
 
 const context = (column: string) => `TrmnlInstallation:${column}`;
 const fingerprint = (token: string) => tokenFingerprint(`TrmnlInstallation:access_token:${token}`);
+// A management JWT is not a device credential. Never load a home or delete
+// a link unless the supplied bearer matches this installation's stored token.
+function matchesInstallationToken(token: string, stored: string | null | undefined): boolean {
+    if (!token || !stored) return false;
+    try {
+        const expected = isEncryptedToken(stored) ? decryptSecret(stored, context('access_token')) : stored;
+        return safeTimingSafeEqual(token, expected);
+    } catch {
+        logEvent('error', 'trmnl.credential.unreadable');
+        return false;
+    }
+}
+
 function decode(row: TrmnlInstallation | undefined): TrmnlInstallation | undefined {
     if (!row) return row;
     const { access_token_fp: _fingerprint, ...safe } = row as TrmnlInstallation & { access_token_fp?: string | null };
@@ -19,7 +34,7 @@ function decode(row: TrmnlInstallation | undefined): TrmnlInstallation | undefin
 }
 
 
-export type PendingLookup = TrmnlInstallation | 'ambiguous' | undefined;
+export type PendingLookup = TrmnlInstallation | 'ambiguous' | 'mismatch' | undefined;
 
 const pluginLock = (id: number) => `trmnl:plugin:${id}`;
 
@@ -99,10 +114,11 @@ export class TrmnlInstallationRepo {
      */
     async findByUuidWithSite(
         uuid: string,
-        options: { includeTokens?: boolean } = {}
+        options: { includeTokens?: false } | { includeTokens: true; deviceToken: string } = {}
     ): Promise<{ installation: TrmnlInstallation; site: import('./db').SiteWithTariffs; installerEmailVerified: boolean | null } | undefined> {
         const { rows } = await pool.query(`
-            SELECT t.*,
+            SELECT t.id, t.uuid, t.site_id, t.installed_by_user_id, t.plugin_setting_id,
+                   t.created_at, t.json, t.access_token,
                    (u.email_verified_at IS NOT NULL) AS installer_email_verified,
                    (u.id IS NOT NULL) AS installer_found
             FROM "TrmnlInstallation" t
@@ -115,22 +131,15 @@ export class TrmnlInstallationRepo {
         `, [uuid]);
         const row = rows[0] as (TrmnlInstallation & { installer_email_verified?: boolean; installer_found?: boolean }) | undefined;
         if (!row) return undefined;
-        const { installer_email_verified: installerVerified, installer_found: installerFound, ...stored } = row;
-        const installation = decode(stored as TrmnlInstallation)!;
+        const { installer_email_verified: installerVerified, installer_found: installerFound, access_token, ...installation } = row;
+        if (options.includeTokens && !matchesInstallationToken(options.deviceToken, access_token)) return undefined;
         const installerEmailVerified = installerFound ? installerVerified === true : null;
 
         // Deliberately no includeJson: the markup poll is the hot caller and
         // only needs the currency code, which SiteRepo.getSiteCurrencyCode
         // extracts in SQL without transferring the EnergySiteInfo blob.
-        const site = await new SiteRepo().getSite(installation.site_id, options);
+        const site = await new SiteRepo().getSite(installation.site_id, { includeTokens: options.includeTokens });
         if (!site) return undefined;
-
-        if (!options.includeTokens) {
-            // Strip TRMNL tokens from the returned installation when not requested
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-            const { access_token: _at, refresh_token: _rt, ...safe } = installation;
-            return { installation: safe as TrmnlInstallation, site, installerEmailVerified };
-        }
 
         return { installation, site, installerEmailVerified };
     }
@@ -155,12 +164,18 @@ export class TrmnlInstallationRepo {
         return decode(rows[0] as TrmnlInstallation | undefined);
     }
 
-    async findPendingByPluginId(pluginSettingId: number): Promise<PendingLookup> {
+    async findPendingByPluginId(pluginSettingId: number, token?: string): Promise<PendingLookup> {
         const { rows } = await pool.query<TrmnlInstallation>(`
             SELECT * FROM "TrmnlInstallation"
             WHERE plugin_setting_id = $1 AND uuid IS NULL LIMIT 2
         `, [pluginSettingId]);
-        if (rows.length > 1) return 'ambiguous';
+        if (rows.length > 1) {
+            // Never disclose a legacy collision to an unauthenticated caller.
+            if (token !== undefined && !rows.some(row => matchesInstallationToken(token, row.access_token))) {
+                return 'mismatch';
+            }
+            return 'ambiguous';
+        }
         return rows[0]?.plugin_setting_id_verified ? decode(rows[0]) : undefined;
     }
 
@@ -372,7 +387,17 @@ export class TrmnlInstallationRepo {
         });
     }
 
-    async delete(uuid: string): Promise<void> {
-        await pool.query('DELETE FROM "TrmnlInstallation" WHERE uuid = $1', [uuid]);
+    async deleteIfTokenMatches(uuid: string, token: string): Promise<boolean> {
+        const { rows } = await pool.query<Pick<TrmnlInstallation, 'id' | 'access_token'>>(
+            'SELECT id, access_token FROM "TrmnlInstallation" WHERE uuid = $1', [uuid]
+        );
+        const row = rows[0];
+        if (!row || !matchesInstallationToken(token, row.access_token)) return false;
+        // A replacement installation or rotated credential must survive a stale uninstall.
+        const result = await pool.query(
+            'DELETE FROM "TrmnlInstallation" WHERE id = $1 AND uuid = $2 AND access_token = $3',
+            [row.id, uuid, row.access_token]
+        );
+        return result.rowCount === 1;
     }
 }

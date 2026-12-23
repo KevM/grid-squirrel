@@ -1,3 +1,4 @@
+import { TokenCryptoError } from '@/lib/token-crypto';
 import { logEvent } from '@/lib/observability';
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
@@ -12,6 +13,8 @@ import { verifyTrmnlToken, VerifiedTrmnlTokenPayload, safeTimingSafeEqual } from
 import type { TrmnlInstallation } from '@/lib/db';
 import { LOOSE_PENDING_MAX_AGE_MS, type LoosePendingClaim } from '@/lib/trmnl-installation-repo';
 
+// plugin_setting_id is a PostgreSQL INTEGER. Reject overflow before any UUID-dependent lookup.
+const MAX_PLUGIN_ID = 2_147_483_647;
 
 function ambiguousPending() {
     logEvent('warn', 'trmnl.webhook.ambiguous');
@@ -24,14 +27,15 @@ export async function POST(request: Request) {
         const body = await request.json();
         const { user } = body;
 
-        if (!user || !user.uuid) {
+        const bodyPluginId = coercePositiveInt(user?.plugin_setting_id);
+        if (typeof user?.uuid !== 'string' || !user.uuid.trim() ||
+            (bodyPluginId !== null && bodyPluginId > MAX_PLUGIN_ID)) {
             logEvent('warn', 'trmnl.webhook.invalid-payload');
             return NextResponse.json({ error: 'Invalid webhook payload' }, { status: 400 });
         }
 
         // --- SIGNATURE VERIFICATION ---
-        const authHeader = request.headers.get('Authorization');
-        const token = authHeader?.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
+        const token = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
 
         if (!token) {
             logEvent('warn', 'trmnl.webhook.unsigned');
@@ -56,8 +60,6 @@ export async function POST(request: Request) {
             }
         } else {
             // Opaque token: We MUST verify it against a stored access_token in the DB.
-            const bodyPluginIdForLookup = coercePositiveInt(user.plugin_setting_id);
-
             // 1. Check existing installation by uuid
             const existingByUuid = await service.getInstallationByUuid(user.uuid, { includeTokens: true });
             if (existingByUuid) {
@@ -70,11 +72,11 @@ export async function POST(request: Request) {
             }
 
             // 2. Check pending by plugin_setting_id
-            if (!matchedInstallation && bodyPluginIdForLookup !== null) {
-                const pending = await service.getInstallationByPendingPluginId(bodyPluginIdForLookup);
+            if (!matchedInstallation && bodyPluginId !== null) {
+                const pending = await service.getInstallationByPendingPluginId(bodyPluginId, token);
                 if (pending === 'ambiguous') return ambiguousPending();
                 if (pending) {
-                    if (!safeTimingSafeEqual(token, pending.access_token)) {
+                    if (pending === 'mismatch' || !safeTimingSafeEqual(token, pending.access_token)) {
                         logEvent('warn', 'trmnl.webhook.installation-mismatch');
                         return NextResponse.json({ error: 'Unauthorized: Invalid opaque token' }, { status: 401 });
                     }
@@ -100,8 +102,7 @@ export async function POST(request: Request) {
                 return NextResponse.json({ error: 'Unauthorized: Invalid opaque token' }, { status: 401 });
             }
 
-            // Opaque token: Accept as valid and extract user info from webhook body
-            // (used by dev/preview plugins that don't support JWT signing)
+            // Marketplace webhooks carry the stored installation credential.
             payload = {
                 sub: user.uuid,
                 plugin_setting_id: user.plugin_setting_id,
@@ -112,9 +113,8 @@ export async function POST(request: Request) {
         // Verify that the token corresponds to the requested plugin_setting_id
         const tokenPluginId = coercePositiveInt(payload.plugin_setting_id)
             ?? coercePositiveInt(payload.user?.plugin_setting_id);
-        const bodyPluginId = coercePositiveInt(user.plugin_setting_id);
 
-        if (!tokenPluginId) {
+        if (!tokenPluginId || tokenPluginId > MAX_PLUGIN_ID) {
             logEvent('warn', 'trmnl.webhook.missing-plugin');
             return NextResponse.json({ error: 'Forbidden: Token missing plugin_setting_id' }, { status: 403 });
         }
@@ -202,7 +202,7 @@ export async function POST(request: Request) {
             } else {
                 const pending = await service.getInstallationByPendingPluginId(tokenPluginId);
                 if (pending === 'ambiguous') return ambiguousPending();
-                if (pending && pending.plugin_setting_id_verified === true) {
+                if (pending && pending !== 'mismatch' && pending.plugin_setting_id_verified === true) {
                     const conflictOrRetry = await claimPendingRow(pending);
                     if (conflictOrRetry) return conflictOrRetry;
                 } else {
@@ -214,7 +214,12 @@ export async function POST(request: Request) {
 
         logEvent('info', 'trmnl.webhook.accepted');
         return NextResponse.json({ success: true });
-    } catch {
+    } catch (error) {
+        // A credential read failure must not identify which UUID or pending ID exists.
+        if (error instanceof TokenCryptoError) {
+            logEvent('error', 'trmnl.webhook.credential-unreadable');
+            return NextResponse.json({ error: 'Unauthorized: Invalid opaque token' }, { status: 401 });
+        }
         logEvent('error', 'trmnl.webhook.failed');
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }

@@ -24,7 +24,6 @@ import {
     normalizeTrmnlComponentConfig
 } from '@/lib/trmnl-component-config';
 import { TrmnlInstallationRepo } from '@/lib/trmnl-installation-repo';
-import { verifyTrmnlRequestAuth } from '@/lib/trmnl-auth';
 import { continueUrl } from '@/app/continue/continue-logic';
 import { getCurrentCycleStart, getNextCycleStart } from '@/lib/billing-cycle';
 import { aggregateUsage } from '@/lib/tou-aggregation';
@@ -68,26 +67,17 @@ async function handleGET(request: Request) {
         }
 
         if (uuid) {
-            const trmnlInstallationRepo = new TrmnlInstallationRepo();
-            const result = await trmnlInstallationRepo.findByUuidWithSite(uuid, { includeTokens: true });
+            const deviceToken = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
+            const result = deviceToken
+                ? await new TrmnlInstallationRepo().findByUuidWithSite(uuid, { includeTokens: true, deviceToken })
+                : undefined;
             if (!result) {
-                logEvent('info', 'trmnl.markup.setup-required');
+                logEvent('warn', 'trmnl.markup.unauthorized');
                 return await getQrResponse(request, uuid, null, 'Setup Required', 'Scan to Configure');
             }
 
             installation = result.installation;
             site = result.site;
-
-            // Verify Bearer Token
-            const authHeader = request.headers.get('Authorization');
-            const token = authHeader?.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
-
-            const isAuthorized = token ? await verifyTrmnlRequestAuth(token, uuid, installation) : false;
-
-            if (!isAuthorized) {
-                logEvent('warn', 'trmnl.markup.unauthorized');
-                return await getQrResponse(request, uuid, null, 'Plugin Auth Failed', 'Scan to Re-link');
-            }
 
             // Screens stay paused until the installing account confirms its email (accounts switch on only).
             if (accountsSignInEnabled() && result.installerEmailVerified === false) {
