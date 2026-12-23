@@ -212,7 +212,7 @@ struct AppTabView: View {
                            retrySiteCheck: { if !model.sessionVerified { await model.reloadSitesAfterSignIn() } })
                 .id(ObjectIdentifier(store))
         case .settings:
-            SettingsView(site: site, coordinator: coordinator,
+            SettingsView(site: site, apiOrigin: model.isDemo ? nil : model.apiOrigin, coordinator: coordinator,
                          onChooseSite: model.openSitePicker,
                          onSignOut: { Task { await model.signOut() } },
                          onExitDemo: model.isDemo ? { demoMode?.exit() } : nil,

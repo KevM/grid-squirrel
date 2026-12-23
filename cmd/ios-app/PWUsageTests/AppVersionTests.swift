@@ -1,3 +1,4 @@
+import Foundation
 @testable import PWUsage
 import Testing
 
@@ -28,5 +29,38 @@ struct AppVersionTests {
     func neitherDeclared() {
         #expect(AppVersion(info: [:]).displayString == nil)
         #expect(AppVersion(info: ["CFBundleShortVersionString": " ", "CFBundleVersion": ""]).displayString == nil)
+    }
+}
+
+@Suite("About environment")
+struct AboutEnvironmentTests {
+    @Test(arguments: ["pwusage.fm.rodeo", "gridsquirrel.app:443"])
+    func productionHidesServer(host: String) throws {
+        let origin = try #require(URL(string: "https://\(host)"))
+        let environment = AboutEnvironment(apiOrigin: origin)
+        #expect(environment.name == "Production")
+        #expect(environment.server == nil)
+    }
+
+    @Test(arguments: ["beta.gridsquirrel.app", "pwusagebeta.fm.rodeo"])
+    func betaAliases(host: String) throws {
+        let origin = try #require(URL(string: "https://\(host)"))
+        let environment = AboutEnvironment(apiOrigin: origin)
+        #expect(environment.name == "Beta")
+        #expect(environment.server == host)
+    }
+
+    @Test(arguments: ["localhost:5173", "sandbox.example.ts.net", "beta.gridsquirrel.app.example.org"])
+    func devShowsHostAndPort(host: String) throws {
+        let origin = try #require(URL(string: "https://\(host)"))
+        let environment = AboutEnvironment(apiOrigin: origin)
+        #expect(environment.name == "Dev")
+        #expect(environment.server == host)
+    }
+
+    @Test func demoHasNoServer() {
+        let environment = AboutEnvironment(apiOrigin: nil)
+        #expect(environment.name == "Demo")
+        #expect(environment.server == nil)
     }
 }
