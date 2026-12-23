@@ -79,7 +79,8 @@ injected dependencies:
    When starting below the comfort floor, days without driving before the recovery deadline
    do not impose earlier deadlines on a replacement schedule. With daily mileage, keep today's
    deadline if feasible. Otherwise allow recovery overnight until the earlier of 8 AM and
-   tomorrow’s first driving need.
+   tomorrow’s first driving need. Count only priced time for recovery and split charges.
+   When rescheduling for later trips, preserve the recovery energy before the first trip.
    Charging and aggregate energy calculations still use all active household trips. The planner
    walks up to 10 days of daily driving + `dailyBaselineMiles` from the resolved `VehicleSocSnapshot`,
    finds deadlines `D1` and `D2` before dipping below `comfortFloorPct`, compares a full pre-`D1`
@@ -91,10 +92,10 @@ injected dependencies:
    Savings compare the cheapest fully priced home window with the latest fully priced one before departure.
    Later sessions follow `charge1` and `charge2` in `additionalCharges`. Each uses only the remaining
    export banks. If a block exceeds usable capacity, price a feasible home top-up, flag the charging
-   stop and stop planning beyond that unknown charge. If Level 1 charging after an earlier session
+   stop and stop planning beyond that unknown charge. If charging after an earlier session
    leaves the car short, also try scheduling from now using the original export banks. Use that
    schedule only if it preserves earlier departures and adds more energy before the long drive.
-   If the available Level 1 hours still cannot cover the drive and comfort floor, flag a stop
+   On either charging level, if the available hours cannot cover the drive and comfort floor, flag a stop
    even when the trip would fit a full battery.
    When this is the first session, the service
    returns it as `stopCharge` with `charge1: null` and `exceeds_capacity` so older apps still warn.

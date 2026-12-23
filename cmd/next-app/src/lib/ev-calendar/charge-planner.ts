@@ -894,9 +894,6 @@ export function planVehicleCharges(params: {
                 : Math.min(demands[1].firstDepartureSec, demands[0].dayEndSec + 8 * 3600);
         }
     }
-    const earlierDeadline = (day: DayDemand) => emptyRecovery && day.totalBatteryKwh === 0
-        ? Math.max(day.firstDepartureSec, d1DeadlineSec)
-        : day.firstDepartureSec;
     const batteryBeforeD1 = currentBatteryKwh - demands.slice(0, d1Index).reduce((s, d) => s + d.totalBatteryKwh, 0);
     const minNeededForD1Battery = Math.max(0, floorKwh - (batteryBeforeD1 - demands[d1Index].totalBatteryKwh));
     const maxAddToFullBeforeD1 = Math.max(0, settings.capacityKwh - Math.max(0, batteryBeforeD1));
@@ -905,6 +902,11 @@ export function planVehicleCharges(params: {
     const rollForward = (
         sessions: PlannedChargeSessionDTO[], added: number, banks: Map<string, number>, earliest: number,
     ): VehicleChargePlanDTO => {
+        // Use the same deadline for allocating energy and validating the result.
+        const firstDrive = demands.find(day => day.tripCount > 0 || day.totalBatteryKwh > 0);
+        const firstTripSec = firstDrive?.tripCount ? firstDrive.firstDepartureSec : nowSec;
+        const reserveDeadline = recovering ? d1DeadlineSec : firstTripSec;
+        const earlierDeadline = (day: DayDemand) => Math.max(day.firstDepartureSec, reserveDeadline);
         let needsChargingStop = false;
         let previous = -1;
         while (true) {
@@ -934,7 +936,6 @@ export function planVehicleCharges(params: {
             const wallKwh = Math.min(desired / driving.chargingEfficiency, slot.wall);
             const short = wallKwh * driving.chargingEfficiency < minimum - 1e-6;
             const slow = settings.chargingLevel === 'level1';
-            if (short && !needsChargingStop && !slow) break;
 
             // Work backwards from departure. The cumulative charge before any
             // boundary must fit even if all later charging is still outstanding.
@@ -964,8 +965,7 @@ export function planVehicleCharges(params: {
                     const room = settings.capacityKwh - currentBatteryKwh - alreadyAdded + used;
                     remaining = Math.min(remaining, room);
                     // Reserve enough of the total for earlier departures.
-                    const beforeRecovery = emptyRecovery && start < d1DeadlineSec;
-                    const reserve = rescheduling && !beforeRecovery ? Math.max(0, earlierDays.reduce(
+                    const reserve = rescheduling && start >= reserveDeadline ? Math.max(0, earlierDays.reduce(
                         (sum, day) => earlierDeadline(day) <= start ? sum + day.totalBatteryKwh : sum,
                         floorKwh - currentBatteryKwh,
                     )) : 0;
@@ -1009,18 +1009,26 @@ export function planVehicleCharges(params: {
                 return { charges, prior, balance, meetsDeadlines, dependent };
             };
             let priced = price(slots, added, banks);
-            // A slow charger may need idle time before an already planned session.
+            // A later drive may require charging earlier than the cheapest first session.
             // Reprice from the original banks and keep the replacement only if it
             // improves departure energy without missing any earlier deadline.
-            if (short && sessions.length > 0 && slow
+            if (short && sessions.length > 0
                 && priced.prior < added + minimum - 1e-6) {
                 const alternative = price(homeSlots(nowSec, 0), 0, initialBanks);
-                if (alternative.meetsDeadlines && alternative.prior > priced.prior + 1e-6) {
+                // With daily driving, protect the original recovery before the first
+                // real trip. Extra energy days later cannot replace that charge.
+                const firstTrip = recovering && !emptyRecovery
+                    ? demands.slice(0, index).find(day => day.tripCount > 0) : undefined;
+                const beforeTrip = (charges: PlannedChargeSessionDTO[]) => charges.reduce((sum, charge) =>
+                    firstTrip && Date.parse(charge.endAt) <= firstTrip.firstDepartureSec * 1000
+                        ? sum + charge.wallKwh : sum, 0);
+                const preservesRecovery = !firstTrip || beforeTrip(alternative.charges) + 1e-6 >= beforeTrip(sessions);
+                if (alternative.meetsDeadlines && preservesRecovery && alternative.prior > priced.prior + 1e-6) {
                     sessions = [];
                     priced = alternative;
                 }
             }
-            if (slow && priced.prior + 1e-6 < added + required) needsChargingStop = true;
+            if ((slow || short) && priced.prior + 1e-6 < added + required) needsChargingStop = true;
             if (needsChargingStop) {
                 for (const session of priced.dependent) session.needsChargingStop = true;
             }
