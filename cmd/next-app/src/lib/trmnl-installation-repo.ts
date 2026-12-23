@@ -17,6 +17,8 @@ function decode(row: TrmnlInstallation | undefined): TrmnlInstallation | undefin
 }
 
 
+export const LOOSE_PENDING_MAX_AGE_MS = 15 * 60 * 1000;
+
 export interface LoosePendingClaim {
     accessToken: string;
     maxAgeMs: number;
@@ -117,7 +119,7 @@ export class TrmnlInstallationRepo {
         return decode(rows[0] as TrmnlInstallation | undefined);
     }
 
-    async findRecentLoosePending(maxAgeMs: number = 15 * 60 * 1000): Promise<TrmnlInstallation[]> {
+    async findRecentLoosePending(maxAgeMs = LOOSE_PENDING_MAX_AGE_MS): Promise<TrmnlInstallation[]> {
         const { rows } = await pool.query(`
             SELECT * FROM "TrmnlInstallation"
             WHERE uuid IS NULL
@@ -129,6 +131,36 @@ export class TrmnlInstallationRepo {
     }
 
     // === Commands (Write/Mutate Operations) ===
+    // TRMNL can return the same credential on another setup attempt. Serialize
+    // those attempts, then take a fresh snapshot before looking for a pending row.
+    private async saveLooseSetup(siteId: string, installer: string, tokenFp: string, encrypted: string, json: unknown) {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [tokenFp]);
+            const refreshed = await client.query<{ id: number }>(`
+                UPDATE "TrmnlInstallation" SET created_at = statement_timestamp()
+                WHERE site_id = $1 AND installed_by_user_id = $2 AND access_token_fp = $3
+                  AND uuid IS NULL AND plugin_setting_id IS NULL
+                  AND created_at > statement_timestamp() - ($4 * interval '1 millisecond')
+                RETURNING id
+            `, [siteId, installer, tokenFp, LOOSE_PENDING_MAX_AGE_MS]);
+            // Roll back rather than choosing among historical duplicates.
+            if (refreshed.rows.length > 1) throw new Error('Ambiguous pending TRMNL setup');
+            const id = refreshed.rows[0]?.id ?? (await client.query<{ id: number }>(`
+                INSERT INTO "TrmnlInstallation" (site_id, installed_by_user_id, access_token_fp, access_token, json)
+                VALUES ($1, $2, $3, $4, $5) RETURNING id
+            `, [siteId, installer, tokenFp, encrypted, json])).rows[0].id;
+            await client.query('COMMIT');
+            return id;
+        } catch (error) {
+            await client.query('ROLLBACK');
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
     async create(
         siteId: string,
         uuid: string | null = null,
@@ -142,6 +174,9 @@ export class TrmnlInstallationRepo {
         accessToken = accessToken ? encryptSecret(accessToken, context('access_token')) : accessToken;
         const allowedExistingSiteIds = options?.allowedExistingSiteIds ?? null;
         const pluginSettingIdVerified = options?.pluginSettingIdVerified ?? false;
+        if (uuid === null && pluginSettingId === null && installedByUserId && tokenFp && accessToken) {
+            return this.saveLooseSetup(siteId, installedByUserId, tokenFp, accessToken, json);
+        }
         if (uuid && allowedExistingSiteIds !== null) {
             const params = [siteId, uuid, pluginSettingId, json, accessToken, installedByUserId, allowedExistingSiteIds, tokenFp];
             const query = `

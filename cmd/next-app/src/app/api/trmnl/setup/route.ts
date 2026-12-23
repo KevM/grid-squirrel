@@ -53,6 +53,7 @@ export async function POST(request: Request) {
 
         const tokenData = await service.exchangeCodeForToken(code, clientId, clientSecret);
         const accessToken = tokenData.access_token;
+        if (typeof accessToken !== 'string' || !accessToken.trim()) throw new Error('Missing installation token');
         const bodyUuid = typeof uuid === 'string' && uuid.trim() ? uuid.trim() : null;
 
         // Resolve device UUID and plugin_setting_id from provider credentials; treat body fields as hints only.
@@ -93,17 +94,7 @@ export async function POST(request: Request) {
                     }
                 }
             } catch {
-                // Opaque credentials fall through to provider discovery.
-            }
-        }
-
-        // 3. Fallback to API fetch, or pending installation if provider UUID cannot be resolved
-        if (!providerUuid) {
-            try {
-                const me = await service.fetchMe(accessToken);
-                providerUuid = me.uuid || null;
-            } catch (error) {
-                logEvent('warn', 'trmnl.setup.lookup-failed', errorFields(error));
+                // Opaque credentials are matched by the installation webhook.
             }
         }
 
@@ -132,8 +123,8 @@ export async function POST(request: Request) {
 
             // FALLBACK: Loose Linking
             // We save a "Pending" record with NO IDs, just the Site ID and Token.
-            logEvent('warn', 'trmnl.setup.pending');
             await service.createInstallation(site_id, null, null, defaultInstallationJson, accessToken, installer.id);
+            logEvent('info', 'trmnl.setup.pending');
             return NextResponse.json({ success: true, status: 'pending_loose' });
         }
 
