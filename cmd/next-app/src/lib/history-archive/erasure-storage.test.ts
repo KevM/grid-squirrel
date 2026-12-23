@@ -56,3 +56,18 @@ it('requires complete, consistent pages before certifying absence', async () => 
     { ...empty, ContinuationToken: 'next' }]);
   expect(await listingAccepted()).toBe(true);
 });
+
+it('delivers every key across full pages and a one-key terminal page', async () => {
+  const keys = Array.from({ length: 2001 }, (_, index) => 'fixture/' + index);
+  pages.mockReturnValueOnce([0, 1000, 2000].map(offset => {
+    const Contents = keys.slice(offset, offset + 1000).map(Key => ({ Key }));
+    return {
+      Name: 'fixture', Prefix: 'fixture/', Contents, KeyCount: Contents.length,
+      ContinuationToken: offset ? String(offset) : undefined,
+      IsTruncated: offset < 2000, NextContinuationToken: offset < 2000 ? String(offset + 1000) : undefined,
+    };
+  }));
+  const listed = [];
+  for await (const key of store.list('fixture/', { requireErasureEvidence: true })) listed.push(key);
+  expect(listed).toEqual(keys);
+});
