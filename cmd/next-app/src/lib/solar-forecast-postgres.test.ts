@@ -77,6 +77,9 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     await pool.query(widenSql);
     await pool.query(widenSql); // idempotent
 
+    await pool.query(`CREATE TABLE "SiteCalendarSubscription" (
+      site_id text, last_parsed_at timestamptz, last_status text, updated_at timestamptz
+    )`);
     repo = new SolarForecastRepo(pool);
     layoutRepo = new SolarLayoutRepo(pool);
   });
@@ -86,7 +89,7 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
   });
 
   beforeEach(async () => {
-    await pool.query('TRUNCATE "SolarForecastCache", "SolarForecastRefreshLease", "SolarForecastHistory", "SiteSolarLayout", net.calls');
+    await pool.query('TRUNCATE "SiteCalendarSubscription", "SolarForecastCache", "SolarForecastRefreshLease", "SolarForecastHistory", "SiteSolarLayout", net.calls');
     await pool.query(
       `INSERT INTO "User" (id, is_active, refresh_token, auth_status, tesla_refresh_state)
        VALUES ('u1', true, 'rt-1', 'active', 'ready')
@@ -316,6 +319,20 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
         new Date('2026-11-28T09:30:00.000Z'),
       );
     }
+
+    it('requires a fresh calendar parse after a move even if the phone never requests a sync', async () => {
+      await pool.query(`INSERT INTO "SiteCalendarSubscription" VALUES
+        ('s1', now(), 'ok', now()), ('other', now(), 'ok', now())`);
+      const pending = async () => (await pool.query(`SELECT site_id FROM "SiteCalendarSubscription"
+        WHERE last_parsed_at IS NULL AND last_status='pending'`)).rows;
+      await layoutRepo.setLocation('s1', { ...coords, source: 'map' });
+      expect(await pending()).toEqual([{ site_id: 's1' }]);
+      await pool.query(`UPDATE "SiteCalendarSubscription" SET last_parsed_at=now(), last_status='ok'`);
+      await layoutRepo.setLocation('s1', { ...coords, source: 'device' });
+      expect(await pending()).toEqual([]);
+      await layoutRepo.setLocation('s1', { latitude: 40.71, longitude: -74, source: 'map' });
+      expect(await pending()).toEqual([{ site_id: 's1' }]);
+    });
 
     it('deletes the cache row when the coordinates change, but not when only the source changes', async () => {
       await seedDetectedLayout();

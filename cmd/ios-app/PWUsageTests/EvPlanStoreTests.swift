@@ -33,11 +33,12 @@ enum EvPlanFixtures {
 
     static func forecast(
         siteID: String = "site-1", hasCalendars: Bool = true, generatedAt: String = "2026-12-10T01:00:00Z",
-        vehicles: [EvVehicleChargePlan]? = nil, withDetectedCharge: Bool = false
+        vehicles: [EvVehicleChargePlan]? = nil, withDetectedCharge: Bool = false, syncStatus: String? = nil,
+        hasStaleTripEstimates: Bool? = nil, subscriptions: [EvCalendarSubscription] = []
     ) -> EvCalendarForecast {
         EvCalendarForecast(
             siteId: siteID, timeZone: "UTC", currencyCode: "USD", hasCalendars: hasCalendars,
-            subscriptions: [],
+            subscriptions: subscriptions, syncStatus: syncStatus, hasStaleTripEstimates: hasStaleTripEstimates,
             detectedCharge: withDetectedCharge ? EvDetectedChargePrompt(
                 vehicleJobId: "car-1", vehicleName: "Car", addedWallKwh: 12,
                 estimatedSocPct: 70, chargeEndedAt: "2026-12-10T01:00:00Z", candidates: []

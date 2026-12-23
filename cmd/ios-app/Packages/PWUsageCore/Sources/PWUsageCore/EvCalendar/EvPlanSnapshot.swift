@@ -68,6 +68,7 @@ extension EvCalendarForecast {
         EvCalendarForecast(
             siteId: siteId, timeZone: timeZone, currencyCode: currencyCode, hasCalendars: hasCalendars,
             subscriptions: subscriptions, lastSyncedAt: lastSyncedAt, syncStatus: syncStatus,
+            hasStaleTripEstimates: hasStaleTripEstimates,
             detectedCharge: nil, vehicles: vehicles, billSummary: billSummary, generatedAt: generatedAt
         )
     }
