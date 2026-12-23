@@ -56,13 +56,13 @@ extension DashboardCoordinator {
         } catch {
             return .failed
         }
-        guard !Task.isCancelled, isCurrentEvSession(siteID: confirmedSiteID, generation: generation) else {
+        guard isCurrentEvSession(siteID: confirmedSiteID, generation: generation) else {
             return .cancelled
         }
         invalidateSolarLayout()
         dropEvMapStops()
         async let planning: Void = loadSolarPlanningDetail(manual: false)
-        _ = await syncLinkedCalendars(afterLocationSave: true)
+        await syncSavedLocation(siteID: confirmedSiteID, generation: generation)
         await planning
         guard isCurrentEvSession(siteID: confirmedSiteID, generation: generation) else { return .cancelled }
         // A new location replaces any country inferred from the old one.
@@ -70,6 +70,29 @@ extension DashboardCoordinator {
             Task { [weak self] in await self?.syncSiteRateCountry(stored: stored) }
         }
         return .shared
+    }
+
+    // A committed location needs a complete sync even when its sheet disappears.
+    // Subsequent edits wait, then request a fresh forecast using their own settings.
+    private func syncSavedLocation(siteID: String, generation: Int) async {
+        while let pending = locationCalendarSync { await pending.value }
+        guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
+        let sync = Task {
+            defer { if generation == siteGeneration { locationCalendarSync = nil } }
+            guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
+            _ = await syncLinkedCalendars(afterLocationSave: true)
+        }
+        locationCalendarSync = sync
+        await sync.value
+    }
+
+    func waitForLocationSync() async -> Bool {
+        let generation = siteGeneration
+        while let pending = locationCalendarSync {
+            await pending.value
+            guard generation == siteGeneration, !Task.isCancelled else { return false }
+        }
+        return true
     }
 
     /// Revalidate setup on entry even if the forecast cannot run for this site.

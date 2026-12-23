@@ -26,6 +26,14 @@ final class EvCalendarSettingsAPIStub: EvCalendarSettingsAPI {
     var failure: (any Error)?
     /// Holds the next update inside the call until `releaseHeldUpdate()`, like a slow network.
     var holdsNextUpdate = false
+    var holdFetch = false
+    private(set) var heldFetch: CheckedContinuation<Void, Never>?
+
+    func releaseFetch() {
+        heldFetch?.resume()
+        heldFetch = nil
+    }
+
     private(set) var heldUpdate: CheckedContinuation<Void, Never>?
     private(set) var calls: [Call] = []
 
@@ -50,7 +58,9 @@ final class EvCalendarSettingsAPIStub: EvCalendarSettingsAPI {
 
     func fetchEvCalendarSubscriptions(siteID _: String) async throws -> EvCalendarSubscriptionsResponse {
         try record(.fetch)
-        return EvCalendarSubscriptionsResponse(subscriptions: subscriptions, ignoredLocations: ignored)
+        let snapshot = EvCalendarSubscriptionsResponse(subscriptions: subscriptions, ignoredLocations: ignored)
+        if holdFetch { await withCheckedContinuation { heldFetch = $0 } }
+        return snapshot
     }
 
     func createEvCalendarSubscription(

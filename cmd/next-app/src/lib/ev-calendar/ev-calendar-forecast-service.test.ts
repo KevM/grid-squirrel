@@ -361,6 +361,18 @@ describe('calendar feedback', () => {
         expect(forecast?.calendarSummary).toContain('Check event locations');
     });
 
+    it('suggests checking car tags when no drive matched a car on a regular calendar', async () => {
+        const { options, syncCalendars } = scenario();
+        options.forceSync = true;
+        options.deps!.calendarRepo!.listTripForecasts = async () => [];
+        syncCalendars.mockResolvedValueOnce({
+            status: 'ok', subscriptions: [{ stats: { instances: 1, excluded: { no_vehicle: 1 } } }],
+        });
+        const forecast = await getEvCalendarForecastForSite('site-1', options);
+        expect(forecast?.calendarSummary).toContain('matching car tag');
+        expect(forecast?.calendarSummary).not.toContain('ignored places');
+    });
+
     it('respects tagged-only calendars and ignores excluded or finished drives', async () => {
         const { options, jobs } = scenario();
         jobs.push({ ...jobs[0], id: 'car-2' });

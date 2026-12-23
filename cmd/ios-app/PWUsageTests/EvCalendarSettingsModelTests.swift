@@ -182,6 +182,41 @@ struct EvCalendarSettingsModelTests {
         #expect(counters.refreshes == 1)
     }
 
+    @Test("A stale reload cannot restore a removed row and repeated confirmation deletes only once")
+    func staleLoadAfterDelete() async throws {
+        let sub = EvCalendarSettingsAPIStub.subscription()
+        let model = await loadedModel(with: [sub])
+        api.holdFetch = true
+        let load = Task { await model.load() }
+        try await eventually { api.heldFetch != nil }
+        #expect(await model.delete(sub.id))
+        api.releaseFetch()
+        await load.value
+        #expect(model.subscriptions.isEmpty)
+        // Only the first caller should dismiss the editor.
+        #expect(await model.delete(sub.id) == false)
+        #expect(model.errorMessage == nil)
+        #expect(api.calls.filter { $0 == .delete(id: sub.id) }.count == 1)
+        #expect(counters.refreshes == 1)
+    }
+
+    @Test("An addition waits for Sync Now to finish reloading the list")
+    func addDuringSync() async throws {
+        let model = await loadedModel(with: [])
+        api.holdFetch = true
+        let sync = Task { await model.syncNow() }
+        try await eventually { api.heldFetch != nil }
+        let add = Task { await model.add(url: "https://example.org/calendar", fields: .init(label: "Work")) }
+        do {
+            defer { api.releaseFetch() }
+            try await staysTrue { api.calls == [.fetch, .fetch] }
+        }
+        await sync.value
+        let error = await add.value
+        #expect(error == nil)
+        #expect(model.subscriptions.map(\.label) == ["Work"])
+    }
+
     @Test("Deleting removes the calendar and refreshes")
     func deleteRemovesAndRefreshes() async {
         let sub = EvCalendarSettingsAPIStub.subscription()

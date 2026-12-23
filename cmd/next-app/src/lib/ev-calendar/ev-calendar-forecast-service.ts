@@ -160,6 +160,9 @@ function calendarFeedback({
     if (stats?.length && stats.every(entry => entry?.instances === 0)) {
         return 'Calendar synced. No events found in the next 10 days.';
     }
+    if (stats?.some(entry => entry?.excluded.no_vehicle)) {
+        return `${summary} Add a matching car tag to events with a driving address.`;
+    }
     if (stats?.some(entry => entry?.excluded.no_location)) {
         return `${summary} Add a driving address to events with no location.`;
     }

@@ -6,10 +6,10 @@ import Testing
 @MainActor
 @Suite("EV calendars after setting Home Location")
 struct EvCalendarLocationTests {
-    private let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast(siteID: "site-a"))
-    private let location = SolarHomeLocation(latitude: 43, longitude: -88, source: .searched)
+    let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast(siteID: "site-a"))
+    let location = SolarHomeLocation(latitude: 43, longitude: -88, source: .searched)
 
-    private func makeCoordinator(_ harness: AutomaticForecastHarness) -> DashboardCoordinator {
+    func makeCoordinator(_ harness: AutomaticForecastHarness) -> DashboardCoordinator {
         let coordinator = DashboardCoordinator(
             siteID: "site-a", api: api, accountScopeID: "account-a",
             records: harness.solarSetup, solarSetup: harness.solarSetup)
