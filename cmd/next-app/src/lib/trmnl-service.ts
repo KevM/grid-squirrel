@@ -64,8 +64,8 @@ export class TrmnlService {
         });
     }
 
-    async deleteInstallation(uuid: string) {
-        await this.dbRepo.delete(uuid);
+    async deleteInstallation(uuid: string, token: string) {
+        return this.dbRepo.deleteIfTokenMatches(uuid, token);
     }
 
     async exchangeCodeForToken(code: string, clientId: string, clientSecret: string): Promise<{ access_token: string, user_uuid?: string, uuid?: string, user?: { uuid?: string } }> {
@@ -88,8 +88,8 @@ export class TrmnlService {
         return data;
     }
 
-    async getInstallationByPendingPluginId(pluginSettingId: number): Promise<PendingLookup> {
-        return this.dbRepo.findPendingByPluginId(pluginSettingId);
+    async getInstallationByPendingPluginId(pluginSettingId: number, token?: string): Promise<PendingLookup> {
+        return this.dbRepo.findPendingByPluginId(pluginSettingId, token);
     }
 
     async getLatestLoosePendingInstallation(): Promise<TrmnlInstallation | undefined> {

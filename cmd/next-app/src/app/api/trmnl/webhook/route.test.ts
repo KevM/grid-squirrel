@@ -21,7 +21,6 @@ vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) 
 vi.mock('@/lib/trmnl-auth', () => ({
     verifyTrmnlToken: (token: string, expectedUuid: string) => mocks.verifyTrmnlToken(token, expectedUuid),
     safeTimingSafeEqual: (a: string | null | undefined, b: string | null | undefined) => mocks.safeTimingSafeEqual(a, b),
-    verifyTrmnlRequestAuth: vi.fn(),
 }));
 
 vi.mock('@/lib/trmnl-service', () => ({
@@ -54,7 +53,7 @@ import { POST as handleWebhook } from './route';
 describe('POST /api/trmnl/webhook', () => {
     const POST = vi.fn(handleWebhook);
     const outcomes = new Set([
-        'invalid-payload', 'unsigned', 'verification-failed', 'installation-mismatch',
+        'invalid-payload', 'credential-unreadable', 'unsigned', 'verification-failed', 'installation-mismatch',
         'ambiguous', 'unmatched', 'missing-plugin', 'plugin-mismatch', 'retry',
         'claim-conflict', 'update-conflict', 'device-conflict', 'ignored', 'accepted', 'failed',
     ]);

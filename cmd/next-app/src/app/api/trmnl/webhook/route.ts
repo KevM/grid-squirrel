@@ -1,3 +1,4 @@
+import { TokenCryptoError } from '@/lib/token-crypto';
 import { logEvent } from '@/lib/observability';
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
@@ -24,14 +25,13 @@ export async function POST(request: Request) {
         const body = await request.json();
         const { user } = body;
 
-        if (!user || !user.uuid) {
+        if (typeof user?.uuid !== 'string' || !user.uuid.trim()) {
             logEvent('warn', 'trmnl.webhook.invalid-payload');
             return NextResponse.json({ error: 'Invalid webhook payload' }, { status: 400 });
         }
 
         // --- SIGNATURE VERIFICATION ---
-        const authHeader = request.headers.get('Authorization');
-        const token = authHeader?.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
+        const token = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
 
         if (!token) {
             logEvent('warn', 'trmnl.webhook.unsigned');
@@ -71,10 +71,10 @@ export async function POST(request: Request) {
 
             // 2. Check pending by plugin_setting_id
             if (!matchedInstallation && bodyPluginIdForLookup !== null) {
-                const pending = await service.getInstallationByPendingPluginId(bodyPluginIdForLookup);
+                const pending = await service.getInstallationByPendingPluginId(bodyPluginIdForLookup, token);
                 if (pending === 'ambiguous') return ambiguousPending();
                 if (pending) {
-                    if (!safeTimingSafeEqual(token, pending.access_token)) {
+                    if (pending === 'mismatch' || !safeTimingSafeEqual(token, pending.access_token)) {
                         logEvent('warn', 'trmnl.webhook.installation-mismatch');
                         return NextResponse.json({ error: 'Unauthorized: Invalid opaque token' }, { status: 401 });
                     }
@@ -100,8 +100,7 @@ export async function POST(request: Request) {
                 return NextResponse.json({ error: 'Unauthorized: Invalid opaque token' }, { status: 401 });
             }
 
-            // Opaque token: Accept as valid and extract user info from webhook body
-            // (used by dev/preview plugins that don't support JWT signing)
+            // Marketplace webhooks carry the stored installation credential.
             payload = {
                 sub: user.uuid,
                 plugin_setting_id: user.plugin_setting_id,
@@ -202,7 +201,7 @@ export async function POST(request: Request) {
             } else {
                 const pending = await service.getInstallationByPendingPluginId(tokenPluginId);
                 if (pending === 'ambiguous') return ambiguousPending();
-                if (pending && pending.plugin_setting_id_verified === true) {
+                if (pending && pending !== 'mismatch' && pending.plugin_setting_id_verified === true) {
                     const conflictOrRetry = await claimPendingRow(pending);
                     if (conflictOrRetry) return conflictOrRetry;
                 } else {
@@ -214,7 +213,12 @@ export async function POST(request: Request) {
 
         logEvent('info', 'trmnl.webhook.accepted');
         return NextResponse.json({ success: true });
-    } catch {
+    } catch (error) {
+        // A credential read failure must not identify which UUID or pending ID exists.
+        if (error instanceof TokenCryptoError) {
+            logEvent('error', 'trmnl.webhook.credential-unreadable');
+            return NextResponse.json({ error: 'Unauthorized: Invalid opaque token' }, { status: 401 });
+        }
         logEvent('error', 'trmnl.webhook.failed');
         return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }

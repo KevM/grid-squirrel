@@ -30,6 +30,12 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   The event omits plugin and home IDs, credentials and submitted settings.
 - `/api/trmnl/markup` (GET and POST): request outcome/duration, reauthentication
   screens, inline live-refresh failures, background refresh exceptions.
+  `trmnl.markup.unauthorized` includes polls before linking and invalid
+  credentials. Both return the setup QR. An uninstall 200 acknowledges receipt
+  only. `trmnl.uninstall.not-matched` means no matching row was deleted,
+  including retries. For `trmnl.credential.unreadable` or
+  `trmnl.webhook.credential-unreadable`, check the deployed encryption key
+  configuration without logging tokens or UUIDs.
   Check `trmnl.markup.carousel-failed` if devices stop rotating. Setup and markup
   failures use fixed event names without device IDs or upstream error text.
   Check runtime logs for `trmnl.setup.failed` or `trmnl.setup.plugin-conflict`.
