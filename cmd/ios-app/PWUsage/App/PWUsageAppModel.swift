@@ -72,6 +72,7 @@ final class PWUsageAppModel: ObservableObject {
     @Published var isDemoSheetPresented = false
     @Published var sessionVerified = false
     var networkPathAvailable: Bool?
+    var pathLossGeneration: Int?
     @Published var offlineAccess: OfflineAccess?
     var checkStartedAt: Date?
     let accessNow: () -> Date

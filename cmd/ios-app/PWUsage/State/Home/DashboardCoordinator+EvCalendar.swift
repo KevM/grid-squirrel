@@ -160,10 +160,7 @@ extension DashboardCoordinator {
             // Invalidate outstanding responses without clearing the permitted offline snapshot.
             sessionVerified = false
             isForeground = false
-            batteryHold.isCurrent = false
-            // The generation change prevents pending requests from clearing their own flags.
-            batteryHold.isRefreshing = false
-            batteryHold.pendingCommand = nil
+            batteryHold.suspend()
             stopTimer()
             siteGeneration += 1
             _ = beginForecastOperation()
@@ -192,6 +189,7 @@ extension DashboardCoordinator {
     func resumeAfterSiteCheck() {
         guard launchSiteCheckHasFailed else { return fetchEvForecastHeldBackBySession() }
         launchSiteCheckHasFailed = false
+        reconcileInterruptedCommand()
         evForecastAwaitsSession = false
         if bill.response == nil { bill.isUnavailable = false }
         if solarForecastConnection == .notConnected { solarForecastConnection = .checking }

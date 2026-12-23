@@ -42,9 +42,12 @@ extension PWUsageAppModel {
     func networkPathChanged(available: Bool) {
         let previous = networkPathAvailable
         networkPathAvailable = available
+        // The monitor's initial snapshot can arrive after a successful request.
+        // Only a transition from a working path can invalidate that verification.
+        if previous == true, !available { pathLossGeneration = siteInstallGeneration }
         guard previous != available, !isDemo, screenState == .signedIn, !isSigningOut else { return }
         guard available else {
-            enterOfflineMode()
+            if previous == true || !sessionVerified { enterOfflineMode() }
             return
         }
         // Initial launch and foreground transitions already run their own checks.

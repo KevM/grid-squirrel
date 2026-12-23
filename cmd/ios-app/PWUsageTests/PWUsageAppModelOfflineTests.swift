@@ -4,6 +4,46 @@ import PWUsageCore
 import Testing
 
 extension PWUsageAppModelTests {
+    @Test("The first path sample is a hint even if site verification has started", arguments: [true, false])
+    func initialOfflineSample(duringFetch: Bool) async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeModel(api: api, userDefaults: makeDefaults())
+        if duringFetch {
+            api.holdSites = true
+            let launch = Task { await model.bootstrap() }
+            try await waitUntil { api.siteFetchCount > 0 }
+            model.networkPathChanged(available: false)
+            api.resumeSites()
+            await launch.value
+        } else {
+            await model.bootstrap()
+            model.networkPathChanged(available: false)
+        }
+        #expect(model.sessionVerified)
+        #expect(model.coordinator?.canRequestAccountData == true)
+    }
+
+    @Test("A stale path cannot defeat verification, but a newer loss suspends the result")
+    func networkLossOrdering() async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeModel(api: api, userDefaults: makeDefaults())
+        model.networkPathChanged(available: false)
+        await model.bootstrap()
+        let dashboard = try #require(model.coordinator)
+        #expect(model.sessionVerified)
+        #expect(dashboard.canRequestAccountData)
+        model.networkPathChanged(available: true)
+        api.holdSites = true
+        let count = api.siteFetchCount
+        let reload = Task { await model.reloadSitesAfterSignIn() }
+        try await waitUntil { api.siteFetchCount > count }
+        model.networkPathChanged(available: false)
+        api.resumeSites()
+        await reload.value
+        #expect(!model.sessionVerified)
+        #expect(!dashboard.canRequestAccountData)
+    }
+
     @Test("Network loss shows saved readings until a fresh site check succeeds without restarting")
     func networkPathRechecksAccess() async throws {
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])

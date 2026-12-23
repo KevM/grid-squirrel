@@ -2,6 +2,25 @@ import Foundation
 import PWUsageCore
 
 struct BatteryHoldState: Equatable {
+    // Survives path loss, but site changes and sign-out discard the entire state.
+    enum Recovery: Equatable {
+        case sending(generation: Int)
+        case refresh
+        case started(Int)
+        case stopped(Int)
+
+        static func confirmation(
+            for command: BatteryHoldCommand, result: BatteryHoldCommandResult, previousHoldID: Int?
+        ) -> Self {
+            switch command {
+            case .park: result.hold.map { .started($0.id) } ?? .refresh
+            case .restore where result.status == .succeeded: previousHoldID.map(Self.stopped) ?? .refresh
+            default: .refresh
+            }
+        }
+    }
+
+    var recovery: Recovery?
     var response: BatteryHoldResponse?
     var isRefreshing = false
     var pendingCommand: BatteryHoldCommand?
@@ -9,6 +28,13 @@ struct BatteryHoldState: Equatable {
     var fetchedAt: Date?
     var failure: BatteryHoldFailure?
     var requiresReserveChoice = false
+
+    mutating func suspend() {
+        isCurrent = false
+        isRefreshing = false
+        if isSubmitting, recovery == nil { recovery = .refresh }
+        pendingCommand = nil
+    }
 
     var isSubmitting: Bool { pendingCommand != nil }
     var canReadSetupReserve: Bool { response != nil && response?.hold == nil && !isSubmitting }
