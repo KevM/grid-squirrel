@@ -995,12 +995,13 @@ session. A management JWT grants no permission to render or uninstall.
 ### 1. Install page bootstrap
 Page: `/trmnl/install`
 - Reads Trmnl callback params (`code`, `installation_callback_url`, optional UUID hints).
-- Calls `/api/sites` to list authorized sites.
+- Rejects invalid links before loading homes. When present, the return URL must use the exact `https://trmnl.com` origin without embedded credentials. Preserve the original parameters for TRMNL.
+- Calls `/api/sites` to list authorized sites. Even with one home, wait for the installer to confirm sharing that home's energy data before posting setup. Opening a link alone cannot connect a display.
 - If unauthorized, redirects to `/login` with callback back to install URL.
 
 ### 2. Setup API (link site to Trmnl installation)
 Route: `POST /api/trmnl/setup`
-- Requires `{ code, site_id }`.
+- Requires `{ code, site_id }` and rejects cross-origin browser requests.
 - Verifies user can access `site_id` via `verifySiteAccess`.
 - Exchanges Trmnl OAuth code for Trmnl access token.
 - Uses installation identifiers from the OAuth response or its token payload when present. The account profile endpoint does not supply an installation UUID.

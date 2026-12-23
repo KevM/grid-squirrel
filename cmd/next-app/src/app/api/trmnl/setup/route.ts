@@ -1,3 +1,4 @@
+import { isCrossOriginRequest } from '@/lib/request-security';
 import { errorFields, logEvent } from '@/lib/observability';
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
@@ -21,6 +22,10 @@ export async function POST(request: Request) {
     if (await isPaused('trmnl_paused')) return pausedResponse();
     return withRequestContext(async () => {
         try {
+        if (isCrossOriginRequest(request)) {
+            logEvent('warn', 'trmnl.setup.cross-origin');
+            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        }
         const body = await request.json();
         const { code, site_id, uuid } = body;
         const pluginSettingId = coercePositiveInt(body.plugin_setting_id);
