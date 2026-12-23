@@ -498,6 +498,27 @@ describe('planVehicleCharges', () => {
         expect(departure?.toSocPct).toBe(expectedSoc);
     });
 
+    it.each([12, 17])('checks Level 2 time between two drives before a %i:00 departure', hour => {
+        const now = new Date('2026-12-07T17:00:00Z');
+        const first = makeTrip(1, '2026-12-09', 8, 68);
+        const second = makeTrip(2, '2026-12-09', hour, 60);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel: 'level2', targetStateOfCharge: 100 }),
+            estimatedSoc: { socPct: 50, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [first, second], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        expect(plan.charge1?.toSocPct).toBe(100);
+        expect(plan.charge1?.needsChargingStop).toBeFalsy();
+        expect(plan.charge2).not.toBeNull();
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(Date.parse(first.endAt));
+        expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(Date.parse(second.startAt));
+        // Three hours at 9 kW only restore 24.3 kWh after losses. Eight hours suffice.
+        if (hour === 12) expect(plan.charge2?.wallKwh).toBe(27);
+        expect(!!plan.charge2?.needsChargingStop).toBe(hour === 12);
+        expect(!!plan.needsChargingStop).toBe(hour === 12);
+    });
+
     it('warns when a later oversized drive has no home window after the first session', () => {
         const now = new Date('2026-12-06T16:00:00Z');
         const first = makeTrip(1, '2026-12-07', 9, 40);

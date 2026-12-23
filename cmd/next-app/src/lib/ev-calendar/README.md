@@ -88,7 +88,7 @@ injected dependencies:
    stop and stop planning beyond that unknown charge. If Level 1 charging after an earlier session
    leaves the car short, also try scheduling from now using the original export banks. Use that
    schedule only if it preserves earlier departures and adds more energy before the long drive.
-   If the available Level 1 hours still cannot cover the drive and comfort floor, flag a stop
+   On either charging level, if the available hours cannot cover the drive and comfort floor, flag a stop
    even when the trip would fit a full battery.
    When this is the first session, the service
    returns it as `stopCharge` with `charge1: null` and `exceeds_capacity` so older apps still warn.

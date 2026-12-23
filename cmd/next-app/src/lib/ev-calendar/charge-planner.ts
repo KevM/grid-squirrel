@@ -911,7 +911,6 @@ export function planVehicleCharges(params: {
             const wallKwh = Math.min(desired / driving.chargingEfficiency, slot.wall);
             const short = wallKwh * driving.chargingEfficiency < minimum - 1e-6;
             const slow = settings.chargingLevel === 'level1';
-            if (short && !needsChargingStop && !slow) break;
 
             // Work backwards from departure. The cumulative charge before any
             // boundary must fit even if all later charging is still outstanding.
@@ -995,7 +994,7 @@ export function planVehicleCharges(params: {
                     priced = alternative;
                 }
             }
-            if (slow && priced.prior + 1e-6 < added + required) needsChargingStop = true;
+            if ((slow || short) && priced.prior + 1e-6 < added + required) needsChargingStop = true;
             if (needsChargingStop) {
                 for (const session of priced.dependent) session.needsChargingStop = true;
             }
