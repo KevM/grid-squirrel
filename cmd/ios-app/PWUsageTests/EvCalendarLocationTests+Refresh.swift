@@ -1,0 +1,45 @@
+import Foundation
+@testable import PWUsage
+import PWUsageCore
+import Testing
+
+extension EvCalendarLocationTests {
+    @Test("A competing refresh waits for the saved location even after the sheet closes")
+    func refreshDuringLocationSave() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        api.holdForecast = true
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventually { api.forecastIsPending }
+        api.holdForecast = false
+        save.cancel()
+        let edit = Task { await coordinator.refreshEvCalendarForecast(bypassCooldown: true) }
+        do {
+            defer { api.releaseForecast() }
+            try await staysTrue { api.fetchCount == 1 }
+        }
+        _ = await save.value
+        let answered = await edit.value
+        #expect(answered)
+        #expect(api.fetchCount == 2)
+        #expect(api.forcedSyncCount == 1)
+        #expect(api.tripsFetchCount == 1)
+        #expect(coordinator.evLocationSyncRevision == 1)
+    }
+
+    @Test("Trip failure after a location change leaves the forecast retryable")
+    func tripFailureAfterSave() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        api.tripsFailure = URLError(.timedOut)
+        #expect(await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") == .shared)
+        #expect(coordinator.evForecastRefreshFailed)
+        #expect(coordinator.evLocationSyncRevision == 1)
+        api.tripsFailure = nil
+        #expect(await coordinator.syncLinkedCalendars())
+        #expect(coordinator.evTripsAreKnown)
+        #expect(!coordinator.evForecastRefreshFailed)
+    }
+}

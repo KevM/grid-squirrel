@@ -180,7 +180,13 @@ final class DashboardCoordinator: ObservableObject {
     var tariffsTask: Task<Void, Never>?
     var flowSyncTask: Task<Void, Never>?
     var siteGeneration = 0 {
-        didSet { if siteGeneration != oldValue { calendarEditsInFlight = 0 } }
+        didSet {
+            if siteGeneration != oldValue {
+                calendarEditsInFlight = 0
+                locationCalendarSync?.cancel()
+                locationCalendarSync = nil
+            }
+        }
     }
     var forecastGeneration = 0
     var billSuccessGeneration = 0
@@ -191,6 +197,7 @@ final class DashboardCoordinator: ObservableObject {
     var historyGeneration = 0
     var planningContextCache: [String: PlanningContextCacheEntry] = [:]
     var planningContextTasks: [String: PlanningContextTask] = [:]
+    var locationCalendarSync: Task<Void, Never>?
     var evCalendarTask: Task<Bool, Never>?
     var evCalendarForceSync = false
     @Published var evLocationSyncRevision = 0

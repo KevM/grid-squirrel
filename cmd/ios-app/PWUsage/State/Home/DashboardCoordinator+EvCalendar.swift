@@ -148,11 +148,7 @@ extension DashboardCoordinator {
         if evForecastState.latestExpiredPlan(now: now()) != nil { evForecastRefreshFailed = true }
     }
 
-    /// The launch site check failed (no network, say), so nothing can be fetched yet. Everything the page waits
-    /// on settles as unavailable, so it shows the estimate or its saved plan with the notice rather than gray
-    /// blocks: the solar forecast gives up checking, a car's forecast that is still waiting becomes a failed one,
-    /// and the estimate stops waiting for readings that can't arrive. Recovery comes with `authenticationRestored`.
-    /// After sign-out this does nothing.
+    /// Settle saved readings until authenticationRestored verifies the home again.
     func launchSiteCheckFailed() {
         guard !requiresSignIn else { return }
         if sessionVerified {
@@ -218,9 +214,9 @@ extension DashboardCoordinator {
     private func reloadCalendarTrips(forceSync: Bool, afterEdit: Bool, afterLocationSave: Bool) async -> Bool {
         let siteID = selectedSiteID
         let generation = siteGeneration
-        // Never save the new forecast with trips excluded by the edited filter.
+        if !afterLocationSave, !(await waitForLocationSync()) { return false }
         if afterEdit { dropEvTrips() }
-        guard await refreshEvCalendarForecast(forceSync: forceSync, bypassCooldown: true),
+        guard await requestCalendarForecast(forceSync: forceSync, bypassCooldown: true),
               canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
         // The forecast has answered. Dismissing the sheet while trips load must not hide
         // that status change from the same verified home.
@@ -236,7 +232,7 @@ extension DashboardCoordinator {
         guard canApplyEvAnswer(siteID: siteID, generation: generation), request == evCalendarRequestToken else {
             return false
         }
-        if afterEdit, !evTripsAreKnown { evForecastRefreshFailed = true }
+        if afterEdit || afterLocationSave, !evTripsAreKnown { evForecastRefreshFailed = true }
         return evTripsAreKnown
     }
 
@@ -244,8 +240,12 @@ extension DashboardCoordinator {
     /// back, cancelled or dropped for a changed home, so a caller can try again.
     @discardableResult
     func refreshEvCalendarForecast(forceSync: Bool = false, bypassCooldown: Bool = false) async -> Bool {
+        guard await waitForLocationSync() else { return false }
+        return await requestCalendarForecast(forceSync: forceSync, bypassCooldown: bypassCooldown)
+    }
+
+    private func requestCalendarForecast(forceSync: Bool, bypassCooldown: Bool) async -> Bool {
         guard canRequestAccountData, let evCalendarAPI, !Task.isCancelled else { return false }
-        // Ordinary refreshes can share a forced sync already in progress.
         if evCalendarForceSync, let running = evCalendarTask, !bypassCooldown {
             let answered = await running.value
             return !Task.isCancelled && answered

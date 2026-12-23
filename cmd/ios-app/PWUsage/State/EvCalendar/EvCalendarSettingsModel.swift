@@ -137,6 +137,10 @@ final class EvCalendarSettingsModel {
 
     /// Adds a calendar. Returns nil on success, or the message to show in the Add sheet.
     func add(url: String, fields: EvCalendarFields) async -> String? {
+        await enqueue { await self.createSubscription(url: url, fields: fields) }.value
+    }
+
+    private func createSubscription(url: String, fields: EvCalendarFields) async -> String? {
         guard isCurrent(), let api else { return nil }
         let fields = fields.normalized
         do {
@@ -145,6 +149,7 @@ final class EvCalendarSettingsModel {
                 label: fields.label, taggedOnly: fields.taggedOnly, maxRoundTripMiles: fields.maxRoundTripMiles
             )
             guard isCurrent() else { return nil }
+            loadRevision += 1
             subscriptions = result.subscriptions
             phase = .loaded
             errorMessage = nil
@@ -196,6 +201,7 @@ final class EvCalendarSettingsModel {
                 label: fields.label, taggedOnly: fields.taggedOnly, maxRoundTripMiles: fields.maxRoundTripMiles
             )
             guard isCurrent() else { return nil }
+            loadRevision += 1
             subscriptions = result.subscriptions
             savedSinceLastRefresh = true
             errorMessage = nil
@@ -250,10 +256,13 @@ final class EvCalendarSettingsModel {
 
     private func removeSubscription(_ id: String) async -> Bool {
         guard isCurrent(), let api else { return false }
+        // A second confirmation can already be queued behind the first removal.
+        guard subscriptions.contains(where: { $0.id == id }) else { return false }
         do {
             let remaining = try await api.deleteEvCalendarSubscription(siteID: siteID, subscriptionID: id)
             guard isCurrent() else { return false }
             savedSinceLastRefresh = false
+            loadRevision += 1
             subscriptions = remaining
             errorMessage = nil
             await refreshForecast()
