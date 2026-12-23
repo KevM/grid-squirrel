@@ -237,6 +237,32 @@ describe('getEvCalendarForecastForSite', () => {
         expect(forecast.billSummary.totalPlannedWallKwh).toBe(car.stopCharge!.wallKwh);
     });
 
+    it.each([8, 28])('keeps dependent stop windows out of both legacy slots after %i kWh', async firstKwh => {
+        const { options, jobs } = scenario('2026-12-18T08:00:00Z');
+        jobs[0].carSettings!.dailyBaselineMiles = 0;
+        const repo = options.deps!.calendarRepo!;
+        const [trip] = await repo.listTripForecasts('site-1');
+        repo.listTripForecasts = async () => [
+            { ...trip, estimatedWallKwh: firstKwh },
+            { ...trip, id: 2, estimatedWallKwh: 120, startAt: '2026-12-08T22:00:00Z', endAt: '2026-12-08T23:00:00Z' },
+        ];
+        const forecast = (await getEvCalendarForecastForSite('site-1', options))!;
+        const car = forecast.vehicles[0];
+        const legacy = [car.charge1, car.charge2].filter(Boolean);
+        expect(legacy).toHaveLength(firstKwh === 8 ? 0 : 1);
+        expect(car.charge2).toBeNull();
+        if (firstKwh === 8) expect(car.status).toBe('exceeds_capacity');
+        const sessions = [car.charge1 ?? car.stopCharge!, ...car.additionalCharges ?? []];
+        expect(sessions.length).toBeGreaterThanOrEqual(2);
+        expect(sessions.at(-1)?.needsChargingStop).toBe(true);
+        expect(sessions.at(-1)?.toSocPct).toBe(100);
+        expect(sessions.map(c => c.startAt)).toEqual(sessions.map(c => c.startAt).sort());
+        expect(forecast.billSummary.totalPlannedWallKwh)
+            .toBeCloseTo(sessions.reduce((sum, c) => sum + c.wallKwh, 0), 1);
+        expect(forecast.billSummary.totalEstimatedCost)
+            .toBeCloseTo(sessions.reduce((sum, c) => sum + c.estimatedCost, 0), 2);
+    });
+
     it('counts every rolling home charge once for a member without calendars', async () => {
         const { options, jobs } = scenario('2026-12-18T08:00:00Z');
         jobs[0].carSettings!.dailyBaselineMiles = 0;

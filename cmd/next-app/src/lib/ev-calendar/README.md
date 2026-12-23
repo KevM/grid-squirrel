@@ -85,7 +85,9 @@ injected dependencies:
    Later sessions follow `charge1` and `charge2` in `additionalCharges`. Each uses only the remaining
    export banks. If a block exceeds usable capacity, price a feasible home top-up, flag the charging
    stop and stop planning beyond that unknown charge. When this is the first session, the service
-   returns it as `stopCharge` with `charge1: null` and `exceeds_capacity` so older apps still warn. The service detects recent home EV-scale loads
+   returns it as `stopCharge` with `charge1: null` and `exceeds_capacity` so older apps still warn.
+   A second window requiring a stop leads `additionalCharges` with `charge2: null`, keeping legacy
+   details from showing dependent windows on their own. The service detects recent home EV-scale loads
    for 1-tap confirmation, and produces headless-safe DTOs + Bill Outlook totals (per-charge/day totals
    only; per-trip distances appear only on trip routes paired with MapKit / MapKit JS via transient
    in-memory `map-stops`).

@@ -169,6 +169,22 @@ function calendarFeedback({
     return `${summary} Check event locations and ignored places.`;
 }
 
+// Legacy iOS treats charge1 as sufficient and independently lists charge2 in details.
+// Expose only the ordinary prefix there. Stop-dependent windows must stay together
+// for modern clients, ordered after any ordinary sessions. Bill the original plan.
+function forForecastClients(plan: VehicleChargePlanDTO): VehicleChargePlanDTO {
+    const firstStop = plan.charge1?.needsChargingStop ? plan.charge1 : null;
+    const secondStop = plan.charge2?.needsChargingStop ? plan.charge2 : null;
+    if (!firstStop && !secondStop) return plan;
+    return {
+        ...plan,
+        ...(firstStop ? { status: 'exceeds_capacity' as const, stopCharge: firstStop, charge1: null } : {}),
+        mode: firstStop ? null : 'single_big_charge',
+        charge2: null,
+        additionalCharges: [...(plan.charge2 ? [plan.charge2] : []), ...plan.additionalCharges ?? []],
+    };
+}
+
 function summarizeBillImpact(vehicles: readonly VehicleChargePlanDTO[], currencyCode: string): EvCalendarBillSummaryDTO {
     let totalPlannedWallKwh = 0;
     let totalEstimatedCost = 0;
@@ -474,11 +490,7 @@ export async function getEvCalendarForecastForSite(
         syncStatus,
         calendarSummary: visible.length ? calendarSummary : undefined,
         detectedCharge,
-        // Older apps treat any charge1 as sufficient, even with exceeds_capacity.
-        // Keep their warning path intact on every endpoint that returns a forecast.
-        vehicles: vehicles.map(plan => plan.charge1?.needsChargingStop
-            ? { ...plan, status: 'exceeds_capacity', mode: null, stopCharge: plan.charge1, charge1: null }
-            : plan),
+        vehicles: vehicles.map(forForecastClients),
         billSummary: summarizeBillImpact(vehicles, currencyCode),
         generatedAt: now.toISOString(),
         ...(syncPending ? { syncPending: true } : {}),

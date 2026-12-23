@@ -2,7 +2,7 @@
 
 Pure-Foundation domain for the calendar-driven EV charging forecast:
 
-- `EvCalendarContracts`: wire models mirroring `/api/site/[id]/ev-calendar/*` (member-owned subscriptions with masked host only, optional read-only household summary with member and integration labels, rolling home charge plan (`EvVehicleChargePlan`, including later windows and charging stop warnings, with a first-session `stopCharge` exposed as `charge1` to all consumers), Bill Outlook summary, optional calendar sync summary, transient map stops, and trip overrides).
+- `EvCalendarContracts`: wire models mirroring `/api/site/[id]/ev-calendar/*` (member-owned subscriptions with masked host only, optional read-only household summary with member and integration labels, rolling home charge plan (`EvVehicleChargePlan`, including later windows and charging stop warnings, with a first-session `stopCharge` exposed as `charge1` and `charge2` derived from the ordered sessions), Bill Outlook summary, optional calendar sync summary, transient map stops, and trip overrides).
 - `EvBatteryProjection`: seven end-of-day battery estimates from household driving totals and the existing charging plan.
 - `CarDrivingUnits`: conversions and presets between canonical `mi/kWh` and `Wh/mi`, `km/kWh`, `kWh/100km`, plus `#tag` normalization.
 - `EvChargeConfirmation`: the updated jobs and forecast returned together after a detected charge is confirmed.

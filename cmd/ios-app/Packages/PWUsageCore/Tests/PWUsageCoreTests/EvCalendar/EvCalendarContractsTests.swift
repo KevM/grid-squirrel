@@ -56,6 +56,27 @@ struct EvCalendarContractsTests {
         #expect(try JSONDecoder().decode(EvVehicleChargePlan.self, from: saved) == plan)
     }
 
+    @Test("Stop windows follow either an ordinary first charge or a stop top-up in order")
+    func dependentWindows() throws {
+        let data = Data(sampleForecastJSON.utf8)
+        let sample = try JSONDecoder().decode(EvCalendarForecastEnvelope.self, from: data)
+        let first = try #require(sample.forecast.vehicles.first?.charge1)
+        let encoded = try JSONEncoder().encode(first)
+        let next = try #require(String(data: encoded, encoding: .utf8))
+            .replacingOccurrences(of: "2026-12-08", with: "2026-12-09")
+        for firstKey in ["charge1", "stopCharge"] {
+            let json = sampleForecastJSON
+                .replacingOccurrences(of: "charge1", with: firstKey)
+                .replacingOccurrences(of: #""charge2": null"#,
+                                      with: #""charge2": null, "additionalCharges": [\#(next)]"#)
+            let decoded = try JSONDecoder().decode(EvCalendarForecastEnvelope.self, from: Data(json.utf8))
+            let plan = try #require(decoded.forecast.vehicles.first)
+            #expect(plan.sessions.count == 2)
+            #expect(plan.charge1?.startAt.hasPrefix("2026-12-08") == true)
+            #expect(plan.charge2?.startAt.hasPrefix("2026-12-09") == true)
+        }
+    }
+
     private var sampleForecastJSON: String {
         """
         {

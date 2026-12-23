@@ -62,15 +62,17 @@ public struct EvVehicleChargePlan: Codable, Equatable, Identifiable, Sendable {
         case vehicleJobId, vehicleName, capacityKwh, targetStateOfCharge, comfortFloorPct
         case estimatedSoc, status, mode, avoidedChargeNote, total10DayWallKwh, coveredDays, dailyTotals
         case regularCharge = "charge1"
-        case stopCharge, charge2, additionalCharges, needsChargingStop
+        case regularSecond = "charge2"
+        case stopCharge, additionalCharges, needsChargingStop
     }
 
-    public let charge2: EvPlannedChargeSession?
+    private let regularSecond: EvPlannedChargeSession?
+    public var charge2: EvPlannedChargeSession? { sessions.dropFirst().first }
     public let additionalCharges: [EvPlannedChargeSession]?
     public let needsChargingStop: Bool?
 
     public var sessions: [EvPlannedChargeSession] {
-        [charge1, charge2].compactMap(\.self) + (additionalCharges ?? [])
+        [charge1, regularSecond].compactMap(\.self) + (additionalCharges ?? [])
     }
 
     public var id: String { vehicleJobId }
@@ -100,7 +102,7 @@ public struct EvVehicleChargePlan: Codable, Equatable, Identifiable, Sendable {
         self.dailyTotals = dailyTotals
         regularCharge = charge1
         stopCharge = nil
-        self.charge2 = charge2
+        regularSecond = charge2
         self.additionalCharges = additionalCharges
         self.needsChargingStop = needsChargingStop
     }
