@@ -54,9 +54,9 @@ const nextConfig: NextConfig = {
       // other site may frame these pages (clickjacking). X-Frame-Options covers
       // browsers that predate CSP frame-ancestors.
       { source: '/oauth/:path*', headers: denyFraming },
-      // Sign-in links carry a one-time token in the URL. After the baseline rule, so
+      // Sign-in and TRMNL installation links carry credentials. After the baseline rule, so
       // no-referrer overrides its referrer policy here.
-      ...['/sign-in/:path*', '/account/:path*'].map(source => ({
+      ...['/sign-in/:path*', '/account/:path*', '/trmnl/install'].map(source => ({
         source,
         headers: [...denyFraming, { key: 'Referrer-Policy', value: 'no-referrer' }],
       })),
