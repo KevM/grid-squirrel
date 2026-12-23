@@ -217,7 +217,7 @@ extension DashboardCoordinator {
         let siteID = selectedSiteID
         let generation = siteGeneration
         if !afterLocationSave, !(await waitForLocationSync()) { return false }
-        if afterEdit || afterLocationSave { dropEvTrips() }
+        if afterEdit { dropEvTrips() }
         guard await requestCalendarForecast(forceSync: forceSync, bypassCooldown: true),
               canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
         // A dismissed sheet still owes the verified home its status update.

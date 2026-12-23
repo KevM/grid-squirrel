@@ -109,4 +109,40 @@ extension EvCalendarLocationTests {
         #expect(result == .cancelled)
         #expect(coordinator.evLocationSyncRevision == 0)
     }
+
+    @Test("A failed location forecast cannot pair new trips with the previous forecast",
+          arguments: [false, true], [false, true])
+    func failedLocationForecast(force: Bool, cancelled: Bool) async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        api.trips = [EvPlanFixtures.trip("previous")]
+        await coordinator.refreshEvCalendarForecast()
+        await coordinator.refreshEvTripsIfNeeded(force: false)
+        let scope = try #require(coordinator.solarScope)
+        let previous = try #require(coordinator.evPlanStore.snapshot(for: scope))
+        api.trips = [EvPlanFixtures.trip("new")]
+        api.holdForecast = true
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        defer { api.releaseForecast() }
+        try await eventually { api.forecastIsPending }
+        let queued = Task { await coordinator.refreshEvTripsIfNeeded(force: force) }
+        try await staysTrue { api.tripsFetchCount == 1 }
+        api.failure = cancelled ? CancellationError() : URLError(.timedOut)
+        api.holdForecast = false
+        api.releaseForecast()
+        _ = await save.value
+        await queued.value
+        await coordinator.refreshEvTripsIfNeeded(force: true)
+        #expect(api.tripsFetchCount == 1)
+        #expect(!coordinator.evTripsAreKnown)
+        #expect(coordinator.evTrips.isEmpty)
+        #expect(coordinator.evForecastRefreshFailed)
+        #expect(coordinator.loadedEvForecast == nil)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips == previous.trips)
+        api.failure = nil
+        #expect(await coordinator.syncLinkedCalendars())
+        #expect(coordinator.evTrips.map(\.stableKey) == ["new:car-1"])
+        #expect(!coordinator.evForecastRefreshFailed)
+    }
 }
