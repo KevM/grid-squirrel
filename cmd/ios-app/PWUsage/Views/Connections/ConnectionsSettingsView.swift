@@ -50,7 +50,7 @@ struct ConnectionsSettingsView: View {
         .navigationTitle(ConnectionsPresentation.title)
         .inlineNavigationTitle()
         .task { await model.load() }
-        .refreshable { await model.load() }
+        .homeRefreshable { await model.load() }
     }
 
     private var aiAssistantsSection: some View {

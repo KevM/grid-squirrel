@@ -52,13 +52,11 @@ struct TariffSheet: View {
         if let timeline {
             timelineScrollView(timeline)
         } else if let loadError {
-            EmptyStateScreen(
-                symbol: "exclamationmark.triangle",
-                title: "Couldn't load rate plans",
-                message: loadError,
-                actionTitle: "Try Again"
+            HomeRetryScreen(
+                symbol: "exclamationmark.triangle", title: "Couldn't load rate plans",
+                message: loadError, actionTitle: "Try Again"
             ) {
-                Task { await performLoad(showSpinner: true) }
+                await performLoad(showSpinner: true)
             }
         } else {
             ProgressView("Loading rate plans...")
@@ -99,7 +97,7 @@ struct TariffSheet: View {
                 .frame(maxWidth: .infinity)
             }
             .background { SectionTheme.bill.screenBackground }
-            .refreshable { await performLoad(showSpinner: false) }
+            .homeRefreshable { await performLoad(showSpinner: false) }
         }
     }
 
