@@ -328,8 +328,8 @@ async function handleGET(request: Request) {
             isFresh(latestSeriesSoc.timestamp)
         ) ? latestSeriesSoc.value : null;
 
-        if (latestLiveStatus) {
-            if (!isSocStale && typeof latestLiveStatus.percentage_charged === 'number') {
+        if (latestLiveStatus && !isSocStale) {
+            if (typeof latestLiveStatus.percentage_charged === 'number') {
                 batterySoc = latestLiveStatus.percentage_charged;
             }
             const power = latestLiveStatus.battery_power || 0;

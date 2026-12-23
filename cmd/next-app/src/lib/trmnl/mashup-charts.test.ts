@@ -38,6 +38,48 @@ describe.each([
             }
         });
 
+    it('uses a single home sparkline in quadrants and three measured kW series in halves', () => {
+        const html = render({ ...ctx, componentConfig: { ...DEFAULT_TRMNL_COMPONENT_CONFIG, showBatterySoc: false } });
+        expect(html).toContain('Home today');
+        if (pane === 'quadrant') {
+            expect(html.match(/<path d="M/g)).toHaveLength(1);
+            expect(html).not.toMatch(/Solar|Battery|<text|<line/);
+            const changed = ctx.seriesData?.map(row => ({ ...row, solar_power: 0, battery_power: 0 }));
+            expect(render({ ...ctx, seriesData: changed, componentConfig: {
+                ...DEFAULT_TRMNL_COMPONENT_CONFIG, showBatterySoc: false,
+            } })).toBe(html);
+        } else {
+            expect(html.match(/<path d="M/g)).toHaveLength(3);
+            for (const label of ['Solar', 'Home', 'Battery', 'kW']) expect(html).toContain(label + '</span>');
+            // 200 Wh and -100 Wh in five minutes span 2.4 kW to -1.2 kW.
+            expect(html).toContain('>3</text>');
+            expect(html).toContain('>-2</text>');
+        }
+    });
+
+    it('places paired charts along the long axis of each half', () => {
+        const html = render(ctx);
+        const direction = pane === 'horizontal' ? 'row' : 'col';
+        expect(html).toMatch(new RegExp('<div class="flex flex--' + direction + ' [^>]+>\\s*<div data-chart="energy"'));
+    });
+
+    it('uses a summary when only battery glyphs are selected', () => {
+        const html = render({ ...ctx, componentConfig: {
+            ...DEFAULT_TRMNL_COMPONENT_CONFIG, showEnergyChart: false, batterySocMode: 'glyph',
+        } });
+        expect(html).not.toContain('data-chart');
+        expect(html).toContain(ctx.displayCost);
+    });
+
+    it('distinguishes absent history from missing battery samples', () => {
+        expect(render({ ...ctx, seriesData: [] }).match(/No history yet/g)).toHaveLength(2);
+        const html = render({ ...ctx, seriesData: ctx.seriesData?.map(row => ({ ...row, battery_soc: null })) });
+        const [energy, battery] = html.split('data-chart="battery"');
+        expect(energy).toContain('<path d="M');
+        expect(battery).toContain('No history yet');
+        expect(battery).not.toContain('<path');
+    });
+
     it('keeps unknown charge and reconnect warnings even with historical samples', () => {
         const html = render({ ...ctx, batterySoc: null, connectionMessage: 'Reconnect Tesla' });
         expect(html).toContain('Reconnect Tesla');

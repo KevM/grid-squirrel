@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CHARGING_ICON, DISCHARGING_ICON } from '@/lib/trmnl/icons';
+
 const mocks = vi.hoisted(() => {
     return {
         logEvent: vi.fn(),
@@ -118,6 +120,26 @@ describe('/api/trmnl/markup', () => {
         expect(response.headers.get('X-SOC-Age-Minutes')).toMatch(/^stale:/);
     });
 
+    it.each([
+        [-500, CHARGING_ICON],
+        [500, DISCHARGING_ICON],
+    ] as const)('only shows battery direction for fresh power (%i W)', async (battery_power, icon) => {
+        const url = new URL('https://pwusage.test/api/trmnl/markup?site_id=site-1');
+        url.searchParams.set('component_config', JSON.stringify({ showEnergyChart: false, showBatterySoc: false }));
+        for (const offset of [-3600000, undefined, 3600000, -1000]) {
+            const timestamp = offset === undefined ? undefined : new Date(Date.now() + offset).toISOString();
+            mocks.getSite.mockResolvedValue({
+                id: 'site-1', name: 'Home', timezone: 'UTC', tariffs: [],
+                last_live_refresh_at: Date.now(), live_status_cache: { percentage_charged: 87, battery_power, timestamp },
+            });
+            const body = await (await GET(new Request(url))).json();
+            for (const pane of [body.markup_half_horizontal, body.markup_half_vertical, body.markup_quadrant]) {
+                expect(pane).not.toContain('data-chart=');
+                expect(pane.includes(icon)).toBe(offset === -1000);
+            }
+        }
+    });
+
     it('returns DB markup on a cache miss without awaiting Tesla', async () => {
         mocks.getSite.mockResolvedValue({ id: 'site-1', name: 'Home', timezone: 'UTC', tariffs: [], refresh_token: 'r' });
         mocks.refreshLive.mockImplementation(() => new Promise(() => {}));
@@ -177,6 +199,10 @@ describe('/api/trmnl/markup', () => {
             expect(body.markup).toContain('>6pm</text>');
             expect(body.markup).toContain('>5</text>'); // Today's peak sets the scale, not tomorrow's.
             expect(body.markup).toContain('Forecast by Open-Meteo.');
+            for (const pane of [body.markup_half_horizontal, body.markup_half_vertical, body.markup_quadrant]) {
+                expect(pane).not.toContain('data-series="solar-forecast"');
+                expect(pane).not.toContain('Forecast by Open-Meteo.');
+            }
             if (mode === 'site preview') expect(body.document).toContain(body.markup);
         } finally {
             vi.useRealTimers();
@@ -193,11 +219,13 @@ describe('/api/trmnl/markup', () => {
 
     it('still returns the measured chart when the forecast lookup fails', async () => {
         mocks.getSolarForecast.mockRejectedValueOnce(new Error('Cache read failed'));
+        const now = Date.now();
         mocks.getRawEnergyData.mockResolvedValueOnce([60, 55].map((minutesAgo) => ({
-            timestamp: new Date(Date.now() - minutesAgo * 60_000),
+            timestamp: new Date(now - minutesAgo * 60_000),
             load_power: 100,
             solar_power: 100,
             battery_power: 0,
+            battery_soc: minutesAgo,
         })));
         const response = await GET(new Request('http://localhost/api/trmnl/markup?site_id=site-1'));
         expect(response.status).toBe(200);
@@ -205,7 +233,9 @@ describe('/api/trmnl/markup', () => {
         for (const pane of [markup_half_horizontal, markup_half_vertical, markup_quadrant]) {
             expect(pane).toContain('data-chart="energy"');
             expect(pane).toContain('data-chart="battery"');
-            expect(pane).toContain('<path');
+            const [energy, battery] = pane.split('data-chart="battery"');
+            expect(energy).toContain('<path d="M');
+            expect(battery).toContain('<path d="M');
         }
         expect(markup).toContain('>Solar</span>');
         expect(markup).not.toContain('data-series="solar-forecast"');
@@ -392,6 +422,10 @@ describe('/api/trmnl/markup', () => {
             expect(body.markup_half_vertical).toContain('class="view view--half_vertical"');
             expect(body.markup_half_horizontal).toContain('class="view view--half_horizontal"');
             expect(body.markup_quadrant).toContain('class="view view--quadrant"');
+            expect(body.markup).toContain('layout--col');
+            expect(body.markup_half_vertical).toContain('layout--col');
+            expect(body.markup_half_horizontal).toContain('layout--row');
+            expect(body.markup_quadrant).toContain('layout--row');
             expect(body.markup).toContain('<span class="title title--small">Confirm your email</span>');
             expect(body.markup).toContain('<span class="label">Scan to confirm</span>');
             expect(body.markup).not.toContain('Oakridge');
