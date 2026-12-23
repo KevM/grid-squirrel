@@ -159,6 +159,18 @@ describe('POST /api/trmnl/webhook', () => {
         expect(data.error).toContain('Invalid opaque token');
     });
 
+    it('rejects a signed plugin ID outside the database range before lookup', async () => {
+        mocks.verifyTrmnlToken.mockResolvedValueOnce({ sub: 'dev-1', plugin_setting_id: 2147483648 });
+        const res = await POST(new Request('http://localhost/api/trmnl/webhook', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer jwt.header.payload' },
+            body: JSON.stringify({ user: { uuid: 'dev-1' } })
+        }));
+        expect(res.status).toBe(403);
+        expect(mocks.getInstallationByUuid).not.toHaveBeenCalled();
+        expect(mocks.getInstallationByPendingPluginId).not.toHaveBeenCalled();
+    });
+
     it('rejects plugin setting mismatch between token and body', async () => {
         mocks.verifyTrmnlToken.mockImplementationOnce(async (_token: string, uuid: string) => ({
             sub: uuid,

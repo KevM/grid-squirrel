@@ -13,6 +13,8 @@ import { verifyTrmnlToken, VerifiedTrmnlTokenPayload, safeTimingSafeEqual } from
 import type { TrmnlInstallation } from '@/lib/db';
 import { LOOSE_PENDING_MAX_AGE_MS, type LoosePendingClaim } from '@/lib/trmnl-installation-repo';
 
+// plugin_setting_id is a PostgreSQL INTEGER. Reject overflow before any UUID-dependent lookup.
+const MAX_PLUGIN_ID = 2_147_483_647;
 
 function ambiguousPending() {
     logEvent('warn', 'trmnl.webhook.ambiguous');
@@ -25,7 +27,9 @@ export async function POST(request: Request) {
         const body = await request.json();
         const { user } = body;
 
-        if (typeof user?.uuid !== 'string' || !user.uuid.trim()) {
+        const bodyPluginId = coercePositiveInt(user?.plugin_setting_id);
+        if (typeof user?.uuid !== 'string' || !user.uuid.trim() ||
+            (bodyPluginId !== null && bodyPluginId > MAX_PLUGIN_ID)) {
             logEvent('warn', 'trmnl.webhook.invalid-payload');
             return NextResponse.json({ error: 'Invalid webhook payload' }, { status: 400 });
         }
@@ -56,8 +60,6 @@ export async function POST(request: Request) {
             }
         } else {
             // Opaque token: We MUST verify it against a stored access_token in the DB.
-            const bodyPluginIdForLookup = coercePositiveInt(user.plugin_setting_id);
-
             // 1. Check existing installation by uuid
             const existingByUuid = await service.getInstallationByUuid(user.uuid, { includeTokens: true });
             if (existingByUuid) {
@@ -70,8 +72,8 @@ export async function POST(request: Request) {
             }
 
             // 2. Check pending by plugin_setting_id
-            if (!matchedInstallation && bodyPluginIdForLookup !== null) {
-                const pending = await service.getInstallationByPendingPluginId(bodyPluginIdForLookup, token);
+            if (!matchedInstallation && bodyPluginId !== null) {
+                const pending = await service.getInstallationByPendingPluginId(bodyPluginId, token);
                 if (pending === 'ambiguous') return ambiguousPending();
                 if (pending) {
                     if (pending === 'mismatch' || !safeTimingSafeEqual(token, pending.access_token)) {
@@ -111,9 +113,8 @@ export async function POST(request: Request) {
         // Verify that the token corresponds to the requested plugin_setting_id
         const tokenPluginId = coercePositiveInt(payload.plugin_setting_id)
             ?? coercePositiveInt(payload.user?.plugin_setting_id);
-        const bodyPluginId = coercePositiveInt(user.plugin_setting_id);
 
-        if (!tokenPluginId) {
+        if (!tokenPluginId || tokenPluginId > MAX_PLUGIN_ID) {
             logEvent('warn', 'trmnl.webhook.missing-plugin');
             return NextResponse.json({ error: 'Forbidden: Token missing plugin_setting_id' }, { status: 403 });
         }

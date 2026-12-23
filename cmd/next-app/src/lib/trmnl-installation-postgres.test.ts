@@ -133,6 +133,34 @@ describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
         await send('shared');
     });
 
+    it('links the largest PostgreSQL integer plugin ID', async () => {
+        const pluginId = 2_147_483_647;
+        await repo.create('home', null, pluginId, {}, 'shared', 'installer', { pluginSettingIdVerified: true });
+        const response = await webhook(new Request('https://example.test/api/trmnl/webhook', {
+            method: 'POST', headers: { Authorization: 'Bearer shared' },
+            body: JSON.stringify({ user: { uuid: 'display', plugin_setting_id: String(pluginId) } }),
+        }));
+        expect(response.status).toBe(200);
+        expect((await repo.findByUuid('display'))?.plugin_setting_id).toBe(pluginId);
+    });
+
+    it.each([2147483648, '2147483648'])('rejects oversized plugin ID %s before looking up either UUID', async pluginId => {
+        await repo.create('home', 'display', 42, {}, 'stored', 'installer', { allowedExistingSiteIds: ['home'] });
+        const before = await pool.query('SELECT * FROM "TrmnlInstallation"');
+        query.mockClear();
+        const send = (uuid: string) => webhook(new Request('https://example.test/api/trmnl/webhook', {
+            method: 'POST', headers: { Authorization: 'Bearer unmatched' },
+            body: JSON.stringify({ user: { uuid, plugin_setting_id: pluginId } }),
+        }));
+        const linked = await send('display');
+        const missing = await send('missing');
+        expect(missing.status).toBe(linked.status);
+        expect(await missing.json()).toEqual(await linked.json());
+        expect(linked.status).toBe(400);
+        expect(query).not.toHaveBeenCalled();
+        expect((await pool.query('SELECT * FROM "TrmnlInstallation"')).rows).toEqual(before.rows);
+    });
+
     it.each(['display', null])('gives the same webhook denial for missing and unreadable installations (uuid %s)', async uuid => {
         const missing = await confirm();
         await pool.query(`INSERT INTO "TrmnlInstallation" (uuid, site_id, access_token)
