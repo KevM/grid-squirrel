@@ -79,6 +79,15 @@ export class TrmnlInstallationRepo {
         return decode(rows[0] as TrmnlInstallation | undefined);
     }
 
+    // Management uses the web session. A broken device credential must not reveal a link.
+    async findSettingsByUuid(uuid: string) {
+        const { rows } = await pool.query<Pick<TrmnlInstallation, 'site_id' | 'installed_by_user_id' | 'plugin_setting_id' | 'json'>>(`
+            SELECT site_id, installed_by_user_id, plugin_setting_id, json
+            FROM "TrmnlInstallation" WHERE uuid = $1
+        `, [uuid]);
+        return rows.at(0);
+    }
+
     async findByUuid(uuid: string): Promise<TrmnlInstallation | undefined> {
         const { rows } = await pool.query('SELECT * FROM "TrmnlInstallation" WHERE uuid = $1', [uuid]);
         return decode(rows[0] as TrmnlInstallation | undefined);

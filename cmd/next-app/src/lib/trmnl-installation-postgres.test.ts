@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { Pool } from 'pg';
 import { createActivityTestDatabase, safeActivityTestSocket } from './battery-hold-activity-test-db';
 import { TrmnlInstallationRepo, TrmnlPluginConflictError } from './trmnl-installation-repo';
-import { GET as manage } from '@/app/api/trmnl/manage/route';
+import { GET as manage, POST as saveSettings } from '@/app/api/trmnl/manage/route';
 import { POST as webhook } from '@/app/api/trmnl/webhook/route';
 import { loadManageInitialData } from './trmnl-manage-client';
 
@@ -208,6 +208,25 @@ describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
         expect(await repo.create(home, null, null, {}, 'shared', user)).not.toBe(id);
         expect((await confirm()).status).toBe(409);
         expect(await repo.findByUuid('display')).toBeUndefined();
+    });
+
+    it.each(['GET', 'POST'])('keeps %s settings independent of unreadable credentials', async method => {
+        await pool.query(`INSERT INTO "TrmnlInstallation" (uuid, site_id, installed_by_user_id, access_token)
+            VALUES ('display', 'home', 'other', 'enc:v1:missing:invalid:invalid')`);
+        await expect(repo.findByUuid('display')).rejects.toThrow();
+
+        const request = (uuid: string) => method === 'GET'
+            ? manage(new Request(`https://example.test/api/trmnl/manage?uuid=${uuid}`))
+            : saveSettings(new Request('https://example.test/api/trmnl/manage', {
+                method: 'POST', body: JSON.stringify({ uuid, site_id: 'home', component_screens: ['solar_overview'] }),
+            }));
+        const missing = await request('missing');
+        const denied = await request('display');
+        expect(missing.status).toBe(403);
+        expect(denied.status).toBe(missing.status);
+        expect(await denied.json()).toEqual(await missing.json());
+        await pool.query(`UPDATE "TrmnlInstallation" SET installed_by_user_id = 'installer' WHERE uuid = 'display'`);
+        expect((await request('display')).status).toBe(200);
     });
 
     it('recovers Configure when TRMNL confirms the matching pending installation after the first read', async () => {

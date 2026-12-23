@@ -1,7 +1,6 @@
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 
 import { NextResponse } from 'next/server';
-import { TrmnlService } from '@/lib/trmnl-service';
 import { TrmnlInstallationRepo } from '@/lib/trmnl-installation-repo';
 import { getCurrentUser, getAuthorizedSiteIds } from '@/lib/auth-checks';
 import {
@@ -24,11 +23,9 @@ export const GET = observeRoute('/api/trmnl/manage', async (request: Request) =>
         return NextResponse.json({ error: 'Missing UUID' }, { status: 400 });
     }
 
-    const service = new TrmnlService();
-    const installation = await service.getInstallationByUuid(uuid);
-
     const viewer = await getCurrentUser();
     if (!viewer) return NextResponse.json({ error: 'Sign in required' }, { status: 401 });
+    const installation = await new TrmnlInstallationRepo().findSettingsByUuid(uuid);
     if (installation?.installed_by_user_id !== viewer.id) {
         logEvent('info', 'trmnl.manage.unavailable', { reason: installation ? 'different-installer' : 'uuid-not-linked' });
         return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
@@ -70,7 +67,8 @@ export const POST = observeRoute('/api/trmnl/manage', async (request: Request) =
         const viewer = await getCurrentUser();
         if (!viewer) return rejectSave(401, 'sign-in-required', 'Sign in required');
 
-        const existingInstallation = await new TrmnlService().getInstallationByUuid(uuid);
+        const installationRepo = new TrmnlInstallationRepo();
+        const existingInstallation = await installationRepo.findSettingsByUuid(uuid);
         // Only operators should be able to distinguish missing links from access denials.
         if (!existingInstallation) return rejectSave(403, 'uuid-not-linked', 'Unauthorized');
         if (existingInstallation.installed_by_user_id !== viewer.id) {
@@ -84,7 +82,6 @@ export const POST = observeRoute('/api/trmnl/manage', async (request: Request) =
             existingInstallation?.json ?? null,
             componentScreens
         );
-        const installationRepo = new TrmnlInstallationRepo();
         const savedId = await installationRepo.upsertSettings(uuid, site_id, mergedJson, viewer.id);
 
         if (!savedId) {

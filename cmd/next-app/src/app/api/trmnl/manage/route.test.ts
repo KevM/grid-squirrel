@@ -14,15 +14,13 @@ vi.mock('@/lib/auth-checks', () => ({
     getCurrentUser: async () => state.viewer ? { id: state.viewer } : null,
     getAuthorizedSiteIds: async () => state.homes,
 }));
-vi.mock('@/lib/trmnl-service', () => ({
-    TrmnlService: class {
-        async getInstallationByUuid() {
+vi.mock('@/lib/trmnl-installation-repo', () => ({
+    TrmnlInstallationRepo: class {
+        upsertSettings = state.save;
+        async findSettingsByUuid() {
             return state.installed ? { site_id: 'home', installed_by_user_id: 'owner', plugin_setting_id: 42 } : undefined;
         }
     },
-}));
-vi.mock('@/lib/trmnl-installation-repo', () => ({
-    TrmnlInstallationRepo: class { upsertSettings = state.save; },
 }));
 
 const read = () => GET(new Request('https://example.test/manage?uuid=device'));
