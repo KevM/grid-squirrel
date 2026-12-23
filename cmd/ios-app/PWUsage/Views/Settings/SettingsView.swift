@@ -6,6 +6,7 @@ import SwiftUI
 /// It has no stack of its own; the tab's `NavigationStack` hosts the pushes.
 struct SettingsView: View {
     let site: MobileSite
+    let apiOrigin: URL?
     @ObservedObject var coordinator: DashboardCoordinator
     let onChooseSite: () -> Void
     let onSignOut: () -> Void
@@ -184,7 +185,7 @@ struct SettingsView: View {
                 EvCalendarSettingsView(coordinator: coordinator, siteID: site.id)
                     .id(site.id)
             case .about:
-                AboutSheet()
+                AboutSheet(apiOrigin: apiOrigin)
             }
         }
     }
@@ -230,6 +231,7 @@ enum SettingsDestination: Hashable {
         NavigationStack {
             SettingsView(
                 site: MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility"),
+                apiOrigin: AppConfiguration.debugFallbackAPIOrigin,
                 coordinator: DashboardCoordinator(siteID: "preview-home",
                                                   api: DashboardPreviewAPI(mode: .normal),
                                                   timerInterval: nil),
