@@ -137,15 +137,8 @@ private struct EvCalendarSettingsContent: View {
             }
             if coordinator.isUpdatingTrips { TripUpdateStatus() }
             calendarsContent
-            if let shared = model.shared, !shared.members.isEmpty {
-                Section("Other members") {
-                    ForEach(Array(shared.members.enumerated()), id: \.offset) { _, member in
-                        Text(member)
-                    }
-                    ForEach(shared.integrations, id: \.self) { integration in
-                        Label(integration, systemImage: "link")
-                    }
-                }
+            if let integrations = model.householdIntegrations {
+                householdSection(integrations)
             }
             if !model.subscriptions.isEmpty {
                 if coordinator.evForecastRefreshFailed, model.errorMessage == nil {
@@ -189,6 +182,29 @@ private struct EvCalendarSettingsContent: View {
         }
     }
 
+    private func householdSection(_ integrations: [String]) -> some View {
+        Section("Household Calendars") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Smart Shift can use trips from household calendars to suggest when to charge a shared car.")
+                Text("Other members can see the departure time, vehicle and estimated energy needed for upcoming "
+                    + "trips. Appointment details stay private. Only the person who linked a calendar can manage it.")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.subheadline)
+            .padding(.vertical, 4)
+
+            if !integrations.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Connected by other members").font(.subheadline.weight(.medium))
+                    Text(verbatim: integrations.formatted(.list(type: .and)))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
     @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             if !model.subscriptions.isEmpty {
@@ -199,10 +215,9 @@ private struct EvCalendarSettingsContent: View {
                         .disabled(!model.canSync)
                 }
             }
-            Button { isAddPresented = true } label: {
-                Image(systemName: "plus")
+            if !model.showsEmptyState {
+                Button("Add Calendar", systemImage: "plus") { isAddPresented = true }
             }
-            .accessibilityLabel("Add Calendar")
         }
     }
 
@@ -218,11 +233,11 @@ private struct EvCalendarSettingsContent: View {
                 .font(.footnote)
                 .foregroundStyle(.red)
         case .loaded where model.subscriptions.isEmpty:
-            Section {
+            Section("Your Calendars") {
                 EvCalendarEmptyStateCard { isAddPresented = true }
             }
         case .loaded:
-            Section("Linked Calendars") {
+            Section("Your Calendars") {
                 if model.needsHomeLocation() {
                     CalendarHomeLocationButton(model: model, isPresented: $isHomeLocationPresented)
                 }
