@@ -882,6 +882,16 @@ export function planVehicleCharges(params: {
     const rollForward = (
         sessions: PlannedChargeSessionDTO[], added: number, banks: Map<string, number>, earliest: number,
     ): VehicleChargePlanDTO => {
+        // Count only fully priced time toward a later charge. Adjacent rates
+        // can share one session, but a gap must carry its energy back to earlier hours.
+        const unavailable = [...awayIntervals];
+        let cursor = nowSec;
+        for (const segment of timeline) {
+            if (segment.start > cursor) unavailable.push({ startSec: cursor, endSec: segment.start });
+            cursor = Math.max(cursor, segment.end);
+        }
+        if (cursor < horizonEndSec) unavailable.push({ startSec: cursor, endSec: horizonEndSec });
+
         let needsChargingStop = false;
         let previous = -1;
         while (true) {
@@ -901,7 +911,7 @@ export function planVehicleCharges(params: {
             const deadlineSec = block.firstDepartureSec;
             const fit = (amount: number) => {
                 const start = earliestStartWithHeadroomSec(demands, earliest, available, amount, ceiling);
-                const gap = maxContiguousHomeDurationSec(start, deadlineSec, awayIntervals);
+                const gap = maxContiguousHomeDurationSec(start, deadlineSec, unavailable);
                 const room = Math.max(0, ceiling - batteryAtTime(demands, available, start));
                 const wall = Math.min(room / driving.chargingEfficiency, maxWallForHomeDuration(gap));
                 return { start, wall };
@@ -924,7 +934,7 @@ export function planVehicleCharges(params: {
                     for (const day of earlierDays) boundaries.add(day.firstDepartureSec);
                 }
                 for (const event of events) boundaries.add(event.atSec);
-                for (const away of awayIntervals) {
+                for (const away of unavailable) {
                     boundaries.add(away.startSec);
                     boundaries.add(away.endSec);
                 }
@@ -934,7 +944,7 @@ export function planVehicleCharges(params: {
                 for (let i = times.length - 1; i > 0 && remaining > 1e-6; i--) {
                     const start = times[i - 1];
                     const end = times[i];
-                    if (overlapsAway(start, end, awayIntervals)) continue;
+                    if (overlapsAway(start, end, unavailable)) continue;
                     // Do not clamp the uncharged projection to zero here. Earlier
                     // sessions still have to supply intervening driving energy.
                     const used = events.reduce((sum, ev) => ev.atSec <= start ? sum + ev.batteryKwh : sum, 0);
@@ -961,7 +971,7 @@ export function planVehicleCharges(params: {
                     const result = findBestWindow({
                         earliestStartSec: window.start, deadlineSec: window.end, wallKwh: window.wallKwh,
                         powerKw, timeline, initialBanks: balance, ratesByKey,
-                        billingCycleEndSec: params.billingCycleEndSec, awayIntervals,
+                        billingCycleEndSec: params.billingCycleEndSec, awayIntervals: unavailable,
                     });
                     if (!result) continue;
                     const atStart = batteryAtTime(demands, currentBatteryKwh + prior, result.best.startSec);
