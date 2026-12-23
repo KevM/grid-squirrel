@@ -177,7 +177,7 @@ function summarizeBillImpact(vehicles: readonly VehicleChargePlanDTO[], currency
     let hasPlannedCharges = false;
 
     for (const vehicle of vehicles) {
-        for (const charge of [vehicle.charge1, vehicle.charge2]) {
+        for (const charge of [vehicle.charge1, vehicle.charge2, ...vehicle.additionalCharges ?? []]) {
             if (!charge) continue;
             hasPlannedCharges = true;
             totalPlannedWallKwh += charge.wallKwh;

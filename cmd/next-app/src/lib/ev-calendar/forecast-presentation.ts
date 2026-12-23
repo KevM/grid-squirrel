@@ -51,6 +51,9 @@ export function formatCharge1Summary(
 ): string {
     const kwh = Math.round(charge.wallKwh);
     const when = formatWhenInZone(charge.startAt, nowIso, timeZone);
+    if (charge.needsChargingStop) {
+        return `Plug in ${when} to charge to ${charge.toSocPct}%. Plan a charging stop along the way.`;
+    }
     const throughDay = formatDayShort(charge.coveredThroughDate);
     const base = `Charge about ${kwh} kWh ${when} (${charge.periodName}) to cover through ${throughDay}`;
     if (charge.estimatedSavings >= 0.25) {
@@ -66,6 +69,9 @@ export function formatCharge2Summary(
 ): string {
     const kwh = Math.round(charge.wallKwh);
     const when = formatWhenInZone(charge.startAt, nowIso, timeZone);
+    if (charge.needsChargingStop) {
+        return `Plug in ${when} to charge to ${charge.toSocPct}%. Plan a charging stop along the way.`;
+    }
     const throughDay = formatDayShort(charge.coveredThroughDate);
     return `Next charge planned ${when} (about ${kwh} kWh, ${charge.periodName}) to cover through ${throughDay}`;
 }

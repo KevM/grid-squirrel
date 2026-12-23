@@ -16,7 +16,14 @@ public struct EvBatteryProjection: Sendable {
     public let current: Double
     public let floor: Double
     public let days: [Day]
-    public let windows: [DateInterval]
+    public struct Window: Sendable {
+        public let interval: DateInterval
+        public let target: Double
+        let wallKwh: Double
+    }
+
+    public let windows: [Window]
+    public let needsChargingStop: Bool
     public let timeZone: TimeZone
 
     public init?(plan: EvVehicleChargePlan, efficiency: Double, now: Date, timeZoneID: String) {
@@ -28,15 +35,14 @@ public struct EvBatteryProjection: Sendable {
         let today = calendar.startOfDay(for: now)
         let key = Date.ISO8601FormatStyle(timeZone: zone).year().month().day()
         guard let end = calendar.date(byAdding: .day, value: 7, to: today) else { return nil }
-        var sessions: [DateInterval] = []
-        var charges: [Double] = []
-        for session in [plan.charge1, plan.charge2].compactMap(\.self) {
+        var sessions: [Window] = []
+        for session in plan.sessions {
             guard let start = EvChargeNotificationPlanner.parseISO(session.startAt),
                   let finish = EvChargeNotificationPlanner.parseISO(session.endAt),
                   finish > start, finish > now, session.wallKwh >= 0 else { return nil }
             if start < end {
-                sessions.append(DateInterval(start: start, end: finish))
-                charges.append(session.wallKwh)
+                sessions.append(Window(interval: DateInterval(start: start, end: finish),
+                                       target: session.toSocPct, wallKwh: session.wallKwh))
             }
         }
         let scale = 100 * efficiency / plan.capacityKwh
@@ -51,19 +57,20 @@ public struct EvBatteryProjection: Sendable {
                   let tomorrow = calendar.date(byAdding: .day, value: offset + 1, to: today) else { return nil }
             let dayKey = key.format(date)
             driving += plan.dailyTotals.first { $0.date == dayKey }?.totalWallKwh ?? 0
-            let added = zip(sessions, charges).reduce(0.0) { total, pair in
-                let elapsed = tomorrow.timeIntervalSince(pair.0.start)
-                return total + pair.1 * min(1, max(0, elapsed / pair.0.duration))
+            let added = sessions.reduce(0.0) { total, window in
+                let elapsed = tomorrow.timeIntervalSince(window.interval.start)
+                return total + window.wallKwh * min(1, max(0, elapsed / window.interval.duration))
             }
             let baseline = initial - driving * scale
             result.append(Day(date: date, planned: min(100, max(0, baseline + added * scale)),
                               withoutCharging: max(0, baseline),
-                              charging: sessions.contains { $0.start < tomorrow && $0.end > date }))
+                              charging: sessions.contains { $0.interval.start < tomorrow && $0.interval.end > date }))
         }
         current = initial
         floor = plan.comfortFloorPct
         days = result
         windows = sessions
+        needsChargingStop = plan.needsChargingStop == true || plan.status == "exceeds_capacity"
         timeZone = zone
     }
 }

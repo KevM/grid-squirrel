@@ -69,7 +69,7 @@ struct SmartShiftBatteryCard: View {
                 }
                 if let projection {
                     SmartShiftBatteryChart(projection: projection)
-                    Text("Charge target: \(Int(level.target.rounded()))%")
+                    Text("Usual charge target: \(Int(level.target.rounded()))%")
                         .font(.subheadline).foregroundStyle(.secondary)
                 } else {
                     bar

@@ -59,15 +59,13 @@ export function BillPlannedEvCallout({ siteId, forecast }: BillPlannedEvCalloutP
                                     )}
                                 </span>
                             ) : null}
-                            {vehicle.charge2 ? (
-                                <span className="block text-slate-500 dark:text-slate-400">
+                            {[vehicle.charge2, ...vehicle.additionalCharges ?? []].map(charge => charge && (
+                                <span key={charge.startAt} className="block text-slate-500 dark:text-slate-400">
                                     {vehicle.vehicleName} · {formatCharge2Summary(
-                                        vehicle.charge2,
-                                        forecast.generatedAt,
-                                        forecast.timeZone,
+                                        charge, forecast.generatedAt, forecast.timeZone,
                                     )}
                                 </span>
-                            ) : null}
+                            ))}
                         </li>
                     ))}
                 </ul>

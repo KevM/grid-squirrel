@@ -16,9 +16,10 @@ struct SmartShiftBatteryChart: View {
             chart
             Label("Minimum \(floor)%", systemImage: "minus")
                 .foregroundStyle(Color.primary)
-            ForEach(projection.windows, id: \.start) { window in
+            ForEach(projection.windows, id: \.interval.start) { window in
                 Label {
-                    Text(window.start ..< window.end, format: .interval.weekday().hour().minute())
+                    let range = window.interval.start ..< window.interval.end
+                    Text("\(windowStyle.format(range)) · to \(Int(window.target.rounded()))%")
                 } icon: {
                     Image(systemName: "bolt.fill").foregroundStyle(.green)
                 }
@@ -35,8 +36,22 @@ struct SmartShiftBatteryChart: View {
         .environment(\.timeZone, projection.timeZone)
     }
 
+    private var windowStyle: Date.IntervalFormatStyle {
+        var style = Date.IntervalFormatStyle().weekday().hour().minute()
+        style.timeZone = projection.timeZone
+        return style
+    }
+
+    // Past depletion, further driving depends on an unplanned charge. Leave that part of the chart blank.
+    private func lastIndex(_ level: KeyPath<EvBatteryProjection.Day, Double>) -> Int {
+        guard let depleted = projection.days.firstIndex(where: { $0[keyPath: level] <= 0 }) else {
+            return projection.days.count
+        }
+        return depleted + 1
+    }
+
     private var selectedIndex: Int? {
-        selection.map { min(projection.days.count, max(0, Int($0.rounded()))) }
+        selection.map { min(lastIndex(\.planned), max(0, Int($0.rounded()))) }
     }
 
     private var chartTitle: String {
@@ -44,11 +59,14 @@ struct SmartShiftBatteryChart: View {
         let day = projection.days[index - 1]
         let value = Int(day.planned.rounded())
         let title = "\(weekday(day.date)) at day’s end · \(value)%"
-        guard compare, hasCharge else { return title }
+        guard compare, hasCharge, index <= lastIndex(\.withoutCharging) else { return title }
         return title + " · \(Int(day.withoutCharging.rounded()))% without charging"
     }
 
     private var explanation: String {
+        if projection.needsChargingStop {
+            return "Even a full charge may leave you below \(floor)%. The chart includes only home charging."
+        }
         if let low = projection.days.first(where: { $0.planned < projection.floor }) {
             return "You may finish \(weekday(low.date)) below \(floor)%. Check your charging plan."
         }
@@ -83,14 +101,16 @@ struct SmartShiftBatteryChart: View {
                         .foregroundStyle(Color.green.opacity(0.14))
                         .accessibilityHidden(true)
                 }
-                if hasCharge && compare {
+                if hasCharge && compare && index <= lastIndex(\.withoutCharging) {
                     line(index, level: day?.withoutCharging ?? projection.current, comparison: true)
                 }
-                line(index, level: level, comparison: false)
-                PointMark(x: .value("Day", Double(index)), y: .value("Battery", level))
-                    .symbolSize(32)
-                    .foregroundStyle(Color.emphasis)
-                    .accessibilityHidden(true)
+                if index <= lastIndex(\.planned) {
+                    line(index, level: level, comparison: false)
+                    PointMark(x: .value("Day", Double(index)), y: .value("Battery", level))
+                        .symbolSize(32)
+                        .foregroundStyle(Color.emphasis)
+                        .accessibilityHidden(true)
+                }
             }
         }
         .chartYScale(domain: 0 ... 100)

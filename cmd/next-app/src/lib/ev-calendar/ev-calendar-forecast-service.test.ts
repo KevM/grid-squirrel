@@ -5,7 +5,7 @@ import { getEvCalendarForecastForSite, type EvCalendarForecastOptions } from './
 
 vi.mock('../db', () => ({ pool: {} }));
 
-function scenario() {
+function scenario(rateEnd = '2026-12-09T04:00:00Z') {
     const now = new Date('2026-12-07T16:00:00Z');
     const syncCalendars = vi.fn().mockResolvedValue({ status: 'ok', subscriptions: [] });
     const pruneFinishedTrips = vi.fn(async () => 0);
@@ -127,7 +127,7 @@ function scenario() {
                             },
                             {
                                 start: '2026-12-08T04:00:00Z',
-                                end: '2026-12-09T04:00:00Z',
+                                end: rateEnd,
                                 periodKey: 'OFF_PEAK',
                                 tariffName: 'Standard',
                                 name: 'Off-Peak',
@@ -222,6 +222,29 @@ describe('getEvCalendarForecastForSite', () => {
         expect(viewer.dailyTotals[1].totalWallKwh).toBe(0);
         expect(viewer.total10DayWallKwh).toBe(owner.total10DayWallKwh);
         expect(JSON.stringify(viewer.charge1) === JSON.stringify(owner.charge1)).toBe(true);
+    });
+
+    it('counts every rolling home charge once for a member without calendars', async () => {
+        const { options, jobs } = scenario('2026-12-18T08:00:00Z');
+        jobs[0].carSettings!.dailyBaselineMiles = 0;
+        const repo = options.deps!.calendarRepo!;
+        const [trip] = await repo.listTripForecasts('site-1');
+        repo.listTripForecasts = async () => ['08', '09', '10', '11'].map((day, index) => ({
+            ...trip, id: index + 1, date: `2026-12-${day}`, estimatedWallKwh: 50,
+            departAt: `2026-12-${day}T16:00:00Z`, startAt: `2026-12-${day}T17:00:00Z`,
+            endAt: `2026-12-${day}T18:00:00Z`,
+        }));
+        options.deps!.viewerRepo = { listSubscriptions: async () => [] };
+        const forecast = (await getEvCalendarForecastForSite('site-1', options))!;
+        const car = forecast.vehicles[0];
+        const sessions = [car.charge1!, car.charge2!, ...(car.additionalCharges ?? [])];
+        expect(sessions).toHaveLength(4);
+        expect(forecast.subscriptions).toEqual([]);
+        expect(forecast.billSummary.totalPlannedWallKwh)
+            .toBeCloseTo(sessions.reduce((sum, charge) => sum + charge.wallKwh, 0), 1);
+        expect(forecast.billSummary.totalEstimatedCost)
+            .toBeCloseTo(sessions.reduce((sum, charge) => sum + charge.estimatedCost, 0), 2);
+        expect(JSON.stringify(forecast)).not.toContain(trip.displayTitle);
     });
 
     it('returns headless-safe forecast with detected charge and no per-trip distances', async () => {

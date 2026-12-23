@@ -37,6 +37,30 @@ struct EvBatteryProjectionTests {
         #expect(chart.days[2].date.timeIntervalSince(chart.days[1].date) == 23 * 3600)
     }
 
+    @Test("A third home charge counts once and keeps the remaining days above the minimum")
+    func laterSessions() throws {
+        let first = try #require(plan().charge1)
+        func session(_ day: String) -> EvPlannedChargeSession {
+            EvPlannedChargeSession(
+                startAt: "2026-03-\(day)T12:00:00Z", endAt: "2026-03-\(day)T14:00:00Z",
+                deadlineAt: "", wallKwh: 20, fromSocPct: 20, toSocPct: 40,
+                periodName: "", estimatedCost: 0, baselineCost: 0, estimatedSavings: 0,
+                usesExportCushion: false, exportCushionKwh: 0, gridKwh: 20, coveredThroughDate: "")
+        }
+        let vehicle = EvVehicleChargePlan(
+            vehicleJobId: "car", vehicleName: "SUV", capacityKwh: 90, targetStateOfCharge: 80,
+            comfortFloorPct: 20, estimatedSoc: plan().estimatedSoc, status: "planned",
+            total10DayWallKwh: 80, coveredDays: 1,
+            dailyTotals: ["08", "09", "10", "11"].map {
+                EvDailyDrivingTotal(date: "2026-03-\($0)", totalWallKwh: 20, tripCount: 1)
+            }, charge1: first, charge2: session("09"), additionalCharges: [session("10")])
+        let decoded = try JSONDecoder().decode(EvVehicleChargePlan.self, from: JSONEncoder().encode(vehicle))
+        let chart = try projection(decoded)
+        #expect(chart.windows.count == 3)
+        #expect(chart.days.map(\.planned) == [50, 40, 40, 40, 20, 20, 20])
+        #expect(chart.days.last?.withoutCharging == 0)
+    }
+
     @Test("Undated demand is reserved once without inventing a departure")
     func reserved() throws {
         let chart = try projection(plan(charging: false, extra: 15))

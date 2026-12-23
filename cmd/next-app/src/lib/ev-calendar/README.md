@@ -1,6 +1,6 @@
 # Calendar-driven EV trips (`src/lib/ev-calendar`)
 
-Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC estimation & pruning, Next-2-Charges planner, MapKit JS presentation helpers, and API routes). Design:
+Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC estimation & pruning, rolling charge planner, MapKit JS presentation helpers, and API routes). Design:
 [`docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md`](../../../../../docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
 
 The [emergency calendar switch](../../../../../docs/operations/incident-response.md#emergency-controls) returns `paused` before new syncs, including forced refreshes. Transient map requests return no stops while paused. Map coordinates live only during the request. Recheck current trips after geocoding.
@@ -81,7 +81,10 @@ injected dependencies:
    finds deadlines `D1` and `D2` before dipping below `comfortFloorPct`, compares a full pre-`D1`
    charge against an urgent split (minimum for `D1` plus a 5% margin before departure, followed by a
    cheaper post-trip top-up to target when the same total energy saves at least `$0.50` and no
-   cheaper pre-`D1` window fits the full charge), detects recent home EV-scale loads
+   cheaper pre-`D1` window fits the full charge), then repeats the home-window search through day 10.
+   Later sessions follow `charge1` and `charge2` in `additionalCharges`. Each uses only the remaining
+   export banks. If a block exceeds usable capacity, price a feasible home top-up, flag the charging
+   stop and stop planning beyond that unknown charge. The service detects recent home EV-scale loads
    for 1-tap confirmation, and produces headless-safe DTOs + Bill Outlook totals (per-charge/day totals
    only; per-trip distances appear only on trip routes paired with MapKit / MapKit JS via transient
    in-memory `map-stops`).

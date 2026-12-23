@@ -21,10 +21,10 @@ struct EvPlanDetails: Equatable {
     let charges: [Charge]
 
     init(plan: EvVehicleChargePlan, timeZoneID: String, currencyCode: String, locale: Locale = .current) {
-        let sessions = [plan.charge1, plan.charge2].compactMap(\.self)
+        let sessions = plan.sessions
         charges = sessions.enumerated().map { index, session in
             let title = sessions.count == 1 ? "Charge" : (index == 0 ? "First charge" : "Next charge")
-            return Charge(id: index, title: title, rows: Self.rows(
+            return Charge(id: index, title: sessions.count > 2 ? "Charge \(index + 1)" : title, rows: Self.rows(
                 for: session, timeZoneID: timeZoneID, currencyCode: currencyCode, locale: locale))
         }
     }

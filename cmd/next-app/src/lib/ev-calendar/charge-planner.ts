@@ -11,7 +11,7 @@ import type { SolarForecastIntervalDTO } from '../solar-forecast-wasm';
 import type { TripForecast } from './ev-calendar-repo';
 import type { VehicleCurrentSoc } from './vehicle-soc-repo';
 
-// Next-2-Charges optimizer for one EV job over a 10-day calendar lookahead.
+// Rolling charge optimizer for one EV job over a 10-day calendar lookahead.
 // Outputs per-charge and per-day totals only (never per-trip distances, addresses, or
 // coordinates) so headless surfaces (Bill Outlook, notifications, TRMNL, MCP) stay compliant
 // with DPLA Attachment 6 §2.4.
@@ -53,6 +53,7 @@ export interface PlannedChargeSessionDTO {
     exportCushionKwh: number;
     gridKwh: number;
     coveredThroughDate: string;
+    needsChargingStop?: boolean;
 }
 
 export type VehicleChargePlanStatus =
@@ -79,6 +80,9 @@ export interface VehicleChargePlanDTO {
     dailyTotals: DailyDrivingTotalDTO[];
     charge1: PlannedChargeSessionDTO | null;
     charge2: PlannedChargeSessionDTO | null;
+    additionalCharges?: PlannedChargeSessionDTO[];
+    /** Even a full home charge cannot preserve the reserve for a driving block. */
+    needsChargingStop?: boolean;
 }
 
 interface ConsumptionEvent {
@@ -469,6 +473,7 @@ function scoreWindow(params: {
     const banks = new Map(params.initialBanks);
     const powerKw = params.wallKwh / (params.durationSec / 3600);
 
+    let pricedSeconds = 0;
     let cost = 0;
     let exportCushionKwh = 0;
     let gridKwh = 0;
@@ -480,6 +485,8 @@ function scoreWindow(params: {
         const overlapEnd = Math.min(seg.end, endSec);
         const overlapSec = overlapEnd - overlapStart;
         if (overlapSec <= 0) continue;
+
+        pricedSeconds += overlapSec;
 
         // Current-cycle export cushions expire at billingCycleEndSec: energy drawn after the
         // boundary is priced at the grid rate and does not consume current-cycle banks.
@@ -505,7 +512,8 @@ function scoreWindow(params: {
         kwhByPeriod.set(seg.name, (kwhByPeriod.get(seg.name) ?? 0) + drawnInCycle + drawnAfterCycle);
     }
 
-    if (kwhByPeriod.size === 0) return null;
+    // A partial tariff window would make missing energy look free.
+    if (pricedSeconds !== params.durationSec) return null;
 
     let dominantPeriod = '';
     let maxKwh = -1;
@@ -713,7 +721,7 @@ function earliestStartWithHeadroomSec(
 }
 
 /**
- * Plans the next 2 charges (or 1 larger pre-charge when cheaper than 2 smaller charges) for
+ * Compares a single top-up with a split, then rolls forward through the remaining demand for
  * a single EV job over the rolling 10-day forecast.
  */
 export function planVehicleCharges(params: {
@@ -874,18 +882,76 @@ export function planVehicleCharges(params: {
     const batteryBeforeD1 = currentBatteryKwh - demands.slice(0, d1Index).reduce((s, d) => s + d.totalBatteryKwh, 0);
     const minNeededForD1Battery = Math.max(0, floorKwh - (batteryBeforeD1 - demands[d1Index].totalBatteryKwh));
     const maxAddToFullBeforeD1 = Math.max(0, settings.capacityKwh - Math.max(0, batteryBeforeD1));
-    if (minNeededForD1Battery > maxAddToFullBeforeD1 + 1e-6) {
+    const maxWallForHomeDuration = (homeSec: number) => (
+        homeSec >= 300 ? Math.floor(((homeSec / 3600) * powerKw) * 10000) / 10000 : 0
+    );
+
+    // Keep unrounded battery energy and the remaining export banks between windows.
+    // A later charge may use only headroom created by driving before its start.
+    const rollForward = (
+        sessions: PlannedChargeSessionDTO[], added: number, banks: Map<string, number>, earliest: number,
+    ): VehicleChargePlanDTO => {
+        let needsChargingStop = false;
+        let previous = -1;
+        while (true) {
+            const available = currentBatteryKwh + added;
+            const index = findFirstDeadline(demands, 0, available, floorKwh);
+            if (index === null || index <= previous) break;
+            previous = index;
+            const block = demands[index];
+            const before = available - demands.slice(0, index).reduce((sum, day) => sum + day.totalBatteryKwh, 0);
+            const headroom = Math.max(0, settings.capacityKwh - before);
+            const required = floorKwh + block.totalBatteryKwh - before;
+            needsChargingStop = required > headroom + 1e-6;
+            if (headroom < 1e-6) break;
+            const minimum = Math.min(required, headroom);
+            const desired = Math.min(headroom, Math.max(minimum, targetKwh - before));
+            const ceiling = Math.min(settings.capacityKwh, Math.max(targetKwh, before + desired));
+            const deadlineSec = block.firstDepartureSec;
+            const fit = (amount: number) => {
+                const start = earliestStartWithHeadroomSec(demands, earliest, available, amount, ceiling);
+                const gap = maxContiguousHomeDurationSec(start, deadlineSec, awayIntervals);
+                const room = Math.max(0, ceiling - batteryAtTime(demands, available, start));
+                const wall = Math.min(room / driving.chargingEfficiency, maxWallForHomeDuration(gap));
+                return { start, wall };
+            };
+            let slot = fit(desired);
+            if (slot.wall * driving.chargingEfficiency < minimum - 1e-6) slot = fit(minimum);
+            const wallKwh = Math.min(desired / driving.chargingEfficiency, slot.wall);
+            if (wallKwh <= 0 || (!needsChargingStop && wallKwh * driving.chargingEfficiency < minimum - 1e-6)) break;
+            const result = findBestWindow({
+                earliestStartSec: slot.start, deadlineSec, wallKwh, powerKw, timeline, initialBanks: banks,
+                ratesByKey, billingCycleEndSec: params.billingCycleEndSec, awayIntervals,
+            });
+            if (!result) break;
+            const atStart = batteryAtTime(demands, available, result.best.startSec);
+            const gain = wallKwh * driving.chargingEfficiency;
+            added += gain;
+            banks = result.best.remainingBanks;
+            earliest = result.best.endSec;
+            const session = buildChargeSessionDTO({
+                result, deadlineSec, wallKwh,
+                fromSocPct: 100 * atStart / settings.capacityKwh,
+                toSocPct: Math.min(100, 100 * (atStart + gain) / settings.capacityKwh),
+                coveredThroughDate: coveredThrough(added),
+            });
+            if (needsChargingStop) session.needsChargingStop = true;
+            sessions.push(session);
+            // An unknown public charge cannot be priced or credited to the home.
+            if (needsChargingStop) break;
+        }
+        commitBanks(banks);
         return {
-            ...basePlan,
-            status: 'exceeds_capacity',
-            mode: null,
-            avoidedChargeNote: null,
-            total10DayWallKwh,
-            coveredDays,
-            dailyTotals,
-            charge1: null,
-            charge2: null,
+            ...basePlan, total10DayWallKwh, coveredDays, dailyTotals,
+            status: sessions.length === 0 ? 'exceeds_capacity' : 'planned',
+            mode: sessions.length > 1 ? 'two_charges' : sessions.length ? 'single_big_charge' : null,
+            avoidedChargeNote: null, charge1: sessions[0] ?? null, charge2: sessions[1] ?? null,
+            ...(sessions.length > 2 ? { additionalCharges: sessions.slice(2) } : {}),
+            ...(needsChargingStop ? { needsChargingStop } : {}),
         };
+    };
+    if (minNeededForD1Battery > maxAddToFullBeforeD1 + 1e-6) {
+        return rollForward([], 0, initialBanks, nowSec);
     }
     // Size Charge 1 against the battery level approaching D1 (not a tiny same-day top-up when
     // D1 is days away), so the planner waits until the car actually has meaningful headroom
@@ -907,9 +973,6 @@ export function planVehicleCharges(params: {
         currentBatteryKwh,
         bigAddBatteryKwh,
         charge1HeadroomCeiling,
-    );
-    const maxWallForHomeDuration = (homeSec: number) => (
-        homeSec >= 300 ? Math.floor(((homeSec / 3600) * powerKw) * 10000) / 10000 : 0
     );
     let maxFeasibleWallKwhBeforeD1 = maxWallForHomeDuration(
         maxContiguousHomeDurationSec(charge1EarliestSec, d1DeadlineSec, awayIntervals),
@@ -1311,16 +1374,8 @@ export function planVehicleCharges(params: {
         const toSoc2 = Math.min(100, fromSoc2 + (bestSplit.small2BatteryKwh / settings.capacityKwh) * 100);
         const charge1CoveredThrough = coveredThrough(bestSplit.small1BatteryKwh);
         const charge2CoveredThrough = coveredThrough(bestSplit.small1BatteryKwh + bestSplit.small2BatteryKwh);
-        commitBanks(bestSplit.small2Window.best.remainingBanks);
-        return {
-            ...basePlan,
-            status: 'planned',
-            mode: 'two_charges',
-            avoidedChargeNote: null,
-            total10DayWallKwh,
-            coveredDays,
-            dailyTotals,
-            charge1: buildChargeSessionDTO({
+        return rollForward([
+            buildChargeSessionDTO({
                 result: bestSplit.small1Window,
                 deadlineSec: d1DeadlineSec,
                 wallKwh: bestSplit.small1WallKwh,
@@ -1328,7 +1383,7 @@ export function planVehicleCharges(params: {
                 toSocPct: toSoc1Small,
                 coveredThroughDate: charge1CoveredThrough,
             }),
-            charge2: buildChargeSessionDTO({
+            buildChargeSessionDTO({
                 result: bestSplit.small2Window,
                 deadlineSec: bestSplit.small2DeadlineSec,
                 wallKwh: bestSplit.small2WallKwh,
@@ -1336,122 +1391,16 @@ export function planVehicleCharges(params: {
                 toSocPct: toSoc2,
                 coveredThroughDate: charge2CoveredThrough,
             }),
-        };
+        ], bestSplit.small1BatteryKwh + bestSplit.small2BatteryKwh,
+            bestSplit.small2Window.best.remainingBanks, bestSplit.small2Window.best.endSec);
     }
 
-    // 3. Check if even after charging to targetStateOfCharge, a second charge D2 is needed within 10 days.
     const d2BigIndex = findFirstDeadline(demands, 0, currentBatteryKwh + bigAddBatteryKwh, floorKwh);
     if (d2BigIndex !== null && d2BigIndex > d1Index) {
-        const d2DeadlineSec = demands[d2BigIndex].firstDepartureSec;
-        const batteryAtD2BeforeCharge = (currentBatteryKwh + bigAddBatteryKwh)
-            - demands.slice(0, d2BigIndex).reduce((s, d) => s + d.totalBatteryKwh, 0);
-        const minNeededForD2 = Math.max(0, floorKwh - (batteryAtD2BeforeCharge - demands[d2BigIndex].totalBatteryKwh));
-        const maxAddForD2 = Math.max(0, settings.capacityKwh - Math.max(0, batteryAtD2BeforeCharge));
-        const charge2FeasibleByCapacity = minNeededForD2 <= maxAddForD2 + 1e-6;
-        let charge2BatteryKwh = Math.min(
-            maxAddForD2,
-            Math.max(minNeededForD2, Math.max(0, targetKwh - Math.max(0, batteryAtD2BeforeCharge))),
-        );
-        let charge2WallKwh = charge2BatteryKwh / driving.chargingEfficiency;
-
-        const charge2HeadroomCeiling = Math.min(
-            settings.capacityKwh,
-            Math.max(targetKwh, batteryAtD2BeforeCharge + charge2BatteryKwh),
-        );
-        const charge2BaseEarliestSec = Math.max(nowSec, bigWindow.best.endSec);
-        let charge2EarliestSec = earliestStartWithHeadroomSec(
-            demands,
-            charge2BaseEarliestSec,
-            currentBatteryKwh + bigAddBatteryKwh,
-            charge2BatteryKwh,
-            charge2HeadroomCeiling,
-        );
-        let maxFeasibleWallForD2 = maxWallForHomeDuration(
-            maxContiguousHomeDurationSec(charge2EarliestSec, d2DeadlineSec, awayIntervals),
-        );
-        const minNeededWallForD2 = minNeededForD2 / driving.chargingEfficiency;
-        if (charge2WallKwh > maxFeasibleWallForD2) {
-            if (maxFeasibleWallForD2 < minNeededWallForD2 - 1e-6) {
-                const minHeadroomCeiling2 = Math.min(
-                    settings.capacityKwh,
-                    Math.max(targetKwh, batteryAtD2BeforeCharge + minNeededForD2),
-                );
-                const minEarliestSec2 = earliestStartWithHeadroomSec(
-                    demands,
-                    charge2BaseEarliestSec,
-                    currentBatteryKwh + bigAddBatteryKwh,
-                    minNeededForD2,
-                    minHeadroomCeiling2,
-                );
-                if (minEarliestSec2 < charge2EarliestSec) {
-                    const retryMaxWall2 = maxWallForHomeDuration(
-                        maxContiguousHomeDurationSec(minEarliestSec2, d2DeadlineSec, awayIntervals),
-                    );
-                    if (retryMaxWall2 >= minNeededWallForD2 - 1e-6) {
-                        const headroomAtRetry2 = Math.max(
-                            minNeededForD2,
-                            minHeadroomCeiling2 - batteryAtTime(demands, currentBatteryKwh + bigAddBatteryKwh, minEarliestSec2),
-                        );
-                        charge2EarliestSec = minEarliestSec2;
-                        maxFeasibleWallForD2 = Math.min(
-                            retryMaxWall2,
-                            headroomAtRetry2 / driving.chargingEfficiency,
-                        );
-                    }
-                }
-            }
-            if (maxFeasibleWallForD2 >= minNeededWallForD2 - 1e-6 && maxFeasibleWallForD2 > 0.1) {
-                charge2WallKwh = maxFeasibleWallForD2;
-                charge2BatteryKwh = charge2WallKwh * driving.chargingEfficiency;
-            }
-        }
-        const secondWindow = charge2FeasibleByCapacity
-            ? findBestWindow({
-                earliestStartSec: charge2EarliestSec,
-                deadlineSec: d2DeadlineSec,
-                wallKwh: charge2WallKwh,
-                powerKw,
-                timeline,
-                initialBanks: bigWindow.best.remainingBanks,
-                ratesByKey,
-                billingCycleEndSec: params.billingCycleEndSec,
-                awayIntervals,
-            })
-            : null;
-        const batteryAtCharge2Start = secondWindow
-            ? batteryAtTime(demands, currentBatteryKwh + bigAddBatteryKwh, secondWindow.best.startSec)
-            : batteryAtD2BeforeCharge;
-        const fromSoc2 = Math.max(0, (batteryAtCharge2Start / settings.capacityKwh) * 100);
-        const toSoc2 = Math.min(100, fromSoc2 + (charge2BatteryKwh / settings.capacityKwh) * 100);
-
-        commitBanks(secondWindow ? secondWindow.best.remainingBanks : bigWindow.best.remainingBanks);
-        return {
-            ...basePlan,
-            status: 'planned',
-            mode: 'two_charges',
-            avoidedChargeNote: null,
-            total10DayWallKwh,
-            coveredDays,
-            dailyTotals,
-            charge1: buildChargeSessionDTO({
-                result: bigWindow,
-                deadlineSec: d1DeadlineSec,
-                wallKwh: bigWallKwh,
-                fromSocPct: bigFromSocPct,
-                toSocPct: bigToSocPct,
-                coveredThroughDate: coveredThrough(bigAddBatteryKwh),
-            }),
-            charge2: secondWindow
-                ? buildChargeSessionDTO({
-                    result: secondWindow,
-                    deadlineSec: d2DeadlineSec,
-                    wallKwh: charge2WallKwh,
-                    fromSocPct: fromSoc2,
-                    toSocPct: toSoc2,
-                    coveredThroughDate: coveredThrough(bigAddBatteryKwh + charge2BatteryKwh),
-                })
-                : null,
-        };
+        return rollForward([buildChargeSessionDTO({
+            result: bigWindow, deadlineSec: d1DeadlineSec, wallKwh: bigWallKwh,
+            fromSocPct: bigFromSocPct, toSocPct: bigToSocPct, coveredThroughDate: coveredThrough(bigAddBatteryKwh),
+        })], bigAddBatteryKwh, bigWindow.best.remainingBanks, bigWindow.best.endSec);
     }
 
     // 4. One charge to target covers all 10 days cleanly (and beat any 2-charge split).

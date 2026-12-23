@@ -341,7 +341,7 @@ describe('planVehicleCharges', () => {
         expect(plan.charge1).toBeNull();
     });
 
-    it('returns exceeds_capacity when a single day of driving exceeds a full battery above the comfort floor', () => {
+    it('prices a full home charge and preserves the stop warning for a long trip', () => {
         const now = new Date('2026-12-06T16:00:00Z');
         const soc: VehicleCurrentSoc = {
             socPct: 40,
@@ -370,8 +370,49 @@ describe('planVehicleCharges', () => {
             timeZone: TZ,
         });
 
-        expect(plan.status).toBe('exceeds_capacity');
-        expect(plan.charge1).toBeNull();
+        expect(plan.status).toBe('planned');
+        expect(plan.needsChargingStop).toBe(true);
+        expect(plan.charge1?.toSocPct).toBe(100);
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(Date.parse(plan.charge1!.deadlineAt));
+        expect(plan.charge2).toBeNull();
+    });
+
+    it('waits for intervening driving before a weekend top-up and warns about the stop', () => {
+        const now = new Date('2026-12-09T16:00:00Z');
+        const thursday = makeTrip(2, '2026-12-10', 12, 20);
+        const saturday = makeTrip(3, '2026-12-12', 9, 80);
+        const plan = planVehicleCharges({
+            car: makeCar({ capacityKwh: 60, initialStateOfCharge: 80 }),
+            estimatedSoc: { socPct: 80, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [makeTrip(1, '2026-12-09', 12, 20), thursday, saturday],
+            timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400, timeZone: TZ,
+        });
+        expect(plan.charge1).toMatchObject({ fromSocPct: 20, toSocPct: 100, needsChargingStop: true });
+        expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(Date.parse(thursday.endAt));
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(Date.parse(saturday.startAt));
+        expect(plan.charge1!.periodName).toBe('Off-Peak');
+    });
+
+    it('rolls through four separate driving days without spending any energy twice', () => {
+        const now = new Date('2026-12-06T16:00:00Z');
+        const plan = planVehicleCharges({
+            car: makeCar({ capacityKwh: 60 }),
+            estimatedSoc: { socPct: 20, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: ['07', '08', '09', '10'].map((day, i) => makeTrip(i + 1, `2026-12-${day}`, 9, 40)),
+            timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400, timeZone: TZ,
+        });
+        const sessions = [plan.charge1!, plan.charge2!, ...plan.additionalCharges ?? []];
+        expect(sessions).toHaveLength(4);
+        for (const [i, session] of sessions.entries()) {
+            expect(session.fromSocPct).toBe(20);
+            expect(session.toSocPct).toBe(80);
+            expect(session.wallKwh).toBe(40);
+            expect(Date.parse(session.endAt)).toBeLessThanOrEqual(Date.parse(session.deadlineAt));
+            if (i) expect(Date.parse(session.startAt)).toBeGreaterThan(Date.parse(sessions[i - 1].deadlineAt));
+        }
+        expect(plan.needsChargingStop).toBeUndefined();
     });
 
     it('plans a future charge for a currently full car after intervening trips create headroom', () => {

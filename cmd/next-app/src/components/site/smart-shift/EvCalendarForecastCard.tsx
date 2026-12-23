@@ -384,15 +384,12 @@ export function EvCalendarForecastCard({
                                     <p className="text-xs text-emerald-700 dark:text-emerald-300">
                                         {vehiclePlan.avoidedChargeNote}
                                     </p>
-                                ) : vehiclePlan.charge2 ? (
-                                    <p className="text-xs text-slate-700 dark:text-slate-300">
-                                        {formatCharge2Summary(
-                                            vehiclePlan.charge2,
-                                            forecast.generatedAt,
-                                            forecast.timeZone,
-                                        )}
-                                    </p>
                                 ) : null}
+                                {[vehiclePlan.charge2, ...vehiclePlan.additionalCharges ?? []].map(charge => charge && (
+                                    <p key={charge.startAt} className="text-xs text-slate-700 dark:text-slate-300">
+                                        {formatCharge2Summary(charge, forecast.generatedAt, forecast.timeZone)}
+                                    </p>
+                                ))}
                             </div>
                         )}
 
