@@ -21,7 +21,6 @@ vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) 
 vi.mock('@/lib/trmnl-auth', () => ({
     verifyTrmnlToken: (token: string, expectedUuid: string) => mocks.verifyTrmnlToken(token, expectedUuid),
     safeTimingSafeEqual: (a: string | null | undefined, b: string | null | undefined) => mocks.safeTimingSafeEqual(a, b),
-    verifyTrmnlRequestAuth: vi.fn(),
 }));
 
 vi.mock('@/lib/trmnl-service', () => ({
@@ -54,7 +53,7 @@ import { POST as handleWebhook } from './route';
 describe('POST /api/trmnl/webhook', () => {
     const POST = vi.fn(handleWebhook);
     const outcomes = new Set([
-        'invalid-payload', 'unsigned', 'verification-failed', 'installation-mismatch',
+        'invalid-payload', 'credential-unreadable', 'unsigned', 'verification-failed', 'installation-mismatch',
         'ambiguous', 'unmatched', 'missing-plugin', 'plugin-mismatch', 'retry',
         'claim-conflict', 'update-conflict', 'device-conflict', 'ignored', 'accepted', 'failed',
     ]);
@@ -158,6 +157,18 @@ describe('POST /api/trmnl/webhook', () => {
         expect(res.status).toBe(401);
         const data = await res.json();
         expect(data.error).toContain('Invalid opaque token');
+    });
+
+    it('rejects a signed plugin ID outside the database range before lookup', async () => {
+        mocks.verifyTrmnlToken.mockResolvedValueOnce({ sub: 'dev-1', plugin_setting_id: 2147483648 });
+        const res = await POST(new Request('http://localhost/api/trmnl/webhook', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer jwt.header.payload' },
+            body: JSON.stringify({ user: { uuid: 'dev-1' } })
+        }));
+        expect(res.status).toBe(403);
+        expect(mocks.getInstallationByUuid).not.toHaveBeenCalled();
+        expect(mocks.getInstallationByPendingPluginId).not.toHaveBeenCalled();
     });
 
     it('rejects plugin setting mismatch between token and body', async () => {

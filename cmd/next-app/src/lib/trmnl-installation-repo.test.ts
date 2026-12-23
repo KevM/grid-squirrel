@@ -172,15 +172,15 @@ describe('TrmnlInstallationRepo', () => {
         );
     });
 
-    it('delete removes installation', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new TrmnlInstallationRepo();
-        await repo.delete('uuid-99');
-        expect(queryMock).toHaveBeenCalledWith(
-            expect.stringContaining('DELETE FROM "TrmnlInstallation" WHERE uuid = $1'),
-            ['uuid-99']
+    it('guards deletion against replacement after authentication', async () => {
+        queryMock.mockResolvedValueOnce({ rows: [{ id: 9, access_token: 'old' }] })
+            .mockResolvedValueOnce({ rowCount: 0 });
+        expect(await new TrmnlInstallationRepo().deleteIfTokenMatches('display', 'old')).toBe(false);
+        expect(queryMock).toHaveBeenLastCalledWith(
+            expect.stringContaining('WHERE id = $1 AND uuid = $2 AND access_token = $3'), [9, 'display', 'old']
         );
     });
+
 });
 
 describe('TrmnlInstallationRepo.findByUuidWithSite', () => {
@@ -191,10 +191,20 @@ describe('TrmnlInstallationRepo.findByUuidWithSite', () => {
         process.env.TOKEN_FINGERPRINT_KEY = Buffer.alloc(32, 2).toString('base64');
     });
 
+    it.each(['wrong', 'signed.management.jwt', 'enc:v1:missing:invalid:invalid'])(
+        'does not load home data or delete a display on credential mismatch (%s)', async stored => {
+            queryMock.mockResolvedValue({ rows: [{ id: 1, site_id: 'home', access_token: stored }] });
+            const repo = new TrmnlInstallationRepo();
+            expect(await repo.findByUuidWithSite('display', { includeTokens: true, deviceToken: 'other' })).toBeUndefined();
+            expect(await repo.deleteIfTokenMatches('display', 'other')).toBe(false);
+            expect(queryMock).toHaveBeenCalledTimes(2);
+        },
+    );
+
     it('returns installation + site when both exist', async () => {
         // First query: findByUuid
         queryMock.mockResolvedValueOnce({
-            rows: [{ id: 1, uuid: 'u-1', site_id: 'site-1', plugin_setting_id: null, created_at: new Date(), json: {}, access_token: null, refresh_token: null }]
+            rows: [{ id: 1, uuid: 'u-1', site_id: 'site-1', plugin_setting_id: null, created_at: new Date(), json: {}, access_token: 'device-token' }]
         });
         // Second/third queries: SiteRepo.getSite -> loadSitesFromDB
         // (site scalars query, then the tariff tree query)
@@ -209,8 +219,9 @@ describe('TrmnlInstallationRepo.findByUuidWithSite', () => {
         queryMock.mockResolvedValueOnce({ rows: [] });
 
         const repo = new TrmnlInstallationRepo();
-        const result = await repo.findByUuidWithSite('u-1', { includeTokens: true });
+        const result = await repo.findByUuidWithSite('u-1', { includeTokens: true, deviceToken: 'device-token' });
         expect(result?.installation.uuid).toBe('u-1');
+        expect(result?.installation).not.toHaveProperty('access_token');
         expect(result?.site.id).toBe('site-1');
         expect(result?.site.access_token).toBe('a');
     });

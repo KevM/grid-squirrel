@@ -370,7 +370,6 @@ describe('/api/trmnl/markup', () => {
     });
 
     it('handles rejected setup QR generation without exposing the exception', async () => {
-        mocks.findByUuidWithSite.mockResolvedValueOnce(null);
         mocks.toDataURL.mockRejectedValueOnce(new Error('private-fixture'));
         const res = await GET(new Request('http://localhost/api/trmnl/markup?uuid=fixture'));
         expect(res.status).toBe(500);
@@ -381,46 +380,23 @@ describe('/api/trmnl/markup', () => {
 
     it('keeps lookup failures out of markup responses and logs', async () => {
         mocks.findByUuidWithSite.mockRejectedValueOnce(new Error('private-fixture'));
-        const res = await GET(new Request('http://localhost/api/trmnl/markup?uuid=fixture'));
+        const res = await GET(new Request('http://localhost/api/trmnl/markup?uuid=fixture', { headers: { Authorization: 'Bearer fixture' } }));
         expect(res.status).toBe(500);
         expect((await res.text()).includes('private-fixture')).toBe(false);
         expect(mocks.logEvent.mock.calls.some(args => args[1] === 'trmnl.markup.failed'
             && JSON.stringify(args[2]) === JSON.stringify({ errorName: 'Error' }))).toBe(true);
     });
 
-    it('rejects a device poll whose bearer token does not match the installation', async () => {
-        mocks.verifySiteAccess.mockResolvedValue(false);
-        mocks.findByUuidWithSite.mockResolvedValue({
-            installation: {
-                id: 'inst-1',
-                uuid: 'device-uuid-1',
-                access_token: 'device-token',
-                json: null,
-            },
-            site: {
-                id: 'site-1',
-                name: 'Oakridge',
-                timezone: 'America/Chicago',
-                tariffs: [],
-                billing_start_day: 1,
-            },
-        });
-
-        const info = vi.spyOn(console, 'log').mockImplementation(() => {});
-        const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        try {
-            const response = await GET(new Request('http://localhost/api/trmnl/markup?uuid=device-uuid-1', {
-                headers: { Authorization: 'Bearer wrong-token' },
-            }));
-
-            expect(info.mock.calls.length + warning.mock.calls.length).toBe(0);
-            expect(mocks.logEvent.mock.calls.some(args => args.length === 2 && args[1] === 'trmnl.markup.unauthorized')).toBe(true);
-            const body = await response.json();
-            expect(body.markup.includes('Plugin Auth Failed')).toBe(true);
-        } finally {
-            info.mockRestore();
-            warning.mockRestore();
-        }
+    it('uses the same recovery screen for missing and rejected credentials', async () => {
+        const url = 'https://example.test/api/trmnl/markup?uuid=display';
+        const missing = await GET(new Request(url));
+        expect(mocks.findByUuidWithSite).not.toHaveBeenCalled();
+        mocks.findByUuidWithSite.mockResolvedValueOnce(undefined);
+        const denied = await GET(new Request(url, { headers: { Authorization: 'Bearer wrong' } }));
+        expect(mocks.findByUuidWithSite).toHaveBeenCalledWith('display', { includeTokens: true, deviceToken: 'wrong' });
+        expect(denied.status).toBe(missing.status);
+        expect(await denied.json()).toEqual(await missing.json());
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'trmnl.markup.unauthorized');
         expect(mocks.verifySiteAccess).not.toHaveBeenCalled();
     });
 
@@ -490,15 +466,11 @@ describe('/api/trmnl/markup', () => {
         });
 
         it('refuses a bad bearer before checking the email pause', async () => {
-            mocks.findByUuidWithSite.mockResolvedValue({
-                installation: { id: 7, uuid: 'device-uuid-1', access_token: 'device-token', json: null },
-                site: { id: 'site-1', name: 'Oakridge', timezone: 'America/Chicago', tariffs: [] },
-                installerEmailVerified: false,
-            });
+            mocks.findByUuidWithSite.mockResolvedValueOnce(undefined);
             const body = await (await GET(new Request('http://localhost/api/trmnl/markup?uuid=device-uuid-1', {
                 headers: { Authorization: 'Bearer wrong-token' },
             }))).json();
-            expect(body.markup).toContain('Plugin Auth Failed');
+            expect(body.markup).toContain('Setup Required');
             expect(mocks.logEvent).not.toHaveBeenCalledWith('info', 'trmnl.markup.email-paused', expect.anything());
         });
     });

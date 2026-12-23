@@ -36,7 +36,7 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 - `WEBAUTHN_RP_ID`: the host passkeys are bound to (beta: its own host, no scheme or port). Passkeys work only while `ACCOUNTS_SIGN_IN=on`, this is set and the request host equals it. Unset means no passkeys.
 - `RESEND_FULL_ACCESS_KEY` and `RESEND_SEGMENT_ID`: script-only, for the daily contact sync (`scripts/sync-resend-contacts.ts`). Set them as GitHub secrets, never on Vercel. See [Email](../../docs/operations/email.md).
 - `TOKEN_ENCRYPTION_KEYS` and `TOKEN_FINGERPRINT_KEY`: required to protect Tesla and TRMNL tokens at rest; see [Authentication](../../Authentication.md) for setup and rotation.
-- `TRMNL_CLIENT_ID`: Client ID for Trmnl integration.
+- `TRMNL_CLIENT_ID`: TRMNL plugin client ID for setup and required JWT audience. See [TRMNL authentication](../../Authentication.md#workflow-2-trmnl-install-and-configuration).
 - `TRMNL_CLIENT_SECRET`: Client Secret for Trmnl integration.
 - `JWT_EXPIRY_DAYS`: Session duration in days (default: `7`).
 - `JWT_REFRESH_THRESHOLD_HOURS`: Refresh token if expiration is within this many hours (default: `24`).
