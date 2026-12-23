@@ -82,6 +82,7 @@ extension DashboardCoordinator {
             guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
             // A location change invalidates the live forecast as well as its trips.
             // Keep the last complete offline snapshot untouched until a new forecast arrives.
+            awaitingLocationForecast = true
             restoreEvPlan(loadSaved: false)
             evCalendarLastLoadedAt = nil
             _ = await syncLinkedCalendars(afterLocationSave: true)
@@ -93,6 +94,17 @@ extension DashboardCoordinator {
         }
         locationCalendarSync = sync
         await sync.value
+    }
+
+    /// Only a current forecast request can finish a move. A mutation response may
+    /// predate it, and a failed calendar sync can return the previous cached plan.
+    func validateRequestedForecast(_ forecast: EvCalendarForecast, siteID: String) throws {
+        guard forecast.siteId == siteID else { throw PWUsageAPIError.invalidResponse }
+        guard awaitingLocationForecast else { return }
+        if forecast.hasCalendars, let status = forecast.syncStatus, status != "ok", status != "not_modified" {
+            throw URLError(.cannotLoadFromNetwork)
+        }
+        awaitingLocationForecast = false
     }
 
     func waitForLocationSync() async -> Bool {

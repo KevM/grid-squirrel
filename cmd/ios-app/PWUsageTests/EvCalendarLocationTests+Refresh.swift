@@ -128,6 +128,10 @@ extension EvCalendarLocationTests {
         try await eventually { api.forecastIsPending }
         let queued = Task { await coordinator.refreshEvTripsIfNeeded(force: force) }
         try await staysTrue { api.tripsFetchCount == 1 }
+        // An edit started before the move finishes while the new forecast is suspended.
+        await coordinator.applyEvCalendarForecast(previous.forecast)
+        #expect(coordinator.loadedEvForecast == nil)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips == previous.trips)
         api.failure = cancelled ? CancellationError() : URLError(.timedOut)
         api.holdForecast = false
         api.releaseForecast()
@@ -140,8 +144,16 @@ extension EvCalendarLocationTests {
         #expect(coordinator.evForecastRefreshFailed)
         #expect(coordinator.loadedEvForecast == nil)
         #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips == previous.trips)
+        await coordinator.applyEvCalendarForecast(previous.forecast)
+        #expect(coordinator.loadedEvForecast == nil)
         api.failure = nil
-        #expect(await coordinator.syncLinkedCalendars())
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", syncStatus: "fetch_failed")
+        await coordinator.refreshEvCalendarForecast()
+        #expect(coordinator.loadedEvForecast == nil)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips == previous.trips)
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", syncStatus: "ok")
+        #expect(await coordinator.refreshEvCalendarForecast())
+        await coordinator.refreshEvTripsIfNeeded(force: false)
         #expect(coordinator.evTrips.map(\.stableKey) == ["new:car-1"])
         #expect(!coordinator.evForecastRefreshFailed)
     }

@@ -185,6 +185,7 @@ final class DashboardCoordinator: ObservableObject {
                 calendarEditsInFlight = 0
                 locationCalendarSync?.cancel()
                 locationCalendarSync = nil
+                awaitingLocationForecast = false
             }
         }
     }
@@ -197,6 +198,7 @@ final class DashboardCoordinator: ObservableObject {
     var historyGeneration = 0
     var planningContextCache: [String: PlanningContextCacheEntry] = [:]
     var planningContextTasks: [String: PlanningContextTask] = [:]
+    var awaitingLocationForecast = false
     var locationCalendarSync: Task<Void, Never>?
     var evCalendarTask: Task<Bool, Never>?
     var evCalendarForceSync = false
