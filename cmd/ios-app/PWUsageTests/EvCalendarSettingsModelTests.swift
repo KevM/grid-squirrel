@@ -350,7 +350,6 @@ struct EvCalendarSettingsModelTests {
         api.releaseFetch()
         await load.value
         #expect(model.subscriptions.count == 1)
-        #expect(model.householdIntegrations == [])
         #expect(model.ignoredLocations == api.ignored)
     }
 

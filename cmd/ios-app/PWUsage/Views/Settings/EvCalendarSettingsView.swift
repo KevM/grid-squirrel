@@ -135,18 +135,8 @@ private struct EvCalendarSettingsContent: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
-            if coordinator.isUpdatingTrips { TripUpdateStatus() }
             calendarsContent
-            if let integrations = model.householdIntegrations {
-                householdSection(integrations)
-            }
             if !model.subscriptions.isEmpty {
-                if coordinator.evForecastRefreshFailed, model.errorMessage == nil {
-                    Text("Could not refresh calendar trips. Try syncing again.")
-                } else if let forecast = coordinator.loadedEvForecast, forecast.siteId == siteID,
-                          let summary = forecast.calendarSummary {
-                    Text(summary).font(.footnote)
-                }
                 ChargingNotificationsSection(status: coordinator.evNotificationStatus) {
                     Task { await coordinator.enableEvChargeNotifications() }
                 }
@@ -182,25 +172,15 @@ private struct EvCalendarSettingsContent: View {
         }
     }
 
-    private func householdSection(_ integrations: [String]) -> some View {
-        Section("Household Calendars") {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Smart Shift can use trips from household calendars to suggest when to charge a shared car.")
-                Text("Other members can see the departure time, vehicle and estimated energy needed for upcoming "
-                    + "trips. Appointment details stay private. Only the person who linked a calendar can manage it.")
-                    .foregroundStyle(.secondary)
-            }
-            .font(.subheadline)
-            .padding(.vertical, 4)
-
-            if !integrations.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Connected by other members").font(.subheadline.weight(.medium))
-                    Text(verbatim: integrations.formatted(.list(type: .and)))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .combine)
+    @ViewBuilder private var calendarStatus: some View {
+        if model.isSyncing || coordinator.isUpdatingTrips {
+            TripUpdateStatus()
+        } else if model.errorMessage == nil {
+            if coordinator.evForecastRefreshFailed {
+                Text("Could not refresh calendar trips. Try syncing again.")
+            } else if let forecast = coordinator.loadedEvForecast, forecast.siteId == siteID,
+                      let summary = forecast.calendarSummary {
+                Text(summary)
             }
         }
     }
@@ -237,7 +217,7 @@ private struct EvCalendarSettingsContent: View {
                 EvCalendarEmptyStateCard { isAddPresented = true }
             }
         case .loaded:
-            Section("Your Calendars") {
+            Section {
                 if model.needsHomeLocation() {
                     CalendarHomeLocationButton(model: model, isPresented: $isHomeLocationPresented)
                 }
@@ -251,6 +231,10 @@ private struct EvCalendarSettingsContent: View {
                         Button("Delete", role: .destructive) { pendingRemoval = subscription }
                     }
                 }
+            } header: {
+                Text("Your Calendars")
+            } footer: {
+                calendarStatus
             }
         }
     }
