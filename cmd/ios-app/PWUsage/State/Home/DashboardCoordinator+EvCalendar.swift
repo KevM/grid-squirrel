@@ -215,7 +215,7 @@ extension DashboardCoordinator {
         let siteID = selectedSiteID
         let generation = siteGeneration
         if !afterLocationSave, !(await waitForLocationSync()) { return false }
-        if afterEdit { dropEvTrips() }
+        if afterEdit || afterLocationSave { dropEvTrips() }
         guard await requestCalendarForecast(forceSync: forceSync, bypassCooldown: true),
               canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
         // The forecast has answered. Dismissing the sheet while trips load must not hide

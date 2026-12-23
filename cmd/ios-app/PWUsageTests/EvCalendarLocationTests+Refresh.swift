@@ -33,9 +33,16 @@ extension EvCalendarLocationTests {
         let harness = await AutomaticForecastHarness(seedDetected: false)
         await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
         let coordinator = makeCoordinator(harness)
+        api.trips = [EvPlanFixtures.trip("previous-location")]
+        await coordinator.refreshEvCalendarForecast()
+        await coordinator.refreshEvTripsIfNeeded(force: false)
+        let scope = try #require(coordinator.solarScope)
+        try #require(coordinator.evPlanStore.snapshot(for: scope)?.trips.count == 1)
         api.tripsFailure = URLError(.timedOut)
         #expect(await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") == .shared)
         #expect(coordinator.evForecastRefreshFailed)
+        #expect(coordinator.evTrips.isEmpty)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips.isEmpty == true)
         #expect(coordinator.evLocationSyncRevision == 1)
         api.tripsFailure = nil
         #expect(await coordinator.syncLinkedCalendars())
