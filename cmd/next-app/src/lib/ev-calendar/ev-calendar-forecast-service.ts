@@ -39,6 +39,8 @@ export interface EvCalendarForecastDTO {
     subscriptions: CalendarSubscription[];
     lastSyncedAt: string | null;
     syncStatus: string | null;
+    /** Household estimate validity, independent of the viewer's feed diagnostics. */
+    hasStaleTripEstimates?: boolean;
     calendarSummary?: string;
     detectedCharge: DetectedEvChargePrompt | null;
     vehicles: VehicleChargePlanDTO[];
@@ -459,6 +461,11 @@ export async function getEvCalendarForecastForSite(
         }))
         : [];
 
+    // A move invalidates every owner's parse. A failed feed with no remaining
+    // routes does not make another feed's newly calculated distances stale.
+    const parsedIds = new Set(subscriptions.filter(sub => sub.lastParsedAt).map(sub => sub.id));
+    const hasStaleTripEstimates = trips.some(trip =>
+        !trip.excluded && !trip.skipReason && trip.distanceMiles !== null && !parsedIds.has(trip.subscriptionId));
     const latestFetched = visible
         .map(s => s.lastFetchedAt)
         .filter((v): v is string => Boolean(v))
@@ -488,6 +495,7 @@ export async function getEvCalendarForecastForSite(
         subscriptions: visible,
         lastSyncedAt: latestFetched,
         syncStatus,
+        hasStaleTripEstimates,
         calendarSummary: visible.length ? calendarSummary : undefined,
         detectedCharge,
         vehicles: vehicles.map(forForecastClients),

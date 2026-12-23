@@ -110,6 +110,17 @@ extension EvCalendarLocationTests {
         #expect(coordinator.evLocationSyncRevision == 0)
     }
 
+    @Test("A location save before adding a car keeps the calendar setup guidance")
+    func locationBeforeCar() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", vehicles: [], syncStatus: "no_cars")
+        #expect(await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") == .shared)
+        #expect(coordinator.loadedEvForecast?.syncStatus == "no_cars")
+        #expect(!coordinator.awaitingLocationForecast)
+    }
+
     @Test("A failed location forecast cannot pair new trips with the previous forecast",
           arguments: [false, true], [false, true])
     func failedLocationForecast(force: Bool, cancelled: Bool) async throws {
@@ -151,10 +162,32 @@ extension EvCalendarLocationTests {
         await coordinator.refreshEvCalendarForecast()
         #expect(coordinator.loadedEvForecast == nil)
         #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips == previous.trips)
-        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", syncStatus: "ok")
+        api.forecast = EvPlanFixtures.forecast(
+            siteID: "site-a", syncStatus: force ? "ok" : nil, hasStaleTripEstimates: true)
+        await coordinator.refreshEvCalendarForecast()
+        #expect(coordinator.loadedEvForecast == nil)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips == previous.trips)
+        try await checkPartialRecovery(coordinator)
+    }
+
+    private func checkPartialRecovery(_ coordinator: DashboardCoordinator) async throws {
+        let scope = try #require(coordinator.solarScope)
+        let healthy = EvCalendarSubscription(
+            id: "healthy", siteId: "site-a", label: "Trips", urlHost: "example.org",
+            taggedOnly: false, maxRoundTripMiles: 300, lastParsedAt: "2026-12-10T01:00:00Z")
+        let failed = EvCalendarSubscription(
+            id: "failed", siteId: "site-a", label: "Work", urlHost: "example.org",
+            taggedOnly: false, maxRoundTripMiles: 300, lastStatus: "http_error")
+        api.forecast = EvPlanFixtures.forecast(
+            siteID: "site-a", syncStatus: "http_error", hasStaleTripEstimates: false, subscriptions: [failed])
+        await coordinator.refreshEvCalendarForecast()
+        #expect(coordinator.loadedEvForecast == nil)
+        api.forecast = EvPlanFixtures.forecast(
+            siteID: "site-a", syncStatus: "http_error", hasStaleTripEstimates: false, subscriptions: [healthy, failed])
         #expect(await coordinator.refreshEvCalendarForecast())
         await coordinator.refreshEvTripsIfNeeded(force: false)
         #expect(coordinator.evTrips.map(\.stableKey) == ["new:car-1"])
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips.map(\.stableKey) == ["new:car-1"])
         #expect(!coordinator.evForecastRefreshFailed)
     }
 }

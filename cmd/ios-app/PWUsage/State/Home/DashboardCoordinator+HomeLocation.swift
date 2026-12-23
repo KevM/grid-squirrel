@@ -101,7 +101,15 @@ extension DashboardCoordinator {
     func validateRequestedForecast(_ forecast: EvCalendarForecast, siteID: String) throws {
         guard forecast.siteId == siteID else { throw PWUsageAPIError.invalidResponse }
         guard awaitingLocationForecast else { return }
-        if forecast.hasCalendars, let status = forecast.syncStatus, status != "ok", status != "not_modified" {
+        // A viewer's feed error can coexist with a valid partial plan. Only the
+        // server can check distances belonging to other members of this home.
+        let parsed = forecast.subscriptions.contains { $0.lastParsedAt != nil }
+        let usable: Bool = switch forecast.syncStatus {
+        case nil, "ok", "not_modified", "no_cars": true
+        case "sync_failed": false
+        default: parsed && forecast.hasStaleTripEstimates == false
+        }
+        if forecast.hasCalendars, forecast.hasStaleTripEstimates == true || !usable {
             throw URLError(.cannotLoadFromNetwork)
         }
         awaitingLocationForecast = false
