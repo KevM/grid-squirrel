@@ -989,10 +989,7 @@ Route: `POST /api/trmnl/setup`
 - Requires `{ code, site_id }`.
 - Verifies user can access `site_id` via `verifySiteAccess`.
 - Exchanges Trmnl OAuth code for Trmnl access token.
-- Resolves device UUID exclusively from provider credentials via:
-  1. OAuth payload fields
-  2. JWT payload decode attempt
-  3. Trmnl `/api/me`
+- Uses installation identifiers from the OAuth response or its token payload when present. The account profile endpoint does not supply an installation UUID.
 - Any client-supplied `uuid` is treated as a hint only: mismatches against the
   provider UUID are rejected with `403`, and an unverified client `uuid` is
   never used when provider UUID resolution fails.
@@ -1002,7 +999,7 @@ Route: `POST /api/trmnl/setup`
 - Creates/updates `TrmnlInstallation` with `site_id`, `uuid` (if known), plugin setting id, and Trmnl token.
 
 Pending flows:
-- If UUID lookup fails, records a pending installation (with or without `plugin_setting_id`) for later claim.
+- If the exchange lacks a UUID, record a pending installation for the authenticated success webhook. When both identifiers are missing, repeated setup for the same installer, site and token refreshes the single pending row within 15 minutes. See [the claim safeguards](DesignDecisions.md#3-loose-pending-trmnl-installation-flow).
 
 ### 3. Webhook finalization
 Route: `POST /api/trmnl/webhook`

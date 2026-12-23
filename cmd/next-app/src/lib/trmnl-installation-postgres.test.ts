@@ -14,10 +14,10 @@ vi.mock('./auth-checks', () => ({
     getAuthorizedSiteIds: async () => ['home'],
 }));
 
-const query = vi.hoisted(() => vi.fn());
+const { query, connect } = vi.hoisted(() => ({ query: vi.fn(), connect: vi.fn() }));
 vi.mock('./db', async importOriginal => ({
     ...await importOriginal<typeof import('./db')>(),
-    pool: { query },
+    pool: { query, connect },
 }));
 
 describe.skipIf(!safeActivityTestSocket)('loose TRMNL claims (PostgreSQL)', () => {
@@ -30,6 +30,7 @@ describe.skipIf(!safeActivityTestSocket)('loose TRMNL claims (PostgreSQL)', () =
         vi.stubEnv('TOKEN_ENCRYPTION_KEYS', 'test:' + Buffer.alloc(32, 1).toString('base64'));
         pool = await createActivityTestDatabase('trmnl_installation_claims');
         query.mockImplementation(pool.query.bind(pool));
+        connect.mockImplementation(pool.connect.bind(pool));
         await pool.query(`
             CREATE TABLE "TrmnlInstallation" (
                 id serial PRIMARY KEY,
@@ -52,6 +53,44 @@ describe.skipIf(!safeActivityTestSocket)('loose TRMNL claims (PostgreSQL)', () =
 
     beforeEach(async () => {
         await pool.query('TRUNCATE "TrmnlInstallation"');
+    });
+
+    const confirm = () => webhook(new Request('https://example.test/api/trmnl/webhook', {
+        method: 'POST', headers: { Authorization: 'Bearer shared' },
+        body: JSON.stringify({ user: { uuid: 'display', plugin_setting_id: 42 } }),
+    }));
+
+    it('coalesces simultaneous setup retries and refreshes the window for the one-shot webhook', async () => {
+        const setup = () => repo.create('home', null, null, {}, 'shared', 'installer');
+        const ids = await Promise.all([setup(), setup(), setup()]);
+        expect(new Set(ids).size).toBe(1);
+        await pool.query(`UPDATE "TrmnlInstallation" SET created_at = now() - interval '12 minutes'`);
+        expect(await setup()).toBe(ids[0]);
+        expect(await repo.findRecentLoosePending(60_000)).toHaveLength(1);
+        expect((await confirm()).status).toBe(200);
+        expect((await repo.findByUuid('display'))?.id).toBe(ids[0]);
+        expect(await setup()).not.toBe(ids[0]);
+        expect((await repo.findByUuid('display'))?.plugin_setting_id).toBe(42);
+    });
+
+    it('does not revive expired setups or choose among legacy duplicates', async () => {
+        const setup = () => repo.create('home', null, null, {}, 'shared', 'installer');
+        const expired = await setup();
+        await pool.query(`UPDATE "TrmnlInstallation" SET created_at = now() - interval '16 minutes'`);
+        expect(await setup()).not.toBe(expired);
+        await pool.query(`
+            UPDATE "TrmnlInstallation" SET created_at = now() - interval '2 minutes'
+        `);
+        await expect(setup()).rejects.toThrow('Ambiguous pending TRMNL setup');
+        expect(await repo.findRecentLoosePending(60_000)).toHaveLength(0);
+        expect((await confirm()).status).toBe(409);
+    });
+
+    it.each([['other', 'installer'], ['home', 'other']])('keeps conflicting claims separate for %s / %s', async (home, user) => {
+        const id = await repo.create('home', null, null, {}, 'shared', 'installer');
+        expect(await repo.create(home, null, null, {}, 'shared', user)).not.toBe(id);
+        expect((await confirm()).status).toBe(409);
+        expect(await repo.findByUuid('display')).toBeUndefined();
     });
 
     it('recovers Configure when TRMNL confirms the matching pending installation after the first read', async () => {

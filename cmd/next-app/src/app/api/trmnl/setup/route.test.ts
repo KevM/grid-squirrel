@@ -81,6 +81,17 @@ describe('POST /api/trmnl/setup', () => {
         expect(data.error).toContain('Missing Trmnl credentials');
     });
 
+    it('refuses to create an unclaimable setup without an installation token', async () => {
+        mocks.verifySiteAccess.mockResolvedValue(true);
+        mocks.getSite.mockResolvedValue({ id: 'site-1' });
+        mocks.exchangeCodeForToken.mockResolvedValueOnce({ access_token: ' ' });
+        const res = await POST(new Request('http://localhost/api/trmnl/setup', {
+            method: 'POST', body: JSON.stringify({ code: 'fixture', site_id: 'site-1' }),
+        }));
+        expect(res.status).toBe(500);
+        expect(mocks.createInstallation).not.toHaveBeenCalled();
+    });
+
     it('keeps exchange failures out of setup responses and logs', async () => {
         mocks.verifySiteAccess.mockResolvedValue(true);
         mocks.getSite.mockResolvedValue({ id: 'site-1' });
@@ -265,7 +276,6 @@ describe('POST /api/trmnl/setup', () => {
             access_token: 'opaque-access-token',
             plugin_setting_id: 42
         });
-        mocks.fetchMe.mockRejectedValue(new Error('API Error'));
 
         const req = new Request('http://localhost/api/trmnl/setup', {
             method: 'POST',
@@ -294,7 +304,6 @@ describe('POST /api/trmnl/setup', () => {
         mocks.verifySiteAccess.mockResolvedValue(true);
         mocks.getSite.mockResolvedValue({ id: 'site-1' });
         mocks.exchangeCodeForToken.mockResolvedValue({ access_token: 'opaque-access-token' });
-        mocks.fetchMe.mockRejectedValue(new Error('API Error'));
 
         const req = new Request('http://localhost/api/trmnl/setup', {
             method: 'POST',
@@ -307,6 +316,7 @@ describe('POST /api/trmnl/setup', () => {
         const res = await POST(req);
         expect(res.status).toBe(200);
         const data = await res.json();
+        expect(mocks.fetchMe).not.toHaveBeenCalled();
         expect(data.status).toBe('pending_loose');
         expect(mocks.createInstallation).toHaveBeenCalledWith(
             'site-1',
@@ -322,7 +332,6 @@ describe('POST /api/trmnl/setup', () => {
         mocks.verifySiteAccess.mockResolvedValue(true);
         mocks.getSite.mockResolvedValue({ id: 'site-1' });
         mocks.exchangeCodeForToken.mockResolvedValue({ access_token: 'opaque-access-token' });
-        mocks.fetchMe.mockRejectedValue(new Error('API Error'));
 
         const req = new Request('http://localhost/api/trmnl/setup', {
             method: 'POST',
@@ -349,7 +358,6 @@ describe('POST /api/trmnl/setup', () => {
         mocks.verifySiteAccess.mockResolvedValue(true);
         mocks.getSite.mockResolvedValue({ id: 'site-1' });
         mocks.exchangeCodeForToken.mockResolvedValue({ access_token: 'opaque-access-token' });
-        mocks.fetchMe.mockRejectedValue(new Error('API Error'));
 
         for (const badId of ['invalid-non-numeric', '42abc', 'abc42']) {
             vi.clearAllMocks();

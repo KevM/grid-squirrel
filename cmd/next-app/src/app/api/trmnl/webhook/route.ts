@@ -10,9 +10,8 @@ import {
 } from '@/lib/trmnl-component-config';
 import { verifyTrmnlToken, VerifiedTrmnlTokenPayload, safeTimingSafeEqual } from '@/lib/trmnl-auth';
 import type { TrmnlInstallation } from '@/lib/db';
-import type { LoosePendingClaim } from '@/lib/trmnl-installation-repo';
+import { LOOSE_PENDING_MAX_AGE_MS, type LoosePendingClaim } from '@/lib/trmnl-installation-repo';
 
-const LOOSE_PENDING_MAX_AGE_MS = 15 * 60 * 1000;
 
 export async function POST(request: Request) {
     if (await isPaused('trmnl_paused')) return pausedResponse();

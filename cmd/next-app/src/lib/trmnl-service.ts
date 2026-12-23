@@ -103,7 +103,7 @@ export class TrmnlService {
         return this.dbRepo.findLatestLoosePending();
     }
 
-    async getRecentLoosePendingInstallations(maxAgeMs: number = 15 * 60 * 1000): Promise<TrmnlInstallation[]> {
+    async getRecentLoosePendingInstallations(maxAgeMs?: number): Promise<TrmnlInstallation[]> {
         return this.dbRepo.findRecentLoosePending(maxAgeMs);
     }
 
@@ -115,17 +115,5 @@ export class TrmnlService {
 
     async claimPendingInstallation(pluginSettingId: number, uuid: string, json: unknown) {
         await this.dbRepo.claimPending(pluginSettingId, uuid, json);
-    }
-
-    async fetchMe(accessToken: string): Promise<{ uuid: string }> {
-        const response = await fetch('https://trmnl.com/api/me', {
-            headers: { 'Authorization': `Bearer ${accessToken}` }
-        });
-
-        if (!response.ok) {
-            throw Object.assign(new Error('TRMNL user lookup failed'), { status: response.status });
-        }
-
-        return await response.json();
     }
 }

@@ -138,6 +138,8 @@ System, Display, People, Connections, and Battery Saver. Each link opens a
 focused view of the same home. Connections contains the TRMNL device preview
 and setup alongside AI apps and integration tokens. If Configure opens before
 TRMNL finishes linking a display, it retries the protected read for ten seconds.
+[Repeated setup](../../Authentication.md#workflow-2-trmnl-install-and-configuration)
+reuses a matching pending installation. Configure retries cannot replay a missed webhook.
 If it still cannot open, the installer can use Connections → Screens for a linked
 display. Check `trmnl.manage.unavailable` in Axiom for the reason (`uuid-not-linked`,
 `different-installer` or `home-access-denied`).
