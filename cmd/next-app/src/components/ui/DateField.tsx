@@ -13,6 +13,8 @@ interface Props {
   /** Current year on the home's calendar. */
   year: string;
   required?: boolean;
+  /** Keep rejected drafts local so switching editors restores the last committed value. */
+  preserveOnInvalid?: boolean;
   min?: string;
   max?: string;
   hintId?: string;
@@ -27,7 +29,7 @@ function displayDate(value: string) {
   return value.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$2/$3/$1');
 }
 
-export function DateField({ id, label, value, year, required, min, max, hintId, displayLabel, onEdit, onCommit }: Props) {
+export function DateField({ id, label, value, year, required, min, max, hintId, displayLabel, preserveOnInvalid, onEdit, onCommit }: Props) {
   const [draft, setDraft] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
   const [previous, setPrevious] = useState(value);
@@ -72,10 +74,12 @@ export function DateField({ id, label, value, year, required, min, max, hintId, 
     // in the draft range so both fields revalidate without a second edit.
     const incomplete = showNative && picker.current?.validity.badInput;
     const malformed = !!incomplete || (!!raw.trim() && !date);
-    const outsideHistory = !!displayLabel && !!rangeError(date);
-    setInvalid(malformed || outsideHistory);
-    setDraft(malformed || outsideHistory ? raw : null);
-    if (!outsideHistory && date !== value) onCommit(date);
+    const keepAccepted = displayLabel || preserveOnInvalid;
+    const rejected = malformed || (!!keepAccepted && !!rangeError(date));
+    setInvalid(rejected);
+    setDraft(rejected ? raw : null);
+    if (rejected && keepAccepted) return;
+    if (date !== value) onCommit(date);
   };
   const error = invalid
     ? rangeError(parseDate(draft ?? '', year)) || 'Enter a valid date as MM/DD, MM/DD/YY or MM/DD/YYYY.'

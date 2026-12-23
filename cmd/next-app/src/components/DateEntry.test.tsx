@@ -136,7 +136,7 @@ it('revalidates a billing end date after correcting only the start', () => {
     expect(push).toHaveBeenCalledExactlyOnceWith('/site/home/usage?start=2026-03-01&end=2026-03-05');
 });
 
-it.each(['text', 'calendar'])('allows an optional blank after a rejected %s date', async mode => {
+it.each(['text', 'calendar', 'clear'])('preserves the install date unless explicitly cleared after rejection (%s)', async mode => {
     const solar = { installDate: '2024-10-15', price: 0.02, incentives: 0, taxCreditPercent: null };
     const request = vi.fn().mockResolvedValueOnce(Response.json({ systemCosts: { solar, powerwall: null } }))
         .mockResolvedValueOnce(Response.json({}));
@@ -144,20 +144,26 @@ it.each(['text', 'calendar'])('allows an optional blank after a rejected %s date
     render(<SystemCostsEditor siteId="home" timeZone="America/Chicago" />);
     fireEvent.click(screen.getByText('Edit System Costs'));
     const button = await screen.findByRole('button', { name: 'Choose solar install date' });
-    if (mode === 'text') enter(screen.getAllByLabelText('Install date')[0], '02/30');
+    if (mode !== 'calendar') enter(screen.getAllByLabelText('Install date')[0], '02/30');
     fireEvent.click(button);
     const picker = screen.getByLabelText<HTMLInputElement>('Choose solar install date');
     if (mode === 'calendar') {
         enter(picker, '1999-12-31');
         expect(picker.checkValidity()).toBe(false);
-        enter(picker, '');
+        fireEvent.click(screen.getByRole('button', { name: 'Type Date' }));
+        expect(screen.getAllByLabelText<HTMLInputElement>('Install date')[0].value).toBe('10/15/2024');
+    } else {
+        expect(picker.value).toBe(solar.installDate);
+        if (mode === 'clear') enter(picker, '');
+        expect(picker.checkValidity()).toBe(true);
     }
-    expect(picker.value).toBe('');
-    expect(picker.checkValidity()).toBe(true);
+    fireEvent.change(screen.getAllByLabelText('Price')[0], { target: { value: '0.04' } });
     expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.click(screen.getByText('Save System Costs'));
     await screen.findByText(/System Costs saved/);
-    expect(JSON.parse(request.mock.calls[1][1].body).solar.installDate).toBeNull();
+    expect(JSON.parse(request.mock.calls[1][1].body).solar).toMatchObject({
+        price: 0.04, installDate: mode === 'clear' ? null : solar.installDate,
+    });
 });
 
 it('drops an invalid History edit when switching to the selected calendar day', () => {
