@@ -150,6 +150,15 @@ tab still points to the previous installation. For rejected saves, see the
 
 The TRMNL energy chart shows today's solar forecast as a dotted line when a
 usable forecast is cached. Forecast refreshes run after the markup response.
+TRMNL mashups follow the active screen's energy and battery chart selections.
+When both are selected, vertical halves stack the charts and horizontal halves
+place them side by side. Half panes plot measured power in kW and battery level
+in percent. Quadrants use simplified trends for home power and battery level.
+The home total is today's energy in kWh. Forecasts remain full-screen only.
+Charts take priority over other components. Without either chart (including
+battery glyph mode alone), mashups show the billing period and cost or credit,
+battery level, and today's solar and net grid energy. Both half panes also
+show today's home use.
 
 ## Active days and full history
 
@@ -256,7 +265,7 @@ that sort before the new tip, and run fresh checks against the new merge commit.
 Every schedule is a Supabase `pg_cron` + `pg_net` job created by a migration (search `db-migrations/` for `cron.schedule`) and authorized with `CRON_SECRET`. Most call the app only when their work queue has something due; pg_cron "succeeded" therefore means the gate ran, not that a request was sent: in `cron.job_run_details`, `return_message` is `1 row` when a request went out and `0 rows` when the gate held it. Outcomes are in Axiom (`route startswith '/api/cron/'`) and, for 6 hours, in `net._http_response`.
 
 - **Calendar retention** (`/api/cron/calendar-retention`): every minute when trips have ended, return times have expired or legacy processed hashes remain. See [calendar retention](src/lib/ev-calendar/README.md#retention).
-- **User Status Check** (`/api/cron/check-users`): daily at 08:21 UTC, every run. Verifies Tesla Fleet API credentials for all users to ensure tokens are valid and active. Updates `last_checked_at` and `auth_status`. Accounts that are inactive or must reconnect Tesla are counted (`inactive`, `awaitingReconnect`) but not checked, since only a new login changes them. A no-op on the dev-marked copy.
+- **User Status Check** (`/api/cron/check-users`): daily at 08:21 UTC, every run. Verifies Tesla Fleet API credentials for all users to ensure tokens are valid and active. Updates `last_checked_at` and `auth_status`. Accounts that are inactive or must reconnect Tesla are counted (`inactive`, `awaitingReconnect`) but not checked, since only a new login changes them. On a Dev-marked database only Preview with `SITE_MEMBERSHIP_ENABLED=true` checks connected accounts for Tesla membership changes. It skips status sweeps and dead-member and orphan cleanup. Beta uses a Dev-only schedule override on `check-users-trigger` (`21 */2 * * *` UTC). Each connected account with any shared home is checked every two hours, others once per UTC day. Tesla, email and passkey sign-ins check immediately regardless of schedule. Preview email and passkey sign-ins give Tesla lookups three seconds total and skip rate-limit retries. A failed product lookup leaves existing memberships in place for the next check. Recheck that override after cron reprovisioning.
 - Energy history is compact day records written straight from Tesla (`CompactHistoryStore.writeDay`); there is no raw table or retention cron.
 - **Battery Saver** (`/api/cron/restore-reserve`): every 5 minutes, called when a hold is active, a Live Activity needs work or a [reserve verification](../../docs/battery-hold-monitor-operations.md#verify-the-reported-reserve) is due. Checks each hold, then sends Live Activity updates (a no-op until the `APNS_*` variables are set). See [Live Activity delivery](../../docs/battery-hold-live-activity-delivery.md).
   Account deletion waits for confirmed reserve readback if it would remove the home or its last usable connection. Retrying deletion after exhausted checks schedules one more read. It does not repeat the reserve command. Historical holds from before readback tracking and superseded holds do not block deletion.

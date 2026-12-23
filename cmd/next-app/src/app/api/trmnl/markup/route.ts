@@ -328,8 +328,8 @@ async function handleGET(request: Request) {
             isFresh(latestSeriesSoc.timestamp)
         ) ? latestSeriesSoc.value : null;
 
-        if (latestLiveStatus) {
-            if (!isSocStale && typeof latestLiveStatus.percentage_charged === 'number') {
+        if (latestLiveStatus && !isSocStale) {
+            if (typeof latestLiveStatus.percentage_charged === 'number') {
                 batterySoc = latestLiveStatus.percentage_charged;
             }
             const power = latestLiveStatus.battery_power || 0;
@@ -512,26 +512,35 @@ async function getQrResponse(request: Request, uuid: string | null, siteId: stri
         errorCorrectionLevel: 'H'
     });
 
-    const markup = `
-        <div class="view view--full">
-             <div class="layout layout--col layout--center" style="padding: 20px; text-align: center;">
-                <span class="title title--small">${title}</span>
-                <div style="position: relative; width: 150px; height: 150px; margin: 10px auto;">
-                    <img src="${qrDataUrl}" style="width: 150px; height: 150px; display: block;" />
-                    <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; background-color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
-                        <img src="${logoUrl}" style="width: 22px; height: 22px; border-radius: 50%;" />
+    const qr = `
+        <div style="position: relative; width: 150px; height: 150px; flex-shrink: 0;">
+            <img src="${qrDataUrl}" style="width: 150px; height: 150px; display: block;" />
+            <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; background-color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+                <img src="${logoUrl}" style="width: 22px; height: 22px; border-radius: 50%;" />
+            </div>
+        </div>
+    `;
+    function renderQr(view: 'full' | 'half_vertical' | 'half_horizontal' | 'quadrant') {
+        const compact = view === 'half_horizontal' || view === 'quadrant';
+        return `
+            <div class="view view--${view}">
+                <div class="layout ${compact ? 'layout--row' : 'layout--col'} layout--center">
+                    ${compact ? qr : ''}
+                    <div class="flex flex--col">
+                        <span class="title title--small">${title}</span>
+                        ${compact ? '' : qr}
+                        <span class="label">${label}</span>
                     </div>
                 </div>
-                <span class="label">${label}</span>
-             </div>
-        </div>
-     `;
+            </div>
+        `;
+    }
 
     return NextResponse.json({
-        markup: markup,
-        markup_half_vertical: markup,
-        markup_half_horizontal: markup,
-        markup_quadrant: markup
+        markup: renderQr('full'),
+        markup_half_vertical: renderQr('half_vertical'),
+        markup_half_horizontal: renderQr('half_horizontal'),
+        markup_quadrant: renderQr('quadrant')
     }, {
         headers: {
             'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',

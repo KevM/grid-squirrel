@@ -1,5 +1,5 @@
 import { TeslaRefreshError } from './tesla-refresh-outcome';
-import { ioSignal, checkIoDeadline, abortable, ioDelay } from './io-deadline';
+import { IoDeadlineError, withIoDeadline, ioSignal, checkIoDeadline, abortable, ioDelay } from './io-deadline';
 import {
     DEFAULT_FLEET_BASE_URL,
     normalizeFleetBaseUrl,
@@ -121,6 +121,8 @@ export interface StoredTeslaCredentials {
 }
 
 export interface TeslaClientConfig {
+    /** Absolute deadline shared by all Fleet requests in a time-limited lookup. */
+    deadlineMs?: number;
     accessToken: string;
     /**
      * Runs before each Fleet request. It may return the account's stored
@@ -363,6 +365,13 @@ export class TeslaClient {
     }
 
     private async fetch<T>(path: string | ((stored: StoredTeslaCredentials | null | void) => string), options?: RequestInit): Promise<T> {
+        if (this.config.deadlineMs === undefined) return this.request<T>(path, options);
+        const remaining = this.config.deadlineMs - Date.now();
+        if (remaining <= 0) throw new IoDeadlineError();
+        return withIoDeadline(remaining, () => this.request<T>(path, options));
+    }
+
+    private async request<T>(path: string | ((stored: StoredTeslaCredentials | null | void) => string), options?: RequestInit): Promise<T> {
         // The host this request last went to. Concurrent requests share this.baseUrl,
         // so a 421 is judged against the host that answered it, not the current one.
         let requestBaseUrl = this.baseUrl;

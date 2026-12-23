@@ -11,6 +11,7 @@ export interface TeslaClientFactoryOptions {
     onTokenUpdate?: () => void;
     onBaseUrlChange?: (baseUrl: string) => void | Promise<void>;
     rateLimit?: TeslaClientConfig['rateLimit'];
+    deadlineMs?: number;
 }
 
 /** Store a regional Fleet host Tesla pointed this user at (best effort; see TeslaClient). */
@@ -136,6 +137,8 @@ export async function createTeslaClientForUser(
         tokenRefreshHandler: handlers.refreshHandler,
         onTokenError: handlers.errorHandler,
         onTokenUpdate: options?.onTokenUpdate,
+        rateLimit: options?.rateLimit,
+        deadlineMs: options?.deadlineMs,
         baseUrl: userTokens.fleet_api_base_url,
         onBaseUrlChange: options?.onBaseUrlChange ?? recordFleetBaseUrl(userId)
     });

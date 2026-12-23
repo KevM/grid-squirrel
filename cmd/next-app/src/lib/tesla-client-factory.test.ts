@@ -221,6 +221,22 @@ describe('TeslaClientFactory', () => {
     });
 
     describe('createTeslaClientForUser', () => {
+        it('surfaces a long rate limit immediately for sign-in and shares its deadline across lookups', async () => {
+            vi.useFakeTimers();
+            try {
+                mockGetTokens.mockResolvedValue({ access_token: 'old-access', refresh_token: 'old-refresh' });
+                const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+                    new Response('', { status: 429, headers: { 'Retry-After': '60' } }));
+                const client = await createTeslaClientForUser('user-1', { rateLimit: 'surface', deadlineMs: Date.now() + 3000 });
+                await expect(client?.getProducts()).rejects.toMatchObject({ retryAfterSource: 'header' });
+                await vi.advanceTimersByTimeAsync(3001);
+                await expect(client?.getEnergySiteInfo('123')).rejects.toThrow('deadline');
+                expect(fetchMock).toHaveBeenCalledTimes(1);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
         it('uses account refresh coordination when a browser Fleet request gets a 401', async () => {
             mockGetTokens.mockResolvedValue({ access_token: 'old-access', refresh_token: 'old-refresh' });
             mockUserRefresh.mockResolvedValue({ access_token: 'new-access', refresh_token: 'new-refresh' });

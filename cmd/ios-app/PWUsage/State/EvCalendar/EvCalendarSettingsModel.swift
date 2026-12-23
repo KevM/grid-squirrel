@@ -57,6 +57,9 @@ final class EvCalendarSettingsModel {
     private let siteID: String
     private let isCurrent: @MainActor () -> Bool
     private var loadRevision = 0
+    // A mutation returns only its own list. A pending load can still supply the other fields.
+    private var subscriptionRevision = 0
+    private var placeRevision = 0
     var canSync: Bool { api != nil && isCurrent() }
     private let api: (any EvCalendarSettingsAPI)?
     private let refreshForecast: @MainActor () async -> Void
@@ -91,16 +94,19 @@ final class EvCalendarSettingsModel {
         guard let api, isCurrent(), !Task.isCancelled else { return }
         loadRevision += 1
         let revision = loadRevision
+        let subscriptionsAtStart = subscriptionRevision
+        let placesAtStart = placeRevision
         do {
             let response = try await api.fetchEvCalendarSubscriptions(siteID: siteID)
             guard revision == loadRevision, isCurrent(), !Task.isCancelled else { return }
             shared = response.shared
-            subscriptions = response.subscriptions
-            ignoredLocations = response.ignoredLocations
+            if subscriptionsAtStart == subscriptionRevision { subscriptions = response.subscriptions }
+            if placesAtStart == placeRevision { ignoredLocations = response.ignoredLocations }
             phase = .loaded
             errorMessage = nil
         } catch {
             guard revision == loadRevision, isCurrent(), !Task.isCancelled else { return }
+            guard subscriptionsAtStart == subscriptionRevision else { return }
             let message = Self.message(error, fallback: "Could not load calendars.")
             if phase == .loaded { errorMessage = message } else { phase = .failed(message) }
         }
@@ -149,7 +155,7 @@ final class EvCalendarSettingsModel {
                 label: fields.label, taggedOnly: fields.taggedOnly, maxRoundTripMiles: fields.maxRoundTripMiles
             )
             guard isCurrent() else { return nil }
-            loadRevision += 1
+            subscriptionRevision += 1
             subscriptions = result.subscriptions
             phase = .loaded
             errorMessage = nil
@@ -201,7 +207,7 @@ final class EvCalendarSettingsModel {
                 label: fields.label, taggedOnly: fields.taggedOnly, maxRoundTripMiles: fields.maxRoundTripMiles
             )
             guard isCurrent() else { return nil }
-            loadRevision += 1
+            subscriptionRevision += 1
             subscriptions = result.subscriptions
             savedSinceLastRefresh = true
             errorMessage = nil
@@ -262,7 +268,7 @@ final class EvCalendarSettingsModel {
             let remaining = try await api.deleteEvCalendarSubscription(siteID: siteID, subscriptionID: id)
             guard isCurrent() else { return false }
             savedSinceLastRefresh = false
-            loadRevision += 1
+            subscriptionRevision += 1
             subscriptions = remaining
             errorMessage = nil
             await refreshForecast()
@@ -276,6 +282,10 @@ final class EvCalendarSettingsModel {
 
     /// Returns whether the place was added, so the field can clear.
     func addIgnoredPlace(_ text: String) async -> Bool {
+        await enqueue { await self.createIgnoredPlace(text) }.value
+    }
+
+    private func createIgnoredPlace(_ text: String) async -> Bool {
         let place = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard isCurrent(), let api, !place.isEmpty else { return false }
         do {
@@ -291,6 +301,10 @@ final class EvCalendarSettingsModel {
     }
 
     func removeIgnoredPlace(_ id: Int) async {
+        await enqueue { await self.deleteIgnoredPlace(id) }.value
+    }
+
+    private func deleteIgnoredPlace(_ id: Int) async {
         guard isCurrent(), let api else { return }
         do {
             let result = try await api.removeEvIgnoredLocation(siteID: siteID, ignoredID: id)
@@ -304,7 +318,10 @@ final class EvCalendarSettingsModel {
 
     private func applyPlaceChange(_ result: EvTripMutationResponse) async {
         errorMessage = nil
-        if let list = result.ignoredLocations { ignoredLocations = list }
+        if let list = result.ignoredLocations {
+            placeRevision += 1
+            ignoredLocations = list
+        }
         if let forecast = result.forecast { await applyForecast(forecast) }
     }
 

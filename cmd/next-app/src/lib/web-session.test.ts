@@ -4,6 +4,7 @@ import { signSiteToken, verifySiteToken } from './auth-jwt';
 import { issueWebSession, safeCallbackPath } from './web-session';
 
 const mocks = vi.hoisted(() => ({
+    reconcile: vi.fn(),
     cookieSet: vi.fn(),
     cookies: vi.fn(),
     cookieDelete: vi.fn(),
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     isSessionRevoked: vi.fn(),
 }));
 
+vi.mock('./site-membership-daily', () => ({ reconcilePreviewSignIn: mocks.reconcile }));
 vi.mock('./session-revocation-repo', () => ({ isSessionRevoked: mocks.isSessionRevoked }));
 
 vi.mock('next/headers', () => ({ cookies: mocks.cookies }));
@@ -50,6 +52,34 @@ describe('issueWebSession', () => {
         mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 3, roles: ['user'] });
         mocks.getSitesForUser.mockResolvedValue([{ id: 's1' }, { id: 's2' }]);
         mocks.isSessionRevoked.mockResolvedValue(false);
+    });
+
+    it.each(['email', 'passkey', 'tesla', 'carry-over'] as const)('checks Preview access before issuing %s claims only on fresh account sign-in', async method => {
+        vi.stubEnv('VERCEL_ENV', 'preview');
+        try {
+            await issueWebSession('user-1', new Request('https://pwusage.test/x'), method);
+            if (method === 'email' || method === 'passkey') {
+                expect(mocks.reconcile).toHaveBeenCalledWith('user-1');
+                expect(mocks.reconcile).toHaveBeenCalledBefore(mocks.getSitesForUser);
+            } else {
+                expect(mocks.reconcile).not.toHaveBeenCalled();
+            }
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
+    it.each(['email', 'passkey'] as const)('rejects %s sign-in revoked during Preview reconciliation', async method => {
+        vi.stubEnv('VERCEL_ENV', 'preview');
+        try {
+            mocks.reconcile.mockImplementationOnce(async () => {
+                mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 4, roles: ['user'] });
+            });
+            expect(await issueWebSession('user-1', new Request('https://pwusage.test/x'), method)).toBe(false);
+            expect(mocks.cookieSet).not.toHaveBeenCalled();
+        } finally {
+            vi.unstubAllEnvs();
+        }
     });
 
     it('clears a leftover connect notice so a new session starts clean', async () => {

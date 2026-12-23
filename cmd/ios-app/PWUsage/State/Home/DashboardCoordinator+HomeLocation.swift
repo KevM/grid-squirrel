@@ -80,7 +80,16 @@ extension DashboardCoordinator {
         let sync = Task {
             defer { if generation == siteGeneration { locationCalendarSync = nil } }
             guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
+            // A location change invalidates the live forecast as well as its trips.
+            // Keep the last complete offline snapshot untouched until a new forecast arrives.
+            restoreEvPlan(loadSaved: false)
+            evCalendarLastLoadedAt = nil
             _ = await syncLinkedCalendars(afterLocationSave: true)
+            if isCurrentEvSession(siteID: siteID, generation: generation), case .waiting = evForecastState {
+                // A cancelled transport can return without publishing a result.
+                evForecastState = .failed(saved: nil)
+                evForecastRefreshFailed = true
+            }
         }
         locationCalendarSync = sync
         await sync.value
