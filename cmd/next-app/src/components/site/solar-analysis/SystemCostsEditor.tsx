@@ -112,7 +112,7 @@ function CostFields({ component, cost, timeZone }: { component: Component; cost:
             <Label htmlFor={`${component}-date`}>Install date</Label>
             <DateField id={`${component}-date`} label={`Choose ${component} install date`}
                 year={year} min="2000-01-01" max={addCalendarDays(todayDateStrInTimeZone('UTC'), 1)}
-                value={date} onCommit={setDate} />
+                preserveOnInvalid value={date} onCommit={setDate} />
             <input type="hidden" name={`${component}-date`} value={date} />
         </div>
     </fieldset>;
