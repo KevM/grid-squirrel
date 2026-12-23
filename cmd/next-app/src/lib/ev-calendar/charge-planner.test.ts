@@ -468,6 +468,27 @@ describe('planVehicleCharges', () => {
         return [plan.charge1, plan.charge2, ...plan.additionalCharges ?? []].filter(c => c !== null);
     }
 
+    it('can move surplus recovery energy to Saturday while covering Tuesday driving', () => {
+        const now = new Date('2026-12-07T17:00:00Z');
+        const first = makeTrip(1, '2026-12-08', 8, 10);
+        const second = makeTrip(2, '2026-12-12', 8, 60);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel: 'level1', dailyBaselineMiles: 5 }),
+            estimatedSoc: { socPct: 19, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [first, second], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        const sessions = [plan.charge1, plan.charge2, ...plan.additionalCharges ?? []].filter(c => c !== null);
+        const chargedBy = (at: string) => sessions.filter(c => Date.parse(c.endAt) <= Date.parse(at))
+            .reduce((sum, c) => sum + c.wallKwh * 0.9, 0);
+        // Cover Monday's remaining miles, the first trip and the 20% floor.
+        const mondayMilesKwh = 5 * (15 / 24) / 3.5;
+        expect(77 * 0.19 + chargedBy(first.startAt) - mondayMilesKwh - 10 * 0.9).toBeGreaterThanOrEqual(77 * 0.2 - 0.1);
+        expect(sessions.filter(c => Date.parse(c.endAt) <= Date.parse(second.startAt)).at(-1)?.toSocPct)
+            .toBeGreaterThanOrEqual(90);
+        expect(plan.needsChargingStop).toBeFalsy();
+    });
+
     it('keeps the recovery charge when rescheduling would miss Tuesday morning', () => {
         const sessions = levelOneWeek('recovery', [[8, 5, 10, 5], [10, 14, 20, 20], [12, 8, 14, 75]]);
         const prior = sessions.filter(s => Date.parse(s.endAt) <= Date.parse('2026-12-08T05:00Z'));
@@ -836,6 +857,103 @@ describe('planVehicleCharges', () => {
         expect(plan.charge1).not.toBeNull();
         expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(cycleEndSec * 1000);
         expect(plan.charge1!.exportCushionKwh).toBe(0);
+    });
+
+    it.each([
+        ['level1', 15, 5, 60],
+        ['level1', 18, 30, 20],
+        ['level2', 18, 30, 20],
+        ['level1', 21, 30, 20],
+        ['level2', 21, 30, 20],
+    ] as const)('protects daily driving on %s starting at %i percent with %i miles per day', (chargingLevel, socPct, dailyBaselineMiles, energy) => {
+        const now = new Date('2026-12-07T17:00:00Z'); // Monday 9 AM Pacific
+        const trip = makeTrip(1, '2026-12-14', 8, energy);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel, dailyBaselineMiles }),
+            estimatedSoc: { socPct, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [trip], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        expect(plan.status).toBe('planned');
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(Date.parse('2026-12-08T08:00:00Z'));
+        expect(plan.needsChargingStop).toBeFalsy();
+    });
+
+    it.each([
+        ['2026-12-07T15:59:00Z', '2026-12-08T08:00:00Z'], // 7:59 AM Pacific to midnight
+        ['2026-12-08T07:30:00Z', '2026-12-08T16:00:00Z'], // 11:30 PM Pacific to 8 AM
+    ])('allows recovery at %s without waiting for a distant trip', (start, deadline) => {
+        const now = new Date(start);
+        const trip = makeTrip(1, '2026-12-14', 8, 20);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel: 'level1', dailyBaselineMiles: 5 }),
+            estimatedSoc: { socPct: 15, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [trip], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        expect(plan.status).toBe('planned');
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(Date.parse(deadline));
+        expect(plan.charge1!.toSocPct).toBeGreaterThanOrEqual(20);
+    });
+
+    it.each([
+        ['level1', '2026-12-08T01:00Z', 15, 5, 80, '2026-12-12', 9, 60, 90],
+        ['level1', '2026-12-07T17:00Z', 15, 15, 80, '2026-12-14', 8, 60, 90],
+        ['level1', '2026-12-08T07:30Z', 15, 5, 80, '2026-12-12', 9, 60, 90],
+        ['level2', '2026-12-07T15:00Z', 19, 15, 70, '2026-12-09', 6, 68, 99],
+    ] as const)('recovers for a long drive on %s starting %s with %i percent and %i daily miles',
+        (chargingLevel, start, socPct, dailyBaselineMiles, targetStateOfCharge, date, hour, energy, expected) => {
+            const now = new Date(start);
+            const trip = makeTrip(1, date, hour, energy);
+            const plan = planVehicleCharges({
+                car: makeCar({ chargingLevel, dailyBaselineMiles, targetStateOfCharge }),
+                estimatedSoc: { socPct, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+                trips: [trip], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+                billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+            });
+            const before = [plan.charge1, plan.charge2, ...plan.additionalCharges ?? []]
+                .filter(c => c !== null && Date.parse(c.endAt) <= Date.parse(trip.startAt));
+            expect(plan.status).toBe('planned');
+            expect(plan.needsChargingStop).toBeFalsy();
+            expect(before.at(-1)?.toSocPct).toBeGreaterThanOrEqual(expected);
+        });
+
+    it('sizes the first recovery charge to priced hours before the mileage deadline', () => {
+        const now = new Date('2026-12-07T17:00:00Z'); // Monday 9 AM Pacific
+        const timing = makeTiming(now.toISOString());
+        const gapEnd = Date.parse('2026-12-08T00:00:00Z'); // 4 PM Pacific
+        const gapStart = gapEnd - 3600_000;
+        timing.tariffTimeline = timing.tariffTimeline.map(segment =>
+            segment.end === gapEnd / 1000 ? { ...segment, end: gapStart / 1000 } : segment);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel: 'level1', dailyBaselineMiles: 5 }),
+            estimatedSoc: { socPct: 15, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [makeTrip(1, '2026-12-09', 8, 20)], timing, context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1!.toSocPct).toBeGreaterThanOrEqual(20);
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(Date.parse('2026-12-08T08:00:00Z'));
+        const sessions = [plan.charge1, plan.charge2, ...plan.additionalCharges ?? []].filter(c => c !== null);
+        for (const session of sessions) {
+            expect(Date.parse(session.endAt) <= gapStart || Date.parse(session.startAt) >= gapEnd).toBe(true);
+        }
+    });
+
+    it.each([70, 80])('allows Level 1 recovery from below the floor before a distant trip with a target of %i percent', targetStateOfCharge => {
+        const now = new Date('2026-12-07T17:00:00Z');
+        const trip = makeTrip(1, '2026-12-14', 8, 60);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel: 'level1', dailyBaselineMiles: 0, targetStateOfCharge }),
+            estimatedSoc: { socPct: 15, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [trip], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        expect(plan.needsChargingStop).toBeFalsy();
+        const sessions = [plan.charge1, plan.charge2, ...plan.additionalCharges ?? []].filter(c => c !== null);
+        expect(sessions.at(-1)?.toSocPct).toBeGreaterThanOrEqual(90);
+        expect(Date.parse(sessions.at(-1)!.endAt)).toBeLessThanOrEqual(Date.parse(trip.startAt));
+        expect(sessions.some(c => c.needsChargingStop)).toBe(false);
     });
 
     it('plans a feasible recovery charge when SoC is already below floor after 08:00 with no trips today', () => {
