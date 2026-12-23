@@ -861,29 +861,36 @@ export function planVehicleCharges(params: {
         }
     }
 
+    const maxWallForHomeDuration = (homeSec: number) => (
+        homeSec >= 300 ? Math.floor(((homeSec / 3600) * powerKw) * 10000) / 10000 : 0
+    );
+
     // 1. Evaluate a full top-up up to targetStateOfCharge before D1.
-    // If SoC is already below the comfort floor and today's default departure time has passed with
-    // no remaining trips today, plan a recovery charge before the next trip day (or tomorrow morning).
+    const recovering = d1Index === 0 && demands[0].tripCount === 0 && currentBatteryKwh < floorKwh;
+    const emptyRecovery = recovering && demands[0].totalBatteryKwh === 0;
     let d1DeadlineSec = demands[d1Index].firstDepartureSec;
-    if (d1Index === 0 && params.estimatedSoc.socPct < driving.comfortFloorPct && demands[0].tripCount === 0) {
+    if (emptyRecovery) {
+        // Only days without driving can wait for a distant trip.
         const nextTripDay = demands.find((d, idx) => idx > 0 && d.tripCount > 0);
-        const recoveryDeadline = nextTripDay ? nextTripDay.firstDepartureSec : demands[0].dayEndSec + 8 * 3600;
-        d1DeadlineSec = Math.max(d1DeadlineSec, recoveryDeadline);
+        d1DeadlineSec = nextTripDay?.firstDepartureSec ?? demands[0].dayEndSec + 8 * 3600;
+    } else if (recovering) {
+        // Keep today's mileage deadline whenever possible. A late start may
+        // need overnight charging, bounded by tomorrow's first driving need.
+        const needed = floorKwh + demands[0].totalBatteryKwh - currentBatteryKwh;
+        const canRecoverBy = (end: number) => maxWallForHomeDuration(
+            maxContiguousHomeDurationSec(nowSec, end, awayIntervals),
+        ) * driving.chargingEfficiency >= needed - 1e-6;
+        if (!canRecoverBy(d1DeadlineSec)) {
+            d1DeadlineSec = canRecoverBy(demands[0].dayEndSec) ? demands[0].dayEndSec
+                : Math.min(demands[1].firstDepartureSec, demands[0].dayEndSec + 8 * 3600);
+        }
     }
-    // Empty days before recovery have no driving deadline of their own.
-    // Keep real trips and daily mileage at their original deadlines.
-    const emptyRecovery = d1Index === 0 && demands[0].tripCount === 0
-        && demands[0].totalBatteryKwh === 0 && currentBatteryKwh < floorKwh;
     const earlierDeadline = (day: DayDemand) => emptyRecovery && day.totalBatteryKwh === 0
         ? Math.max(day.firstDepartureSec, d1DeadlineSec)
         : day.firstDepartureSec;
     const batteryBeforeD1 = currentBatteryKwh - demands.slice(0, d1Index).reduce((s, d) => s + d.totalBatteryKwh, 0);
     const minNeededForD1Battery = Math.max(0, floorKwh - (batteryBeforeD1 - demands[d1Index].totalBatteryKwh));
     const maxAddToFullBeforeD1 = Math.max(0, settings.capacityKwh - Math.max(0, batteryBeforeD1));
-    const maxWallForHomeDuration = (homeSec: number) => (
-        homeSec >= 300 ? Math.floor(((homeSec / 3600) * powerKw) * 10000) / 10000 : 0
-    );
-
     // Keep unrounded battery energy and the remaining export banks between windows.
     // A later charge may use only headroom created by driving before its start.
     const rollForward = (

@@ -769,6 +769,43 @@ describe('planVehicleCharges', () => {
         expect(plan.charge1!.exportCushionKwh).toBe(0);
     });
 
+    it.each([
+        ['level1', 15, 5, 60],
+        ['level1', 18, 30, 20],
+        ['level2', 18, 30, 20],
+        ['level1', 21, 30, 20],
+        ['level2', 21, 30, 20],
+    ] as const)('protects daily driving on %s starting at %i percent with %i miles per day', (chargingLevel, socPct, dailyBaselineMiles, energy) => {
+        const now = new Date('2026-12-07T17:00:00Z'); // Monday 9 AM Pacific
+        const trip = makeTrip(1, '2026-12-14', 8, energy);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel, dailyBaselineMiles }),
+            estimatedSoc: { socPct, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [trip], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        expect(plan.status).toBe('planned');
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(Date.parse('2026-12-08T08:00:00Z'));
+        expect(plan.needsChargingStop).toBeFalsy();
+    });
+
+    it.each([
+        ['2026-12-07T15:59:00Z', '2026-12-08T08:00:00Z'], // 7:59 AM Pacific to midnight
+        ['2026-12-08T07:30:00Z', '2026-12-08T16:00:00Z'], // 11:30 PM Pacific to 8 AM
+    ])('allows recovery at %s without waiting for a distant trip', (start, deadline) => {
+        const now = new Date(start);
+        const trip = makeTrip(1, '2026-12-14', 8, 20);
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel: 'level1', dailyBaselineMiles: 5 }),
+            estimatedSoc: { socPct: 15, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [trip], timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+        expect(plan.status).toBe('planned');
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(Date.parse(deadline));
+        expect(plan.charge1!.toSocPct).toBeGreaterThanOrEqual(20);
+    });
+
     it.each([70, 80])('allows Level 1 recovery from below the floor before a distant trip with a target of %i percent', targetStateOfCharge => {
         const now = new Date('2026-12-07T17:00:00Z');
         const trip = makeTrip(1, '2026-12-14', 8, 60);

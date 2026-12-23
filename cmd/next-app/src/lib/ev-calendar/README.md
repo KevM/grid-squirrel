@@ -77,7 +77,9 @@ injected dependencies:
    Daily trip counts and energy include the viewer’s trips and other members’ visible future departures, grouped for other members by the home-local departure date.
    Coverage labels use the same departure dates and reserve ongoing shared demand immediately.
    When starting below the comfort floor, days without driving before the recovery deadline
-   do not impose earlier deadlines on a replacement schedule.
+   do not impose earlier deadlines on a replacement schedule. With daily mileage, keep today's
+   deadline if feasible. Otherwise allow recovery overnight until the earlier of 8 AM and
+   tomorrow’s first driving need.
    Charging and aggregate energy calculations still use all active household trips. The planner
    walks up to 10 days of daily driving + `dailyBaselineMiles` from the resolved `VehicleSocSnapshot`,
    finds deadlines `D1` and `D2` before dipping below `comfortFloorPct`, compares a full pre-`D1`
