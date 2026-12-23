@@ -60,7 +60,7 @@ struct BillView: View {
         } action: { _, top in
             visibleTop = top
         }
-        .refreshable {
+        .homeRefreshable {
             Task { await coordinator.refreshSavings() }
             async let refreshAnalysis: Void = coordinator.refreshSolarAnalysis()
             await coordinator.billOutlookRefreshed()

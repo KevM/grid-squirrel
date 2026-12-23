@@ -28,6 +28,7 @@ final class PWUsageAppModel: ObservableObject {
     }
     @Published var isSigningIn = false
     @Published var isSigningOut = false
+    @Published var removedHomesMessage: String?
     @Published var signInMessage: String?
     @Published var isSitePickerPresented = false
     /// Which sites the billing day prompt has already been put off for, this run. See `BillingDayPromptState`.

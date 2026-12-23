@@ -124,6 +124,7 @@ extension PWUsageAppModel {
     /// for authenticated data after the user has signed out.
     @discardableResult
     func teardownCoordinator() -> Bool {
+        removedHomesMessage = nil
         expiredAccess = nil
         if !isDemo { userDefaults.set(true, forKey: Self.cleanupKey) }
         stopHomeSession()

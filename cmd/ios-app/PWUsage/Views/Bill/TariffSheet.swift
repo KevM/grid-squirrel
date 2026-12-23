@@ -99,7 +99,7 @@ struct TariffSheet: View {
                 .frame(maxWidth: .infinity)
             }
             .background { SectionTheme.bill.screenBackground }
-            .refreshable { await performLoad(showSpinner: false) }
+            .homeRefreshable { await performLoad(showSpinner: false) }
         }
     }
 

@@ -34,8 +34,7 @@ extension PWUsageAppModel {
         let verifiedAt = checkStartedAt ?? accessNow()
         let ids = Set(availableSites.map(\.id))
         if let access = offlineAccess ?? expiredAccess, !access.siteIDs.isSubset(of: ids) {
-            discardHome()
-            await bootstrap()
+            await removeLostHomes(remaining: ids)
             return
         }
         if enforceAccess() {
@@ -204,7 +203,8 @@ extension PWUsageAppModel {
             .removeDuplicates()
             .sink { [weak self] required in
                 guard required else { return }
-                Task { @MainActor in await self?.sessionExpired() }
+                guard let dashboard = self?.coordinator else { return }
+                Task { @MainActor in await self?.checkMembership(dashboard) }
             }
     }
 

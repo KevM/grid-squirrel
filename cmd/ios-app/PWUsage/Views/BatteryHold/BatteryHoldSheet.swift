@@ -127,7 +127,7 @@ struct BatteryHoldSheet: View {
                     }
                 }
             }
-            .refreshable {
+            .homeRefreshable {
                 let wasShowingSetup = showingSetup
                 await refreshData()
                 if wasShowingSetup && showingSetup { lookupID = UUID() }

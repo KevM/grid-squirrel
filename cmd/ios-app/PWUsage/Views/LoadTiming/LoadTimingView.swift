@@ -8,8 +8,6 @@ struct LoadTimingView: View {
     @ObservedObject var coordinator: DashboardCoordinator
     let site: MobileSite
     let isSelected: Bool
-    /// Runs the launch site check again when it failed, so a pull can bring the page back.
-    var retrySiteCheck: (() async -> Void)?
 
     /// On iOS 26.1 and later the tab bar's accessory carries a running session, so the toolbar button
     /// steps aside. It stays to start one, and everywhere the accessory is unavailable.
@@ -79,13 +77,11 @@ struct LoadTimingView: View {
 
     init(
         coordinator: DashboardCoordinator, site: MobileSite, isSelected: Bool = true,
-        profileStore: LoadProfileStore,
-        retrySiteCheck: (() async -> Void)? = nil
+        profileStore: LoadProfileStore
     ) {
         self.coordinator = coordinator
         self.site = site
         self.isSelected = isSelected
-        self.retrySiteCheck = retrySiteCheck
         self.profileStore = profileStore
     }
 
@@ -110,7 +106,7 @@ struct LoadTimingView: View {
     var body: some View {
         presentingSheets(
             screenContent
-                .refreshable { await refreshAll() }
+                .homeRefreshable { await refreshAll() }
                 .background { SectionTheme.loadTiming.screenBackground.ignoresSafeArea() }
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if coordinator.isUpdatingTrips {
@@ -256,7 +252,6 @@ struct LoadTimingView: View {
 
     /// Pull to refresh asks for a new forecast and calendar sync, and forces a car page's trips and map stops.
     func refreshAll() async {
-        await retrySiteCheck?()
         await coordinator.loadTimingDetailRefreshed()
         if tripsLoadKey != nil {
             await coordinator.refreshEvTripsIfNeeded(force: true)
