@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
     isUserAdmin: vi.fn(),
     getSite: vi.fn(),
     exchangeCodeForToken: vi.fn(),
-    fetchMe: vi.fn(),
     getInstallationByUuid: vi.fn(),
     createInstallation: vi.fn(),
     withRequestContext: vi.fn((fn: () => unknown) => fn()),
@@ -35,7 +34,6 @@ vi.mock('@/lib/site-repo', () => ({
 vi.mock('@/lib/trmnl-service', () => ({
     TrmnlService: class {
         exchangeCodeForToken = mocks.exchangeCodeForToken;
-        fetchMe = mocks.fetchMe;
         getInstallationByUuid = mocks.getInstallationByUuid;
         createInstallation = mocks.createInstallation;
     }
@@ -65,6 +63,7 @@ describe('POST /api/trmnl/setup', () => {
     });
 
     afterEach(() => {
+        vi.unstubAllGlobals();
         process.env = origEnv;
     });
 
@@ -312,6 +311,9 @@ describe('POST /api/trmnl/setup', () => {
     });
 
     it('ignores unverified browser plugin_setting_id hint when UUID discovery fails (creates pending_loose)', async () => {
+        // The exchange is mocked. No account API lookup should follow it.
+        const outbound = vi.fn();
+        vi.stubGlobal('fetch', outbound);
         mocks.verifySiteAccess.mockResolvedValue(true);
         mocks.getSite.mockResolvedValue({ id: 'site-1' });
         mocks.exchangeCodeForToken.mockResolvedValue({ access_token: 'opaque-access-token' });
@@ -327,7 +329,7 @@ describe('POST /api/trmnl/setup', () => {
         const res = await POST(req);
         expect(res.status).toBe(200);
         const data = await res.json();
-        expect(mocks.fetchMe).not.toHaveBeenCalled();
+        expect(outbound).not.toHaveBeenCalled();
         expect(data.status).toBe('pending_loose');
         expect(mocks.createInstallation).toHaveBeenCalledWith(
             'site-1',
