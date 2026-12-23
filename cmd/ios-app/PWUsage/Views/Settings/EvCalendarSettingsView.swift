@@ -135,25 +135,8 @@ private struct EvCalendarSettingsContent: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
-            if coordinator.isUpdatingTrips { TripUpdateStatus() }
             calendarsContent
-            if let shared = model.shared, !shared.members.isEmpty {
-                Section("Other members") {
-                    ForEach(Array(shared.members.enumerated()), id: \.offset) { _, member in
-                        Text(member)
-                    }
-                    ForEach(shared.integrations, id: \.self) { integration in
-                        Label(integration, systemImage: "link")
-                    }
-                }
-            }
             if !model.subscriptions.isEmpty {
-                if coordinator.evForecastRefreshFailed, model.errorMessage == nil {
-                    Text("Could not refresh calendar trips. Try syncing again.")
-                } else if let forecast = coordinator.loadedEvForecast, forecast.siteId == siteID,
-                          let summary = forecast.calendarSummary {
-                    Text(summary).font(.footnote)
-                }
                 ChargingNotificationsSection(status: coordinator.evNotificationStatus) {
                     Task { await coordinator.enableEvChargeNotifications() }
                 }
@@ -189,6 +172,19 @@ private struct EvCalendarSettingsContent: View {
         }
     }
 
+    @ViewBuilder private var calendarStatus: some View {
+        if model.isSyncing || coordinator.isUpdatingTrips {
+            TripUpdateStatus()
+        } else if model.errorMessage == nil {
+            if coordinator.evForecastRefreshFailed {
+                Text("Could not refresh calendar trips. Try syncing again.")
+            } else if let forecast = coordinator.loadedEvForecast, forecast.siteId == siteID,
+                      let summary = forecast.calendarSummary {
+                Text(summary)
+            }
+        }
+    }
+
     @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             if !model.subscriptions.isEmpty {
@@ -199,10 +195,9 @@ private struct EvCalendarSettingsContent: View {
                         .disabled(!model.canSync)
                 }
             }
-            Button { isAddPresented = true } label: {
-                Image(systemName: "plus")
+            if !model.showsEmptyState {
+                Button("Add Calendar", systemImage: "plus") { isAddPresented = true }
             }
-            .accessibilityLabel("Add Calendar")
         }
     }
 
@@ -218,11 +213,11 @@ private struct EvCalendarSettingsContent: View {
                 .font(.footnote)
                 .foregroundStyle(.red)
         case .loaded where model.subscriptions.isEmpty:
-            Section {
+            Section("Your Calendars") {
                 EvCalendarEmptyStateCard { isAddPresented = true }
             }
         case .loaded:
-            Section("Linked Calendars") {
+            Section {
                 if model.needsHomeLocation() {
                     CalendarHomeLocationButton(model: model, isPresented: $isHomeLocationPresented)
                 }
@@ -236,6 +231,10 @@ private struct EvCalendarSettingsContent: View {
                         Button("Delete", role: .destructive) { pendingRemoval = subscription }
                     }
                 }
+            } header: {
+                Text("Your Calendars")
+            } footer: {
+                calendarStatus
             }
         }
     }

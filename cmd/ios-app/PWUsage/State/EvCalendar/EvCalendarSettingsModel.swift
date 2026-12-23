@@ -40,7 +40,6 @@ final class EvCalendarSettingsModel {
     }
 
     private(set) var phase = Phase.loading
-    private(set) var shared: SharedHomeSummary?
     private(set) var subscriptions: [EvCalendarSubscription] = []
     private(set) var ignoredLocations: [EvIgnoredLocation] = []
     private(set) var errorMessage: String?
@@ -99,7 +98,6 @@ final class EvCalendarSettingsModel {
         do {
             let response = try await api.fetchEvCalendarSubscriptions(siteID: siteID)
             guard revision == loadRevision, isCurrent(), !Task.isCancelled else { return }
-            shared = response.shared
             if subscriptionsAtStart == subscriptionRevision { subscriptions = response.subscriptions }
             if placesAtStart == placeRevision { ignoredLocations = response.ignoredLocations }
             phase = .loaded

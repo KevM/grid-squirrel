@@ -16,7 +16,7 @@ struct EvCalendarSettingsModelTests {
     private let api = EvCalendarSettingsAPIStub()
     private let counters = Counters()
 
-    private func makeModel(api: (any EvCalendarSettingsAPI)? = nil) -> EvCalendarSettingsModel {
+    func makeModel(api: (any EvCalendarSettingsAPI)? = nil) -> EvCalendarSettingsModel {
         let counters = counters
         return EvCalendarSettingsModel(
             siteID: "site-1", api: api ?? self.api,
@@ -350,7 +350,6 @@ struct EvCalendarSettingsModelTests {
         api.releaseFetch()
         await load.value
         #expect(model.subscriptions.count == 1)
-        #expect(model.shared?.members == ["Sam"])
         #expect(model.ignoredLocations == api.ignored)
     }
 
