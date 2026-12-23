@@ -24,6 +24,19 @@ describe('trmnl-manage-client', () => {
     expect(replaceStateJwt).toHaveBeenCalledWith('/trmnl/manage?uuid=dev-1');
   });
 
+  it('calls browser fetch without binding it to the launch options', async () => {
+    async function browserFetch(this: unknown, url: RequestInfo | URL) {
+      // Window.fetch rejects arbitrary receivers before sending a request.
+      if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+      return url === '/api/sites' ? Response.json([{ id: 'home' }]) : Response.json({ site_id: 'home' });
+    }
+
+    const entry = createManageLaunchController().launch({
+      uuid: 'display', pluginSettingId: null, fetchImpl: browserFetch, onRedirect: vi.fn(),
+    });
+    expect((await entry.promise).installData?.site_id).toBe('home');
+  });
+
   it('redirects a signed-out installer without carrying provider credentials', async () => {
     const redirects: string[] = [];
     const result = await loadManageInitialData({

@@ -56,11 +56,13 @@ export async function loadManageInitialData(params: {
     onRedirect: (loginUrl: string) => void;
     isCancelled?: () => boolean;
 }): Promise<ManageInitialLoadResult> {
-    const readDisplay = () => params.fetchImpl(
+    // Calling params.fetchImpl() binds the options object as this, which Window.fetch rejects.
+    const { fetchImpl } = params;
+    const readDisplay = () => fetchImpl(
         `/api/trmnl/manage?uuid=${encodeURIComponent(params.uuid)}`, { credentials: 'include' }
     );
     const [sitesRes, firstRead] = await Promise.all([
-        params.fetchImpl('/api/sites', { credentials: 'include' }),
+        fetchImpl('/api/sites', { credentials: 'include' }),
         readDisplay(),
     ]);
     const empty = { redirecting: false, sites: [], installData: null };
