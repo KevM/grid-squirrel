@@ -186,6 +186,9 @@ public enum EvChargeNotificationPlanner {
         let targetPct = Int(charge.toSocPct.rounded())
         let whenPhrase = formatStartPhrase(startAt: startAt, fireDate: fireDate, context: context)
 
+        if charge.needsChargingStop == true {
+            return "Plug in \(whenPhrase) to charge to \(targetPct)%. Plan a charging stop along the way."
+        }
         if charge.estimatedSavings >= 0.25 {
             let savingsText = formatMoney(
                 charge.estimatedSavings,

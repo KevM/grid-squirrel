@@ -983,6 +983,15 @@ The fingerprint key must remain stable; changing it requires a coordinated rebui
 of all fingerprints and would otherwise break pending claims.
 
 
+Treat UUIDs as public identifiers. Wherever a TRMNL JWT grants access
+(the device fallback in `/api/sites` and signed success webhooks), verify
+RS256 with the key selected by `kid` from TRMNL's fixed JWKS endpoint.
+Require an unexpired `exp`, `sub` matching the UUID and `aud` matching
+`TRMNL_CLIENT_ID`. Missing client configuration fails closed.
+[Configure](https://docs.trmnl.com/go/plugin-marketplace/plugin-management-flow)
+discards incoming credentials and requires an independent Grid Squirrel
+session. A management JWT grants no permission to render or uninstall.
+
 ### 1. Install page bootstrap
 Page: `/trmnl/install`
 - Reads Trmnl callback params (`code`, `installation_callback_url`, optional UUID hints).
@@ -1022,14 +1031,14 @@ Route: `POST /api/trmnl/webhook`
 - For signed JWT webhooks, matches by verified `uuid` or `plugin_setting_id`;
   if neither correlates to an installation, loose pending rows are left
   untouched for authenticated completion.
-- Multiple pending matches for one plugin ID return `409`. A mismatched opaque
+- Multiple pending matches for one plugin ID return `409` after authentication. A mismatched opaque
   credential for a verified ID returns `401` without trying loose records.
 - A claim requires the same unclaimed row and a unique plugin ID at write time.
   Verified claims recheck the ID and verification flag. Loose claims recheck the
   credential, age and uniqueness. Retries for the same device are idempotent.
 
 ### 4. Manage page and manage API
-Page: `/trmnl/manage?uuid=...&token=...` (provider launch format)
+Page: `/trmnl/manage?uuid=...&jwt=...` (provider launch format)
 - Immediately strips `token`, `jwt`, and `handoff` from the visible browser URL
   via `history.replaceState` and keeps the credential out of subsequent API URLs
   and login return URLs.
@@ -1038,11 +1047,11 @@ Page: `/trmnl/manage?uuid=...&token=...` (provider launch format)
 
 ### 5. Markup rendering and uninstall protection
 
-Route: `GET /api/trmnl/markup`
+Route: `GET /api/trmnl/markup` and `POST /api/trmnl/markup`
 - UUID mode:
-1. Loads installation by UUID.
-2. Verifies `Authorization: Bearer <token>` matches stored Trmnl installation token.
-3. Renders markup using linked site data.
+1. Require the stored installation bearer before loading the linked home.
+2. Return the same setup QR for missing links, unavailable credentials and invalid authentication.
+3. Render home data only for an authenticated display with an eligible installer.
 - Preview mode (`site_id` query):
 1. Requires app auth via `verifySiteAccess(site_id)`.
 2. Used by internal preview UI.
@@ -1050,7 +1059,10 @@ Route: `GET /api/trmnl/markup`
 Route: `POST /api/trmnl/uninstall`
 - Requires `user_uuid` in payload.
 - Requires bearer token matching stored Trmnl installation token.
-- Deletes installation (idempotent success if already missing).
+- Missing or malformed bearer headers receive 401 before lookup. With a
+  well-formed bearer, acknowledge both matched and unmatched requests with
+  the same 200 response. Only delete when the row ID, UUID and stored
+  credential still match at write time. This keeps retries idempotent.
 
 ## Workflow 3: Native iOS login handoff
 

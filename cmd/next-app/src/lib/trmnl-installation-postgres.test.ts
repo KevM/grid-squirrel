@@ -5,6 +5,7 @@ import type { Pool } from 'pg';
 import { createActivityTestDatabase, safeActivityTestSocket } from './battery-hold-activity-test-db';
 import { TrmnlInstallationRepo, TrmnlPluginConflictError } from './trmnl-installation-repo';
 import { GET as manage, POST as saveSettings } from '@/app/api/trmnl/manage/route';
+import { POST as uninstall } from '@/app/api/trmnl/uninstall/route';
 import { POST as webhook } from '@/app/api/trmnl/webhook/route';
 import { loadManageInitialData } from './trmnl-manage-client';
 
@@ -114,6 +115,62 @@ describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
         expect(await claim).toBe(false);
     });
 
+    it('requires the exact stored credential for uninstall and handles retries privately', async () => {
+        await verified();
+        expect((await confirm()).status).toBe(200);
+        const send = async (token: string) => {
+            const response = await uninstall(new Request('https://example.test/api/trmnl/uninstall', {
+                method: 'POST', headers: { Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ user_uuid: 'display' }),
+            }));
+            expect(response.status).toBe(200);
+            expect(await response.json()).toEqual({ success: true });
+        };
+        await send('wrong');
+        expect(await repo.findByUuid('display')).toBeDefined();
+        await send('shared');
+        expect(await repo.findByUuid('display')).toBeUndefined();
+        await send('shared');
+    });
+
+    it('links the largest PostgreSQL integer plugin ID', async () => {
+        const pluginId = 2_147_483_647;
+        await repo.create('home', null, pluginId, {}, 'shared', 'installer', { pluginSettingIdVerified: true });
+        const response = await webhook(new Request('https://example.test/api/trmnl/webhook', {
+            method: 'POST', headers: { Authorization: 'Bearer shared' },
+            body: JSON.stringify({ user: { uuid: 'display', plugin_setting_id: String(pluginId) } }),
+        }));
+        expect(response.status).toBe(200);
+        expect((await repo.findByUuid('display'))?.plugin_setting_id).toBe(pluginId);
+    });
+
+    it.each([2147483648, '2147483648'])('rejects oversized plugin ID %s before looking up either UUID', async pluginId => {
+        await repo.create('home', 'display', 42, {}, 'stored', 'installer', { allowedExistingSiteIds: ['home'] });
+        const before = await pool.query('SELECT * FROM "TrmnlInstallation"');
+        query.mockClear();
+        const send = (uuid: string) => webhook(new Request('https://example.test/api/trmnl/webhook', {
+            method: 'POST', headers: { Authorization: 'Bearer unmatched' },
+            body: JSON.stringify({ user: { uuid, plugin_setting_id: pluginId } }),
+        }));
+        const linked = await send('display');
+        const missing = await send('missing');
+        expect(missing.status).toBe(linked.status);
+        expect(await missing.json()).toEqual(await linked.json());
+        expect(linked.status).toBe(400);
+        expect(query).not.toHaveBeenCalled();
+        expect((await pool.query('SELECT * FROM "TrmnlInstallation"')).rows).toEqual(before.rows);
+    });
+
+    it.each(['display', null])('gives the same webhook denial for missing and unreadable installations (uuid %s)', async uuid => {
+        const missing = await confirm();
+        await pool.query(`INSERT INTO "TrmnlInstallation" (uuid, site_id, access_token)
+            VALUES ($1, 'home', 'enc:v1:missing:invalid:invalid')`, [uuid]);
+        const unreadable = await confirm();
+        expect(missing.status).toBe(401);
+        expect(unreadable.status).toBe(missing.status);
+        expect(await unreadable.json()).toEqual(await missing.json());
+    });
+
     it('serializes verified setup retries and leaves claimed displays alone', async () => {
         const ids = await Promise.all([verified(), verified(), verified()]);
         expect(new Set(ids).size).toBe(1);
@@ -142,6 +199,35 @@ describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
         expect(await repo.findByUuid('display')).toBeUndefined();
     });
 
+    it('returns a conflict when two authenticated plugins claim the same display', async () => {
+        const ids = [42, 43];
+        for (const id of ids) {
+            await repo.create('home', null, id, {}, 'token-' + id, 'installer', { pluginSettingIdVerified: true });
+        }
+        // Make both webhooks finish authentication before either can write.
+        const claim = TrmnlInstallationRepo.prototype.claimPendingById;
+        const ready = Promise.withResolvers<void>();
+        let arrivals = 0;
+        const barrier = vi.spyOn(TrmnlInstallationRepo.prototype, 'claimPendingById')
+            .mockImplementation(async function (this: TrmnlInstallationRepo, ...args) {
+                if (++arrivals === 2) ready.resolve();
+                await ready.promise;
+                return claim.apply(this, args);
+            });
+        try {
+            const responses = await Promise.all(ids.map(id => webhook(new Request('https://example.test/api/trmnl/webhook', {
+                method: 'POST', headers: { Authorization: 'Bearer token-' + id },
+                body: JSON.stringify({ user: { uuid: 'display', plugin_setting_id: id } }),
+            }))));
+            expect(responses.map(response => response.status).sort()).toEqual([200, 409]);
+            const winner = ids[responses.findIndex(response => response.ok)];
+            const { rows } = await pool.query('SELECT plugin_setting_id, uuid FROM "TrmnlInstallation" ORDER BY plugin_setting_id');
+            expect(rows).toEqual(ids.map(id => ({ plugin_setting_id: id, uuid: id === winner ? 'display' : null })));
+        } finally {
+            barrier.mockRestore();
+        }
+    });
+
     it('allows only one competing UUID to claim a verified setup', async () => {
         const id = await verified();
         const results = await Promise.all(['first', 'second'].map(uuid => repo.claimPendingById(id!, uuid, 42, {})));
@@ -157,6 +243,16 @@ describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
         expect(claim).toBe(reservation === null);
         expect((await pool.query('SELECT id FROM "TrmnlInstallation" WHERE plugin_setting_id = 42')).rows)
             .toEqual([{ id: reservation ?? loose }]);
+    });
+
+    it('does not reveal duplicate pending records to an unmatched webhook', async () => {
+        await verified('home', 'installer', 'different');
+        await pool.query(`INSERT INTO "TrmnlInstallation" (site_id, plugin_setting_id, plugin_setting_id_verified)
+                          VALUES ('other', 42, true)`);
+        const response = await confirm();
+        expect(response.status).toBe(401);
+        expect(await response.json()).toEqual({ error: 'Unauthorized: Invalid opaque token' });
+        expect(await repo.findByUuid('display')).toBeUndefined();
     });
 
     it('rejects duplicate plugin IDs at lookup and again at claim without falling back to loose setup', async () => {

@@ -49,6 +49,7 @@ struct SmartShiftBatteryLevel: Equatable {
 
 struct SmartShiftBatteryCard: View {
     let level: SmartShiftBatteryLevel
+    var projection: EvBatteryProjection?
     let onEdit: () -> Void
 
     var body: some View {
@@ -66,8 +67,14 @@ struct SmartShiftBatteryCard: View {
                         editButton
                     }
                 }
-                bar
-                Text(level.targetLine).font(.subheadline).foregroundStyle(.secondary)
+                if let projection {
+                    SmartShiftBatteryChart(projection: projection)
+                    Text("Usual charge target: \(Int(level.target.rounded()))%")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    bar
+                    Text(level.targetLine).font(.subheadline).foregroundStyle(.secondary)
+                }
             }
         }
     }
