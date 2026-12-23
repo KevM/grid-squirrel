@@ -19,6 +19,15 @@ region; a dataset in another edge region needs matching SDK edge configuration.
 
 ## Coverage
 
+- `/api/trmnl/manage` (POST): check `request.completed` for status and duration.
+  Match `requestId` to `trmnl.manage.save-rejected` for the internal `reason`.
+  A 403 with `uuid-not-linked` can mean a stale tab after reinstall. Ask the
+  installer to open Configure on the current plugin. For `different-installer`,
+  `home-access-denied` or `target-home-access-denied`, check the signed-in account
+  and access to the original and selected homes. `cross-origin` means the origin
+  check failed. A 404 with `installation-changed` means the guarded update
+  matched no row. A 401 with `sign-in-required` needs a fresh sign-in.
+  The event omits plugin and home IDs, credentials and submitted settings.
 - `/api/trmnl/markup` (GET and POST): request outcome/duration, reauthentication
   screens, inline live-refresh failures, background refresh exceptions.
   Check `trmnl.markup.carousel-failed` if devices stop rotating. Setup and markup

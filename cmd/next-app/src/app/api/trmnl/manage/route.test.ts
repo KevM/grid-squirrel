@@ -5,7 +5,7 @@ import { GET, POST } from './route';
 const state = vi.hoisted(() => ({
     viewer: 'owner',
     homes: ['home'],
-    save: vi.fn(async () => 1),
+    save: vi.fn(async (): Promise<number | null> => 1),
     installed: true,
 }));
 vi.mock('@/lib/trmnl-auth', () => ({ verifyTrmnlToken: async () => ({ sub: 'device' }) }));
@@ -14,20 +14,18 @@ vi.mock('@/lib/auth-checks', () => ({
     getCurrentUser: async () => state.viewer ? { id: state.viewer } : null,
     getAuthorizedSiteIds: async () => state.homes,
 }));
-vi.mock('@/lib/trmnl-service', () => ({
-    TrmnlService: class {
-        async getInstallationByUuid() {
+vi.mock('@/lib/trmnl-installation-repo', () => ({
+    TrmnlInstallationRepo: class {
+        upsertSettings = state.save;
+        async findSettingsByUuid() {
             return state.installed ? { site_id: 'home', installed_by_user_id: 'owner', plugin_setting_id: 42 } : undefined;
         }
     },
 }));
-vi.mock('@/lib/trmnl-installation-repo', () => ({
-    TrmnlInstallationRepo: class { upsertSettings = state.save; },
-}));
 
 const read = () => GET(new Request('https://example.test/manage?uuid=device'));
-const write = (site = 'home') => POST(new Request('https://example.test/manage', {
-    method: 'POST', body: JSON.stringify({ uuid: 'device', site_id: site, component_screens: ['solar_overview'] }),
+const write = (site = 'home', headers: HeadersInit = {}) => POST(new Request('https://example.test/manage', {
+    method: 'POST', headers, body: JSON.stringify({ uuid: 'device', site_id: site, component_screens: ['solar_overview'] }),
 }));
 
 describe('installer-only settings', () => {
@@ -37,6 +35,37 @@ describe('installer-only settings', () => {
         state.homes = ['home'];
         state.save.mockClear();
     });
+    it.each([
+        ['uuid-not-linked', true, 'owner', ['home'], 'home', 403],
+        ['different-installer', false, 'other', ['home'], 'home', 403],
+        ['home-access-denied', false, 'owner', [], 'home', 403],
+        ['target-home-access-denied', false, 'owner', ['home'], 'unavailable', 403],
+        ['sign-in-required', false, '', [], 'home', 401],
+        ['cross-origin', false, 'owner', ['home'], 'home', 403],
+    ] as const)('records %s privately and does not write', async (reason, missing, viewer, homes, target, status) => {
+        state.installed = !missing;
+        state.viewer = viewer;
+        state.homes = [...homes];
+        using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const response = await write(target, {
+            authorization: 'Bearer sensitive-token',
+            origin: reason === 'cross-origin' ? 'https://other.test' : 'https://example.test',
+        });
+        expect(response.status).toBe(status);
+        if (status === 403 && reason !== 'cross-origin') expect(await response.json()).toEqual({ error: 'Unauthorized' });
+        expect(state.save).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith('trmnl.manage.save-rejected', expect.objectContaining({ reason, status }));
+        expect(warn).toHaveBeenCalledWith('request.completed', expect.objectContaining({ method: 'POST', status }));
+        expect(JSON.stringify(warn.mock.calls)).not.toMatch(/sensitive-token|device|unavailable/);
+    });
+
+    it('records a display disappearing during the write', async () => {
+        using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        state.save.mockResolvedValueOnce(null);
+        expect((await write()).status).toBe(404);
+        expect(warn).toHaveBeenCalledWith('trmnl.manage.save-rejected', expect.objectContaining({ reason: 'installation-changed' }));
+    });
+
     it('opens Configure when the webhook binds the UUID after the first read', async () => {
         state.installed = false;
         const statuses: number[] = [];

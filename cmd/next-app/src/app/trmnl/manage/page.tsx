@@ -350,19 +350,17 @@ function ManageContent() {
                 })
             });
 
-            if (!res.ok) {
-                const text = await res.text();
-                try {
-                    const json = JSON.parse(text);
-                    throw new Error(json.error || text);
-                } catch {
-                    throw new Error(text);
-                }
+            if (res.ok) {
+                setSuccess('Settings saved!');
+            } else if (res.status === 401) {
+                setSaveError('Sign in to Grid Squirrel in another tab with the account that installed the plugin. Then try saving again.');
+            } else if (res.status === 403 || res.status === 404) {
+                setSaveError('Couldn’t save changes. In TRMNL, open Configure on the current plugin. If you removed it, reinstall it first. Use the installer’s account with access to this home.');
+            } else {
+                setSaveError('Couldn’t save changes. Try again in a moment.');
             }
-            setSuccess('Settings saved!');
-        } catch (err) {
-            // Stay on the form: replacing the page would lose the edits and the focus.
-            setSaveError((err as Error).message);
+        } catch {
+            setSaveError('Couldn’t save changes. Check your connection and try again.');
         } finally {
             setSaving(false);
         }

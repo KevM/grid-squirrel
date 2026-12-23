@@ -143,7 +143,10 @@ reuses a matching pending installation. A verified plugin ID reserved by another
 setup returns a conflict. Configure retries cannot replay a missed webhook.
 If it still cannot open, the installer can use Connections → Screens for a linked
 display. Check `trmnl.manage.unavailable` in Axiom for the reason (`uuid-not-linked`,
-`different-installer` or `home-access-denied`).
+`different-installer` or `home-access-denied`). A failed save keeps edits on
+the form. After reinstalling, open Configure on the current plugin. An old
+tab still points to the previous installation. For rejected saves, see the
+[TRMNL save diagnostics](../../docs/operations/observability.md).
 
 The TRMNL energy chart shows today's solar forecast as a dotted line when a
 usable forecast is cached. Forecast refreshes run after the markup response.
