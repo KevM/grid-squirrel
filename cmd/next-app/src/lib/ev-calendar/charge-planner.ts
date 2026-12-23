@@ -1015,9 +1015,10 @@ export function planVehicleCharges(params: {
             if (short && sessions.length > 0
                 && priced.prior < added + minimum - 1e-6) {
                 const alternative = price(homeSlots(nowSec, 0), 0, initialBanks);
-                // With daily driving, protect the original recovery before the first
-                // real trip. Extra energy days later cannot replace that charge.
-                const firstTrip = recovering && !emptyRecovery
+                // If both plans fall short, keep the recovery energy before the first
+                // trip. A plan covering every deadline may move surplus energy later.
+                const stillShort = alternative.prior + 1e-6 < added + required;
+                const firstTrip = stillShort && recovering && !emptyRecovery
                     ? demands.slice(0, index).find(day => day.tripCount > 0) : undefined;
                 const beforeTrip = (charges: PlannedChargeSessionDTO[]) => charges.reduce((sum, charge) =>
                     firstTrip && Date.parse(charge.endAt) <= firstTrip.firstDepartureSec * 1000
