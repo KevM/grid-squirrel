@@ -82,7 +82,9 @@ extension DashboardCoordinator {
 
     /// Share one coordinator-owned trip fetch per live forecast timestamp unless forced.
     /// Cancelling a caller leaves the shared request running.
-    func refreshEvTripsIfNeeded(force: Bool) async {
+    func refreshEvTripsIfNeeded(force: Bool, afterLocationSave: Bool = false) async {
+        // Only the location sync can read trips while the previous forecast is still visible.
+        guard afterLocationSave || locationCalendarSync == nil else { return }
         guard canRequestAccountData, let evCalendarAPI, let forecast = loadedEvForecast,
               forecast.hasCalendars else { return }
         let key = forecast.generatedAt
@@ -228,7 +230,7 @@ extension DashboardCoordinator {
         guard !evForecastRefreshFailed, let forecast = loadedEvForecast else { return false }
         guard forecast.hasCalendars else { return true }
         let request = evCalendarRequestToken
-        await refreshEvTripsIfNeeded(force: false)
+        await refreshEvTripsIfNeeded(force: false, afterLocationSave: afterLocationSave)
         guard canApplyEvAnswer(siteID: siteID, generation: generation), request == evCalendarRequestToken else {
             return false
         }

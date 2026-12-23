@@ -38,8 +38,16 @@ extension EvCalendarLocationTests {
         await coordinator.refreshEvTripsIfNeeded(force: false)
         let scope = try #require(coordinator.solarScope)
         try #require(coordinator.evPlanStore.snapshot(for: scope)?.trips.count == 1)
+        api.holdForecast = true
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        defer { api.releaseForecast() }
+        try await eventually { api.forecastIsPending }
+        await coordinator.refreshEvTripsIfNeeded(force: false)
+        #expect(api.tripsFetchCount == 1)
         api.tripsFailure = URLError(.timedOut)
-        #expect(await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") == .shared)
+        api.holdForecast = false
+        api.releaseForecast()
+        #expect(await save.value == .shared)
         #expect(coordinator.evForecastRefreshFailed)
         #expect(coordinator.evTrips.isEmpty)
         #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips.isEmpty == true)
