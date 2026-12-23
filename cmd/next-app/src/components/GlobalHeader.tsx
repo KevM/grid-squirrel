@@ -27,21 +27,29 @@ type SessionPresence = 'unknown' | 'signed-in' | 'signed-out';
  *
  * Email and passkey sign-in finish with a client-side navigation, so the header (mounted
  * once in the root layout) asks again on each navigation until it learns there is a
- * session. Signing out is a full page load, so a signed-in header never asks again.
+ * session. In development, recheck on navigation even after sign-in. Sign out everywhere
+ * can switch accounts without remounting the header, so discard the old guide permission
+ * before rendering the new page.
  */
-function useSessionPresence(enabled: boolean, pathname: string | null): SessionPresence {
+function useSessionPresence(enabled: boolean, pathname: string | null) {
     const [presence, setPresence] = useState<SessionPresence>('unknown');
+    const [guidePath, setGuidePath] = useState<string | null>(null);
+    if (guidePath !== null && guidePath !== pathname) setGuidePath(null);
     const known = useRef<SessionPresence>('unknown');
     useEffect(() => {
-        if (!enabled || known.current === 'signed-in') return;
+        if (!enabled || (known.current === 'signed-in' && process.env.NODE_ENV !== 'development')) return;
         let live = true;
-        const settle = (value: SessionPresence) => {
+        const settle = (value: SessionPresence, allowGuide = false) => {
             if (!live) return;
             known.current = value;
             setPresence(value);
+            setGuidePath(allowGuide ? pathname : null);
         };
         fetch('/api/auth/status', { cache: 'no-store' })
             .then(async response => {
+                if (response.status === 204 && response.headers.get('X-Style-Guide') === 'on') {
+                    return settle('signed-in', true);
+                }
                 if (response.status !== 401) return settle('signed-in');
                 const body: unknown = await response.json().catch(() => null);
                 const signedOut = typeof body === 'object' && body !== null && 'reason' in body && body.reason === 'signed-out';
@@ -50,14 +58,10 @@ function useSessionPresence(enabled: boolean, pathname: string | null): SessionP
             .catch(() => settle('signed-in'));
         return () => { live = false; };
     }, [enabled, pathname]);
-    return presence;
+    return { session: presence, showStyleGuide: guidePath !== null && guidePath === pathname };
 }
 
-interface GlobalHeaderProps {
-    showStyleGuide?: boolean;
-}
-
-export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
+export function GlobalHeader() {
     const params = useParams();
     const pathname = usePathname();
     const onHome = pathname === '/';
@@ -67,7 +71,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
     const showLiveStats = Boolean(currentSiteId && currentSiteId !== 'undefined' && !onLiveDetail);
 
     const [isMenuOpen, setIsMenuOpen] = useState(false);
-    const session = useSessionPresence(!onHome, pathname);
+    const { session, showStyleGuide } = useSessionPresence(!onHome, pathname);
     const showAccountControls = !onHome && session !== 'signed-out';
     const menuRef = useRef<HTMLDivElement>(null);
 

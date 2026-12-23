@@ -1,3 +1,5 @@
+import { notFound } from 'next/navigation';
+import { isUserAdmin } from '@/lib/auth-checks';
 import Image from 'next/image';
 import horizon from '@/assets/brand/horizon-artwork.svg';
 import voltage from '@/assets/brand/voltage-skyline.svg';
@@ -100,7 +102,9 @@ function EnergyPalette() {
     );
 }
 
-export default function StyleGuidePage() {
+export default async function StyleGuidePage() {
+    if (!(await isUserAdmin())) notFound();
+
     const tocItems = [
         { id: 'colors', label: 'Brand colors' },
         { id: 'energy', label: 'Energy readings' },

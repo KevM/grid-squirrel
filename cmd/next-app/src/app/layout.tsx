@@ -46,23 +46,6 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const showStyleGuide = process.env.NODE_ENV === "development";
-  /* Sites fetching logic removed as it was only used for GlobalHeader which no longer needs it. 
-     Keeping auth check logic if needed for other reasons, but seemingly the sites variable itself is now unused.
-     actually, let's keep it simple and just remove the sites variable and its populating logic. 
-     Wait, do we need to keep the auth token retrieval? 
-     The original code retrieved tokens to fetch sites.
-     If we don't fetch sites, we might not need to reference the Repo or tokens here at all?
-     
-     Let's check lines 30-58.
-     It instantiates EnergyRepo and fetches sites.
-     If I remove all of that, `RootLayout` becomes very simple.
-  */
-
-  // We can remove the entire block of site fetching.
-  // But wait, does verifying the token serve a security purpose here?
-  // No, this is just layout. Layout doesn't protect routes (usually middleware or page logic does).
-
   return (
     <html lang="en" suppressHydrationWarning>
       <body
@@ -70,7 +53,7 @@ export default async function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased flex flex-col min-h-screen`}
       >
         <ToastProvider>
-          <GlobalHeader showStyleGuide={showStyleGuide} />
+          <GlobalHeader />
           <main id="main-content" tabIndex={-1} className="flex-grow min-h-screen has-[>[data-sign-in]]:min-h-0 focus:outline-none">
             <AuthRequiredProvider accountsOn={accountsSignInEnabled()}>
               {children}

@@ -21,7 +21,7 @@ const stubStatus = (response: () => Response | Promise<Response>) => {
 };
 
 describe('GlobalHeader account controls', () => {
-    afterEach(() => { cleanup(); vi.unstubAllGlobals(); nav.pathname = '/about'; });
+    afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); nav.pathname = '/about'; });
 
     it('asks the server once whether there is a session', async () => {
         const fetch = stubStatus(() => new Response(null, { status: 204 }));
@@ -42,6 +42,41 @@ describe('GlobalHeader account controls', () => {
         await waitFor(() => expect(container.querySelector('nav[aria-label="Main"]')?.className).not.toContain('invisible'));
         expect(screen.getAllByRole('link', { name: 'Account' }).length).toBeGreaterThan(0);
         expect(screen.getAllByRole('button', { name: 'Logout' }).length).toBeGreaterThan(0);
+    });
+
+    it('hides both development guide links for ordinary members', async () => {
+        stubStatus(() => new Response(null, { status: 204 }));
+        const { container } = render(<GlobalHeader />);
+        await waitFor(() => expect(container.querySelector('nav')?.className).not.toContain('invisible'));
+        expect(container.querySelector('a[href="/styleguide"]')).toBeNull();
+    });
+
+    it('shows the guide in both menus after admin confirmation', async () => {
+        stubStatus(() => new Response(null, { status: 204, headers: { 'X-Style-Guide': 'on' } }));
+        const { container } = render(<GlobalHeader />);
+        expect(container.querySelector('a[href="/styleguide"]')).toBeNull();
+        await waitFor(() => expect(container.querySelectorAll('a[href="/styleguide"]')).toHaveLength(2));
+    });
+
+    it.each([true, false])('rechecks development guide access after switching accounts (admin first=%s)', async adminFirst => {
+        vi.stubEnv('NODE_ENV', 'development');
+        let admin = adminFirst;
+        const fetch = stubStatus(() => new Response(null, {
+            status: 204, headers: admin ? { 'X-Style-Guide': 'on' } : {},
+        }));
+        const { container, rerender } = render(<GlobalHeader />);
+        const links = () => container.querySelectorAll('a[href="/styleguide"]');
+        await waitFor(() => expect(container.querySelector('nav')?.className).not.toContain('invisible'));
+        expect(links()).toHaveLength(adminFirst ? 2 : 0);
+
+        nav.pathname = '/';
+        rerender(<GlobalHeader />);
+        admin = !adminFirst;
+        nav.pathname = '/products';
+        rerender(<GlobalHeader />);
+        expect(links()).toHaveLength(0);
+        await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect(links()).toHaveLength(admin ? 2 : 0));
     });
 
     it('hides profile and sign-out when signed out', async () => {
