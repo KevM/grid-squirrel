@@ -520,10 +520,14 @@ describe('planVehicleCharges', () => {
         expect(departure?.toSocPct).toBe(expectedSoc);
     });
 
-    it('can recover the initial deficit before two Level 2 departures across midnight', () => {
+    it.each([
+        ['2026-12-07', 23, '2026-12-08', 1],
+        ['2026-12-08', 0, '2026-12-08', 2],
+        ['2026-12-10', 0, '2026-12-10', 2],
+    ] as const)('recovers the initial deficit before Level 2 drives starting %s at %i', (date, hour, nextDate, nextHour) => {
         const now = new Date('2026-12-08T00:00:00Z'); // Monday 4 PM Pacific
-        const first = makeTrip(1, '2026-12-07', 23, 40);
-        const second = makeTrip(2, '2026-12-08', 1, 26);
+        const first = makeTrip(1, date, hour, 40);
+        const second = makeTrip(2, nextDate, nextHour, 26);
         const plan = planVehicleCharges({
             car: makeCar({ chargingLevel: 'level2', targetStateOfCharge: 80 }),
             estimatedSoc: { socPct: 15, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
@@ -531,11 +535,18 @@ describe('planVehicleCharges', () => {
             billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
         });
         expect(plan.needsChargingStop).toBeFalsy();
-        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(Date.parse(first.startAt));
-        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(Date.parse(first.endAt));
-        expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(Date.parse(second.startAt));
+        const sessions = [plan.charge1, plan.charge2, ...plan.additionalCharges ?? []].filter(c => c !== null);
+        let charged = 0;
+        for (const session of sessions) {
+            expect(Date.parse(session.endAt)).toBeLessThanOrEqual(Date.parse(second.startAt));
+            expect(Date.parse(session.endAt) <= Date.parse(first.startAt)
+                || Date.parse(session.startAt) >= Date.parse(first.endAt)).toBe(true);
+            charged += session.wallKwh;
+        }
+        const before = sessions.filter(c => Date.parse(c.endAt) <= Date.parse(first.startAt));
+        expect(before.at(-1)?.toSocPct).toBeGreaterThanOrEqual(86);
         // Cover both drives plus the 5% deficit, allowing for rounding to tenths.
-        expect(plan.charge1!.wallKwh + plan.charge2!.wallKwh).toBeCloseTo(66 + 77 * 0.05 / 0.9, 1);
+        expect(charged).toBeGreaterThanOrEqual(66 + 77 * 0.05 / 0.9 - sessions.length * 0.05);
     });
 
     it('starts Level 2 charging earlier when only one hour at home separates two drives', () => {

@@ -892,6 +892,11 @@ export function planVehicleCharges(params: {
         }
         if (cursor < horizonEndSec) unavailable.push({ startSec: cursor, endSec: horizonEndSec });
 
+        // Empty calendar days do not consume energy. A scheduled first trip
+        // needs the reserve at departure, while daily mileage can begin now.
+        const firstDrive = demands.find(day => day.tripCount > 0 || day.totalBatteryKwh > 0);
+        const firstTripSec = firstDrive?.tripCount ? firstDrive.firstDepartureSec : nowSec;
+        const earlierDeadline = (day: DayDemand) => Math.max(day.firstDepartureSec, firstTripSec);
         let needsChargingStop = false;
         let previous = -1;
         while (true) {
@@ -930,7 +935,7 @@ export function planVehicleCharges(params: {
                 const rescheduling = startAt < earliest;
                 const earlierDays = demands.slice(0, index);
                 if (rescheduling) {
-                    for (const day of earlierDays) boundaries.add(day.firstDepartureSec);
+                    for (const day of earlierDays) boundaries.add(earlierDeadline(day));
                 }
                 for (const event of events) boundaries.add(event.atSec);
                 for (const away of unavailable) {
@@ -950,11 +955,8 @@ export function planVehicleCharges(params: {
                     const room = settings.capacityKwh - currentBatteryKwh - alreadyAdded + used;
                     remaining = Math.min(remaining, room);
                     // Reserve enough of the total for earlier departures.
-                    // For a scheduled first trip the initial deficit is due at departure,
-                    // not before the first home window. Daily driving can begin immediately.
-                    const beforeFirstTrip = demands[0].tripCount > 0 && start < demands[0].firstDepartureSec;
-                    const reserve = rescheduling && !beforeFirstTrip ? Math.max(0, earlierDays.reduce((sum, day) =>
-                        day.firstDepartureSec <= start ? sum + day.totalBatteryKwh : sum,
+                    const reserve = rescheduling && start >= firstTripSec ? Math.max(0, earlierDays.reduce((sum, day) =>
+                        earlierDeadline(day) <= start ? sum + day.totalBatteryKwh : sum,
                     floorKwh - currentBatteryKwh)) : 0;
                     const wall = Math.min((remaining - reserve) / driving.chargingEfficiency, maxWallForHomeDuration(end - start));
                     if (wall <= 0) continue;
@@ -979,7 +981,7 @@ export function planVehicleCharges(params: {
                     const atStart = batteryAtTime(demands, currentBatteryKwh + prior, result.best.startSec);
                     const gain = window.wallKwh * driving.chargingEfficiency;
                     const due = findFirstDeadline(demands, 0, currentBatteryKwh + prior, floorKwh);
-                    if (due !== null && due < index && demands[due].firstDepartureSec < result.best.endSec) {
+                    if (due !== null && due < index && earlierDeadline(demands[due]) < result.best.endSec) {
                         meetsDeadlines = false;
                     }
                     prior += gain;
