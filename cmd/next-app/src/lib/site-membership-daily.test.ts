@@ -46,6 +46,35 @@ describe('reconcileDueMemberships failure logging', () => {
         }
     });
 
+    it.each(['client', 'products'])('bounds slow %s reads without applying late results', async stage => {
+        vi.stubEnv('VERCEL_ENV', 'preview');
+        vi.useFakeTimers();
+        try {
+            let release!: () => void;
+            const gate = new Promise<void>(resolve => { release = resolve; });
+            h.query.mockResolvedValueOnce({ rows: [{ id: 'user-1' }] });
+            h.client.mockImplementationOnce(async () => {
+                if (stage === 'client') await gate;
+                return { getProducts: async () => {
+                    if (stage === 'products') await gate;
+                    return [];
+                } };
+            });
+            const done = vi.fn();
+            const pending = reconcilePreviewSignIn('user-1').then(done);
+            await vi.advanceTimersByTimeAsync(3000);
+            const bounded = done.mock.calls.length;
+            release();
+            await pending;
+            await vi.advanceTimersByTimeAsync(0);
+            expect(bounded).toBe(1);
+            expect(h.sync).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+            vi.unstubAllEnvs();
+        }
+    });
+
     it('checks connected Preview members without any stale or orphan cleanup', async () => {
         h.client.mockResolvedValue({ getProducts: vi.fn().mockResolvedValue([]) });
         h.sync.mockResolvedValue([]);

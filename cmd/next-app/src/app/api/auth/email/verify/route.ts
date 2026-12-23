@@ -95,7 +95,9 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
         return clearCallbackCookie(request, json({ error: 'expired' }, 400));
     }
 
-    await issueWebSession(userId, request, 'email');
+    if (!await issueWebSession(userId, request, 'email')) {
+        return clearCallbackCookie(request, json({ error: 'expired' }, 400));
+    }
     logEvent('info', 'auth.email.verified', { purpose: consumed.purpose, proof: proof.kind, match, account: accountFingerprint(userId) });
 
     const callback = savedEmailCallback(request, SIGN_IN_CALLBACK_COOKIE) ?? '/account';

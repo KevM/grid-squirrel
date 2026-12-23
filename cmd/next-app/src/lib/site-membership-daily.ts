@@ -2,6 +2,7 @@ import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { createHash } from 'node:crypto';
 import { isDevDatabase } from './history-archive/bucket-guard';
 import { pool } from './db';
+import { withIoDeadline, checkIoDeadline } from './io-deadline';
 import { Importer } from './importer';
 import { accountFingerprint, errorFields, logEvent } from './observability';
 import { siteMembershipEnabled } from './site-membership-flag';
@@ -29,18 +30,26 @@ const previewCutoff = `date_bin(
 export async function reconcilePreviewSignIn(userId: string): Promise<void> {
     if (process.env.VERCEL_ENV !== 'preview' || !siteMembershipEnabled() || !await isDevDatabase(pool)) return;
     const { rows } = await pool.query(`SELECT id FROM "User" WHERE id = $1 AND ${connectedAccount}`, [userId]);
-    if (rows.length) await checkMembership(userId);
+    if (rows.length) await checkMembership(userId, 3000);
 }
 
-async function checkMembership(userId: string) {
+async function checkMembership(userId: string, budgetMs?: number) {
     // Which step failed: the Tesla client, Tesla's product list, or the membership writes.
     let phase: 'client' | 'products' | 'sync' = 'client';
     try {
-        const client = await createTeslaClientForUser(userId);
-        if (!client) return 'skipped';
-        const fetchedAt = new Date();
-        phase = 'products';
-        const products = await client.getProducts();
+        // Bound Tesla I/O, never race the membership writes that enforce removals.
+        const lookup = async () => {
+            const client = budgetMs === undefined ? await createTeslaClientForUser(userId)
+                : await createTeslaClientForUser(userId, { rateLimit: 'surface', deadlineMs: Date.now() + budgetMs });
+            if (!client) return null;
+            checkIoDeadline();
+            const fetchedAt = new Date();
+            phase = 'products';
+            return { client, fetchedAt, products: await client.getProducts() };
+        };
+        const result = budgetMs === undefined ? await lookup() : await withIoDeadline(budgetMs, lookup);
+        if (!result) return 'skipped';
+        const { client, fetchedAt, products } = result;
         phase = 'sync';
         await new SiteMembershipService(client, new Importer(client)).syncLogin(userId, products, fetchedAt);
         return 'checked';

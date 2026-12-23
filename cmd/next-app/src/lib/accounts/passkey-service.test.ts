@@ -53,6 +53,7 @@ function failedReasons(): string[] {
 describe('passkey service', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.issueWebSession.mockResolvedValue(true);
         mocks.sendEmail.mockResolvedValue({ status: 'sent' });
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
@@ -190,6 +191,11 @@ describe('passkey service', () => {
             expect(options.userVerification).toBe('required');
             expect(options).not.toHaveProperty('allowCredentials');
             expect(mocks.repo.createWebAuthnChallenge).toHaveBeenCalledWith({ purpose: 'authenticate', userId: null, challenge: 'the-challenge' });
+        });
+
+        it('does not report success if the session was revoked during sign-in', async () => {
+            mocks.issueWebSession.mockResolvedValueOnce(false);
+            expect(await finishAuthentication({ challengeId: 'c1', response, request })).toEqual({ status: 'failed' });
         });
 
         it('verify passes exactly the configured RP ID and origin', async () => {
