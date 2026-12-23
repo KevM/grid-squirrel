@@ -199,6 +199,35 @@ describe.skipIf(!safeActivityTestSocket)('TRMNL claims (PostgreSQL)', () => {
         expect(await repo.findByUuid('display')).toBeUndefined();
     });
 
+    it('returns a conflict when two authenticated plugins claim the same display', async () => {
+        const ids = [42, 43];
+        for (const id of ids) {
+            await repo.create('home', null, id, {}, 'token-' + id, 'installer', { pluginSettingIdVerified: true });
+        }
+        // Make both webhooks finish authentication before either can write.
+        const claim = TrmnlInstallationRepo.prototype.claimPendingById;
+        const ready = Promise.withResolvers<void>();
+        let arrivals = 0;
+        const barrier = vi.spyOn(TrmnlInstallationRepo.prototype, 'claimPendingById')
+            .mockImplementation(async function (this: TrmnlInstallationRepo, ...args) {
+                if (++arrivals === 2) ready.resolve();
+                await ready.promise;
+                return claim.apply(this, args);
+            });
+        try {
+            const responses = await Promise.all(ids.map(id => webhook(new Request('https://example.test/api/trmnl/webhook', {
+                method: 'POST', headers: { Authorization: 'Bearer token-' + id },
+                body: JSON.stringify({ user: { uuid: 'display', plugin_setting_id: id } }),
+            }))));
+            expect(responses.map(response => response.status).sort()).toEqual([200, 409]);
+            const winner = ids[responses.findIndex(response => response.ok)];
+            const { rows } = await pool.query('SELECT plugin_setting_id, uuid FROM "TrmnlInstallation" ORDER BY plugin_setting_id');
+            expect(rows).toEqual(ids.map(id => ({ plugin_setting_id: id, uuid: id === winner ? 'display' : null })));
+        } finally {
+            barrier.mockRestore();
+        }
+    });
+
     it('allows only one competing UUID to claim a verified setup', async () => {
         const id = await verified();
         const results = await Promise.all(['first', 'second'].map(uuid => repo.claimPendingById(id!, uuid, 42, {})));
