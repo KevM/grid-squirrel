@@ -11,6 +11,7 @@ struct BatteryHoldSheet: View {
     @Environment(\.reconnectTesla) private var reconnectTesla
     @Environment(BatteryHoldActivityCoordinator.self) private var liveActivities: BatteryHoldActivityCoordinator?
 
+    @State private var rowWidth: CGFloat = 0
     @State private var showingRefreshNotice = false
     @State private var expanded = false
     @State private var showingDetails = false
@@ -184,17 +185,21 @@ struct BatteryHoldSheet: View {
             BatteryHoldSetupPreview(charge: $0, requiresChoice: coordinator.batteryHold.requiresReserveChoice,
                                     selection: reserveChoice)
         }
-        return VStack(alignment: .leading, spacing: 12) {
-            siteHeader(active: response.hold != nil && coordinator.batteryHold.statusIsCurrent(at: now))
-            BatteryHoldReserveSummary(
-                charge: charge, target: response.hold?.targetReserve ?? preview?.target,
-                reserve: response.hold.map { .original($0.originalReserve) } ?? .setup(reserveStatus(at: now)),
-                elevatedUsageKW: response.hold == nil ? elevatedUsageKW(at: now) : nil,
-                chargeHistory: chargeHistory(charge), now: now
-            )
+        let arrangement = BatterySaverArrangement(width: rowWidth, textSize: dynamicTypeSize)
+        return arrangement.layout {
+            VStack(alignment: .leading, spacing: 12) {
+                siteHeader(active: response.hold != nil && coordinator.batteryHold.statusIsCurrent(at: now))
+                BatteryHoldReserveSummary(
+                    charge: charge, target: response.hold?.targetReserve ?? preview?.target,
+                    reserve: response.hold.map { .original($0.originalReserve) } ?? .setup(reserveStatus(at: now)),
+                    elevatedUsageKW: response.hold == nil ? elevatedUsageKW(at: now) : nil,
+                    chargeHistory: chargeHistory(charge), now: now
+                )
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let hold = response.hold {
                 BatteryHoldActiveSection(
-                    hold: hold, timeZone: timeZone, now: now,
+                    showsDivider: !arrangement.split, hold: hold, timeZone: timeZone, now: now,
                     progressTitle: progressTitle,
                     restoreAvailable: BatteryHoldPresentation.controlsAvailable(
                         state: coordinator.batteryHold, at: now),
@@ -218,6 +223,9 @@ struct BatteryHoldSheet: View {
                 )
             }
         }
+        .frame(maxWidth: arrangement.split ? 800 : 460)
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
         .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 12, trailing: 4))
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
@@ -328,5 +336,20 @@ struct BatteryHoldSheet: View {
             force = false
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
         }
+    }
+}
+
+struct BatterySaverArrangement {
+    private static let gap: CGFloat = 32
+    let split: Bool
+
+    init(width: CGFloat, textSize: DynamicTypeSize) {
+        split = width >= 2 * 300 + Self.gap && textSize <= .xLarge
+    }
+
+    var layout: AnyLayout {
+        split
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: Self.gap))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
     }
 }

@@ -239,6 +239,7 @@ not require charge data and explicitly confirms resetting the original reserve.
 
 The Duration menu offers automatic detection, quick timers and all 1–24 hour durations without resizing the sheet.
 Setup and active Battery Saver share the charge, history, reserve marker and primary button layout.
+Wide sheets place readings and controls side by side when text size permits.
 Setup marks the proposed reserve. While active, the marker uses the confirmed target and the
 original reserve remains visible even without charge data. The active reserve moves to the top. The toolbar info button
 opens monitoring and Live Activity details separately from the turn-off control. Turning off still requires confirmation.
