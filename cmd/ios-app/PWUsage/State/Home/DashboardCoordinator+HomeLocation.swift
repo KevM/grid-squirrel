@@ -121,7 +121,20 @@ extension DashboardCoordinator {
         if forecast.hasCalendars, forecast.hasStaleTripEstimates == true || !usable {
             throw URLError(.cannotLoadFromNetwork)
         }
+        evLocationRevision += 1
         awaitingLocationForecast = false
+    }
+
+    /// The server can commit a change before or after the move's forecast read.
+    /// Once the location changes, only a new read can account for both writes.
+    func applyMutationForecast(_ forecast: EvCalendarForecast, generation: Int, revision: Int) async {
+        guard isCurrentEvSession(siteID: forecast.siteId, generation: generation) else { return }
+        guard await waitForLocationSync(), generation == siteGeneration else { return }
+        if revision == evLocationRevision {
+            await applyEvCalendarForecast(forecast, generation: generation)
+        } else {
+            await refreshAfterCalendarEdit()
+        }
     }
 
     func waitForLocationSync() async -> Bool {

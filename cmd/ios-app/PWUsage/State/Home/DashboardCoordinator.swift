@@ -202,6 +202,8 @@ final class DashboardCoordinator: ObservableObject {
     var locationCalendarSync: Task<Void, Never>?
     var evCalendarTask: Task<Bool, Never>?
     var evCalendarForceSync = false
+    // Advances before the trip read. The published revision waits for the trip list too.
+    var evLocationRevision = 0
     @Published var evLocationSyncRevision = 0
     var evCalendarRequestToken = 0
     var evCalendarLastLoadedAt: Date?
