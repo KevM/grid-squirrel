@@ -83,7 +83,7 @@ private struct ReadyBillSavingsCard: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(SavingsPresentation.cycleHeadline(figures, currency: currency))
                             .font(.subheadline.weight(.semibold))
-                        Text(SavingsPresentation.breakdownLine(figures, currency: currency))
+                        Text(SavingsPresentation.billBreakdownLine(figures, currency: currency))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

@@ -8,7 +8,7 @@ struct BillPlannedEvCard: View {
 
     var body: some View {
         DisclosureGroup {
-            Text("Next 10 days. Shown separately from your baseline bill estimate.")
+            Text("Next 10 days. Your bill estimate already accounts for your usual charging.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
