@@ -22,7 +22,7 @@ interface BillPlannedEvCalloutProps {
  * projected bill total, which already includes typical past EV charging in the 28-day baseline.
  */
 export function BillPlannedEvCallout({ siteId, forecast }: BillPlannedEvCalloutProps) {
-    if (!forecast.hasCalendars || !forecast.billSummary.hasPlannedCharges) {
+    if (forecast.hasStaleTripEstimates || !forecast.hasCalendars || !forecast.billSummary.hasPlannedCharges) {
         return null;
     }
 

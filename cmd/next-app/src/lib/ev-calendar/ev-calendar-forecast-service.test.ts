@@ -170,10 +170,15 @@ describe('getEvCalendarForecastForSite', () => {
         const visible = owns ? [{ ...owner, id: 'mine' }] : [];
         options.deps!.viewerRepo = { listSubscriptions: async () => visible };
         repo.listSubscriptions = async () => [...visible, { ...owner, lastParsedAt: null, lastStatus: 'pending' }];
+        const [trip] = await repo.listTripForecasts('site-1');
+        // An edit can force a reparse without changing any distances.
+        expect((await getEvCalendarForecastForSite('site-1', options))?.hasStaleTripEstimates).toBe(false);
+        repo.listTripForecasts = async () => [{ ...trip, homeChanged: true }];
         const stale = await getEvCalendarForecastForSite('site-1', options);
         expect(stale?.subscriptions).toEqual(visible);
         expect(stale?.syncStatus).toBe(owns ? 'ok' : null);
         expect(stale?.hasStaleTripEstimates).toBe(true);
+        repo.listTripForecasts = async () => [trip];
         repo.listSubscriptions = async () => [...visible, owner];
         expect((await getEvCalendarForecastForSite('site-1', options))?.hasStaleTripEstimates).toBe(false);
     });
@@ -187,7 +192,7 @@ describe('getEvCalendarForecastForSite', () => {
             const mine = { ...owner, id: 'mine' };
             options.deps!.viewerRepo = { listSubscriptions: async () => [mine] };
             repo.listSubscriptions = async () => [mine, { ...owner, lastParsedAt: null }];
-            const skipped = { ...trip, skipReason, distanceMiles: null };
+            const skipped = { ...trip, homeChanged: true, skipReason, distanceMiles: null };
             repo.listTripForecasts = async () => [skipped];
             const result = await getEvCalendarForecastForSite('site-1', options);
             expect(result?.subscriptions).toEqual([mine]);

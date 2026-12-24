@@ -38,7 +38,8 @@ extension DashboardCoordinator {
         let scope = loadSaved ? solarScope : nil
         if let scope { awaitingLocationForecast = evPlanStore.needsLocationForecast(for: scope) }
         let snapshot = awaitingLocationForecast ? nil : scope.flatMap { evPlanStore.snapshot(for: $0) }
-        let saved = snapshot?.forecast.siteId == selectedSiteID ? snapshot : nil
+        if snapshot?.forecast.hasStaleTripEstimates == true { requireFreshEvDistances() }
+        let saved = !awaitingLocationForecast && snapshot?.forecast.siteId == selectedSiteID ? snapshot : nil
         evForecastState = .waiting(saved: saved)
         evTrips = saved?.trips ?? []
     }
@@ -321,6 +322,16 @@ extension DashboardCoordinator {
     func applyEvCalendarForecast(_ forecast: EvCalendarForecast, generation: Int? = nil) async {
         guard !awaitingLocationForecast, canRequestAccountData, forecast.siteId == selectedSiteID,
               generation.map({ $0 == siteGeneration }) ?? true else { return }
+        if forecast.hasStaleTripEstimates == true {
+            requireFreshEvDistances()
+            dropEvTrips()
+            evCalendarLastLoadedAt = nil
+            evForecastState = .failed(saved: nil)
+            evForecastRefreshFailed = true
+            evCalendarError = "Trip estimates need an update. Sync your calendars and try again."
+            await evChargeNotificationScheduler?.clearPendingNotifications(for: forecast.siteId)
+            return
+        }
         evForecastState = .loaded(forecast)
         if !forecast.hasCalendars {
             dropEvTrips()
