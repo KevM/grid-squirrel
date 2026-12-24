@@ -769,7 +769,8 @@ learns the switch is on from `X-Accounts-Sign-In: on` on any `/api/auth/status` 
 to a gate (`AuthGate`, `PWUsageCore/Accounts`): `signed-out`/`session-expired` show email sign-in (with a
 passkey button when `passkeys` is true), `email-unconfirmed` shows the confirm-email code screen, `tesla-connect`
 shows "Connect Tesla", and `tesla-reconnect` shows "Reconnect Tesla". A server without the header keeps today's Tesla
-sign-in, unchanged.
+sign-in, unchanged. A missing or unreadable status is different. Without a prior answer, the signed-out app
+offers Try Again. A valid session can still load homes, but reconnect checks the status before opening Tesla.
 
 **Passkeys on the app.** The app's Associated Domains entitlement is `webcredentials:$(PWUSAGE_PASSKEY_DOMAIN)`, one host per build
 configuration (`cmd/ios-app/project.yml`), and Apple fetches that host's
@@ -859,7 +860,7 @@ masked email.
 resolves to an account with a confirmed email (passkeys need one, so this covers them) gets no handoff: the callback
 logs `tesla.sign-in.mobile-rejected { loginId, reason: confirmed_account }` and ends the sheet with
 `error=account_sign_in_required&state=…`. The current app never offers this path with the switch on; the refusal
-covers older builds and a build that could not read the switch. An account with no confirmed email still signs in
+covers older builds and a switch enabled after the app last checked. An account with no confirmed email still signs in
 with Tesla, and the switch off changes nothing. Tesla's code is already exchanged by then, so the account's Tesla
 tokens are refreshed (same Tesla login); only the session is withheld.
 

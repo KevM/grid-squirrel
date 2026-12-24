@@ -12,7 +12,7 @@ enum SavingsPresentation {
         "about \(wholeCurrency(abs(amount), currency: currency, locale: locale))"
     }
 
-    /// Headline for the current billing cycle card, e.g. `"Your system saved about $142 this cycle"`.
+    /// Headline for the current billing cycle card, e.g. `"System saved about $142 this cycle"`.
     static func cycleHeadline(
         _ figures: SavingsFigures,
         currency: String,
@@ -20,7 +20,7 @@ enum SavingsPresentation {
     ) -> String {
         let verb = figures.total >= 0 ? "saved" : "cost"
         let amount = aboutAmount(figures.total, currency: currency, locale: locale)
-        return "Your system \(verb) \(amount) this cycle"
+        return "System \(verb) \(amount) this cycle"
     }
 
     /// Headline for multi-cycle periods (Past Year / Lifetime), e.g. `"Your system saved about $1,680"`.
@@ -40,9 +40,17 @@ enum SavingsPresentation {
         currency: String,
         locale: Locale = .current
     ) -> String {
-        let rounded = amount.rounded()
-        let normalized = rounded == 0 ? 0 : rounded
-        return "about \(wholeCurrency(normalized, currency: currency, locale: locale))"
+        "about \(wholeCurrency(amount, currency: currency, locale: locale))"
+    }
+
+    static func billBreakdownLine(
+        _ figures: SavingsFigures,
+        currency: String,
+        locale: Locale = .current
+    ) -> String {
+        let solar = wholeCurrency(figures.solar, currency: currency, locale: locale)
+        let powerwall = wholeCurrency(figures.powerwallAndRatePlan, currency: currency, locale: locale)
+        return "Solar \(solar) · Powerwall + rate plan \(powerwall)"
     }
 
     /// Breakdown line for solar and Powerwall + rate plan components.
@@ -91,7 +99,9 @@ enum SavingsPresentation {
         currency: String,
         locale: Locale
     ) -> String {
-        value.rounded().formatted(
+        let rounded = value.rounded()
+        let normalized = rounded == 0 ? 0 : rounded
+        return normalized.formatted(
             .currency(code: currency)
                 .locale(locale)
                 .precision(.fractionLength(0))

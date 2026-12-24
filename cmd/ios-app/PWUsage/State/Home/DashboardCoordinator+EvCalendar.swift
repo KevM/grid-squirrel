@@ -249,7 +249,16 @@ extension DashboardCoordinator {
         return await requestCalendarForecast(forceSync: forceSync, bypassCooldown: bypassCooldown)
     }
 
-    private func requestCalendarForecast(forceSync: Bool, bypassCooldown: Bool) async -> Bool {
+    /// After an uncertain write, keep the last complete plan until both reads succeed.
+    func refreshAfterTripEdit() async {
+        guard await waitForLocationSync() else { return }
+        evTripsRequest.reset()
+        _ = await requestCalendarForecast(forceSync: false, bypassCooldown: true, includeTrips: true)
+    }
+
+    private func requestCalendarForecast(
+        forceSync: Bool, bypassCooldown: Bool, includeTrips: Bool = false
+    ) async -> Bool {
         guard canRequestAccountData, let evCalendarAPI, !Task.isCancelled else { return false }
         if evCalendarForceSync, let running = evCalendarTask, !bypassCooldown {
             let answered = await running.value
@@ -273,12 +282,27 @@ extension DashboardCoordinator {
         let token = evCalendarRequestToken
         let task = Task<Bool, Never> {
             await performEvCalendarForecast(
-                api: evCalendarAPI, siteID: siteID, generation: generation, token: token, forceSync: forceSync)
+                api: evCalendarAPI, siteID: siteID, generation: generation, token: token,
+                mode: forceSync ? .sync : (includeTrips ? .withTrips : .forecast))
         }
         evCalendarForceSync = forceSync
         evCalendarTask = task
         let answered = await task.value
         return !Task.isCancelled && answered
+    }
+
+    private enum ForecastRead { case forecast, sync, withTrips }
+
+    private func prepareForecast(
+        _ forecast: EvCalendarForecast, siteID: String, trips: [EvTripForecast]?, mode: ForecastRead
+    ) throws {
+        try validateRequestedForecast(forecast, siteID: siteID)
+        if let trips {
+            installEditedTrips(trips, for: forecast)
+        } else if mode == .sync {
+            evTripsRequest.reset()
+            evTripsLoadedFor = nil
+        }
     }
 
     /// Runs the EV forecast fetch and publishes its result inside the coordinator-owned task so a
@@ -288,24 +312,28 @@ extension DashboardCoordinator {
         siteID: String,
         generation: Int,
         token: Int,
-        forceSync: Bool
+        mode: ForecastRead
     ) async -> Bool {
         defer {
             if evCalendarRequestToken == token { evCalendarTask = nil }
         }
         guard canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
         do {
-            let forecast = forceSync
+            let forecast = mode == .sync
                 ? try await api.syncEvCalendar(siteID: siteID, force: true)
                 : try await api.fetchEvCalendarForecast(siteID: siteID, syncIfStale: true)
             guard canApplyEvAnswer(siteID: siteID, generation: generation), token == evCalendarRequestToken else {
                 return false
             }
-            try validateRequestedForecast(forecast, siteID: siteID)
-            if forceSync {
-                evTripsRequest.reset()
-                evTripsLoadedFor = nil
+            guard forecast.siteId == siteID else { throw PWUsageAPIError.invalidResponse }
+            var trips: [EvTripForecast]?
+            if mode == .withTrips, forecast.hasCalendars, forecast.hasStaleTripEstimates != true {
+                trips = try await api.fetchEvCalendarTrips(siteID: siteID).trips
+                guard canApplyEvAnswer(siteID: siteID, generation: generation), token == evCalendarRequestToken else {
+                    return false
+                }
             }
+            try prepareForecast(forecast, siteID: siteID, trips: trips, mode: mode)
             await applyEvCalendarForecast(forecast, generation: generation)
             return true
         } catch is CancellationError {

@@ -4,6 +4,49 @@ import PWUsageCore
 import Testing
 
 extension EvCalendarLocationTests {
+    @Test("An older forecast cannot replace an ignored place change")
+    func ignoredPlaceSupersedesForecast() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let scope = try #require(coordinator.solarScope)
+        api.holdForecast = true
+        let read = Task { await coordinator.refreshEvCalendarForecast() }
+        defer { api.releaseForecast() }
+        try await eventually { api.forecastIsPending }
+        api.holdForecast = false
+        api.ignoredPlaceTrips = [EvPlanFixtures.trip("remaining")]
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", generatedAt: "2026-12-10T05:00:00Z")
+        let screen = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
+        let model = screen.makeModel(generation: coordinator.siteGeneration)
+        #expect(await model.addIgnoredPlace("Office"))
+        api.releaseForecast()
+        #expect(await read.value == false)
+        #expect(coordinator.loadedEvForecast == api.forecast)
+        let saved = try #require(coordinator.evPlanStore.snapshot(for: scope))
+        #expect(saved.forecast == api.forecast)
+        #expect(saved.trips.map(\.stableKey) == ["remaining:car-1"])
+    }
+
+    @Test("The Trips editor saves matching trips even when a later read fails")
+    func tripsEditorSnapshot() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let scope = try #require(coordinator.solarScope)
+        api.trips = [EvPlanFixtures.trip("before")]
+        await coordinator.applyEvCalendarForecast(api.forecast)
+        await coordinator.refreshEvTripsIfNeeded(force: true)
+        let model = EvTripsPresentation(coordinator: coordinator, siteID: "site-a", jobID: "car-1", api: api).model
+        await model.reload()
+        let trip = try #require(model.trips.first)
+        api.trips = [EvPlanFixtures.trip("after")]
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", generatedAt: "2026-12-10T05:00:00Z")
+        api.tripsFailure = URLError(.notConnectedToInternet)
+        model.ignorePlace(trip)
+        await model.waitUntilIdle()
+        try await eventually { coordinator.loadedEvForecast == self.api.forecast }
+        await coordinator.refreshEvTripsIfNeeded(force: true)
+        #expect(coordinator.evTrips.map(\.stableKey) == ["after:car-1"])
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips.map(\.stableKey) == ["after:car-1"])
+    }
+
     @Test("Ignoring a place saves the returned trips with the forecast and supersedes an older read")
     func ignoredPlaceSnapshot() async throws {
         let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
@@ -144,5 +187,32 @@ extension EvCalendarLocationTests {
         let scope = try #require(coordinator.solarScope)
         #expect(coordinator.loadedEvForecast == api.forecast)
         #expect(coordinator.evPlanStore.snapshot(for: scope)?.forecast == api.forecast)
+    }
+}
+
+extension EvMapStopsCoordinatorTests {
+    @Test("Missing mutation forecasts keep the last complete plan while refreshing", arguments: [true, false])
+    func missingEditorForecast(fail: Bool) async throws {
+        let (coordinator, api) = await makeReady()
+        await coordinator.refreshEvMapStopsIfNeeded(force: false)
+        let scope = try #require(coordinator.solarScope)
+        let saved = try #require(coordinator.evPlanStore.snapshot(for: scope))
+        api.forecast = EvPlanFixtures.forecast(generatedAt: "2026-12-10T02:01:00Z")
+        api.trips = [EvPlanFixtures.trip("b")]
+        api.holdTrips = true
+        defer { api.releaseTrips() }
+        let refresh = Task { await coordinator.refreshAfterTripEdit() }
+        try await eventually { api.tripsArePending }
+        #expect(coordinator.evMapStops != nil)
+        #expect(coordinator.evTrips.count == 2)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.forecast == saved.forecast)
+        if fail { api.tripsFailure = URLError(.networkConnectionLost) }
+        api.releaseTrips()
+        await refresh.value
+        #expect(coordinator.evMapStops != nil)
+        #expect(coordinator.evForecastRefreshFailed == fail)
+        let updated = try #require(coordinator.evPlanStore.snapshot(for: scope))
+        #expect(updated.forecast == (fail ? saved.forecast : api.forecast))
+        #expect(updated.trips.map(\.stableKey) == (fail ? ["a:car-1", "b:car-1"] : ["b:car-1"]))
     }
 }
