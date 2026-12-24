@@ -11,6 +11,7 @@ struct BatteryHoldSheet: View {
     @Environment(\.reconnectTesla) private var reconnectTesla
     @Environment(BatteryHoldActivityCoordinator.self) private var liveActivities: BatteryHoldActivityCoordinator?
 
+    @State private var showingRefreshNotice = false
     @State private var expanded = false
     @State private var showingDetails = false
     @State private var reserveChoice = 100
@@ -134,6 +135,11 @@ struct BatteryHoldSheet: View {
                 if wasShowingSetup && showingSetup { lookupID = UUID() }
             }
         }
+        .alert("Battery Saver was checking its status", isPresented: $showingRefreshNotice) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("No change was sent. Try again when the status check finishes.")
+        }
         .task(id: lookup) { [lookup] in await refreshReserve(lookup) }
         .task(id: scenePhase) { await refreshWhileActive() }
         .onChange(of: coordinator.batteryHold.response?.hold?.id) { _, _ in
@@ -189,7 +195,7 @@ struct BatteryHoldSheet: View {
             if let hold = response.hold {
                 BatteryHoldActiveSection(
                     hold: hold, timeZone: timeZone, now: now,
-                    progressTitle: progressTitle, canRestore: canControl(at: now),
+                    progressTitle: progressTitle,
                     restoreAvailable: BatteryHoldPresentation.controlsAvailable(
                         state: coordinator.batteryHold, at: now),
                     onRestore: restore,
@@ -200,7 +206,7 @@ struct BatteryHoldSheet: View {
                 )
             } else {
                 BatteryHoldSetupSection(
-                    preview: preview, refreshing: coordinator.batteryHold.isRefreshing,
+                    preview: preview,
                     progressTitle: progressTitle, hasTariff: hasTariff,
                     canConfigure: BatteryHoldPresentation.canConfigure(
                         state: coordinator.batteryHold,
@@ -280,7 +286,17 @@ struct BatteryHoldSheet: View {
 
     private func send(_ command: BatteryHoldCommand) {
         guard coordinator.selectedSiteID == site.id else { return }
-        Task { await coordinator.sendBatteryHoldCommand(command) }
+        guard !coordinator.batteryHold.isRefreshing else {
+            showingRefreshNotice = true
+            return
+        }
+        let generation = coordinator.siteGeneration
+        let holdID = coordinator.batteryHold.response?.hold?.id
+        Task {
+            guard coordinator.siteGeneration == generation,
+                  coordinator.batteryHold.response?.hold?.id == holdID else { return }
+            await coordinator.sendBatteryHoldCommand(command) { showingRefreshNotice = true }
+        }
     }
 
     private func reconnect() {

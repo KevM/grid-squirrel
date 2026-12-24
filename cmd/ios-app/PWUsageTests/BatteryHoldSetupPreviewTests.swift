@@ -89,7 +89,7 @@ struct BatteryHoldSetupPreviewTests {
         let preview = BatteryHoldSetupPreview(charge: charge, requiresChoice: false, selection: 100)
         func height(_ duration: BatterySaverDuration) throws -> CGFloat {
             let view = BatteryHoldSetupSection(
-                preview: preview, refreshing: false, progressTitle: nil, hasTariff: true, canConfigure: true,
+                preview: preview, progressTitle: nil, hasTariff: true, canConfigure: true,
                 onStart: { _ in }, duration: .constant(duration), reserve: .constant(100))
                 .environment(\.dynamicTypeSize, .xxLarge)
             let renderer = ImageRenderer(content: view)

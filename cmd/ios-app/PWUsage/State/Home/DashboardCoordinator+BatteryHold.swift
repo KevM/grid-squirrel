@@ -44,7 +44,11 @@ extension DashboardCoordinator {
         }
     }
 
-    func sendBatteryHoldCommand(_ command: BatteryHoldCommand) async {
+    func sendBatteryHoldCommand(_ command: BatteryHoldCommand, onRefreshing: () -> Void = {}) async {
+        if batteryHold.isRefreshing {
+            onRefreshing()
+            return
+        }
         guard canRequestAccountData, !requiresTeslaReconnect, !Task.isCancelled, !batteryHold.isBusy,
               batteryHold.statusIsCurrent(at: now()),
               let holdAPI = api as? any MobileBatteryHoldDataAPI else { return }

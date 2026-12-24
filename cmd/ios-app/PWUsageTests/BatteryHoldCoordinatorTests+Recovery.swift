@@ -4,6 +4,32 @@ import PWUsageCore
 import Testing
 
 extension BatteryHoldCoordinatorTests {
+    @Test("Taps during a status check give feedback without queuing a command", arguments: [true, false])
+    func commandDuringRefresh(restoring: Bool) async throws {
+        let api = BatteryHoldAPISpy()
+        if restoring { api.response = .init(hold: try Self.hold(), notice: nil) }
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
+        await coordinator.refreshBatteryHold()
+        api.pauseRead = true
+        let pending = Task { await coordinator.refreshBatteryHold() }
+        await api.waitForCommand()
+        let command: BatteryHoldCommand = restoring ? .restore : .park(.init(mode: .auto))
+        var notices = 0
+        await coordinator.sendBatteryHoldCommand(command) { notices += 1 }
+        #expect(notices == 1)
+        #expect(api.commands.isEmpty)
+        api.pauseRead = false
+        api.resume()
+        await pending.value
+        #expect(api.commands.isEmpty)
+        let hold = restoring ? nil : try Self.hold()
+        api.commandResult = .init(status: .succeeded, hold: hold, current: nil)
+        api.response = .init(hold: hold, notice: nil)
+        await coordinator.sendBatteryHoldCommand(command) { notices += 1 }
+        #expect(api.commands == [command])
+        #expect(notices == 1)
+    }
+
     @Test("Recovery hides setup until confirmation and offers retry only after the read", arguments: [nil, 55.0])
     func recoveryPresentation(charge: Double?) {
         var state = BatteryHoldState()
