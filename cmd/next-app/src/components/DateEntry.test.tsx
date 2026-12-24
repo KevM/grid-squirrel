@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BillDateNav } from './BillDateNav';
 import LoadAnalysisClientPage from './LoadAnalysisClientPage';
@@ -47,6 +47,27 @@ it('applies only a complete ordered billing range using the home year', () => {
     expect(push).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Apply'));
     expect(push).toHaveBeenCalledExactlyOnceWith('/site/home/usage?start=2026-12-01&end=2026-12-31');
+});
+
+it('bounds browser-mode History arrows by the home date across midnight', async () => {
+    // At 11:00 UTC it is already tomorrow in Kiritimati and yesterday in UTC-12.
+    vi.setSystemTime(new Date('2027-01-01T11:00Z'));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ days: [] })));
+    const history = (siteTimezone: string, defaultDate: string) => (
+        <LoadAnalysisClientPage siteId="home" siteName="Home" siteTimezone={siteTimezone}
+            earliestDate="2025-01-01" displayMode="BROWSER" defaultDate={defaultDate}
+            installed="2025-01-01" historyAccess={null} />
+    );
+    const next = () => screen.getByRole('button', { name: 'Next' });
+    const view = render(history('Etc/GMT+12', '2026-12-31'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Previous' }).getAttribute('aria-disabled')).toBeNull());
+    fireEvent.click(next());
+    expect(push).not.toHaveBeenCalled();
+    view.unmount();
+    render(history('Pacific/Kiritimati', '2027-01-01'));
+    await waitFor(() => expect(next().getAttribute('aria-disabled')).toBeNull());
+    fireEvent.click(next());
+    expect(push).toHaveBeenCalledExactlyOnceWith('/history?tab=history&date=2027-01-02');
 });
 
 it('navigates History only on commit and respects installation and site-local today', () => {
