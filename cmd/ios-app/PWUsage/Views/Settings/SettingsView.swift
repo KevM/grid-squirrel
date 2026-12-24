@@ -6,7 +6,7 @@ import SwiftUI
 /// Both layouts use the same path, including external Solar System routes.
 struct SettingsView: View {
     @Binding var path: [SettingsDestination]
-    @State private var search = ""
+    @Environment(\.tabBarPlacement) private var placement
     let site: MobileSite
     let apiOrigin: URL?
     @ObservedObject var coordinator: DashboardCoordinator
@@ -43,7 +43,8 @@ struct SettingsView: View {
 
     var body: some View {
         AdaptiveTab { layout in
-            if layout == .compact {
+            let navigation = SettingsNavigation(layout: layout, placement: placement)
+            if navigation == .list {
                 NavigationStack(path: $path) {
                     compactList
                         .navigationTitle("Settings")
@@ -52,17 +53,20 @@ struct SettingsView: View {
                 }
             } else {
                 HStack(spacing: 0) {
-                    sidebar
-                        .frame(width: layout == .wide ? 280 : 232)
-                    Divider()
+                    if case let .split(width) = navigation {
+                        sidebar.frame(width: width)
+                        Divider()
+                    }
                     NavigationStack {
                         detail(path.last ?? .billingDay)
-                            .frame(maxWidth: SectionTheme.maxContentWidth)
-                            .frame(maxWidth: .infinity)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .background(SectionTheme.groupedBackground)
                     }
                     .id(path.last ?? .billingDay)
+                    .frame(maxWidth: SectionTheme.maxContentWidth)
                 }
+                .frame(maxWidth: .infinity, alignment: navigation == .appSidebar ? .leading : .center)
+                .background(SectionTheme.groupedBackground)
             }
         }
         .task(id: site.id) { await loadTrmnlDevices() }
@@ -143,25 +147,27 @@ struct SettingsView: View {
     }
 
     private var siteSection: some View {
-        Section("Site") {
-            Button(action: onChooseSite) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(site.name).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                        Text(site.utility).font(.footnote).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
+        Section("Site") { siteButton }
+    }
+
+    private var siteButton: some View {
+        Button(action: onChooseSite) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(site.name).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                    Text(site.utility).font(.footnote).foregroundStyle(.secondary)
                 }
-                .contentShape(Rectangle())
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint("Choose a different site")
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Choose a different site")
     }
 
     @ViewBuilder private var exitSection: some View {
@@ -172,58 +178,23 @@ struct SettingsView: View {
         }
     }
 
+    func categories(deviceCount: Int? = nil) -> SettingsCategories {
+        SettingsCategories(
+            path: $path, hasTrmnl: trmnl != nil, hasConnections: connections != nil,
+            hasCalendars: coordinator.evCalendarAPI != nil,
+            unread: solarHealth?.hasUnreadFinding == true || coordinator.hasUnreadSolarAnalysisFinding,
+            exitDemo: onExitDemo, deviceCount: deviceCount)
+    }
+
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Settings").font(.title2.bold()).padding(.horizontal, 18)
-            TextField("Search settings", text: $search)
-                .textFieldStyle(.roundedBorder)
-                .padding(.horizontal, 16)
-            List(selection: sidebarSelection) {
-                siteSection
-                Section("Energy") {
-                    row(.billingDay, BillingDayPresentation.settingTitle, "calendar")
-                    row(.ratePlans, "Rate Plans", "list.bullet.rectangle")
-                    row(.solarSystem(), "Solar System", "sun.max")
-                        .accessibilityIdentifier("settings.solar-system")
-                        .badge(solarHealth?.hasUnreadFinding == true || coordinator.hasUnreadSolarAnalysisFinding
-                            ? "New" : nil)
-                }
-                if trmnl != nil || connections != nil || coordinator.evCalendarAPI != nil {
-                    Section("Integrations") {
-                        if trmnl != nil {
-                            row(.trmnl, TrmnlPresentation.title, "rectangle.on.rectangle")
-                                .badge(trmnlModel?.connectedDeviceCount ?? 0)
-                        }
-                        if connections != nil { row(.connections, ConnectionsPresentation.title, "link") }
-                        if coordinator.evCalendarAPI != nil {
-                            row(.evCalendars, "EV Calendars", "calendar.badge.clock")
-                        }
-                    }
-                }
-                Section("App") {
-                    if onExitDemo == nil { row(.account, AccountSettingsPresentation.title, "person.crop.circle") }
-                    row(.about, "About", "info.circle")
-                }
-                exitSection
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Settings").font(.title2.bold()).padding(.horizontal, 12)
+                siteButton.padding(12)
+                Divider()
+                categories(deviceCount: trmnlModel?.connectedDeviceCount)
             }
-            .listStyle(.sidebar)
-        }
-        .padding(.top)
-        .background(SectionTheme.groupedBackground)
-    }
-
-    private var sidebarSelection: Binding<SettingsDestination?> {
-        Binding(get: {
-            if case .solarSystem? = path.last { return .solarSystem() }
-            return path.last ?? .billingDay
-        }, set: { selection in
-            if let selection { path = [selection] }
-        })
-    }
-
-    @ViewBuilder private func row(_ destination: SettingsDestination, _ title: String, _ symbol: String) -> some View {
-        if search.isEmpty || title.localizedCaseInsensitiveContains(search) {
-            Label(title, systemImage: symbol).tag(destination)
+            .padding(16)
         }
     }
 

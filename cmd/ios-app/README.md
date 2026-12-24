@@ -9,11 +9,15 @@ This directory contains the SwiftUI app source and the XcodeGen specification. T
 ## Adaptive tabs
 
 Home, Bill and Settings measure the space inside the tab, after the app sidebar.
-At regular width from 700 points, Home pairs Live power with Today and Settings
-keeps the selected category beside a searchable list. From 1,200 points, Home
+At regular width from 700 points, Home pairs Live power with Today. From 1,200 points, Home
 adds a third column and an interactive power chart, and Bill places savings and
 planned charging beside the outlook. Compact width and accessibility text sizes
-keep the stacked layouts. Command-comma opens Settings.
+keep Home and Bill stacked.
+
+Command-comma opens Settings. With the app sidebar, categories appear under Settings in
+that sidebar. With top tabs and at least 700 points of regular width at standard text sizes,
+the category list and detail pane sit side by side, centered together on wide displays.
+Other layouts use a list and push navigation. The selection follows the same path throughout.
 
 ## Generate and build
 

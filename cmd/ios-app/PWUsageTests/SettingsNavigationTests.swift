@@ -1,0 +1,28 @@
+@testable import PWUsage
+import SwiftUI
+import Testing
+
+@Suite("Settings navigation")
+struct SettingsNavigationTests {
+    @Test("The app sidebar owns categories regardless of remaining detail width",
+          arguments: [TabLayout.compact, .regular, .wide])
+    func sidebar(layout: TabLayout) {
+        #expect(SettingsNavigation(layout: layout, placement: .sidebar) == .appSidebar)
+    }
+
+    @Test("Only a top tab bar with enough room gets a separate column")
+    func split() {
+        #expect(SettingsNavigation(layout: .compact, placement: .topBar) == .list)
+        #expect(SettingsNavigation(layout: .regular, placement: .topBar) == .split(300))
+        #expect(SettingsNavigation(layout: .wide, placement: .topBar) == .split(320))
+        #expect(SettingsNavigation(layout: .wide, placement: .bottomBar) == .list)
+        #expect(SettingsNavigation(layout: .wide, placement: nil) == .list)
+    }
+
+    @Test("External Solar System routes select the matching category")
+    func solarRoute() {
+        let route = SettingsDestination.solarSystem(.root(focusesFullHistory: true))
+        #expect(route.category == .solarSystem())
+        #expect(SettingsDestination.ratePlans.category == .ratePlans)
+    }
+}

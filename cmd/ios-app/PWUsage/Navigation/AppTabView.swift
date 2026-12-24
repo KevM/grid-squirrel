@@ -151,6 +151,11 @@ struct AppTabView: View {
         .tabViewStyle(.sidebarAdaptable)
         .defaultAdaptableTabBarPlacement(defaultTabPlacement)
         .tabViewSidebarHeader { siteHeader }
+        .tabViewSidebarFooter {
+            if model.selectedTab == .settings {
+                settings.categories()
+            }
+        }
         .sheet(item: $coordinator.presentedSheet) { sheet in
             switch sheet {
             case .batteryHold:
@@ -215,28 +220,32 @@ struct AppTabView: View {
                            profileStore: store)
                 .id(ObjectIdentifier(store))
         case .settings:
-            SettingsView(path: $model.settingsPath, site: site, apiOrigin: model.isDemo ? nil : model.apiOrigin,
-                         coordinator: coordinator,
-                         onChooseSite: model.openSitePicker,
-                         onSignOut: { Task { await model.signOut() } },
-                         onExitDemo: model.isDemo ? { demoMode?.exit() } : nil,
-                         siteHistory: coordinator.solarLayoutStatus == .disabled ? nil : model.siteHistoryStatus,
-                         siteHistoryDebug: siteHistoryDebug,
-                         onLocationSaved: model.homeLocationSaved,
-                         onSaveBillingDay: { try await model.saveBillingDay($0, siteID: site.id) },
-                         onRevealSeen: model.solarSystemRevealSeen,
-                         onWatchingSolarSystem: { model.setWatchingSolarSetup(.solarSystem, $0) },
-                         fullHistory: coordinator.solarLayoutStatus == .disabled
-                             ? nil : model.siteHistory?.fullHistory,
-                         solarHealth: coordinator.solarLayoutStatus == .disabled
-                             ? nil : model.demoSolarHealth,
-                         trmnl: TrmnlSettingsAccess(api: model.api),
-                         connections: connectionsAccess,
-                         accountURL: AccountSettingsPresentation.accountURL(
-                             accountsOn: model.accountsSignIn, isDemo: model.isDemo, apiOrigin: model.apiOrigin),
-                         passkeys: model.accountsSignIn && !model.isDemo
-                             ? model.accountsAPI.map { model.passkeyService(api: $0) } : nil)
+            settings
         }
+    }
+
+    private var settings: SettingsView {
+        SettingsView(path: $model.settingsPath, site: site, apiOrigin: model.isDemo ? nil : model.apiOrigin,
+                     coordinator: coordinator,
+                     onChooseSite: model.openSitePicker,
+                     onSignOut: { Task { await model.signOut() } },
+                     onExitDemo: model.isDemo ? { demoMode?.exit() } : nil,
+                     siteHistory: coordinator.solarLayoutStatus == .disabled ? nil : model.siteHistoryStatus,
+                     siteHistoryDebug: siteHistoryDebug,
+                     onLocationSaved: model.homeLocationSaved,
+                     onSaveBillingDay: { try await model.saveBillingDay($0, siteID: site.id) },
+                     onRevealSeen: model.solarSystemRevealSeen,
+                     onWatchingSolarSystem: { model.setWatchingSolarSetup(.solarSystem, $0) },
+                     fullHistory: coordinator.solarLayoutStatus == .disabled
+                         ? nil : model.siteHistory?.fullHistory,
+                     solarHealth: coordinator.solarLayoutStatus == .disabled
+                         ? nil : model.demoSolarHealth,
+                     trmnl: TrmnlSettingsAccess(api: model.api),
+                     connections: connectionsAccess,
+                     accountURL: AccountSettingsPresentation.accountURL(
+                         accountsOn: model.accountsSignIn, isDemo: model.isDemo, apiOrigin: model.apiOrigin),
+                     passkeys: model.accountsSignIn && !model.isDemo
+                         ? model.accountsAPI.map { model.passkeyService(api: $0) } : nil)
     }
 
     /// Nil in the demo, which has no connections to manage.
