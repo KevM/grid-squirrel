@@ -1049,7 +1049,9 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     let finishWrite!: (response: Response) => void;
     const read = new Promise<Response>(resolve => { finishRead = resolve; });
     const write = new Promise<Response>(resolve => { finishWrite = resolve; });
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    let sentCharge: number | undefined;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PATCH') sentCharge = JSON.parse(String(init.body)).quickEditCarCharge.current;
       const url = String(input);
       if (url.endsWith('/trips')) return Response.json({ trips: [] });
       if (url.endsWith('/soc')) return write;
@@ -1062,11 +1064,17 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     const settled = { ...forecast, syncPending: false };
     await act(async () => finishRead(Response.json({ forecast: { ...settled, hasStaleTripEstimates: true } })));
     expect(screen.getByText(/Trip estimates need an update/)).toBeTruthy();
-    await act(async () => finishWrite(Response.json({ jobs: [confirmed], forecast: settled })));
+    const vehicle = settled.vehicles[0];
+    const saved = { ...settled, vehicles: [{ ...vehicle, estimatedSoc: { ...vehicle.estimatedSoc, socPct: 55 } }] };
+    await act(async () => finishWrite(Response.json({ jobs: [confirmed], forecast: saved })));
+    expect((screen.getByLabelText('Current charge percentage') as HTMLInputElement).value).toBe('55');
     expect(screen.getByText(/Trip estimates need an update/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Manage Jobs' }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect((screen.getByLabelText('Charge now (%)') as HTMLInputElement).value).toBe('55');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Increase current charge by 5%' }));
+    await waitFor(() => expect(sentCharge).toBe(60));
   });
 
   it.each(['delayed', 'failed'])('preserves a confirmed charge across a %s pricing refresh', async outcome => {

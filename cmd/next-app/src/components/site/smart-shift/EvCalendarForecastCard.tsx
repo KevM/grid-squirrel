@@ -27,7 +27,7 @@ interface EvCalendarForecastCardProps {
     onEditEfficiency: () => void;
     forecast: EvCalendarForecastDTO;
     onConfirmingCharge?: (pending: boolean) => void;
-    onForecastUpdated: (next: EvCalendarForecastDTO, jobs?: SiteLoadProfile[]) => void;
+    onForecastUpdated: (next: EvCalendarForecastDTO, jobs?: SiteLoadProfile[], confirmedJobId?: string) => void;
 }
 
 export function EvCalendarForecastCard(props: EvCalendarForecastCardProps) {
@@ -168,7 +168,7 @@ function CurrentEvCalendarForecastCard({
             });
             if (!res.ok) throw new Error('Could not update battery charge.');
             const data = (await res.json()) as { forecast: EvCalendarForecastDTO; jobs: SiteLoadProfile[] };
-            onForecastUpdated(data.forecast, data.jobs);
+            onForecastUpdated(data.forecast, data.jobs, candidate.vehicleJobId);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not update battery charge.');
         } finally {

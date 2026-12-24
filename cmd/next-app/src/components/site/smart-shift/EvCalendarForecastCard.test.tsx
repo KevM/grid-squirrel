@@ -152,7 +152,7 @@ describe('EvCalendarForecastCard and BillPlannedEvCallout', () => {
         expect(screen.getByText(/Next charge planned/)).toBeTruthy();
 
         fireEvent.click(screen.getByRole('button', { name: 'Update to 80%' }));
-        await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(updatedForecast, []));
+        await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(updatedForecast, [], 'car-1'));
     });
 
     it('shows the calendar assignment prompt even when tagged trips exist', () => {

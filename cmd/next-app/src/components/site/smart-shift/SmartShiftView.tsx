@@ -445,11 +445,19 @@ export function SmartShiftView({
                     selectedJobId={activeJob.id}
                     forecast={evForecast}
                     onConfirmingCharge={setConfirmingCharge}
-                    onForecastUpdated={(next, jobs) => {
+                    onForecastUpdated={(next, jobs, confirmedJobId) => {
                         evForecastVersionRef.current += 1;
                         // A background read can invalidate distances while this edit is in flight.
                         // Keep the warning until a fresh read verifies the new home.
-                        setEvForecast(current => current?.hasStaleTripEstimates ? current : next);
+                        setEvForecast(current => {
+                            if (!current?.hasStaleTripEstimates) return next;
+                            if (!confirmedJobId) return current;
+                            // Drop this car's stale estimate so quick edits use its saved job charge.
+                            return {
+                                ...current,
+                                vehicles: current.vehicles.filter(v => v.vehicleJobId !== confirmedJobId),
+                            };
+                        });
                         if (!jobs) return;
                         // Confirmation already persisted the charge. Editors need those jobs
                         // immediately, even if the follow-up pricing request fails.
