@@ -1,3 +1,4 @@
+import { rememberPasskey } from '@/lib/accounts/passkey-preference';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { UNAVAILABLE_MESSAGE, verifyErrorMessage } from './copy';
@@ -62,7 +63,10 @@ export async function signInWithPasskey(
     try {
         const response = await post('/api/auth/passkey/verify', credential);
         const body = await readJson<{ next?: string; error?: string; retryAfter?: string }>(response);
-        if (response.ok) return { ok: true, next: body.next };
+        if (response.ok) {
+            rememberPasskey();
+            return { ok: true, next: body.next };
+        }
         return { ok: false, message: response.status === 429 ? verifyErrorMessage('retry_later', body.retryAfter) : PASSKEY_FAILED_MESSAGE };
     } catch {
         return { ok: false, message: UNAVAILABLE_MESSAGE };
@@ -97,6 +101,7 @@ export async function registerPasskey(): Promise<PasskeyResult> {
 
     try {
         const response = await post('/api/account/passkeys/registration', credential);
+        if (response.ok) rememberPasskey();
         return response.ok ? { ok: true } : registrationError(response, PASSKEY_FAILED_MESSAGE);
     } catch {
         return { ok: false, message: UNAVAILABLE_MESSAGE };

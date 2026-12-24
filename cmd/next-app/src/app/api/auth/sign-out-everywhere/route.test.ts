@@ -37,6 +37,7 @@ describe('POST /api/auth/sign-out-everywhere', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     expect(mocks.signOutEverywhere).toHaveBeenCalledWith('user-1');
+    expect(response.cookies.get('passkey_preferred')?.value).toBe('');
     const cleared = response.cookies.get('site_auth');
     expect(cleared?.value).toBe('');
     expect(cleared?.maxAge).toBe(0);

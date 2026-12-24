@@ -1,3 +1,4 @@
+import { PASSKEY_PREFERRED } from '@/lib/accounts/passkey-preference';
 import { NextRequest, NextResponse } from 'next/server';
 import { CONNECT_NOTICE_COOKIE } from '@/lib/accounts/connect-notice-cookie';
 import { verifySiteToken } from '@/lib/auth-jwt';
@@ -41,6 +42,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const destination = await requestedNextPath(request) ?? '/';
     const response = NextResponse.redirect(new URL(destination, request.nextUrl), { status: 303, headers: NO_STORE });
+    response.cookies.delete(PASSKEY_PREFERRED);
     response.cookies.set('site_auth', '', {
         httpOnly: true,
         secure: isSecureRequest(request),

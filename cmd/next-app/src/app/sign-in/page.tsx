@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
+import { PASSKEY_PREFERRED } from '@/lib/accounts/passkey-preference';
+import { hasValidSession } from '@/lib/auth-checks';
+import { cookies, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { EmailSignInForm } from '@/components/auth/EmailSignInForm';
 import { PageShell } from '@/components/ui/PageShell';
@@ -25,6 +27,10 @@ export default async function SignInPage({
     const callback = safeCallbackPath(first(raw.callback)) ?? undefined;
     const email = first(raw.email) ?? '';
 
+    const passkeysAvailable = passkeysAvailableForHost((await headers()).get('host'));
+    const autoPrompt = passkeysAvailable && !email && (await cookies()).get(PASSKEY_PREFERRED)?.value === 'true'
+        && !(await hasValidSession());
+
     return (
         <PageShell maxWidth="md">
             <SectionCard bodyClassName="space-y-6">
@@ -32,7 +38,7 @@ export default async function SignInPage({
                     <h1 className="text-xl font-semibold leading-tight tracking-tight text-foreground">Sign in</h1>
                     <p className="text-sm text-foreground">We&apos;ll email you a code. No password needed.</p>
                 </div>
-                <EmailSignInForm callback={callback} prefillEmail={email} passkeysAvailable={passkeysAvailableForHost((await headers()).get('host'))} />
+                <EmailSignInForm callback={callback} prefillEmail={email} passkeysAvailable={passkeysAvailable} autoPrompt={autoPrompt} />
             </SectionCard>
         </PageShell>
     );

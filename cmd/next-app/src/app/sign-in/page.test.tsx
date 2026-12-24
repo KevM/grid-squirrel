@@ -3,8 +3,9 @@
 import { cleanup, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ notFound: vi.fn(), host: vi.fn() }));
-vi.mock('next/headers', () => ({ headers: async () => ({ get: () => mocks.host() }) }));
+const mocks = vi.hoisted(() => ({ notFound: vi.fn(), host: vi.fn(), preferred: false, signedIn: false }));
+vi.mock('next/headers', () => ({ cookies: async () => new Map(mocks.preferred ? [['passkey_preferred', { value: 'true' }]] : []), headers: async () => ({ get: () => mocks.host() }) }));
+vi.mock('@/lib/auth-checks', () => ({ hasValidSession: async () => mocks.signedIn }));
 vi.mock('next/navigation', () => ({
     notFound: mocks.notFound,
     useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
@@ -16,6 +17,8 @@ afterEach(() => {
     cleanup();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    mocks.preferred = false;
+    mocks.signedIn = false;
     mocks.notFound.mockReset();
 });
 
@@ -44,6 +47,19 @@ describe('/sign-in', () => {
         await waitFor(() => {
             expect(screen.getByRole('alert').textContent).toBe(`We couldn't send your email right now. Try again after ${time}.`);
         });
+    });
+
+    it.each([
+        { email: '', signedIn: false, expected: true },
+        { email: 'someone@example.com', signedIn: false, expected: false },
+        { email: '', signedIn: true, expected: false },
+    ])('limits automatic prompts to a signed-out return without a prefilled email ($expected)', async ({ email, signedIn, expected }) => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
+        mocks.preferred = true;
+        mocks.signedIn = signedIn;
+        const page = await SignInPage({ searchParams: Promise.resolve({ email }) });
+        expect(page.props.children.props.children[1].props.autoPrompt).toBe(expected);
     });
 
     it('decides passkey availability on the server from the host', async () => {

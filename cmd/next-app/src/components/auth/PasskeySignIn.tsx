@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { WebAuthnAbortService, browserSupportsWebAuthn, browserSupportsWebAuthnAutofill } from '@simplewebauthn/browser';
+import { consumePasskeyPreference } from '@/lib/accounts/passkey-preference';
 import { Button } from '@/components/ui/Button';
 import { safeNextPath } from './copy';
 import { requestSignInOptions, signInWithPasskey } from './passkey-client';
@@ -10,6 +11,10 @@ import { requestSignInOptions, signInWithPasskey } from './passkey-client';
 interface PasskeySignInProps {
     /** The page the person was heading to; passkey sign-in lands there instead of /account. */
     callback?: string;
+    autoPrompt: boolean;
+    emailStarted: React.RefObject<boolean>;
+    busy: boolean;
+    setBusy: (busy: boolean) => void;
 }
 
 /**
@@ -17,12 +22,11 @@ interface PasskeySignInProps {
  * passkey from the email field's autofill. Pressing the button ends that waiting ceremony first.
  * The parent renders it only when the server says passkeys are available for this host.
  */
-export function PasskeySignIn({ callback }: PasskeySignInProps) {
+export function PasskeySignIn({ callback, autoPrompt, emailStarted, busy, setBusy }: PasskeySignInProps) {
     const router = useRouter();
     // False on the server and during hydration, then the browser's answer (it never changes).
     const supported = useSyncExternalStore(() => () => undefined, browserSupportsWebAuthn, () => false);
     const [error, setError] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
     const finishing = useRef(false);
     const manualStarted = useRef(false);
     const pendingOptions = useRef<ReturnType<typeof requestSignInOptions> | null>(null);
@@ -42,7 +46,17 @@ export function PasskeySignIn({ callback }: PasskeySignInProps) {
         if (!supported) return;
         let mounted = true;
         void (async () => {
-            const canAutofill = () => mounted && !manualStarted.current;
+            const canAutofill = () => mounted && !manualStarted.current && !emailStarted.current;
+            // Defer consumption until after the development Strict Mode setup/cleanup cycle.
+            await Promise.resolve();
+            if (!canAutofill()) return;
+            if (autoPrompt && consumePasskeyPreference()) {
+                setBusy(true);
+                const result = await signInWithPasskey(false, requestSignInOptions(), canAutofill);
+                if (mounted && result.ok) router.replace(safeNextPath(callback ?? '/'));
+                else if (mounted) handle(result);
+                return;
+            }
             if (!(await browserSupportsWebAuthnAutofill()) || !canAutofill()) return;
             // Each response sets the same challenge cookie. Hand the button this request
             // while it is in flight so a late response cannot overwrite its challenge.
@@ -60,7 +74,7 @@ export function PasskeySignIn({ callback }: PasskeySignInProps) {
             mounted = false;
             WebAuthnAbortService.cancelCeremony();
         };
-        // The autofill ceremony starts once support is known; `handle` only reads refs and stable setters.
+        // Start once for this sign-in screen, when browser support is known.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [supported]);
 

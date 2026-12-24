@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { observePage } from '@/lib/observability';
 import { APP_TITLE, DEFAULT_DESCRIPTION, socialMetadata } from '@/lib/social-metadata';
-import { cookies } from 'next/headers';
+import { PASSKEY_PREFERRED } from '@/lib/accounts/passkey-preference';
+import { passkeysAvailableForHost } from '@/lib/accounts/webauthn-config';
+import { cookies, headers } from 'next/headers';
 import Image from 'next/image';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -29,8 +31,12 @@ export default observePage('/', async function Home() {
   const cookieStore = await cookies();
   const siteAuthToken = cookieStore.get('site_auth')?.value;
 
+  const prefersPasskey = async () => cookieStore.get(PASSKEY_PREFERRED)?.value === 'true'
+    && passkeysAvailableForHost((await headers()).get('host'));
+
   // If no token at all, show login screen
   if (!siteAuthToken) {
+    if (await prefersPasskey()) redirect('/sign-in?callback=%2F');
     const offerEmail = accountsSignInEnabled();
     // Only the login screen shows the announcement.
     const latestAnnouncement = await new AnnouncementRepo().getLatest();
@@ -78,6 +84,7 @@ export default observePage('/', async function Home() {
   // DB-backed: a revoked or Tesla-disconnected session shows the sign-in
   // screen; site membership comes from the DB, not the JWT claims.
   const reason = await resolveReauthReason();
+  if (reason === 'session-expired' && await prefersPasskey()) redirect('/sign-in?callback=%2F');
   if (reason) return <SignInRequired reason={reason} callbackPath="/" />;
 
   // id + name is all the redirect needs; legacy tokens' stale IDs are dropped.

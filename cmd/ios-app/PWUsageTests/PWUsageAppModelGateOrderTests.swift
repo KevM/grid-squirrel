@@ -41,7 +41,9 @@ extension PWUsageAppModelTests {
         #expect(model.screenState == .signedIn)
         accounts.statuses = [Self.accountsOn(.signIn(passkeysAvailable: true))]
 
+        model.passkeyPreference.isPreferred = true
         await model.signOut()
+        #expect(!model.passkeyPreference.isPreferred)
 
         #expect(model.screenState == .accountGate(.signIn(passkeysAvailable: true)))
     }
@@ -54,7 +56,9 @@ extension PWUsageAppModelTests {
         await model.bootstrap()
         accounts.statuses = [Self.accountsOn(.signIn(passkeysAvailable: false))]
 
+        model.passkeyPreference.isPreferred = true
         await model.invalidateSession(message: "Your session expired. Sign in to continue.")
+        #expect(model.passkeyPreference.isPreferred)
 
         #expect(model.screenState == .accountGate(.signIn(passkeysAvailable: false)))
     }

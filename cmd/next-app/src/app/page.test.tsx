@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Real auth-checks, SiteRepo, UserRepo and AnnouncementRepo run against a fake
 // pool, so these tests count the SQL a Home visit issues on a cold cache.
 const h = vi.hoisted(() => ({
+    preferred: false,
     queries: [] as string[],
     token: null as Record<string, unknown> | null,
     cookie: 'jwt' as string | undefined,
@@ -42,7 +43,8 @@ vi.mock('@/lib/db', async importOriginal => {
     return { ...await importOriginal<typeof import('@/lib/db')>(), pool: { query }, getDb: () => ({ query }) };
 });
 vi.mock('next/headers', () => ({
-    cookies: async () => ({ get: (name: string) => name === 'site_auth' && h.cookie ? { value: h.cookie } : undefined }),
+    headers: async () => new Headers({ host: 'app.example.com' }),
+    cookies: async () => ({ get: (name: string) => name === 'passkey_preferred' && h.preferred ? { value: 'true' } : name === 'site_auth' && h.cookie ? { value: h.cookie } : undefined }),
 }));
 vi.mock('next/navigation', () => ({ redirect: h.redirect }));
 vi.mock('@/lib/auth-jwt', async importOriginal => ({
@@ -61,6 +63,7 @@ describe('Home', () => {
     afterEach(() => { vi.unstubAllEnvs(); });
 
     beforeEach(() => {
+        h.preferred = false;
         h.queries.length = 0;
         h.memos.forEach(m => m.clear());
         h.cookie = 'jwt';
@@ -127,6 +130,15 @@ describe('Home', () => {
         expect(html).toMatch(/<img[^>]*fetchPriority="high"/);
         expect(html).not.toContain('/brand/solar-home.svg');
         expect(html).not.toMatch(/solar-acorn|horizon-artwork|voltage-skyline|Now or later|Save your battery|Use power when/);
+    });
+
+    it.each([undefined, 'expired'])('takes a returning browser straight to sign-in with cookie %s', async cookie => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
+        h.cookie = cookie;
+        h.token = null;
+        h.preferred = true;
+        await expect(Home()).rejects.toThrow('REDIRECT:/sign-in?callback=%2F');
     });
 
     it('offers only email sign-in on the signed-out screen when accounts sign-in is on', async () => {

@@ -15,6 +15,18 @@ protocol PasskeyAuthorizing: Sendable {
     @MainActor func register(_ options: WebAuthnJSON.RegistrationOptions) async throws -> Data
 }
 
+/// A one-shot UI hint scoped to this installation and server. Never identifies an account.
+struct PasskeyPreference {
+    let defaults: UserDefaults
+    let origin: String
+    private var key: String { "passkeyPreferred.\(origin)" }
+
+    var isPreferred: Bool {
+        get { defaults.bool(forKey: key) }
+        nonmutating set { defaults.set(newValue, forKey: key) }
+    }
+}
+
 /// Passkey sign-in, registration, and the email sign-in offer to save a passkey.
 @MainActor
 final class PasskeyService: ObservableObject {
@@ -27,44 +39,65 @@ final class PasskeyService: ObservableObject {
 
     private let api: any AccountsAPI
     private let authorizer: any PasskeyAuthorizing
+    private let preference: PasskeyPreference?
     private let passkeysAvailable: @MainActor () -> Bool
     /// Re-reads the gate; true when it still asks to sign in or could not be read.
     private let refreshGate: @MainActor () async -> Bool
     private var offerContinuation: CheckedContinuation<Void, Never>?
-    /// Counts finished offers, so a registration that outlives its offer cannot touch what follows.
-    private var offerGeneration = 0
+    /// Ignore late ceremony results after sign-out or the end of a registration offer.
+    private var ceremonyGeneration = 0
 
     init(
         api: any AccountsAPI,
         authorizer: any PasskeyAuthorizing,
+        preference: PasskeyPreference? = nil,
         passkeysAvailable: @escaping @MainActor () -> Bool,
         refreshGate: @escaping @MainActor () async -> Bool
     ) {
         self.api = api
+        self.preference = preference
         self.authorizer = authorizer
         self.passkeysAvailable = passkeysAvailable
         self.refreshGate = refreshGate
+    }
+
+    func signInIfPreferred() async {
+        guard !Task.isCancelled, !isWorking, !isOffering,
+              passkeysAvailable(), preference?.isPreferred == true else { return }
+        // Consume before presenting so cancellation and view recreation cannot prompt again.
+        preference?.isPreferred = false
+        await signInTapped()
     }
 
     /// Options, then the system sheet, then the server's verify, then a gate read with the new session.
     /// A gate that still asks to sign in (or cannot be read) means the sign-in did not take.
     func signIn() async throws {
         message = nil
+        let generation = ceremonyGeneration
         let options = try decode(WebAuthnJSON.AssertionOptions.self, from: await api.passkeySignInOptions())
+        try Task.checkCancellation()
+        guard generation == ceremonyGeneration else { throw PasskeyError.cancelled }
         let response = try await authorizer.assert(options)
+        try Task.checkCancellation()
+        guard generation == ceremonyGeneration else { throw PasskeyError.cancelled }
         try await api.verifyPasskeySignIn(response)
-        if await refreshGate() { throw PasskeyError.notSignedIn }
+        guard generation == ceremonyGeneration else { throw PasskeyError.cancelled }
+        // Completing the gate can remove the sign-in view. Let the dashboard load finish.
+        let stillSignedOut = await Task { await refreshGate() }.value
+        if stillSignedOut { throw PasskeyError.notSignedIn }
+        if generation == ceremonyGeneration { preference?.isPreferred = true }
     }
 
     func register() async throws {
-        let generation = offerGeneration
+        let generation = ceremonyGeneration
         let options = try decode(WebAuthnJSON.RegistrationOptions.self, from: await api.passkeyRegistrationOptions())
         try Task.checkCancellation()
-        guard generation == offerGeneration else { throw PasskeyError.cancelled }
+        guard generation == ceremonyGeneration else { throw PasskeyError.cancelled }
         let response = try await authorizer.register(options)
         try Task.checkCancellation()
-        guard generation == offerGeneration else { throw PasskeyError.cancelled }
+        guard generation == ceremonyGeneration else { throw PasskeyError.cancelled }
         try await api.registerPasskey(response)
+        if generation == ceremonyGeneration { preference?.isPreferred = true }
     }
 
     /// The sign-in button: a cancelled sheet is silent, anything else gets the message.
@@ -76,6 +109,8 @@ final class PasskeyService: ObservableObject {
         do {
             try await signIn()
         } catch PasskeyError.cancelled {
+            return
+        } catch is CancellationError {
             return
         } catch PasskeyError.notSignedIn {
             message = "Something went wrong. Try again."
@@ -100,14 +135,14 @@ final class PasskeyService: ObservableObject {
         isWorking = true
         message = nil
         defer { isWorking = false }
-        let generation = offerGeneration
+        let generation = ceremonyGeneration
         do {
             try await register()
-            if generation == offerGeneration { finishOffer() }
+            if generation == ceremonyGeneration { finishOffer() }
         } catch PasskeyError.cancelled {
             return // Back to the offer, no message.
         } catch {
-            guard generation == offerGeneration else { return } // The offer ended while the sheet was up.
+            guard generation == ceremonyGeneration else { return } // The offer ended while the sheet was up.
             registrationFailed = true
             message = "Could not save the passkey. You can add one later from your account."
         }
@@ -128,7 +163,7 @@ final class PasskeyService: ObservableObject {
     }
 
     private func finishOffer() {
-        offerGeneration += 1
+        ceremonyGeneration += 1
         isOffering = false
         registrationFailed = false
         message = nil

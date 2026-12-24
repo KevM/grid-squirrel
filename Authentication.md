@@ -742,6 +742,15 @@ unless both values are zero. Registration sends a security notice to the confirm
 Signing out everywhere expires pending passkey registrations and email changes in the same statement
 that revokes sessions. Existing passkeys stay registered.
 
+**Returning devices.** Successful registration or passkey sign-in enables one automatic request
+on the next eligible sign-in. Web uses a host-only `passkey_preferred=true` cookie for up to a year.
+iOS stores a Boolean in UserDefaults per API origin. Neither stores an account identifier or
+credential in the preference. The client consumes it before requesting the passkey, so cancellation
+or failure leaves email and manual passkey sign-in available without repeated prompts. Explicit
+sign-out clears the hint on the initiating client. Session expiry preserves it. The signed-out web
+home page forwards returning browsers to sign-in with a home callback. A prefilled email skips the
+shortcut. The system still requires user verification and the server verifies the same assertion.
+
 **Email change.** Starting a new change expires the same account’s earlier pending changes, including
 their links. Sign-in challenges stay valid. The code goes to the new address. Only an active account
 can complete a change. A previously confirmed address gets a notice that omits the new address.

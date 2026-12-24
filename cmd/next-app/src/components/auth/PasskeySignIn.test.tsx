@@ -5,13 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     push: vi.fn(),
+    replace: vi.fn(),
     startAuthentication: vi.fn(),
     supports: vi.fn(),
     supportsAutofill: vi.fn(),
     cancelCeremony: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({
-    useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: vi.fn() }),
+    useRouter: () => ({ push: mocks.push, replace: mocks.replace, refresh: vi.fn() }),
 }));
 vi.mock('@simplewebauthn/browser', () => ({
     startAuthentication: mocks.startAuthentication,
@@ -53,11 +54,55 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    document.cookie = 'passkey_preferred=; Max-Age=0; Path=/';
     cleanup();
     vi.unstubAllGlobals();
 });
 
 describe('passkey sign-in', () => {
+    it('starts the full sheet once for a returning browser and remembers verified success', async () => {
+        serverOk();
+        document.cookie = 'passkey_preferred=true; Path=/';
+        render(<EmailSignInForm passkeysAvailable autoPrompt callback="/site/42" />);
+        await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/site/42'));
+        expect(mocks.startAuthentication).toHaveBeenCalledExactlyOnceWith({ optionsJSON: OPTIONS, useBrowserAutofill: false });
+        expect(document.cookie).toContain('passkey_preferred=true');
+    });
+
+    it('consumes the shortcut on cancellation and leaves email and manual retry available', async () => {
+        serverOk();
+        document.cookie = 'passkey_preferred=true; Path=/';
+        mocks.supportsAutofill.mockResolvedValue(false);
+        mocks.startAuthentication.mockRejectedValueOnce(domError('NotAllowedError'));
+        const { unmount } = render(<EmailSignInForm passkeysAvailable autoPrompt />);
+        await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalledTimes(1));
+        expect(document.cookie).not.toContain('passkey_preferred=true');
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByLabelText('Email')).toBeTruthy();
+        unmount();
+        render(<EmailSignInForm passkeysAvailable autoPrompt />);
+        await waitFor(() => expect(mocks.supportsAutofill).toHaveBeenCalled());
+        expect(mocks.startAuthentication).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/account'));
+        expect(document.cookie).toContain('passkey_preferred=true');
+    });
+
+    it('does not race email or manual sign-in against a pending automatic request', async () => {
+        document.cookie = 'passkey_preferred=true; Path=/';
+        let release!: (response: Response) => void;
+        fetchMock.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+        render(<EmailSignInForm passkeysAvailable autoPrompt />);
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Email me a sign-in code' }));
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        release(json({}, 500));
+        await screen.findByRole('alert');
+        expect(screen.getByLabelText('Email').hasAttribute('disabled')).toBe(false);
+        expect(document.cookie).not.toContain('passkey_preferred=true');
+    });
+
     it('no passkey UI renders when passkeys are unavailable', async () => {
         render(<EmailSignInForm />);
         expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
