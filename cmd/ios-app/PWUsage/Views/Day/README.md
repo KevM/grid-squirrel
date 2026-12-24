@@ -11,7 +11,9 @@ The day energy screen and the chart behind the Home preview.
 - `DayEnergyChart` (+ `DayEnergyChart+Plot`, `DayEnergyChart+Gestures`) is the Swift Charts view
   over a `DayChartModel` (PWUsageCore). `compact` is the Home preview (all four series, forecast,
   and subtle rate-band shading; no axes, readout or touches, so a tap reaches the Home link).
-  Otherwise it has a fixed-height readout bar, collapsible Energy and `DayBatterySocChart`
+  Wide Home uses the dashboard mode with rate labels, series toggles, pointer hover and
+  horizontal touch inspection. Explore days opens the full screen.
+  The full screen has a fixed-height readout bar, collapsible Energy and `DayBatterySocChart`
   disclosures, pinch-to-zoom, panning while zoomed, directional-lock day swipes, and instant drag
   scrubbing synced across both charts.
 - `DayEnergyNavigation` holds the day-range rules: `nil` is today, past days are unbounded, and forward

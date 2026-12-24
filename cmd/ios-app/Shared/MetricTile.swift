@@ -20,6 +20,7 @@ struct MetricTile: View {
     var spokenRole: String?
     var surface = Surface.card
     var sparkline: PowerSparkline?
+    var fillsHeight = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -46,7 +47,8 @@ struct MetricTile: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: compact ? 38 : (reducedPadding ? 0 : 76),
-               maxHeight: compact ? .infinity : nil, alignment: compact ? .center : .leading)
+               maxHeight: compact || fillsHeight ? .infinity : nil,
+               alignment: compact ? .center : (fillsHeight ? .topLeading : .leading))
         .padding(.horizontal, compact ? 6 : 12)
         .padding(.vertical, compact ? 4 : (reducedPadding ? 8 : 12))
         .background { tileBackground }

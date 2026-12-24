@@ -190,7 +190,7 @@ struct AppTabView: View {
 
     @ViewBuilder private func stack(for tab: AppTab) -> some View {
         if tab == .settings {
-            NavigationStack(path: $model.settingsPath) { content(for: tab) }
+            content(for: tab)
         } else {
             NavigationStack { content(for: tab) }
         }
@@ -199,11 +199,15 @@ struct AppTabView: View {
     @ViewBuilder private func content(for tab: AppTab) -> some View {
         switch tab {
         case .home:
-            DashboardView(coordinator: coordinator, site: site, onOpenTab: model.selectTab,
-                          onRefresh: { await model.refreshDashboard() })
+            AdaptiveTab { layout in
+                DashboardView(coordinator: coordinator, site: site, onOpenTab: model.selectTab,
+                              onRefresh: { await model.refreshDashboard() }, layout: layout)
+            }
         case .bill:
-            BillView(coordinator: coordinator, site: site, isSelected: model.selectedTab == .bill,
-                     onOpenSmartShift: { model.selectTab(.smartShift) })
+            AdaptiveTab { layout in
+                BillView(coordinator: coordinator, site: site, layout: layout, isSelected: model.selectedTab == .bill,
+                         onOpenSmartShift: { model.selectTab(.smartShift) })
+            }
         case .smartShift:
             // Reconnecting the same home replaces its jobs store. Drop drafts and tasks from the old session.
             let store = model.loadProfileStore(siteID: site.id)
@@ -211,7 +215,8 @@ struct AppTabView: View {
                            profileStore: store)
                 .id(ObjectIdentifier(store))
         case .settings:
-            SettingsView(site: site, apiOrigin: model.isDemo ? nil : model.apiOrigin, coordinator: coordinator,
+            SettingsView(path: $model.settingsPath, site: site, apiOrigin: model.isDemo ? nil : model.apiOrigin,
+                         coordinator: coordinator,
                          onChooseSite: model.openSitePicker,
                          onSignOut: { Task { await model.signOut() } },
                          onExitDemo: model.isDemo ? { demoMode?.exit() } : nil,

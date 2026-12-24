@@ -6,6 +6,15 @@ Settings → About shows the selectable version, the active environment and link
 
 This directory contains the SwiftUI app source and the XcodeGen specification. The generated `PWUsage.xcodeproj` and target `Info.plist` files are local build inputs and are ignored by git.
 
+## Adaptive tabs
+
+Home, Bill and Settings measure the space inside the tab, after the app sidebar.
+At regular width from 700 points, Home pairs Live power with Today and Settings
+keeps the selected category beside a searchable list. From 1,200 points, Home
+adds a third column and an interactive power chart, and Bill places savings and
+planned charging beside the outlook. Compact width and accessibility text sizes
+keep the stacked layouts. Command-comma opens Settings.
+
 ## Generate and build
 
 Install XcodeGen 2.46 and Xcode 27, then run:

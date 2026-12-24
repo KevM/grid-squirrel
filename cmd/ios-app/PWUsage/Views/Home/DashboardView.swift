@@ -12,8 +12,7 @@ struct DashboardView: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) var reduceMotion
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var availableWidth: Double = 0
+    var layout: TabLayout = .compact
     /// Re-checks the stale notice each minute; readings age without the view otherwise redrawing.
     @State private var clock = Date.now
     /// False once the Live card scrolls away, which adds the scoreboard under the bar's title.
@@ -28,20 +27,29 @@ struct DashboardView: View {
     var power: MobileLivePowerResponse? { coordinator.power.response }
     var bill: MobileBillResponse? { coordinator.bill.response }
 
-    var usesTwoColumns: Bool {
-        DashboardPresentation.homeUsesTwoColumns(
-            width: availableWidth,
-            isRegularWidth: horizontalSizeClass == .regular,
-            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
-        )
-    }
-
     var body: some View {
         let week = weekSolarOutlook(tick: clock)
         return ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 staleNotice
-                if usesTwoColumns {
+                if layout == .wide {
+                    Grid(alignment: .topLeading, horizontalSpacing: 22) {
+                        GridRow {
+                            liveSection.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            todaySection.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            VStack(spacing: 18) {
+                                billNavigation
+                                loadTimingNavigation
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }
+                    .environment(\.dashboardCardsFillHeight, true)
+                    if summaryPhase(at: .now) == .loaded, todaySummary?.energyDataThrough != nil {
+                        homeChart(expanded: true)
+                    }
+                    if let week { weekSolarSection(week) }
+                } else if layout == .regular {
                     Grid(alignment: .topLeading, horizontalSpacing: 22, verticalSpacing: 22) {
                         GridRow {
                             liveSection.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -72,11 +80,10 @@ struct DashboardView: View {
             .padding(.horizontal, 20)
             .padding(.top, 14)
             .padding(.bottom, 28)
-            .frame(maxWidth: usesTwoColumns ? 1100 : 760)
+            .frame(maxWidth: layout.dashboardWidth)
             .frame(maxWidth: .infinity)
             .coordinateSpace(name: Self.scrollContentSpace)
         }
-        .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { availableWidth = $0 }
         // Measured against the edge below the bar: visibility APIs count content
         // under the translucent bar as on screen, so the card would seem visible too long.
         .onScrollGeometryChange(for: Double.self) { geometry in
@@ -213,10 +220,14 @@ struct DashboardView: View {
     }
 
     @ViewBuilder private var todayContent: some View {
-        if let summary = todaySummary, summary.energyDataThrough != nil {
+        if let summary = todaySummary, let through = summary.energyDataThrough {
             StatusCard {
-                adaptiveGrid(todayTiles(for: summary))
-                todayChartPreview
+                if layout == .wide {
+                    wideTotals(todayTiles(for: summary), through: through)
+                } else {
+                    adaptiveGrid(todayTiles(for: summary))
+                    homeChart(expanded: false)
+                }
             }
         } else {
             EmptyCard(symbol: "chart.bar", title: "No energy data yet", message: missingEnergyMessage)
@@ -234,46 +245,6 @@ struct DashboardView: View {
             solarForecast: coordinator.solarForecastPublication?.intervals ?? []
         )
         return TodayEnergyPresentation.applying(sparklines, to: tiles)
-    }
-
-    /// Today's power preview under the tiles; opens the day screen. Only once readings exist.
-    @ViewBuilder private var todayChartPreview: some View {
-        if let day = coordinator.todayFlowDay, let timeZone = TimeZone(identifier: siteTimeZone) {
-            let model = DayChartModel(
-                day: day, forecast: coordinator.solarForecastPublication?.intervals ?? [],
-                now: coordinator.now(), timeZone: timeZone
-            )
-            if model.hasReadings {
-                NavigationLink {
-                    DayEnergyView(coordinator: coordinator)
-                } label: {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Divider()
-                        HStack {
-                            Text("Today's chart")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .accessibilityHidden(true)
-                        }
-                        DayEnergyChart(
-                            model: model,
-                            timeZone: timeZone,
-                            compact: true,
-                            rateBands: coordinator.todayRateBands
-                        )
-                    }
-                    .padding(.top, 12)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens today's chart")
-                .accessibilityIdentifier("home.today.chart")
-            }
-        }
     }
 
     private var billNavigation: some View {
@@ -334,12 +305,16 @@ struct DashboardView: View {
             hasTariff: DashboardPresentation.hasActiveTariff(label: projection.activeTariff),
             currencyCode: coordinator.siteCurrency
         )
+        let detail = layout == .wide ? smartShiftDetail : nil
         return Button { onOpenTab(.smartShift) } label: {
             StatusCard(theme: .loadTiming, fillAlignment: .leading) {
                 smartShiftCardContent(summary)
+                if let detail {
+                    Text(detail).font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
+                }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(summary.accessibilityLabel)
+            .accessibilityLabel([summary.accessibilityLabel, detail].compactMap(\.self).joined(separator: ". "))
             .accessibilityHint("Opens Smart Shift")
         }
         .buttonStyle(.plain)

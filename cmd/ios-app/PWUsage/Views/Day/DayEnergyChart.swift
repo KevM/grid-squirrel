@@ -52,6 +52,7 @@ struct DayEnergyChart: View {
     var externalSelectedTime: Binding<Date?>?
     var externalVisibleRange: Binding<ClosedRange<Date>?>?
     var swipe: DaySwipeCallbacks?
+    var isDashboard = false
 
     @State var localSelectedTime: Date?
     @State var localVisibleRange: ClosedRange<Date>?
@@ -97,7 +98,7 @@ struct DayEnergyChart: View {
     }
 
     var showForecastLine: Bool { compact || activeFilter.showsSolarForecast }
-    private var hasSocDisclosure: Bool { !compact && !model.isFuture && model.hasBatterySoc }
+    private var hasSocDisclosure: Bool { !compact && !isDashboard && !model.isFuture && model.hasBatterySoc }
     private var showPowerChart: Bool { compact || !hasSocDisclosure || isPowerExpanded.wrappedValue }
     var showSocChart: Bool { hasSocDisclosure && isSocExpanded.wrappedValue }
 
@@ -194,7 +195,7 @@ struct DayEnergyChart: View {
                 }
             }
         }
-        .gesture(compact ? nil : magnifyGesture)
+        .gesture(compact || isDashboard ? nil : magnifyGesture)
     }
 
     @ViewBuilder private var powerPlotFrame: some View {
@@ -271,6 +272,26 @@ struct DayEnergyChart: View {
                 ))
             } else if isZoomed {
                 zoomedHeader
+            } else if isDashboard {
+                HStack(spacing: 20) {
+                    ForEach(DayChartSeries.allCases, id: \.self) { item in
+                        let visible = activeFilter.visibleSeries.contains(item)
+                        Button {
+                            if visible {
+                                filter.wrappedValue.visibleSeries.remove(item)
+                            } else {
+                                filter.wrappedValue.visibleSeries.insert(item)
+                            }
+                        } label: {
+                            Label(item.rawValue, systemImage: visible ? "circle.fill" : "circle")
+                                .foregroundStyle(item.color)
+                        }
+                        .disabled(visible && activeFilter.visibleSeries.count == 1)
+                        .accessibilityValue(visible ? "Visible" : "Hidden")
+                    }
+                    Text("Power (kW)").foregroundStyle(.secondary)
+                }
+                .font(.subheadline.weight(.medium))
             }
         }
         .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36, alignment: .leading)

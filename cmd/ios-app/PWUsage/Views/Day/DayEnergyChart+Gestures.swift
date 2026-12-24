@@ -7,7 +7,23 @@ extension DayEnergyChart {
         GeometryReader { geometry in
             Color.clear
                 .contentShape(Rectangle())
-                .gesture(dragInteractionGesture(proxy: proxy, geometry: geometry))
+                .onContinuousHover(coordinateSpace: .global) { phase in
+                    guard isDashboard else { return }
+                    switch phase {
+                    case let .active(point):
+                        selectedTime = date(at: point, proxy: proxy, geometry: geometry)
+                    case .ended:
+                        selectedTime = nil
+                    }
+                }
+                .gesture(isDashboard ? nil : dragInteractionGesture(proxy: proxy, geometry: geometry))
+                .simultaneousGesture(isDashboard ? DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                    .onChanged { value in
+                        if abs(value.translation.width) > abs(value.translation.height) {
+                            selectedTime = date(at: value.location, proxy: proxy, geometry: geometry)
+                        }
+                    }
+                    .onEnded { _ in selectedTime = nil } : nil)
                 .onTapGesture(count: 2) {
                     if isZoomed { visibleRange = nil }
                 }
