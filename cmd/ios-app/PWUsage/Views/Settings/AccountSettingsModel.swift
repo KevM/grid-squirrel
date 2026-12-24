@@ -49,9 +49,24 @@ final class AccountSettingsModel {
         if needsRetry { message = "Couldn't load all account details." }
     }
 
+    private func prepare(_ action: Action) -> Bool {
+        guard pending == nil, !Task.isCancelled else { return false }
+        if loading {
+            // Revocation needs no account metadata. Ignore late reads, including stale passkeys.
+            guard action == .signOut else {
+                message = "Account refreshing. Try again when it finishes."
+                return false
+            }
+            revision += 1
+            loading = false
+            needsRetry = true
+        }
+        return true
+    }
+
     /// Only a confirmed action may change the app's sign-in gate.
     func perform(_ action: Action, api: any AccountSettingsAPI, service: PasskeyService) async -> Bool {
-        guard pending == nil, !loading, !Task.isCancelled else { return false }
+        guard prepare(action) else { return false }
         pending = action
         defer { pending = nil }
         message = nil
@@ -62,12 +77,18 @@ final class AccountSettingsModel {
                 try await service.register()
                 await refreshAfterRegistration(api)
             case .remove(let key):
-                guard keys?.contains(key) == true else { return false }
+                guard keys?.contains(key) == true else {
+                    message = "Passkey list changed. Check your passkeys and try again."
+                    return false
+                }
                 try await api.removePasskey(id: key.id)
                 keys?.removeAll { $0.id == key.id }
                 message = "Passkey removed from Grid Squirrel."
             case .disconnect:
-                guard let details, details.tesla != .disconnected else { return false }
+                guard let details, details.tesla != .disconnected else {
+                    message = "Check your Tesla connection and try again."
+                    return false
+                }
                 try await api.disconnectTesla()
             case .signOut:
                 try await api.signOutEverywhere()

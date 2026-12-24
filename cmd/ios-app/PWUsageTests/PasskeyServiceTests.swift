@@ -8,7 +8,6 @@ private actor PasskeyAPIFake: AccountsAPI, AccountSettingsAPI {
     var verifiedBodies: [Data] = []
     var registeredBodies: [Data] = []
     var registerError: (any Error)?
-
     func setRegisterError(_ error: (any Error)?) { registerError = error }
 
     func passkeySignInOptions() async throws -> Data {
@@ -32,7 +31,12 @@ private actor PasskeyAPIFake: AccountsAPI, AccountSettingsAPI {
         return AccountDetails(email: "member@example.test", verified: true, tesla: .connected)
     }
 
-    func passkeySummaries() async throws -> [AccountPasskey]? { keys }
+    private let pause: AsyncStream<Void>?
+    init(pause: AsyncStream<Void>? = nil) { self.pause = pause }
+    func passkeySummaries() async throws -> [AccountPasskey]? {
+        if let pause { for await _ in pause { break } }
+        return keys
+    }
     func removePasskey(id: String) async throws {
         if let actionError { throw actionError }
         keys.removeAll { $0.id == id }
@@ -43,6 +47,7 @@ private actor PasskeyAPIFake: AccountsAPI, AccountSettingsAPI {
     }
 
     func signOutEverywhere() async throws {
+        calls.append("signOutEverywhere")
         if let actionError { throw actionError }
     }
 
@@ -87,7 +92,6 @@ private final class SuspendedAuthorizer: PasskeyAuthorizing {
 private struct AuthorizerFake: PasskeyAuthorizing {
     var assertError: (any Error)?
     var registerError: (any Error)?
-
     func assert(_ options: WebAuthnJSON.AssertionOptions) async throws -> Data {
         if let assertError { throw assertError }
         return Data("assertion".utf8)
@@ -178,6 +182,24 @@ struct PasskeyServiceTests {
         #expect(await api.registeredBodies == [Data("registration".utf8)])
         #expect(service.message == nil)
         #expect(!service.isOffering)
+    }
+
+    @Test("Confirmed sign-out supersedes a pending account read and other actions explain a refresh")
+    func signOutDuringLoad() async throws {
+        let (stream, release) = AsyncStream<Void>.makeStream()
+        let api = PasskeyAPIFake(pause: stream)
+        let service = makeService(api: api)
+        let model = AccountSettingsModel()
+        let read = Task { await model.load(api) }
+        defer { release.finish() }
+        try await eventually { model.details != nil }
+        #expect(await !model.perform(.disconnect, api: api, service: service))
+        #expect(model.message != nil)
+        #expect(await model.perform(.signOut, api: api, service: service))
+        #expect(await api.calls == ["signOutEverywhere"])
+        release.finish()
+        await read.value
+        #expect(!model.loading && model.keys == nil)
     }
 
     @Test("Safari is a fallback while native controls are unavailable or a load needs retry")
