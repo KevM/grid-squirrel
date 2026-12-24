@@ -50,7 +50,7 @@ describe('AuthRequiredProvider', () => {
         window.history.replaceState({}, '', '/site/a/live');
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })));
         render(<AuthRequiredProvider accountsOn><MountRequest /></AuthRequiredProvider>);
-        await waitFor(() => expect(screen.getByRole('link', { name: 'Sign in with email' })).toBeTruthy());
+        expect((await screen.findByRole('link', { name: 'Sign in' })).getAttribute('href')).toBe('/sign-in?callback=%2Fsite%2Fa%2Flive');
         expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
     });
 });

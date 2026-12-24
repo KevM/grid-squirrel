@@ -153,6 +153,7 @@ struct PWUsageRootView: View {
                 model: makeEmailCodeModel(.signIn, api: api),
                 passkeys: model.passkeyService(api: api),
                 passkeysAvailable: passkeysAvailable,
+                canAutoPrompt: model.canAutoPromptForPasskey,
                 message: model.signInMessage
             )
         case .confirmEmail:

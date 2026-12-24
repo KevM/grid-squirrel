@@ -5,6 +5,8 @@ struct AccountSignInView: View {
     @StateObject private var model: EmailCodeModel
     @ObservedObject private var passkeys: PasskeyService
     let passkeysAvailable: Bool
+    let canAutoPrompt: Bool
+    @Environment(\.scenePhase) private var scenePhase
     let message: String?
     @Environment(\.demoMode) private var demoMode
 
@@ -12,11 +14,13 @@ struct AccountSignInView: View {
         model: @autoclosure @escaping () -> EmailCodeModel,
         passkeys: PasskeyService,
         passkeysAvailable: Bool,
+        canAutoPrompt: Bool,
         message: String? = nil
     ) {
         _model = StateObject(wrappedValue: model())
         self.passkeys = passkeys
         self.passkeysAvailable = passkeysAvailable
+        self.canAutoPrompt = canAutoPrompt
         self.message = message
     }
 
@@ -53,6 +57,12 @@ struct AccountSignInView: View {
                     .frame(minHeight: 44)
                     .disabled(passkeys.isWorking || model.isWorking)
                 }
+            }
+            // Wait for the foreground, but keep the task alive while the system sheet takes focus.
+            .task(id: canAutoPrompt && (scenePhase == .active || passkeys.isWorking)) {
+                guard canAutoPrompt, scenePhase == .active, passkeysAvailable,
+                      model.step == .enterEmail, model.email.isEmpty, !model.isWorking else { return }
+                await passkeys.signInIfPreferred()
             }
         }
     }

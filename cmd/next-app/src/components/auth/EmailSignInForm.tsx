@@ -17,6 +17,7 @@ interface EmailSignInFormProps {
     purpose?: 'sign_in' | 'email_change';
     /** Decided on the server for this host. When false, nothing passkey-related renders. */
     passkeysAvailable?: boolean;
+    autoPrompt?: boolean;
 }
 
 const ROUTES = {
@@ -44,11 +45,13 @@ async function postJson(url: string, body: unknown): Promise<{ status: number; b
 }
 
 /** Email step, then the code step on the same page. Verifying a code sends the browser on to `next`. */
-export function EmailSignInForm({ callback, onUpdated, prefillEmail = '', purpose = 'sign_in', passkeysAvailable = false }: EmailSignInFormProps) {
+export function EmailSignInForm({ callback, onUpdated, prefillEmail = '', purpose = 'sign_in', passkeysAvailable = false, autoPrompt = false }: EmailSignInFormProps) {
     const router = useRouter();
     const routes = ROUTES[purpose];
     const changing = purpose === 'email_change';
     const withPasskeys = passkeysAvailable && !changing;
+    const [passkeyBusy, setPasskeyBusy] = useState(false);
+    const emailStarted = useRef(false);
     const emailId = useId();
     const [step, setStep] = useState<'email' | 'code' | 'updated'>('email');
     const [email, setEmail] = useState(prefillEmail);
@@ -60,6 +63,8 @@ export function EmailSignInForm({ callback, onUpdated, prefillEmail = '', purpos
     const verifying = useRef(false);
 
     const send = async () => {
+        if (passkeyBusy) return;
+        emailStarted.current = true;
         // A waiting passkey autofill ceremony must not collide with the email being sent.
         if (withPasskeys) WebAuthnAbortService.cancelCeremony();
         setBusy(true);
@@ -139,7 +144,7 @@ export function EmailSignInForm({ callback, onUpdated, prefillEmail = '', purpos
                 <Button type="button" variant="outline" disabled={busy} onClick={() => { void send(); }}>
                     Resend code
                 </Button>
-                <Button type="button" variant="outline" disabled={busy} onClick={() => { setStep('email'); setError(null); }}>
+                <Button type="button" variant="outline" disabled={busy} onClick={() => { emailStarted.current = false; setStep('email'); setError(null); }}>
                     Use a different email
                 </Button>
             </div>
@@ -156,6 +161,7 @@ export function EmailSignInForm({ callback, onUpdated, prefillEmail = '', purpos
                 <Label htmlFor={emailId}>Email</Label>
                 <Input
                     id={emailId}
+                    readOnly={passkeyBusy}
                     name="email"
                     type="email"
                     autoComplete={withPasskeys ? 'username webauthn' : 'email'}
@@ -169,7 +175,7 @@ export function EmailSignInForm({ callback, onUpdated, prefillEmail = '', purpos
                 />
             </div>
             {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
-            <Button type="submit" disabled={busy} className="w-full">{changing ? 'Email me a confirmation code' : 'Email me a sign-in code'}</Button>
+            <Button type="submit" disabled={busy || passkeyBusy} className="w-full">{changing ? 'Email me a confirmation code' : 'Email me a sign-in code'}</Button>
         </form>
     );
 
@@ -187,7 +193,13 @@ export function EmailSignInForm({ callback, onUpdated, prefillEmail = '', purpos
     return (
         <div className="space-y-4">
             {form}
-            <PasskeySignIn callback={callback} />
+            <PasskeySignIn
+                callback={callback}
+                autoPrompt={autoPrompt}
+                emailStarted={emailStarted}
+                busy={busy || passkeyBusy}
+                setBusy={setPasskeyBusy}
+            />
         </div>
     );
 }
