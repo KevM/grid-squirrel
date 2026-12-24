@@ -20,6 +20,13 @@ struct AccountSettingsPresentationTests {
         #expect(AccountSettingsPresentation.deletionURL(isDemo: true, apiOrigin: origin) == nil)
     }
 
+    @Test("Only a lost Tesla connection needs a reconnect action in Account")
+    func reconnectVisibility() {
+        #expect(!AccountDetails.TeslaStatus.connected.showsReconnect)
+        #expect(AccountDetails.TeslaStatus.disconnected.showsReconnect)
+        #expect(AccountDetails.TeslaStatus.reconnect.showsReconnect)
+    }
+
     @Test("The demo has no account")
     func demoHasNoAccount() {
         #expect(AccountSettingsPresentation.accountURL(accountsOn: true, isDemo: true, apiOrigin: origin) == nil)

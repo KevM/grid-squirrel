@@ -22,9 +22,6 @@ struct AccountSettingsView: View {
                         tesla(account)
                     }
                     if let keys = model.keys { passkeySection(keys) }
-                    Section("Security") {
-                        Button("Sign Out Everywhere", role: .destructive) { confirmation = .signOut }
-                    }
                 }
             }
             .disabled(model.loading || app.isSigningIn)
@@ -33,7 +30,8 @@ struct AccountSettingsView: View {
                     Label("Manage Account in Safari", systemImage: "arrow.up.right.square")
                 }
             }
-            AccountDangerZone()
+            AccountDangerZone(onSignOutEverywhere: api != nil && passkeys != nil ? { confirmation = .signOut } : nil)
+                .disabled(app.isSigningIn)
         }
         .disabled(model.pending != nil)
         .safeAreaInset(edge: .bottom) { feedback }
@@ -56,29 +54,46 @@ struct AccountSettingsView: View {
     private func identity(_ account: AccountDetails) -> some View {
         Section("Sign-In Email") {
             if let email = account.email, account.verified {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(email).textSelection(.enabled)
-                    Label("Verified", systemImage: "checkmark.seal.fill")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                Label {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(email).textSelection(.enabled)
+                        Label("Verified", systemImage: "checkmark.seal.fill")
+                            .labelStyle(.titleAndIcon)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: "envelope")
                 }
             } else {
-                Text("Email not verified")
+                Label("Email not verified", systemImage: "envelope.badge")
             }
         }
     }
 
     private func tesla(_ account: AccountDetails) -> some View {
-        Section("Tesla") {
-            LabeledContent("Connection", value: account.tesla.label)
-            Button("Reconnect Tesla") {
-                sheetTask = Task { await app.reconnectTesla(); refresh += 1 }
+        Section {
+            LabeledContent {
+                Label(account.tesla.label, systemImage: account.tesla.statusSymbol)
+                    .labelStyle(.titleAndIcon)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(account.tesla == .connected ? Color.green : Color.orange)
+            } label: {
+                Label("Tesla", systemImage: "bolt.fill")
             }
-            .disabled(app.isSigningIn)
+            if account.tesla.showsReconnect {
+                Button {
+                    sheetTask = Task { await app.reconnectTesla(); refresh += 1 }
+                } label: {
+                    Label("Reconnect Tesla", systemImage: "arrow.triangle.2.circlepath")
+                }
+                if let message = app.signInMessage { Text(message).font(.footnote) }
+            }
             if account.tesla != .disconnected {
-                Button("Disconnect Tesla", role: .destructive) { confirmation = .disconnect }
+                Button(role: .destructive) { confirmation = .disconnect } label: {
+                    Label("Disconnect Tesla", systemImage: "bolt.slash")
+                }
             }
-            if let message = app.signInMessage { Text(message).font(.footnote) }
         }
     }
 
@@ -86,6 +101,9 @@ struct AccountSettingsView: View {
         Section("Passkeys (\(keys.count))") {
             ForEach(keys) { key in
                 HStack {
+                    Image(systemName: "key.fill")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Added \(key.createdAt.formatted(date: .abbreviated, time: .shortened))")
                         Text(key.lastUsedAt.map { "Last used \($0.formatted(date: .abbreviated, time: .shortened))" }
@@ -94,9 +112,13 @@ struct AccountSettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Remove", role: .destructive) { confirmation = .remove(key) }
-                        .buttonStyle(.borderless)
-                        .frame(minHeight: 44)
+                    Button(role: .destructive) { confirmation = .remove(key) } label: {
+                        Label("Remove Passkey", systemImage: "minus.circle")
+                            .labelStyle(.iconOnly)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityHint("Added \(key.createdAt.formatted(date: .abbreviated, time: .shortened))")
                 }
             }
             Button { run(.add) } label: {
@@ -113,7 +135,9 @@ struct AccountSettingsView: View {
         } else if let message = model.message {
             VStack {
                 Text(message).font(.footnote)
-                if model.needsRetry { Button("Try Again") { refresh += 1 } }
+                if model.needsRetry {
+                    Button { refresh += 1 } label: { Label("Try Again", systemImage: "arrow.clockwise") }
+                }
             }
             .frame(maxWidth: .infinity)
             .padding()
@@ -140,16 +164,32 @@ struct AccountSettingsView: View {
 }
 
 struct AccountDangerZone: View {
+    var onSignOutEverywhere: (() -> Void)?
+
     var body: some View {
         Section("Danger Zone") {
+            if let onSignOutEverywhere {
+                Button(role: .destructive, action: onSignOutEverywhere) {
+                    Label("Sign Out Everywhere", systemImage: "rectangle.portrait.and.arrow.right")
+                        .frame(minHeight: 44)
+                }
+            }
             DeleteAccountButton()
-                .buttonStyle(.bordered)
-                .tint(.red)
         }
     }
 }
 
 extension AccountDetails.TeslaStatus {
+    var showsReconnect: Bool { self != .connected }
+
+    var statusSymbol: String {
+        switch self {
+        case .connected: "checkmark.circle.fill"
+        case .disconnected: "xmark.circle.fill"
+        case .reconnect: "exclamationmark.triangle.fill"
+        }
+    }
+
     var label: String {
         switch self {
         case .connected: "Connected"
