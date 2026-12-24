@@ -14,8 +14,8 @@ adds a third column and an interactive power chart, and Bill places savings and
 planned charging beside the outlook. Compact width and accessibility text sizes
 keep Home and Bill stacked.
 
-Command-comma opens Settings. With the app sidebar, categories appear under Settings in
-that sidebar. With top tabs and at least 700 points of regular width at standard text sizes,
+Command-comma opens Settings. With the app sidebar, the Settings toolbar has a category picker.
+On iPad the app sidebar also lists the categories under Settings. With top tabs and at least 700 points of regular width at standard text sizes,
 the category list and detail pane sit side by side, centered together on wide displays.
 Other layouts use a list and push navigation. The selection follows the same path throughout.
 

@@ -6,6 +6,7 @@ import SwiftUI
 /// Both layouts use the same path, including external Solar System routes.
 struct SettingsView: View {
     @Binding var path: [SettingsDestination]
+    @State private var showsCategories = false
     @Environment(\.tabBarPlacement) private var placement
     let site: MobileSite
     let apiOrigin: URL?
@@ -61,6 +62,11 @@ struct SettingsView: View {
                         detail(path.last ?? .billingDay)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(SectionTheme.groupedBackground)
+                            .toolbar {
+                                if navigation == .appSidebar {
+                                    ToolbarItem(placement: .topBarLeading) { categoryPicker }
+                                }
+                            }
                     }
                     .id(path.last ?? .billingDay)
                     .frame(maxWidth: SectionTheme.maxContentWidth)
@@ -178,12 +184,34 @@ struct SettingsView: View {
         }
     }
 
-    func categories(deviceCount: Int? = nil) -> SettingsCategories {
+    // The system can drop the tab sidebar footer on a tab change. Keep a
+    // category switcher on the detail page independent of that footer.
+    private var categoryPicker: some View {
+        Button {
+            showsCategories = true
+        } label: {
+            HStack(spacing: 6) {
+                Text("Settings")
+                Image(systemName: "chevron.down").font(.caption.bold())
+            }
+        }
+        .accessibilityLabel("Choose settings category")
+        .popover(isPresented: $showsCategories) {
+            ScrollView {
+                categories(deviceCount: trmnlModel?.connectedDeviceCount) { showsCategories = false }
+                    .padding(12)
+            }
+            .frame(width: 300, height: 540)
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    func categories(deviceCount: Int? = nil, onSelect: @escaping () -> Void = {}) -> SettingsCategories {
         SettingsCategories(
             path: $path, hasTrmnl: trmnl != nil, hasConnections: connections != nil,
             hasCalendars: coordinator.evCalendarAPI != nil,
             unread: solarHealth?.hasUnreadFinding == true || coordinator.hasUnreadSolarAnalysisFinding,
-            exitDemo: onExitDemo, deviceCount: deviceCount)
+            exitDemo: onExitDemo, deviceCount: deviceCount, onSelect: onSelect)
     }
 
     private var sidebar: some View {

@@ -152,7 +152,7 @@ struct AppTabView: View {
         .defaultAdaptableTabBarPlacement(defaultTabPlacement)
         .tabViewSidebarHeader { siteHeader }
         .tabViewSidebarFooter {
-            if model.selectedTab == .settings {
+            if !ProcessInfo.processInfo.isiOSAppOnMac, model.selectedTab == .settings {
                 settings.categories()
             }
         }

@@ -23,6 +23,7 @@ struct SettingsCategories: View {
     let unread: Bool
     let exitDemo: (() -> Void)?
     var deviceCount: Int?
+    var onSelect: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -63,6 +64,7 @@ struct SettingsCategories: View {
     private func row(_ destination: SettingsDestination, _ title: String, _ symbol: String) -> some View {
         let selected = (path.last?.category ?? .billingDay) == destination
         return Button {
+            onSelect()
             path = [destination]
         } label: {
             HStack(spacing: 10) {
