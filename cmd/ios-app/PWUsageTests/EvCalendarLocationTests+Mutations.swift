@@ -189,3 +189,30 @@ extension EvCalendarLocationTests {
         #expect(coordinator.evPlanStore.snapshot(for: scope)?.forecast == api.forecast)
     }
 }
+
+extension EvMapStopsCoordinatorTests {
+    @Test("Missing mutation forecasts keep the last complete plan while refreshing", arguments: [true, false])
+    func missingEditorForecast(fail: Bool) async throws {
+        let (coordinator, api) = await makeReady()
+        await coordinator.refreshEvMapStopsIfNeeded(force: false)
+        let scope = try #require(coordinator.solarScope)
+        let saved = try #require(coordinator.evPlanStore.snapshot(for: scope))
+        api.forecast = EvPlanFixtures.forecast(generatedAt: "2026-12-10T02:01:00Z")
+        api.trips = [EvPlanFixtures.trip("b")]
+        api.holdTrips = true
+        defer { api.releaseTrips() }
+        let refresh = Task { await coordinator.refreshAfterTripEdit() }
+        try await eventually { api.tripsArePending }
+        #expect(coordinator.evMapStops != nil)
+        #expect(coordinator.evTrips.count == 2)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.forecast == saved.forecast)
+        if fail { api.tripsFailure = URLError(.networkConnectionLost) }
+        api.releaseTrips()
+        await refresh.value
+        #expect(coordinator.evMapStops != nil)
+        #expect(coordinator.evForecastRefreshFailed == fail)
+        let updated = try #require(coordinator.evPlanStore.snapshot(for: scope))
+        #expect(updated.forecast == (fail ? saved.forecast : api.forecast))
+        #expect(updated.trips.map(\.stableKey) == (fail ? ["a:car-1", "b:car-1"] : ["b:car-1"]))
+    }
+}

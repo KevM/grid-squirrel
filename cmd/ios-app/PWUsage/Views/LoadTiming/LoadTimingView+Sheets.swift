@@ -171,7 +171,7 @@ final class EvTripsPresentation: Identifiable {
                             forecast, generation: generation, revision: revision,
                             trips: result.trips, preserveMapStops: true)
                     } else {
-                        await coordinator.refreshAfterCalendarEdit()
+                        await coordinator.refreshAfterTripEdit()
                     }
                     guard coordinator.isCurrentEvSession(siteID: siteID, generation: generation) else { return }
                     await coordinator.refreshEvMapStopsIfNeeded(force: false)

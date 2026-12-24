@@ -175,16 +175,20 @@ extension DashboardCoordinator {
                 evCalendarTask = nil
             }
             if let trips, forecast.hasCalendars, forecast.hasStaleTripEstimates != true {
-                evTripsRequest.reset()
-                evTripsRequest.requestedFor = forecast.generatedAt
                 if !preserveMapStops { dropEvMapStops() }
-                evTrips = trips.map(EvSavedTrip.init)
-                evTripsLoadedFor = forecast.generatedAt
+                installEditedTrips(trips, for: forecast)
             }
             await applyEvCalendarForecast(forecast, generation: generation)
         } else {
             await refreshAfterCalendarEdit()
         }
+    }
+
+    func installEditedTrips(_ trips: [EvTripForecast], for forecast: EvCalendarForecast) {
+        evTripsRequest.reset()
+        evTripsRequest.requestedFor = forecast.generatedAt
+        evTrips = trips.map(EvSavedTrip.init)
+        evTripsLoadedFor = forecast.generatedAt
     }
 
     func waitForLocationSync() async -> Bool {
