@@ -7,7 +7,6 @@ struct BillSavingsCard: View {
     let currency: String
     let hasRatePlans: Bool?
     let onOpenRatePlans: () -> Void
-    var computedAt: Date?
     var onCaveatAction: (SavingsCaveat.Action) -> Void = { _ in }
 
     var body: some View {
@@ -17,8 +16,7 @@ struct BillSavingsCard: View {
                 currency: currency,
                 hasRatePlans: hasRatePlans,
                 onOpenRatePlans: onOpenRatePlans,
-                onCaveatAction: onCaveatAction,
-                computedAt: computedAt
+                onCaveatAction: onCaveatAction
             )
         } else {
             switch state {
@@ -68,7 +66,6 @@ private struct ReadyBillSavingsCard: View {
     let hasRatePlans: Bool?
     let onOpenRatePlans: () -> Void
     let onCaveatAction: (SavingsCaveat.Action) -> Void
-    var computedAt: Date?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -120,7 +117,6 @@ private struct ReadyBillSavingsCard: View {
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
-        if let computedAt { SolarAnalysisFreshnessLabel(computedAt: computedAt) }
     }
 
     private var editButton: some View {

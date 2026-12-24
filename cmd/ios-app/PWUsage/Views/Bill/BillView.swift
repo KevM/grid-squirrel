@@ -194,7 +194,6 @@ struct BillView: View {
                 let entry = SavingsPresentation.ratePlansEntry(hasRatePlans: hasRatePlans)
                 sheet = .ratePlans(startsAdding: entry.startsAdding, scrollTo: entry.startsAdding ? nil : .today)
             },
-            computedAt: snapshot?.computedAt,
             onCaveatAction: routeCaveat
         )
     }
