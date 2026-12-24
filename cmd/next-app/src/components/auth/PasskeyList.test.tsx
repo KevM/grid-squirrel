@@ -24,6 +24,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    document.cookie = 'passkey_preferred=; Max-Age=0; Path=/';
     cleanup();
     vi.unstubAllGlobals();
 });

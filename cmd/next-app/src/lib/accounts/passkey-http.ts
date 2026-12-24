@@ -1,9 +1,19 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { checkAuthRateLimit, type AuthLimit } from '@/lib/auth-rate-limit';
+import { AUTOFILL_SLOTS } from './passkey-preference';
 import { isSecureRequest } from '@/lib/request-security';
 
 /** The cookie carrying the id of the ceremony's challenge between the options and the answer. */
 export const CHALLENGE_COOKIE = 'webauthn_challenge';
+// Automatic prompts must not replace the challenge of a waiting autofill tab.
+// Registration and native clients always use the original cookie.
+export function signInChallengeCookie(request: NextRequest): string {
+    if (request.headers.get('x-passkey-auto') === '1') return 'webauthn_auto_challenge';
+    const requested = request.headers.get('x-passkey-autofill');
+    const slot = AUTOFILL_SLOTS.find(value => value === requested);
+    return slot === undefined ? CHALLENGE_COOKIE : `webauthn_autofill_${slot}`;
+}
+
 const CHALLENGE_COOKIE_SECONDS = 5 * 60;
 
 const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
@@ -28,14 +38,14 @@ export function passkeyFailed(): NextResponse {
     return json({ error: 'passkey_failed' }, 400);
 }
 
-export function setChallengeCookie(response: NextResponse, request: NextRequest, challengeId: string): void {
-    response.cookies.set(CHALLENGE_COOKIE, challengeId, {
+export function setChallengeCookie(response: NextResponse, request: NextRequest, challengeId: string, name = CHALLENGE_COOKIE): void {
+    response.cookies.set(name, challengeId, {
         httpOnly: true, secure: isSecureRequest(request), maxAge: CHALLENGE_COOKIE_SECONDS, path: '/', sameSite: 'lax',
     });
 }
 
-export function clearChallengeCookie(response: NextResponse, request: NextRequest): void {
-    response.cookies.set(CHALLENGE_COOKIE, '', {
+export function clearChallengeCookie(response: NextResponse, request: NextRequest, name = CHALLENGE_COOKIE): void {
+    response.cookies.set(name, '', {
         httpOnly: true, secure: isSecureRequest(request), maxAge: 0, path: '/', sameSite: 'lax',
     });
 }

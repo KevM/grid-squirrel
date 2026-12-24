@@ -207,7 +207,8 @@ extension PWUsageAppModelTests {
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])
         let model = try makeModel(api: api)
         await model.bootstrap()
-        for link in ["pwusage://battery-hold", "pwusage://battery-hold?site=", "pwusage://battery-hold?site=a&site=b"] {
+        let base = "\(NavigationScheme.current)://battery-hold"
+        for link in [base, base + "?site=", base + "?site=a&site=b"] {
             await model.openNavigationURL(try #require(URL(string: link)))
             #expect(model.coordinator?.isBatteryHoldSheetPresented != true)
             #expect(model.batteryHoldNavigationMessage != nil)

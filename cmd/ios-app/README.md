@@ -6,6 +6,20 @@ Settings → About shows the selectable version, the active environment and link
 
 This directory contains the SwiftUI app source and the XcodeGen specification. The generated `PWUsage.xcodeproj` and target `Info.plist` files are local build inputs and are ignored by git.
 
+## Adaptive tabs
+
+Mac and regular-width iPad windows use top tabs without a sidebar toggle.
+Home, Bill and Settings measure the space inside the tab, after the app sidebar.
+At regular width from 700 points, Home pairs Live power with Today. From 1,200 points, Home
+adds a third column and an interactive power chart, and Bill places savings and
+planned charging beside the outlook. Compact width and accessibility text sizes
+keep Home and Bill stacked.
+
+Command-comma opens Settings. With the app sidebar, the Settings toolbar has a category picker.
+With top tabs and at least 700 points of regular width at standard text sizes,
+the category list and detail pane sit side by side, centered together on wide displays.
+Other layouts use a list and push navigation. The selection follows the same path throughout.
+
 ## Generate and build
 
 Install XcodeGen 2.46 and Xcode 27, then run:
@@ -23,7 +37,9 @@ You can also target specific suites/tests (e.g. `./run-tests.sh AppConfiguration
 
 Format and lint with `./lint.sh` (or `./lint.sh --fix`). It is sandbox-safe, uses no SwiftLint baseline, and matches what CI runs. See [`AGENTS.md`](./AGENTS.md) for the Swift idioms and budgets.
 
-The app targets iOS 18 and uses `fm.rodeo.pwusage` as its bundle identifier. The project intentionally configures `DEVELOPMENT_TEAM: 6HQGHHRK87` in `project.yml` for device deployment. Preserve this setting unless the user explicitly asks to change or remove it. Regenerate the project with `./generate.sh`, select your connected device in Xcode, and run. Simulator CI disables signing with `CODE_SIGNING_ALLOWED=NO`.
+The app targets iOS 18. Release and TestFlight use `fm.rodeo.pwusage`. Debug and DebugOptimized install as **Grid Squirrel Debug** (`fm.rodeo.pwusage.debug`) so both apps can coexist. Sign in again on the first install. For beta passkeys, check that Apple's [cached association](https://app-site-association.cdn-apple.com/a/v1/beta.gridsquirrel.app) lists the Debug ID before installing. See [iOS sign-in](../../Authentication.md#ios-sign-in-accounts-on).
+
+The project intentionally configures `DEVELOPMENT_TEAM: 6HQGHHRK87` in `project.yml` for device deployment. Preserve this setting unless the user explicitly asks to change or remove it. Regenerate the project with `./generate.sh`, select your connected device in Xcode, and run. Simulator CI disables signing with `CODE_SIGNING_ALLOWED=NO`.
 
 ### App icon
 
@@ -40,7 +56,7 @@ ictool PWUsage/AppIcon.icon --export-image --output-file icon.png \
 
 [`PWUsage/Assets.xcassets/AppIcon.appiconset`](./PWUsage/Assets.xcassets/AppIcon.appiconset) holds a flat 1024 render of the light icon (`docs/grid-squirrel/assets/default.png`, alpha removed). Xcode ignores it for the primary icon, because the `.icon` supersedes it; it is the raster record of the mark.
 
-On iPad, email sign-in, email confirmation and the passkey offer use the standalone [BrandMark](./PWUsage/Assets.xcassets/BrandMark.imageset) illustrations from the brand kit above or beside the form. Other sign-in layouts use [`BrandSky`](./PWUsage/Assets.xcassets/BrandSky.imageset): the brand kit's portrait wallpapers as vector SVGs (`horizon-wallpaper.svg` for light, `voltage-wallpaper.svg` for dark), with no baked-in text, because the screen draws its own wordmark and tagline. `AccountGateScaffold` shares the artwork, material panel and footer between account and Tesla sign-in. `SignInPresentation` holds Tesla's sign-in and reconnect copy.
+On landscape iPhones, sign-in places the heading and [BrandMark](./PWUsage/Assets.xcassets/BrandMark.imageset) beside the form. On iPad, email sign-in, email confirmation and the passkey offer use the standalone [BrandMark](./PWUsage/Assets.xcassets/BrandMark.imageset) illustrations from the brand kit above or beside the form. Other sign-in layouts use [`BrandSky`](./PWUsage/Assets.xcassets/BrandSky.imageset): the brand kit's portrait wallpapers as vector SVGs (`horizon-wallpaper.svg` for light, `voltage-wallpaper.svg` for dark), with no baked-in text, because the screen draws its own wordmark and tagline. `AccountGateScaffold` shares the artwork, material panel and footer between account and Tesla sign-in. `SignInPresentation` holds Tesla's sign-in and reconnect copy.
 
 To build for a device from the command line:
 
@@ -158,7 +174,7 @@ after a user asks for it. Demo analysis continues to use bundled fixtures.
 ## First-release behavior
 
 - Smart Shift car pages show seven end-of-day battery estimates when a current charging plan supplies daily driving totals. The chart combines household driving with each planned home charge and its target. A charging stop away from home is flagged separately and contributes no assumed energy or cost. Personal trips stay on the map. EV Calendars shows only personal calendars, with sync feedback directly below them. Add Calendar explains what other members can see.
-- EV charging reminders use the bundled Tap sound (`PWUsage/Resources/ChargeTap.wav`) when notification sounds are enabled.
+- EV charging reminders use the bundled Tap sound (`PWUsage/Resources/ChargeTap.wav`) when notification sounds are enabled. In Debug on Dev or Beta, enable notifications in Settings → EV Calendars and tap Send Test Notification. Lock the device within 10 seconds, then tap the test to open Smart Shift. The test previews the next eligible reminder from the loaded plan or uses an example EV. It leaves real reminders unchanged.
 - The native dashboard shows live solar, home, battery, and grid power; today’s energy totals; the active tariff; and the current bill estimate.
 - Home, Bill, and Smart Shift share the bill response. Bill and Smart Shift can revalidate it on appearance after the five-minute floor.
 - The app restores a prior `site_auth` cookie by requesting `/api/sites` once at launch. When the session is missing or rejected, the app offers Tesla sign-in only after the server confirms accounts are off. If the sign-in mode is unknown, Try Again repeats the launch checks. Selected site is remembered on this device.
@@ -239,13 +255,15 @@ not require charge data and explicitly confirms resetting the original reserve.
 
 The Duration menu offers automatic detection, quick timers and all 1–24 hour durations without resizing the sheet.
 Setup and active Battery Saver share the charge, history, reserve marker and primary button layout.
+Wide sheets place readings and controls side by side when text size permits.
 Setup marks the proposed reserve. While active, the marker uses the confirmed target and the
 original reserve remains visible even without charge data. The active reserve moves to the top. The toolbar info button
 opens monitoring and Live Activity details separately from the turn-off control. Turning off still requires confirmation.
 A high-usage hint compares live home power (at most five minutes old) with the quietest decile
 of completed five-minute readings from the last two hours of today. It requires at least three
 readings and a rise of 1 kW. It does not identify appliances or control the Powerwall.
-Setup uses Home’s battery charge sparkline when history and space permit. The charge reading time
+When history and space permit, the sheet draws the temporary reserve as a dashed blue line
+over charge history, scaled to include both. Home keeps its full 0–100% scale. The charge reading time
 appears after five minutes. While idle setup is visible and active, the sheet reads the member’s
 reserve from `GET /api/site/[id]/battery-hold/reserve` on entry, on pull-to-refresh and every 90 seconds.
 The last reading is marked stale after two minutes or a failed refresh and stays local to the sheet.
@@ -312,10 +330,11 @@ See [Apple's refresh guidance](https://developer.apple.com/documentation/widgetk
 
 ### Apple and Xcode setup
 
-1. Register the extension App ID `fm.rodeo.pwusage.widgets` under team `6HQGHHRK87`.
-2. Register `group.fm.rodeo.pwusage` and `group.fm.rodeo.pwusage.debug` in Apple Developer,
-   and enable both App Groups for **both** the app and extension App IDs. The build
-   configuration selects the production or debug group through `PWUSAGE_APP_GROUP`.
+1. Each app ID has a widget ID ending in `.widgets` under team `6HQGHHRK87`.
+   Release uses `fm.rodeo.pwusage.widgets` and Debug uses `fm.rodeo.pwusage.debug.widgets`.
+2. Enable `group.fm.rodeo.pwusage` for the Release app and widget, and
+   `group.fm.rodeo.pwusage.debug` for the Debug app and widget. Each app also
+   needs Associated Domains for its passkey host.
 3. Run `./generate.sh`. XcodeGen configures the extension dependency/embedding,
    entitlements, WidgetKit extension point and the shared sources. Both targets retain
    automatic development signing and the committed team ID. Allow Xcode to refresh
@@ -378,6 +397,10 @@ Open pwusage and sign in so the app can load your sites. In Control Center, choo
 keeps its own site, independently of the dashboard selection. Tap it to open the
 existing Battery Saver sheet and choose a reserve/duration or review an active hold.
 Adding or tapping the control does not send a Tesla command.
+
+Control Center and widget links use `pwusage-debug://` for Debug and DebugOptimized
+and `pwusage://` for Release. The web authentication session still captures
+`pwusage://auth/callback` in every build.
 
 The launcher is included in both app and extension intent metadata. Its OpenIntent
 runs in the foreground app and queues the requested site until the UI is ready.
@@ -450,7 +473,7 @@ unregisters before clearing every activity. It stores a token digest, never the 
 Apple ends a standard Live Activity after eight hours. Fixed holds can run 24 hours,
 so the activity and the sheet say when the display ends; the app never restarts it.
 
-Setup: enable **Push Notifications** on the App ID `fm.rodeo.pwusage`, let Xcode refresh
+Setup: enable **Push Notifications** on both app IDs, let Xcode refresh
 development profiles, and run `bundle exec fastlane ios prepare_signing` so the App
 Store profile carries `aps-environment` before the next TestFlight build. The
 entitlement and `PWUSAGE_APS_ENVIRONMENT` come from one build setting: `development`

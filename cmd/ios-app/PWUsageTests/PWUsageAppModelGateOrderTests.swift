@@ -16,13 +16,14 @@ extension PWUsageAppModelTests {
     private func makeOrderModel(
         api: ApplicationAPISpy,
         accounts: AccountsAPIGateFake,
-        session: AppAuthWebSession = AppAuthWebSession()
+        session: AppAuthWebSession = AppAuthWebSession(),
+        defaults: UserDefaults? = nil
     ) throws -> PWUsageAppModel {
         let configuration = try Self.makeConfiguration()
         return PWUsageAppModel(
             configuration: configuration,
             api: api,
-            userDefaults: makeDefaults(),
+            userDefaults: defaults ?? makeDefaults(),
             authService: MobileAuthService(configuration: configuration, api: api) { url, _, completion in
                 session.loginURL = url
                 session.completion = completion
@@ -41,7 +42,19 @@ extension PWUsageAppModelTests {
         #expect(model.screenState == .signedIn)
         accounts.statuses = [Self.accountsOn(.signIn(passkeysAvailable: true))]
 
+        model.passkeyPreference.isPreferred = true
         await model.signOut()
+        #expect(model.passkeyPreference.isPreferred)
+        #expect(!model.canAutoPromptForPasskey)
+        accounts.statuses = [Self.accountsOn(.signIn(passkeysAvailable: true))]
+        await model.refreshGateAfterForeground()
+        #expect(!model.canAutoPromptForPasskey)
+
+        let fresh = try makeOrderModel(api: api, accounts: accounts, defaults: model.userDefaults)
+        accounts.statuses = [Self.accountsOn(.signIn(passkeysAvailable: true))]
+        await fresh.bootstrap()
+        #expect(fresh.canAutoPromptForPasskey)
+        #expect(fresh.passkeyPreference.isPreferred)
 
         #expect(model.screenState == .accountGate(.signIn(passkeysAvailable: true)))
     }
@@ -54,7 +67,9 @@ extension PWUsageAppModelTests {
         await model.bootstrap()
         accounts.statuses = [Self.accountsOn(.signIn(passkeysAvailable: false))]
 
+        model.passkeyPreference.isPreferred = true
         await model.invalidateSession(message: "Your session expired. Sign in to continue.")
+        #expect(model.passkeyPreference.isPreferred)
 
         #expect(model.screenState == .accountGate(.signIn(passkeysAvailable: false)))
     }

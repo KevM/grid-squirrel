@@ -742,6 +742,22 @@ unless both values are zero. Registration sends a security notice to the confirm
 Signing out everywhere expires pending passkey registrations and email changes in the same statement
 that revokes sessions. Existing passkeys stay registered.
 
+**Returning devices.** Successful registration or passkey sign-in enables one automatic request
+on the next eligible sign-in. Web sets two host-only flags for up to a year. The browser consumes
+`passkey_preferred` for the automatic prompt. The server keeps `passkey_known` (HttpOnly) to put
+the welcome card’s passkey button first even after cancellation. Account deletion clears both.
+iOS stores a Boolean in UserDefaults per API origin. Neither stores an account identifier or
+credential in the preference. The client consumes it before requesting the passkey, so cancellation
+or failure leaves email and manual passkey sign-in available without repeated prompts. Sign-out
+leaves the current screen quiet and preserves the preference for the next iOS cold launch or
+fresh web visit. A short-lived web sign-out marker clears on landing. Separate Web Locks coordinate
+automatic prompts and conditional autofill across tabs. Up to four tabs can reserve independent
+autofill challenge cookies. Additional tabs still offer manual passkey and email sign-in. The options route checks the current session again and uses a separate
+challenge cookie for automatic requests so an idle autofill tab cannot block them. Without Web Locks
+only manual sign-in and conditional autofill run. Session expiry preserves the preference. The signed-out web
+home page forwards returning browsers to sign-in with a home callback. The welcome card offers a direct passkey button on supported browsers.
+Choosing email or following a prefilled email link skips the automatic prompt. The system still requires user verification and the server verifies the same assertion.
+
 **Email change.** Starting a new change expires the same account’s earlier pending changes, including
 their links. Sign-in challenges stay valid. The code goes to the new address. Only an active account
 can complete a change. A previously confirmed address gets a notice that omits the new address.
@@ -754,8 +770,9 @@ The native iOS app signs in with email and passkeys. Two server pieces support i
 
 - **Apple app-site association.** `GET /.well-known/apple-app-site-association`
   (`cmd/next-app/src/app/.well-known/apple-app-site-association/route.ts`) serves
-  `{"webcredentials":{"apps":["6HQGHHRK87.fm.rodeo.pwusage"]}}` as `application/json` with
-  `Cache-Control: public, max-age=3600`, on any host. The app id is the Apple team id plus the bundle id
+  `webcredentials.apps` as JSON with `Cache-Control: public, max-age=3600`. All hosts list
+  `6HQGHHRK87.fm.rodeo.pwusage` (Release and older Debug builds). Only `beta.gridsquirrel.app`
+  also lists `6HQGHHRK87.fm.rodeo.pwusage.debug` (Debug and DebugOptimized). The app id is the Apple team id plus the bundle id
   from `cmd/ios-app/project.yml`; Apple checks it before the app may use passkeys for the site.
 - **Passkeys flag and switch header on `/api/auth/status`.** With `ACCOUNTS_SIGN_IN=on`, the 401 bodies
   (`signed-out`, `session-expired`) gain `passkeys: boolean`, which is `passkeysAvailable(request)`: the
@@ -825,7 +842,7 @@ section 6). These rules apply only to a callback that matches its attempt: one w
 (expired, lost, forged) or a native `v2.m.` one still ends as `state-mismatch` (401, or the app's callback).
 Rejections log `tesla.sign-in.web-rejected { loginId, reason: session_changed | not_a_connect |
 confirmed_account | inactive_account | no_account }`.
-`/oauth/authorize` shows an email card (`/sign-in?callback=<authorize path>`) when signed out or expired, and
+`/oauth/authorize` shows a Sign in link (`/sign-in?callback=<authorize path>`) when signed out or expired, and
 `SignInRequired` for the other reasons; off, it keeps "Continue with Tesla". The emailed link carries no
 callback, so both email flows remember it in a 15-minute httpOnly cookie (`email-callback-cookie.ts`):
 `email_callback` for sign-in and `email_change_callback` for the email-unconfirmed gate's change, where the

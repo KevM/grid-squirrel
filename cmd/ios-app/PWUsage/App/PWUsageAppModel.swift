@@ -117,6 +117,7 @@ final class PWUsageAppModel: ObservableObject {
     var appliedGateSerial = 0
     /// Whether the last readable sign-in gate offered passkeys; where sign-out lands until the next read.
     var passkeysAvailableHint = false
+    var suppressPasskeyAfterSignOut = false
 
     init(
         configuration: AppConfiguration,

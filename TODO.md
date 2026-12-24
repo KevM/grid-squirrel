@@ -68,8 +68,8 @@ Do before the public App Store launch.
   In flight (2026-12-14): design `docs/superpowers/specs/2026-12-14-accounts-email-passkeys-design.md`; piece 1 (two Tesla apps) is PR #622, branch `accounts-email-passkeys`.
   Piece 4a (accounts gate) is merged (#631); piece 4b (domain move on beta, old-domain carry-over, TRMNL pause) is on branch `accounts-move`; see "Domain move" below.
 - [ ] **iOS accounts launch (piece 6):** the Release origin flip to `https://gridsquirrel.app` is on the launch-day PR (merge it
-  only once production serves that host with `ACCOUNTS_SIGN_IN=on`). At launch set `MIN_IOS_APP_VERSION` to that build (the 426
-  update-required response) and point the App Store privacy and support URLs at `gridsquirrel.app`. The `gridsquirrel.app`
+  only once production serves that host with `ACCOUNTS_SIGN_IN=on`). Keep `MIN_IOS_APP_VERSION` unchanged until the replacement is available and tested.
+  At launch point the App Store privacy and support URLs at `gridsquirrel.app`. The `gridsquirrel.app`
   Cloudflare pass-through for `/.well-known/apple-app-site-association` and the App ID's Associated Domains capability are
   done separately with the launch checklist.
 - [ ] **App-to-web session handoff:** Settings → Account opens `/account` in Safari and the user signs in again there. Add a

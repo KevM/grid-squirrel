@@ -1188,6 +1188,35 @@ export function planVehicleCharges(params: {
             }
         }
     }
+    // 8 AM is a proxy for usual driving, not a booked departure. Once tonight's
+    // recovery is secured, keep the same plug-in going just long enough to cover
+    // tomorrow's miles. Never delay the start or bridge an unpriced/away gap.
+    const tomorrow = demands[1];
+    if (recovering && settings.chargingLevel === 'level1' && tomorrow.tripCount === 0
+        && bigWindow.best.endSec === tomorrow.firstDepartureSec) {
+        const needed = minNeededForD1Battery + tomorrow.totalBatteryKwh;
+        const wallKwh = needed / driving.chargingEfficiency;
+        const startSec = bigWindow.best.startSec;
+        const durationSec = Math.ceil(wallKwh / powerKw * 3600);
+        const endSec = startSec + durationSec;
+        if (needed > bigAddBatteryKwh + 1e-6 && batteryAtCharge1Start + needed <= targetKwh
+            && endSec <= tomorrow.dayEndSec && !overlapsAway(startSec, endSec, unavailable)) {
+            const extended = scoreWindow({
+                startSec, durationSec, wallKwh, timeline, initialBanks, ratesByKey,
+                billingCycleEndSec: params.billingCycleEndSec,
+            });
+            if (extended) {
+                const charge = buildChargeSessionDTO({
+                    result: { best: extended, baseline: extended }, deadlineSec: endSec, wallKwh,
+                    fromSocPct: 100 * batteryAtCharge1Start / settings.capacityKwh,
+                    toSocPct: 100 * (batteryAtCharge1Start + needed) / settings.capacityKwh,
+                    coveredThroughDate: coveredThrough(needed),
+                });
+                return rollForward([charge], needed, extended.remainingBanks, endSec);
+            }
+        }
+    }
+
     const bigFromSocPct = Math.max(0, (batteryAtCharge1Start / settings.capacityKwh) * 100);
     const bigToSocPct = Math.min(100, bigFromSocPct + (bigAddBatteryKwh / settings.capacityKwh) * 100);
 

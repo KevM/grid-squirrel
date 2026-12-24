@@ -141,14 +141,10 @@ struct TrmnlSettingsView: View {
     }
 
     private func openEditor() async {
-        guard let device = model.selectedDevice else {
-            editor = nil
-            return
-        }
-        guard editor?.device.id != device.id else { return }
-        let opened = model.editor(for: device)
+        guard !Task.isCancelled else { return }
+        let opened = model.selectedEditor(retaining: editor)
         editor = opened
-        // A kept draft still has edits to send; a fresh editor has nothing yet and loads the server's screens.
+        guard let opened else { return }
         if opened.loadState == .ready { _ = await opened.flush() } else { await opened.load() }
     }
 }

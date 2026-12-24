@@ -3,7 +3,7 @@ import SwiftUI
 /// Sizes of the drawn battery: the Lock Screen card's background, the expanded
 /// Dynamic Island bar, and the compact/minimal Dynamic Island glyph.
 enum BatteryGaugeStyle {
-    case card, bar, mini, setup
+    case card, bar, mini
 
     /// A dash vanishes at mini size, so the mini hold mark is a solid tick instead.
     var dashedHoldLine: Bool { self != .mini }
@@ -14,10 +14,6 @@ enum BatteryGaugeStyle {
 /// `strict_fileprivate` rule asks for.
 private func batteryGaugeMetrics(for style: BatteryGaugeStyle) -> BatteryGaugeMetrics {
     switch style {
-    case .setup:
-        // Match Home's bold battery silhouette, with a continuous scale for the reserve.
-        .init(insets: .init(top: 2.5, leading: 2.5, bottom: 2.5, trailing: 10.5), nubGap: 6, nubWidth: 4.5,
-              nubHeightFraction: 0.45, cornerRadius: 9, lineWidth: 5, holdLineWidth: 2.5)
     case .card:
         .init(insets: .init(top: 8, leading: 8, bottom: 8, trailing: 18), nubGap: 3, nubWidth: 5,
               nubHeightFraction: 0.3, cornerRadius: 16, lineWidth: 1.5, holdLineWidth: 2)
@@ -63,7 +59,7 @@ struct BatteryGaugeGeometry: Equatable {
         let body = CGRect(x: metrics.insets.leading, y: metrics.insets.top,
                           width: max(0, size.width - metrics.insets.leading - metrics.insets.trailing),
                           height: max(0, size.height - metrics.insets.top - metrics.insets.bottom))
-        let inset = style == .setup ? metrics.lineWidth / 2 : metrics.lineWidth
+        let inset = metrics.lineWidth
         let inner = body.insetBy(dx: inset, dy: inset)
         let nubHeight = body.height * metrics.nubHeightFraction
         self.body = body
@@ -127,8 +123,7 @@ struct BatteryGaugeView: View {
             let gauge = BatteryGaugeGeometry(
                 style: style, size: proxy.size, charge: charge, holdLevel: isFinal ? nil : holdLevel)
             let faint = isFinal ? 0.6 : 1.0
-            let outline = style == .setup ? Color.batteryCharge(in: colorScheme)
-                : Color.primary.opacity((style == .card ? 0.16 : 0.45) * faint)
+            let outline = Color.primary.opacity((style == .card ? 0.16 : 0.45) * faint)
             ZStack(alignment: .topLeading) {
                 if let fill = gauge.fill, fill.width > 0 {
                     Path(fill)
@@ -146,9 +141,6 @@ struct BatteryGaugeView: View {
                         let marker = Path { path in
                             path.move(to: CGPoint(x: line.midX, y: line.minY))
                             path.addLine(to: CGPoint(x: line.midX, y: line.maxY))
-                        }
-                        if style == .setup {
-                            marker.stroke(Color(.systemBackground), lineWidth: line.width + 2)
                         }
                         marker.stroke(
                             Color.emphasis,
@@ -171,7 +163,6 @@ struct BatteryGaugeView: View {
         }
         let (start, end) = style == .card ? (0.06, 0.30) : (0.40, 0.70)
         let green = Color.batteryCharge(in: colorScheme)
-        if style == .setup { return AnyShapeStyle(green) }
         return AnyShapeStyle(LinearGradient(
             colors: [green.opacity(start * fade), green.opacity(end * fade)],
             startPoint: .leading, endPoint: .trailing))

@@ -24,8 +24,9 @@ codes and provider payloads out of evidence.
    accounts remain off. Require zero unverified non-null account emails under the
    [cleanup gate](../../TODO.md#accounts-emailed-sign-in-and-passkeys-manual-steps-2026-12-15-branch-feat-accounts).
    Any residual rows go to the data owner for reviewed cleanup and recount. Verify sender, delivery
-   and quota headroom. Review the outstanding profile/header change. The current
-   [profile page](../../cmd/next-app/src/app/profile/page.tsx) conditionally redirects to account.
+   and quota headroom. Enable and verify first-party sign-in before deploying the
+   [permanent redirect](../../cmd/next-app/next.config.ts) from `/profile` to `/account`.
+   With accounts disabled, the destination returns 404.
 4. Warn users to sign in again, request fresh codes and restart pending consent. Preserve installed
    clients and the minimum version. Verify an accessible replacement and recovery path for Tesla-only
    builds before relying on email sign-in. Do not combine the server move with a forced update.

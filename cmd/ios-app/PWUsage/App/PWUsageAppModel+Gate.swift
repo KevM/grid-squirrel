@@ -48,6 +48,9 @@ extension PWUsageAppModel {
         guard !Task.isCancelled, serial == gateRequestSerial, serial > appliedGateSerial else { return .superseded }
         appliedGateSerial = serial
         authStatus = status
+        if !status.gate.endsSession(accountsSignIn: status.accountsSignIn), !isSigningOut {
+            suppressPasskeyAfterSignOut = false
+        }
         if case let .signIn(passkeysAvailable) = status.gate { passkeysAvailableHint = passkeysAvailable }
         let wasGated = isGated
         // A session the server no longer accepts ends here the way an expired one does; the sites
@@ -77,12 +80,23 @@ extension PWUsageAppModel {
         await refreshGate()
     }
 
+    // Explicit logout leaves this sign-in screen quiet, including foreground refreshes.
+    // A new app process can try the saved preference again.
+    var canAutoPromptForPasskey: Bool {
+        !suppressPasskeyAfterSignOut && gate == .signIn(passkeysAvailable: true)
+    }
+
+    var passkeyPreference: PasskeyPreference {
+        PasskeyPreference(defaults: userDefaults, origin: apiOrigin.absoluteString)
+    }
+
     /// The passkey service shared by sign-in and Account settings. Built once per model, on first use.
     func passkeyService(api: any AccountsAPI) -> PasskeyService {
         if let passkeys { return passkeys }
         let service = PasskeyService(
             api: api,
             authorizer: SystemPasskeyAuthorizer(),
+            preference: passkeyPreference,
             passkeysAvailable: { [weak self] in
                 if case .signIn(true)? = self?.gate { return true }
                 return false

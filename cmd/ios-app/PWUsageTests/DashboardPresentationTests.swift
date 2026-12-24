@@ -307,13 +307,14 @@ struct DashboardPresentationTests {
         #expect(DashboardPresentation.liveFreshnessNotice(nil, now: now) == "Source time unavailable")
     }
 
-    @Test("Home uses two columns only when wide, regular and not at accessibility sizes",
+    @Test("Tabs adapt as a device folds or a window resizes",
           arguments: [
-              (700.0, true, false, true), (699.0, true, false, false),
-              (1100.0, false, false, false), (1100.0, true, true, false)
+              (466.0, true, false, TabLayout.compact), (699.0, true, false, .compact),
+              (700.0, true, false, .regular), (951.0, true, false, .regular),
+              (1199.0, true, false, .regular), (1200.0, true, false, .wide),
+              (1500.0, false, false, .compact), (1500.0, true, true, .compact)
           ])
-    func homeColumns(width: Double, regular: Bool, accessibility: Bool, expected: Bool) {
-        #expect(DashboardPresentation.homeUsesTwoColumns(
-            width: width, isRegularWidth: regular, isAccessibilitySize: accessibility) == expected)
+    func tabLayout(width: Double, regular: Bool, accessibility: Bool, expected: TabLayout) {
+        #expect(TabLayout(width: width, regular: regular, accessibility: accessibility) == expected)
     }
 }

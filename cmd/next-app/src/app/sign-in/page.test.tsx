@@ -3,8 +3,12 @@
 import { cleanup, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ notFound: vi.fn(), host: vi.fn() }));
-vi.mock('next/headers', () => ({ headers: async () => ({ get: () => mocks.host() }) }));
+const mocks = vi.hoisted(() => ({ notFound: vi.fn(), host: vi.fn(), preferred: false, signedIn: false, signedOut: false }));
+vi.mock('next/headers', () => ({ cookies: async () => new Map([
+    ['passkey_preferred', { value: String(mocks.preferred) }],
+    ['passkey_signed_out', { value: String(mocks.signedOut) }],
+]), headers: async () => ({ get: () => mocks.host() }) }));
+vi.mock('@/lib/auth-checks', () => ({ hasValidSession: async () => mocks.signedIn }));
 vi.mock('next/navigation', () => ({
     notFound: mocks.notFound,
     useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
@@ -16,6 +20,9 @@ afterEach(() => {
     cleanup();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    mocks.signedOut = false;
+    mocks.preferred = false;
+    mocks.signedIn = false;
     mocks.notFound.mockReset();
 });
 
@@ -44,6 +51,34 @@ describe('/sign-in', () => {
         await waitFor(() => {
             expect(screen.getByRole('alert').textContent).toBe(`We couldn't send your email right now. Try again after ${time}.`);
         });
+    });
+
+    it.each([
+        { email: '', signedIn: false, expected: true },
+        { email: '', method: 'email', signedIn: false, expected: false },
+        { email: '', signedIn: false, signedOut: true, expected: false },
+        { email: 'someone@example.com', signedIn: false, expected: false },
+        { email: '', signedIn: true, expected: false },
+    ])('limits automatic prompts to a signed-out return without a prefilled email ($expected)', async ({ email, signedIn, expected, signedOut, method }) => {
+        mocks.signedOut = !!signedOut;
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
+        mocks.preferred = true;
+        mocks.signedIn = signedIn;
+        const page = await SignInPage({ searchParams: Promise.resolve({ email, method }) });
+        expect(page.props.children.props.children[1].props.autoPrompt).toBe(expected);
+    });
+
+    it('consumes only the temporary sign-out marker on landing', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
+        mocks.preferred = mocks.signedOut = true;
+        document.cookie = 'passkey_signed_out=true; Path=/';
+        document.cookie = 'passkey_preferred=true; Path=/';
+        render(await SignInPage({ searchParams: Promise.resolve({}) }));
+        expect(document.cookie).not.toContain('passkey_signed_out=true');
+        expect(document.cookie).toContain('passkey_preferred=true');
+        document.cookie = 'passkey_preferred=; Max-Age=0; Path=/';
     });
 
     it('decides passkey availability on the server from the host', async () => {

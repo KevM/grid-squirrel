@@ -1,9 +1,11 @@
-// Apple fetches this file to let the iOS app use passkeys for this site. The app id is the team id
-// plus the bundle id (`cmd/ios-app/project.yml`); it must match exactly.
-const ASSOCIATION = { webcredentials: { apps: ['6HQGHHRK87.fm.rodeo.pwusage'] } };
+// Keep beta compatible with older Debug builds that shared the Release ID.
+// Only beta should authorize the new development app for passkeys.
+const releaseApp = '6HQGHHRK87.fm.rodeo.pwusage';
+const debugApp = '6HQGHHRK87.fm.rodeo.pwusage.debug';
 
-export const dynamic = 'force-static';
-
-export function GET(): Response {
-    return Response.json(ASSOCIATION, { status: 200, headers: { 'Cache-Control': 'public, max-age=3600' } });
+export function GET(request: Request): Response {
+  // Next can use its internal listening address in request.url.
+  const host = request.headers.get('host')?.replace(/:\d+$/, '').toLowerCase() ?? new URL(request.url).hostname;
+  const apps = host === 'beta.gridsquirrel.app' ? [releaseApp, debugApp] : [releaseApp];
+  return Response.json({ webcredentials: { apps } }, { headers: { 'Cache-Control': 'public, max-age=3600' } });
 }

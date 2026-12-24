@@ -37,6 +37,8 @@ extension PWUsageAppModel {
         if isDemo { return presentDemoSheet() }
         guard !isSigningOut else { return }
         isSigningOut = true
+        passkeys?.reset()
+        suppressPasskeyAfterSignOut = true
         defer { isSigningOut = false }
         // First, while the session cookie can still unregister this device's pushes.
         screenState = .signedOut
@@ -49,7 +51,6 @@ extension PWUsageAppModel {
         batteryHoldNavigationMessage = nil
         screenState = .signedOut
         signInMessage = nil
-        passkeys?.reset()
         await EvChargeNotificationScheduler.shared.clearAllNotifications()
         do {
             try await authService.logout(beforeRemoteLogout: clearSignedInState)
@@ -98,6 +99,7 @@ extension PWUsageAppModel {
         } catch {
             cleanupFailed = true
         }
+        if awaitingDeletionCheck { passkeyPreference.isPreferred = false }
         await clearSignedInState()
         screenState = .signedOut
         passkeys?.reset()
