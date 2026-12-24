@@ -5,7 +5,7 @@ import Testing
 import UserNotifications
 
 @MainActor
-private final class SpyNotificationCenter: EvChargeNotificationCenter {
+final class SpyNotificationCenter: EvChargeNotificationCenter {
     var status: UNAuthorizationStatus = .authorized
     var holdAdd = false
     var adding: CheckedContinuation<Void, Never>?
