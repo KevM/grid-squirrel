@@ -1,18 +1,14 @@
-import LocalAuthentication
 @testable import PWUsage
 import Testing
 
 @Suite("Sign-in presentation")
 struct SignInPresentationTests {
-    @Test("The passkey offer names only available biometrics", arguments: [
-        (LABiometryType.touchID, "Use Touch ID next time?", "Use Touch ID"),
-        (.faceID, "Use Face ID next time?", "Use Face ID"),
-        (.none, "Use a passkey next time?", "Save a passkey")
-    ])
-    func passkeyOffer(biometry: LABiometryType, title: String, button: String) {
-        let offer = PasskeyOfferPresentation(biometry: biometry)
-        #expect(offer.title == title)
-        #expect(offer.buttonTitle == button)
+    @Test("The offer describes saving a passkey without assuming how the user unlocks it")
+    func passkeyOffer() {
+        #expect(PasskeyOfferPresentation.title == "Save a passkey?")
+        #expect(PasskeyOfferPresentation.subtitle == "Sign in faster without waiting for an email code.")
+        #expect(PasskeyOfferPresentation.buttonTitle == "Save Passkey")
+        #expect(PasskeyOfferPresentation.dismissTitle == "Not Now")
     }
 
     @Test("Sign-in leads with the name and tagline, and explains Tesla's consent screen")
