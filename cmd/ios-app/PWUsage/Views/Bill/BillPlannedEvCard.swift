@@ -32,17 +32,17 @@ struct BillPlannedEvCard: View {
         .background(SectionTheme.secondaryGroupedBackground, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private var impactSummary: String {
+    var impactSummary: String {
         let cushion = summary.totalExportCushionKwh
         let grid = summary.totalGridKwh
-        if cushion > 0.1, grid > 0.1 {
+        if cushion > 0, grid > 0 {
             let cushionText = cushion.formatted(.number.precision(.fractionLength(0 ... 1)))
             let gridText = grid.formatted(.number.precision(.fractionLength(0 ... 1)))
             return "\(cushionText) kWh export cushion · \(gridText) kWh from grid"
         }
-        if cushion > 0.1 {
-            return "covered by your solar export cushion"
+        if cushion > 0 {
+            return "covered by your export cushion"
         }
-        return "priced at your off-peak grid rate"
+        return "priced at grid rates"
     }
 }
