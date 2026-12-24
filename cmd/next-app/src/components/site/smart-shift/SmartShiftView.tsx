@@ -472,11 +472,12 @@ export function SmartShiftView({
                             setEvForecast(next);
                         }
                         if (!jobs) return;
-                        // Confirmation already persisted the charge. Editors need those jobs
-                        // immediately, even if the follow-up pricing request fails.
+                        // Both outcomes return current jobs, even if pricing later fails.
                         setModel(current => current && { ...current, jobs });
                         void refreshSmartShift(activeJob.id, !recheck).catch(() => {
-                            setErrorMessage('Charge saved. Could not refresh Smart Shift recommendations.');
+                            setErrorMessage(confirmedJobId
+                                ? 'Charge saved. Could not refresh Smart Shift recommendations.'
+                                : 'Could not refresh Smart Shift recommendations.');
                         });
                     }}
                 />

@@ -167,8 +167,14 @@ function CurrentEvCalendarForecastCard({
                 }),
             });
             if (!res.ok) throw new Error('Could not update battery charge.');
-            const data = (await res.json()) as { forecast: EvCalendarForecastDTO; jobs: SiteLoadProfile[] };
-            onForecastUpdated(data.forecast, data.jobs, candidate.vehicleJobId);
+            const data = (await res.json()) as {
+                forecast: EvCalendarForecastDTO;
+                jobs: SiteLoadProfile[];
+                snapshot: { vehicleJobId: string } | null;
+            };
+            // A superseded detection also returns 200, with no committed snapshot.
+            const confirmed = data.snapshot?.vehicleJobId === candidate.vehicleJobId;
+            onForecastUpdated(data.forecast, data.jobs, confirmed ? candidate.vehicleJobId : undefined);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not update battery charge.');
         } finally {

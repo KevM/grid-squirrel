@@ -132,7 +132,7 @@ describe('EvCalendarForecastCard and BillPlannedEvCallout', () => {
         const forecast = makeForecast();
         const updatedForecast = makeForecast({ detectedCharge: null });
         const fetchMock = vi.fn(async (url: string) => new Response(JSON.stringify(
-            url.endsWith('/trips') ? { trips: [] } : { forecast: updatedForecast, jobs: [] },
+            url.endsWith('/trips') ? { trips: [] } : { snapshot: { vehicleJobId: 'car-1', socPct: 80 }, forecast: updatedForecast, jobs: [] },
         )));
         vi.stubGlobal('fetch', fetchMock);
         const onUpdated = vi.fn();

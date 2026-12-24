@@ -1038,7 +1038,7 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     expect(writes).toEqual(['/api/site/s1/jobs/car-1', '/api/site/s1/jobs/car-1']);
   });
 
-  it('keeps a newer stale-trip warning when an earlier charge confirmation completes', async () => {
+  it.each([true, false])('keeps the stale-trip warning and correct charge after confirmation (claimed %s)', async claimed => {
     const car = makeCarJob('car-1', 'EV', true, 0);
     const model = makeReadyModel([car], car.id);
     const confirmed = { ...car, carSettings: { ...car.carSettings!, initialStateOfCharge: 55 } };
@@ -1068,16 +1068,20 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     expect(screen.getByText(/Trip estimates need an update/)).toBeTruthy();
     const vehicle = settled.vehicles[0];
     const saved = { ...settled, vehicles: [{ ...vehicle, estimatedSoc: { ...vehicle.estimatedSoc, socPct: 55 } }] };
-    await act(async () => finishWrite(Response.json({ jobs: [confirmed], forecast: saved })));
+    const response = claimed
+      ? { snapshot: { vehicleJobId: car.id, socPct: 55 }, jobs: [confirmed], forecast: saved }
+      : { snapshot: null, jobs: [car], forecast: settled };
+    await act(async () => finishWrite(Response.json(response)));
     expect(rechecks).toBe(1);
-    expect((screen.getByLabelText('Current charge percentage') as HTMLInputElement).value).toBe('55');
+    expect(Boolean(screen.queryByText(/Charge saved/))).toBe(claimed);
+    expect((screen.getByLabelText('Current charge percentage') as HTMLInputElement).value).toBe(claimed ? '55' : '50');
     expect(screen.getByText(/Trip estimates need an update/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Manage Jobs' }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    expect((screen.getByLabelText('Charge now (%)') as HTMLInputElement).value).toBe('55');
+    expect((screen.getByLabelText('Charge now (%)') as HTMLInputElement).value).toBe(claimed ? '55' : '40');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByRole('button', { name: 'Increase current charge by 5%' }));
-    await waitFor(() => expect(sentCharge).toBe(60));
+    await waitFor(() => expect(sentCharge).toBe(claimed ? 60 : 55));
   });
 
   it.each([
@@ -1136,7 +1140,7 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith('/trips')) return Response.json({ trips: [] });
-      if (url.endsWith('/soc')) return Response.json({ jobs: [confirmed], forecast });
+      if (url.endsWith('/soc')) return Response.json({ snapshot: { vehicleJobId: car.id, socPct: 55 }, jobs: [confirmed], forecast });
       if (url.includes('/forecast')) return Response.json({ forecast });
       if (init?.method === 'PATCH') {
         savedCharge = JSON.parse(String(init.body)).carSettings.initialStateOfCharge;
