@@ -1,6 +1,17 @@
 import PWUsageCore
 
 extension PWUsageAppModel {
+    /// A missing status is not evidence that the server uses Tesla sign-in.
+    var allowsTeslaSignIn: Bool {
+        accountsAPI == nil || authStatus?.accountsSignIn == false
+    }
+
+    func retrySignInOptions() async {
+        guard screenState == .signedOut, !isSigningOut, !allowsTeslaSignIn else { return }
+        screenState = .bootstrapping
+        await bootstrap()
+    }
+
     /// How a gate read ended.
     enum GateRead: Equatable {
         /// No answer: no accounts client, a failed request, or a status the gate does not know.

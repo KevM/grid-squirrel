@@ -152,8 +152,8 @@ struct BillView: View {
                 onAddRatePlan: prompt != .pickPlan ? { sheet = .ratePlans(startsAdding: true, scrollTo: nil) } : nil
             )
         }
-        if let evBill = coordinator.loadedEvForecast?.billSummary, evBill.hasPlannedCharges {
-            BillPlannedEvCard(summary: evBill)
+        if let evForecast = coordinator.loadedEvForecast, evForecast.billSummary.hasPlannedCharges {
+            plannedEvCard(evForecast)
         }
         savingsCard(bill)
         if let history = response.outlook, !history.points.isEmpty {
@@ -171,6 +171,19 @@ struct BillView: View {
         billMetadata(response, usesSolar: result.usesSolar)
     }
 
+    func plannedEvCard(_ forecast: EvCalendarForecast) -> BillPlannedEvCard {
+        BillPlannedEvCard(
+            summary: forecast.billSummary,
+            vehicles: forecast.vehicles,
+            onOpenSmartShift: onOpenSmartShift.map { open in
+                { jobID in
+                    coordinator.focusedEvVehicleJobID = jobID
+                    open()
+                }
+            }
+        )
+    }
+
     private func savingsCard(_ bill: MobileBillResponse.Bill) -> some View {
         let snapshot = coordinator.solarAnalysis.snapshot
         return BillSavingsCard(
@@ -181,7 +194,6 @@ struct BillView: View {
                 let entry = SavingsPresentation.ratePlansEntry(hasRatePlans: hasRatePlans)
                 sheet = .ratePlans(startsAdding: entry.startsAdding, scrollTo: entry.startsAdding ? nil : .today)
             },
-            computedAt: snapshot?.computedAt,
             onCaveatAction: routeCaveat
         )
     }

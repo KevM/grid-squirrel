@@ -259,8 +259,8 @@ final class EvTripsModel: Identifiable {
                 dropQueue()
                 setTripsKeepingPending(serverTrips)
                 await reload()
-                // Even the first write can commit before its response is lost.
-                // Reconcile with reads only, never by replaying the edit.
+                // The failed write may have committed. Never publish an earlier
+                // forecast alongside the recovered list. Ask for a fresh pair.
                 if latestResult != nil || Self.mayHaveCommitted(error) {
                     latestResult = EvTripMutationResponse(trips: serverTrips, forecast: nil)
                 }
