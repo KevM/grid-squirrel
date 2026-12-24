@@ -4,6 +4,33 @@ import PWUsageCore
 import Testing
 
 extension BatteryHoldCoordinatorTests {
+    private static func replacementHold() throws -> BatteryHold {
+        let json = BatteryHoldTests.holdJSON.replacingOccurrences(of: #""id":1"#, with: #""id":2"#)
+        return try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(json.utf8))
+    }
+
+    @Test("A rejected restore needs fresh status and never retries against another hold", arguments: [true, false])
+    func restoreConflict(replaced: Bool) async throws {
+        let api = BatteryHoldAPISpy()
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
+        let hold = try Self.hold()
+        api.response = .init(hold: hold, notice: nil)
+        await coordinator.refreshBatteryHold()
+        api.error = PWUsageAPIError.requestRejected(statusCode: 409, message: "no_active_hold")
+        let command = BatteryHoldCommand.restore(expectedHoldID: hold.id)
+        await coordinator.sendBatteryHoldCommand(command)
+        #expect(!coordinator.batteryHold.isCurrent)
+        #expect(coordinator.batteryHold.failure?.message == "Refresh to see whether Battery Saver is on or off.")
+        api.error = nil
+        let replacement = try Self.replacementHold()
+        api.response = .init(hold: replaced ? replacement : nil, notice: nil)
+        await coordinator.refreshBatteryHold()
+        #expect(coordinator.batteryHold.isCurrent)
+        #expect(coordinator.batteryHold.failure == nil)
+        #expect(coordinator.batteryHold.response?.hold?.id == (replaced ? 2 : nil))
+        #expect(api.commands == [command])
+    }
+
     @Test("A replacement hold invalidates confirmation before or during access verification", arguments: [true, false])
     func replacedHold(beforeVerification: Bool) async throws {
         let api = BatteryHoldAPISpy()
@@ -11,8 +38,7 @@ extension BatteryHoldCoordinatorTests {
         let hold = try Self.hold()
         api.response = .init(hold: hold, notice: nil)
         await coordinator.refreshBatteryHold()
-        let json = BatteryHoldTests.holdJSON.replacingOccurrences(of: #""id":1"#, with: #""id":2"#)
-        let replacement = try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(json.utf8))
+        let replacement = try Self.replacementHold()
         let updated = BatteryHoldResponse(hold: replacement, notice: nil)
         if beforeVerification {
             coordinator.batteryHold.response = updated
