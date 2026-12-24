@@ -1,11 +1,13 @@
+import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { pool } from './db';
 import { withIoDeadline } from './io-deadline';
 import { siteMembershipEnabled } from './site-membership-flag';
 
 function siteAccessPredicate(): string {
-  return siteMembershipEnabled()
-    ? 'EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id = u.id)'
-    : 's.user_id = u.id';
+  const access = siteMembershipEnabled()
+    ? 'EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id = u.id AND m.access_suspended_at IS NULL)'
+    : 's.user_id = u.id AND NOT EXISTS (SELECT 1 FROM "SiteMember" blocked WHERE blocked.site_id = s.id AND blocked.user_id = u.id AND blocked.access_suspended_at IS NOT NULL)';
+  return `(${access}) AND s.id NOT IN (${PAUSED_SITE_IDS})`;
 }
 
 export const APNS_ENVIRONMENTS = ['sandbox', 'production'] as const;
@@ -67,7 +69,7 @@ export class BatteryHoldActivityRepo {
   async userCanAccessSite(userId: string, siteId: string): Promise<boolean> {
     const { rows } = await pool.query(`SELECT 1 FROM "User" u JOIN "Site" s ON s.id = $2
       WHERE u.id = $1 AND u.is_active = true
-        AND (${siteAccessPredicate()} OR 'admin' = ANY(COALESCE(u.roles, '{}')))`, [userId, siteId]);
+        AND (${siteAccessPredicate()})`, [userId, siteId]);
     return rows.length === 1;
   }
 
@@ -189,7 +191,7 @@ export class BatteryHoldActivityRepo {
           AND a.apns_environment = ANY($1::text[])
           AND (a.next_attempt_at IS NULL OR a.next_attempt_at <= now())
           AND (a.claim_expires_at IS NULL OR a.claim_expires_at <= now())
-          AND u.is_active = true AND (${siteAccessPredicate()} OR 'admin' = ANY(COALESCE(u.roles, '{}')))
+          AND u.is_active = true AND (${siteAccessPredicate()})
         ORDER BY (a.desired_snapshot->>'status' = 'active'), a.next_attempt_at NULLS FIRST, a.id
         LIMIT $2
         FOR UPDATE OF a SKIP LOCKED)

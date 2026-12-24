@@ -9,20 +9,29 @@ struct EmailCodeView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            if let message = model.message {
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             switch model.step {
-            case .enterEmail: emailStep
+            case .enterEmail:
+                feedback
+                emailStep
             case .enterCode, .done: codeStep
             }
         }
         .onChange(of: model.message) { _, text in
             if let text { AccessibilityNotification.Announcement(text).post() }
+        }
+    }
+
+    private var isPad: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
+    }
+
+    @ViewBuilder private var feedback: some View {
+        if let message = model.message {
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(.red)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -44,18 +53,44 @@ struct EmailCodeView: View {
         }
     }
 
+    private var instructions: some View {
+        Text("Enter the 6-digit code we emailed you.")
+            .font(.subheadline)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var codeStep: some View {
         VStack(spacing: 12) {
-            Text("Enter the 6-digit code we emailed you.")
-                .font(.subheadline)
-                .multilineTextAlignment(.center)
+            if !isPad {
+                feedback
+                instructions
+            }
             TextField("Code", text: $model.code)
                 .textContentType(.oneTimeCode)
                 .keyboardType(.numberPad)
+                .multilineTextAlignment(isPad ? .center : .leading)
                 .focused($focused)
+                .padding(.horizontal, isPad ? 36 : 0)
                 .emailFieldStyle()
+                .overlay(alignment: .trailing) {
+                    // A movable keypad can still cover actions below the field.
+                    if isPad, focused {
+                        Button { focused = false } label: {
+                            Image(systemName: "keyboard.chevron.compact.down")
+                                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Hide keyboard")
+                    }
+                }
                 .onChange(of: model.code) { Task { await model.codeChanged() } }
                 .onAppear { focused = true }
+            if isPad {
+                instructions
+                feedback
+            }
             if model.isWorking { ProgressView() }
             if model.canRetryCode {
                 Button("Try again") { Task { await model.retryCode() } }

@@ -311,7 +311,7 @@ struct LoadTimingViewTests {
 
     @Test("Driving efficiency formats and parses decimals using the user's locale")
     @MainActor
-    func drivingEfficiencyParsesLocaleDecimals() {
+    func drivingEfficiencyParsesLocaleDecimals() throws {
         let usLocale = Locale(identifier: "en_US")
         let frenchLocale = Locale(identifier: "fr_FR")
         let germanLocale = Locale(identifier: "de_DE")
@@ -326,5 +326,16 @@ struct LoadTimingViewTests {
         #expect(CarDrivingForecastSection.parseDecimal("3,5abc", locale: frenchLocale) == nil)
         #expect(CarDrivingForecastSection.parseDecimal("not-a-number", locale: frenchLocale) == nil)
         #expect(CarDrivingForecastSection.parseDecimal("   ", locale: usLocale) == nil)
+        var settings = try #require(ProfileDraft.newCar().carSettings)
+        for text in ["300", "3000", "abc", "0", ""] {
+            let valid = CarDrivingForecastSection.applyEfficiency(text, unit: .whPerMi, locale: usLocale, to: &settings)
+            #expect(valid == (text == "300" || text.isEmpty))
+        }
+        #expect(settings.efficiencyMiPerKwh == nil)
+        for text in ["0.2", "15", "3.3abc"] {
+            let valid = CarDrivingForecastSection.applyEfficiency(
+                text, unit: .miPerKwh, locale: usLocale, to: &settings)
+            #expect(!valid)
+        }
     }
 }

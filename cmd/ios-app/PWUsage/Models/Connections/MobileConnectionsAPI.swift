@@ -6,7 +6,8 @@ import PWUsageCore
 protocol MobileConnectionsAPI: Sendable {
     /// The pwusage server, for the MCP address and the integration token example.
     var origin: URL { get }
-    /// Every connection to the home, apps and integration tokens alike.
+    /// Editable connections and the names of other members’ integrations.
+    func connectionSummary(siteID: String) async throws -> MobileConnectionsResponse
     func fetchConnections(siteID: String) async throws -> [MobileConnection]
     /// Creates a billing integration token. The raw token is in this answer only.
     func createIntegrationToken(siteID: String, name: String) async throws -> CreatedIntegrationToken
@@ -14,4 +15,10 @@ protocol MobileConnectionsAPI: Sendable {
     func revokeConnection(id: String) async throws
     /// Ends every session, disconnects every connected app and revokes every integration token.
     func signOutEverywhere() async throws
+}
+
+extension MobileConnectionsAPI {
+    func connectionSummary(siteID: String) async throws -> MobileConnectionsResponse {
+        MobileConnectionsResponse(grants: try await fetchConnections(siteID: siteID))
+    }
 }

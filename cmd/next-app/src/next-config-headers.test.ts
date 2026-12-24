@@ -51,7 +51,7 @@ describe('next.config security headers', () => {
         expect('camera-scan-steps.png').not.toMatch(pattern);
     });
 
-    it.each(['/sign-in/:path*', '/account/:path*'])('blocks framing and referrer leaks on %s', async source => {
+    it.each(['/sign-in/:path*', '/account/:path*', '/trmnl/install'])('blocks framing and referrer leaks on %s', async source => {
         const rules = (await nextConfig.headers?.()) ?? [];
         expect(rules.find(rule => rule.source === source)?.headers).toEqual(expect.arrayContaining([
             { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },

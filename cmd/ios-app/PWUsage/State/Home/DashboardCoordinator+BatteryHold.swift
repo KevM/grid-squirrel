@@ -18,6 +18,7 @@ extension DashboardCoordinator {
     func refreshBatteryHold(force: Bool = true) async {
         guard canRequestAccountData, !Task.isCancelled, !batteryHold.isBusy,
               let holdAPI = api as? any MobileBatteryHoldDataAPI else { return }
+        if case .sending = batteryHold.recovery { return }
         if !force, batteryHold.isCurrent, let fetchedAt = batteryHold.fetchedAt,
            (0 ..< 60).contains(now().timeIntervalSince(fetchedAt)) { return }
         let generation = siteGeneration
@@ -30,6 +31,7 @@ extension DashboardCoordinator {
             batteryHold.response = response
             batteryHold.isCurrent = true
             batteryHold.fetchedAt = now()
+            confirmInterruptedCommand(using: response, siteID: siteID)
             reportBatteryHold(.refreshed(response), siteID: siteID)
             // A DB read cannot tell whether the Tesla token has command permission.
             if batteryHold.failure != .needsReauthentication && batteryHold.failure != .needsChoice {
@@ -42,21 +44,41 @@ extension DashboardCoordinator {
         }
     }
 
-    func sendBatteryHoldCommand(_ command: BatteryHoldCommand) async {
+    private func matchesConfirmedHold(_ command: BatteryHoldCommand) -> Bool {
+        guard case .restore(let id) = command else { return true }
+        return batteryHold.response?.hold?.id == id
+    }
+
+    func sendBatteryHoldCommand(_ command: BatteryHoldCommand, onRefreshing: () -> Void = {}) async {
+        if batteryHold.isRefreshing {
+            onRefreshing()
+            return
+        }
         guard canRequestAccountData, !requiresTeslaReconnect, !Task.isCancelled, !batteryHold.isBusy,
-              batteryHold.statusIsCurrent(at: now()),
+              matchesConfirmedHold(command), batteryHold.statusIsCurrent(at: now()),
               let holdAPI = api as? any MobileBatteryHoldDataAPI else { return }
         if case .park(let choice) = command, !choice.isValid { return }
         let generation = siteGeneration
         let siteID = selectedSiteID
         let previousHoldID = batteryHold.response?.hold?.id
-        batteryHold.isSubmitting = true
+        batteryHold.pendingCommand = command
         batteryHold.failure = nil
-        defer { if generation == siteGeneration { batteryHold.isSubmitting = false } }
+        defer { if generation == siteGeneration { batteryHold.pendingCommand = nil } }
         do {
+            try await verifyCommandAccess?(siteID)
+            guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,
+                  !requiresTeslaReconnect, matchesConfirmedHold(command),
+                  batteryHold.statusIsCurrent(at: now()) else { return }
+            batteryHold.recovery = .sending(generation: generation)
             let result = try await holdAPI.sendBatteryHoldCommand(siteID: siteID, command: command)
                 .validating(siteID: siteID, command: command)
-            guard generation == siteGeneration, canRequestAccountData else { return }
+            guard batteryHold.recovery == .sending(generation: generation) else { return }
+            guard generation == siteGeneration, canRequestAccountData else {
+                batteryHold.recovery = .confirmation(for: command, result: result, previousHoldID: previousHoldID)
+                reconcileInterruptedCommand()
+                return
+            }
+            batteryHold.recovery = nil
             batteryHold.requiresReserveChoice = false
             // Once a command succeeds, the old snapshot is no longer authoritative.
             // Reconcile from the DB while keeping duplicate commands disabled.
@@ -69,8 +91,43 @@ extension DashboardCoordinator {
             batteryHold.fetchedAt = now()
             reportBatteryHold(.refreshed(response), siteID: siteID)
         } catch {
-            guard generation == siteGeneration else { return }
+            handleCommandFailure(error, generation: generation)
+        }
+    }
+
+    private func handleCommandFailure(_ error: Error, generation: Int) {
+        if generation == siteGeneration {
+            batteryHold.recovery = nil
             handleBatteryHoldError(error)
+        } else if batteryHold.recovery == .sending(generation: generation) {
+            batteryHold.recovery = .refresh
+            reconcileInterruptedCommand()
+        }
+    }
+
+    // Either verification or the command response can arrive first. Only re-read status.
+    func reconcileInterruptedCommand() {
+        guard canRequestAccountData, batteryHold.recovery != nil else { return }
+        if case .sending = batteryHold.recovery { return }
+        Task {
+            guard batteryHold.recovery != nil else { return }
+            await refreshBatteryHold()
+        }
+    }
+
+    private func confirmInterruptedCommand(using response: BatteryHoldResponse, siteID: String) {
+        guard let recovery = batteryHold.recovery else { return }
+        batteryHold.recovery = nil
+        switch recovery {
+        case .started(let id):
+            if let hold = response.hold, hold.id == id, hold.status == .active {
+                batteryHold.requiresReserveChoice = false
+                reportBatteryHold(.started(hold), siteID: siteID)
+            }
+        case .stopped(let id) where response.hold?.id != id:
+            reportBatteryHold(.stopped(holdID: id), siteID: siteID)
+        default:
+            break
         }
     }
 
@@ -98,13 +155,17 @@ extension DashboardCoordinator {
     }
 
     func batteryHoldStateOfCharge(at date: Date) -> Double? {
+        batteryHoldCharge(at: date)?.percent
+    }
+
+    func batteryHoldCharge(at date: Date) -> BatteryHoldCharge? {
         if let response = power.response, response.siteID == selectedSiteID, !power.isUnavailable {
-            return MobileLivePowerResponse.validatedStateOfCharge(
+            return BatteryHoldCharge(
                 response.stateOfCharge, takenAt: response.sources.stateOfChargeAt, now: date
             )
         }
-        guard !today.isUnavailable else { return nil }
-        return todaySummary?.batteryStateOfCharge(at: date)
+        guard !today.isUnavailable, let summary = todaySummary else { return nil }
+        return BatteryHoldCharge(summary.latestBatterySoc, takenAt: summary.latestBatterySocAt, now: date)
     }
 
     func handleBatteryHoldError(_ error: any Error) {
@@ -122,6 +183,8 @@ extension DashboardCoordinator {
         case .requestRejected(_, "TESLA_CONNECTION_REQUIRED"):
             requiresTeslaReconnect = true
             batteryHold.failure = .needsReauthentication
+        case .requestRejected(503, "battery_saver_starts_paused"):
+            batteryHold.failure = .startsPaused
         case .requestRejected(_, "reserve_sync_pending"):
             batteryHold.failure = .reserveSyncPending
         case .requestRejected(_, "needs_choice"):
@@ -136,6 +199,39 @@ extension DashboardCoordinator {
             // A failed command may have reached Tesla. Never blindly retry it.
             batteryHold.isCurrent = false
             batteryHold.failure = .unavailable
+        }
+    }
+}
+
+struct BatteryHoldCharge {
+    let percent: Double
+    let takenAt: Date
+
+    init?(_ reported: Double?, takenAt: Date?, now: Date) {
+        guard let takenAt, let percent = MobileLivePowerResponse.validatedStateOfCharge(
+            reported, takenAt: takenAt, now: now
+        ) else { return nil }
+        self.percent = percent
+        self.takenAt = takenAt
+    }
+}
+
+extension DashboardCoordinator {
+    /// The setup sheet owns the result. Status refreshes never initiate this Tesla read.
+    func readSetupReserve(siteID: String) async -> BatteryReserveReading? {
+        guard canRequestAccountData, selectedSiteID == siteID, !Task.isCancelled,
+              batteryHold.canReadSetupReserve,
+              let reader = api as? any BatteryReserveReadingAPI else { return nil }
+        let generation = siteGeneration
+        do {
+            let reading = try await reader.fetchBatteryReserve(siteID: siteID)
+            guard !Task.isCancelled, generation == siteGeneration, canRequestAccountData,
+                  selectedSiteID == siteID, batteryHold.canReadSetupReserve,
+                  reading.currentReserve(for: siteID, at: now()) != nil else { return nil }
+            return reading
+        } catch {
+            // A failed optional preview must never affect command availability or expose provider errors.
+            return nil
         }
     }
 }

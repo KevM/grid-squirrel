@@ -29,7 +29,7 @@ struct PWUsageCommands: Commands {
                     await model.signOut()
                 }
             }
-            .disabled(model.screenState != .signedIn || model.isSigningOut)
+            .disabled((model.screenState != .signedIn && model.expiredAccess == nil) || model.isSigningOut)
         }
     }
 }

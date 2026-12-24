@@ -1,3 +1,4 @@
+import { isPaused } from '../emergency-controls';
 import { Temporal } from '@js-temporal/polyfill';
 import { resolveCarDrivingSettings, type ResolvedCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
 import { SmartShiftJobsRepo } from '../smart-shift-jobs-repo';
@@ -52,6 +53,7 @@ export interface SubscriptionSyncOutcome {
 }
 
 export type SiteCalendarSyncStatus =
+    | 'paused'
     | 'ok'
     | 'not_modified'
     | 'fetch_failed'
@@ -88,32 +90,8 @@ export interface TransientMapStop {
     longitude: number;
 }
 
-interface TransientSiteStopsEntry {
-    home: LatLng;
-    expiresAtMs: number;
-    stops: TransientMapStop[];
-}
-
-// DPLA Attachment 6 §2.2/§2.5: coordinates live strictly in process memory for active map display
-// and are never persisted to Postgres or disk.
-const TRANSIENT_MAP_STOPS_TTL_MS = 60 * 60 * 1000;
-const MAXIMUM_TRANSIENT_SITES = 200;
-const transientMapStopsBySite = new Map<string, TransientSiteStopsEntry>();
-
 export function clearTransientMapStops(siteId: string): void {
-    transientMapStopsBySite.delete(siteId);
-}
-
-function storeTransientMapStops(siteId: string, home: LatLng, stops: TransientMapStop[], nowMs: number): void {
-    if (transientMapStopsBySite.size >= MAXIMUM_TRANSIENT_SITES) {
-        const oldestKey = transientMapStopsBySite.keys().next().value;
-        if (oldestKey) transientMapStopsBySite.delete(oldestKey);
-    }
-    transientMapStopsBySite.set(siteId, {
-        home,
-        expiresAtMs: nowMs + TRANSIENT_MAP_STOPS_TTL_MS,
-        stops,
-    });
+    inFlightMapStops.delete(siteId);
 }
 
 export interface CalendarSyncOptions {
@@ -124,10 +102,10 @@ export interface CalendarSyncOptions {
 /** Plan-and-store attempts before giving up when the user keeps editing exclusions mid-sync. */
 const MAX_PLAN_ATTEMPTS = 3;
 
-export function defaultCalendarSyncDeps(): CalendarSyncDeps {
+export function defaultCalendarSyncDeps(memberId?: string): CalendarSyncDeps {
     const jobsRepo = new SmartShiftJobsRepo();
     return {
-        repo: new EvCalendarRepo(),
+        repo: new EvCalendarRepo(undefined, undefined, memberId),
         listJobs: siteId => jobsRepo.list(siteId),
         fetchIcs,
         createRouter: home => {
@@ -221,6 +199,7 @@ async function runSyncSiteCalendars(
     deps: CalendarSyncDeps,
     options: CalendarSyncOptions,
 ): Promise<SiteCalendarSyncResult> {
+    if (await isPaused('calendars_paused')) return { status: 'paused', subscriptions: [] };
     // The calendars' settings revision is read before the settings themselves, so it can only be older
     // than the snapshot planned with: an edit in between makes the plan look stale, never current.
     const calendarsRevision = (await deps.repo.forecastBasis(siteId)).calendars;
@@ -237,27 +216,17 @@ async function runSyncSiteCalendars(
         deps.repo.getSiteContext(siteId),
         deps.listJobs(siteId),
     ]);
-    if (!context?.home) return recordAll('no_home_location');
     const { cars, drivingByJob, pruneCars } = calendarCars(jobs);
-    if (cars.length === 0) return recordAll('no_cars');
     const pruneCachedFinished = () => deps.repo.pruneFinishedTrips?.(siteId, fetchedAt, pruneCars);
+    if (!context?.home || cars.length === 0) {
+        await pruneCachedFinished();
+        return recordAll(!context?.home ? 'no_home_location' : 'no_cars');
+    }
     const router = deps.createRouter(context.home);
     if (!router) {
         await pruneCachedFinished();
         return recordAll('maps_unavailable');
     }
-
-    // Capture resolved coordinates transiently in memory for active MapKit / MapKit JS views.
-    const locatedByKey = new Map<string, LatLng>();
-    const trackingRouter: TripRouter = {
-        async locate(location) {
-            const point = await router.locate(location);
-            if (point) locatedByKey.set(location.trim().toLowerCase(), point);
-            return point;
-        },
-        leg: (from, to) => router.leg(from, to),
-        ...(router.legsFrom ? { legsFrom: (from: LatLng, destinations: readonly LatLng[]) => router.legsFrom!(from, destinations) } : {}),
-    };
 
     // The window moves every site-local day, so the first sync of a day re-reads each calendar even
     // when it has not changed. Within a day, unchanged calendars cost no parsing or Maps calls.
@@ -330,8 +299,7 @@ async function runSyncSiteCalendars(
     // Plan against the user's current exclusions and ignored places, and store only if they are
     // unchanged at commit; otherwise re-plan. The router memoizes, so a retry costs no Maps calls.
     let stored: Map<string, TripForecast[]> | null = null;
-    let lastTrips: CalendarTrip[] = [];
-    let lastPlanned: PlannedTrip[] = [];
+
     const stats = new Map<string, CalendarSyncStats>();
     for (let attempt = 0; attempt < MAX_PLAN_ATTEMPTS && stored === null; attempt += 1) {
         const current = await deps.repo.forecastBasis(siteId);
@@ -349,7 +317,8 @@ async function runSyncSiteCalendars(
                 subscriptionId: subscription.id,
                 cars,
                 taggedOnly: subscription.taggedOnly,
-                ignoredLocationHashes: basis.ignoredLocationHashes,
+                ignoredLocationHashes: basis.ignoredBySubscription
+                    ? basis.ignoredBySubscription.get(subscription.id) ?? new Set() : basis.ignoredLocationHashes,
                 ownerEmails,
             });
             trips.push(...attribution.trips);
@@ -362,11 +331,15 @@ async function runSyncSiteCalendars(
             });
         }
 
+        // A completed stop can still be the origin of the next leg. Use the feed
+        // transiently only for car-days with remaining stops, then discard ended rows.
+        const dayKey = (trip: CalendarTrip) => `${trip.vehicleJobId}\0${trip.localDate}`;
+        const remainingDays = new Set(trips.filter(t => t.end.epochMilliseconds > fetchedAt.getTime()).map(dayKey));
         let planned: PlannedTrip[];
         try {
-            planned = await chainDailyTrips(trips, {
+            planned = await chainDailyTrips(trips.filter(t => remainingDays.has(dayKey(t))), {
                 home: context.home,
-                router: trackingRouter,
+                router,
                 maxRoundTripMiles: trip => limits.get(trip.subscriptionId)!,
                 drivingByJob,
                 excludedKeys: basis.excludedKeys,
@@ -378,14 +351,13 @@ async function runSyncSiteCalendars(
             return recordEach(error.code === 'rate_limited' ? 'maps_rate_limited' : 'maps_error');
         }
 
-        lastTrips = trips;
-        lastPlanned = planned;
         stored = await deps.repo.replaceSiteTripForecasts(siteId, basis, [
             ...expanded.map(({ subscription }) => {
                 const result = fetched.get(subscription.id)!;
                 return {
                     subscriptionId: subscription.id,
-                    trips: planned.filter(trip => trip.subscriptionId === subscription.id),
+                    trips: planned.filter(trip => trip.subscriptionId === subscription.id
+                        && trip.end.epochMilliseconds > fetchedAt.getTime()),
                     // Stored with the trips, so a later edit's invalidation is never overwritten.
                     fetch: result.kind === 'body'
                         ? { status: 'ok' as const, fetchedAt, parsedAt: fetchedAt, etag: result.etag, lastModified: result.lastModified }
@@ -393,31 +365,10 @@ async function runSyncSiteCalendars(
                 };
             }),
             ...cleared.map(subscription => ({ subscriptionId: subscription.id, trips: null })),
-        ], { now: fetchedAt, cars: pruneCars });
+        ], { now: new Date(deps.now().epochMilliseconds), cars: pruneCars });
     }
     // Exclusions kept changing under the sync; leave validators so the next run re-plans.
     if (stored === null) return recordEach('conflict');
-
-    const activeKeys = new Set(
-        lastPlanned
-            .filter(t => t.end.epochMilliseconds > fetchedAt.getTime() && !t.excluded && t.skipReason === null)
-            .map(tripKey),
-    );
-    const transientStops: TransientMapStop[] = [];
-    for (const trip of lastTrips) {
-        if (!activeKeys.has(tripKey(trip))) continue;
-        const coords = locatedByKey.get(trip.location.trim().toLowerCase());
-        if (!coords) continue;
-        transientStops.push({
-            eventUidHash: trip.eventUidHash,
-            vehicleJobId: trip.vehicleJobId,
-            date: trip.localDate,
-            title: trip.displayTitle,
-            latitude: coords.latitude,
-            longitude: coords.longitude,
-        });
-    }
-    storeTransientMapStops(siteId, context.home, transientStops, now.epochMilliseconds);
 
     const outcomes: SubscriptionSyncOutcome[] = [];
     for (const subscription of subscriptions) {
@@ -448,7 +399,7 @@ async function runSyncSiteCalendars(
 
 /**
  * Returns transient geocoded stop coordinates for the active MapKit / MapKit JS map (never stored
- * in Postgres). Uses the in-memory cache from the last sync if warm, or re-resolves in memory.
+ * in Postgres). Only concurrent requests share a lookup.
  */
 function haversineMiles(a: LatLng, b: LatLng): number {
     const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -462,25 +413,30 @@ function haversineMiles(a: LatLng, b: LatLng): number {
     return 2 * 3958.7613 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+function activeMapKeys(trips: readonly TripForecast[], nowMs: number): Set<string> {
+    return new Set(trips.filter(t =>
+        !t.excluded && t.skipReason === null && Date.parse(t.endAt) > nowMs,
+    ).map(tripKey));
+}
+
 export async function getTransientMapStops(
     siteId: string,
     date: string | null,
     deps?: CalendarSyncDeps,
 ): Promise<{ home: LatLng | null; stops: TransientMapStop[] }> {
+    if (await isPaused('calendars_paused')) return { home: null, stops: [] };
     const resolvedDeps = deps ?? defaultCalendarSyncDeps();
     const nowMs = resolvedDeps.now().epochMilliseconds;
-    const cached = transientMapStopsBySite.get(siteId);
-    if (cached && cached.expiresAtMs > nowMs) {
+    // Recheck after geocoding, including for callers sharing an in-flight load.
+    // A trip may have ended or been removed on another instance while waiting.
+    const filterResult = async (result: { home: LatLng | null; stops: TransientMapStop[] }) => {
+        const current = await resolvedDeps.repo.listTripForecasts?.(siteId) ?? [];
+        const active = activeMapKeys(current, resolvedDeps.now().epochMilliseconds);
         return {
-            home: cached.home,
-            stops: date ? cached.stops.filter(s => s.date === date) : cached.stops,
+            home: result.home,
+            stops: result.stops.filter(s => (!date || s.date === date) && active.has(tripKey(s))),
         };
-    }
-
-    const filterResult = (result: { home: LatLng | null; stops: TransientMapStop[] }) => ({
-        home: result.home,
-        stops: date ? result.stops.filter(s => s.date === date) : result.stops,
-    });
+    };
 
     if (deps !== undefined) {
         return filterResult(await loadTransientMapStops(siteId, resolvedDeps, nowMs));
@@ -516,11 +472,8 @@ async function loadTransientMapStops(
     const router = deps.createRouter(context.home);
     if (!router) return { home: context.home, stops: [] };
 
-    const skippedKeys = new Set(
-        persisted
-            .filter(t => t.excluded || t.skipReason !== null)
-            .map(t => tripKey(t)),
-    );
+    const active = activeMapKeys(persisted, nowMs);
+    if (active.size === 0) return { home: context.home, stops: [] };
     const window = forecastWindow(deps.now(), context.timeZone);
     const fetchedCalendars = await Promise.all(
         subscriptions.map(async subscription => ({
@@ -544,12 +497,13 @@ async function loadTransientMapStops(
             subscriptionId: subscription.id,
             cars,
             taggedOnly: subscription.taggedOnly,
-            ignoredLocationHashes: basis.ignoredLocationHashes,
+            ignoredLocationHashes: basis.ignoredBySubscription
+                    ? basis.ignoredBySubscription.get(subscription.id) ?? new Set() : basis.ignoredLocationHashes,
             ownerEmails,
         });
         for (const trip of attribution.trips) {
             const key = tripKey(trip);
-            if (basis.excludedKeys.has(key) || skippedKeys.has(key)) continue;
+            if (basis.excludedKeys.has(key) || !active.has(key)) continue;
             if (trip.end.epochMilliseconds <= nowMs) continue;
             candidateTrips.push({ subscription, trip });
         }
@@ -584,6 +538,5 @@ async function loadTransientMapStops(
             longitude: coords.longitude,
         });
     }
-    storeTransientMapStops(siteId, context.home, stops, nowMs);
     return { home: context.home, stops };
 }

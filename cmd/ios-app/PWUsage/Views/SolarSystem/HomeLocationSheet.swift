@@ -15,6 +15,21 @@ struct HomeLocationSheet: View {
     @State private var work: Work?
     @State private var mapStart: MapStart?
 
+    @State private var generation: Int
+    @State private var siteID: String
+    @State private var locationTask: Task<Void, Never>?
+
+    init(coordinator: DashboardCoordinator, onSaved: @escaping (SolarLocationShareResult) -> Void) {
+        self.coordinator = coordinator
+        self.onSaved = onSaved
+        _generation = State(initialValue: coordinator.siteGeneration)
+        _siteID = State(initialValue: coordinator.selectedSiteID)
+    }
+
+    private var isCurrent: Bool {
+        coordinator.isCurrentEvSession(siteID: siteID, generation: generation)
+    }
+
     /// Where the map step opens: a searched place, or the device's region.
     struct MapStart: Hashable {
         let latitude: Double?
@@ -35,7 +50,7 @@ struct HomeLocationSheet: View {
             List {
                 Section {
                     Button {
-                        Task { await useCurrentLocation() }
+                        locationTask = Task { await useCurrentLocation() }
                     } label: {
                         BusyRowLabel(isBusy: work == .currentLocation) {
                             Label("Use My Current Location", systemImage: "location.fill")
@@ -46,7 +61,7 @@ struct HomeLocationSheet: View {
                 } header: {
                     Text("I’m at home now")
                 } footer: {
-                    Text("\(Brand.name) reads your location once. Choose Allow Once if you prefer.")
+                    Text("\(Brand.name) reads your location once. You can also search or choose a point on the map.")
                 }
                 Section {
                     TextField("Address or ZIP code", text: $search.query)
@@ -82,13 +97,19 @@ struct HomeLocationSheet: View {
                     Text("Searches go to Apple to find matching places. Latitude and longitude are rounded to "
                         + "two decimals (about 1 km) and saved with your home, so everyone with access to it "
                         + "sees the same location. "
-                        + "The app sends the rounded coordinates to Open-Meteo for forecasts and weather history.")
+                        + "Grid Squirrel sends the rounded location to Open-Meteo for forecasts and weather history."
+                        + " If you use EV trip planning, Apple Maps helps plan routes from home.")
                 }
             }
             .navigationTitle("Home Location")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        locationTask?.cancel()
+                        dismiss()
+                    }
+                }
             }
             .navigationDestination(item: $mapStart) { start in
                 HomeLocationMapStep(start: start, isSaving: work == .saving) { location in
@@ -96,13 +117,16 @@ struct HomeLocationSheet: View {
                 }
             }
         }
+        .interactiveDismissDisabled(isWorking)
+        .onChange(of: isCurrent) { if !isCurrent { dismiss() } }
     }
 
     private func useCurrentLocation() async {
+        guard isCurrent, !isWorking else { return }
         work = .currentLocation
         defer { work = nil }
         let result = await coordinator.shareHomeLocation(
-            confirmedSiteID: coordinator.selectedSiteID, provider: DeviceHomeLocationProvider())
+            confirmedSiteID: siteID, provider: DeviceHomeLocationProvider())
         finish(result)
     }
 
@@ -117,10 +141,10 @@ struct HomeLocationSheet: View {
     }
 
     private func save(_ location: SolarHomeLocation) async {
-        guard !isWorking else { return }
+        guard isCurrent, !isWorking else { return }
         work = .saving
         defer { work = nil }
-        finish(await coordinator.saveHomeLocation(location, confirmedSiteID: coordinator.selectedSiteID))
+        finish(await coordinator.saveHomeLocation(location, confirmedSiteID: siteID))
     }
 
     private func finish(_ result: SolarLocationShareResult) {

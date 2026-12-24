@@ -48,6 +48,11 @@ extension PWUsageAPITests {
             recordedBody = try Self.bodyData(from: request)
             let json = """
             {
+              "jobs": [{
+                "id": "car-1", "name": "Car", "kind": "car", "energyKwh": 8, "durationHours": 1, "sortOrder": 0,
+                "carSettings": {"capacityKwh": 80, "initialStateOfCharge": 70,
+                                "targetStateOfCharge": 80, "chargingLevel": "level2"}
+              }],
               "forecast": {
                 "siteId": "site-1",
                 "timeZone": "UTC",
@@ -81,7 +86,8 @@ extension PWUsageAPITests {
         #expect(sent["action"] as? String == "confirm_charge")
         #expect(sent["vehicleJobId"] as? String == "car-1")
         #expect(sent["socPct"] as? Double == 72)
-        #expect(updated.hasCalendars)
+        #expect(updated.forecast.hasCalendars)
+        #expect(updated.jobs.first?.carSettings?.initialStateOfCharge == 70)
     }
 
     @Test("Excludes a trip via PATCH and decodes updated trips list")

@@ -1,3 +1,4 @@
+import { isSafeDeletionSelection } from '@/lib/account-deletion-request';
 import { NextRequest, NextResponse } from 'next/server';
 import { deleteAccount } from '@/lib/account-deletion-service';
 import { getCurrentUser } from '@/lib/auth-checks';
@@ -33,16 +34,15 @@ async function handleDELETE(request: NextRequest): Promise<NextResponse> {
     }
 
     const requested = (body as { deleteSiteIds?: unknown }).deleteSiteIds;
-    if (requested !== undefined
-        && !(Array.isArray(requested) && requested.every(id => typeof id === 'string'))) {
-        return jsonError('Invalid request body', 400);
+    if (!isSafeDeletionSelection(requested)) {
+        return jsonError('Reload this page to review deletion. Other members keep their homes and history.', 400);
     }
 
     let result;
     try {
-        result = await deleteAccount(user.id, (requested as string[] | undefined) ?? []);
+        result = await deleteAccount(user.id);
     } catch {
-        return jsonError('Could not delete your account. Your account was not changed. Try again.', 500);
+        return jsonError('We could not confirm whether your account was deleted. Check your account before trying again.', 500);
     }
 
     if (result.status === 'needs_reconnect') {
@@ -60,7 +60,9 @@ async function handleDELETE(request: NextRequest): Promise<NextResponse> {
         );
     }
 
-    const response = NextResponse.json({ ok: true }, { headers: NO_STORE });
+    const response = NextResponse.json({
+        ok: true, primary: 'removed', archive: result.sitesDeleted > 0 ? 'pending' : 'not_needed',
+    }, { headers: NO_STORE });
     response.cookies.set('site_auth', '', {
         httpOnly: true,
         secure: isSecureRequest(request),

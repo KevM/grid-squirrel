@@ -16,10 +16,13 @@ trap cleanup EXIT
 LC_ALL=C "$hold_pg_bin/pg_ctl" -D "$hold_socket/data" -l "$hold_socket/server.log" -o "-k $hold_socket -p 55440 -h ''" -w start >/dev/null
 hold_started=true
 export BATTERY_HOLD_TEST_SOCKET="$hold_socket"
-npm test -- --run src/lib/battery-hold-postgres.test.ts src/lib/battery-hold-activity-postgres.test.ts \
-  src/lib/battery-hold-activity-delivery-postgres.test.ts src/lib/battery-hold-cron-postgres.test.ts src/lib/battery-hold-activity-test-db.test.ts src/lib/account-deletion-postgres.test.ts \
+# The APNs timeout test measures monitor latency while delivery is blocked.
+# Keep unrelated migration and query load out of that timing window.
+npm test -- --run src/lib/battery-hold-activity-delivery-postgres.test.ts "$@"
+npm test -- --run src/lib/emergency-rehearsal-postgres.test.ts src/lib/battery-hold-postgres.test.ts src/lib/battery-hold-activity-postgres.test.ts \
+  scripts/credential-boundaries.test.ts src/lib/battery-hold-cron-postgres.test.ts src/lib/battery-hold-activity-test-db.test.ts src/lib/account-deletion-postgres.test.ts \
   src/lib/tariff-timeline-repo-postgres.test.ts src/lib/tariff-selection-audit-postgres.test.ts \
   src/lib/tesla-tariff-sync-repo-postgres.test.ts src/lib/tesla-tariff-sync-postgres.test.ts \
   src/lib/history-onboarding-postgres.test.ts src/lib/solar-forecast-postgres.test.ts \
   src/lib/smart-shift-jobs-postgres.test.ts src/lib/trmnl-installation-postgres.test.ts src/lib/session-revocation-postgres.test.ts \
-  src/lib/ev-calendar/ev-calendar-postgres.test.ts "$@"
+  src/lib/shared-home-postgres.test.ts src/lib/ev-calendar/ev-calendar-postgres.test.ts "$@"

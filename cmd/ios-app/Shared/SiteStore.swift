@@ -6,6 +6,7 @@ import WidgetKit
 /// App Group file persistence for `SiteStoreSnapshot`, shared by the iOS app and widgets.
 struct SiteStoreFile: Sendable {
     let fileURL: URL
+    var accessFile: OfflineAccessFile { OfflineAccessFile(url: fileURL.appendingPathExtension("access")) }
 
     static func persistent(apiOrigin: URL, fileManager: FileManager = .default) -> SiteStoreFile {
         let key = SHA256.hash(data: Data(apiOrigin.absoluteString.utf8))
@@ -50,6 +51,7 @@ struct SiteStoreFile: Sendable {
 final class SiteStore {
     private(set) var snapshot: SiteStoreSnapshot
     private let file: SiteStoreFile
+    var accessFile: OfflineAccessFile { file.accessFile }
     private let widgetStore: TodayEnergySnapshotStore?
     private var widgetSiteID: String?
     private var solarForecastBySite: [String: [SolarForecastInterval]] = [:]
@@ -87,6 +89,11 @@ final class SiteStore {
 
     func metadata(siteID: String) -> SiteStoreSnapshot.Metadata? {
         snapshot.entries[siteID]?.metadata
+    }
+
+    func latestSavedReading(siteID: String) -> Date? {
+        [today(siteID: siteID)?.savedAt, power(siteID: siteID)?.savedAt,
+         bill(siteID: siteID)?.savedAt].compactMap(\.self).max()
     }
 
     func today(siteID: String) -> SiteStoreSnapshot.TodayRecord? {
@@ -208,6 +215,11 @@ final class SiteStore {
         publishWidget()
     }
 
+    var hasSavedFiles: Bool {
+        [file.fileURL, accessFile.url, widgetStore?.fileURL, widgetStore?.refreshFileURL]
+            .compactMap(\.self).contains { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
     func persistSnapshot() {
         persist()
     }
@@ -215,8 +227,14 @@ final class SiteStore {
     func clear() {
         snapshot = SiteStoreSnapshot()
         solarForecastBySite = [:]
-        selectWidgetSite(nil)
+        widgetSiteID = nil
         file.clear()
+        // A separate widget refresh can survive a missing or unreadable selection file.
+        guard let widgetStore else { return }
+        widgetStore.clear()
+        lastPublishedAt = nil
+        reloadTimelines(TodayEnergySnapshot.widgetKind)
+        reloadTimelines(TodayEnergySnapshot.metricWidgetKind)
     }
 
     private func isAuthorizedSite(_ siteID: String) -> Bool {

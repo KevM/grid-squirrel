@@ -1,3 +1,4 @@
+import { PAUSED_SITE_IDS } from '../history-archive/paused-alias';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool } from '../db';
@@ -243,6 +244,11 @@ export async function createAuthCode(
     return { code, expiresAt };
 }
 
+function membershipLost(error: unknown): boolean {
+    return error instanceof Object && 'code' in error && error.code === '23503'
+        && 'constraint' in error && error.constraint === 'oauth_grant_membership';
+}
+
 export async function exchangeAuthCode(input: {
     code: string;
     clientId: string;
@@ -343,6 +349,7 @@ export async function exchangeAuthCode(input: {
         };
     } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
+        if (membershipLost(err)) return { ok: false, error: 'invalid_grant', errorDescription: 'Home membership changed' };
         throw err;
     } finally {
         client.release();
@@ -392,7 +399,11 @@ export async function rotateRefreshToken(input: {
         const grantRes = await client.query<GrantRow>(
             `SELECT id, user_id, client_id, resource, scopes, max_expires_at, revoked_at, session_version
              FROM "OAuthGrant"
-             WHERE id = $1`,
+             WHERE id = $1 AND EXISTS (
+                 SELECT 1 FROM "OAuthGrantSite" gs
+                 JOIN "SiteMember" m ON m.site_id = gs.site_id AND m.user_id = "OAuthGrant".user_id
+                 WHERE gs.grant_id = $1
+             )`,
             [rotated.grant_id],
         );
         const grant = grantRes.rows[0];
@@ -521,12 +532,12 @@ export async function authenticateGrantToken(
     const siteSql = siteMembershipEnabled()
         ? `SELECT gs.site_id
            FROM "OAuthGrantSite" gs
-           INNER JOIN "SiteMember" sm ON sm.site_id = gs.site_id AND sm.user_id = $2
-           WHERE gs.grant_id = $1`
+           INNER JOIN "SiteMember" sm ON sm.site_id = gs.site_id AND sm.user_id = $2 AND sm.access_suspended_at IS NULL
+           WHERE gs.grant_id = $1 AND gs.site_id NOT IN (${PAUSED_SITE_IDS})`
         : `SELECT gs.site_id
            FROM "OAuthGrantSite" gs
-           INNER JOIN "Site" s ON s.id = gs.site_id AND s.user_id = $2
-           WHERE gs.grant_id = $1`;
+           INNER JOIN "Site" s ON s.id = gs.site_id AND s.user_id = $2 AND NOT EXISTS (SELECT 1 FROM "SiteMember" blocked WHERE blocked.site_id = gs.site_id AND blocked.user_id = $2 AND blocked.access_suspended_at IS NOT NULL)
+           WHERE gs.grant_id = $1 AND gs.site_id NOT IN (${PAUSED_SITE_IDS})`;
 
     const siteRes = await pool.query<{ site_id: string }>(siteSql, [grant.grant_id, grant.user_id]);
     const authorizedSiteIds = siteRes.rows.map(r => r.site_id);
@@ -600,6 +611,7 @@ export const MAX_ACTIVE_INTEGRATION_TOKENS_PER_SITE = 5;
 
 export type CreateIntegrationTokenResult =
     | { status: 'created'; grant: UserOAuthGrantSummary; token: string }
+    | { status: 'forbidden' }
     | { status: 'session-ended' }
     | { status: 'limit' };
 
@@ -684,6 +696,7 @@ export async function createIntegrationToken(
         };
     } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
+        if (membershipLost(err)) return { status: 'forbidden' };
         throw err;
     } finally {
         client.release();

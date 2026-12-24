@@ -5,12 +5,19 @@ struct AccountSignInView: View {
     @StateObject private var model: EmailCodeModel
     @ObservedObject private var passkeys: PasskeyService
     let passkeysAvailable: Bool
+    let message: String?
     @Environment(\.demoMode) private var demoMode
 
-    init(model: @autoclosure @escaping () -> EmailCodeModel, passkeys: PasskeyService, passkeysAvailable: Bool) {
+    init(
+        model: @autoclosure @escaping () -> EmailCodeModel,
+        passkeys: PasskeyService,
+        passkeysAvailable: Bool,
+        message: String? = nil
+    ) {
         _model = StateObject(wrappedValue: model())
         self.passkeys = passkeys
         self.passkeysAvailable = passkeysAvailable
+        self.message = message
     }
 
     var body: some View {
@@ -26,12 +33,13 @@ struct AccountSignInView: View {
             AccountGateScaffold(
                 title: Brand.name,
                 subtitle: Brand.tagline,
-                onTryDemo: model.step == .enterEmail && !model.isWorking && !passkeys.isWorking ? demoMode?.start : nil
+                onTryDemo: model.step == .enterEmail && !model.isWorking && !passkeys.isWorking ? demoMode?.start : nil,
+                usesPadIllustration: true
             ) {
-                if let message = passkeys.message {
-                    Text(message)
+                if let displayedMessage = passkeys.message ?? (model.step == .enterEmail ? message : nil) {
+                    Text(displayedMessage)
                         .font(.footnote)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(passkeys.message != nil ? .red : .secondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }

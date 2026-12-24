@@ -8,7 +8,7 @@ const { verifyMock, currentUserMock, memberClientMock, parkMock, restoreMock, ge
 }));
 
 vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: verifyMock, getCurrentUser: currentUserMock }));
-vi.mock('@/lib/tesla-client-factory', () => ({ createTeslaClientForSiteMember: memberClientMock }));
+vi.mock('@/lib/tesla-client-factory', () => ({ createMemberCommandClient: memberClientMock }));
 vi.mock('@/lib/battery-hold-service', () => ({
   parkBattery: parkMock, restoreBattery: restoreMock, createSiteTeslaClient: createClientMock,
 }));
@@ -61,6 +61,16 @@ describe('battery-hold route', () => {
     expect(res.status).toBe(403);
   });
 
+  it('reports a temporary pause for starts and still handles manual restore', async () => {
+    parkMock.mockResolvedValue({ status: 'starts_paused' });
+    const res = await POST(req({ action: 'park' }), ctx);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'battery_saver_starts_paused' });
+    restoreMock.mockResolvedValue({ status: 'ok' });
+    expect((await POST(req({ action: 'restore' }), ctx)).status).toBe(200);
+    expect(restoreMock).toHaveBeenCalledOnce();
+  });
+
   it('POST park returns 200 ok', async () => {
     parkMock.mockResolvedValue({ status: 'ok', hold: { id: 2 } });
     const res = await POST(req({ action: 'park' }) as never, ctx as never);
@@ -102,6 +112,28 @@ describe('battery-hold route', () => {
     expect(await res.json()).toEqual({ error: 'needs_choice', options: [80, 100] });
   });
 
+  it('lets an authorized manual restore use the claimed hold without a general connection', async () => {
+    createClientMock.mockResolvedValue(null);
+    restoreMock.mockResolvedValue({ status: 'ok' });
+    const response = await POST(req({ action: 'restore' }) as never, ctx as never);
+    expect(response.status).toBe(200);
+    expect(restoreMock.mock.calls.length).toBe(1);
+  });
+
+  it('binds a manual restore to the confirmed hold and reports replacement', async () => {
+    restoreMock.mockResolvedValue({ status: 'no_active_hold' });
+    const response = await POST(req({ action: 'restore', expectedHoldId: 42 }), ctx);
+    expect(restoreMock).toHaveBeenCalledWith(expect.objectContaining({ expectedHoldId: 42 }));
+    expect(response.status).toBe(409);
+  });
+
+  it.each([null, 0, -1, 1.5, '42', Number.MAX_SAFE_INTEGER + 1])(
+    'rejects invalid restore identity %j without falling back to the current hold', async expectedHoldId => {
+      expect((await POST(req({ action: 'restore', expectedHoldId }), ctx)).status).toBe(400);
+      expect(restoreMock).not.toHaveBeenCalled();
+    },
+  );
+
   it('POST restore reserve_changed maps to 200 with current', async () => {
     restoreMock.mockResolvedValue({ status: 'reserve_changed', current: 50 });
     const res = await POST(req({ action: 'restore' }) as never, ctx as never);
@@ -123,10 +155,19 @@ describe('battery-hold route', () => {
     expect(await res.json()).toEqual({ error: 'needs_reauth' });
   });
 
-  it('POST 409 when no client (no tokens)', async () => {
-    createClientMock.mockResolvedValue(null);
-    const res = await POST(req({ action: 'park' }) as never, ctx as never);
-    expect(res.status).toBe(409);
+  it('requires an identified actor before resolving command authority', async () => {
+    currentUserMock.mockResolvedValue(null);
+    expect((await POST(req({ action: 'park' }), ctx)).status).toBe(403);
+    expect(memberClientMock).not.toHaveBeenCalled();
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
+  it('never borrows a connection for a start, even before shared-site rollout', async () => {
+    memberClientMock.mockResolvedValue(null);
+    expect((await POST(req({ action: 'park' }), ctx)).status).toBe(409);
+    expect(memberClientMock).toHaveBeenCalledWith('site-1', 'invited');
+    expect(createClientMock).not.toHaveBeenCalled();
+    expect(parkMock).not.toHaveBeenCalled();
   });
 
   it('POST 400 on unknown action', async () => {

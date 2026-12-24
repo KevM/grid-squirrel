@@ -35,7 +35,7 @@ extension DashboardCoordinator {
         _ = await evRefresh
     }
 
-    private func loadSolarPlanningDetail(manual: Bool) async {
+    func loadSolarPlanningDetail(manual: Bool) async {
         let operation = beginForecastOperation()
         forecastOperationPending = true
         defer {

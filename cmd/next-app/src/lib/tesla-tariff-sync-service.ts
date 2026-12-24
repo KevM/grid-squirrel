@@ -1,3 +1,4 @@
+import { isPaused } from './emergency-controls';
 import { createHash } from 'crypto';
 import type { PoolClient } from 'pg';
 import { pool as defaultPool } from './db';
@@ -14,7 +15,7 @@ import {
 } from './tariff-timeline-repo';
 import { TeslaTariffSyncRepo, type TeslaSyncFinalStatus } from './tesla-tariff-sync-repo';
 import { isTeslaConnectionRequired } from './tesla-refresh-outcome';
-import { createTeslaClientForSiteMember } from './tesla-client-factory';
+import { createMemberCommandClient } from './tesla-client-factory';
 import { ioDelay, withIoDeadline } from './io-deadline';
 import {
   isTeslaAuthError,
@@ -133,7 +134,7 @@ interface ResolvedDeps {
 function resolveDeps(deps: TeslaTariffSyncDeps = {}): ResolvedDeps {
   return {
     // A rate limit surfaces as an error (a failed sync before the write) instead of waiting out Tesla's retry-after.
-    clientFor: deps.clientFor ?? ((siteId, userId) => createTeslaClientForSiteMember(siteId, userId, { rateLimit: 'surface' })),
+    clientFor: deps.clientFor ?? ((siteId, userId) => createMemberCommandClient(siteId, userId, { rateLimit: 'surface' })),
     repo: deps.repo ?? new TariffTimelineRepo(),
     syncRepo: deps.syncRepo ?? new TeslaTariffSyncRepo(),
     connect: deps.connect ?? (() => defaultPool.connect()),
@@ -459,6 +460,8 @@ export async function commitTeslaSync(
   deps?: TeslaTariffSyncDeps
 ): Promise<TeslaSyncResult> {
   const d = resolveDeps(deps);
+  const paused = { outcome: 'unavailable', message: 'Sync to Tesla is paused. Your saved rate plan is still available.' } as const;
+  if (await isPaused('tariff_paused')) return paused;
   const startedAtMs = d.now().getTime();
   const client = await d.clientFor(siteId, userId);
   if (!client) return { outcome: 'needs_reauth', message: UNAVAILABLE_COPY.needs_reauth };
@@ -489,6 +492,10 @@ export async function commitTeslaSync(
   if ('stop' in locked) return locked.stop;
   const { attemptId } = locked;
 
+  if (await isPaused('tariff_paused')) {
+    await recordAttempt(d, attemptId, 'not_allowed', { error: paused.message });
+    return paused;
+  }
   const writeStartedAtMs = d.now().getTime();
   let written: Awaited<ReturnType<TeslaClient['setTimeOfUseSettings']>> | undefined;
   try {

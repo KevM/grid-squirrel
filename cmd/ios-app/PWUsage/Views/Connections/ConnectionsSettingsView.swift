@@ -37,6 +37,11 @@ struct ConnectionsSettingsView: View {
                     Text(message).foregroundStyle(.red)
                 }
             }
+            if !model.shared.isEmpty {
+                Section("Connected by other members") {
+                    ForEach(model.shared, id: \.self) { Text($0) }
+                }
+            }
             aiAssistantsSection
             tokensSection
             faqSection
@@ -45,7 +50,7 @@ struct ConnectionsSettingsView: View {
         .navigationTitle(ConnectionsPresentation.title)
         .inlineNavigationTitle()
         .task { await model.load() }
-        .refreshable { await model.load() }
+        .homeRefreshable { await model.load() }
     }
 
     private var aiAssistantsSection: some View {

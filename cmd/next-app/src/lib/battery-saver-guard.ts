@@ -11,7 +11,7 @@ export const OTHER_USABLE_MEMBER_EXISTS = `
     EXISTS (
         SELECT 1 FROM "SiteMember" m
         JOIN "User" u ON u.id = m.user_id
-        WHERE m.site_id = s.id AND m.user_id <> $1
+        WHERE m.site_id = s.id AND m.user_id <> $1 AND m.access_suspended_at IS NULL
           AND u.is_active = true AND NULLIF(u.refresh_token, '') IS NOT NULL
           AND u.auth_status IS DISTINCT FROM 'revoked'
           AND u.tesla_refresh_state IS DISTINCT FROM 'uncertain'
@@ -86,5 +86,5 @@ export async function lockBatterySaverSites(
         if (activeHolds.rows.length > 0) throw new ActiveBatterySaverError();
     }
 
-    return { allSiteIds, forcedDelete };
+    return { allSiteIds, forcedDelete, sitesNeedingRestore };
 }

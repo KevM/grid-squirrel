@@ -13,7 +13,9 @@ struct BatteryHoldControlProvider: AppIntentControlValueProvider {
         configuration.site ?? BatteryHoldControlSite(id: "", name: "Choose a site")
     }
     func currentValue(configuration: BatteryHoldControlConfiguration) async throws -> BatteryHoldControlSite {
-        previewValue(configuration: configuration)
+        guard let site = configuration.site else { return previewValue(configuration: configuration) }
+        return BatteryHoldControlSiteStore.authorizedSites().first { $0.id == site.id }
+            ?? BatteryHoldControlSite(id: site.id, name: "Saved site")
     }
 }
 

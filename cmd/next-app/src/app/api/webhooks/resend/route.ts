@@ -17,7 +17,7 @@ function getVerifier(): Resend {
 }
 
 /** Resend delivery events are a few KB; anything far bigger is not one. */
-export const MAX_WEBHOOK_BYTES = 64 * 1024;
+const MAX_WEBHOOK_BYTES = 64 * 1024;
 
 /** Svix's own replay window. */
 const TIMESTAMP_TOLERANCE_SECONDS = 5 * 60;

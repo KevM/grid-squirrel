@@ -126,6 +126,8 @@ async function handleGET(request: NextRequest) {
     ...(mobileConnectTicket ? { connectTicket: mobileConnectTicket } : {}),
     ...(isMobileLogin && mobileChallenge && mobileState ? {
       mobileAttemptId: crypto.randomUUID(), mobileChallenge, mobileState,
+      // Older iOS clients reject unknown callback parameters.
+      ...(searchParams.get('archive_notice') === '1' ? { archiveNotice: true } : {}),
     } : {}),
   };
   const cookieName = loginAttemptCookieName(state);

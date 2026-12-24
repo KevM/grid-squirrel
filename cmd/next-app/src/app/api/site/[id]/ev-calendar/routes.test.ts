@@ -51,7 +51,9 @@ const {
     jobsListOrSeedMock: vi.fn(),
 }));
 
+vi.mock('@/lib/shared-home', () => ({ sharedHome: async () => ({ members: [], trips: [], integrations: [] }) }));
 vi.mock('@/lib/auth-checks', () => ({
+    getAuthorizedSiteIds: async () => await verifySiteAccessMock() ? ['s1'] : [],
     verifySiteAccess: verifySiteAccessMock,
     getCurrentUser: getCurrentUserMock,
 }));
@@ -160,6 +162,34 @@ describe('ev-calendar site API routes', () => {
         getForecastMock.mockResolvedValue({ siteId: 's1', hasCalendars: true, vehicles: [], billSummary: { hasPlannedCharges: false } });
     });
 
+    it('finishes syncing a wider distance limit before returning the refreshed subscription', async () => {
+        const updated = { id: 'sub1', siteId: 's1', maxRoundTripMiles: 350 };
+        updateSubscriptionMock.mockResolvedValueOnce(updated);
+        let synced = false;
+        syncSiteCalendarsMock.mockImplementationOnce(async () => {
+            await Promise.resolve();
+            synced = true;
+            return { status: 'ok', subscriptions: [] };
+        });
+        listSubscriptionsMock.mockImplementationOnce(async () => [
+            { ...updated, lastStatus: synced ? 'ok' : 'pending' },
+        ]);
+
+        const response = await PATCH_SUB(new NextRequest('https://example.test/api/site/s1/ev-calendar/subscriptions/sub1', {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ maxRoundTripMiles: 350 }),
+        }), { params: Promise.resolve({ id: 's1', subscriptionId: 'sub1' }) });
+
+        expect(response.status).toBe(200);
+        expect(updateSubscriptionMock.mock.calls[0]?.[2]?.maxRoundTripMiles).toBe(350);
+        expect(syncSiteCalendarsMock).toHaveBeenCalledTimes(1);
+        expect(syncSiteCalendarsMock.mock.calls[0]?.[2]?.force).toBe(true);
+        expect(updateSubscriptionMock.mock.invocationCallOrder[0]).toBeLessThan(syncSiteCalendarsMock.mock.invocationCallOrder[0]);
+        const result = await response.json();
+        expect(result.subscription.lastStatus).toBe('ok');
+    });
+
     it('enforces auth and cross-origin protections', async () => {
         verifySiteAccessMock.mockResolvedValue(false);
         const unauth = await GET_SUBS(new NextRequest('https://example.test/api/site/s1/ev-calendar/subscriptions'), {
@@ -193,7 +223,7 @@ describe('ev-calendar site API routes', () => {
         const postBody = await postRes.json();
         expect(postBody.subscription.urlHost).toBe('calendar.example.com');
         expect(JSON.stringify(postBody)).not.toContain('secret-token');
-        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('s1', undefined, { force: true });
+        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('s1', expect.objectContaining({ repo: expect.anything() }), { force: true });
 
         updateSubscriptionMock.mockResolvedValue({
             id: 'sub1', siteId: 's1', label: 'Work', urlHost: 'calendar.example.com',
@@ -308,7 +338,7 @@ describe('ev-calendar site API routes', () => {
             params: Promise.resolve({ id: 's1' }),
         });
         expect(stopsRes.status).toBe(200);
-        expect(getTransientMapStopsMock).toHaveBeenCalledWith('s1', '2026-12-08');
+        expect(getTransientMapStopsMock).toHaveBeenCalledWith('s1', '2026-12-08', expect.objectContaining({ repo: expect.anything() }));
     });
 
     it('revalidates detected-charge confirmations server-side so stale client estimates cannot overwrite driving', async () => {
@@ -388,6 +418,15 @@ describe('ev-calendar site API routes', () => {
         expect(fastRes.status).toBe(200);
         expect(syncSiteCalendarsMock).not.toHaveBeenCalled();
 
+        listTripForecastsMock.mockResolvedValue([{ ...standaloneTrip, excluded: true }]);
+        const restored = await PATCH_TRIP(new NextRequest('https://example.test/api/site/s1/ev-calendar/trips/42', {
+            method: 'PATCH', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ excluded: false }),
+        }), { params: Promise.resolve({ id: 's1', tripId: '42' }) });
+        expect(restored.status).toBe(200);
+        expect(syncSiteCalendarsMock).toHaveBeenCalledTimes(1);
+        syncSiteCalendarsMock.mockClear();
+
         listTripForecastsMock.mockResolvedValue([{ ...standaloneTrip, chainedFromPrevious: true }]);
         const chainedRes = await PATCH_TRIP(new NextRequest('https://example.test/api/site/s1/ev-calendar/trips/42', {
             method: 'PATCH',
@@ -395,6 +434,6 @@ describe('ev-calendar site API routes', () => {
             body: JSON.stringify({ excluded: true }),
         }), { params: Promise.resolve({ id: 's1', tripId: '42' }) });
         expect(chainedRes.status).toBe(200);
-        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('s1', undefined, { force: true });
+        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('s1', expect.objectContaining({ repo: expect.anything() }), { force: true });
     });
 });

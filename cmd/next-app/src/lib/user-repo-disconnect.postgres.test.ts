@@ -27,7 +27,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('disconnect Tesla agai
         )`);
         await pool.query(`
             CREATE TEMP TABLE "Site" (id text, user_id text, tesla_hardware_id text);
-            CREATE TEMP TABLE "SiteMember" (site_id text, user_id text, commands_denied_at timestamptz);
+            CREATE TEMP TABLE "SiteMember" (site_id text, user_id text, commands_denied_at timestamptz, access_suspended_at timestamptz);
             CREATE TEMP TABLE "BatteryHold" (site_id text, status text);
             CREATE TEMP TABLE "BatteryHoldStartClaim" (claim_key text, expires_at timestamptz);
         `);
@@ -79,7 +79,9 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('disconnect Tesla agai
             INSERT INTO "BatteryHold" VALUES ('home', 'active');
         `);
         expect(await repo.disconnectTesla('user-1')).toBe('battery_saver_active');
-        await pool.query(`UPDATE "SiteMember" SET commands_denied_at = null`);
+        await pool.query(`UPDATE "SiteMember" SET commands_denied_at = null, access_suspended_at=now()`);
+        expect(await repo.disconnectTesla('user-1')).toBe('battery_saver_active');
+        await pool.query(`UPDATE "SiteMember" SET access_suspended_at=NULL`);
         expect(await repo.disconnectTesla('user-1')).toBe('disconnected');
         expect(await repo.disconnectTesla('user-2')).toBe('battery_saver_active');
     });

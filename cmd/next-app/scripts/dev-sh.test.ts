@@ -64,6 +64,13 @@ cat > /dev/null
 [ ! -f "$HOME/xcode-refuses" ]
 `, true);
         await devices(['Test Phone', 'iPhone'], ['Test Pad', 'iPad'], ['Sim Phone', 'iPhone', 'simulated']);
+        await put(path.join(root, 'bin/curl'), `#!/bin/sh
+case "$*" in
+    *http://127.0.0.1:19190/pwusage-history-local)
+        if [ -f "$HOME/archive-down" ]; then echo 503; else echo 200; fi ;;
+    *) exit 1 ;;
+esac
+`, true);
         await put(path.join(root, 'bin/docker'), `#!/bin/sh
 echo "docker $*" >> "$LOG"
 case "$*" in
@@ -102,6 +109,17 @@ echo '    PWUSAGE_DEBUG_API_ORIGIN = "https://pwusagebeta.fm.rodeo";' > "$(dirna
 
         expect(await read(path.join(home, 'server'))).toBe('postgresql://postgres:x@127.0.0.1:54322/postgres dev -p 5173');
         expect(await read(path.join(root, 'log'))).toContain('tailscale serve --bg --yes 5173');
+    });
+
+    it('refuses to serve when the local archive bucket stays unavailable', async () => {
+        await put(path.join(root, 'archive-down'), '');
+        await put(path.join(root, 'bin/sleep'), '#!/bin/sh\nexit 0\n', true);
+        const refused = await sandbox().then(() => false, error =>
+            String(error.stderr).includes('local S3Mock did not become ready'));
+        expect(refused).toBe(true);
+        const log = await read(path.join(root, 'log'));
+        expect(log.includes('up -d s3mock')).toBe(true);
+        expect(log.includes('tailscale serve')).toBe(false);
     });
 
     const project = () => read(path.join(repo, 'cmd/ios-app/PWUsage.xcodeproj/project.pbxproj'));

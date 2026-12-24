@@ -19,8 +19,29 @@ region; a dataset in another edge region needs matching SDK edge configuration.
 
 ## Coverage
 
+- `/api/trmnl/manage` (POST): check `request.completed` for status and duration.
+  Match `requestId` to `trmnl.manage.save-rejected` for the internal `reason`.
+  A 403 with `uuid-not-linked` can mean a stale tab after reinstall. Ask the
+  installer to open Configure on the current plugin. For `different-installer`,
+  `home-access-denied` or `target-home-access-denied`, check the signed-in account
+  and access to the original and selected homes. `cross-origin` means the origin
+  check failed. A 404 with `installation-changed` means the guarded update
+  matched no row. A 401 with `sign-in-required` needs a fresh sign-in.
+  The event omits plugin and home IDs, credentials and submitted settings.
 - `/api/trmnl/markup` (GET and POST): request outcome/duration, reauthentication
   screens, inline live-refresh failures, background refresh exceptions.
+  `trmnl.markup.unauthorized` includes polls before linking and invalid
+  credentials. Both return the setup QR. An uninstall 200 acknowledges receipt
+  only. `trmnl.uninstall.not-matched` means no matching row was deleted,
+  including retries. For `trmnl.credential.unreadable` or
+  `trmnl.webhook.credential-unreadable`, check the deployed encryption key
+  configuration without logging tokens or UUIDs.
+  Check `trmnl.markup.carousel-failed` if devices stop rotating. Setup and markup
+  failures use fixed event names without device IDs or upstream error text.
+  Check runtime logs for `trmnl.setup.failed` or `trmnl.setup.plugin-conflict`.
+  For a 409, check whether the plugin ID is already linked or reserved by a different
+  setup. `trmnl.webhook.ambiguous` means multiple pending rows matched. Never
+  select an installer by timestamp.
 - `/api/site/[id]/power` and `/api/site/[id]/days/today/refresh`: request outcome/duration, today's
   refresh outcome (`mobile.history.checked`) and Tesla refresh events.
 - `/api/site/[id]/activity` (POST): request outcome/duration only (no success event). The
@@ -54,7 +75,10 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   `vercel --scope <team> logs --project <project> --environment preview -j`.
 - `trmnl.markup.email-paused` (`installation`): once per device poll answered with the "Confirm your email" QR
   screen because the installing account has no confirmed email.
-- All `/api/cron/*` routes: request outcomes, job summaries and failures.
+- All `/api/cron/*` routes: request outcomes, job summaries and failures. Rejected auth checks emit
+  `cron.unauthorized` (`warn`, in `data`: `hasAuthHeader`, `hasBearerScheme`, `cronAuthConfigured`,
+  plus optional `userAgent`, `country`, `region` and HMAC-hashed `sourceIpHash` — never raw IPs or
+  the `Authorization` header value).
 - Email (`docs/operations/email.md`): `email.send.*` (Resend accepted, suppressed, quota exceeded,
   failed, unconfigured), `email.delivery.*` (delivered, delayed, bounced, complained, failed,
   suppressed, from the verified `/api/webhooks/resend` webhook) and `email.webhook.*` (rejected,
@@ -74,7 +98,7 @@ region; a dataset in another edge region needs matching SDK edge configuration.
   The passkey stays registered if the `passkey_added` email fails.
   Invalid, expired or reused challenges emit `auth.passkey.challenge-rejected` (`stage`) at info level
   and do not trigger the failure monitor. `auth_rate_limit.error` indicates a counter read failure. Fields are enums and the hashed `account` fingerprint; never an address, IP, code,
-  token or credential id. All live in the `data` map except top-level `event`.
+  token or credential id. `event`, `method`, `outcome` and `reason` are top-level. See the field list below for other exceptions.
 - Mobile connect tickets (`/api/mobile/connect-ticket`, `Authentication.md` "Emailed sign-in and passkeys"):
   `accounts.mobile-connect-ticket.issued` (`account` fingerprint; the signed-in iOS app asks for a ticket to open
   the Tesla login sheet), `accounts.mobile-connect-ticket.redeemed` (`account`) and
@@ -270,14 +294,33 @@ For costly polls, filter for `integration.billing.refresh` and group by
 `status` and `siteId`. The event reports the age of the prior stored sample
 in `['data']['ageMs']`. Use `requestId` to correlate it with the request completion.
 
-After measuring normal volume, configure Axiom monitors for an unusual increase
-in confirmed reconnect-required transitions, unknown refresh outcomes, guarded-save
-failures, failed cron requests and TRMNL errors. Monitor rules and
-notification destinations are account configuration, not installed by this code.
+### Axiom Personal monitor budget
 
-Tesla app monitors (configured in Axiom 2026-12-14; production dataset; with the email monitors below, 8 in all):
+All three slots are in use. Edit a matching group when adding a rule. The APL files
+below reflect the 2026-12-18 configuration including the [Battery Saver rule](#battery-saver-restoration-watchdog). Deploying the app does not update Axiom.
+Each threshold monitor sends email when `breached >= 1` grouped by `rule` after one check.
+Each union branch keeps its own lookback and threshold. The outer range must cover the longest branch.
 
-| Monitor | APL condition | Why |
+| Monitor and saved query | Interval | Range | Coverage |
+| --- | --- | --- | --- |
+| [Service failures](service-failures.apl) | 5 min | 45 min | Bill shadow, cron failures, email sends, quota and webhook, TRMNL, Tesla revocations, lease, persistence and sign-in configuration |
+| [Auth and account health](auth-and-account-health.apl) | 15 min | 2 h | Auth abuse, application health, account changes, connect tickets, carry-over, passkeys, code guessing, email delivery, Tesla disconnect and refresh by app |
+| [Cron heartbeat and daily email cap](heartbeat-and-email-cap.apl) | 60 min | 26 h | Missing scheduled jobs and daily sends |
+
+**Pending verification and activation.** Deploying the app does not update Axiom. Apply the
+reviewed query to the existing Service failures monitor after verification.
+Test blocked, overdue, check-failed and verified-late archive events individually.
+Expect zero breaches without matching events and one per simulated production failure.
+An interrupted deletion may emit no event. Continue reviewing outstanding erasure records
+by escalation deadline even when the monitor is quiet.
+
+Verify both normal and simulated failure results in Explore before saving a change.
+Keep the email notifier and monitor IDs so the Production Health dashboard stays connected.
+Check query compute after edits. The Personal plan includes 10 GB-hours per month.
+
+Tesla app rules
+
+| Rule | APL condition | Why |
 | --- | --- | --- |
 | Tesla sign-in misconfigured | any `event == "tesla.sign-in.misconfigured"` in 5 min | every sign-in is failing: a missing or wrong `TESLA_CONSENT_APP` / client id / secret |
 | Tesla refresh failures by app | `tesla.refresh.failed` where `outcome in ("configuration_rejected", "not_dispatched")`, `summarize count() by teslaApp`, alert on any in 1 h | one app's credentials are wrong (for example `TESLA_GRIDSQUIRREL_SECRET`), which otherwise looks like a general refresh problem |
@@ -295,10 +338,9 @@ SELECT connection_client, count(*) AS accounts,
 FROM "User" GROUP BY connection_client ORDER BY connection_client;
 ```
 
-Email monitors (configured in Axiom 2026-12-14; each is an Axiom monitor on the
-production dataset with `environment == 'production'`):
+Email rules
 
-| Monitor | Condition | Why |
+| Rule | Condition | Why |
 | --- | --- | --- |
 | Email send failures | any `email.send.failed` or `email.send.unconfigured` in 15 min | key, domain or Resend outage |
 | Email quota | any `email.send.quota-exceeded` | sign-in codes have stopped |
@@ -309,15 +351,12 @@ production dataset with `environment == 'production'`):
 
 Email event fields (`category`, `resendId`, `bounceType`, `bounceSubType`) live in the `data` map, so query them as `['data']['resendId']`, `['data']['bounceType']` and so on. None is a top-level column, because no monitor filters on them as one. The conditions above use the short names.
 
-Account monitors (configured in Axiom 2026-12-16, ahead of launch; same dataset and
-`environment == 'production'` filter; each runs every 15 min over 1 h). Production logs these events
-only once `ACCOUNTS_SIGN_IN` is on there, and Preview (beta) logs do not reach Axiom, so they are
-silent until launch. `reason` and `outcome` are top-level fields; `stage` is in the `data` map:
+Account rules run every 15 minutes over one hour. Email and passkey sign-in events require `ACCOUNTS_SIGN_IN`. Other production signals work before launch. Preview logs stay out of Axiom. `reason` and `outcome` are top-level fields; `stage` is in the `data` map:
 
-| Monitor | Condition | Why |
+| Rule | Condition | Why |
 | --- | --- | --- |
 | Sign-in code guessing | `auth.email.verify-failed` with `reason == 'too_many_attempts'`, 10 or more in 1 h | someone is exhausting codes on live challenges |
-| Sign-in emails rate-limited | `auth.email.requested` with `outcome == 'rate_limited'`, 20 or more in 1 h | send abuse or a client retry loop |
+| Auth abuse and production health | Any [signal below](#auth-abuse-and-production-health) | Check the signal group in the alert |
 | Passkey failures | `auth.passkey.failed`, 10 or more in 1 h, `summarize count() by ['data']['stage']` | a broken ceremony, wrong `WEBAUTHN_RP_ID`, or probing |
 | Tesla disconnect failures | `account.tesla.disconnect` with `outcome == 'failed'`, any in 1 h | see [Tesla disconnect](#tesla-disconnect) |
 | Account fold failures | any `accounts.fold.failed` in 1 h | a Tesla login could not be folded into an email account; check `['data']['stage']` |
@@ -331,8 +370,6 @@ The fifth wrong code emits `too_many_attempts` immediately. Further tries agains
 also count toward the event threshold. Malformed addresses are rejected before
 sending. Investigate provider `validation_error` responses too, since they can reflect sender configuration.
 
-The rate-limit monitor counts only `auth.email.requested` events. It excludes code verification and passkey limits.
-
 Operator first check for any of these: group the same event by `reason` (or `outcome`
 for `auth.email.requested`) over the window. A spike in `unknown_credential` can indicate probing or deleted passkeys.
 For `verification` failures, check the RP ID and origin. `quota_exceeded` is the Resend cap
@@ -343,10 +380,56 @@ If a new account gets `auth.session.rejected` with reason `revoked-session` imme
 A second boundary between the two readings can put the session origin before account creation.
 Keep the creation check in place to reject old sessions after account deletion and recreation.
 
-The near-cap monitor counts only production sends that reach Axiom. Resend's 100/day cap is per Resend account and also counts beta (Preview) and script sends, which do not reach Axiom. Treat 80 as an early warning, not an exact count.
+The near-cap rule counts only production sends that reach Axiom. Resend's 100/day cap is per Resend account and also counts beta (Preview) and script sends, which do not reach Axiom. Treat 80 as an early warning, not an exact count.
 
-Cron coverage today: **pwusage - Cron job failures** alerts on any failed cron
-request, 5xx or 401 (a `CRON_SECRET` mismatch). **pwusage - Cron heartbeat
+### Auth abuse and production health
+
+The **Security & Authentication** dashboard shows independent event totals. Page renders include
+returning visitors. Delivery callbacks can arrive late or lack a category. Use a full UTC day
+for the daily cap panel and check Resend for remaining quota. Use a short range for investigations.
+
+The Auth and account health monitor evaluates this rule every 15 minutes over one hour. The alert names all matching signals.
+The 20-minute windows overlap to catch bursts across checks. Auth covers instrumented auth,
+account, OAuth and mobile connect ticket routes.
+
+| Signal | Trigger | First check |
+| --- | --- | --- |
+| `counter-failure` | Any `auth_rate_limit.error` in 1 h | Check the migration immediately for `bypassed` (missing table, requests allowed). For `unavailable`, check database health and 503s. |
+| `telemetry-silent` | Zero production events in 1 h | Compare uptime runs with runtime export warnings, Axiom usage and ingestion. Query exhaustion can also stop the monitor itself. |
+| `email-limits` | 20 rate-limited email requests in 1 h | Compare address and IP buckets. |
+| `auth-errors`, `app-errors` | 3 auth or 5 total failures in 20 min | Group 5xx and thrown route/page failures by deployment and route. Check database and provider status. |
+| `auth-volume`, `429s`, `rejections` | 100 completed auth requests, 10 auth 429s or 20 auth 400/403/404 responses in 20 min | Check retries, route, feature flags and distinct sources. A signed-out status 401 is expected. |
+| `invalid-grants`, `mail-burst` | 10 invalid OAuth grants or 20 sent challenge emails in 20 min | Look for integration retry loops or many targets and check the mail cap. |
+| `no-verifications` | 10 sign-in emails sent 15–45 min ago and no sign-in verification in 45 min | Check delivery callbacks and failed proofs. This aggregate can miss partial outages. |
+| `slow-auth` | Over 5% of at least 20 auth responses exceed 5 seconds in 20 min | Compare route p95 and deployment, then check database latency. |
+
+Auth events use the existing `data` map. `sourceIpHash` and `subjectHash` are separate daily
+HMACs with AUTH_SECRET, truncated to 96 bits and rotated at UTC midnight. Missing key or IP
+omits the corresponding fingerprint. The subject is the normalized address once that bucket
+is checked. `country` accepts a two-letter edge hint. `limit` identifies the refused bucket.
+Treat these as pseudonymous hints. Shared networks and retries can resemble attacks.
+Keep fingerprints out of public issues. No additional per-request events or database writes.
+Export volume still scales with requests. Check usage before increasing frequency or retention.
+
+**Independent uptime checks.** UptimeRobot Free checks two public URLs every five minutes.
+The website check expects `<title>Grid Squirrel` at `https://pwusage.fm.rodeo/`.
+The database health check expects `"status":"ok"` at `https://pwusage.fm.rodeo/api/health`.
+Both send outage and recovery alerts to the account email and the Grid Squirrel uptime Discord integration. Check the incident details
+and compare with Axiom failures by route and deployment. Keep UptimeRobot credentials
+out of the repository and workflow. Update both URLs and the workflow origin at the domain move.
+
+Run **Production uptime** manually in GitHub Actions for a second check with one retry.
+It also verifies the signed-out 401 and checks the sign-in heading when the status
+header advertises accounts. Once sign-in is enabled, add a UptimeRobot keyword check
+for the sign-in page and verify a controlled sign-in reaches the dashboard.
+Never generate production abuse to test thresholds.
+
+For a dry run, copy the monitor query into Explore and override fields before aggregation
+with synthetic values. Verify the matching signal and the clean baseline without ingesting fixtures.
+
+
+Cron coverage today: **Cron job failures** alerts on any failed cron
+request, 5xx or 401 (a `CRON_SECRET` mismatch). **Cron heartbeat
 missing** alerts when `heal-gaps` (5 h), `archive-history` (26 h) or `check-users`
 (26 h) has not completed a request. `heal-gaps` and `check-users` run on every tick;
 `archive-history` runs at least once a day (its gate waits 23 hours after a pass with
@@ -361,7 +444,7 @@ For generation correlation, unique-account queries, safe cutover, and rollback, 
 
 ### Tesla disconnect
 
-The **Tesla disconnect failures** monitor (configured 2026-12-16) alerts on any
+The **Tesla disconnect failures** rule alerts on any
 `account.tesla.disconnect` with top-level `outcome == "failed"` in one hour. A `battery_saver_active` outcome means the
 server kept the credentials so Battery Saver can restore the reserve. Both `disconnected`
 and `already_disconnected` mean the browser can show success.
@@ -375,3 +458,46 @@ GitHub Actions log with `segmentSize` and `plannedRemovals`. This event stays in
 with status 1 before any writes if the segment has more than 10 contacts and over half would be deleted.
 Check the segment ID and compare the number of active, confirmed accounts in production with the segment
 size before running the workflow again.
+
+## Emergency controls
+
+The [operator guide](incident-response.md#emergency-controls) lists the switches. Check `emergency.changed` for admin updates with actor fingerprint, control and paused state under data. Compare with the database audit, which also includes direct SQL. A rejected stale update returns 409. Check `emergency.blocked` for a deliberate pause and `emergency.read-failed` for an unavailable setting. Both include the control name. For Battery Saver starts see the separate event below.
+
+Active in **Service failures** since 2026-12-19 UTC, within the three-monitor limit. The [control read failure rule](service-failures.apl) cleared on baseline data and breached on a query-only synthetic failure. Alert on any production `emergency.read-failed` in ten minutes. First check migration status, the singleton and database connectivity. Verify recovery with a fresh request. Expected integration 503s during a pause may appear in service error counts.
+
+## Battery Saver start pause
+
+Filter on `event == "battery-hold.start-blocked"`. The warning's `['data']['stage']` is `entry` before claiming or `dispatch` when the final lease renewal failed and the pause was observed. No Tesla write is initiated by either rejection. Check the [switch and outstanding claims](../battery-hold-monitor-operations.md#pause-new-battery-saver-starts) first. An unavailable database may produce a request failure instead.
+
+Proposed alert, pending setup: notify operations on the first blocked start in a 5-minute window outside a planned pause. See the [independent restoration check](#battery-saver-restoration-watchdog) for existing holds.
+
+## Battery Saver restoration watchdog
+
+**Active since 2026-12-18.** After [PR #660](https://github.com/KevM/pwusage/pull/660) deployed, production emitted clean samples five minutes apart. The watchdog branch in [service-failures.apl](service-failures.apl) runs inside **Service failures**. All three monitor slots remain in use. If rolling back to a build without these events, remove just this branch and arrange manual coverage.
+
+Every GET to `/api/health` checks active holds using database time, independently of pg_cron, the restore queue gate and Tesla. The existing external uptime probe normally calls it every five minutes. No commands or database mutations occur. An individual hold issue leaves the public availability response unchanged. The alert comes from Axiom, not the uptime keyword check.
+
+- `battery-hold.watchdog.ok` means no thresholds were crossed, including an empty queue.
+- `battery-hold.watchdog.overdue` includes only overlapping counts under `data`. **expired** means at least 10 minutes past the timer or Auto safety deadline. **stale** means 15 minutes without a recorded check, measured from creation if no check exists. **uncertain** means an unresolved restore attempt at least 10 minutes old. This warns before the 15-minute retry window when sampling allows. It does not override that window.
+- `battery-hold.watchdog.failed` means the database or snapshot query failed. Missing or malformed check timestamps fall back to creation for null values or fail the query for invalid timestamp text.
+
+The rule evaluates the latest sample in 15 minutes. A failed or overdue sample or no samples breaches. A newer clean sample clears it. Allow up to two five-minute intervals after a threshold for polling and evaluation, plus ingestion delay. A short transient can clear between evaluations. A clean database snapshot does not confirm the physical reserve.
+
+**Triage.** Look at the latest watchdog event, then compare `cron.restore-reserve.site` warnings and completion events. For silence check UptimeRobot, the deployment, logging export and Axiom capacity. For query errors check database availability and the monitoring timestamps. For overdue holds follow the [Battery Saver incident procedure](incident-response.md#battery-saver). Inspect affected rows privately, including the current deadline, latest check, attempts and authorization. Never replay a command from the alert. Confirm recovery through the next clean sample and verify affected reserves independently.
+
+
+### Controlled alert and recovery drill
+
+1. Confirm the real rule is clear and the external probe is reporting. Save the live configuration privately and check the email notifier. Arrange a recipient to confirm both messages.
+2. In Explore, add a separate union branch labeled `DRILL ONLY` to the live query. Within that branch only, treat healthy watchdog samples as overdue until a fixed UTC cutoff covering one evaluation. Force a zero result after the cutoff even if samples disappear. Preview both states and check the original rules are unchanged. Do not ingest fake events, touch holds or disable the scheduler.
+3. Apply the temporary query to the existing grouped monitor. Confirm only the drill group opens, then closes on its next evaluation. Compare run times with notification history and recipient confirmation. If an actual incident opens, prioritize it.
+4. Remove only the temporary branch after recovery. Compare with the saved configuration, preserve concurrent edits and verify the next scheduled evaluation. Record notification dispatch and inbox receipt separately. This drill covers the alert path. Use staging for restore failures and actual command behavior.
+
+## Reserve verification alerts
+
+The two reserve rules in [service-failures.apl](service-failures.apl) are active in **Service failures** following PR #661. The three-monitor limit still applies. Both new rules cleared on baseline data and breached with query-only synthetic input.
+
+- `battery-hold.reserve-command` counts application dispatches for start, restore and compensation. The initial threshold is ten across all homes in ten minutes. Compare with normal usage and investigate loops before tuning. Internal HTTP retries are not counted separately.
+- `battery-hold.reserve-confirmed` records a matching Tesla reading. `battery-hold.reserve-retry` marks a transient mismatch, invalid reading or unavailable connection. Inspect operation, attempt and result under data. See [reserve verification](../battery-hold-monitor-operations.md#verify-the-reported-reserve).
+- A single `battery-hold.reserve-unconfirmed` or `battery-hold.verification-failed` in 15 minutes alerts. Check the hold and owner intent first. An uncertain start or failed tracking write can leave no hold. Check command timing privately and escalate immediately. A cleared time window alone does not establish recovery.
+- The existing independent watchdog includes verificationLate for reads overdue by at least ten minutes, even when the last active hold has ended. Check the cron gate, remaining runtime budget and backlog.

@@ -65,7 +65,7 @@ describe('UserRepo admin ordering', () => {
         }
     });
 
-    it('lists only shared-site member emails after the cutover', async () => {
+    it('masks shared-site member emails after the cutover', async () => {
         vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
         try {
             queryMock.mockResolvedValueOnce({ rows: [
@@ -74,8 +74,8 @@ describe('UserRepo admin ordering', () => {
             ] });
 
             await expect(new UserRepo().getSiteMemberEmails('home')).resolves.toEqual([
-                'alex@example.com',
-                'sam@example.com',
+                'a***@e***',
+                's***@e***',
             ]);
             expect(queryMock).toHaveBeenCalledWith(
                 expect.stringContaining('JOIN "SiteMember" m ON m.user_id = u.id'),
@@ -265,7 +265,7 @@ describe('UserRepo new commands', () => {
         const repo = new UserRepo();
         await repo.updateTokens('u1', 'newA', 'newR');
         const [sql, params] = queryMock.mock.calls[0];
-        expect(sql).toBe('UPDATE "User" SET access_token = $1, refresh_token = $2, refresh_token_fp = $4 WHERE id = $3');
+        expect(sql).toBe('UPDATE "User" SET access_token = $1, refresh_token = $2, refresh_token_fp = $4, token_expires_at = NULL WHERE id = $3');
         expect(decryptToken(params[0], 'access_token', 'u1')).toBe('newA');
         expect(decryptToken(params[1], 'refresh_token', 'u1')).toBe('newR');
         expect(isEncryptedToken(params[0]) && isEncryptedToken(params[1])).toBe(true);
@@ -282,6 +282,20 @@ describe('UserRepo.verifyUserStatus', () => {
     afterEach(() => { vi.restoreAllMocks(); });
 
     const UPDATE_STATUS_SQL = expect.stringContaining('WHERE id = $3 AND xmin::text = $4');
+
+    it('excludes suspended owners from legacy site selection and verification writes', async () => {
+        vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'false');
+        try {
+            queryMock.mockResolvedValueOnce({ rows: [{ id: 'healthy' }] })
+                .mockResolvedValueOnce({ rowCount: 1, rows: [] });
+            await new UserRepo().verifyUserStatus({ id: 'u1' }, {
+                createClient: async () => ({ getLiveStatus: async () => ({}) }) as never,
+            });
+            for (const index of [1, 2]) expect(queryMock.mock.calls[index][0].includes('access_suspended_at')).toBe(true);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
 
     it('checks the member row and fences the status write to that membership', async () => {
         vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');

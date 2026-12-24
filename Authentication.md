@@ -6,6 +6,8 @@ This document describes the current authentication and authorization workflows i
 
 It is a code-driven review of current behavior on the current branch, not an aspirational design.
 
+The [registration pause](docs/operations/incident-response.md#emergency-controls) applies to actual inserts into `User`. The database raises `GS001` after an insert so returning Tesla users can still take the conflict-update path. Email and Tesla callbacks decline new accounts without issuing a session. Existing sessions remain valid.
+
 ## Scope and Sources
 
 Primary implementation files:
@@ -27,6 +29,14 @@ Primary implementation files:
 Reviewed on: February 16, 2026.
 
 ## Identity and Secrets Model
+
+### Authentication key isolation
+
+Use a distinct random `AUTH_SECRET` for Development, Preview and Production. Keep each Vercel entry scoped to one environment. Local processes against Dev should use their own key. Never copy the production value into test fixtures or a local development file. Vitest overrides inherited values with a synthetic key.
+
+Session signatures, email challenge hashes and OAuth consent tokens require a configured key. Missing, blank and legacy default keys fail when used. Rotation invalidates existing sessions and pending challenges in the affected environment. Users must sign in again, request fresh codes and restart consent. Diagnostic pseudonyms also change. Tesla token encryption and cron authorization use separate keys.
+
+After a change, rebuild the affected deployments, check every alias and restart local servers. Review older deployment URLs and rollback builds because they can retain historical keys. Changing Preview alone does not invalidate previously distributed copies of the production secret. Schedule a production cutover with a sign-in notice and verify web and mobile login afterward.
 
 Three auth artifacts are used for different concerns:
 
@@ -131,6 +141,11 @@ Session issuance:
   `session_version`) and a random `sid` retained across refreshes. Fresh logins (web callback and mobile exchange) stamp the
   current DB value so a login after a sign-out-everywhere bump is not treated as
   a revoked session.
+- Preview email and passkey sign-ins check the active account and session version
+  before and after refreshing memberships. Signing out everywhere during that
+  refresh invalidates the attempt. A slow Tesla product lookup falls back to
+  current database memberships after three seconds. Membership writes still finish
+  before the session is issued.
 - Sets `site_auth` cookie.
 - Clears only this attempt's one-time cookie (legacy callbacks clear legacy cookies).
 - Redirects to saved callback (or `/`).
@@ -249,11 +264,36 @@ then the same with `--region eu`. Done 2026-12-15 (both register 200). Until the
 
 ### Two Tesla apps
 
-The server holds connections from two Tesla developer apps, `tesla:pwusage` and
-`tesla:gridsquirrel` (`src/lib/tesla-apps.ts`). Each has its own client id and
-secret: `PUBLIC_TESLA_OAUTH_CLIENT_ID`/`TESLA_OAUTH_SECRET` and
-`TESLA_GRIDSQUIRREL_CLIENT_ID`/`TESLA_GRIDSQUIRREL_SECRET`. A missing variable throws
-naming it; nothing defaults to a placeholder.
+The registry in `src/lib/tesla-apps.ts` selects credentials by deployment and
+connection. Only `VERCEL_ENV=production` uses the production column. Preview,
+development, local builds and scripts with no deployment setting use Dev. A
+missing value never falls back to the other column.
+
+| Connection | Dev and Preview | Production |
+| --- | --- | --- |
+| `tesla:pwusage` | `DEV_TESLA_CLIENT_ID` / `DEV_TESLA_CLIENT_SECRET` | `PUBLIC_TESLA_OAUTH_CLIENT_ID` / `TESLA_OAUTH_SECRET` |
+| `tesla:gridsquirrel` | `DEV_TESLA_GRIDSQUIRREL_CLIENT_ID` / `DEV_TESLA_GRIDSQUIRREL_SECRET` | `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` |
+
+**Cutover**
+
+1. Use a separate Tesla registration for Dev. Configure its callback URLs,
+   serve its public key on its registration domain and complete partner registration
+   in each region. Use `beta.gridsquirrel.app` for Dev. Verify its well-known URL serves the Dev
+   PEM without a login or redirect before registering.
+   The registration script uses the same table. Run production registrations
+   only in a trusted production environment with `VERCEL_ENV=production`.
+2. Set the Dev pair for the chosen consent app before deploying Preview
+   (beta uses `tesla:gridsquirrel`). Restrict production variables to Production.
+   Remove production credentials from local files, sandbox settings and preview
+   overrides. Redeploy affected environments. Variable selection cannot protect
+   a secret that is still present in the process.
+3. Reconnect Dev accounts when changing the registration behind a connection.
+   Keep Dev and production databases separate. Verify sign-in and refresh in
+   each environment. Production keeps its existing variable names and connections.
+4. Treat an exposed registration separately. Moving a secret between variables
+   leaves it valid. Move consent to a clean registration, reconnect affected
+   accounts and retire the exposed registration with Tesla. Follow the domain
+   constraints below before changing production consent.
 
 - **Consent app.** `TESLA_CONSENT_APP` chooses the app new logins consent through;
   unset means `tesla:pwusage`. An unknown value is a misconfiguration error.
@@ -262,7 +302,10 @@ naming it; nothing defaults to a placeholder.
 - **Refresh.** A refresh uses the credentials of the app in the row's
   `connection_client`, never the current consent app, because a refresh token only
   works with the client that issued it. A `TeslaClient` without a refresh lease
-  handler does not refresh at all.
+  handler does not refresh at all. Login, reconnect and refresh save
+  `token_expires_at` (Unix milliseconds) with the access token. A rotation
+  without a usable lifetime clears the old expiry. Fleet HTTP 401 still
+  triggers the automatic refresh and one retry.
 - **Production flip.** Production `TESLA_CONSENT_APP=tesla:gridsquirrel` ships
   together with the canonical-origin move to `gridsquirrel.app` (launch plan), never
   alone: `teslaLoginBaseUrl()` always sends production callbacks to the old origin,
@@ -272,7 +315,8 @@ naming it; nothing defaults to a placeholder.
   apps only by signing in again, which replaces the connection and the stamp together.
 - **Public key by host.** `/.well-known/appspecific/com.tesla.3p.public-key.pem`
   answers by `Host`: `pwusage.fm.rodeo` serves the pwusage key, `gridsquirrel.app`
-  serves the Grid Squirrel key, and any other host is a 404. Keys live as string modules in `src/lib/tesla-public-keys/` and are
+  serves the production Grid Squirrel key, `beta.gridsquirrel.app` serves the Dev
+  key, and any other host is a 404. Keys live as string modules in `src/lib/tesla-public-keys/` and are
   mapped in `teslaPublicKeyPem` (`src/lib/tesla-public-keys.ts`).
 - **Identity check (step 0).** Done on beta on 2026-12-14: Tesla gives an account the same
   `sub` in both apps, so a new-app login lands in the existing account. Had it differed,
@@ -343,11 +387,13 @@ sign in again normally once the signature verifies.
 
 ### 3. Runtime authorization checks
 
+Session verification and refresh require a nonempty account subject (`sub`). Older sessions without one require sign-in again. An invalid session cannot fall back to Tesla site discovery.
+
 Common checks (all DB-derived after JWT verification via `validateSessionAgainstAuthState`):
 - `verifySiteAccess(siteId)` in `auth-checks.ts`: verifies the `site_auth` JWT,
   then checks the user is active, that the token's `sv` is not behind the DB
   `session_version`, that `orig_iat` does not predate account creation
-  (`tokenPredatesAccount`), and authorizes against DB site memberships and roles.
+  (`tokenPredatesAccount`), and authorizes against DB site memberships. Administrator roles grant no home access.
 - `SiteService.getAuthorizedSites()` and `SiteService.validateSiteAccess(siteId)`:
   apply the same `validateSessionAgainstAuthState` checks (including
   `tokenPredatesAccount`), then Tesla API fallback if client exists.
@@ -723,16 +769,32 @@ learns the switch is on from `X-Accounts-Sign-In: on` on any `/api/auth/status` 
 to a gate (`AuthGate`, `PWUsageCore/Accounts`): `signed-out`/`session-expired` show email sign-in (with a
 passkey button when `passkeys` is true), `email-unconfirmed` shows the confirm-email code screen, `tesla-connect`
 shows "Connect Tesla", and `tesla-reconnect` shows "Reconnect Tesla". A server without the header keeps today's Tesla
-sign-in, unchanged.
+sign-in, unchanged. A missing or unreadable status is different. Without a prior answer, the signed-out app
+offers Try Again. A valid session can still load homes, but reconnect checks the status before opening Tesla.
 
 **Passkeys on the app.** The app's Associated Domains entitlement is `webcredentials:$(PWUSAGE_PASSKEY_DOMAIN)`, one host per build
 configuration (`cmd/ios-app/project.yml`), and Apple fetches that host's
 `/.well-known/apple-app-site-association` (above), so the host must pass it through Cloudflare. A passkey made in
 the app is the same credential Safari uses on that host, and the reverse. After a code sign-in the app offers a
-passkey once, behind Face ID, only when `/api/auth/email/verify` answers `offerPasskey: true` (the same rule as the
+passkey on each eligible sign-in, only when `/api/auth/email/verify` answers `offerPasskey: true` (the same rule as the
 web offer: a passkey host and an account with no passkey yet), so an account that already has one is never asked
-to make a second. Sheets present over a stable window anchor (`PresentationAnchor`), which keeps the
+to make a second. Choosing “Not now” skips that sign-in only. Removing the last passkey makes
+the account eligible again. Settings → Account checks `GET /api/account/passkeys` for availability
+and shows dates for adding and last using each key. It offers **Add Passkey** independently
+of the sign-in prompt. Removing a key invalidates it on the server. The password manager may
+still hold a copy. Sheets present over a stable window anchor (`PresentationAnchor`), which keeps the
 Tesla sheet over the app's window on a Mac.
+
+**Native Account settings.** With accounts enabled, `GET /api/account` returns only the
+signed-in member's verified email (otherwise null), verification status, account creation time
+(in milliseconds when known) and Tesla connection
+state, plus available Powerwall counts, models and installation dates for authorized homes
+while connected. This uncached read uses stored metadata without contacting Tesla.
+The Sign-In Email disclosure uses the account email-change challenge and refreshes the
+address from the server when the editor closes. Disconnect
+uses the existing server-side Battery Saver guard. A confirmed disconnect clears local home
+access and opens the Tesla reconnect gate. Sign Out Everywhere uses the same revocation
+endpoint as Connections. Account deletion still requires final confirmation in the browser.
 
 **Connecting Tesla.** The signed-in app connects Tesla with the connect ticket flow in "Mobile connect" below
 (`POST /api/mobile/connect-ticket`, then `/login?…&connect_ticket=…` in `ASWebAuthenticationSession`: peeked at
@@ -798,7 +860,7 @@ masked email.
 resolves to an account with a confirmed email (passkeys need one, so this covers them) gets no handoff: the callback
 logs `tesla.sign-in.mobile-rejected { loginId, reason: confirmed_account }` and ends the sheet with
 `error=account_sign_in_required&state=…`. The current app never offers this path with the switch on; the refusal
-covers older builds and a build that could not read the switch. An account with no confirmed email still signs in
+covers older builds and a switch enabled after the app last checked. An account with no confirmed email still signs in
 with Tesla, and the switch off changes nothing. Tesla's code is already exchanged by then, so the account's Tesla
 tokens are refreshed (same Tesla login); only the session is withheld.
 
@@ -937,31 +999,43 @@ The fingerprint key must remain stable; changing it requires a coordinated rebui
 of all fingerprints and would otherwise break pending claims.
 
 
+Treat UUIDs as public identifiers. Wherever a TRMNL JWT grants access
+(the device fallback in `/api/sites` and signed success webhooks), verify
+RS256 with the key selected by `kid` from TRMNL's fixed JWKS endpoint.
+Require an unexpired `exp`, `sub` matching the UUID and `aud` matching
+`TRMNL_CLIENT_ID`. Missing client configuration fails closed.
+[Configure](https://docs.trmnl.com/go/plugin-marketplace/plugin-management-flow)
+discards incoming credentials and requires an independent Grid Squirrel
+session. A management JWT grants no permission to render or uninstall.
+
 ### 1. Install page bootstrap
 Page: `/trmnl/install`
 - Reads Trmnl callback params (`code`, `installation_callback_url`, optional UUID hints).
-- Calls `/api/sites` to list authorized sites.
+- Rejects invalid links before loading homes. When present, the return URL must use the exact `https://trmnl.com` origin without embedded credentials. Preserve the original parameters for TRMNL.
+- Calls `/api/sites` to list authorized sites. Even with one home, wait for the installer to confirm sharing that home's energy data before posting setup. Opening a link alone cannot connect a display.
 - If unauthorized, redirects to `/login` with callback back to install URL.
 
 ### 2. Setup API (link site to Trmnl installation)
 Route: `POST /api/trmnl/setup`
-- Requires `{ code, site_id }`.
+- Requires `{ code, site_id }` and rejects cross-origin browser requests.
 - Verifies user can access `site_id` via `verifySiteAccess`.
-- Exchanges Trmnl OAuth code for Trmnl access token.
-- Resolves device UUID exclusively from provider credentials via:
-  1. OAuth payload fields
-  2. JWT payload decode attempt
-  3. Trmnl `/api/me`
+- Requires `TRMNL_CLIENT_ID` for JWT verification. The [installation exchange](https://docs.trmnl.com/go/plugin-marketplace/plugin-installation-flow) sends only the form-encoded `code` to `https://trmnl.com/oauth/token`. No client secret is needed.
+- Uses installation identifiers from the OAuth response or its token payload when present. The account profile endpoint does not supply an installation UUID.
 - Any client-supplied `uuid` is treated as a hint only: mismatches against the
   provider UUID are rejected with `403`, and an unverified client `uuid` is
   never used when provider UUID resolution fails.
 - If the resolved device UUID already exists on another site, requires
-  ownership of that existing site (or admin role) and enforces the ownership
+  membership of that existing site and enforces the ownership
   condition atomically at the SQL write (`WHERE "TrmnlInstallation".site_id = ANY(...)`).
+- With a verified UUID, a plugin ID reserved by another installation returns `409`.
+  A failed ownership check returns `403`. Neither response identifies the other installation.
 - Creates/updates `TrmnlInstallation` with `site_id`, `uuid` (if known), plugin setting id, and Trmnl token.
 
 Pending flows:
-- If UUID lookup fails, records a pending installation (with or without `plugin_setting_id`) for later claim.
+- If the exchange lacks a UUID, record a pending installation for the authenticated success webhook. When both identifiers are missing, repeated setup for the same installer, site and token refreshes the single pending row within 15 minutes. See [the claim safeguards](DesignDecisions.md#3-loose-pending-trmnl-installation-flow).
+- If TRMNL supplies a verified plugin setting ID without a UUID, reuse a single pending
+  record only for the same plugin ID, installer, site and credential. A conflicting or
+  already linked ID returns `409`. Browser hints cannot reserve an ID.
 
 ### 3. Webhook finalization
 Route: `POST /api/trmnl/webhook`
@@ -974,45 +1048,27 @@ Route: `POST /api/trmnl/webhook`
 - For signed JWT webhooks, matches by verified `uuid` or `plugin_setting_id`;
   if neither correlates to an installation, loose pending rows are left
   untouched for authenticated completion.
-- Pending claims execute atomically (`WHERE id = $4 AND uuid IS NULL AND (plugin_setting_id IS NULL OR plugin_setting_id = $2)`):
-  legitimate retries by the same device are idempotent (`200`), while competing
-  claims return `409`.
-- Also opportunistically backfills user email when possible.
+- Multiple pending matches for one plugin ID return `409` after authentication. A mismatched opaque
+  credential for a verified ID returns `401` without trying loose records.
+- A claim requires the same unclaimed row and a unique plugin ID at write time.
+  Verified claims recheck the ID and verification flag. Loose claims recheck the
+  credential, age and uniqueness. Retries for the same device are idempotent.
 
 ### 4. Manage page and manage API
-Page: `/trmnl/manage?uuid=...&token=...` (provider launch format)
+Page: `/trmnl/manage?uuid=...&jwt=...` (provider launch format)
 - Immediately strips `token`, `jwt`, and `handoff` from the visible browser URL
   via `history.replaceState` and keeps the credential out of subsequent API URLs
   and login return URLs.
-- Fetches current install and sites via `GET /api/trmnl/manage?uuid=...`
-  (passing any TRMNL JWT in the `Authorization: Bearer` header) and `GET /api/sites`.
-- If unauthorized (`401`) while holding a TRMNL JWT, exchanges it via
-  `POST /api/trmnl/manage/handoff` for a short-lived server-side
-  `TrmnlManageHandoff` ID bound to an HttpOnly `trmnl_manage_binding` cookie and
-  `uuid`, then redirects to `/login?callback=/trmnl/manage?uuid=...&handoff=...`.
-  On return, `POST /api/trmnl/manage/handoff/consume` atomically redeems the
-  one-time handoff.
-
-Route: `GET /api/trmnl/manage`
-- Authorizes with either:
-  1. Valid Trmnl JWT (`Authorization: Bearer` / `X-Trmnl-Token` header) for UUID, or
-  2. Valid `site_auth` ownership fallback for an existing installation (user must own the currently linked site, unless admin).
-- Returns current linked `site_id` and `plugin_setting_id`.
-
-Route: `POST /api/trmnl/manage`
-- Requires `{ uuid, site_id }`.
-- Primary auth: verify Trmnl JWT (`token`) for UUID.
-- Fallback auth: if no valid Trmnl JWT, allow re-auth only for existing installation when `site_auth` user owns currently linked site.
-- Always validates access to target `site_id` before relinking.
-- Upserts `TrmnlInstallation(uuid, site_id)`.
+- Fetches the installation and sites using the signed-in web session. A 401 redirects to login with the UUID and optional plugin setting ID. A 403 blocks editing. The client does not request a provider credential handoff.
+- Both GET and POST on `/api/trmnl/manage` require the original installer to remain a member of the linked home. POST also requires membership of the target home. Provider credentials alone grant no management access.
 
 ### 5. Markup rendering and uninstall protection
 
-Route: `GET /api/trmnl/markup`
+Route: `GET /api/trmnl/markup` and `POST /api/trmnl/markup`
 - UUID mode:
-1. Loads installation by UUID.
-2. Verifies `Authorization: Bearer <token>` matches stored Trmnl installation token.
-3. Renders markup using linked site data.
+1. Require the stored installation bearer before loading the linked home.
+2. Return the same setup QR for missing links, unavailable credentials and invalid authentication.
+3. Render home data only for an authenticated display with an eligible installer.
 - Preview mode (`site_id` query):
 1. Requires app auth via `verifySiteAccess(site_id)`.
 2. Used by internal preview UI.
@@ -1020,7 +1076,10 @@ Route: `GET /api/trmnl/markup`
 Route: `POST /api/trmnl/uninstall`
 - Requires `user_uuid` in payload.
 - Requires bearer token matching stored Trmnl installation token.
-- Deletes installation (idempotent success if already missing).
+- Missing or malformed bearer headers receive 401 before lookup. With a
+  well-formed bearer, acknowledge both matched and unmatched requests with
+  the same 200 response. Only delete when the row ID, UUID and stored
+  credential still match at write time. This keeps retries idempotent.
 
 ## Workflow 3: Native iOS login handoff
 
@@ -1043,7 +1102,12 @@ cookies being shared between `ASWebAuthenticationSession` and the app's
    The browser is redirected only to the fixed `pwusage://auth/callback` scheme,
    host, and path. That URL contains the opaque code, attempt UUID, and app state;
    it never contains the site JWT or Tesla tokens. No `site_auth` cookie is issued
-   to the browser for this mobile flow.
+   to the browser for this mobile flow. Clients that request `archive_notice=1`
+   during login can receive `notice=archive_pending` alongside a successful handoff.
+   This only displays a retry message after exchange. It carries no home identifier
+   and never changes access. Older clients reject unknown fields, so the server
+   omits this notice for them. When erasure blocks all homes for a non-admin,
+   the callback returns `connect_refused` with reason `archive_pending`.
 4. The app POSTs the code, attempt UUID, app state, and PKCE verifier to
    `/api/mobile/session` using its own `URLSession`. One conditional SQL UPDATE
    atomically consumes only a matching, unexpired, unconsumed handoff whose
@@ -1206,8 +1270,8 @@ AI assistants (Claude, ChatGPT, Cursor, VS Code, Antigravity) connect to the sta
 ## Authorization Decision Summary
 
 - Human user auth: `site_auth` JWT in cookie, verified per request against DB state (active status, `session_version`, roles, site memberships). Revocation via `POST /api/auth/sign-out-everywhere` bumps `session_version` and invalidates all outstanding JWTs.
-- Human user site-level authorization: DB site memberships and roles (or `SiteService` Tesla API fallback on specific server paths that instantiate a Tesla client).
-- Device/plugin auth: Trmnl JWT validation (`/api/trmnl/manage`) or installation bearer token (`/api/trmnl/markup`, `/api/trmnl/uninstall`).
+- Human user site-level authorization: DB site memberships (or `SiteService` Tesla API fallback on specific server paths that instantiate a Tesla client).
+- Device/plugin auth: The signed-in installer must retain home membership for `/api/trmnl/manage`. Device requests use Trmnl JWT validation for the linked site (`/api/sites`) or an installation bearer token (`/api/trmnl/markup`, `/api/trmnl/uninstall`).
 - Integration auth: `pwu_int_` integration tokens, stored as `OAuthGrant` kind `token` for one home with resource `urn:pwusage:integrations:v1`. `/api/integrations/v1/billing` requires `billing:read`.
 - MCP OAuth 2.1 auth: opaque `pwu_oat_` access tokens bound to `OAuthGrant` + `OAuthGrantSite` and intersected with live `SiteMember` on `POST /api/mcp` (`billing:read`, `usage:read`).
 - Tesla backend API auth: tokens from `User` table, auto-refreshed server-side.

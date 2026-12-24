@@ -7,6 +7,8 @@ import UserNotifications
 @MainActor
 private final class SpyNotificationCenter: EvChargeNotificationCenter {
     var status: UNAuthorizationStatus = .authorized
+    var holdAdd = false
+    var adding: CheckedContinuation<Void, Never>?
     var pendingIDs: [String] = []
     var deliveredIDs: [String] = []
     private(set) var addedRequests: [UNNotificationRequest] = []
@@ -30,6 +32,7 @@ private final class SpyNotificationCenter: EvChargeNotificationCenter {
     }
 
     func addNotificationRequest(_ request: UNNotificationRequest) async throws {
+        if holdAdd { await withCheckedContinuation { adding = $0 } }
         addedRequests.append(request)
         if !pendingIDs.contains(request.identifier) { pendingIDs.append(request.identifier) }
     }
@@ -43,7 +46,7 @@ private final class SpyNotificationCenter: EvChargeNotificationCenter {
 @MainActor
 @Suite("EV charge notification scheduler")
 struct EvChargeNotificationSchedulerTests {
-    private func makeForecast(hasCalendars: Bool = true) -> EvCalendarForecast {
+    func makeForecast(hasCalendars: Bool = true) -> EvCalendarForecast {
         let charge1 = EvPlannedChargeSession(
             startAt: "2026-12-07T23:30:00Z", endAt: "2026-12-08T04:00:00Z", deadlineAt: "2026-12-08T08:00:00Z",
             wallKwh: 26, fromSocPct: 45, toSocPct: 80, periodName: "Off-Peak",
@@ -196,5 +199,201 @@ struct EvChargeNotificationSchedulerTests {
         _ = await scheduler.sync(siteID: "site-1", forecast: planned, now: now)
         #expect(center.addedRequests.count == 2)
         #expect(center.pendingIDs == ["ev-charge-site-1-car-1"])
+    }
+}
+
+extension EvCalendarLocationTests {
+    @Test("A location saved after switching clears only the original home", arguments: [true, false])
+    func switchDuringLocationSave(returnEarly: Bool) async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        await harness.setupAPI.pauseLocationSave()
+        let coordinator = makeCoordinator(harness)
+        let scope = try #require(coordinator.solarScope)
+        await coordinator.applyEvCalendarForecast(api.forecast)
+        let center = SpyNotificationCenter()
+        let suite = "pwusage.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        coordinator.evChargeNotificationScheduler = EvChargeNotificationScheduler(
+            center: center, userDefaults: defaults)
+        center.pendingIDs = ["ev-charge-site-a-car-1", "ev-charge-site-b-car-1"]
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventuallyAsync { await harness.setupAPI.count("saveLocation") == 1 }
+        coordinator.selectSite("site-b")
+        let other = try #require(coordinator.solarScope)
+        if returnEarly {
+            coordinator.selectSite("site-a")
+            api.failure = URLError(.notConnectedToInternet)
+        }
+        await harness.setupAPI.resumeLocationSave()
+        #expect(await save.value == .cancelled)
+        #expect(center.pendingIDs == ["ev-charge-site-b-car-1"])
+        #expect(!coordinator.evPlanStore.needsLocationForecast(for: other))
+        #expect(coordinator.evPlanStore.needsLocationForecast(for: scope))
+        #expect(coordinator.awaitingLocationForecast == returnEarly)
+        if returnEarly {
+            #expect(coordinator.evForecastRefreshFailed)
+            guard case .failed = coordinator.evForecastState else {
+                Issue.record("Expected a retryable forecast")
+                return
+            }
+        } else {
+            coordinator.selectSite("site-a")
+        }
+        #expect(coordinator.awaitingLocationForecast)
+        #expect(coordinator.evCalendarForecast == nil)
+    }
+
+    @Test("A lost location reply hides only the affected plan until verified", arguments: [true, false])
+    func lostLocationReply(switchHome: Bool) async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.pauseLocationSave()
+        await harness.setupAPI.failLocationSave(URLError(.networkConnectionLost))
+        let coordinator = makeCoordinator(harness)
+        let scope = try #require(coordinator.solarScope)
+        await coordinator.applyEvCalendarForecast(api.forecast)
+        let center = SpyNotificationCenter()
+        let suite = "pwusage.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        coordinator.evChargeNotificationScheduler = EvChargeNotificationScheduler(
+            center: center, userDefaults: defaults)
+        center.pendingIDs = ["ev-charge-site-a-car-1", "ev-charge-site-b-car-1"]
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventuallyAsync { await harness.setupAPI.count("saveLocation") == 1 }
+        if switchHome { coordinator.selectSite("site-b") }
+        await harness.setupAPI.resumeLocationSave()
+        #expect(await save.value == (switchHome ? .cancelled : .failed))
+        #expect(center.pendingIDs == ["ev-charge-site-b-car-1"])
+        #expect(coordinator.evPlanStore.needsLocationForecast(for: scope))
+        #expect(coordinator.evForecastRefreshFailed == !switchHome)
+        if switchHome { coordinator.selectSite("site-a") }
+        #expect(coordinator.evCalendarForecast == nil)
+        #expect(coordinator.awaitingLocationForecast)
+        #expect(await coordinator.syncLinkedCalendars())
+        #expect(!coordinator.evPlanStore.needsLocationForecast(for: scope))
+    }
+
+    @Test("A queued location sync invalidates reminders before another switch")
+    func queuedLocationCleanup() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        await harness.setupAPI.pauseLocationSave()
+        let coordinator = makeCoordinator(harness)
+        let scope = try #require(coordinator.solarScope)
+        let center = SpyNotificationCenter()
+        let suite = "pwusage.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        coordinator.evChargeNotificationScheduler = EvChargeNotificationScheduler(
+            center: center, userDefaults: defaults)
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventuallyAsync { await harness.setupAPI.count("saveLocation") == 1 }
+        coordinator.selectSite("site-b")
+        coordinator.selectSite("site-a")
+        center.pendingIDs = ["ev-charge-site-a-car-1", "ev-charge-site-b-car-1"]
+        let gate = WriteGate()
+        coordinator.locationCalendarSync = Task { await gate.pass() }
+        defer { Task { await gate.open() } }
+        await harness.setupAPI.resumeLocationSave()
+        try await eventually { coordinator.awaitingLocationForecast }
+        coordinator.selectSite("site-b")
+        await gate.open()
+        #expect(await save.value == .cancelled)
+        #expect(coordinator.evPlanStore.needsLocationForecast(for: scope))
+        try await eventually { center.pendingIDs == ["ev-charge-site-b-car-1"] }
+        #expect(api.forcedSyncCount == 0)
+    }
+
+    @Test("Launch clears stale reminders before scheduling a replacement", arguments: [true, false])
+    func restorePendingReminder(marker: Bool) async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let scope = try #require(coordinator.solarScope)
+        let center = SpyNotificationCenter()
+        let suite = "pwusage.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let scheduler = EvChargeNotificationScheduler(center: center, userDefaults: defaults)
+        coordinator.evChargeNotificationScheduler = scheduler
+        center.pendingIDs = ["ev-charge-site-a-car-1", "ev-charge-site-b-car-1"]
+        if marker {
+            try coordinator.evPlanStore.markLocationPending(for: scope)
+        } else {
+            let stale = EvPlanFixtures.forecast(siteID: "site-a", hasStaleTripEstimates: true)
+            try coordinator.evPlanStore.save(EvPlanSnapshot(forecast: stale, trips: [], savedAt: Date()), for: scope)
+        }
+        coordinator.restoreLaunchCache(nil, sessionVerified: false)
+        #expect(coordinator.awaitingLocationForecast)
+        let fixture = EvChargeNotificationSchedulerTests().makeForecast()
+        let forecast = EvPlanFixtures.forecast(
+            siteID: "site-a", generatedAt: fixture.generatedAt, vehicles: fixture.vehicles)
+        _ = await scheduler.sync(
+            siteID: "site-a", forecast: forecast, now: EvPlanFixtures.date("2026-12-07T18:00:00Z"))
+        #expect(center.removedIDs.contains("ev-charge-site-a-car-1"))
+        #expect(center.pendingIDs.count == 2)
+        #expect(center.pendingIDs.contains("ev-charge-site-b-car-1"))
+    }
+
+    @Test("A failed move clears only this home’s reminders, including additions in progress", arguments: [true, false])
+    func clearOldReminder(hold: Bool) async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        let center = SpyNotificationCenter()
+        let suite = "pwusage.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let scheduler = EvChargeNotificationScheduler(center: center, userDefaults: defaults)
+        coordinator.evChargeNotificationScheduler = scheduler
+        let now = EvPlanFixtures.date("2026-12-07T18:00:00Z")
+        let fixture = EvChargeNotificationSchedulerTests().makeForecast()
+        let forecast = EvPlanFixtures.forecast(
+            siteID: "site-a", generatedAt: fixture.generatedAt, vehicles: fixture.vehicles)
+        center.pendingIDs = ["ev-charge-site-b-car-1"]
+        center.holdAdd = hold
+        let schedule = Task { await scheduler.sync(siteID: "site-a", forecast: forecast, now: now) }
+        if hold {
+            try await eventually { center.adding != nil }
+        } else {
+            _ = await schedule.value
+            #expect(center.pendingIDs.count == 2)
+        }
+        let scope = try #require(coordinator.solarScope)
+        let oldRead = try await startPreMoveRead(coordinator, hold: hold)
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        if let oldRead {
+            try await eventually { coordinator.awaitingLocationForecast }
+            // Cleanup already owns the scheduler. Let a stale response finish
+            // without queueing another sync behind the held notification.
+            coordinator.evChargeNotificationScheduler = nil
+            api.releaseForecast()
+            #expect(await oldRead.value == false)
+            coordinator.evChargeNotificationScheduler = scheduler
+            #expect(coordinator.loadedEvForecast == nil)
+            #expect(coordinator.evPlanStore.needsLocationForecast(for: scope))
+            api.failure = URLError(.notConnectedToInternet)
+            center.holdAdd = false
+            center.adding?.resume()
+        }
+        _ = await schedule.value
+        #expect(await save.value == .shared)
+        #expect(coordinator.evPlanStore.needsLocationForecast(for: scope))
+        #expect(coordinator.loadedEvForecast == nil)
+        #expect(center.pendingIDs == ["ev-charge-site-b-car-1"])
+        _ = await scheduler.sync(siteID: "site-a", forecast: forecast, now: now)
+        #expect(center.pendingIDs.count == 2)
+    }
+
+    private func startPreMoveRead(_ coordinator: DashboardCoordinator, hold: Bool) async throws -> Task<Bool, Never>? {
+        guard hold else {
+            api.failure = URLError(.notConnectedToInternet)
+            return nil
+        }
+        api.holdForecast = true
+        let read = Task { await coordinator.refreshEvCalendarForecast() }
+        try await eventually { api.forecastIsPending }
+        api.holdForecast = false
+        return read
     }
 }

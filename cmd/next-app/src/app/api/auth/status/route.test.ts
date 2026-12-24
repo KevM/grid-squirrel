@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ resolveReauthReason: vi.fn() }));
+const mocks = vi.hoisted(() => ({ resolveReauthReason: vi.fn(), isUserAdmin: vi.fn() }));
+vi.mock('@/lib/auth-checks', () => ({ isUserAdmin: mocks.isUserAdmin }));
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: mocks.resolveReauthReason }));
 
 import { GET } from './route';
@@ -9,6 +10,19 @@ import { afterEach } from 'vitest';
 describe('GET /api/auth/status', () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ['development', true, 'on'],
+    ['development', false, null],
+    ['production', true, null],
+  ] as const)('limits the guide link in %s with admin=%s', async (env, admin, expected) => {
+    vi.stubEnv('NODE_ENV', env);
+    mocks.resolveReauthReason.mockResolvedValue(null);
+    mocks.isUserAdmin.mockResolvedValue(admin);
+    const response = await GET(new Request('https://pwusage.test/api/auth/status'));
+    expect(response.headers.get('X-Style-Guide')).toBe(expected);
+    if (env === 'production') expect(mocks.isUserAdmin).not.toHaveBeenCalled();
+  });
 
   it('asks for the reason without logging it', async () => {
     mocks.resolveReauthReason.mockResolvedValue(null);

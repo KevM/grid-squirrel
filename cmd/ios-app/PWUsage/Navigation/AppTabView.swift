@@ -44,6 +44,8 @@ struct AppTabView: View {
         }
     }
 
+    private var showsSavedReadings: Bool { !model.isDemo && !model.sessionVerified }
+
     @ViewBuilder private var tabs: some View {
         // As in Settings: without the beta, the banner would open a screen with nothing to show.
         let status = coordinator.solarLayoutStatus == .disabled ? nil : model.siteHistoryStatus
@@ -67,8 +69,11 @@ struct AppTabView: View {
                 isHistoryOfferDismissed: historyOfferDismissals.isDismissed(siteID: site.id),
                 yieldsTo: hold != nil || deep != nil || showsBanner
             )
-            tabView.tabViewBottomAccessory(isEnabled: hold != nil || deep != nil || showsBanner || estimate != nil) {
-                if let hold {
+            let enabled = showsSavedReadings || hold != nil || deep != nil || showsBanner || estimate != nil
+            tabView.tabViewBottomAccessory(isEnabled: enabled) {
+                if showsSavedReadings {
+                    SavedReadingsAccessory(updated: model.cachedUpdate)
+                } else if let hold {
                     BatteryHoldAccessory(model: hold) { coordinator.isBatteryHoldSheetPresented = true }
                 } else if let deep {
                     FullHistoryAccessory(
@@ -95,7 +100,13 @@ struct AppTabView: View {
             }
             .onChange(of: banner.days, initial: true) { bannerClocks.observe(days: banner.days, now: .now) }
         } else {
-            tabView
+            VStack(spacing: 0) {
+                tabView
+                if showsSavedReadings {
+                    SavedReadingsAccessory(updated: model.cachedUpdate)
+                        .padding(.vertical, 6)
+                }
+            }
         }
     }
 
@@ -194,12 +205,13 @@ struct AppTabView: View {
             BillView(coordinator: coordinator, site: site, isSelected: model.selectedTab == .bill,
                      onOpenSmartShift: { model.selectTab(.smartShift) })
         case .smartShift:
+            // Reconnecting the same home replaces its jobs store. Drop drafts and tasks from the old session.
+            let store = model.loadProfileStore(siteID: site.id)
             LoadTimingView(coordinator: coordinator, site: site, isSelected: model.selectedTab == .smartShift,
-                           profileStore: model.loadProfileStore(siteID: site.id),
-                           retrySiteCheck: { if !model.sessionVerified { await model.reloadSitesAfterSignIn() } })
-                .id(site.id)
+                           profileStore: store)
+                .id(ObjectIdentifier(store))
         case .settings:
-            SettingsView(site: site, coordinator: coordinator,
+            SettingsView(site: site, apiOrigin: model.isDemo ? nil : model.apiOrigin, coordinator: coordinator,
                          onChooseSite: model.openSitePicker,
                          onSignOut: { Task { await model.signOut() } },
                          onExitDemo: model.isDemo ? { demoMode?.exit() } : nil,
@@ -216,7 +228,9 @@ struct AppTabView: View {
                          trmnl: TrmnlSettingsAccess(api: model.api),
                          connections: connectionsAccess,
                          accountURL: AccountSettingsPresentation.accountURL(
-                             accountsOn: model.accountsSignIn, isDemo: model.isDemo, apiOrigin: model.apiOrigin))
+                             accountsOn: model.accountsSignIn, isDemo: model.isDemo, apiOrigin: model.apiOrigin),
+                         passkeys: model.accountsSignIn && !model.isDemo
+                             ? model.accountsAPI.map { model.passkeyService(api: $0) } : nil)
         }
     }
 

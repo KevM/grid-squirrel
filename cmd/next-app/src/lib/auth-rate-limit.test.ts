@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), log: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), log: vi.fn(), record: vi.fn() }));
 
 vi.mock('@/lib/db', () => ({ pool: { query: mocks.query } }));
 vi.mock('@/lib/observability', () => ({
     logEvent: mocks.log,
+    recordAuthLimit: mocks.record,
     errorFields: (error: unknown) => ({ error: String(error) }),
 }));
 
@@ -32,6 +33,7 @@ describe('checkAuthRateLimit', () => {
             reason: 'rate_limited',
             retryAfterSeconds: 3585,
         });
+        expect(mocks.record).toHaveBeenCalledWith({ limit: 'send_per_address' });
     });
 
     it('the fifth send to one address in an hour is still allowed', async () => {
@@ -74,6 +76,8 @@ describe('checkAuthRateLimit', () => {
         mocks.query.mockRejectedValueOnce(Object.assign(new Error('relation "AuthRateLimit" does not exist'), { code: '42P01' }));
 
         await expect(checkAuthRateLimit('verify_per_ip', '203.0.113.7', now)).resolves.toEqual({ allowed: true });
+        expect(mocks.log).toHaveBeenCalledWith('error', 'auth_rate_limit.error',
+            expect.objectContaining({ outcome: 'bypassed', limit: 'verify_per_ip' }));
     });
 
     it('any other database error refuses with unavailable', async () => {

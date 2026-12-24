@@ -4,6 +4,8 @@ Battery Saver's wire models and their rules: the hold and its monitoring, the re
 their results, the owner's choice, and the reserve plan for a given charge. Validation fails closed:
 a response for another site, an out-of-range reserve or an empty body throws `PWUsageAPIError`.
 
+Restore carries the ID confirmed by the user as `expectedHoldId` so a replacement hold stays active.
+
 **App side**
 
 - `PWUsage/Models/BatteryHold/`: `BatteryHoldState`, `BatteryHoldFailure` (copy) and the Live

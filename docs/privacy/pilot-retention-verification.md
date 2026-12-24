@@ -1,0 +1,94 @@
+# Pilot retention verification, 2026-12-21
+
+Tested local origin/main at `683583651754255b7f4c288714e41adad65e7493` plus
+[the five new mock checks](../../cmd/next-app/src/lib/history-archive/erasure-offline.test.ts).
+[Owner decisions](owner-decisions.md) govern the comparisons. Owner choices do
+not authorize expiry, public guarantees or submission.
+
+## Follow-up in the same worktree
+
+The original observations below describe the baseline before implementation.
+The follow-up corrects masked email wording and both source manifest summaries,
+traces widget runtime logging and conditional export, and rejects padded member
+keys in the dry run. Neither expiry path has an execution adapter. The archive
+worker checks ownership again under lock and at proof, rejects ambiguous keys
+and distinguishes late verification. The daily user check reports outstanding
+escalations without resuming them.
+
+The follow-up used the same isolated approach plus component render and
+mocked cron tests. 81 Vitest and 15 Node tests passed. Scoped lint, TypeScript
+compilation and isolated bundles passed. The full application build and
+repository-wide tests were excluded to avoid configuration loading.
+A separate disposable socket-only PostgreSQL rehearsal passed 14 checks. It
+used synthetic tables, the audit and archive migrations, in-memory objects
+and application queries. It covered slot gaps, rollback, duplicate runs,
+89 and 90 days, active and expired holds, concurrent reservations, a new
+reference during proof, early retry rejection and late recovery. These
+checks do not cover the complete migration chain or provider races.
+See [widget evidence](ios-app-store-answers.md#widget-request-evidence)
+for the remaining signed-build and recipient questions.
+
+## Original offline evidence
+
+The original run passed 75 tests on Node 26.15.1 and Vitest 5.1.2 in an isolated
+source copy without project configuration, application startup or database access.
+The counts below refer to that revision. The synthetic retention suites have
+since been removed.
+
+| Suites | Passed | Evidence and limits |
+| --- | ---: | --- |
+| account-deletion-request, account-deletion-service | 5 + 22 | Mock route, selection, shared homes, restoration and follow-up failures. No real transactions or hardware. |
+| Account and energy projections (retired) | 4 + 6 + 7 + 9 | Fixed clocks, membership, notices and deadline checks. |
+| history-archive/erasure-storage, erasure-offline | 2 + 5 | Mock response and listing checks plus actual attempt logic against scripted query results and in-memory keys. The clean case saves the year and orphan before removal, checks each and relists. Retained object and late write escalate. Foreign locator and stale reservation leave both homes intact. |
+| Operational projections (retired) | 15 | Synthetic inventory only. |
+
+## Policy and implementation
+
+- **Implemented on request, decisions 4–5.** After confirmation and safety
+  checks the service removes eligible primary data immediately, retaining
+  other members' homes. Blocked requests require escalation within one business
+  day. Logging that target does not establish a staffed calendar or delivery.
+  Verify concurrency, ownership, recovery, independent Tesla revocation and
+  device cleanup separately.
+- **Initial archive attempt implemented, retries manual.** The transaction
+  records a manifest per dropped home. The database starts 168 hours at the
+  insert statement, slightly earlier than the post-commit service estimate.
+  Preserve the original deadline. After commit the service attempts verification.
+  Three attempts total, retries at least an hour apart. Pending at deadline or
+  proof after deadline requires escalation. Verify writer drain, tombstones,
+  references, full namespace, version history and backup expiry independently.
+  No scheduled retry or observed deadline delivery. A cleared queue is insufficient.
+- **Disabled, decisions 1–3.** Account inactivity and disconnected homes do
+  not trigger automatic expiry. The [owner decisions](owner-decisions.md)
+  describe notice, recovery and export requirements for any future implementation.
+- **Operations, decision 12.** Support is handled by email.
+  Support cases use a separate 90 days from closure. Hosting and Axiom limits
+  are one and 30 days from ingestion respectively. Recovery copies have a
+  separate 90-day cap from creation alongside count limits.
+
+## Disclosure comparison and follow-up
+
+Parsed both source plists. All five app rows match the [draft answers](ios-app-store-answers.md)
+for email, user ID, coarse location, other user content and other data, each
+linked for app functionality. Both declare tracking off and zero tracking domains.
+The widget declares zero collected types despite independent refresh with home
+and session context. The privacy page describes that transmission. Determine
+persistence and recipient use before deciding collection. The launch review's
+three-type summary predates the five-row manifest. The privacy page also describes
+other members' email addresses without specifying masking. Decision 4's identity
+supplement and the repository's memberLabel use masked addresses.
+
+Likelihood estimates use 1 (unlikely) to 5 (observed or certain under the stated
+condition). Impact describes the consequence if unresolved.
+
+| Prior status | Likelihood | Impact and proposed follow-up |
+| --- | ---: | --- |
+| Known, open | 5 | High. Expiry projections cannot enforce limits. Keep disabled and close the evidence gates above. |
+| Known, partially addressed | 4 | High. Failed archive attempts can outlive seven days without staffed follow-up. Assign ownership and rehearse deadline reconciliation. |
+| Existing disclosure gate, open | 3 | High. Widget and recipient collection may be understated. Reconcile signed app, extensions, SDKs, Maps, calendars, diagnostics, identifiers, financial data, AI and marketing with actual processing and store answers. Hold submission. |
+| Newly observed wording drift | 5 | Medium. Correct the stale launch summary and specify masking during privacy copy review. No evidence of an unmasked disclosure in this check. |
+
+**Pending separate authorization.** Live provider, deployment, schedule,
+database, backup, delivery, escalation, signed build, device and App Store
+Connect checks. No live configuration or monitor access. Preserve the three
+existing Axiom monitors. Privacy and release approval remain open.

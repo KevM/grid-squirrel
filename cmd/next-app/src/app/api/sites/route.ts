@@ -1,3 +1,4 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
 import { SiteRepo } from '@/lib/site-repo';
 import { cookies } from 'next/headers';
@@ -33,20 +34,17 @@ export async function GET(request: Request) {
                     const service = new SiteService({ siteRepo: repo, siteAuthToken });
                     sites = await service.getAuthorizedSites();
                 } else {
+                    if (await isPaused('trmnl_paused')) return pausedResponse();
                     // Trmnl Auth Fallback
                     const { verifyTrmnlToken } = await import('@/lib/trmnl-auth');
                     await verifyTrmnlToken(token, uuid);
 
-                    // If verified, find the site linked to this UUID
-                    const { TrmnlService } = await import('@/lib/trmnl-service');
-                    const trmnlService = new TrmnlService();
-                    const installation = await trmnlService.getInstallationByUuid(uuid);
+                    // If verified, require the original installer to remain active and a member of the site.
+                    const { TrmnlInstallationRepo } = await import('@/lib/trmnl-installation-repo');
+                    const bound = await new TrmnlInstallationRepo().findByUuidWithSite(uuid);
 
-                    if (installation && installation.site_id) {
-                        const site = await repo.getSite(installation.site_id);
-                        if (site) {
-                            sites = [site];
-                        }
+                    if (bound?.site) {
+                        sites = [bound.site];
                     }
                 }
             } catch {
@@ -80,8 +78,8 @@ export async function GET(request: Request) {
             if (error instanceof Error && error.message.startsWith('Unauthorized:')) {
                 return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
             }
-            console.error('Failed to fetch sites:', error);
-            return NextResponse.json({ error: `Failed to fetch sites: ${(error as Error).message}` }, { status: 500 });
+            console.error('Failed to fetch sites');
+            return NextResponse.json({ error: 'Failed to fetch sites' }, { status: 500 });
         }
     });
 }

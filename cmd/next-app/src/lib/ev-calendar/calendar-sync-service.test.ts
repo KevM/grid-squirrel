@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Temporal } from '@js-temporal/polyfill';
 import type { SiteLoadProfile } from '../smart-shift-jobs';
 import { AppleMapsError } from './apple-maps-client';
-import { syncSiteCalendars, type CalendarSyncDeps } from './calendar-sync-service';
+import { getTransientMapStops, syncSiteCalendars, type CalendarSyncDeps } from './calendar-sync-service';
 import {
     computeFinishedDriveDeductions,
     mergeFinishedTripsForDeduction,
@@ -104,7 +104,25 @@ function setup(
 
 const tripsOf = (trips: PlannedTrip[] | null | undefined) => (trips ?? []).map(t => [t.localDate, t.displayTitle, t.distanceMiles, t.chainedFromPrevious]);
 
+vi.mock('@/lib/db', () => ({ pool: {} }));
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 describe('syncSiteCalendars', () => {
+    it('drops map pins at event end and rechecks unsubscribe during lookup', async () => {
+        const { deps, saved } = setup([subscription('family', { maxRoundTripMiles: 2000 })], () => ok(FAMILY_ICS));
+        await syncSiteCalendars('s1', deps);
+        const trip = saved.get('family')![0];
+        const active = { ...trip, endAt: trip.end.toInstant().toString() } as unknown as TripForecast;
+        deps.repo.listTripForecasts = async () => [active];
+        const load = async () => (await getTransientMapStops('s1', null, deps)).stops.length;
+        expect(await load()).toBe(1);
+        deps.repo.listTripForecasts = async () => [{ ...active, endAt: NOW.toString() }];
+        expect(await load()).toBe(0);
+        let reads = 0;
+        deps.repo.listTripForecasts = async () => ++reads === 1 ? [active] : [];
+        expect(await load()).toBe(0);
+        expect(reads).toBe(2);
+    });
+
     it('turns a calendar into stored trips and records the new validators', async () => {
         const { deps, records, saved, fetchIcs } = setup([subscription('family')], () => ok(FAMILY_ICS));
         const result = await syncSiteCalendars('s1', deps);
@@ -133,6 +151,19 @@ describe('syncSiteCalendars', () => {
         // Home→Field 10; Field→Diner 1 and home 11: 22 miles, not 20 + 22.
         expect(tripsOf(saved.get('family'))?.[0]).toEqual(['2026-12-08', 'Soccer', 10, false]);
         expect(tripsOf(saved.get('work'))).toEqual([['2026-12-08', 'Team dinner', 12, true]]);
+    });
+
+    it('keeps the remaining leg when syncing between chained stops without saving the completed stop', async () => {
+        const { deps, saved } = setup(
+            [subscription('family'), subscription('work', { maxRoundTripMiles: 100 })],
+            url => ok(url.includes('work') ? WORK_ICS : FAMILY_ICS),
+            { now: () => Temporal.Instant.from('2026-12-09T02:00:00Z') },
+        );
+        expect((await syncSiteCalendars('s1', deps)).status).toBe('ok');
+        expect(saved.get('family')?.some(t => t.localDate === '2026-12-08')).toBe(false);
+        const dinner = saved.get('work')?.[0];
+        expect(dinner?.distanceMiles).toBe(12);
+        expect(dinner?.chainedFromPrevious).toBe(true);
     });
 
     it('re-reads an unchanged calendar when another one changed, so the day is chained with both', async () => {
@@ -718,7 +749,7 @@ describe('syncSiteCalendars', () => {
             recordedAt: now,
         }]);
 
-        // Stage 2: after event-1 is pruned and recorded as processed for car-a, re-planning with an empty cache
+        // Stage 2: after event-1 is pruned for car-a, re-planning with an empty cache
         // under car-b must not deduct event-1 from car-b either.
         const stage2Trips = mergeFinishedTripsForDeduction(
             [],
@@ -731,7 +762,6 @@ describe('syncSiteCalendars', () => {
                 excluded: false,
                 skipReason: null,
             }],
-            [{ eventUidHash: 'event-1', vehicleJobId: 'car-a' }],
         );
         expect(stage2Trips).toEqual([]);
     });
@@ -775,7 +805,6 @@ describe('syncSiteCalendars', () => {
                     skipReason: null,
                 },
             ],
-            [{ eventUidHash: 'shared-event', vehicleJobId: 'car-a' }],
         );
 
         expect(merged).toHaveLength(1);

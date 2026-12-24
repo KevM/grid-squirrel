@@ -4,6 +4,53 @@ import Testing
 
 @Suite("Load Profile Store Tests")
 struct LoadProfileStoreTests {
+    @Test("The second car’s efficiency prompt opens its draft and follows confirmation and clearing")
+    @MainActor
+    func efficiencyPrompt() async throws {
+        let fixture = await JobsStoreFixture(server: [])
+        let store = fixture.store
+        let settings = try #require(ProfileDraft.newCar().carSettings)
+        let first = try await store.createCarProfile(name: "First", settings: settings)
+        let second = try await store.createCarProfile(name: "Second", settings: settings)
+        try store.selectProfile(id: second.id)
+        await store.waitUntilIdle()
+        let selectedID = try #require(store.selectedProfileID)
+        let selected = try #require(store.profile(id: selectedID))
+        var draft = try #require(selected.efficiencyPromptDraft)
+        #expect(draft.id == second.id)
+        #expect(draft.carSettings?.efficiencyMiPerKwh == nil)
+        for value: Double? in [3.3, nil] {
+            draft.carSettings?.setDrivingEfficiency(value)
+            try store.editProfile(id: selectedID, edit: ProfileEdit(
+                energyKwh: draft.energyKwh, durationHours: draft.durationHours, carSettings: draft.carSettings))
+            await store.waitUntilIdle()
+            let saved = try #require(store.profile(id: selectedID))
+            #expect(saved.carSettings?.efficiencyMiPerKwh == value)
+            #expect((saved.efficiencyPromptDraft != nil) == (value == nil))
+            #expect(store.profile(id: first.id)?.efficiencyPromptDraft != nil)
+            draft = ProfileDraft(profile: saved)
+        }
+    }
+
+    @Test("A confirmed charge reaches the efficiency draft and cache without a jobs refresh")
+    @MainActor
+    func confirmedChargeBeforeEfficiencyEdit() async throws {
+        let fixture = await JobsStoreFixture()
+        let store = fixture.store
+        var jobs = SiteJob.starters()
+        let index = try #require(jobs.firstIndex { $0.id == "car" })
+        jobs[index].carSettings?.initialStateOfCharge = 55
+        jobs[index].carSettings?.efficiencyMiPerKwh = nil
+        store.applyConfirmedCharge(jobs: jobs, siteID: store.siteID)
+        let draft = try #require(store.profile(id: "car")?.efficiencyPromptDraft)
+        #expect(draft.carSettings?.initialStateOfCharge == 55)
+        let cached = fixture.cache.load(siteID: store.siteID)
+        #expect(cached?.jobs[index].carSettings?.initialStateOfCharge == 55)
+        jobs[index].carSettings?.initialStateOfCharge = 10
+        store.applyConfirmedCharge(jobs: jobs, siteID: "other")
+        #expect(store.profile(id: "car")?.carSettings?.initialStateOfCharge == 55)
+    }
+
     @Test("Loads the server's Jobs on refresh")
     @MainActor
     func loadsFromServer() async {

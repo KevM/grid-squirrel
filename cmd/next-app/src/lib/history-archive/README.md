@@ -3,6 +3,12 @@
 Moves settled day-record payloads (`EnergyDayArchive.payload`) from Postgres into Cloudflare R2.
 Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
 
+- `local-archive.ts` — `dev.sh` selects S3Mock only with a local database. Without
+  that explicit selection, loopback databases and development servers disable archive
+  storage. The sandbox never returns signed loopback URLs to a phone. Clients use
+  authenticated day requests instead. See [sandbox setup](../../../README.md#testing-on-a-device).
+  With S3Mock running, set `TEST_LOCAL_S3MOCK=1` for the disposable PostgreSQL
+  account deletion suite to verify erasure and sibling isolation.
 - `object-store.ts` — `ArchiveObjectStore` interface plus `ObjectExistsError` (conditional put hit an
   existing key) and `ArchiveReadError` (any R2 read failure or short read). No `copy`: copying is
   head + `getRange` + `put`. `put` takes an optional content type; `signedGetUrl` presigns one GET
@@ -39,14 +45,60 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   reference after that commit; both under a per site-year transaction advisory lock, `busy` if held) and `readCurrentYearFiles` (the rows whose digest still matches, for the manifest route
   `GET /api/site/[id]/days/years`). Design: `docs/superpowers/specs/2026-11-30-day-year-files-design.md`.
 - `sweep-tombstones.ts` — `sweepTombstones` deletes objects in this bucket that no row references:
-  `delete_now` tombstones at once, others after `TOMBSTONE_DELAY_DAYS` (90). References are re-checked in
+  `delete_now` tombstones at once, others after `TOMBSTONE_DELAY_DAYS` (90). The worker locks each eligible tombstone through deletion and skips rows claimed or transferred to erasure. References are re-checked in
   SQL before each delete (a referenced object only loses its tombstone); the object is deleted before its
   tombstone row so a crash retries. `post-delete-sweep.ts` (`sweepAfterDeletion`) is the best-effort
-  post-commit call from account deletion and `purgeOrphanedSites`, which set
+  post-commit call from `purgeOrphanedSites`, which sets
   `pwusage.archive_delete_now = 'on'` (transaction-local) before deleting the archive rows; it also lists
-  and deletes every object under each deleted site's `{HISTORY_ARCHIVE_KEY_PREFIX}v1/{siteId}/` prefix in the
+  and, under a transaction lock shared with site creation, deletes objects under each deleted site’s `{HISTORY_ARCHIVE_KEY_PREFIX}v1/{siteId}/` prefix in the
   environment's own bucket (`purgeSiteObjects`), tombstoned or not. On Dev that is only `dev/v1/{siteId}/`;
+  a reconnected site or a pending erasure skips the prefix purge. On Dev,
   copied prod-named objects there are removed through their `delete_now` tombstones. It skips when R2 is unconfigured and logs, never throws, on failure.
+- `erasure.ts` — account deletion records each last-member home's archive references, year files,
+  matching tombstones and prefix in `ArchiveErasure` before deleting primary data. The transaction
+  transfers matching tombstones out of the general sweep. On a verified Dev database and Dev
+  bucket, explicitly recorded day copies under `v1/{siteId}/` are also eligible. Listing remains
+  confined to the configured prefix. Apply all five erasure migrations before deployment.
+  Pending cases block recreation by Site ID, current membership aliases or matching Powerwall
+  hardware (GS001), even after the retry cap. Verification clears the temporary alias and
+  hardware digests along with the site ID. A rejected hardware match also records the
+  newly observed ID digest after rollback, so later attempts without hardware cannot
+  reattach an unfinished site. Conversely, a known ID can supply a missing hardware
+  digest for future re-invites. An existing hardware digest is never replaced. A previously unseen ID without hardware information
+  cannot be matched to a deleted home. If a later lookup identifies an already connected
+  home, customer reads and integration requests hide it until verification. Membership,
+  grants and the Tesla connection remain in place for automatic recovery and Battery
+  Saver restoration. The access filter does not extend expired or revoked grants.
+  Late cleanup only queues tombstones. An upload uses a revision key while the plain key is queued.
+  Uploads pin the home until storage accepts the write. Late cleanup belongs to the
+  manifest alone. Verification releases the home for a new Tesla connection.
+  `verifyAfterAccountDeletion` attempts cleanup after commit. It saves listed orphans before removal,
+  checks each key independently with HEAD and requires a fresh empty prefix listing with matching bucket, prefix, pagination offsets, object counts and an explicit terminal page. A sweep,
+  delete acknowledgement, missing configuration or failed read cannot establish removal.
+  The worker rejects ambiguous paths and rechecks home, bucket and live day
+  and year references after locking the attempt and again when recording proof.
+  A new reference invalidates proof. A late object in the final listing keeps
+  the manifest open for the next authorized attempt. Verification clears the locators. Compare `verified_at` with `verify_by` (168 hours) to detect late work.
+  This evidence covers current objects only. Check versions, backups and in-flight writes separately.
+- **Operator follow-up** — review unresolved rows by `escalate_at` and `verify_by`, using only the
+  random id, times and attempt count. Escalation is due immediately on failure or after 15 minutes
+  without completion, including a crash. Route to staffed support within one business day.
+  After checking the database and bucket, run `npx tsx scripts/retry-archive-erasure.ts --retry <case-uuid>`
+  from the web app when `retry_at` is due. By default the operator session must already supply
+  database and storage configuration. Only when explicitly authorized to read the web app’s local
+  configuration files, add `--load-operator-env` before `--retry` to run the repository bootstrap
+  before connecting. Confirm the intended database and bucket first. This deletes the
+  selected case’s unreferenced current objects and checks removal. Only `verified` exits successfully.
+  A late verified case exits unsuccessfully for escalation. Do not retry a
+  verified case. Keep the initial deadline even on a failed or crashed attempt.
+  The daily user check reads pending cases and logs blocked, overdue or
+  check-failed outcomes without IDs. This backstop cannot replace staffed
+  checks at escalation time. No storage writes occur during the check.
+  A skipped case may be early, exhausted, already verified or absent. Three total attempts, at least an hour apart. Exhaustion leaves the case open
+  for manual investigation. A missing bucket at capture or a legacy key outside the configured
+  prefix requires manual reconciliation. Never infer scope from a replacement bucket.
+  No scheduled retries, notifications or new monitors are enabled. Staffing, delivery, evidence
+  retention and a live rehearsal remain open. Exclude pending locators from development copies.
 - `bucket-guard.ts` — `assertBucketMatchesDatabase`, called before any work by the cron route and
   `scripts/archive-history.ts`: a dev-marked database (`pwusage_env.environment`) needs the dev bucket
   (`R2_DEV_BUCKET`, default `pwusage-history-dev`) and the `dev/` prefix, and never the prod bucket by name

@@ -23,6 +23,7 @@ function errMsg(e: unknown): string {
 }
 
 export type ParkResult =
+  | { status: 'starts_paused' }
   | { status: 'ok'; hold: BatteryHold }
   | { status: 'already_active'; hold: BatteryHold }
   | { status: 'no_soc' }
@@ -40,11 +41,37 @@ export interface ParkDeps {
   reserveChoice?: 80 | 100;
 }
 
+function pausedStart(stage: 'entry' | 'dispatch'): ParkResult {
+  logEvent('warn', 'battery-hold.start-blocked', { stage });
+  return { status: 'starts_paused' };
+}
+
 export async function parkBattery(
   deps: ParkDeps,
 ): Promise<ParkResult> {
   const { repo, siteId } = deps;
-  const claimKey = await repo.getStartClaimKey(siteId);
+  if (!await repo.startsAllowed()) return pausedStart('entry');
+  let claimKey = await repo.getStartClaimKey(siteId);
+  // Discover hardware before acquiring a fallback lease. A live lease deliberately
+  // prevents changing identity, and the reserve read must happen under the final key.
+  if (claimKey === `site:${siteId}` && deps.userId) {
+    const { SiteMembershipJoinRepo } = await import('./site-membership-join-repo');
+    const memberships = new SiteMembershipJoinRepo();
+    const member = (await memberships.membersForUser(deps.userId)).find(m => m.site_id === siteId);
+    if (!member || member.suspended || member.paused) return { status: 'needs_reauth' };
+    try {
+      const info = await deps.client.getEnergySiteInfo(siteId);
+      if (typeof info?.id === 'string' && info.id.trim()) {
+        await memberships.recordMissingHardware(siteId, deps.userId, member.tesla_energy_site_id, info.id);
+        claimKey = await repo.getStartClaimKey(siteId);
+        if (claimKey !== info.id) return { status: 'error', message: 'Home details changed. Try again.' };
+      }
+    } catch (error) {
+      return isTeslaAuthError(error) || isTeslaConnectionRequired(error)
+        ? { status: 'needs_reauth' }
+        : { status: 'error', message: 'Couldn’t verify this Powerwall. Try again.' };
+    }
+  }
   const owner = randomUUID();
   if (!await repo.claimStart(claimKey, owner)) {
     return { status: 'error', message: 'Battery Saver is already updating.' };
@@ -80,7 +107,7 @@ async function parkBatteryWithClaim(
   }
 
   let live: { percentage_charged: number; load_power: number; timestamp: string };
-  let info: { backup_reserve_percent: number };
+  let info: { backup_reserve_percent: number; id?: string };
   let lastRestored: BatteryHold | null;
   try {
     [live, info, lastRestored] = await Promise.all([
@@ -90,6 +117,9 @@ async function parkBatteryWithClaim(
     return (isTeslaAuthError(e) || isTeslaConnectionRequired(e)) ? { status: 'needs_reauth' } : { status: 'error', message: errMsg(e) };
   }
 
+  if (typeof info?.id === 'string' && info.id.trim() && info.id !== claimKey) {
+    return { status: 'error', message: 'Home details changed. Try again.' };
+  }
   const originalReserve = info?.backup_reserve_percent;
   if (typeof originalReserve !== 'number' || !Number.isInteger(originalReserve)
       || originalReserve < 0 || originalReserve > 100) {
@@ -129,9 +159,11 @@ async function parkBatteryWithClaim(
   // still own it (extending it) before commanding, and abandon the command before
   // the renewed lease could lapse, so no second start can slip in alongside us.
   if (!await repo.renewStart(claimKey, owner)) {
+    if (!await repo.startsAllowed()) return pausedStart('dispatch');
     return { status: 'error', message: 'Battery Saver is already updating.' };
   }
   try {
+    logEvent('info', 'battery-hold.reserve-command', { operation: 'start' });
     const resp = await withIoDeadline(START_COMMAND_DEADLINE_MS, () => client.setBackupReserve(siteId, target));
     if (userId) {
       try { await repo.clearCommandsDenied(siteId, userId); }
@@ -141,6 +173,7 @@ async function parkBatteryWithClaim(
       console.warn(`[BatteryHold] unexpected clamp for ${siteId}: sent ${target}, got "${resp.Message}"`);
     }
   } catch (e) {
+    if (!isNotAppliedFailure(e)) logEvent('warn', 'battery-hold.reserve-unconfirmed', { operation: 'start', result: 'uncertain' });
     if (e instanceof TeslaAuthError && e.status === 403 && userId) {
       try { await repo.markCommandsDenied(siteId, userId); }
       catch { console.warn(`[BatteryHold] Could not record command denial for site ${siteId}`); }
@@ -161,8 +194,10 @@ async function parkBatteryWithClaim(
       startedByUserId: userId,
     });
   } catch (dbError) {
+    logEvent('warn', 'battery-hold.reserve-unconfirmed', { operation: 'start', result: 'tracking_failed' });
     console.error(`[BatteryHold] Failed to write hold to database for site ${siteId}. Attempting compensating restore to ${originalReserve}%...`, dbError);
     try {
+      logEvent('info', 'battery-hold.reserve-command', { operation: 'compensate' });
       await client.setBackupReserve(siteId, originalReserve);
     } catch (restoreError) {
       console.error(`[BatteryHold] Compensating restore failed for site ${siteId}:`, restoreError);
@@ -189,7 +224,9 @@ export type RestoreResult =
   | { status: 'error'; message: string };
 
 export interface RestoreDeps {
-  client: TeslaClient; repo: BatteryHoldRepo; siteId: string;
+  /** Account deletion is not an explicit request to override a changed reserve. */
+  accountDeletion?: boolean;
+  client: TeslaClient | null; repo: BatteryHoldRepo; siteId: string;
   actorUserId?: string;
   reason: 'load_ended' | 'no_load_detected' | 'manual' | 'safety_timeout' | 'timer_elapsed';
   expectedHoldId?: number;
@@ -227,12 +264,12 @@ export async function restoreBattery(deps: RestoreDeps): Promise<RestoreResult> 
 /** Failures that prove the command (or read) was never accepted: Tesla rejected the member's access,
  * or their refresh was rejected/backed off/unavailable before or right after a 401. Unlike a timeout,
  * these leave the outcome known, so another member can safely be tried. */
-function isNotAppliedFailure(e: unknown): boolean {
+export function isNotAppliedFailure(e: unknown): boolean {
   return (e instanceof TeslaAuthError && (e.status === 401 || e.status === 403))
     || e instanceof TeslaRefreshError || e instanceof TeslaRefreshBackoffError || isTeslaConnectionRequired(e);
 }
 
-async function restoreClaimedBattery({ client, repo, siteId, reason, expectedHoldId, leaseOwner, actorUserId }: RestoreDeps): Promise<RestoreResult> {
+async function restoreClaimedBattery({ client, repo, siteId, reason, expectedHoldId, leaseOwner, actorUserId, accountDeletion }: RestoreDeps): Promise<RestoreResult> {
   const hold = await repo.getActiveHold(siteId);
   if (!hold || hold.id !== expectedHoldId || !leaseOwner || !await repo.ownsHold(hold.id, leaseOwner)) return { status: 'no_active_hold' };
   const isRecent = Date.now() - hold.created_at.getTime() < 5 * 60 * 1000;
@@ -253,10 +290,13 @@ async function restoreClaimedBattery({ client, repo, siteId, reason, expectedHol
     }
     throw firstError ?? new Error('No usable Tesla client for this site.');
   }
-  const shared = siteMembershipEnabled();
+  // During rollback a suspended connection cannot serve general requests.
+  // Only recovery of an existing, leased hold can use its fallback members.
+  const shared = siteMembershipEnabled() || !client;
   const candidates = shared ? await repo.getRestoreCandidates(hold.id, actorUserId) : [null];
+  if (!client && !candidates.length) return { status: 'needs_reauth' };
   // Uncertain commands always reconcile via a read, including manual retries.
-  if (hold.restore_attempted_at || (reason !== 'manual' && !isRecent)) {
+  if (accountDeletion || hold.restore_attempted_at || (reason !== 'manual' && !isRecent)) {
     let current: number;
     try { current = await readReserveWithFailover(); }
     catch (e) { return (isTeslaAuthError(e) || isTeslaConnectionRequired(e)) ? { status: 'needs_reauth' } : { status: 'error', message: errMsg(e) }; }
@@ -282,6 +322,7 @@ async function restoreClaimedBattery({ client, repo, siteId, reason, expectedHol
     if (!await repo.recordRestoreAttempt(hold.id, leaseOwner, reason)) return { status: 'error', message: 'Restoration is pending or the hold claim expired.' };
     try {
       checkIoDeadline();
+      logEvent('info', 'battery-hold.reserve-command', { operation: 'restore' });
       await abortable(commandClient.setBackupReserve(siteId, hold.original_reserve));
     } catch (e) {
       if (isNotAppliedFailure(e)) {

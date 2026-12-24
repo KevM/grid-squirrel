@@ -48,7 +48,7 @@ describe('POST /api/auth/email/verify', () => {
         mocks.checkAuthRateLimit.mockResolvedValue({ allowed: true });
         mocks.consumeEmailChallenge.mockResolvedValue({ ok: true, purpose: 'sign_in', email: ADDRESS, userId: null });
         mocks.accountForConfirmedEmail.mockResolvedValue({ userId: 'u1', match: 'confirmed_email' });
-        mocks.issueWebSession.mockResolvedValue(undefined);
+        mocks.issueWebSession.mockResolvedValue(true);
         mocks.isActive.mockResolvedValue(true);
         mocks.listPasskeySummaries.mockResolvedValue([]);
     });
@@ -58,6 +58,13 @@ describe('POST /api/auth/email/verify', () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', '');
         expect((await POST(post({ challengeId: ID, code: '123456' }))).status).toBe(404);
         expect(mocks.checkAuthRateLimit).not.toHaveBeenCalled();
+    });
+
+    it('clears the callback and rejects a session revoked during sign-in', async () => {
+        mocks.issueWebSession.mockResolvedValueOnce(false);
+        const response = await POST(post({ challengeId: ID, code: '123456' }));
+        expect(response.status).toBe(400);
+        expect(response.cookies.get('email_callback')?.maxAge).toBe(0);
     });
 
     it('verify with the right code sets site_auth and returns the saved callback', async () => {
@@ -97,6 +104,14 @@ describe('POST /api/auth/email/verify', () => {
         expect(await response.json()).toEqual({ error: 'expired' });
         expect(response.cookies.get('email_callback')?.maxAge).toBe(0);
         expect(JSON.stringify(mocks.logEvent.mock.calls)).toContain('unknown');
+    });
+
+    it('does not issue a session when the database blocks account creation', async () => {
+        mocks.accountForConfirmedEmail.mockRejectedValueOnce({ code: 'GS001' });
+        const response = await POST(post({ challengeId: ID, code: '123456' }));
+        expect(response.status).toBe(503);
+        expect(mocks.issueWebSession).not.toHaveBeenCalled();
+        expect(response.cookies.get('email_callback')?.maxAge).toBe(0);
     });
 
     it('verify refuses an email_change challenge', async () => {

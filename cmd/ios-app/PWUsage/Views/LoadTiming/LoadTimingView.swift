@@ -8,8 +8,6 @@ struct LoadTimingView: View {
     @ObservedObject var coordinator: DashboardCoordinator
     let site: MobileSite
     let isSelected: Bool
-    /// Runs the launch site check again when it failed, so a pull can bring the page back.
-    var retrySiteCheck: (() async -> Void)?
 
     /// On iOS 26.1 and later the tab bar's accessory carries a running session, so the toolbar button
     /// steps aside. It stays to start one, and everywhere the accessory is unavailable.
@@ -21,7 +19,7 @@ struct LoadTimingView: View {
         }
     }
 
-    @StateObject var profileStore: LoadProfileStore
+    @ObservedObject var profileStore: LoadProfileStore
     @State var isProfileSheetPresented = false
     /// The car whose charge sheet is open, fixed when it opened so a switch of job can't change it.
     @State var carSheet: SmartShiftCarSheetTarget?
@@ -29,11 +27,11 @@ struct LoadTimingView: View {
     @State var isCalendarSettingsPresented = false
     /// The full-screen trips map while it is open, opened by "See all trips" or a tap on the page's map. It is
     /// made when opened, so it holds the car, home and sign-in it was opened for.
-    @State var allTrips: EvTripsModel?
+    @State var allTrips: EvTripsPresentation?
+    @State var confirmingCharge = false
+    @State var editingEfficiency = false
     @State var editingJobDraft: ProfileDraft?
     @State var jobEditorError: String?
-    /// True while Retry's fetch runs, so the button can't start a second one.
-    @State var isRetrying = false
     @State var detailsSnapshot: SmartShiftDetailsSnapshot?
     /// Set when the details sheet asks for the solar settings; the second sheet opens once the first is gone.
     @State var solarHandoff = SmartShiftSheetHandoff()
@@ -75,18 +73,14 @@ struct LoadTimingView: View {
         let choice: SmartShiftChoiceID
     }
 
-    /// `profileStore` is an autoclosure so a caller that builds one on every
-    /// body pass only has it built once, like the `StateObject` it feeds.
     init(
         coordinator: DashboardCoordinator, site: MobileSite, isSelected: Bool = true,
-        profileStore: @autoclosure @escaping () -> LoadProfileStore,
-        retrySiteCheck: (() async -> Void)? = nil
+        profileStore: LoadProfileStore
     ) {
         self.coordinator = coordinator
         self.site = site
         self.isSelected = isSelected
-        self.retrySiteCheck = retrySiteCheck
-        _profileStore = StateObject(wrappedValue: profileStore())
+        self.profileStore = profileStore
     }
 
     var response: MobileBillResponse? { coordinator.bill.response }
@@ -110,11 +104,20 @@ struct LoadTimingView: View {
     var body: some View {
         presentingSheets(
             screenContent
-                .refreshable { await refreshAll() }
+                .homeRefreshable { await refreshAll() }
                 .background { SectionTheme.loadTiming.screenBackground.ignoresSafeArea() }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if coordinator.isUpdatingTrips {
+                        TripUpdateStatus()
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity)
+                            .background(.bar)
+                    }
+                }
                 .navigationTitle("Smart Shift")
                 .inlineNavigationTitle()
                 .toolbar { toolbarContent }
+                .disabled(confirmingCharge)
         )
         .task { await coordinator.loadTimingDetailAppeared() }
         .task(id: isSelected) {
@@ -144,7 +147,7 @@ struct LoadTimingView: View {
             // A car deleted elsewhere closes its charge sheet and its full-screen trips rather than leaving
             // them blank.
             carSheet = carSheet?.staying(jobIDs: ids)
-            if let model = allTrips, !model.isOpen(forJobs: ids) { allTrips = nil }
+            if let sheet = allTrips, !sheet.model.isOpen(forJobs: ids) { allTrips = nil }
         }
         // These are here and not on the page, which gives way to the loading page and takes its handlers with it:
         // another job has other trips, so its pick and map position start over, and a trip that is gone can't
@@ -247,7 +250,6 @@ struct LoadTimingView: View {
 
     /// Pull to refresh asks for a new forecast and calendar sync, and forces a car page's trips and map stops.
     func refreshAll() async {
-        await retrySiteCheck?()
         await coordinator.loadTimingDetailRefreshed()
         if tripsLoadKey != nil {
             await coordinator.refreshEvTripsIfNeeded(force: true)

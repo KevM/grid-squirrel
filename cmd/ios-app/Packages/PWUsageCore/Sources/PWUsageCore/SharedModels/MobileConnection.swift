@@ -34,6 +34,12 @@ public struct MobileConnection: Decodable, Equatable, Identifiable, Sendable {
 /// The body of `GET /api/oauth/grants`.
 public struct MobileConnectionsResponse: Decodable, Sendable {
     public let grants: [MobileConnection]
+    public let shared: [String]?
+
+    public init(grants: [MobileConnection], shared: [String]? = nil) {
+        self.grants = grants
+        self.shared = shared
+    }
 }
 
 /// The answer to `POST /api/oauth/grants`. The raw token is in this answer only.

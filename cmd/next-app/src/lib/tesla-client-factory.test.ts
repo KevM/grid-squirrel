@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import {
     createTeslaClientForSite,
     createTeslaClientForSiteMember,
+    createMemberCommandClient,
     createTeslaClientForUser,
     createTeslaClientForAccessToken,
     getSiteConnectionTokens
@@ -113,6 +114,18 @@ describe('TeslaClientFactory', () => {
                 vi.unstubAllEnvs();
             }
         });
+        it('blocks new commands without personal membership and rechecks it before dispatch', async () => {
+            const send = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error());
+            mockGetTokensForSiteMember.mockResolvedValueOnce(null);
+            expect(await createMemberCommandClient('home', 'member') === null).toBe(true);
+            const client = await createMemberCommandClient('home', 'member');
+            mockGetTokensForSiteMember.mockResolvedValueOnce(null);
+            await expect(client?.setBackupReserve('home', 80)).rejects.toMatchObject({ code: 'TESLA_CONNECTION_REQUIRED' });
+            expect(mockGetTokensForSiteMember.mock.calls.every(call => call[2] === true)).toBe(true);
+            expect(send.mock.calls.length).toBe(0);
+            expect(mockGetTokensForSite.mock.calls.length).toBe(0);
+        });
+
         it('pins an invited member without reading the connection grant', async () => {
             mockGetTokensForSiteMember.mockResolvedValue({ access_token: 'invite-token', refresh_token: 'invite-refresh', tesla_energy_site_id: 'invite-id', is_active: true, tesla_refresh_state: 'ready' });
             const client = await createTeslaClientForSiteMember('home', 'invited');
@@ -208,6 +221,22 @@ describe('TeslaClientFactory', () => {
     });
 
     describe('createTeslaClientForUser', () => {
+        it('surfaces a long rate limit immediately for sign-in and shares its deadline across lookups', async () => {
+            vi.useFakeTimers();
+            try {
+                mockGetTokens.mockResolvedValue({ access_token: 'old-access', refresh_token: 'old-refresh' });
+                const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+                    new Response('', { status: 429, headers: { 'Retry-After': '60' } }));
+                const client = await createTeslaClientForUser('user-1', { rateLimit: 'surface', deadlineMs: Date.now() + 3000 });
+                await expect(client?.getProducts()).rejects.toMatchObject({ retryAfterSource: 'header' });
+                await vi.advanceTimersByTimeAsync(3001);
+                await expect(client?.getEnergySiteInfo('123')).rejects.toThrow('deadline');
+                expect(fetchMock).toHaveBeenCalledTimes(1);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
         it('uses account refresh coordination when a browser Fleet request gets a 401', async () => {
             mockGetTokens.mockResolvedValue({ access_token: 'old-access', refresh_token: 'old-refresh' });
             mockUserRefresh.mockResolvedValue({ access_token: 'new-access', refresh_token: 'new-refresh' });

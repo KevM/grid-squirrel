@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sets each tracked file's modification time to the time of the last commit that touched it.
+"""Restores commit times for tracked files and their asset catalog directories.
 
 A fresh checkout stamps every file with the checkout time, which makes Xcode treat every source as
 changed and rebuild everything. With stable times, a cached derived-data directory only rebuilds the
@@ -25,6 +25,15 @@ def last_commit_times(paths):
             stamp = int(line)
         else:
             times.setdefault(line, stamp)  # newest commit first, so the first sighting wins
+            # actool also tracks the catalog and nested directories. Include deleted
+            # paths from the log so removing an asset invalidates its parents.
+            if ".xcassets/" in line or ".icon/" in line:
+                folder = os.path.dirname(line)
+                while folder:
+                    times.setdefault(folder, stamp)
+                    if folder.endswith((".xcassets", ".icon")):
+                        break
+                    folder = os.path.dirname(folder)
     return times
 
 
@@ -35,10 +44,13 @@ def main():
     changed = 0
     for name, stamp in last_commit_times(paths).items():
         path = os.path.join(root, name)
-        if os.path.isfile(path) and not os.path.islink(path):
+        if os.path.islink(path):
+            continue
+        asset_directory = any(part.endswith((".xcassets", ".icon")) for part in name.split("/"))
+        if os.path.isfile(path) or (asset_directory and os.path.isdir(path)):
             os.utime(path, (stamp, stamp))
             changed += 1
-    print(f"restored modification times for {changed} files")
+    print(f"restored modification times for {changed} paths")
 
 
 if __name__ == "__main__":

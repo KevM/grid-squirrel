@@ -3,13 +3,61 @@ import PWUsageCore
 
 /// Copy and availability rules shared by the sheet, toolbar and native tests.
 enum BatteryHoldPresentation {
-    static func canStart(state: BatteryHoldState, stateOfCharge: Double?, hasTariff: Bool, at now: Date) -> Bool {
+    static func progressTitle(for command: BatteryHoldCommand?) -> String? {
+        switch command {
+        case .park: "Turning On Battery Saver"
+        case .restore: "Turning Off Battery Saver"
+        case .dismiss, nil: nil
+        }
+    }
+
+    static func showsSetup(_ state: BatteryHoldState) -> Bool {
+        state.response?.hold == nil && (state.recovery == nil || state.isSubmitting)
+    }
+
+    static func needsRetry(_ state: BatteryHoldState, charge: Double?, at now: Date) -> Bool {
+        guard !state.awaitingInterruptedCommand, !state.isBusy, state.failure != .needsReauthentication else {
+            return false
+        }
+        return !state.statusIsCurrent(at: now) || (state.response?.hold == nil && charge == nil)
+    }
+
+    static func showsProgress(_ state: BatteryHoldState) -> Bool {
+        state.isRefreshing && (state.response == nil || state.recovery != nil)
+    }
+
+    /// Advisory only. Match the automatic monitor's quiet percentile and rise threshold
+    /// using completed five-minute slots already loaded for Home.
+    static func elevatedUsageKW(day: EnergyFlowDay, liveWatts: Double, sampledAt: Date?, now: Date) -> Double? {
+        guard let sampledAt, liveWatts.isFinite,
+              (0 ... 300).contains(now.timeIntervalSince(sampledAt)) else { return nil }
+        let samples = day.loadWh.enumerated().compactMap { index, value -> Double? in
+            let start = day.dayStart.addingTimeInterval(Double(index) * 300)
+            guard (300 ... 7200).contains(sampledAt.timeIntervalSince(start)),
+                  let value, value.isFinite, value >= 0 else { return nil }
+            return Double(value) * 12
+        }.sorted()
+        guard samples.count >= 3 else { return nil }
+        let rise = liveWatts - samples[samples.count / 10]
+        return rise >= 1000 ? rise / 1000 : nil
+    }
+
+    static func canConfigure(state: BatteryHoldState, stateOfCharge: Double?, hasTariff: Bool, at now: Date) -> Bool {
         guard let stateOfCharge, BatteryHoldReservePlan.make(stateOfCharge: stateOfCharge) != nil else { return false }
-        return hasTariff && canControl(state: state, at: now) && state.response?.hold == nil
+        return hasTariff && controlsAvailable(state: state, at: now) && state.response?.hold == nil
+    }
+
+    static func canStart(state: BatteryHoldState, stateOfCharge: Double?, hasTariff: Bool, at now: Date) -> Bool {
+        !state.isRefreshing && canConfigure(state: state, stateOfCharge: stateOfCharge, hasTariff: hasTariff, at: now)
+    }
+
+    /// Background reads briefly block commands without changing the displayed availability.
+    static func controlsAvailable(state: BatteryHoldState, at now: Date) -> Bool {
+        state.statusIsCurrent(at: now) && !state.isSubmitting && state.failure != .needsReauthentication
     }
 
     static func canControl(state: BatteryHoldState, at now: Date) -> Bool {
-        state.statusIsCurrent(at: now) && !state.isBusy && state.failure != .needsReauthentication
+        !state.isRefreshing && controlsAvailable(state: state, at: now)
     }
 
     static func reserveText(_ reserve: Int) -> String {

@@ -147,7 +147,8 @@ export function SmartShiftView({
         setEvForecast(initialEvForecast);
     }
     const [tappedPeriodKey, setTappedPeriodKey] = useState<string | null>(null);
-    const [manageOpen, setManageOpen] = useState(false);
+    const [manageOpen, setManageOpen] = useState<boolean | string>(false);
+    const [confirmingCharge, setConfirmingCharge] = useState(false);
     const [isUpdating, setIsUpdating] = useState(false);
     const [hasPendingCarEdit, setHasPendingCarEdit] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -155,9 +156,20 @@ export function SmartShiftView({
     const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const pendingQuickEditRef = useRef<{ jobId: string; patch: { current?: number; target?: number } } | null>(null);
     const activeAbortRef = useRef<AbortController | null>(null);
+    const pricingVersion = useRef(0);
     const requestSeqRef = useRef(0);
     // Monotonic guard so a background syncPending refetch never overwrites a newer user update.
     const evForecastVersionRef = useRef(0);
+    // Each rendered card captures its generation. A retry can restore fresh distances
+    // before a write from a previous card returns, so the stale flag alone is insufficient.
+    const retryGenerationRef = useRef(0);
+    const [retryGeneration, setRetryGeneration] = useState(0);
+    // An action can finish in the same render batch as the read that invalidated distances.
+    const staleDistances = useRef(Boolean(initialEvForecast?.hasStaleTripEstimates));
+    useEffect(() => {
+        evForecastVersionRef.current += 1;
+        staleDistances.current = Boolean(initialEvForecast?.hasStaleTripEstimates);
+    }, [initialEvForecast, initialModel, initialPresentation]);
     // Read by async server updates, which must not act on the selection their closure captured.
     const selectedJobIdRef = useRef(selectedJobId);
     useEffect(() => {
@@ -191,19 +203,24 @@ export function SmartShiftView({
         siteId,
         model,
         selectedJobId,
-        isBusy: isUpdating || hasPendingCarEdit,
+        isBusy: confirmingCharge || isUpdating || hasPendingCarEdit,
         onModel: applyServerUpdate,
     });
 
-    const refreshEvForecast = async () => {
-        if (evForecast === null && initialEvForecast === null) return;
+    const refreshEvForecast = async (syncIfStale = false): Promise<'idle' | 'failed' | 'stale'> => {
+        if (evForecast === null && initialEvForecast === null) return 'failed';
         const version = ++evForecastVersionRef.current;
-        const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/forecast?sync=0`, {
-            cache: 'no-store',
-        }).catch(() => null);
-        if (res && res.ok && evForecastVersionRef.current === version) {
-            const data = (await res.json()) as { forecast: EvCalendarForecastDTO };
-            setEvForecast(data.forecast);
+        const path = `/api/site/${encodeURIComponent(siteId)}/ev-calendar/forecast`;
+        try {
+            const res = await fetch(syncIfStale ? path : `${path}?sync=0`, { cache: 'no-store' });
+            if (!res.ok || evForecastVersionRef.current !== version) return 'failed';
+            const { forecast } = (await res.json()) as { forecast: EvCalendarForecastDTO };
+            if (evForecastVersionRef.current !== version || forecast?.siteId !== siteId) return 'failed';
+            staleDistances.current = Boolean(forecast.hasStaleTripEstimates);
+            setEvForecast(forecast);
+            return staleDistances.current ? 'stale' : 'idle';
+        } catch {
+            return 'failed';
         }
     };
 
@@ -223,6 +240,7 @@ export function SmartShiftView({
                 if (!res.ok || controller.signal.aborted) return;
                 const data = (await res.json()) as { forecast?: EvCalendarForecastDTO };
                 if (controller.signal.aborted || evForecastVersionRef.current !== version || !data.forecast) return;
+                staleDistances.current = Boolean(data.forecast?.hasStaleTripEstimates);
                 setEvForecast(data.forecast);
             })
             .catch(() => {
@@ -231,7 +249,8 @@ export function SmartShiftView({
         return () => controller.abort();
     }, [siteId, pendingEvSync, evForecastGeneratedAt]);
 
-    const refreshSmartShift = async (jobIdOverride?: string | null) => {
+    const refreshSmartShift = async (jobIdOverride?: string | null, refreshForecast = true) => {
+        const version = ++pricingVersion.current;
         const query = jobIdOverride ? `?jobId=${encodeURIComponent(jobIdOverride)}` : '';
         const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/smart-shift${query}`, {
             cache: 'no-store',
@@ -243,8 +262,9 @@ export function SmartShiftView({
             model: SmartShiftViewModel;
             presentation: SmartShiftScreenPresentation;
         };
+        if (version !== pricingVersion.current) return;
         applyServerUpdate(data.model, data.presentation, jobIdOverride);
-        void refreshEvForecast();
+        if (refreshForecast) void refreshEvForecast();
     };
 
     const handleSelectJob = (jobId: string) => {
@@ -277,6 +297,7 @@ export function SmartShiftView({
     const handleQuickEditCar = (jobId: string, patch: { current?: number; target?: number }) => {
         setErrorMessage(null);
         setIsUpdating(true);
+        pricingVersion.current += 1;
         setHasPendingCarEdit(true);
 
         const mergedPatch = pendingQuickEditRef.current?.jobId === jobId
@@ -293,7 +314,6 @@ export function SmartShiftView({
             debounceTimerRef.current = null;
             const patchToSend = pendingQuickEditRef.current?.patch ?? mergedPatch;
             pendingQuickEditRef.current = null;
-            setHasPendingCarEdit(false);
             activeAbortRef.current?.abort();
             const controller = new AbortController();
             activeAbortRef.current = controller;
@@ -330,6 +350,7 @@ export function SmartShiftView({
                     setErrorMessage(err instanceof Error ? err.message : 'Could not update car charge.');
                 } finally {
                     if (seq === requestSeqRef.current) {
+                        setHasPendingCarEdit(false);
                         setIsUpdating(false);
                     }
                 }
@@ -338,6 +359,7 @@ export function SmartShiftView({
     };
 
     const mutateJson = async (url: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown) => {
+        pricingVersion.current += 1;
         setIsUpdating(true);
         try {
             const res = await fetch(url, {
@@ -421,7 +443,8 @@ export function SmartShiftView({
                     jobs={model.jobs}
                     selectedJobId={selectedJobId}
                     estimatedSocByJob={estimatedSocByJob}
-                    isUpdating={isUpdating}
+                    confirmingCharge={confirmingCharge}
+                    isUpdating={isUpdating || hasPendingCarEdit}
                     onSelectJob={handleSelectJob}
                     onManageJobs={() => setManageOpen(true)}
                     onQuickEditCar={handleQuickEditCar}
@@ -430,15 +453,45 @@ export function SmartShiftView({
 
             {evForecast && activeJob?.kind === 'car' ? (
                 <EvCalendarForecastCard
+                    key={JSON.stringify([siteId, activeJob.id])}
+                    efficiencyMiPerKwh={activeJob.carSettings?.efficiencyMiPerKwh}
+                    updatingCar={isUpdating || hasPendingCarEdit}
+                    onEditEfficiency={() => setManageOpen(activeJob.id)}
                     siteId={siteId}
                     selectedJobId={activeJob.id}
                     forecast={evForecast}
-                    onForecastUpdated={(next, jobsChanged) => {
+                    onRetry={() => {
+                        retryGenerationRef.current += 1;
+                        setRetryGeneration(retryGenerationRef.current);
+                        return refreshEvForecast(true);
+                    }}
+                    onConfirmingCharge={setConfirmingCharge}
+                    onForecastUpdated={(next, jobs, confirmedJobId) => {
                         evForecastVersionRef.current += 1;
-                        setEvForecast(next);
-                        if (jobsChanged) {
-                            void refreshSmartShift(activeJob.id);
+                        // The mutation may predate a home move or be the sync that fixed it.
+                        // Verify distances independently of the pricing request.
+                        const recheck = staleDistances.current || retryGeneration !== retryGenerationRef.current;
+                        if (recheck) {
+                            if (confirmedJobId) {
+                                // Use the saved job charge until the new forecast arrives.
+                                setEvForecast(current => current && ({
+                                    ...current,
+                                    vehicles: current.vehicles.filter(v => v.vehicleJobId !== confirmedJobId),
+                                }));
+                            }
+                            void refreshEvForecast();
+                        } else {
+                            staleDistances.current = Boolean(next?.hasStaleTripEstimates);
+                            setEvForecast(next);
                         }
+                        if (!jobs) return;
+                        // Both outcomes return current jobs, even if pricing later fails.
+                        setModel(current => current && { ...current, jobs });
+                        void refreshSmartShift(activeJob.id, !recheck).catch(() => {
+                            setErrorMessage(confirmedJobId
+                                ? 'Charge saved. Could not refresh Smart Shift recommendations.'
+                                : 'Could not refresh Smart Shift recommendations.');
+                        });
                     }}
                 />
             ) : null}
@@ -516,7 +569,8 @@ export function SmartShiftView({
             </div>
 
             <ManageJobsDialog
-                open={manageOpen}
+                open={Boolean(manageOpen)}
+                editEfficiencyId={typeof manageOpen === 'string' ? manageOpen : null}
                 jobs={model.jobs}
                 onClose={() => setManageOpen(false)}
                 onCreateJob={handleCreateJob}

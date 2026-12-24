@@ -93,24 +93,26 @@ struct AppConfigurationTests {
         }
     }
 
-    @Test("Release accepts the production origin")
-    func releaseAcceptsProductionAPIOrigin() throws {
+    @Test("Release supports the cutover host while excluding beta")
+    func releaseCutoverOrigin() throws {
         let configuration = try AppConfiguration.fromBundle(
             environment: ["PWUSAGE_API_ORIGIN": "https://gridsquirrel.app"],
             isDebug: false
         )
 
-        #expect(configuration.apiOrigin.absoluteString == "https://gridsquirrel.app")
+        #expect(configuration.apiOrigin.host == "gridsquirrel.app")
+        #expect(throws: AppConfiguration.ValidationError.invalidOrigin) {
+            try AppConfiguration(apiOriginString: "https://beta.gridsquirrel.app")
+        }
     }
 
-    @Test("Release rejects the old production host after the domain move")
-    func releaseRejectsTheOldProductionHost() {
-        #expect(throws: AppConfiguration.ValidationError.invalidOrigin) {
-            try AppConfiguration.fromBundle(
-                environment: ["PWUSAGE_API_ORIGIN": "https://pwusage.fm.rodeo"],
-                isDebug: false
-            )
-        }
+    @Test("Release still accepts the legacy production host for rollback")
+    func releaseAcceptsLegacyProductionOrigin() throws {
+        let configuration = try AppConfiguration.fromBundle(
+            environment: ["PWUSAGE_API_ORIGIN": "https://pwusage.fm.rodeo"],
+            isDebug: false
+        )
+        #expect(configuration.apiOrigin.host == "pwusage.fm.rodeo")
     }
 
     @Test("Release rejects the beta origin")

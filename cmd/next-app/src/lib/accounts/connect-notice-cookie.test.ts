@@ -4,6 +4,10 @@ import { readConnectNotice } from './connect-notice-cookie';
 const jar = (value: unknown) => ({ get: () => ({ value: JSON.stringify(value) }) });
 
 describe('readConnectNotice', () => {
+    it.each(['connected', 'connected_no_products'])('reads %s without any identity fields', reason => {
+        expect(readConnectNotice(jar({ reason, maskedEmail: 'j•••@example.com' }))).toEqual({ reason });
+    });
+
     it('keeps a masked address the callback could have written', () => {
         expect(readConnectNotice(jar({ reason: 'owned_by_confirmed_account', maskedEmail: 'j•••@example.com' })))
             .toEqual({ reason: 'owned_by_confirmed_account', maskedEmail: 'j•••@example.com' });

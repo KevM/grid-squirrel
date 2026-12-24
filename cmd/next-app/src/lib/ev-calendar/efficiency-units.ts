@@ -27,9 +27,11 @@ export interface EfficiencyPreset {
     efficiencyMiPerKwh: number;
 }
 
+export const CROSSOVER_MI_PER_KWH = 3.3;
+
 export const EFFICIENCY_PRESETS: readonly EfficiencyPreset[] = [
     { id: 'sedan', label: 'Sedan', efficiencyMiPerKwh: 3.8 },
-    { id: 'crossover', label: 'Crossover', efficiencyMiPerKwh: 3.3 },
+    { id: 'crossover', label: 'Crossover', efficiencyMiPerKwh: CROSSOVER_MI_PER_KWH },
     { id: 'suv_truck', label: 'SUV / Truck', efficiencyMiPerKwh: 2.3 },
 ];
 

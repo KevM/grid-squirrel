@@ -1,11 +1,13 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthorizedSiteIds, getCurrentSession, getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
+import { getAuthorizedSiteIds, getCurrentSession, getCurrentUser } from '@/lib/auth-checks';
 import { readBoundedRequestText } from '@/lib/oauth/bounded-body';
 import {
     createIntegrationToken,
     listUserOAuthGrantsForSite,
     MAX_ACTIVE_INTEGRATION_TOKENS_PER_SITE,
 } from '@/lib/oauth/oauth-repo';
+import { sharedIntegrations } from '@/lib/shared-home';
 import { observeRoute } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 
@@ -18,12 +20,15 @@ export const GET = observeRoute('/api/oauth/grants', async (request: NextRequest
     }
 
     const siteId = request.nextUrl.searchParams.get('siteId')?.trim() ?? '';
-    if (!siteId || !(await verifySiteAccess(siteId))) {
+    if (!siteId || !(await getAuthorizedSiteIds()).includes(siteId)) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: PRIVATE });
     }
 
-    const grants = await listUserOAuthGrantsForSite(user.id, siteId);
-    return NextResponse.json({ grants }, { status: 200, headers: PRIVATE });
+    const [grants, shared] = await Promise.all([
+        listUserOAuthGrantsForSite(user.id, siteId),
+        sharedIntegrations(siteId, user.id),
+    ]);
+    return NextResponse.json({ grants, shared }, { status: 200, headers: PRIVATE });
 });
 
 /**
@@ -31,6 +36,7 @@ export const GET = observeRoute('/api/oauth/grants', async (request: NextRequest
  * Shared by the web settings page and the iOS app, which sends no Origin header.
  */
 export const POST = observeRoute('/api/oauth/grants', async (request: NextRequest): Promise<Response> => {
+    if (await isPaused('billing_paused')) return pausedResponse();
     if (isCrossOriginRequest(request)) {
         return NextResponse.json({ error: 'Cross-origin request rejected' }, { status: 403, headers: PRIVATE });
     }
@@ -46,8 +52,7 @@ export const POST = observeRoute('/api/oauth/grants', async (request: NextReques
     }
     const body = parseBody(rawBody);
     const siteId = typeof body?.siteId === 'string' ? body.siteId.trim() : '';
-    // Membership, not verifySiteAccess: admins pass that for any home, but a
-    // token only authenticates for a home its user is a member of.
+    // Only current household members can create a grant for this site.
     if (!siteId || !(await getAuthorizedSiteIds()).includes(siteId)) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: PRIVATE });
     }
@@ -57,6 +62,9 @@ export const POST = observeRoute('/api/oauth/grants', async (request: NextReques
     }
 
     const result = await createIntegrationToken(user.id, siteId, name, user.sessionVersion);
+    if (result.status === 'forbidden') {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: PRIVATE });
+    }
     if (result.status === 'session-ended') {
         return NextResponse.json(
             { error: 'Your session ended. Sign in again to create a token.' },

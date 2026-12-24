@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { AuthenticatorTransportFuture } from '@simplewebauthn/server';
+import type { AuthenticatorTransport } from '@simplewebauthn/server';
 import { pool } from '@/lib/db';
 import { beginTransaction, tryRollback } from '@/lib/pg-transaction';
 
@@ -11,7 +11,7 @@ export interface StoredPasskey {
     userId: string;
     publicKey: Uint8Array<ArrayBuffer>;
     counter: number;
-    transports: AuthenticatorTransportFuture[] | undefined;
+    transports: AuthenticatorTransport[] | undefined;
     backedUp: boolean;
 }
 
@@ -40,9 +40,9 @@ interface PasskeyRow {
 }
 
 // Transport hints are unsigned client data. Keep only known values, once each.
-const TRANSPORTS: AuthenticatorTransportFuture[] = ['ble', 'cable', 'hybrid', 'internal', 'nfc', 'smart-card', 'usb'];
+const TRANSPORTS: AuthenticatorTransport[] = ['ble', 'hybrid', 'internal', 'nfc', 'usb'];
 
-function sanitizeTransports(value: unknown): AuthenticatorTransportFuture[] | undefined {
+function sanitizeTransports(value: unknown): AuthenticatorTransport[] | undefined {
     if (!Array.isArray(value)) return undefined;
     const hints = TRANSPORTS.filter(transport => value.includes(transport));
     return hints.length ? hints : undefined;

@@ -17,8 +17,7 @@ public struct EvCalendarSubscription: Codable, Equatable, Identifiable, Sendable
     public let lastStatus: String?
 
     public init(
-        id: String, siteId: String, label: String, urlHost: String,
-        taggedOnly: Bool, maxRoundTripMiles: Double,
+        id: String, siteId: String, label: String, urlHost: String, taggedOnly: Bool, maxRoundTripMiles: Double,
         lastFetchedAt: String? = nil, lastParsedAt: String? = nil, lastStatus: String? = nil
     ) {
         self.id = id
@@ -49,7 +48,12 @@ public struct EvCalendarSubscriptionsResponse: Codable, Equatable, Sendable {
     public let subscriptions: [EvCalendarSubscription]
     public let ignoredLocations: [EvIgnoredLocation]
 
-    public init(subscriptions: [EvCalendarSubscription], ignoredLocations: [EvIgnoredLocation]) {
+    public let shared: SharedHomeSummary?
+
+    public init(
+        subscriptions: [EvCalendarSubscription], ignoredLocations: [EvIgnoredLocation], shared: SharedHomeSummary? = nil
+    ) {
+        self.shared = shared
         self.subscriptions = subscriptions
         self.ignoredLocations = ignoredLocations
     }
@@ -208,91 +212,6 @@ public struct EvDailyDrivingTotal: Codable, Equatable, Sendable {
     }
 }
 
-public struct EvPlannedChargeSession: Codable, Equatable, Sendable {
-    public let startAt: String
-    public let endAt: String
-    public let deadlineAt: String
-    public let wallKwh: Double
-    public let fromSocPct: Double
-    public let toSocPct: Double
-    public let periodName: String
-    public let estimatedCost: Double
-    public let baselineCost: Double
-    public let estimatedSavings: Double
-    public let usesExportCushion: Bool
-    public let exportCushionKwh: Double
-    public let gridKwh: Double
-    public let coveredThroughDate: String
-
-    public init(
-        startAt: String, endAt: String, deadlineAt: String, wallKwh: Double,
-        fromSocPct: Double, toSocPct: Double, periodName: String,
-        estimatedCost: Double, baselineCost: Double, estimatedSavings: Double,
-        usesExportCushion: Bool, exportCushionKwh: Double, gridKwh: Double,
-        coveredThroughDate: String
-    ) {
-        self.startAt = startAt
-        self.endAt = endAt
-        self.deadlineAt = deadlineAt
-        self.wallKwh = wallKwh
-        self.fromSocPct = fromSocPct
-        self.toSocPct = toSocPct
-        self.periodName = periodName
-        self.estimatedCost = estimatedCost
-        self.baselineCost = baselineCost
-        self.estimatedSavings = estimatedSavings
-        self.usesExportCushion = usesExportCushion
-        self.exportCushionKwh = exportCushionKwh
-        self.gridKwh = gridKwh
-        self.coveredThroughDate = coveredThroughDate
-    }
-}
-
-public struct EvVehicleChargePlan: Codable, Equatable, Identifiable, Sendable {
-    public let vehicleJobId: String
-    public let vehicleName: String
-    public let capacityKwh: Double
-    public let targetStateOfCharge: Double
-    public let comfortFloorPct: Double
-    public let estimatedSoc: EvVehicleCurrentSoc
-    public let status: String
-    public let mode: String?
-    public let avoidedChargeNote: String?
-    public let total10DayWallKwh: Double
-    public let coveredDays: Int
-    public let dailyTotals: [EvDailyDrivingTotal]
-    public let charge1: EvPlannedChargeSession?
-    public let charge2: EvPlannedChargeSession?
-
-    public var id: String { vehicleJobId }
-
-    public init(
-        vehicleJobId: String, vehicleName: String, capacityKwh: Double,
-        targetStateOfCharge: Double, comfortFloorPct: Double,
-        estimatedSoc: EvVehicleCurrentSoc, status: String,
-        mode: String? = nil, avoidedChargeNote: String? = nil,
-        total10DayWallKwh: Double, coveredDays: Int,
-        dailyTotals: [EvDailyDrivingTotal],
-        charge1: EvPlannedChargeSession? = nil,
-        charge2: EvPlannedChargeSession? = nil
-    ) {
-        self.vehicleJobId = vehicleJobId
-        self.vehicleName = vehicleName
-        self.capacityKwh = capacityKwh
-        self.targetStateOfCharge = targetStateOfCharge
-        self.comfortFloorPct = comfortFloorPct
-        self.estimatedSoc = estimatedSoc
-        self.status = status
-        self.mode = mode
-        self.avoidedChargeNote = avoidedChargeNote
-        self.total10DayWallKwh = total10DayWallKwh
-        self.coveredDays = coveredDays
-        self.dailyTotals = dailyTotals
-        self.charge1 = charge1
-        self.charge2 = charge2
-    }
-}
-
 public struct EvCalendarBillSummary: Codable, Equatable, Sendable {
     public let hasPlannedCharges: Bool
     public let totalPlannedWallKwh: Double
@@ -323,6 +242,8 @@ public struct EvCalendarForecast: Codable, Equatable, Sendable {
     public let subscriptions: [EvCalendarSubscription]
     public let lastSyncedAt: String?
     public let syncStatus: String?
+    public let hasStaleTripEstimates: Bool?
+    public let calendarSummary: String?
     public let detectedCharge: EvDetectedChargePrompt?
     public let vehicles: [EvVehicleChargePlan]
     public let billSummary: EvCalendarBillSummary
@@ -330,10 +251,10 @@ public struct EvCalendarForecast: Codable, Equatable, Sendable {
 
     public init(
         siteId: String, timeZone: String, currencyCode: String, hasCalendars: Bool,
-        subscriptions: [EvCalendarSubscription], lastSyncedAt: String? = nil,
-        syncStatus: String? = nil, detectedCharge: EvDetectedChargePrompt? = nil,
-        vehicles: [EvVehicleChargePlan], billSummary: EvCalendarBillSummary,
-        generatedAt: String
+        subscriptions: [EvCalendarSubscription], lastSyncedAt: String? = nil, syncStatus: String? = nil,
+        hasStaleTripEstimates: Bool? = nil, calendarSummary: String? = nil,
+        detectedCharge: EvDetectedChargePrompt? = nil, vehicles: [EvVehicleChargePlan],
+        billSummary: EvCalendarBillSummary, generatedAt: String
     ) {
         self.siteId = siteId
         self.timeZone = timeZone
@@ -342,6 +263,8 @@ public struct EvCalendarForecast: Codable, Equatable, Sendable {
         self.subscriptions = subscriptions
         self.lastSyncedAt = lastSyncedAt
         self.syncStatus = syncStatus
+        self.hasStaleTripEstimates = hasStaleTripEstimates
+        self.calendarSummary = calendarSummary
         self.detectedCharge = detectedCharge
         self.vehicles = vehicles
         self.billSummary = billSummary

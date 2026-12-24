@@ -32,7 +32,7 @@ if ! swift_matches; then
 fi
 if ! swift sdk list 2>/dev/null | grep -qx "$sdk"; then
     echo "error: Swift SDK $sdk is not installed." >&2
-    echo "Install it with the 'swift sdk install' command in .github/workflows/ci.yml (job build-pwusage-core-wasm)." >&2
+    echo "Install it with the 'swift sdk install' command in .github/workflows/ci.yml (job scope)." >&2
     exit 1
 fi
 core_dir="$app_dir/../ios-app/Packages/PWUsageCore/Sources/PWUsageCore"
@@ -91,7 +91,7 @@ if command -v wasm-opt >/dev/null 2>&1; then
     # Enable standard Wasm 2.0 features explicitly rather than --all-features:
     # Binaryen 133+ enables experimental proposals (e.g. compact-imports, 0x7e)
     # under --all-features that Node's V8 rejects at WebAssembly.compile time.
-    wasm-opt -Os \
+    wasm-opt -O1 \
         --enable-bulk-memory \
         --enable-sign-ext \
         --enable-mutable-globals \

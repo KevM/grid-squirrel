@@ -11,19 +11,28 @@ describe('/account-delete/done', () => {
 
     it('links to revoke the app used by the deleted account', async () => {
         vi.stubEnv('TESLA_CONSENT_APP', 'tesla:pwusage');
-        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'grid-id');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_CLIENT_ID', 'grid-id');
         expect(await render(undefined, 'tesla:gridsquirrel')).toContain('revoke_client_id=grid-id');
     });
 
     it.each([undefined, 'unknown'])('falls back to the consent app for %s', async app => {
         vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
-        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'grid-id');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_CLIENT_ID', 'grid-id');
         expect(await render(undefined, app)).toContain('revoke_client_id=grid-id');
+    });
+
+    it('explains offline data, shared homes and connected apps after deletion', async () => {
+        const html = await render();
+        expect(html).toContain('Offline devices');
+        expect(html).toContain('shared homes');
+        expect(html).toContain('Connected apps');
+        expect(html).not.toContain('next time it opens');
     });
 
     it('tells people Tesla lists the app under its earlier name', async () => {
         const html = await render();
-        expect(html).toContain('Your Grid Squirrel account has been deleted.');
+        expect(html).toContain('This page can’t verify deletion');
+        expect(html).toContain('Archive cleanup is separate');
         expect(html).toContain(TRANSITION_COPY.teslaAppListing);
     });
 

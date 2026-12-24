@@ -1,3 +1,4 @@
+import { DeletionDataNotice } from './deletion-data-notice';
 import type { Metadata } from 'next';
 import { AccountDeleteForm } from '@/components/account/AccountDeleteForm';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
@@ -28,10 +29,12 @@ export default observePage('/account-delete', async function AccountDeletePage()
     const user = await getCurrentUser();
     if (!user) return <SignInRequired reason="session-expired" callbackPath="/account-delete" />;
 
-    const [sites, connectionClient] = await Promise.all([
+    const [sites, account] = await Promise.all([
         getAccountDeletionSites(user.id),
-        new UserRepo().getConnectionClient(user.id),
+        new UserRepo().getAccountDetails(user.id),
     ]);
+    if (!account) return <SignInRequired reason="session-expired" callbackPath="/account-delete" />;
+    const email = account.email?.trim() || account.tesla_email?.trim();
     const soleSites = sites.filter(site => !site.shared);
     const sharedSites = sites.filter(site => site.shared);
     const batterySaverSites = sites.filter(site => site.batterySaverReserve !== null);
@@ -45,61 +48,65 @@ export default observePage('/account-delete', async function AccountDeletePage()
 
     return (
         <PageShell maxWidth="lg">
-            <PageHeader
-                title="Delete Account"
-                description="Permanently delete your Grid Squirrel account. This cannot be undone."
-                className="mb-6"
-            />
-            <div className="space-y-6">
-                {batterySaverSites.map(site => (
-                    <Alert key={site.id} variant="warning">
-                        <AlertTitle>Battery Saver is on for {site.name}</AlertTitle>
+            <AccountDeleteForm teslaApp={parseTeslaAppId(account.connection_client)}>
+                <PageHeader
+                    title="Delete Account"
+                    description="Permanently delete your Grid Squirrel account. This cannot be undone."
+                    className="mb-6"
+                />
+                <div className="space-y-6">
+                    <Alert variant="warning">
+                        <AlertTitle>{email ? <>Signed in as <bdi className="break-all">{email}</bdi></> : 'Check your browser account'}</AlertTitle>
                         <AlertDescription>
-                            {!site.shared || site.restoredOnLeave
-                                ? <>Battery Saver is holding your Powerwall charge. Deleting your account turns it off and
-                                    restores your backup reserve to {site.batterySaverReserve}%.</>
-                                : <>Battery Saver is holding your Powerwall charge. If you only remove yourself, it keeps
-                                    running for the other members. If you delete the site for everyone, it turns off and
-                                    restores your backup reserve to {site.batterySaverReserve}%.</>}
+                            Deletion applies to the account signed in here. Your iPhone may be using a different account.
+                            If you’re unsure, cancel and sign in to the account you want to delete.
                         </AlertDescription>
                     </Alert>
-                ))}
-                <SectionCard title="What gets deleted" bodyClassName="space-y-4 text-sm">
-                    {sites.length === 0 && (
-                        <p>Your Grid Squirrel account and the Tesla sign-in details stored with it. No sites are linked to this account.</p>
-                    )}
-                    <p>Deleting your account disconnects your AI apps and revokes your integration tokens. It also removes any calendars you added and their upcoming trips, including on homes other members keep.</p>
-                    {soleSites.length > 0 && (
-                        <>
-                            <p>Your Grid Squirrel account and these sites, with their history, rate plans, Battery Saver settings and TRMNL connections:</p>
-                            <ul className="list-disc space-y-1 pl-5">
-                                {soleSites.map(site => <li key={site.id}>{site.name}</li>)}
-                            </ul>
-                        </>
-                    )}
-                    {sharedSites.length > 0 && (
-                        <>
-                            <p>Your membership on these shared sites and any TRMNL display you connected. Unless you choose to delete a site for everyone below, it and its history stay available to the other members:</p>
-                            <ul className="list-disc space-y-1 pl-5">
-                                {sharedSites.map(site => <li key={site.id}>{site.name}</li>)}
-                            </ul>
-                        </>
-                    )}
-                </SectionCard>
-                <SectionCard title="What deleting does not change" bodyClassName="space-y-4 text-sm">
-                    <p>Your Powerwall and your Tesla account keep working as they do now.</p>
-                    <p>Backups can keep deleted data for up to about 8 weeks, until they expire. Service logs can keep technical details until they expire.</p>
-                    <p>If you use the iPhone app, its saved data clears the next time it opens. Any solar layout saved to your private iCloud stays there until you remove it in your iPhone&apos;s iCloud settings.</p>
-                    <p>If you use TRMNL, remove the Grid Squirrel plugin in TRMNL. It stops receiving data once your account is deleted.</p>
-                    <p>Signing in with Tesla later creates a new, empty Grid Squirrel account.</p>
-                </SectionCard>
-                <SectionCard title="Confirm">
-                    <AccountDeleteForm
-                        teslaApp={parseTeslaAppId(connectionClient)}
-                        sharedSites={sharedSites.map(({ id, name, otherMembers }) => ({ id, name, otherMembers }))}
-                    />
-                </SectionCard>
-            </div>
+                    {batterySaverSites.map(site => (
+                        <Alert key={site.id} variant="warning">
+                            <AlertTitle>Battery Saver is on for {site.name}</AlertTitle>
+                            <AlertDescription>
+                                {!site.shared || site.restoredOnLeave
+                                    ? <>Battery Saver is holding your Powerwall charge. Deleting your account turns it off and
+                                        restores your backup reserve to {site.batterySaverReserve}%.</>
+                                    : <>Battery Saver is holding your Powerwall charge. It keeps running for the other members while another member can restore the reserve.</>}
+                            </AlertDescription>
+                        </Alert>
+                    ))}
+                    <SectionCard title="What gets deleted" bodyClassName="space-y-4 text-sm">
+                        {sites.length === 0 && (
+                            <p>Your Grid Squirrel account and the Tesla sign-in details stored with it. No homes are currently visible to this account.</p>
+                        )}
+                        <p>Deleting your account disconnects your AI apps and revokes your integration tokens. It also removes any calendars you added and their upcoming trips, including on homes other members keep.</p>
+                        {soleSites.length > 0 && (
+                            <>
+                                <p>Your Grid Squirrel account and these sites, with their history, rate plans, Battery Saver settings and TRMNL connections:</p>
+                                <ul className="list-disc space-y-1 pl-5">
+                                    {soleSites.map(site => <li key={site.id}>{site.name}</li>)}
+                                </ul>
+                            </>
+                        )}
+                        {sharedSites.length > 0 && (
+                            <>
+                                <p>Your membership on these shared sites and any TRMNL display you connected. Shared homes and their history stay available to the other members.</p>
+                                <ul className="list-disc space-y-1 pl-5">
+                                    {sharedSites.map(site => (
+                                        <li key={site.id}>{site.name} is shared.{site.otherMembers.length > 0 && ` Also has access: ${site.otherMembers.join(', ')}`}</li>
+                                    ))}
+                                </ul>
+                            </>
+                        )}
+                    </SectionCard>
+                    <SectionCard title="Your data and connected apps" bodyClassName="space-y-4 text-sm">
+                        <p>Your Powerwall and your Tesla account keep working as they do now.</p>
+                        <p>After safety checks, we remove your account and any home where you’re the last member, including homes temporarily hidden from you.
+                            Archive cleanup follows separately. Our target is seven days. Backup copies and service logs may remain until they expire.</p>
+                        <DeletionDataNotice />
+                        <p>If you use TRMNL, remove the Grid Squirrel plugin in TRMNL. It stops receiving data once your account is deleted.</p>
+                        <p>Creating a new account later won’t restore deleted history.</p>
+                    </SectionCard>
+                </div>
+            </AccountDeleteForm>
         </PageShell>
     );
 });

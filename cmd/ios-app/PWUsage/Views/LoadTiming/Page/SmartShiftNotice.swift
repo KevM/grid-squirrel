@@ -9,9 +9,14 @@ enum SmartShiftNotice: Equatable {
     case calendarProblem(String)
     case detectedCharge(EvDetectedChargePrompt)
 
-    static func first(isOutOfDate: Bool, calendarProblem: String?, detected: EvDetectedChargePrompt?) -> Self? {
+    static func first(isOutOfDate: Bool, forecast: EvCalendarForecast?, detected: EvDetectedChargePrompt?) -> Self? {
         if isOutOfDate { return .outOfDate }
-        if let calendarProblem { return .calendarProblem(calendarProblem) }
+        // The full sync summary belongs in EV Calendars. Only problems interrupt the charging answer.
+        if let problem = forecast?.subscriptions
+            .map({ EvCalendarSyncStatusPresentation.summary(for: $0.lastStatus) })
+            .first(where: \.isProblem) {
+            return .calendarProblem(problem.label)
+        }
         if let detected { return .detectedCharge(detected) }
         return nil
     }

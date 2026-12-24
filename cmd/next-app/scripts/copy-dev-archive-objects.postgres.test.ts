@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryObjectStore } from '../src/lib/history-archive/memory-object-store';
-import { copyDevArchiveObjects } from './copy-dev-archive-objects';
+import { copyDevArchiveObjects } from './copy-dev-archive-objects.fixture';
 
 /** The copy step's SQL against the real SiteDayYearFile migration (run by test-dev-copy-scripts.sh). */
 const socket = process.env.DEV_COPY_TEST_SOCKET;

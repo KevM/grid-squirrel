@@ -19,6 +19,7 @@ import {
 import { parseRefreshedTokens } from './tesla-auth';
 import { DEFAULT_FLEET_BASE_URL } from './tesla-region';
 import { siteMembershipEnabled } from './site-membership-flag';
+import { isArchiveErasurePending } from './history-archive/paused-alias';
 import { SiteMembershipService } from './site-membership-service';
 import { LEGACY_TESLA_APP, teslaAppClientId, teslaAppCredentials, type TeslaAppId } from './tesla-apps';
 import { accountFingerprint, errorFields, logEvent } from './observability';
@@ -384,6 +385,8 @@ export interface TeslaCallbackParams {
     teslaApp?: TeslaAppId;
     /** Defaults to true. When false, a login with no existing account returns `no-account` and writes nothing. */
     createAccount?: boolean;
+    /** Optional gate called after resolving `userId` and before writing tokens or syncing sites. Return false to abort with `refused`. */
+    beforePersist?: (resolved: { userId: string; accountExists: boolean }) => Promise<boolean>;
 }
 
 // The documented /token response. Declared once so the injected `tokenExchange`
@@ -460,6 +463,7 @@ export type TeslaCallbackResult =
     | { status: 'token-exchange-failed'; statusCode: number }
     | { status: 'invalid-id-token' }
     | { status: 'nonce-mismatch' }
+    | { status: 'registration-paused' }
     | { status: 'db-error' }
     // The login's email belongs to an account keyed by a different Tesla
     // subject. Nothing was written and no session may be issued.
@@ -470,6 +474,9 @@ export type TeslaCallbackResult =
     // `createAccount: false` and no account exists for this login. Nothing was
     // written and no session may be issued.
     | { status: 'no-account' }
+    // Caller's `beforePersist` gate refused the resolved account. Nothing was
+    // written and no session may be issued.
+    | { status: 'refused'; userId: string }
     | {
         status: 'fleet-api-failed';
         reason: 'region' | 'upstream' | 'sites';
@@ -478,6 +485,8 @@ export type TeslaCallbackResult =
         status: 'success';
         userId: string;
         siteIds: string[];
+        archivePending?: boolean;
+        noEnergyProducts?: boolean;
         roles: string[];
       };
 
@@ -817,6 +826,7 @@ export class TeslaAuthService {
         }
 
         const siteIds: string[] = [];
+        let archivePending = false;
         let roles: string[] = [];
 
         const persistCredentials = (targetUserId: string) => userRepo.upsertOnTeslaAuth({
@@ -873,6 +883,12 @@ export class TeslaAuthService {
             }
         }
 
+        // Check caller refusal rules before writing tokens or syncing sites so a
+        // refused callback cannot reconnect a disconnected Tesla account.
+        if (params.beforePersist && !await params.beforePersist({ userId, accountExists })) {
+            return { status: 'refused', userId };
+        }
+
         // Persist before any product import: a Fleet failure must not discard a
         // rotated refresh token, and it must not be reported as a successful login.
         try {
@@ -891,12 +907,16 @@ export class TeslaAuthService {
                     existingAccountId: accountFingerprint(reconciled.userId)
                 });
                 userId = reconciled.userId;
+                if (params.beforePersist && !await params.beforePersist({ userId, accountExists: true })) {
+                    return { status: 'refused', userId };
+                }
                 persisted = await persistCredentials(userId);
             }
             // The row was bound to another subject (or to one this login
             // cannot prove) between the lookup and the write; nothing changed.
             if (persisted === 'subject-conflict') return identityConflict(trustedSubject ?? userId, userId, 'bind');
         } catch (dbError) {
+            if ((dbError as { code?: string } | null)?.code === 'GS001') return { status: 'registration-paused' };
             console.error('[TeslaAuthService] Failed to persist Tesla credentials:', dbError);
             return { status: 'db-error' };
         }
@@ -950,7 +970,8 @@ export class TeslaAuthService {
                 ? this.deps.importerCreator(client)
                 : new Importer(client);
             try {
-                siteIds.push(...await new SiteMembershipService(client, importer).syncLogin(userId, products, productsFetchedAt));
+                siteIds.push(...await new SiteMembershipService(client, importer).syncLogin(
+                    userId, products, productsFetchedAt, () => { archivePending = true; }));
             } catch (err) {
                 console.error('[TeslaAuthService] Failed to reconcile shared site memberships:', err);
                 logEvent('warn', 'tesla.sign-in.membership-sync-failed', {
@@ -972,6 +993,10 @@ export class TeslaAuthService {
                     siteIds.push(siteId);
                     console.log(`[TeslaAuthService] Linked site ${siteId} to account ${accountFingerprint(userId)}.`);
                 } catch (err) {
+                    if (isArchiveErasurePending(err)) {
+                        archivePending = true;
+                        continue;
+                    }
                     console.error(`[TeslaAuthService] Failed to import/assign site ${siteId}:`, err);
                     logEvent('warn', 'tesla.sign-in.site-assign-failed', {
                         siteId, accountId: accountFingerprint(userId), ...errorFields(err),
@@ -982,7 +1007,14 @@ export class TeslaAuthService {
         }
 
         if (productsFetched && !siteMembershipEnabled()) {
-            await siteRepo.removeSitesMissingFromTesla(userId, importableProducts.map(p => p.energy_site_id.toString()), productsFetchedAt);
+            // A later product can reveal a match after an earlier import succeeded.
+            const listedIds = importableProducts.map(p => p.energy_site_id.toString());
+            const paused = new Set(await siteRepo.pausedSiteIds(listedIds));
+            if (paused.size) {
+                archivePending = true;
+                siteIds.splice(0, siteIds.length, ...siteIds.filter(id => !paused.has(id)));
+            }
+            await siteRepo.removeSitesMissingFromTesla(userId, listedIds, productsFetchedAt);
         }
 
         const siteSummary = {
@@ -990,7 +1022,7 @@ export class TeslaAuthService {
             importableCount: importableProducts.length, resolvedCount: siteIds.length,
             membershipEnabled: siteMembershipEnabled(),
         };
-        if (importableProducts.length > 0 && siteIds.length === 0 && !roles.includes('admin')) {
+        if (!archivePending && importableProducts.length > 0 && siteIds.length === 0 && !roles.includes('admin')) {
             logEvent('warn', 'tesla.sign-in.no-sites', siteSummary);
             await storeLearnedBaseUrl();
             return { status: 'fleet-api-failed', reason: 'sites' };
@@ -1003,6 +1035,8 @@ export class TeslaAuthService {
             status: 'success',
             userId,
             siteIds,
+            ...(productsFetched && importableProducts.length === 0 ? { noEnergyProducts: true } : {}),
+            ...(archivePending ? { archivePending: true } : {}),
             roles
         };
     }

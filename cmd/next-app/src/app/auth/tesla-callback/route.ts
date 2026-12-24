@@ -1,7 +1,7 @@
 import { accountFingerprint, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { foldEmptyAccount, getConnectAccountSummary, type FoldRefusal } from '@/lib/accounts/account-fold';
-import { clearConnectNotice, setConnectNotice, type ConnectNotice } from '@/lib/accounts/connect-notice-cookie';
+import { clearConnectNotice, setConnectNotice, type ConnectRefusalNotice } from '@/lib/accounts/connect-notice-cookie';
 import { decideProviderConnect } from '@/lib/accounts/provider-connect';
 import { getCurrentSession } from '@/lib/auth-checks';
 import { isSessionLive, type SessionIdentity } from '@/lib/session-revocation-repo';
@@ -65,6 +65,8 @@ async function handleGET(request: NextRequest) {
     // Consume this browser's attempt on every terminal path, including denial or throws.
     // Tesla's authorization code and the mobile handoff retain their server-side replay checks.
     if (scoped) clearAttempt();
+    // Even a denial or lookup failure supersedes the previous Account result.
+    if (attempt?.connectUserId && !hasMobileCookies && savedCallback === '/account') clearConnectNotice(cookieStore);
     // Ends a failed native sign-in with the app's own callback, so the sheet closes
     // instead of showing JSON. A marked state whose cookie is gone (expired, or a
     // cookieless browser context) still returns, without the unknown app state.
@@ -175,7 +177,7 @@ async function handleGET(request: NextRequest) {
         return rejectWebAttempt('not_a_connect', signInFor(safeCallbackPath(savedCallback) ?? undefined));
     }
     // A refused connect: the web shows a notice on /account; the app gets the reason (never the masked email).
-    const refuseConnect = (notice: ConnectNotice, extra: { resolved?: string } = {}): NextResponse => {
+    const refuseConnect = (notice: ConnectRefusalNotice, extra: { resolved?: string } = {}): NextResponse => {
         if (!mobileConnect) setConnectNotice(cookieStore, notice, { secure: isSecureRequest(request) });
         logEvent('info', 'accounts.provider-connect.result', {
             provider: 'tesla', outcome: 'refused', reason: notice.reason,
@@ -194,6 +196,56 @@ async function handleGET(request: NextRequest) {
         return mobileCallbackResponse({ error: 'connect_unavailable', state: mobileState });
     };
 
+    let prePersistResponse: (() => NextResponse) | undefined;
+    const beforePersist = async ({ userId: resolvedUserId, accountExists }: { userId: string; accountExists: boolean }): Promise<boolean> => {
+        if (connectingFrom) {
+            if (mobileConnect && (!await isSessionLive(mobileConnect)
+                || !await sessionBoundAccount(mobileConnect.userId, mobileConnect.sessionVersion))) {
+                prePersistResponse = connectSessionEnded;
+                return false;
+            }
+            if (accountExists) {
+                const resolved = await getConnectAccountSummary(resolvedUserId);
+                if (!resolved) {
+                    prePersistResponse = () => refuseConnect({ reason: 'resolved_account_inactive' }, { resolved: resolvedUserId });
+                    return false;
+                }
+                const decision = decideProviderConnect(connectingFrom, resolved);
+                if (decision.kind === 'refuse') {
+                    const notice: ConnectRefusalNotice = {
+                        reason: decision.reason,
+                        ...(decision.maskedEmail ? { maskedEmail: decision.maskedEmail } : {}),
+                    };
+                    prePersistResponse = () => refuseConnect(notice, { resolved: resolvedUserId });
+                    return false;
+                }
+            }
+        }
+        if (deletingSignedOut) {
+            const resolved = await getConnectAccountSummary(resolvedUserId);
+            if (!resolved?.isActive) {
+                prePersistResponse = () => rejectWebAttempt('inactive_account', signInFor('/account-delete'));
+                return false;
+            }
+            if (resolved.confirmedEmail) {
+                prePersistResponse = () => rejectWebAttempt('confirmed_account', signInFor('/account-delete'));
+                return false;
+            }
+        }
+        if (accountsSignInEnabled() && mobileAttemptId && mobileState && !mobileConnect) {
+            const resolved = await getConnectAccountSummary(resolvedUserId);
+            if (resolved?.confirmedEmail) {
+                prePersistResponse = () => {
+                    logEvent('warn', 'tesla.sign-in.mobile-rejected', { loginId: attempt?.loginId, reason: 'confirmed_account' });
+                    clearAttempt();
+                    return mobileCallbackResponse({ error: 'account_sign_in_required', state: mobileState });
+                };
+                return false;
+            }
+        }
+        return true;
+    };
+
     const authService = new TeslaAuthService();
     let result: Awaited<ReturnType<TeslaAuthService['handleTeslaCallback']>>;
     try {
@@ -204,6 +256,7 @@ async function handleGET(request: NextRequest) {
             savedNonce: savedNonce || '',
             callbackUrl,
             teslaApp,
+            beforePersist,
             // A connect creates an account only for an empty signed-in one; deleting never creates one.
             ...(connectingFrom ? { createAccount: connectingFrom.isEmpty } : deletingSignedOut ? { createAccount: false } : {}),
         });
@@ -238,6 +291,11 @@ async function handleGET(request: NextRequest) {
     if (result.status === 'nonce-mismatch') {
         if (hasMobileCookies) clearAttempt();
         return mobileFailure('nonce_mismatch') ?? NextResponse.json({ error: 'Nonce mismatch' }, { status: 401 });
+    }
+    if (result.status === 'registration-paused') {
+        clearAttempt();
+        logEvent('warn', 'emergency.blocked', { control: 'registration_paused' });
+        return mobileFailure('login_unavailable') ?? NextResponse.json({ error: 'New accounts are temporarily paused.' }, { status: 503 });
     }
     if (result.status === 'db-error') {
         clearAttempt();
@@ -283,6 +341,11 @@ async function handleGET(request: NextRequest) {
         const callbackParam = savedCallback ? `&callback=${encodeURIComponent(savedCallback)}` : '';
         redirect(`/no-sites?reason=no-products${callbackParam}`);
     }
+    if (result.status === 'refused') {
+        if (prePersistResponse) return prePersistResponse();
+        clearAttempt();
+        return mobileFailure('login_unavailable') ?? NextResponse.json({ error: 'Could not finish Tesla sign-in' }, { status: 403 });
+    }
     if (result.status === 'fleet-api-failed') {
         clearAttempt();
         return mobileFailure('product_import_failed') ?? NextResponse.json({ error: 'Failed to load Tesla products' }, { status: 502 });
@@ -290,6 +353,9 @@ async function handleGET(request: NextRequest) {
 
     // Success flow - generate cookie & sign JWT
     if (result.status === 'success') {
+        const showPause = result.archivePending && savedCallback !== '/account-delete';
+        const pausePath = '/no-sites?reason=archive-pending'
+            + (savedCallback ? `&callback=${encodeURIComponent(savedCallback)}` : '');
         let sessionUserId = result.userId;
         let expectedSessionVersion: number | undefined;
         if (connectingFrom) {
@@ -331,6 +397,7 @@ async function handleGET(request: NextRequest) {
             // has none still lands the app on that account's no-sites screen instead of a deleted session.
             if (result.siteIds.length === 0 && !result.roles.includes('admin') && !mobileConnect) {
                 clearAttempt();
+                if (showPause) return mobileCallbackResponse({ error: 'connect_refused', reason: 'archive_pending', state: mobileState });
                 return mobileCallbackResponse({ error: 'no_sites', state: mobileState });
             }
             let handoff: { code: string; attemptId: string };
@@ -355,7 +422,10 @@ async function handleGET(request: NextRequest) {
                 return mobileCallbackResponse({ error: 'login_unavailable', state: mobileState });
             }
             clearAttempt();
-            return mobileCallbackResponse({ code: handoff.code, attempt: handoff.attemptId, state: mobileState });
+            return mobileCallbackResponse({
+                code: handoff.code, attempt: handoff.attemptId, state: mobileState,
+                ...(showPause && attempt?.archiveNotice ? { notice: 'archive_pending' as const } : {}),
+            });
         }
 
         // A signed-in account connecting Tesla keeps a session even with no sites; the gate shows no-sites.
@@ -364,7 +434,7 @@ async function handleGET(request: NextRequest) {
             cookieStore.delete('site_auth');
             clearAttempt();
             const callbackParam = savedCallback ? `?callback=${encodeURIComponent(savedCallback)}` : '';
-            redirect(`/no-sites${callbackParam}`);
+            redirect(showPause ? pausePath : `/no-sites${callbackParam}`);
         }
 
         if (result.siteIds.length > 0 || result.roles.includes('admin') || allowZeroSitesForDeletion) {
@@ -377,6 +447,16 @@ async function handleGET(request: NextRequest) {
                 : await issueWebSession(sessionUserId, request, 'tesla', claims);
             // A sign out everywhere landed during the Tesla exchange: never hand back a replacement session.
             if (!issued) return rejectWebAttempt('session_changed', '/account');
+            if (showPause) {
+                clearAttempt();
+                redirect(pausePath);
+            }
+            // Session issuance clears earlier notices, including refusals.
+            if (connectingFrom && savedCallback === '/account') {
+                setConnectNotice(cookieStore, {
+                    reason: result.noEnergyProducts ? 'connected_no_products' : 'connected',
+                }, { secure: isSecureRequest(request) });
+            }
         }
     }
 
@@ -388,7 +468,7 @@ async function handleGET(request: NextRequest) {
 
 type ConnectingAccount = NonNullable<Awaited<ReturnType<typeof connectingAccount>>>;
 type ConnectDecision =
-    | { kind: 'refuse'; notice: ConnectNotice }
+    | { kind: 'refuse'; notice: ConnectRefusalNotice }
     | { kind: 'stale' }
     | { kind: 'connected'; userId: string; folded: boolean; sessionVersion: number };
 
@@ -417,7 +497,7 @@ async function decideConnect(from: ConnectingAccount, resolvedUserId: string, so
     return { kind: 'connected', userId: decision.into, folded: true, sessionVersion: folded.targetSessionVersion };
 }
 
-function foldRefusalReason(reason: FoldRefusal): ConnectNotice['reason'] {
+function foldRefusalReason(reason: FoldRefusal): ConnectRefusalNotice['reason'] {
     if (reason === 'claimed') return 'owned_by_confirmed_account';
     if (reason === 'inactive') return 'resolved_account_inactive';
     return 'signed_in_account_not_empty';

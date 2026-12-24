@@ -9,7 +9,8 @@ const gateState = vi.fn(async () => active);
 const getUserInfo = vi.fn();
 const client = vi.fn(async () => ({ getUserInfo }));
 const connectionClient = vi.fn(async () => 'tesla:gridsquirrel' as const);
-const deps = { gateState, client, connectionClient };
+const rememberName = vi.fn(async () => {});
+const deps = { gateState, client, connectionClient, rememberName };
 
 describe('loadTeslaConnection', () => {
     beforeEach(() => {
@@ -55,5 +56,6 @@ describe('loadTeslaConnection', () => {
             photoUrl: 'https://vehicle-files.prd.usw2.vn.cloud.tesla.com/profile_images/photo', app: 'tesla:gridsquirrel',
         });
         expect(connectionClient).toHaveBeenCalledWith('user-1');
+        expect(rememberName).toHaveBeenCalledWith('user-1', 'Example');
     });
 });

@@ -26,19 +26,19 @@ extension DashboardView {
     }
 
     func liveScoreboard(now: Date) -> DashboardPresentation.LiveScoreboard? {
-        guard livePhase(at: now) == .loaded else { return nil }
+        guard coordinator.sessionVerified, livePhase(at: now) == .loaded else { return nil }
         return liveReadings(now: now).flatMap {
             DashboardPresentation.liveScoreboard(flow: $0.flow, stateOfCharge: $0.charge)
         }
     }
 
     private func liveSection(now: Date) -> some View {
-        let livePowerIsCurrent = !coordinator.livePowerIsUnavailable && power.map {
+        let livePowerIsCurrent = coordinator.sessionVerified && !coordinator.livePowerIsUnavailable && power.map {
             DashboardPresentation.liveFreshnessNotice($0.sources.liveStatusAt, now: now) == nil
         } == true
         let isLoaded = livePhase(at: now) == .loaded
         return VStack(alignment: .leading, spacing: 12) {
-            sectionHeading("Live power")
+            sectionHeading(coordinator.sessionVerified ? "Live power" : "Last recorded power")
             Group {
                 if isLoaded, let power, let readings = liveReadings(now: now) {
                     StatusCard {
@@ -87,38 +87,8 @@ extension DashboardView {
     private func batteryHeader(power: MobileLivePowerResponse, charge: Double?, isCurrent: Bool) -> some View {
         let chargeSparkline = batteryChargeSparkline(power: power, charge: charge)
         return HStack(alignment: .center, spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
-                Text(charge.map { "\(Int($0.rounded()))%" } ?? "--")
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .contentTransition(reduceMotion ? .identity : .numericText())
-                    .accessibilityLabel(
-                        charge.map { "Battery charge \(Int($0.rounded())) percent" }
-                            ?? "Battery charge unknown"
-                    )
-                HStack(alignment: .center, spacing: 4) {
-                    Image(systemName: DashboardPresentation.batterySymbol(
-                        powerWatts: isCurrent ? power.live.batteryPower : 0,
-                        stateOfCharge: charge))
-                        .font(.system(size: 44, weight: .bold))
-                        .foregroundStyle(charge == nil ? Color.secondary : Color.green)
-                        .accessibilityHidden(true)
-                    if isCurrent
-                        && DashboardPresentation.batteryDirection(
-                            powerWatts: power.live.batteryPower
-                        ) == .discharging {
-                        DischargeSymbol()
-                            .stroke(Color.secondary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                            .frame(width: 16, height: 16)
-                            .accessibilityHidden(true)
-                            .transition(.opacity.combined(with: .scale(scale: 0.85)))
-                    }
-                }
-                .fixedSize()
-            }
-            .layoutPriority(1)
+            BatteryChargeReading(charge: charge, powerWatts: isCurrent ? power.live.batteryPower : 0)
+                .layoutPriority(1)
             if let chargeSparkline {
                 Spacer(minLength: 8)
                 BatteryChargeSparkline(values: chargeSparkline.values, isMuted: charge == nil)
@@ -132,5 +102,56 @@ extension DashboardView {
                 )
                 : "Battery \(charge.map { "\(Int($0.rounded()))%" } ?? "--"), flow unknown")
         )
+    }
+}
+
+/// Shared by Live power and the dated Battery Saver reading, which has no live flow.
+struct BatteryChargeReading: View {
+    let charge: Double?
+    let powerWatts: Double
+    var reserve: Int?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        layout {
+            Text(charge.map { "\(Int($0.rounded()))%" } ?? "--")
+                .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .contentTransition(reduceMotion ? .identity : .numericText())
+                .accessibilityLabel(
+                    charge.map { "Battery charge \(Int($0.rounded())) percent" }
+                        ?? "Battery charge unknown"
+                )
+            HStack(alignment: .center, spacing: 4) {
+                if let reserve, let charge {
+                    BatteryGaugeView(style: .setup, charge: charge, holdLevel: reserve)
+                        .frame(width: 68, height: 32)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: DashboardPresentation.batterySymbol(
+                        powerWatts: powerWatts,
+                        stateOfCharge: charge))
+                        .font(.system(size: 44, weight: .bold))
+                        .foregroundStyle(charge == nil ? Color.secondary : Color.batteryCharge(in: colorScheme))
+                        .accessibilityHidden(true)
+                }
+                if DashboardPresentation.batteryDirection(powerWatts: powerWatts) == .discharging {
+                    DischargeSymbol()
+                        .stroke(Color.secondary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .frame(width: 16, height: 16)
+                        .accessibilityHidden(true)
+                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                }
+            }
+            .fixedSize()
+        }
     }
 }

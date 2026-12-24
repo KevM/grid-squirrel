@@ -3,7 +3,14 @@ import { Pool } from 'pg';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { restoreBattery, type RestoreDeps } from './battery-hold-service';
+import { verifyBatteryReserves } from './battery-reserve-verification';
 import { TeslaAuthError } from './tesla-client';
+
+const readback = vi.hoisted(() => ({ create: vi.fn(), event: vi.fn() }));
+vi.mock('./tesla-client-factory', () => ({ createTeslaClientForSite: readback.create }));
+vi.mock('./observability', async original => ({
+  ...await original<typeof import('./observability')>(), logEvent: readback.event,
+}));
 
 const local = vi.hoisted(() => ({ database: undefined as unknown as import('pg').Pool }));
 vi.mock('./db', () => ({ pool: { query: (...args: unknown[]) => Reflect.apply(local.database.query, local.database, args) } }));
@@ -17,11 +24,12 @@ describe.skipIf(!safeSocket)('BatteryHold isolated PostgreSQL claims', () => {
   beforeAll(async () => {
     local.database = new Pool({ host: socket, port: 55440, user: process.env.USER, database: 'postgres', max: 5 });
     await local.database.query('CREATE TABLE "Site" (id text PRIMARY KEY)');
-    for (const migration of ['20260525000000_add_battery_hold.sql', '20260525010000_battery_hold_enhancements.sql', '20260525020000_add_cancelled_observed_reserve.sql', '20261002135116_battery_hold_monitoring.sql', '20261014133344_battery_hold_monitor_claim.sql']) {
+    for (const migration of ['20260525000000_add_battery_hold.sql', '20260525010000_battery_hold_enhancements.sql', '20260525020000_add_cancelled_observed_reserve.sql', '20261002135116_battery_hold_monitoring.sql', '20261014133344_battery_hold_monitor_claim.sql', '20261218181607_battery_reserve_verification.sql']) {
       await local.database.query(await readFile(`db-migrations/${migration}`, 'utf8'));
     }
     // BatteryHold.started_by_user_id comes from the SiteMember migration, whose Site/User schema this fixture lacks.
     await local.database.query('ALTER TABLE "BatteryHold" ADD COLUMN IF NOT EXISTS started_by_user_id text');
+    await local.database.query('ALTER TABLE "Site" ADD COLUMN tesla_hardware_id text');
     repo = new BatteryHoldRepo();
   });
   afterAll(async () => { await local.database?.end(); });
@@ -30,6 +38,124 @@ describe.skipIf(!safeSocket)('BatteryHold isolated PostgreSQL claims', () => {
     await local.database.query(`INSERT INTO "Site" VALUES ('s')`);
     id = (await repo.createHold({ siteId: 's', originalReserve: 20, targetReserve: 100, parkedSoc: 90, baselineLoadW: 500, safetyExpiresAt: new Date() })).id;
   });
+  it('detects missed checks, overdue deadlines and unresolved writes without the restore job', async () => {
+    const clean = { expired: 0, stale: 0, uncertain: 0, verificationLate: 0 };
+    expect(await repo.restoreHealth()).toEqual(clean);
+    await local.database.query(`UPDATE "BatteryHold" SET created_at = now() - interval '20 minutes',
+      safety_expires_at = now() - interval '9 minutes'`);
+    expect(await repo.restoreHealth()).toEqual({ ...clean, stale: 1 });
+    await local.database.query(`UPDATE "BatteryHold" SET monitoring = jsonb_build_object('checked_at', now()),
+      safety_expires_at = now() - interval '11 minutes'`);
+    expect(await repo.restoreHealth()).toEqual({ ...clean, expired: 1 });
+    await local.database.query(`UPDATE "BatteryHold" SET safety_expires_at = now() + interval '1 hour',
+      restore_attempted_at = now() - interval '11 minutes'`);
+    expect(await repo.restoreHealth()).toEqual({ ...clean, uncertain: 1 });
+    await local.database.query(`UPDATE "BatteryHold" SET status = 'restored'`);
+    expect(await repo.restoreHealth()).toEqual(clean);
+    await local.database.query('DELETE FROM "BatteryHold"');
+    expect(await repo.restoreHealth()).toEqual(clean);
+  });
+
+  it('leases readbacks once, rejects late start results and stops polling after confirmation', async () => {
+    const due = () => local.database.query(`UPDATE "BatteryHold" SET verify_due_at=now()-interval '1 minute'`);
+    expect(await repo.claimReserveChecks()).toEqual([]);
+    await due();
+    const checks = (await Promise.all([repo.claimReserveChecks(), repo.claimReserveChecks()])).flat();
+    expect(checks).toHaveLength(1);
+    expect(checks[0].expected).toBe(100);
+    await repo.markRestored(id, 'manual');
+    expect(await repo.finishReserveCheck(checks[0], 'confirmed')).toBe(false);
+    await due();
+    const [restore] = await repo.claimReserveChecks();
+    expect(restore.expected).toBe(20);
+    expect(await repo.finishReserveCheck(restore, 'confirmed')).toBe(true);
+    expect(await repo.claimReserveChecks()).toEqual([]);
+  });
+
+  it('ignores obsolete restore checks when another hold controls the Powerwall', async () => {
+    await repo.markRestored(id, 'manual');
+    await repo.createHold({ siteId: 's', originalReserve: 20, targetReserve: 70, parkedSoc: 70, baselineLoadW: 500, safetyExpiresAt: new Date() });
+    await local.database.query(`UPDATE "BatteryHold" SET verify_due_at=now() WHERE id=$1`, [id]);
+    expect(await repo.claimReserveChecks()).toEqual([]);
+    expect((await local.database.query('SELECT verify_due_at FROM "BatteryHold" WHERE id=$1',[id])).rows[0].verify_due_at).toBeNull();
+  });
+
+  const forceDue = () => local.database.query(`UPDATE "BatteryHold" SET verify_due_at=now()-interval '11 minutes'
+    WHERE verify_due_at IS NOT NULL`);
+
+  it('recovers from a missed run and stale Tesla data after a restore without replaying it', async () => {
+    await repo.markRestored(id, 'manual');
+    const client = { getEnergySiteInfo: vi.fn().mockResolvedValueOnce({ backup_reserve_percent: 100 })
+      .mockResolvedValue({ backup_reserve_percent: 20 }), setBackupReserve: vi.fn() };
+    readback.create.mockResolvedValue(client);
+    await forceDue();
+    expect((await repo.restoreHealth()).verificationLate).toBe(1);
+    await verifyBatteryReserves(repo);
+    expect((await repo.restoreHealth()).verificationLate).toBe(0);
+    await forceDue();
+    await verifyBatteryReserves(repo);
+    expect(readback.event).toHaveBeenLastCalledWith('info', 'battery-hold.reserve-confirmed',
+      { operation: 'restore', attempt: 2, result: 'confirmed' });
+    expect(client.setBackupReserve).not.toHaveBeenCalled();
+  });
+
+  it.each(['override', 'auth', 'timeout', 'invalid'])('bounds %s failures and alerts without writing', async scenario => {
+    const client = { getEnergySiteInfo: vi.fn(), setBackupReserve: vi.fn() };
+    client.getEnergySiteInfo.mockResolvedValue({ backup_reserve_percent: scenario === 'invalid' ? null : 45 });
+    if (scenario === 'timeout') client.getEnergySiteInfo.mockRejectedValue(new Error('timeout'));
+    readback.create.mockReset().mockResolvedValue(scenario === 'auth' ? null : client);
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      await forceDue();
+      await verifyBatteryReserves(repo);
+    }
+    expect(readback.create).toHaveBeenCalledTimes(3);
+    expect(client.setBackupReserve).not.toHaveBeenCalled();
+    expect(readback.event).toHaveBeenLastCalledWith('warn', 'battery-hold.reserve-unconfirmed', {
+      operation: 'start', attempt: 3, result: scenario === 'override' ? 'mismatch' : scenario === 'invalid' ? 'invalid' : 'unavailable',
+    });
+    expect((await repo.getActiveHold('s'))?.id).toBe(id);
+  });
+
+  it('reconciles an applied write after a lost response and never repeats the command', async () => {
+    const client = { getEnergySiteInfo: vi.fn().mockResolvedValue({ backup_reserve_percent: 20 }),
+      setBackupReserve: vi.fn().mockRejectedValue(new Error('lost response')) };
+    const deps: RestoreDeps = { client: client as unknown as RestoreDeps['client'], repo, siteId: 's', reason: 'manual' };
+    expect((await restoreBattery(deps)).status).toBe('error');
+    expect((await restoreBattery(deps)).status).toBe('ok');
+    expect(client.setBackupReserve).toHaveBeenCalledTimes(1);
+    expect(await repo.getActiveHold('s')).toBeNull();
+  });
+
+  it('preserves a homeowner override after an uncertain restore even past the retry window', async () => {
+    const client = { getEnergySiteInfo: vi.fn().mockResolvedValue({ backup_reserve_percent: 45 }),
+      setBackupReserve: vi.fn().mockRejectedValue(new Error('lost response')) };
+    const deps: RestoreDeps = { client: client as unknown as RestoreDeps['client'], repo, siteId: 's', reason: 'manual' };
+    expect((await restoreBattery(deps)).status).toBe('error');
+    await local.database.query(`UPDATE "BatteryHold" SET restore_attempted_at=now()-interval '16 minutes'`);
+    expect(await restoreBattery({ ...deps, reason: 'safety_timeout' })).toEqual({ status: 'reserve_changed', current: 45 });
+    expect(client.setBackupReserve).toHaveBeenCalledTimes(1);
+    await forceDue();
+    expect(await repo.claimReserveChecks()).toEqual([]);
+  });
+
+  it('clears obsolete due checks without starving live due checks behind LIMIT 3', async () => {
+    const db = local.database;
+    for (let i = 0; i < 4; i += 1) {
+      await db.query(`INSERT INTO "BatteryHold" (site_id, original_reserve, target_reserve, parked_soc, baseline_load_w, status, safety_expires_at, restored_at)
+        VALUES ('s', 20, 100, 50, 500, 'restored', now() + interval '1 hour', now())`);
+    }
+    // Insert a newer hold on the same site so the 4 older rows (plus beforeEach's active row) are superseded and this row is live.
+    const live = await db.query<{ id: string }>(`INSERT INTO "BatteryHold" (site_id, original_reserve, target_reserve, parked_soc, baseline_load_w, status, safety_expires_at, restored_at)
+      VALUES ('s', 30, 100, 50, 500, 'restored', now() + interval '1 hour', now())
+      RETURNING id::text`);
+    await db.query(`UPDATE "BatteryHold" SET verify_due_at = now() - interval '10 minutes'`);
+
+    const claimed = await repo.claimReserveChecks();
+    expect(claimed.map(row => row.id)).toEqual([live.rows[0].id]);
+    const staleDue = await db.query(`SELECT count(*)::int AS count FROM "BatteryHold" WHERE id <> $1 AND verify_due_at IS NOT NULL`, [live.rows[0].id]);
+    expect(staleDue.rows[0].count).toBe(0);
+  });
+
   it('only one of ten competing instances can own a hold', async () => {
     const wins = await Promise.all(Array.from({ length: 10 }, () => repo.claimHold(id, randomUUID())));
     expect(wins.filter(Boolean)).toHaveLength(1);

@@ -1,16 +1,20 @@
 'use client';
 
+import { CALENDAR_SHARING_NOTICE } from '@/lib/ev-calendar/sharing-notice';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Input, Label } from '@/components/ui/Form';
 import type { CalendarSubscription, IgnoredLocation } from '@/lib/ev-calendar/ev-calendar-repo';
 
+type SharedHome = Awaited<ReturnType<typeof import('@/lib/shared-home').sharedHome>>;
+
 interface EvCalendarSettingsProps {
     siteId: string;
 }
 
 export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
+    const [shared, setShared] = useState<SharedHome>();
     const [subscriptions, setSubscriptions] = useState<CalendarSubscription[] | null>(null);
     const [ignoredLocations, setIgnoredLocations] = useState<IgnoredLocation[]>([]);
     const [busy, setBusy] = useState(false);
@@ -40,8 +44,10 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
                 if (!res.ok) throw new Error('Could not load EV calendars.');
                 const data = (await res.json()) as {
                     subscriptions: CalendarSubscription[];
+                    shared?: SharedHome;
                     ignoredLocations: IgnoredLocation[];
                 };
+                setShared(data.shared);
                 setSubscriptions(data.subscriptions);
                 setIgnoredLocations(data.ignoredLocations);
             })
@@ -52,6 +58,27 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
             });
         return () => controller.abort();
     }, [siteId]);
+
+    useEffect(() => {
+        const first = shared?.trips[0];
+        if (!first) return;
+        const departure = Date.parse(first.departure);
+        let timer: ReturnType<typeof setTimeout>;
+        function expire() {
+            const now = Date.now();
+            if (departure > now) {
+                timer = setTimeout(expire, Math.min(departure - now, 2_147_483_647));
+                return;
+            }
+            setShared(current => {
+                if (!current) return current;
+                const trips = current.trips.filter(trip => Date.parse(trip.departure) > now);
+                return trips.length === current.trips.length ? current : { ...current, trips };
+            });
+        }
+        timer = setTimeout(expire, 0);
+        return () => clearTimeout(timer);
+    }, [shared]);
 
     const handleAdd = async (event: FormEvent) => {
         event.preventDefault();
@@ -79,7 +106,7 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
             setUrl('');
             setTaggedOnly(false);
             setMaxRoundTripMiles('300');
-            setStatusMessage('Calendar added and synced.');
+            setStatusMessage('Calendar added.');
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not add calendar.');
         } finally {
@@ -118,7 +145,7 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
             if (!res.ok) throw new Error(data.error || 'Could not update calendar.');
             setSubscriptions(data.subscriptions ?? []);
             setEditingId(null);
-            setStatusMessage('Calendar updated and synced.');
+            setStatusMessage('Calendar updated.');
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not update calendar.');
         } finally {
@@ -161,18 +188,11 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
                 body: JSON.stringify({ force: true }),
             });
             if (!res.ok) throw new Error('Could not sync calendars.');
-            const listRes = await fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/subscriptions`, {
-                cache: 'no-store',
-            });
-            if (listRes.ok) {
-                const listData = (await listRes.json()) as {
-                    subscriptions: CalendarSubscription[];
-                    ignoredLocations: IgnoredLocation[];
-                };
-                setSubscriptions(listData.subscriptions);
-                setIgnoredLocations(listData.ignoredLocations);
-            }
-            setStatusMessage('Calendars synced.');
+            const { forecast } = await res.json() as {
+                forecast: { subscriptions: CalendarSubscription[]; calendarSummary?: string };
+            };
+            setSubscriptions(forecast.subscriptions);
+            setStatusMessage(forecast.calendarSummary ?? 'Check the sync status for each calendar.');
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not sync calendars.');
         } finally {
@@ -200,13 +220,28 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
 
     return (
         <div className="space-y-6">
+            {shared && shared.members.length > 0 && (
+                <Card>
+                    <CardHeader><CardTitle>Other members</CardTitle></CardHeader>
+                    <CardContent className="space-y-2">
+                        <p>{shared.members.join(', ')}</p>
+                        {shared.integrations.length > 0 && <p>Connected by other members · {shared.integrations.join(', ')}</p>}
+                        {shared.trips.map((trip, index) => (
+                            <p key={index}>
+                                {trip.vehicle} · Leaves {new Date(trip.departure).toLocaleString()}
+                                {trip.energy !== null && ` · ${trip.energy.toFixed(1)} kWh`}
+                            </p>
+                        ))}
+                    </CardContent>
+                </Card>
+            )}
             <Card>
                 <CardHeader>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <CardTitle>Subscribed Calendars</CardTitle>
                             <CardDescription>
-                                Connect a private `.ics` or `webcal://` calendar so Smart Shift can plan around upcoming drives. Calendar links are encrypted at rest and never shown again after saving.
+                                Connect a private `.ics` or `webcal://` calendar so Smart Shift can plan around upcoming drives. {CALENDAR_SHARING_NOTICE} Trips disappear when they end. Calendar links are encrypted at rest and never shown again after saving.
                             </CardDescription>
                         </div>
                         {subscriptions && subscriptions.length > 0 ? (
@@ -218,12 +253,12 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
                 </CardHeader>
                 <CardContent className="space-y-4">
                     {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
-                    {statusMessage ? <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{statusMessage}</p> : null}
+                    {statusMessage ? <p role="status" className="text-sm text-slate-700 dark:text-slate-300">{statusMessage}</p> : null}
 
                     {subscriptions === null ? (
                         <p className="text-sm text-slate-600 dark:text-slate-300">Loading calendars…</p>
                     ) : subscriptions.length === 0 ? (
-                        <p className="text-sm text-slate-600 dark:text-slate-300">No calendars connected yet.</p>
+                        <p className="text-sm text-slate-600 dark:text-slate-300">You haven’t connected a calendar yet.</p>
                     ) : (
                         <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
                             {subscriptions.map(sub => (
@@ -310,6 +345,9 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
 
                     <form onSubmit={handleAdd} className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
                         <h3 className="text-sm font-medium text-slate-900 dark:text-slate-100">Add a calendar</h3>
+                        <p className="text-sm text-muted-foreground">
+                            {CALENDAR_SHARING_NOTICE} Apple Maps uses your saved home location and event locations to estimate drives.
+                        </p>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div>
                                 <Label htmlFor={`${fieldId}-label`}>Name</Label>
@@ -368,7 +406,7 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
                 <CardHeader>
                     <CardTitle>Ignored Places</CardTitle>
                     <CardDescription>
-                        Events at these places are skipped automatically (stored as salted hashes without keeping raw addresses).
+                        We skip events at these places. Your account keeps the label and a code derived from the address even if you remove the calendar. Choose Stop Ignoring to remove a place.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>

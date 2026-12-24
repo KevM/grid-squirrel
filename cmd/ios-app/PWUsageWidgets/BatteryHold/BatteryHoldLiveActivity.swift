@@ -9,14 +9,19 @@ import WidgetKit
 struct BatteryHoldLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: BatteryHoldActivityAttributes.self) { context in
-            BatteryHoldActivityContent(context: context)
-                .widgetURL(BatteryHoldLink.url(siteID: context.attributes.siteID))
+            if context.attributes.canDisplay {
+                BatteryHoldActivityContent(context: context)
+                    .widgetURL(BatteryHoldLink.url(siteID: context.attributes.siteID))
+            } else {
+                Text("Open Grid Squirrel to verify access.")
+            }
         } dynamicIsland: { context in
-            DynamicIsland {
+            let visible = context.attributes.canDisplay
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 6) {
                         BatteryHoldGlyph(size: 20)
-                        Text(BatteryHoldActivityPresentation.headline(context.state))
+                        Text(visible ? BatteryHoldActivityPresentation.headline(context.state) : "Battery Saver")
                             .font(.headline)
                             .monospacedDigit()
                             .lineLimit(1)
@@ -25,28 +30,34 @@ struct BatteryHoldLiveActivity: Widget {
                     .foregroundStyle(Color.emphasis)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(context.attributes.siteName)
+                    Text(visible ? context.attributes.siteName : "")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     // Ended activities leave the Dynamic Island at once, so this is always an active hold.
-                    BatteryHoldExpandedBottom(attributes: context.attributes, state: context.state,
-                                              isStale: context.isStale)
+                    if visible {
+                        BatteryHoldExpandedBottom(attributes: context.attributes, state: context.state,
+                                                  isStale: context.isStale)
+                    }
                 }
             } compactLeading: {
                 BatteryHoldGlyph(size: 20)
                     .foregroundStyle(Color.emphasis)
                     .accessibilityLabel("Battery Saver")
             } compactTrailing: {
-                BatteryHoldGauge(style: .mini, state: context.state, isStale: context.isStale)
-                    .frame(width: 30, height: 21)
+                if visible {
+                    BatteryHoldGauge(style: .mini, state: context.state, isStale: context.isStale)
+                        .frame(width: 30, height: 21)
+                }
             } minimal: {
-                BatteryHoldGauge(style: .mini, state: context.state, isStale: context.isStale)
-                    .frame(width: 24, height: 17)
+                if visible {
+                    BatteryHoldGauge(style: .mini, state: context.state, isStale: context.isStale)
+                        .frame(width: 24, height: 17)
+                }
             }
-            .widgetURL(BatteryHoldLink.url(siteID: context.attributes.siteID))
+            .widgetURL(visible ? BatteryHoldLink.url(siteID: context.attributes.siteID) : nil)
         }
         .supplementalActivityFamilies([.small])
     }

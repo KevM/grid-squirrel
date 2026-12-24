@@ -35,7 +35,7 @@ vi.mock('./site-repo', () => {
 // In tests NODE_ENV !== 'production', so auth-jwt falls back to this default
 // secret (see getAuthSecret in auth-jwt.ts). We sign fixtures with the same
 // value so checkRefreshNeeded can verify them.
-const TEST_SECRET = 'default-dev-secret-do-not-use-in-prod';
+const TEST_SECRET = process.env.AUTH_SECRET!;
 const DAY = 24 * 60 * 60;
 
 it('distinguishes expired sessions from invalid signatures without logging their values', () => {
@@ -52,14 +52,25 @@ function nowSeconds() {
 }
 
 describe('verifySiteToken', () => {
+    beforeEach(() => {
+        mockGetById.mockResolvedValue({ is_active: true, roles: [] });
+        mockGetSitesForUser.mockResolvedValue([]);
+    });
+
+    it('rejects subjectless sessions at verification and refresh', async () => {
+        const legacy = jwt.sign({ sites: ['s1'], roles: ['admin'] }, TEST_SECRET, { expiresIn: 60 });
+        expect(verifySiteToken(legacy) === null).toBe(true);
+        expect(await checkRefreshNeeded(legacy) === null).toBe(true);
+    });
+
     it('rejects a still-unexpired token at the absolute session boundary', () => {
-        const token = jwt.sign({ sites: ['s1'], orig_iat: nowSeconds() - 90 * DAY }, TEST_SECRET, { expiresIn: 60 });
+        const token = jwt.sign({ sites: ['s1'], sub: 'u1', orig_iat: nowSeconds() - 90 * DAY }, TEST_SECRET, { expiresIn: 60 });
         expect(verifySiteToken(token)).toBeNull();
     });
 
     it('uses the original issued-at time for legacy tokens', async () => {
         const origin = nowSeconds() - 89 * DAY - 60;
-        const token = jwt.sign({ sites: ['s1'], iat: origin, exp: nowSeconds() + 60 }, TEST_SECRET);
+        const token = jwt.sign({ sites: ['s1'], sub: 'u1', iat: origin, exp: nowSeconds() + 60 }, TEST_SECRET);
         expect(verifySiteToken(token)?.orig_iat).toBe(origin);
         const refreshed = await checkRefreshNeeded(token);
         expect(refreshed).toBeTruthy();
@@ -68,14 +79,14 @@ describe('verifySiteToken', () => {
 
     it('caps a refreshed token to the remaining absolute lifetime', async () => {
         const origin = nowSeconds() - 90 * DAY + 60;
-        const token = jwt.sign({ sites: ['s1'], orig_iat: origin }, TEST_SECRET, { expiresIn: 30 });
+        const token = jwt.sign({ sites: ['s1'], sub: 'u1', orig_iat: origin }, TEST_SECRET, { expiresIn: 30 });
         const refreshed = await checkRefreshNeeded(token);
         expect(refreshed).toBeTruthy();
         expect((jwt.decode(refreshed!) as jwt.JwtPayload).exp).toBe(origin + 90 * DAY);
     });
     it('rejects a session older than 90 days and accepts one 89 days old', () => {
-        const tooOld = jwt.sign({ sites: ['s1'], orig_iat: nowSeconds() - 90 * DAY - 60 }, TEST_SECRET, { expiresIn: 60 });
-        const justInside = jwt.sign({ sites: ['s1'], orig_iat: nowSeconds() - 89 * DAY }, TEST_SECRET, { expiresIn: 60 });
+        const tooOld = jwt.sign({ sites: ['s1'], sub: 'u1', orig_iat: nowSeconds() - 90 * DAY - 60 }, TEST_SECRET, { expiresIn: 60 });
+        const justInside = jwt.sign({ sites: ['s1'], sub: 'u1', orig_iat: nowSeconds() - 89 * DAY }, TEST_SECRET, { expiresIn: 60 });
         expect(verifySiteToken(tooOld)).toBeNull();
         expect(verifySiteToken(justInside)).toMatchObject({ sites: ['s1'] });
     });
@@ -194,7 +205,8 @@ describe('checkRefreshNeeded', () => {
         );
 
         expect(await checkRefreshNeeded(revokedToken)).toBeNull();
-        expect(warn).toHaveBeenCalled();
+        expect(warn.mock.calls.length).toBe(0);
+        expect(rejectionLog.mock.lastCall?.[0]).toBe('revoked-session');
     });
 
     it('treats a legacy token without sv as version 0 and refuses refresh once the DB version is bumped', async () => {
@@ -208,7 +220,8 @@ describe('checkRefreshNeeded', () => {
         );
 
         expect(await checkRefreshNeeded(legacyToken)).toBeNull();
-        expect(warn).toHaveBeenCalled();
+        expect(warn.mock.calls.length).toBe(0);
+        expect(rejectionLog.mock.lastCall?.[0]).toBe('revoked-session');
     });
 
     it('gracefully migrates a legacy token (no sv) to the current DB version when it is still 0', async () => {
@@ -244,7 +257,7 @@ describe('checkRefreshNeeded', () => {
     // Security regression guard (Codex P1): a revoked/inactive user must not have
     // their session extended, otherwise JWT-only authz paths that don't recheck
     // user status keep honoring the cookie until the 90-day absolute cap.
-    it('refuses to refresh and warns when the user has been revoked/deactivated', async () => {
+    it('refuses to refresh and records rejection when the user has been revoked/deactivated', async () => {
         mockGetById.mockResolvedValue({ id: 'revoked-user', is_active: false, roles: ['user'] });
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -256,7 +269,8 @@ describe('checkRefreshNeeded', () => {
 
         expect(await checkRefreshNeeded(expiringSoon)).toBeNull();
         expect(mockGetById).toHaveBeenCalledWith('revoked-user');
-        expect(warn).toHaveBeenCalled();
+        expect(warn.mock.calls.length).toBe(0);
+        expect(rejectionLog.mock.lastCall?.[0]).toBe('inactive-account');
     });
 
     // Parity with UserRepo.isActive(), which requires is_active === true: a NULL
@@ -274,10 +288,11 @@ describe('checkRefreshNeeded', () => {
 
         expect(await checkRefreshNeeded(expiringSoon)).toBeNull();
         expect(mockGetById).toHaveBeenCalledWith('null-active-user');
-        expect(warn).toHaveBeenCalled();
+        expect(warn.mock.calls.length).toBe(0);
+        expect(rejectionLog.mock.lastCall?.[0]).toBe('inactive-account');
     });
 
-    it('refuses to refresh and warns when the user is not found in DB', async () => {
+    it('refuses to refresh and records rejection when the user is not found in DB', async () => {
         mockGetById.mockResolvedValue(null);
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -289,7 +304,8 @@ describe('checkRefreshNeeded', () => {
 
         expect(await checkRefreshNeeded(expiringSoon)).toBeNull();
         expect(mockGetById).toHaveBeenCalledWith('deleted-user');
-        expect(warn).toHaveBeenCalled();
+        expect(warn.mock.calls.length).toBe(0);
+        expect(rejectionLog.mock.lastCall?.[0]).toBe('missing-account');
     });
 
     // Instrumentation: the catch must surface verification failures instead of

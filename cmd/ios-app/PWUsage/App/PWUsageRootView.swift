@@ -1,9 +1,11 @@
 import Combine
+import Network
 import PWUsageCore
 import SwiftUI
 
 struct PWUsageRootView: View {
     @StateObject private var navigationInbox = BatteryHoldNavigationInbox.shared
+    @State private var confirmingLockedSignOut = false
     @EnvironmentObject private var model: PWUsageAppModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.demoMode) private var demoMode
@@ -18,11 +20,27 @@ struct PWUsageRootView: View {
                 screenContent
             }
         }
+        .safeAreaInset(edge: .top) {
+            PausedHomeNotice(auth: model.authService)
+        }
         .task {
             configureWindowSizeRestrictions()
             model.scenePhaseChanged(isActive: scenePhase == .active)
             await model.bootstrap()
         }
+        .task {
+            guard !model.isDemo else { return }
+            let monitor = NWPathMonitor()
+            defer { monitor.cancel() }
+            for await path in monitor {
+                guard !Task.isCancelled else { return }
+                model.networkPathChanged(available: path.status == .satisfied)
+            }
+        }
+        .task(id: scenePhase == .active ? model.needsMembershipRetry : nil) {
+            if scenePhase == .active { await model.watchMembership() }
+        }
+        .task(id: model.offlineAccess?.id) { await model.watchAccess() }
         .task(id: navigationInbox.request?.id) {
             if let url = navigationInbox.take() { await model.openNavigationURL(url) }
         }
@@ -66,20 +84,23 @@ struct PWUsageRootView: View {
         case .signedIn:
             if let coordinator = model.coordinator,
                let site = model.sites.first(where: { $0.id == model.selectedSiteID }) {
-                if coordinator.requiresSignIn, model.accountsSignIn {
-                    // The model is already ending the session and moving to the account sign-in;
-                    // Tesla's sign-in is never offered with accounts on.
+                if coordinator.requiresSignIn {
                     connectingScreen
-                } else if coordinator.requiresSignIn {
-                    SignInView(
-                        isWorking: model.isSigningIn || model.isSigningOut,
-                        workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
-                        message: "Your session expired. Sign in to continue."
-                    ) {
-                        Task { await model.signIn() }
-                    }
                 } else {
                     AppTabView(model: model, coordinator: coordinator, site: site)
+                        .environment(\.verifyHomeRefresh, { [weak model, weak coordinator] in
+                            guard let model, let coordinator, model.coordinator === coordinator,
+                                  model.selectedSiteID == site.id else { return false }
+                            return await model.verifyRefreshAccess()
+                        })
+                        .alert("Home access changed", isPresented: Binding(
+                            get: { model.removedHomesMessage != nil },
+                            set: { if !$0 { model.removedHomesMessage = nil } }
+                        )) {
+                            Button("OK") { model.removedHomesMessage = nil }
+                        } message: {
+                            Text(model.removedHomesMessage ?? "")
+                        }
                         .environment(\.reconnectTesla,
                                      TeslaReconnectAction(owner: model) { await model.reconnectTesla() })
                 }
@@ -90,11 +111,14 @@ struct PWUsageRootView: View {
             EmptyStateScreen(
                 symbol: "house.badge.exclamationmark",
                 title: "No Powerwall access",
-                message: "This account no longer has access to a Powerwall. "
+                message: "You’re still signed in, but this account has no Powerwall access. "
                     + "If someone removed your access in Tesla, ask them to add you again.",
                 actionTitle: "Sign out",
                 action: { Task { await model.signOut() } }
             )
+            .safeAreaInset(edge: .bottom) {
+                if !model.isDemo { DeleteAccountButton() }
+            }
         case .unavailable:
             errorState
         case let .accountGate(gate):
@@ -128,7 +152,8 @@ struct PWUsageRootView: View {
             AccountSignInView(
                 model: makeEmailCodeModel(.signIn, api: api),
                 passkeys: model.passkeyService(api: api),
-                passkeysAvailable: passkeysAvailable
+                passkeysAvailable: passkeysAvailable,
+                message: model.signInMessage
             )
         case .confirmEmail:
             ConfirmEmailView(
@@ -163,14 +188,27 @@ struct PWUsageRootView: View {
         })
     }
 
+    @ViewBuilder
     private var signedOutScreen: some View {
-        SignInView(
-            isWorking: model.isSigningIn || model.isSigningOut,
-            workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
-            message: model.signInMessage,
-            onSignIn: { Task { await model.signIn() } },
-            onTryDemo: model.isDemo ? nil : demoMode?.start
-        )
+        if model.allowsTeslaSignIn {
+            SignInView(
+                isWorking: model.isSigningIn || model.isSigningOut,
+                workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
+                message: model.signInMessage,
+                onSignIn: { Task { await model.signIn() } },
+                onTryDemo: model.isDemo ? nil : demoMode?.start
+            )
+        } else if model.isSigningOut {
+            connectingScreen
+        } else {
+            EmptyStateScreen(
+                symbol: "wifi.exclamationmark",
+                title: "Can’t load sign-in options",
+                message: "Check your connection and try again.",
+                actionTitle: "Try Again",
+                action: { Task { await model.retrySignInOptions() } }
+            )
+        }
     }
 
     private func configureWindowSizeRestrictions() {
@@ -187,9 +225,37 @@ struct PWUsageRootView: View {
         EmptyStateScreen(
             symbol: "wifi.exclamationmark",
             title: "Can’t connect right now",
-            message: "Check your connection and try loading your sites again.",
+            message: model.expiredAccess?.siteIDs.isEmpty != false
+                ? "Check your connection and try loading your sites again."
+                : "Your saved readings are hidden. Connect to the internet so we can verify access to your homes.",
             actionTitle: "Try again",
             action: { Task { await model.reloadSitesAfterSignIn() } }
         )
+        .safeAreaInset(edge: .bottom) {
+            if model.expiredAccess != nil {
+                Button("Sign Out", role: .destructive) { confirmingLockedSignOut = true }
+                    .confirmationDialog("Sign out and clear saved home data?", isPresented: $confirmingLockedSignOut,
+                                        titleVisibility: .visible) {
+                        Button("Sign Out", role: .destructive) { Task { await model.signOut() } }
+                        Button("Cancel", role: .cancel) {}
+                    }
+            }
+        }
+    }
+}
+
+private struct PausedHomeNotice: View {
+    @ObservedObject var auth: MobileAuthService
+
+    var body: some View {
+        if auth.hasPausedHome {
+            HStack {
+                Text("We’re deleting old energy history for a home. Try connecting it again later.")
+                    .font(.callout)
+                Button("Dismiss") { auth.hasPausedHome = false }
+            }
+            .padding()
+            .background(.regularMaterial)
+        }
     }
 }

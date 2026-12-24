@@ -4,8 +4,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { BatteryHoldRepo } from '@/lib/battery-hold-repo';
 import { createSiteTeslaClient, parkBattery, restoreBattery } from '@/lib/battery-hold-service';
-import { createTeslaClientForSiteMember } from '@/lib/tesla-client-factory';
+import { createMemberCommandClient } from '@/lib/tesla-client-factory';
 import { siteMembershipEnabled } from '@/lib/site-membership-flag';
+import { observeRoute } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -18,7 +19,11 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   return NextResponse.json({ hold, notice });
 }
 
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  return observeRoute('/api/site/[id]/battery-hold', () => handlePost(req, context))(req);
+}
+
+async function handlePost(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   if (isCrossOriginRequest(req)) {
     return NextResponse.json({ error: 'Cross-origin requests are not allowed' }, { status: 403 });
   }
@@ -33,7 +38,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const body = await req.json().catch(() => ({})) as {
-    action?: string; mode?: string; durationHours?: unknown; reserveChoice?: unknown;
+    action?: string; expectedHoldId?: unknown; mode?: string; durationHours?: unknown; reserveChoice?: unknown;
   };
   const action = body?.action;
   const repo = new BatteryHoldRepo();
@@ -65,21 +70,25 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
   }
 
-  const user = siteMembershipEnabled() && action === 'park' ? await getCurrentUser() : null;
-  if (siteMembershipEnabled() && action === 'park' && !user) {
+  const user = await getCurrentUser();
+  if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   }
-  const client = user && action === 'park'
-    ? await createTeslaClientForSiteMember(id, user.id)
-    : await createSiteTeslaClient(id);
-  if (!client) {
-    return NextResponse.json({ error: 'needs_reauth' }, { status: 409 });
+  // Only restoration can use the existing hold's recovery path.
+  let result;
+  if (action === 'park') {
+    const client = await createMemberCommandClient(id, user.id);
+    if (!client) return NextResponse.json({ error: 'needs_reauth' }, { status: 409 });
+    result = await parkBattery({ client, repo, siteId: id, userId: user.id, mode, durationHours, reserveChoice });
+  } else {
+    const expectedHoldId = body.expectedHoldId;
+    if (expectedHoldId !== undefined && (typeof expectedHoldId !== 'number'
+      || !Number.isSafeInteger(expectedHoldId) || expectedHoldId < 1)) {
+      return NextResponse.json({ error: 'invalid_hold_id' }, { status: 400 });
+    }
+    result = await restoreBattery({ expectedHoldId, client: await createSiteTeslaClient(id), repo, siteId: id, reason: 'manual',
+      actorUserId: siteMembershipEnabled() ? user.id : undefined });
   }
-
-  const result = action === 'park'
-    ? await parkBattery({ client, repo, siteId: id, userId: user?.id, mode, durationHours, reserveChoice })
-    : await restoreBattery({ client, repo, siteId: id, reason: 'manual',
-        actorUserId: siteMembershipEnabled() ? (await getCurrentUser())?.id : undefined });
 
   switch (result.status) {
     case 'ok':
@@ -87,6 +96,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.json({ status: result.status, hold: 'hold' in result ? result.hold : null });
     case 'reserve_changed':
       return NextResponse.json({ status: 'reserve_changed', current: result.current });
+    case 'starts_paused':
+      return NextResponse.json({ error: 'battery_saver_starts_paused' }, { status: 503 });
     case 'reserve_sync_pending':
       return NextResponse.json({ error: 'reserve_sync_pending' }, { status: 409 });
     case 'needs_choice':

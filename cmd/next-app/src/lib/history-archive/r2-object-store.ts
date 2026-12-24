@@ -8,6 +8,7 @@ import {
   S3Client,
   paginateListObjectsV2,
 } from '@aws-sdk/client-s3';
+import { LOCAL_BUCKET, LOCAL_ENDPOINT } from './local-archive';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { checkIoDeadline, ioSignal } from '../io-deadline';
 import {
@@ -33,11 +34,16 @@ export interface R2ClientOptions {
  * the app verifies sha256 itself, and ranged reads must not be validated against a whole-object
  * checksum. Timeouts keep a stalled connection inside the cron's hard I/O deadline.
  */
-export function createR2Client(opts: R2ClientOptions): S3Client {
+export function createR2Client(opts: R2ClientOptions | { local: true }): S3Client {
+  // S3Mock ignores signatures. Fixed placeholders prevent the SDK's credential lookup chain.
+  const local = 'local' in opts;
   return new S3Client({
-    region: 'auto',
-    endpoint: `https://${opts.accountId}.r2.cloudflarestorage.com`,
-    credentials: { accessKeyId: opts.accessKeyId, secretAccessKey: opts.secretAccessKey },
+    region: local ? 'us-east-1' : 'auto',
+    forcePathStyle: local,
+    endpoint: local ? LOCAL_ENDPOINT : `https://${opts.accountId}.r2.cloudflarestorage.com`,
+    credentials: local
+      ? { accessKeyId: 's3mock', secretAccessKey: 's3mock' }
+      : { accessKeyId: opts.accessKeyId, secretAccessKey: opts.secretAccessKey },
     requestChecksumCalculation: 'WHEN_REQUIRED',
     responseChecksumValidation: 'WHEN_REQUIRED',
     maxAttempts: 3,
@@ -50,13 +56,8 @@ export class R2ObjectStore implements ArchiveObjectStore {
   readonly bucket: string;
   private readonly client: S3Client;
 
-  constructor(opts: {
-    accountId: string;
-    accessKeyId: string;
-    secretAccessKey: string;
-    bucket: string;
-  }) {
-    this.bucket = opts.bucket;
+  constructor(opts: (R2ClientOptions & { bucket: string }) | { local: true }) {
+    this.bucket = 'local' in opts ? LOCAL_BUCKET : opts.bucket;
     this.client = createR2Client(opts);
   }
 
@@ -110,21 +111,52 @@ export class R2ObjectStore implements ArchiveObjectStore {
       const res = await this.send<HeadObjectCommandOutput>(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
       return { size: res.ContentLength ?? 0 };
     } catch (err) {
-      if (httpStatus(err) === 404 || (err as { name?: string })?.name === 'NotFound') return null;
+      if (httpStatus(err) === 404) return null;
       throw new ArchiveReadError(`Failed to head ${key}`, { cause: err });
     }
   }
 
-  async *list(prefix: string): AsyncIterable<string> {
+  async *list(prefix: string, options?: { requireErasureEvidence: boolean }): AsyncIterable<string> {
     try {
+      let complete = false;
+      let expectedContinuation: string | undefined;
+      const seen = new Set<string>();
       for await (const page of paginateListObjectsV2(
         { client: this.client },
         { Bucket: this.bucket, Prefix: prefix },
       )) {
+        // Erasure requires affirmative scope and coverage on every page. Never
+        // infer an empty prefix from missing metadata in a successful response.
+        if (options?.requireErasureEvidence && (page.Name !== this.bucket || page.Prefix !== prefix
+          || page.ContinuationToken !== expectedContinuation || page.KeyCount === undefined)) {
+          throw new Error('Missing erasure evidence');
+        }
+        // This request never groups by delimiter. Grouped keys or a different
+        // reported scope cannot prove that the requested prefix is empty.
+        if ((page.Name !== undefined && page.Name !== this.bucket)
+          || (page.Prefix !== undefined && page.Prefix !== prefix)
+          || page.StartAfter !== undefined
+          || (page.ContinuationToken !== undefined && page.ContinuationToken !== expectedContinuation)
+          || page.CommonPrefixes?.length) throw new Error('Unexpected listing scope');
+        if (complete || typeof page.IsTruncated !== 'boolean'
+          || (page.KeyCount !== undefined && page.KeyCount !== (page.Contents?.length ?? 0))) {
+          throw new Error('Inconsistent listing');
+        }
+        const next = page.NextContinuationToken;
+        if (page.IsTruncated) {
+          if (!next || seen.has(next)) throw new Error('Incomplete listing');
+          seen.add(next);
+          expectedContinuation = next;
+        } else {
+          if (next) throw new Error('Unexpected continuation');
+          complete = true;
+        }
         for (const obj of page.Contents ?? []) {
-          if (obj.Key) yield obj.Key;
+          if (!obj.Key) throw new Error('Missing object key');
+          yield obj.Key;
         }
       }
+      if (!complete) throw new Error('Incomplete listing');
     } catch (err) {
       throw new ArchiveReadError(`Failed to list ${prefix}`, { cause: err });
     }

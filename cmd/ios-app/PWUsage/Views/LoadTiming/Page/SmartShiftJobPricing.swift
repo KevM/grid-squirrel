@@ -77,7 +77,7 @@ struct SmartShiftJobPricing {
 enum SmartShiftRefreshTimes {
     static func next(comparison: LoadTimingForecastEstimator.Comparison?, plan: EvVehicleChargePlan?,
                      planExpiry: Date? = nil, now: Date) -> Date? {
-        let charges = [plan?.charge1, plan?.charge2].compactMap(\.self).flatMap { [$0.startAt, $0.endAt] }
+        let charges = (plan?.sessions ?? []).flatMap { [$0.startAt, $0.endAt] }
         let planTimes = charges.compactMap(EvCalendarDateFormatting.parseISO).filter { $0 > now }
         let comparisonTime = SmartShiftPresentation.nextRefresh(comparison: comparison, now: now)
         return (planTimes + [comparisonTime, planExpiry.flatMap { $0 > now ? $0 : nil }].compactMap(\.self)).min()

@@ -83,18 +83,35 @@ jobs:
           fi
           ./run-core-tests.sh "$mode"
 
+      # Keep lint and script checks off the simulator runner. They compete with
+      # cold boot and delay the start of build-for-testing by several minutes.
+      - name: Install lint tools
+        run: |
+          missing=()
+          for tool in swiftformat swiftlint; do
+            command -v "$tool" &> /dev/null || missing+=("$tool")
+          done
+          if ((${#missing[@]} > 0)); then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "${missing[@]}"
+          fi
+
+      - name: Lint (SwiftFormat + SwiftLint)
+        working-directory: .
+        run: ./cmd/ios-app/lint.sh
+
+      - name: Test runner checks
+        run: ./test-run-tests.sh
+
+      - name: Test release origin checks
+        run: ruby ./release-origin-test.rb
+
   test:
     name: Run iOS Tests
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     # GitHub-hosted only. A self-hosted runner would execute fork PR code on a
     # personal machine once the repository is public.
-    # The macos-26 arm64 pool is failing hosted-runner acquisition (community
-    # discussion #211885); macos-15 has a separate pool and Xcode 26.3.
-    # TODO: return to macos-latest once the arm64 pool recovers.
     runs-on: macos-15
-    # The hosted macOS pool can queue longer than the tests themselves; keep the job
-    # alive for that wait. run-tests.sh still enforces its own limits: 15 minutes to boot the
-    # simulator (in parallel with the build) and 30 for the build and tests together.
+    # Allow 15 minutes for boot and 30 for build and tests, plus setup and cache work.
     timeout-minutes: 60
 
     defaults:
@@ -105,58 +122,14 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Fetch full history so detector_changed can find the merge base with origin/main.
+          # Source time restoration needs the commit history.
           fetch-depth: 0
 
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.3.app
 
-      - name: Install iOS tools
-        run: |
-          missing=()
-          for tool in xcodegen swiftformat swiftlint; do
-            command -v "$tool" &> /dev/null || missing+=("$tool")
-          done
-          if ((${#missing[@]} > 0)); then
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "${missing[@]}"
-          fi
-
-      # Start booting the simulator after Homebrew finishes (a cold simulator boot can starve
-      # Homebrew's sandbox check on 3-core macos-15) so it warms up while lint, runner checks
-      # and cache restore run.
-      - name: Start simulator boot
-        run: |
-          deployment_target="$(sed -n 's/^ *iOS: *"\{0,1\}\([0-9][0-9.]*\)"\{0,1\} *$/\1/p' project.yml | head -n 1)"
-          simulator_id="$(xcrun simctl list -j devices available | python3 -c '
-          import json, re, sys
-          version = lambda s: tuple(int(p) for p in s.split("."))
-          minimum = version(sys.argv[1])
-          candidates = []
-          for runtime, devices in json.load(sys.stdin)["devices"].items():
-              match = re.search(r"\.iOS-(\d+(?:-\d+)*)$", runtime)
-              if not match:
-                  continue
-              rv = version(match.group(1).replace("-", "."))
-              if rv < minimum:
-                  continue
-              for device in devices:
-                  if device.get("isAvailable") and device.get("name", "").startswith("iPhone"):
-                      candidates.append((rv, device.get("state") == "Booted", device["udid"]))
-          candidates.sort(reverse=True)
-          if candidates:
-              print(candidates[0][2])
-          ' "$deployment_target")"
-          if [[ -n "$simulator_id" ]]; then
-            echo "PWUSAGE_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
-            xcrun simctl boot "$simulator_id" 2>/dev/null || true
-          fi
-
-      - name: Lint (SwiftFormat + SwiftLint)
-        working-directory: .
-        run: ./cmd/ios-app/lint.sh
-
-      - name: Test runner checks
-        run: ./test-run-tests.sh
+      - name: Install XcodeGen
+        run: command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
 
       # A fresh checkout stamps every file with the checkout time, so Xcode would rebuild everything.
       # Giving each file its last commit time lets the cached build products below stay valid.
@@ -178,10 +151,12 @@ jobs:
       - name: Run iOS Tests
         env:
           TMPDIR: /tmp
+          # Exercise the deployment target on branches and the newest runtime on main.
+          PWUSAGE_PREFER_MINIMUM_IOS: ${{ github.ref != 'refs/heads/main' && '1' || '0' }}
           PWUSAGE_DERIVED_DATA: /tmp/pwusage-derived-data
           PWUSAGE_TEST_TIMEOUT_SECONDS: 1800
-          # The simulator boots while the tests build, under this separate limit. Cold boots on a
-          # busy runner have taken over ten minutes.
+          # Keep cold simulator startup out of incremental package resolution.
+          PWUSAGE_BOOT_AFTER_BUILD: ${{ steps.build-cache.outputs.cache-matched-key && '1' || '0' }}
           PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS: 900
         run: ./run-tests.sh
 

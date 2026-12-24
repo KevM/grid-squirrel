@@ -503,12 +503,20 @@ export class SolarLayoutRepo {
   private async writeAndInvalidateForecast(
     siteId: string,
     write: (client: PoolClient) => Promise<QueryResult<RawSolarLayoutRow>>,
+    options: { locationChanged?: boolean } = {},
   ): Promise<QueryResult<RawSolarLayoutRow>> {
     const client = await this.db.connect();
     try {
       await client.query('BEGIN');
       const result = await write(client);
       if (result.rows[0]) {
+        if (options.locationChanged) {
+          // A moved home changes drive distances even with an unchanged calendar ETag.
+          // Invalidate in the save transaction in case the follow-up sync never arrives.
+          await client.query(`UPDATE "SiteCalendarSubscription"
+            SET last_parsed_at = NULL, last_status = 'pending', updated_at = clock_timestamp()
+            WHERE site_id = $1`, [siteId]);
+        }
         await client.query('DELETE FROM "SolarForecastCache" WHERE site_id = $1', [siteId]);
       }
       await client.query('COMMIT');
@@ -547,7 +555,7 @@ export class SolarLayoutRepo {
          ) VALUES ($1, $2, $3, $4, $5, 'pending', $5)
          RETURNING *`,
         [siteId, latitude, longitude, source, now],
-      ));
+      ), { locationChanged: true });
       return mapRow(res.rows[0]);
     }
 
@@ -571,7 +579,7 @@ export class SolarLayoutRepo {
          WHERE site_id = $1
          RETURNING *`,
         [siteId, latitude, longitude, source, now],
-      ));
+      ), { locationChanged: true });
       return mapRow(res.rows[0]);
     }
 
@@ -609,7 +617,7 @@ export class SolarLayoutRepo {
        WHERE site_id = $1
        RETURNING *`,
       [siteId, now],
-    ));
+    ), { locationChanged: true });
     return res.rows[0] ? mapRow(res.rows[0]) : null;
   }
 

@@ -56,17 +56,15 @@ describe.skipIf(!safeSocket)('SiteLoadProfile (isolated PostgreSQL)', () => {
         expect(grantees.has('authenticated')).toBe(false);
     });
 
-    it('seeds 6 starter jobs once and never re-seeds after deleting all jobs', async () => {
+    it('seeds three starter jobs once and never re-seeds after deleting all jobs', async () => {
         const first = await repo.listOrSeed('s1');
-        expect(first).toHaveLength(6);
+        expect(first).toHaveLength(3);
         expect(first.map(j => j.id)).toEqual([
             'car',
-            'dishwasher',
-            'washer',
-            'dryer',
             'washer-dryer-combo',
-            'custom-example',
+            'dishwasher',
         ]);
+        expect(first[0].carSettings?.isDefaultCalendarCar).toBe(true);
         expect(first[0].isSelected).toBe(true);
         expect(first[0].isLastEv).toBe(true);
 
@@ -76,6 +74,18 @@ describe.skipIf(!safeSocket)('SiteLoadProfile (isolated PostgreSQL)', () => {
 
         const afterDelete = await repo.listOrSeed('s1');
         expect(afterDelete).toEqual([]);
+    });
+
+    it('preserves an edited former starter job without adding new defaults', async () => {
+        await pool.query(`
+            UPDATE "Site" SET load_profiles_seeded_at = now() WHERE id = 's1';
+            INSERT INTO "SiteLoadProfile" (site_id, id, name, kind, energy_kwh, duration_hours, is_selected)
+            VALUES ('s1', 'dryer', 'Dry towels', 'appliance', 4, 1, true)
+        `);
+
+        expect(await repo.listOrSeed('s1')).toMatchObject([
+            { id: 'dryer', name: 'Dry towels', energyKwh: 4, isSelected: true },
+        ]);
     });
 
     it('reads already-seeded jobs without waiting on a Site row lock', async () => {
@@ -139,11 +149,39 @@ describe.skipIf(!safeSocket)('SiteLoadProfile (isolated PostgreSQL)', () => {
         ).rejects.toThrow();
     });
 
+    it('keeps only the original car as default on duplicate and leaves the copy unset if it becomes the sole car', async () => {
+        await repo.listOrSeed('s1');
+        const jobs = await repo.duplicate('s1', 'car');
+        expect(jobs.filter(job => job.carSettings?.isDefaultCalendarCar).map(job => job.id)).toEqual(['car']);
+        const copy = jobs.find(job => job.kind === 'car' && job.id !== 'car');
+        expect(copy?.carSettings?.isDefaultCalendarCar).toBeUndefined();
+
+        const remaining = await repo.delete('s1', 'car');
+        const loneCar = remaining.find(job => job.kind === 'car');
+        expect(loneCar?.id).toBe(copy?.id);
+        expect(loneCar?.carSettings?.isDefaultCalendarCar).toBeUndefined();
+    });
+
+    it('preserves a legacy single car when adding a second and honors a new default', async () => {
+        const [first] = await repo.listOrSeed('s1');
+        const settings = { ...first.carSettings!, isDefaultCalendarCar: false };
+        await pool.query(`UPDATE "SiteLoadProfile" SET car_settings = car_settings - 'isDefaultCalendarCar'
+            WHERE site_id = 's1' AND id = 'car'`);
+        const input = { name: 'Second', kind: 'car' as const, carSettings: settings, energyKwh: 10, durationHours: 2 };
+        await repo.create('s1', input);
+        const defaults = async () => (await repo.list('s1')).filter(job => job.carSettings?.isDefaultCalendarCar);
+        expect((await defaults()).map(job => job.id)).toEqual(['car']);
+        const chosen = await repo.create('s1', {
+            ...input, name: 'Third', carSettings: { ...settings, isDefaultCalendarCar: true },
+        });
+        expect((await defaults()).map(job => job.id)).toEqual([chosen.id]);
+    });
+
     it('cascades deletes when Site is deleted and updates selected/lastEv on delete', async () => {
         await repo.listOrSeed('s1');
         const remaining = await repo.delete('s1', 'car');
-        expect(remaining).toHaveLength(5);
-        expect(remaining[0].id).toBe('dishwasher');
+        expect(remaining).toHaveLength(2);
+        expect(remaining[0].id).toBe('washer-dryer-combo');
         expect(remaining[0].isSelected).toBe(true);
 
         await pool.query(`DELETE FROM "Site" WHERE id = 's1'`);

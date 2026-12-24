@@ -22,20 +22,34 @@ for the web app, and [`cmd/ios-app/AGENTS.md`](./cmd/ios-app/AGENTS.md) for the 
 - **Web app**. Follow the [local database and device setup](./cmd/next-app/README.md#testing-on-a-device). The sandbox uses PostgreSQL with the Supabase extensions required by this project.
 - **iPhone and iPad app**. Follow the [iOS setup instructions](./cmd/ios-app/README.md).
 
+UptimeRobot checks production every five minutes. The manual [production uptime check](.github/workflows/uptime.yml) uses no secrets. See the [monitoring runbook](docs/operations/observability.md#auth-abuse-and-production-health).
+
 ### GitHub Actions CI/CD Configuration
 
-The GitHub Actions workflow (`.github/workflows/ci.yml`) automates building, testing, database backups, migrations, and deployments to Vercel. 
+The GitHub Actions workflow (`.github/workflows/ci.yml`) automates building, testing, database backups, migrations, and deployments to Vercel.
+
+Add the `preview` label to a same-repository web PR to rerun CI and deploy it to both shared beta hostnames after checks pass. Further pushes refresh beta while the label stays on. Remove the label to stop future deployments. This leaves the current beta online. Anyone testing another labelled PR can replace it, so coordinate shared beta testing. PR migration checks use [disposable PostgreSQL](docs/dev-database-copy.md). They leave the shared beta database unchanged. Confirm schema compatibility before adding the label. See [production migrations and rollback](cmd/next-app/README.md#production-migrations) before dispatching CI on `main`.
 
 To configure CI/CD, set the following secrets in your GitHub repository (**Settings > Secrets and variables > Actions**):
 
 | Secret Name | Required For | Description |
 |---|---|---|
 | `DATABASE_URL` | Production Migrations & Backups | The production PostgreSQL database connection string. Used to run migrations and perform backups before migrations. |
-| `DEV_DATABASE_URL` | Migration Verification & Previews | The development/preview PostgreSQL database connection string. Used to verify migrations on PRs and configure preview deployments. |
-| `CRON_SECRET` | Migrations | The API secret used to authorize sub-daily cron triggers. The migration job replaces the `{{CRON_SECRET}}` placeholder in SQL migration files with this secret at deploy time. |
+| `DEV_DATABASE_URL` | Development & Previews | Used for the development database and preview deployments. PR migration verification runs locally on the runner. |
+| `DEV_CRON_SECRET`, `PROD_CRON_SECRET` | Manual cron provisioning | Scope each to its own GitHub environment. Follow the [cron rollout instructions](cmd/next-app/README.md#cron-authorization) before changing either value. |
 | `BACKUP_BLOB_READ_WRITE_TOKEN` | Database Backups | Read-write token for a **private** Vercel Blob store. Used to upload database backups before migrations run. Never use a public store: backups contain user data and Tesla tokens. |
 | `VERCEL_TOKEN` | Vercel Deployment | Vercel Personal Access Token used to authenticate deployments. |
 | `VERCEL_ORG_ID` | Vercel Deployment | Vercel Organization ID. |
 | `VERCEL_PROJECT_ID` | Vercel Deployment | Vercel Project ID. |
 | `DISCORD_WEBHOOK` | Notifications | Discord webhook URL used to send deployment status notifications. |
 | `DISCORD_EGRESS_WEBHOOK_URL` | Notifications | Discord webhook URL for the weekly egress check report (#egress channel). |
+
+## License
+
+pwusage is source-available under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE.md)
+(FSL-1.1-ALv2), copyright Kevin Miller. You may use, modify and self-host it for any purpose except a
+Competing Use, such as offering it, or a substitute for it, as a commercial product or service. Each
+version becomes available under the Apache License 2.0 two years after it is released.
+
+The license grants no rights to the pwusage name, logo or app icon. Tesla and Powerwall are
+trademarks of Tesla, Inc.; pwusage is not affiliated with Tesla.

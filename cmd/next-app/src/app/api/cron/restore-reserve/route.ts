@@ -1,3 +1,4 @@
+import { authorizeCron } from '@/lib/cron-auth';
 import { errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -5,17 +6,26 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from 'next/server';
-import { runBatteryHoldCron } from '@/lib/battery-hold-cron-service';
+import { verifyBatteryReserves } from '@/lib/battery-reserve-verification';
+import { withIoDeadline } from '@/lib/io-deadline';
+import { BATTERY_HOLD_CRON_BUDGET_MS, runBatteryHoldCron } from '@/lib/battery-hold-cron-service';
 import { activityErrorTag } from '@/lib/battery-hold-activity-repo';
 
 // Battery Saver's one cron: checks every active hold, then sends the Live
 // Activity updates that check (or a manual stop) produced.
 async function handleGET(request: NextRequest) {
-  const cronSecret = process.env.CRON_SECRET;
-  if (!cronSecret || request.headers.get('authorization') !== `Bearer ${cronSecret}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const unauthorized = authorizeCron(request);
+  if (unauthorized) return unauthorized;
+  const started = Date.now();
   const run = await runBatteryHoldCron();
+  // Never take time away from restoration or Live Activity delivery.
+  if (BATTERY_HOLD_CRON_BUDGET_MS - (Date.now() - started) >= 8000) {
+    try {
+      await withIoDeadline(8000, () => verifyBatteryReserves());
+    } catch {
+      logEvent('error', 'battery-hold.verification-failed');
+    }
+  }
   const { monitor, delivery } = run;
 
   if (monitor) {

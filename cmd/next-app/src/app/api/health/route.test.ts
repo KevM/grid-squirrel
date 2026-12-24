@@ -19,6 +19,11 @@ vi.mock('@/lib/auth-checks', () => ({
     isUserAdmin: mocks.isUserAdmin
 }));
 
+const log = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/observability', async importOriginal => ({
+    ...await importOriginal<typeof import('@/lib/observability')>(), logEvent: log,
+}));
+
 import { GET } from './route';
 
 describe('/api/health', () => {
@@ -26,6 +31,9 @@ describe('/api/health', () => {
         vi.clearAllMocks();
         mocks.isUserAdmin.mockResolvedValue(false);
         mocks.query.mockImplementation(async (sql: string) => {
+            if (sql.includes('FROM "BatteryHold"')) {
+                return { rows: [{ expired: 0, stale: 0, uncertain: 0 }] };
+            }
             if (sql.includes('SELECT NOW()')) {
                 return { rows: [{ time: '2026-07-04 12:00:00' }] };
             }
@@ -42,7 +50,7 @@ describe('/api/health', () => {
     it('returns minimal status for non-admin callers without leaking internal details', async () => {
         mocks.isUserAdmin.mockResolvedValue(false);
 
-        const response = await GET();
+        const response = await GET(new Request('https://gridsquirrel.app/api/health'));
         expect(response.status).toBe(200);
         const body = await response.json();
 
@@ -50,6 +58,25 @@ describe('/api/health', () => {
         expect(body.database).toBeUndefined();
         expect(body.schema).toBeUndefined();
         expect(body.env).toBeUndefined();
+        expect(log).toHaveBeenCalledWith('info', 'battery-hold.watchdog.ok');
+    });
+
+    it.each(['expired', 'stale', 'uncertain', 'verificationLate'])('reports %s privately without changing the public health response', async reason => {
+        const counts = { expired: 0, stale: 0, uncertain: 0, [reason]: 1 };
+        mocks.query.mockImplementation(async (sql: string) => sql.includes('FROM "BatteryHold"')
+            ? { rows: [counts] } : { rows: [{ time: 'now', count: '0' }] });
+        const response = await GET(new Request('https://gridsquirrel.app/api/health'));
+        expect(await response.json()).toEqual({ status: 'ok' });
+        expect(log).toHaveBeenCalledWith('warn', 'battery-hold.watchdog.overdue', counts);
+    });
+
+    it('reports a failed checker separately from a clean sample and omits raw errors', async () => {
+        mocks.query.mockImplementation(async (sql: string) => {
+            if (sql.includes('FROM "BatteryHold"')) throw new Error('private database error');
+            return { rows: [{ time: 'now', count: '0' }] };
+        });
+        await GET(new Request('https://gridsquirrel.app/api/health'));
+        expect(log.mock.calls).toEqual([['error', 'battery-hold.watchdog.failed']]);
     });
 
     it('returns sanitized 503 response on database connection error for non-admin callers', async () => {
@@ -57,7 +84,7 @@ describe('/api/health', () => {
         mocks.query.mockRejectedValue(new Error('FATAL: connection to server postgres.internal.host failed'));
         const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        const response = await GET();
+        const response = await GET(new Request('https://gridsquirrel.app/api/health'));
         expect(response.status).toBe(503);
         const body = await response.json();
 
@@ -79,7 +106,7 @@ describe('/api/health', () => {
         });
         const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        const response = await GET();
+        const response = await GET(new Request('https://gridsquirrel.app/api/health'));
         expect(response.status).toBe(503);
         const body = await response.json();
 
@@ -93,7 +120,7 @@ describe('/api/health', () => {
         const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        const response = await GET();
+        const response = await GET(new Request('https://gridsquirrel.app/api/health'));
         expect(response.status).toBe(503);
         const body = await response.json();
 
@@ -105,7 +132,7 @@ describe('/api/health', () => {
     it('returns detailed diagnostics for authenticated admin callers', async () => {
         mocks.isUserAdmin.mockResolvedValue(true);
 
-        const response = await GET();
+        const response = await GET(new Request('https://gridsquirrel.app/api/health'));
         expect(response.status).toBe(200);
         const body = await response.json();
 

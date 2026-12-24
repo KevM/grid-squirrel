@@ -1,3 +1,4 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
 import net from 'node:net';
 import { readBoundedRequestText } from '@/lib/oauth/bounded-body';
@@ -58,6 +59,7 @@ function dcrError(error: string, description: string, status = 400): Response {
 }
 
 export const POST = observeRoute('/api/oauth/register', async (request: Request): Promise<Response> => {
+    if (await isPaused('ai_paused')) return pausedResponse(CORS_HEADERS);
     const ip = rateLimitKey(request);
     if (!checkRegistrationRateLimit(ip)) {
         return dcrError('invalid_client_metadata', 'Too many client registrations; try again later', 429);

@@ -17,7 +17,10 @@ extension PWUsageAppModelTests {
                                     userDefaults: defaults, siteStore: SiteStore(fileURL: storeURL))
         first.scenePhaseChanged(isActive: true)
         await first.bootstrap()
-        try await waitUntil { first.coordinator?.bill.response != nil && first.coordinator?.today.response != nil }
+        try await waitUntil {
+            first.coordinator?.bill.response != nil && first.coordinator?.today.response != nil
+                && first.coordinator?.power.response != nil
+        }
         first.scenePhaseChanged(isActive: false)
 
         let offlineAPI = ApplicationAPISpy(sites: [], sitesError: URLError(.notConnectedToInternet))
@@ -29,6 +32,7 @@ extension PWUsageAppModelTests {
         #expect(relaunched.coordinator?.today.response == first.coordinator?.today.response)
         #expect(relaunched.coordinator?.power.response == first.coordinator?.power.response)
         #expect(relaunched.coordinator?.bill.response == first.coordinator?.bill.response)
+        try checkSavedHome(relaunched)
         #expect(offlineAPI.siteFetchCount == 0)
         relaunched.scenePhaseChanged(isActive: true)
         await relaunched.bootstrap()
@@ -37,6 +41,7 @@ extension PWUsageAppModelTests {
         #expect(offlineAPI.todaySiteIDs.isEmpty, "Poll only after sites have been authorized.")
         #expect(relaunched.coordinator?.today.cadence.lastAttempt == nil)
         #expect(relaunched.coordinator?.today.isRestored == true)
+        try checkSavedHome(relaunched)
         offlineAPI.sitesError = nil
         offlineAPI.sites = first.sites
         await relaunched.refreshDashboard()
@@ -56,17 +61,29 @@ extension PWUsageAppModelTests {
         #expect(SiteStore(fileURL: storeURL).snapshot.sites.isEmpty)
     }
 
+    private func checkSavedHome(_ model: PWUsageAppModel) throws {
+        let restored = try #require(model.coordinator)
+        let home = DashboardView(coordinator: restored, site: try #require(model.sites.first), onOpenTab: { _ in })
+        #expect(home.livePhase(at: .now) == .loaded)
+        #expect(home.summaryPhase(at: .now) == .loaded)
+        #expect(home.billPhase(at: .now) == .loaded)
+        #expect(home.liveScoreboard(now: .now) == nil)
+    }
+
     @Test("Restored detail actions wait for site authorization, including offline and pending launches")
     func restoredDetailActionsWaitForAuthorization() async throws {
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: fileURL) }
         let siteStore = SiteStore(fileURL: fileURL)
+        let defaults = makeDefaults()
         siteStore.storeSites([Self.site("site-1"), Self.site("site-2")])
+        defaults.set("fixture", forKey: PWUsageAppModel.accountScopeDefaultsKey)
+        siteStore.accessFile.save(OfflineAccess(scope: "fixture", siteIDs: ["site-1", "site-2"], verifiedAt: Date()))
         let api = ApplicationAPISpy(sites: [Self.site("site-1"), Self.site("site-2")],
                                     sitesError: URLError(.notConnectedToInternet))
         let forecast = ForecastServiceSpy()
         let model = PWUsageAppModel(
-            configuration: try Self.makeConfiguration(), api: api, userDefaults: makeDefaults(),
+            configuration: try Self.makeConfiguration(), api: api, userDefaults: defaults,
             forecastService: forecast, siteStore: siteStore
         )
         let coordinator = try #require(model.coordinator)
@@ -185,6 +202,15 @@ extension PWUsageAppModelTests {
         #expect(!model.isSigningIn)
     }
 
+    private func finishReconnect(_ session: AppAuthWebSession) throws {
+        let url = try #require(session.loginURL)
+        let state = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "mobile_state" })?.value)
+        let callback = try #require(URL(string:
+            "pwusage://auth/callback?code=opaque&attempt=9b47b05a-3f0b-498e-b604-9e43fa7df015&state=\(state)"))
+        session.completion?(callback, nil)
+    }
+
     @Test("Reconnect handles exchange, site reload and confirmed expiry", arguments: [
         "exchangeFailure", "siteFailure", "success", "expired"
     ])
@@ -215,12 +241,7 @@ extension PWUsageAppModelTests {
 
         let reconnect = Task { await model.reconnectTesla() }
         try await waitUntil { session.completion != nil }
-        let url = try #require(session.loginURL)
-        let state = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "mobile_state" })?.value)
-        let callback = try #require(URL(string:
-            "pwusage://auth/callback?code=opaque&attempt=9b47b05a-3f0b-498e-b604-9e43fa7df015&state=\(state)"))
-        session.completion?(callback, nil)
+        try finishReconnect(session)
         await reconnect.value
 
         if outcome == "expired" {
@@ -228,12 +249,17 @@ extension PWUsageAppModelTests {
             #expect(!model.authService.isAuthenticated)
             #expect(model.coordinator == nil)
             #expect(api.cookieClearCount == 1)
+        } else if outcome == "siteFailure" {
+            #expect(model.screenState == .unavailable)
+            #expect(model.authService.isAuthenticated)
+            #expect(model.coordinator == nil)
+            #expect(model.sites.isEmpty)
         } else {
             #expect(model.screenState == .signedIn)
             #expect(model.authService.isAuthenticated)
-            #expect(model.coordinator === coordinator)
+            #expect((model.coordinator === coordinator) == (outcome == "exchangeFailure"))
             #expect(model.selectedSiteID == "site-1")
-            #expect(model.accountScopeID == accountScope)
+            #expect((model.accountScopeID == accountScope) == (outcome == "exchangeFailure"))
             #expect(api.cookieClearCount == 0)
             #expect(model.sites.count == (outcome == "success" ? 2 : 1))
         }
@@ -272,15 +298,12 @@ extension PWUsageAppModelTests {
 
         let reconnect = Task { await model.reconnectTesla() }
         try await waitUntil { session.completion != nil }
-        let url = try #require(session.loginURL)
-        let state = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "mobile_state" })?.value)
-        let callback = try #require(URL(string:
-            "pwusage://auth/callback?code=opaque&attempt=9b47b05a-3f0b-498e-b604-9e43fa7df015&state=\(state)"))
-        session.completion?(callback, nil)
+        try finishReconnect(session)
         try await waitUntil { api.todaySiteIDs.count > todayRequests }
         // The auth sheet is gone but Tesla is unconfirmed: still connecting, never the reconnect button.
-        try await staysTrue { coordinator.requiresTeslaReconnect && model.isSigningIn }
+        let replacement = try #require(model.coordinator)
+        #expect(replacement !== coordinator)
+        try await staysTrue { model.isSigningIn }
 
         if teslaConfirms {
             api.powerError = nil
@@ -290,7 +313,7 @@ extension PWUsageAppModelTests {
         api.resumeLiveRequests()
         await reconnect.value
         // A rejected reading brings the button back; a good one lands on the dashboard.
-        #expect(coordinator.requiresTeslaReconnect == !teslaConfirms)
+        #expect(replacement.requiresTeslaReconnect == !teslaConfirms)
         #expect(!model.isSigningIn)
         // One poll confirms the reconnect; recovery joins it instead of sending a second.
         #expect(api.todaySiteIDs.count == todayRequests + 1)

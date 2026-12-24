@@ -1,6 +1,6 @@
 # Email (Resend)
 
-Outbound email for sign-in codes, email change confirmations, passkey registration alerts, and occasional announcements. Code: `cmd/next-app/src/lib/email/`.
+Outbound email covers sign-in codes, email change confirmations, passkey registration alerts and occasional announcements. See `cmd/next-app/src/lib/email/`.
 
 ## Sender
 
@@ -62,6 +62,37 @@ Resend free plan: 100 transactional emails per UTC day and 3,000 per month.
 
 Quota results are logged as `email.send.quota-exceeded`. Callers should show a retry time, not a generic failure.
 
+### Shared production and beta capacity
+
+The [daily Axiom query](heartbeat-and-email-cap.apl#L13) counts production sends only.
+Check account-wide daily and monthly totals in the provider dashboard before
+expanding the pilot. Include beta and any other senders using the same allowance.
+If usage is uncertain, pause invitations until the remaining capacity is clear.
+
+### Capacity rehearsal and decision
+
+Run from the repository root with Node 24+ in a clean shell. No installation or app
+startup is needed. The VM tests sender configuration, sign-in and delivery events
+with a fake SDK and logger. It does not contact the provider or exercise live routes.
+
+```sh
+env -i PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin HOME=/var/empty node --experimental-vm-modules --test docs/operations/email-rehearsal.test.mjs
+```
+
+Inject a throttle then acceptance and require one 1.1-second wait and one accepted
+message. Repeat the throttle and require failure after two attempts. Suppression
+and failure both return generic sign-in feedback. Quota rejection must stop
+immediately with the correct UTC retry time. Inject a bounce after acceptance,
+confirm separate delivery failure and retain the acceptance count. Investigate
+delivery privately without repeated resends.
+
+**Owner checks remain open.** With separate approval confirm actual plan and
+burst limits, sender verification, SPF and DKIM results and DMARC alignment on
+an allowlisted test message. Time inbox arrival, sign-in and verified webhook
+receipt. Verify the active webhook destination through cutover. Test primary
+and backup warning and clear receipt on an independent route with synthetic
+signals. Keep the three Axiom monitors. Never force live throttling or exhaustion.
+
 ## Test send
 
 From `cmd/next-app`:
@@ -84,6 +115,6 @@ Subscribe the webhook to these six events (`LOGGED_DELIVERY_TYPES`): `email.deli
 
 ## Logging
 
-Everything goes through `logEvent`. Logs carry `category` and outcome only. Addresses, subjects and bodies are never logged.
+Everything goes through `logEvent`. Send and delivery events can include category, provider message ID, error name and bounce classification. Addresses, subjects and bodies are never logged.
 
 Never set `RESEND_DEBUG` on Vercel or in shared environments: the SDK then logs request details, including the recipient and the message (sign-in codes).

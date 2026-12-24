@@ -1,6 +1,10 @@
+import { isCrossOriginRequest } from '@/lib/request-security';
+import { errorFields, logEvent } from '@/lib/observability';
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
+import { TrmnlPluginConflictError } from '@/lib/trmnl-installation-repo';
 import { TrmnlService } from '@/lib/trmnl-service';
-import { getAuthorizedSiteIds, getCurrentUser, isUserAdmin, verifySiteAccess } from '@/lib/auth-checks';
+import { getAuthorizedSiteIds, getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { SiteRepo } from '@/lib/site-repo';
 import { withRequestContext } from '@/lib/request-context';
 import {
@@ -9,26 +13,34 @@ import {
     mergeTrmnlComponentScreensIntoInstallationJson
 } from '@/lib/trmnl-component-config';
 
+function pluginConflict() {
+    logEvent('warn', 'trmnl.setup.plugin-conflict');
+    return NextResponse.json({ error: 'TRMNL installation conflict' }, { status: 409 });
+}
+
 export async function POST(request: Request) {
+    if (await isPaused('trmnl_paused')) return pausedResponse();
     return withRequestContext(async () => {
         try {
+        if (isCrossOriginRequest(request)) {
+            logEvent('warn', 'trmnl.setup.cross-origin');
+            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        }
         const body = await request.json();
         const { code, site_id, uuid } = body;
         const pluginSettingId = coercePositiveInt(body.plugin_setting_id);
 
-        if (!code || !site_id) {
+        if (typeof code !== 'string' || !code.trim() || !site_id) {
             return NextResponse.json({ error: 'Missing code or site_id' }, { status: 400 });
         }
 
-        const clientId = process.env.TRMNL_CLIENT_ID;
-        const clientSecret = process.env.TRMNL_CLIENT_SECRET;
-
-        if (!clientId || !clientSecret) {
-            return NextResponse.json({ error: 'Server misconfigured: Missing Trmnl credentials' }, { status: 500 });
+        // Keep the JWT audience configured before accepting a new installation.
+        if (!process.env.TRMNL_CLIENT_ID?.trim()) {
+            return NextResponse.json({ error: 'Server misconfigured: Missing TRMNL client ID' }, { status: 500 });
         }
 
-        if (!await verifySiteAccess(site_id)) {
-            console.log(`[TrmnlSetup] Unauthorized access to site ${site_id}`);
+        if (!await verifySiteAccess(site_id) || !(await getAuthorizedSiteIds()).includes(site_id)) {
+            logEvent('warn', 'trmnl.setup.site-denied');
             return NextResponse.json({ error: 'Unauthorized access to site' }, { status: 403 });
         }
         const installer = await getCurrentUser();
@@ -37,7 +49,7 @@ export async function POST(request: Request) {
         const repo = new SiteRepo();
         const site = await repo.getSite(site_id);
         if (!site) {
-            console.warn(`[TrmnlSetup] Site ${site_id} not found during setup`);
+            logEvent('warn', 'trmnl.setup.site-missing');
             return NextResponse.json({ error: 'Site not found' }, { status: 404 });
         }
 
@@ -48,8 +60,9 @@ export async function POST(request: Request) {
             buildDefaultTrmnlComponentScreens()
         );
 
-        const tokenData = await service.exchangeCodeForToken(code, clientId, clientSecret);
+        const tokenData = await service.exchangeCodeForToken(code);
         const accessToken = tokenData.access_token;
+        if (typeof accessToken !== 'string' || !accessToken.trim()) throw new Error('Missing installation token');
         const bodyUuid = typeof uuid === 'string' && uuid.trim() ? uuid.trim() : null;
 
         // Resolve device UUID and plugin_setting_id from provider credentials; treat body fields as hints only.
@@ -70,7 +83,6 @@ export async function POST(request: Request) {
         providerPluginSettingId = coercePositiveInt(tokenObj.plugin_setting_id)
             ?? coercePositiveInt(tokenObj.user?.plugin_setting_id);
 
-        if (providerUuid) console.log(`[TrmnlSetup] Found UUID in OAuth response: ${providerUuid}`);
 
         // 2. Try to extract UUID / plugin_setting_id from JWT
         if (!providerUuid || providerPluginSettingId === null) {
@@ -84,7 +96,6 @@ export async function POST(request: Request) {
                     };
                     if (!providerUuid && payload.user_uuid) {
                         providerUuid = payload.user_uuid;
-                        console.log(`[TrmnlSetup] Extracted UUID from JWT: ${providerUuid}`);
                     }
                     if (providerPluginSettingId === null) {
                         providerPluginSettingId = coercePositiveInt(payload.plugin_setting_id)
@@ -92,23 +103,12 @@ export async function POST(request: Request) {
                     }
                 }
             } catch {
-                console.log('[TrmnlSetup] Access token is not a simple JWT');
-            }
-        }
-
-        // 3. Fallback to API fetch, or pending installation if provider UUID cannot be resolved
-        if (!providerUuid) {
-            try {
-                const me = await service.fetchMe(accessToken);
-                providerUuid = me.uuid || null;
-                if (providerUuid) console.log(`[TrmnlSetup] Fetched UUID from API: ${providerUuid}`);
-            } catch (err) {
-                console.error('[TrmnlSetup] Failed to fetch UUID from API:', err);
+                // Opaque credentials are matched by the installation webhook.
             }
         }
 
         if (providerPluginSettingId !== null && pluginSettingId !== null && providerPluginSettingId !== pluginSettingId) {
-            console.warn(`[TrmnlSetup] Rejecting setup: client plugin_setting_id hint (${pluginSettingId}) does not match provider (${providerPluginSettingId})`);
+            logEvent('warn', 'trmnl.setup.plugin-mismatch');
             return NextResponse.json({ error: 'Plugin setting ID mismatch' }, { status: 403 });
         }
 
@@ -117,8 +117,7 @@ export async function POST(request: Request) {
             // unverified browser hints when UUID discovery fails, or a signed webhook for
             // another household's plugin_setting_id could claim this pending row.
             if (providerPluginSettingId !== null) {
-                console.log(`[TrmnlSetup] Saving 'Pending' installation linked to verified Plugin ID: ${providerPluginSettingId}`);
-                await service.createInstallation(
+                const pendingId = await service.createInstallation(
                     site_id,
                     null,
                     providerPluginSettingId,
@@ -127,39 +126,43 @@ export async function POST(request: Request) {
                     installer.id,
                     { pluginSettingIdVerified: true }
                 );
+                if (pendingId === null) return pluginConflict();
+                logEvent('info', 'trmnl.setup.pending-verified');
                 return NextResponse.json({ success: true, status: 'pending_webhook' });
             }
 
             // FALLBACK: Loose Linking
             // We save a "Pending" record with NO IDs, just the Site ID and Token.
-            console.warn('[TrmnlSetup] Unable to verify device/plugin from provider. Saving generic Pending record.');
             await service.createInstallation(site_id, null, null, defaultInstallationJson, accessToken, installer.id);
+            logEvent('info', 'trmnl.setup.pending');
             return NextResponse.json({ success: true, status: 'pending_loose' });
         }
 
         if (bodyUuid && bodyUuid !== providerUuid) {
-            console.warn(`[TrmnlSetup] Rejecting setup: client UUID hint (${bodyUuid}) does not match provider UUID (${providerUuid})`);
+            logEvent('warn', 'trmnl.setup.device-mismatch');
             return NextResponse.json({ error: 'Device UUID mismatch' }, { status: 403 });
         }
 
         const existing = await service.getInstallationByUuid(providerUuid);
-        const admin = await isUserAdmin();
-        if (existing && existing.site_id !== site_id && !admin) {
+        if (existing && existing.installed_by_user_id !== installer.id) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+        }
+        if (existing && existing.site_id !== site_id) {
             const ownsExistingSite = await verifySiteAccess(existing.site_id);
             if (!ownsExistingSite) {
-                console.warn(`[TrmnlSetup] Rejecting reassignment of device ${providerUuid} from site ${existing.site_id} to ${site_id}`);
+                logEvent('warn', 'trmnl.setup.reassignment-denied');
                 return NextResponse.json({ error: 'Unauthorized: Device is already linked to another site' }, { status: 403 });
             }
         }
 
-        const allowedExistingSiteIds = admin ? null : await getAuthorizedSiteIds();
+        const allowedExistingSiteIds = await getAuthorizedSiteIds();
 
         // Create/Update installation with Site ID and verified provider UUID,
         // enforcing existing-site ownership atomically at the write.
         const savedId = await service.createInstallation(
             site_id,
             providerUuid,
-            pluginSettingId,
+            providerPluginSettingId,
             defaultInstallationJson,
             accessToken,
             installer.id,
@@ -172,8 +175,9 @@ export async function POST(request: Request) {
 
         return NextResponse.json({ success: true });
         } catch (error) {
-            console.error('Setup error:', error);
-            return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+            if (error instanceof TrmnlPluginConflictError) return pluginConflict();
+            logEvent('error', 'trmnl.setup.failed', errorFields(error));
+            return NextResponse.json({ error: 'Unable to set up TRMNL.' }, { status: 500 });
         }
     });
 }

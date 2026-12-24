@@ -1,6 +1,6 @@
 import { Temporal } from '@js-temporal/polyfill';
 import { NextRequest, NextResponse } from 'next/server';
-import { verifySiteAccess } from '@/lib/auth-checks';
+import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { EvCalendarRepo } from '@/lib/ev-calendar/ev-calendar-repo';
 
@@ -13,9 +13,10 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
     return observeRoute('/api/site/[id]/ev-calendar/trips', async () => {
         const { id: siteId } = await context.params;
         setLogContext({ siteId });
-        if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+        const user = await getCurrentUser();
+        if (!user?.id || !(await getAuthorizedSiteIds()).includes(siteId)) return json({ error: 'Unauthorized' }, 401);
 
-        const repo = new EvCalendarRepo();
+        const repo = new EvCalendarRepo(undefined, undefined, user.id);
         const [siteContext, ignoredLocations] = await Promise.all([
             repo.getSiteContext(siteId, { includeMemberEmails: false }),
             repo.listIgnoredLocations(siteId),

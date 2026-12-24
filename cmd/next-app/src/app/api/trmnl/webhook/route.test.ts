@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+    logEvent: vi.fn(),
     verifyTrmnlToken: vi.fn(),
     safeTimingSafeEqual: vi.fn((a: string | null | undefined, b: string | null | undefined) => a === b),
     getInstallationById: vi.fn(),
@@ -15,10 +16,11 @@ const mocks = vi.hoisted(() => ({
     userRepoCreated: vi.fn(),
 }));
 
+vi.mock('@/lib/observability', () => ({ logEvent: mocks.logEvent }));
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('@/lib/trmnl-auth', () => ({
     verifyTrmnlToken: (token: string, expectedUuid: string) => mocks.verifyTrmnlToken(token, expectedUuid),
     safeTimingSafeEqual: (a: string | null | undefined, b: string | null | undefined) => mocks.safeTimingSafeEqual(a, b),
-    verifyTrmnlRequestAuth: vi.fn(),
 }));
 
 vi.mock('@/lib/trmnl-service', () => ({
@@ -46,11 +48,23 @@ vi.mock('@/lib/user-repo', () => ({
     }
 }));
 
-import { POST } from './route';
+import { POST as handleWebhook } from './route';
 
 describe('POST /api/trmnl/webhook', () => {
+    const POST = vi.fn(handleWebhook);
+    const outcomes = new Set([
+        'invalid-payload', 'credential-unreadable', 'unsigned', 'verification-failed', 'installation-mismatch',
+        'ambiguous', 'unmatched', 'missing-plugin', 'plugin-mismatch', 'retry',
+        'claim-conflict', 'update-conflict', 'device-conflict', 'ignored', 'accepted', 'failed',
+    ]);
+    let directLog = false;
+
     beforeEach(() => {
         vi.clearAllMocks();
+        directLog = false;
+        for (const method of ['debug', 'log', 'info', 'warn', 'error'] as const) {
+            vi.spyOn(console, method).mockImplementation(() => { directLog = true; });
+        }
         mocks.safeTimingSafeEqual.mockImplementation((a: string | null | undefined, b: string | null | undefined) => a === b);
         mocks.getRecentLoosePendingInstallations.mockResolvedValue([]);
         mocks.claimPendingInstallationById.mockResolvedValue(true);
@@ -61,10 +75,43 @@ describe('POST /api/trmnl/webhook', () => {
         }));
     });
 
+    afterEach(() => {
+        vi.restoreAllMocks();
+        expect(directLog).toBe(false);
+        const calls = mocks.logEvent.mock.calls;
+        expect(calls.length > 0 && calls.length === POST.mock.calls.length).toBe(true);
+        expect(calls.every(([level, event, ...extra]) =>
+            ['info', 'warn', 'error'].includes(level) && extra.length === 0 &&
+            typeof event === 'string' && event.startsWith('trmnl.webhook.') &&
+            outcomes.has(event.slice('trmnl.webhook.'.length))
+        )).toBe(true);
+    });
+
+    it('keeps malformed JSON and parser errors out of responses and diagnostics', async () => {
+        const response = await POST(new Request('http://localhost/api/trmnl/webhook', {
+            method: 'POST', body: 'fictional-private-input',
+        }));
+        expect(response.status === 500).toBe(true);
+        expect(await response.text() === JSON.stringify({ error: 'Internal server error' })).toBe(true);
+        expect(mocks.logEvent.mock.calls[0]?.[1] === 'trmnl.webhook.failed').toBe(true);
+    });
+
+    it('keeps installation lookup exceptions out of responses and diagnostics', async () => {
+        mocks.getInstallationByUuid.mockRejectedValueOnce(new Error('fictional-private-detail'));
+        const response = await POST(new Request('http://localhost/api/trmnl/webhook', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${crypto.randomUUID()}` },
+            body: JSON.stringify({ user: { uuid: 'fictional-device' } }),
+        }));
+        expect(response.status === 500).toBe(true);
+        expect(await response.text() === JSON.stringify({ error: 'Internal server error' })).toBe(true);
+        expect(mocks.logEvent.mock.calls[0]?.[1] === 'trmnl.webhook.failed').toBe(true);
+    });
+
     it('returns 400 if user or uuid is missing in body', async () => {
         const req = new Request('http://localhost/api/trmnl/webhook', {
             method: 'POST',
-            body: JSON.stringify({ user: {} })
+            body: JSON.stringify({ user: { name: 'fictional-private-input' } })
         });
         const res = await POST(req);
         expect(res.status).toBe(400);
@@ -112,6 +159,18 @@ describe('POST /api/trmnl/webhook', () => {
         expect(data.error).toContain('Invalid opaque token');
     });
 
+    it('rejects a signed plugin ID outside the database range before lookup', async () => {
+        mocks.verifyTrmnlToken.mockResolvedValueOnce({ sub: 'dev-1', plugin_setting_id: 2147483648 });
+        const res = await POST(new Request('http://localhost/api/trmnl/webhook', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer jwt.header.payload' },
+            body: JSON.stringify({ user: { uuid: 'dev-1' } })
+        }));
+        expect(res.status).toBe(403);
+        expect(mocks.getInstallationByUuid).not.toHaveBeenCalled();
+        expect(mocks.getInstallationByPendingPluginId).not.toHaveBeenCalled();
+    });
+
     it('rejects plugin setting mismatch between token and body', async () => {
         mocks.verifyTrmnlToken.mockImplementationOnce(async (_token: string, uuid: string) => ({
             sub: uuid,
@@ -127,6 +186,18 @@ describe('POST /api/trmnl/webhook', () => {
         expect(res.status).toBe(403);
         const data = await res.json();
         expect(data.error).toContain('Plugin ID mismatch');
+    });
+
+    it.each(['signed.jwt.token', 'opaque'])('rejects ambiguous plugin IDs with %s authentication', async token => {
+        mocks.getInstallationByUuid.mockResolvedValueOnce(null);
+        mocks.getInstallationByPendingPluginId.mockResolvedValueOnce('ambiguous');
+        const response = await POST(new Request('http://localhost/api/trmnl/webhook', {
+            method: 'POST', headers: { Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ user: { uuid: 'device', plugin_setting_id: 10 } }),
+        }));
+        expect(response.status).toBe(409);
+        expect(mocks.getRecentLoosePendingInstallations).not.toHaveBeenCalled();
+        expect(mocks.claimPendingInstallationById).not.toHaveBeenCalled();
     });
 
     it('claims pending install by plugin_setting_id', async () => {
@@ -378,7 +449,7 @@ describe('POST /api/trmnl/webhook', () => {
         });
         const res = await POST(req);
         expect(res.status).toBe(200);
-        expect(mocks.getInstallationByPendingPluginId).toHaveBeenCalledWith(999, { requireVerified: true });
+        expect(mocks.getInstallationByPendingPluginId).toHaveBeenCalledWith(999);
         expect(mocks.claimPendingInstallationById).not.toHaveBeenCalled();
     });
 

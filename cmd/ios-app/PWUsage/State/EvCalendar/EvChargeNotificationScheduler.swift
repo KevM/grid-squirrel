@@ -53,9 +53,7 @@ final class SystemEvChargeNotificationCenter: EvChargeNotificationCenter {
 final class EvChargeNotificationScheduler {
     static let shared = EvChargeNotificationScheduler()
     private var generation = 0
-    private var cleanupTask: Task<Void, Never>?
-    private var activeSyncs = 0
-    private var syncDrain: CheckedContinuation<Void, Never>?
+    private var pendingWork: Task<Void, Never>?
     private struct PendingCycle: Equatable {
         let cycleKey: String
         let signature: String
@@ -87,14 +85,19 @@ final class EvChargeNotificationScheduler {
     }
 
     func sync(siteID: String, forecast: EvCalendarForecast, now: Date) async -> UNAuthorizationStatus {
-        await waitForCleanup()
-        beginSync()
-        defer { finishSync() }
         let currentGeneration = generation
+        return await enqueue {
+            await self.reconcile(siteID: siteID, forecast: forecast, now: now, generation: currentGeneration)
+        }.value
+    }
+
+    private func reconcile(
+        siteID: String, forecast: EvCalendarForecast, now: Date, generation currentGeneration: Int
+    ) async -> UNAuthorizationStatus {
         let status = await center.authorizationStatus()
         guard currentGeneration == generation else { return status }
         guard Self.isAuthorized(status), forecast.hasCalendars else {
-            await clearPendingNotifications(for: siteID)
+            await removePending(for: siteID)
             return status
         }
 
@@ -149,6 +152,15 @@ final class EvChargeNotificationScheduler {
     }
 
     func clearPendingNotifications(for siteID: String) async {
+        await beginClearingPendingNotifications(for: siteID).value
+    }
+
+    /// Queue immediately so a launch refresh cannot schedule a replacement ahead of cleanup.
+    func beginClearingPendingNotifications(for siteID: String) -> Task<Void, Never> {
+        enqueue { await self.removePending(for: siteID) }
+    }
+
+    private func removePending(for siteID: String) async {
         let prefix = "ev-charge-\(siteID)-"
         let pendingIDs = Set(await center.pendingNotificationIdentifiers())
         var deliveredCycles = storedDeliveredCycles()
@@ -171,37 +183,21 @@ final class EvChargeNotificationScheduler {
     func beginClearingNotifications() -> Task<Void, Never> {
         generation += 1
         let currentGeneration = generation
-        let previous = cleanupTask
+        return enqueue { await self.clearAllNotifications(generation: currentGeneration) }
+    }
+
+    /// Keep additions, per-home invalidation and sign-out in request order. A
+    /// pending add must finish before we ask the system which reminders to remove.
+    private func enqueue<Result: Sendable>(
+        _ action: @escaping @MainActor () async -> Result
+    ) -> Task<Result, Never> {
+        let previous = pendingWork
         let task = Task {
             await previous?.value
-            await waitForSyncs()
-            await clearAllNotifications(generation: currentGeneration)
+            return await action()
         }
-        cleanupTask = task
+        pendingWork = Task { _ = await task.value }
         return task
-    }
-
-    private func waitForCleanup() async {
-        while true {
-            let observedGeneration = generation
-            await cleanupTask?.value
-            if observedGeneration == generation { return }
-        }
-    }
-
-    private func waitForSyncs() async {
-        guard activeSyncs > 0 else { return }
-        await withCheckedContinuation { syncDrain = $0 }
-    }
-
-    private func beginSync() { activeSyncs += 1 }
-
-    private func finishSync() {
-        activeSyncs -= 1
-        if activeSyncs == 0 {
-            syncDrain?.resume()
-            syncDrain = nil
-        }
     }
 
     func clearAllNotifications() async {

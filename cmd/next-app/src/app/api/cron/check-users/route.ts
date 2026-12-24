@@ -1,3 +1,4 @@
+import { authorizeCron } from '@/lib/cron-auth';
 import { flushLogEvents, logEvent, observeRoute } from '@/lib/observability';
 export const dynamic = 'force-dynamic';
 // Without this the function gets the platform default (about 10 s) and is killed
@@ -16,14 +17,15 @@ import { cleanupExpiredOAuthRecords, type OAuthCleanupCounts } from '@/lib/oauth
 
 async function handleGET(request: NextRequest) {
     try {
-        const authHeader = request.headers.get('authorization');
-        const cronSecret = process.env.CRON_SECRET;
-        if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-        }
-        // pg_cron schedules this on the dev copy too (migrations may not name the dev marker);
-        // its scrubbed accounts have no tokens, so a check would only rewrite their status.
+        const unauthorized = authorizeCron(request);
+        if (unauthorized) return unauthorized;
         if (await isDevDatabase(pool)) {
+            // Only connected testers can reconcile. Keep all other maintenance off Dev.
+            if (process.env.VERCEL_ENV === 'preview' && siteMembershipEnabled()) {
+                const memberships = await reconcileDueMemberships(Date.now() + 50_000, 'preview');
+                logEvent('info', 'cron.check-users.preview', { ...memberships });
+                return NextResponse.json({ success: true, memberships });
+            }
             return NextResponse.json({ success: true, stopped: 'dev-database' });
         }
 
@@ -32,6 +34,19 @@ async function handleGET(request: NextRequest) {
         const userRepo = new UserRepo();
         const shared = siteMembershipEnabled();
         const deadline = shared ? Date.now() + 50_000 : Infinity;
+        // Read-only backstop for crashes or failed follow-up. Only the operator
+        // retry path may resume an outstanding erasure.
+        try {
+            const { rows: [archive] } = await pool.query<{ blocked: boolean; overdue: boolean }>(`
+                SELECT EXISTS (SELECT FROM "ArchiveErasure" WHERE verified_at IS NULL
+                    AND escalate_at <= now()) AS blocked,
+                    EXISTS (SELECT FROM "ArchiveErasure" WHERE verified_at IS NULL
+                    AND verify_by <= now()) AS overdue`);
+            if (archive.overdue) logEvent('error', 'history-archive.erasure.overdue');
+            else if (archive.blocked) logEvent('error', 'history-archive.erasure.blocked', { escalateWithinBusinessDays: 1 });
+        } catch {
+            logEvent('error', 'history-archive.erasure.check-failed');
+        }
         if (shared) await new SiteRepo().repairAllConnections();
         const memberships = shared ? await reconcileDueMemberships(deadline) : null;
         const result = await userRepo.verifyAllUserStatuses(deadline);

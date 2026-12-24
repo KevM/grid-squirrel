@@ -57,8 +57,8 @@ function PeopleSettings({ emails }: { emails: string[] }) {
             <CardContent>
                 {emails.length > 0 ? (
                     <ul className="space-y-2" aria-label="People with access">
-                        {emails.map(email => (
-                            <li key={email} className="text-sm text-gray-700 dark:text-gray-200">{email}</li>
+                        {emails.map((email, index) => (
+                            <li key={index} className="text-sm text-gray-700 dark:text-gray-200">{email}</li>
                         ))}
                     </ul>
                 ) : (
@@ -79,7 +79,7 @@ function SettingsPanel({ site, section, installations, memberEmails, tariffTimel
                 <SolarAnalysisPanels siteId={site.id} timeZone={site.timezone} surface="solar"
                     freshAfter={historyAccess?.completedAt ?? null}
                     historyNote={<FullHistoryNote siteId={site.id} access={historyAccess} installed={installed} />} />
-                <SystemCostsEditor siteId={site.id} />
+                <SystemCostsEditor siteId={site.id} timeZone={site.timezone} />
             </div>;
         case 'full-history':
             return <FullHistoryNote siteId={site.id} access={historyAccess} installed={installed} withReason />;

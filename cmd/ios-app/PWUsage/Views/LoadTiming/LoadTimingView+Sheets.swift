@@ -47,6 +47,7 @@ extension LoadTimingView {
     private var calendarSettingsSheet: some View {
         NavigationStack {
             EvCalendarSettingsView(coordinator: coordinator, siteID: site.id)
+                .id(site.id)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { isCalendarSettingsPresented = false }
@@ -59,33 +60,14 @@ extension LoadTimingView {
     /// the forecast, the trips and, through the usual gate, the stops. An answer that lands after sign-out or a
     /// home switch is dropped by the model.
     func openAllTrips() {
-        let siteID = site.id
-        let generation = coordinator.siteGeneration
-        allTrips = EvTripsModel(
-            api: coordinator.evCalendarAPI, siteID: siteID,
+        allTrips = EvTripsPresentation(
+            coordinator: coordinator, siteID: site.id,
             jobID: selectedProfile?.kind == .car ? selectedProfile?.id : nil,
-            isCurrent: { [coordinator] in
-                coordinator.isCurrentEvSession(siteID: siteID, generation: generation)
-            },
-            onChanged: { [coordinator] forecast in
-                Task {
-                    // A new forecast makes the page fetch its trips; forcing them as well would fetch them twice.
-                    if let forecast {
-                        await coordinator.applyEvCalendarForecast(forecast, generation: generation)
-                        await coordinator.refreshEvTripsIfNeeded(force: false)
-                    } else {
-                        await coordinator.refreshEvTripsIfNeeded(force: true)
-                    }
-                    await coordinator.refreshEvMapStopsIfNeeded(force: false)
-                }
-            })
+            api: coordinator.evCalendarAPI)
     }
 
-    private func allTripsScreen(_ model: EvTripsModel) -> some View {
-        EvTripsScreen(
-            model: model, mapStops: coordinator.evMapStops, timeZoneID: tripsTimeZone,
-            requestStops: { await coordinator.refreshEvTripsAndMapStopsIfNeeded() },
-            onClose: { allTrips = nil })
+    private func allTripsScreen(_ sheet: EvTripsPresentation) -> some View {
+        EvTripsCover(sheet: sheet, coordinator: coordinator, timeZoneID: tripsTimeZone) { allTrips = nil }
     }
 
     // MARK: - Edit a job
@@ -95,15 +77,20 @@ extension LoadTimingView {
             isProfileSheetPresented = true
             return
         }
+        openJobEditor(ProfileDraft(profile: job), efficiencyFirst: false)
+    }
+
+    func openJobEditor(_ draft: ProfileDraft, efficiencyFirst: Bool) {
+        editingEfficiency = efficiencyFirst
         jobEditorError = nil
-        editingJobDraft = ProfileDraft(profile: job)
+        editingJobDraft = draft
     }
 
     private func jobEditorSheet(_ draft: ProfileDraft) -> some View {
         ProfileEditorSheet(
-            draft: draft,
+            draft: draft.applyingCalendarDefault(among: profileStore.profiles),
             isSaving: false,
-            errorMessage: $jobEditorError,
+            errorMessage: $jobEditorError, efficiencyFirst: editingEfficiency,
             onCancel: { editingJobDraft = nil },
             onSave: saveJobDraft
         )
@@ -124,5 +111,71 @@ extension LoadTimingView {
         } catch {
             jobEditorError = LoadProfileStore.message(for: error)
         }
+    }
+}
+
+/// Keep the cover open across a failed check, but give each verified session its own list and map tasks.
+private struct EvTripsCover: View {
+    let sheet: EvTripsPresentation
+    @ObservedObject var coordinator: DashboardCoordinator
+    let timeZoneID: String
+    let onClose: () -> Void
+
+    var body: some View {
+        EvTripsScreen(
+            model: sheet.model, mapStops: coordinator.evMapStops, timeZoneID: timeZoneID,
+            requestStops: { await coordinator.refreshEvTripsAndMapStopsIfNeeded() },
+            onClose: onClose)
+            .id(sheet.model.id)
+            .onChange(of: coordinator.canRequestAccountData ? coordinator.siteGeneration : nil, initial: true) {
+                sheet.resumeIfVerified()
+            }
+    }
+}
+
+@MainActor @Observable
+final class EvTripsPresentation: Identifiable {
+    private let coordinator: DashboardCoordinator
+    private let siteID: String
+    private let api: (any EvCalendarAPI)?
+    private(set) var model: EvTripsModel
+
+    init(coordinator: DashboardCoordinator, siteID: String, jobID: String?, api: (any EvCalendarAPI)?) {
+        self.coordinator = coordinator
+        self.siteID = siteID
+        self.api = api
+        model = Self.makeModel(coordinator: coordinator, siteID: siteID, jobID: jobID,
+                               api: api, generation: coordinator.siteGeneration)
+    }
+
+    func resumeIfVerified() {
+        guard coordinator.canRequestAccountData, coordinator.selectedSiteID == siteID,
+              !model.isCurrent() else { return }
+        model = Self.makeModel(coordinator: coordinator, siteID: siteID, jobID: model.jobID,
+                               api: api, generation: coordinator.siteGeneration)
+    }
+
+    private static func makeModel(
+        coordinator: DashboardCoordinator, siteID: String, jobID: String?, api: (any EvCalendarAPI)?, generation: Int
+    ) -> EvTripsModel {
+        EvTripsModel(
+            api: api, siteID: siteID, jobID: jobID,
+            isCurrent: { [coordinator] in
+                coordinator.isCurrentEvSession(siteID: siteID, generation: generation)
+            },
+            onChanged: { [coordinator, revision = coordinator.evLocationRevision] result in
+                Task {
+                    guard coordinator.isCurrentEvSession(siteID: siteID, generation: generation) else { return }
+                    if let forecast = result.forecast {
+                        await coordinator.applyMutationForecast(
+                            forecast, generation: generation, revision: revision,
+                            trips: result.trips, preserveMapStops: true)
+                    } else {
+                        await coordinator.refreshAfterTripEdit()
+                    }
+                    guard coordinator.isCurrentEvSession(siteID: siteID, generation: generation) else { return }
+                    await coordinator.refreshEvMapStopsIfNeeded(force: false)
+                }
+            })
     }
 }

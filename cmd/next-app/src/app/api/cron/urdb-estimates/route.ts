@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { authorizeCron } from '@/lib/cron-auth';
 import { withIoDeadline } from '@/lib/io-deadline';
 import { errorFields, flushLogEvents, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { runUrdbEstimatesCron } from '@/lib/urdb/estimate-job';
@@ -8,10 +9,8 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 async function handleGET(request: NextRequest) {
-  const cronSecret = process.env.CRON_SECRET;
-  if (!cronSecret || request.headers.get('authorization') !== `Bearer ${cronSecret}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const unauthorized = authorizeCron(request);
+  if (unauthorized) return unauthorized;
   try {
     logEvent('info', 'cron.urdb-estimates.started');
     flushLogEvents();

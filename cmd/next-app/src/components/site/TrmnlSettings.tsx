@@ -91,6 +91,7 @@ export function TrmnlSettings({ siteId, installations }: {
                 <CardTitle>Trmnl E-Ink Display</CardTitle>
                 <CardDescription>
                     Display your daily energy usage on a dedicated, always-on e-ink screen.
+                    Uninstall the plugin in TRMNL to stop updates. Contact TRMNL to delete copies it may have kept.
                 </CardDescription>
             </CardHeader>
 

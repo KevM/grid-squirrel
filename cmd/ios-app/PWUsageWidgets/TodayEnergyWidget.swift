@@ -12,14 +12,14 @@ struct TodayEnergyProvider: TimelineProvider {
     func getSnapshot(in context: Context, completion: @escaping (TodayEnergyEntry) -> Void) {
         completion(
             context.isPreview
-                ? sample() : TodayEnergyEntry(date: .now, snapshot: TodayEnergySnapshotStore.shared()?.load()))
+                ? sample() : TodayEnergyEntry(date: .now, snapshot: OfflineAccessFile.visibleSnapshot()))
     }
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<TodayEnergyEntry>) -> Void) {
         Task {
             let snapshot = await TodayEnergyWidgetRefresh.current()
             let now = Date()
-            let dates = TodayEnergySnapshot.timelineDates(for: snapshot, at: now)
-            completion(Timeline(entries: dates.map { TodayEnergyEntry(date: $0, snapshot: snapshot) },
+            let dates = OfflineAccessFile.entries(for: snapshot, at: now)
+            completion(Timeline(entries: dates.map { TodayEnergyEntry(date: $0.0, snapshot: $0.1) },
                                 policy: .after(now.addingTimeInterval(30 * 60))))
         }
     }

@@ -11,8 +11,8 @@ describe('GET /account-delete/cancel', () => {
 
     it.each([[{ id: 'user-1' }], [null]])('returns to the account page for %j', async user => {
         mocks.getCurrentUser.mockResolvedValue(user);
-        const response = await GET(new NextRequest('https://pwusage.test/account-delete/cancel'));
+        const response = await GET(new NextRequest('http://localhost:5173/account-delete/cancel'));
         expect(response.status).toBe(303);
-        expect(response.headers.get('location')).toBe('https://pwusage.test/account');
+        expect(response.headers.get('location')).toBe('/account');
     });
 });

@@ -7,6 +7,7 @@ struct TodayEnergyWidgetRefresh: Sendable {
     let session: URLSession
     let store: TodayEnergySnapshotStore
     var siteStoreFile: SiteStoreFile?
+    var access: OfflineAccess?
     var appVersion: String? = SharedWebSession.appVersionHeaderValue()
 
     private struct CachedRefresh: Codable {
@@ -16,6 +17,7 @@ struct TodayEnergyWidgetRefresh: Sendable {
         let snapshot: TodayEnergySnapshot?
         /// Latest `SiteDayRecord` + ETag fetched by the widget so `unchanged: true` can reuse it.
         var today: CachedToday?
+        var scope: String?
     }
 
     private struct CachedToday: Codable, Equatable {
@@ -72,7 +74,9 @@ struct TodayEnergyWidgetRefresh: Sendable {
     private func cachedRefresh(for selection: TodayEnergySnapshot) -> CachedRefresh? {
         let cached = (try? Data(contentsOf: cacheURL))
             .flatMap { try? JSONDecoder().decode(CachedRefresh.self, from: $0) }
-        return cached.flatMap { $0.origin == origin && $0.selection == selection ? $0 : nil }
+        return cached.flatMap {
+            $0.origin == origin && $0.scope == access?.scope && $0.selection == selection ? $0 : nil
+        }
     }
 
     private func currentSnapshot(_ snapshot: TodayEnergySnapshot, at now: Date) -> TodayEnergySnapshot? {
@@ -231,7 +235,7 @@ struct TodayEnergyWidgetRefresh: Sendable {
             request.httpBody = try JSONEncoder().encode(SiteTodayRefreshRequest.automatic(knownEtag: knownEtag))
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else { return .failed }
-            if http.statusCode == 401 || http.statusCode == 403 { return .unauthorized }
+            if rejected(http) { return .unauthorized }
             guard (200 ..< 300).contains(http.statusCode) else { return .failed }
             let receivedAt = date ?? Date()
             let decoded = try MobileContractDecoder.make(now: { receivedAt })
@@ -240,6 +244,13 @@ struct TodayEnergyWidgetRefresh: Sendable {
         } catch {
             return .failed
         }
+    }
+
+    // A selection may disappear during a fetch. Denials belong to the original grant ID.
+    private func rejected(_ response: HTTPURLResponse) -> Bool {
+        guard response.statusCode == 401 || response.statusCode == 403 else { return false }
+        if let access { siteStoreFile?.accessFile.revoke(access) }
+        return true
     }
 
     private func fetchPower(
@@ -256,7 +267,7 @@ struct TodayEnergyWidgetRefresh: Sendable {
         do {
             let (data, response) = try await session.data(for: makeRequest(url))
             guard let http = response as? HTTPURLResponse else { return .failed }
-            if http.statusCode == 401 || http.statusCode == 403 { return .unauthorized }
+            if rejected(http) { return .unauthorized }
             guard (200 ..< 300).contains(http.statusCode) else { return .failed }
             let receivedAt = date ?? Date()
             let decoded = try MobileContractDecoder.make(now: { receivedAt })
@@ -327,7 +338,8 @@ struct TodayEnergyWidgetRefresh: Sendable {
     private func siteCache(for selection: TodayEnergySnapshot) -> CachedRefresh? {
         let cached = (try? Data(contentsOf: cacheURL))
             .flatMap { try? JSONDecoder().decode(CachedRefresh.self, from: $0) }
-        guard let cached, cached.origin == origin, cached.selection.siteID == selection.siteID else { return nil }
+        guard let cached, cached.origin == origin, cached.scope == access?.scope,
+              cached.selection.siteID == selection.siteID else { return nil }
         return cached
     }
 
@@ -336,8 +348,10 @@ struct TodayEnergyWidgetRefresh: Sendable {
         selection: TodayEnergySnapshot,
         today: CachedToday? = nil
     ) {
+        if let access, snapshot == nil || siteStoreFile?.accessFile.read() != access { return }
         // Never write the app's selection file: a late widget write must not undo logout.
-        let value = CachedRefresh(origin: origin, selection: selection, snapshot: snapshot, today: today)
+        let value = CachedRefresh(origin: origin, selection: selection, snapshot: snapshot,
+                                  today: today, scope: access?.scope)
         try? JSONEncoder().encode(value).write(
             to: cacheURL,
             options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
@@ -363,13 +377,19 @@ private actor TodayEnergyWidgetRefreshCoordinator {
     private static func fetchCurrent() async -> TodayEnergySnapshot? {
         guard let store = TodayEnergySnapshotStore.shared(),
               let configuration = try? AppConfiguration.fromBundle() else { return nil }
+        let file = SiteStoreFile.persistent(apiOrigin: configuration.apiOrigin)
+        guard let access = file.accessFile.read(), let selection = store.load(),
+              access.permits(selection.siteID, at: Date()) else { return nil }
         let session = TodayEnergyWidgetRefresh.makeSession()
         defer { session.finishTasksAndInvalidate() }
-        return await TodayEnergyWidgetRefresh(
+        let result = await TodayEnergyWidgetRefresh(
             origin: configuration.apiOrigin,
             session: session,
             store: store,
-            siteStoreFile: .persistent(apiOrigin: configuration.apiOrigin)
+            siteStoreFile: file, access: access
         ).load()
+        guard file.accessFile.read() == access, let result,
+              access.permits(result.siteID, at: Date()) else { return nil }
+        return result
     }
 }

@@ -14,7 +14,7 @@ import {
 import { restoreBattery } from './battery-hold-service';
 import { monitorBatteryHolds } from './battery-hold-monitor-service';
 import type { TeslaClient } from './tesla-client';
-import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from './battery-hold-activity-test-db';
+import { createDeliveryTestDatabase, safeActivityTestSocket as safeSocket } from './battery-hold-activity-test-db';
 
 const T1 = '2026-10-15T10:00:00.000Z';
 const T2 = '2026-10-15T10:15:00.000Z';
@@ -46,7 +46,7 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
   };
 
   beforeAll(async () => {
-    local.database = await createActivityTestDatabase('battery_hold_activity_test');
+    local.database = await createDeliveryTestDatabase('battery_hold_activity_test');
     repo = new BatteryHoldActivityRepo();
     holdRepo = new BatteryHoldRepo();
   });
@@ -78,10 +78,10 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
     await expect(insertRaw({ push_token: null, delivery_state: 'disabled' })).resolves.toBeDefined();
   });
 
-  it('userCanAccessSite follows current ownership, admin role, and active status', async () => {
+  it('userCanAccessSite follows current ownership and active status even for admins', async () => {
     expect(await repo.userCanAccessSite('u1', 's1')).toBe(true);
     expect(await repo.userCanAccessSite('u2', 's1')).toBe(false);
-    expect(await repo.userCanAccessSite('admin', 's1')).toBe(true);
+    expect(await repo.userCanAccessSite('admin', 's1')).toBe(false);
     await local.database.query(`UPDATE "User" SET is_active = false WHERE id = 'u1'`);
     expect(await repo.userCanAccessSite('u1', 's1')).toBe(false);
     await local.database.query(`UPDATE "User" SET is_active = true WHERE id = 'u1'`);
@@ -491,6 +491,20 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
       return Number((await rows()).at(-1).id);
     };
 
+    it('suspends pending delivery until the matched archive is verified', async () => {
+      const id = await pendingRow();
+      expect((await claim()).map(row => row.id)).toEqual([id]);
+      await local.database.query(`UPDATE "BatteryHoldActivity" SET claim_owner=NULL, claim_expires_at=NULL;
+        UPDATE "Site" SET tesla_hardware_id='matched' WHERE id='s1';
+        INSERT INTO "ArchiveErasure" (site_id, hardware_digest) VALUES ('old', sha256(convert_to('matched','UTF8')))`);
+      expect((await claim()).length).toBe(0);
+      await local.database.query('UPDATE "ArchiveErasure" SET verified_at=now(), hardware_digest=NULL');
+      await local.database.query(`INSERT INTO "SiteMember" (site_id,user_id,access_suspended_at) VALUES ('s1','u1',now())`);
+      expect((await claim()).length).toBe(0);
+      await local.database.query('DELETE FROM "SiteMember"');
+      expect((await claim()).map(row => row.id)).toEqual([id]);
+    });
+
     it('claims only synced, unexpired, tokened pending rows that are due and unclaimed', async () => {
       const due = await pendingRow();
       const backedOff = await pendingRow();
@@ -530,7 +544,7 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
       expect(await claim(randomUUID(), [])).toEqual([]);
     });
 
-    it('rechecks current access: inactive users and lost site ownership are skipped, admins are not', async () => {
+    it('rechecks current access: inactive users and lost site ownership are skipped, including admins', async () => {
       await pendingRow();
       await local.database.query(`UPDATE "User" SET is_active = false WHERE id = 'u1'`);
       expect(await claim()).toEqual([]);
@@ -539,7 +553,7 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
       expect(await claim()).toEqual([]);
       await repo.register(registration({ userId: 'admin' }));
       await repo.syncDesired(holdId);
-      expect((await claim()).map(c => c.id)).toHaveLength(1);
+      expect(await claim()).toHaveLength(0);
     });
 
     it('bounds the batch and claims terminal snapshots first', async () => {
@@ -556,11 +570,15 @@ describe.skipIf(!safeSocket)('BatteryHoldActivity isolated PostgreSQL', () => {
     });
 
     it('overlapping workers claim disjoint rows', async () => {
+      const otherHold = (await holdRepo.createHold({
+        siteId: 's2', originalReserve: 20, targetReserve: 100, parkedSoc: 90, baselineLoadW: 500, safetyExpiresAt: new Date(),
+      })).id;
       for (let i = 0; i < 5; i++) {
         await repo.register(registration());
-        await repo.register(registration({ userId: 'admin' }));
+        await repo.register(registration({ holdId: otherHold, userId: 'u2' }));
       }
       await repo.syncDesired(holdId);
+      await repo.syncDesired(otherHold);
       const [a, b] = await Promise.all([claim(randomUUID(), SANDBOX, 6), claim(randomUUID(), SANDBOX, 6)]);
       const ids = [...a, ...b].map(c => c.id);
       expect(new Set(ids).size).toBe(ids.length);

@@ -111,6 +111,19 @@ export class SmartShiftJobsNotFoundError extends Error {
     }
 }
 
+// A lone car used to receive untagged events without a saved preference.
+// Carry that assignment forward only when the owner hasn't made an explicit choice.
+async function preserveCalendarDefault(client: PoolClient, siteId: string, cars: SiteLoadProfile[]) {
+    if (cars.length !== 1 || cars[0].carSettings?.isDefaultCalendarCar != null) return;
+    await client.query(
+        `UPDATE "SiteLoadProfile"
+         SET car_settings = jsonb_set(car_settings, '{isDefaultCalendarCar}', 'true'::jsonb),
+             updated_at = now()
+         WHERE site_id = $1 AND id = $2 AND NOT (car_settings ? 'isDefaultCalendarCar')`,
+        [siteId, cars[0].id],
+    );
+}
+
 export class SmartShiftJobsRepo {
     constructor(private readonly db: Pool = defaultPool) {}
 
@@ -126,12 +139,12 @@ export class SmartShiftJobsRepo {
     }
 
     /** Saved jobs in display order, without seeding (for background readers such as calendar sync). */
-    async list(siteId: string): Promise<SiteLoadProfile[]> {
-        return this.readOrdered(this.db, siteId);
+    async list(siteId: string, client: PoolClient | Pool = this.db): Promise<SiteLoadProfile[]> {
+        return this.readOrdered(client, siteId);
     }
 
     /**
-     * Returns all saved jobs for `siteId`. Seeds the 6 starter jobs once when
+     * Returns all saved jobs for `siteId`. Seeds the starter jobs once when
      * `Site.load_profiles_seeded_at IS NULL`, then stamps `load_profiles_seeded_at`.
      * Deleting all jobs later returns `[]` without re-seeding.
      */
@@ -276,7 +289,13 @@ export class SmartShiftJobsRepo {
             const isLastEv = validated.value.kind === 'car' && !existing.some(r => r.isLastEv);
             const id = randomUUID();
 
-            if (validated.value.kind === 'car' && validated.value.carSettings?.isDefaultCalendarCar) {
+            const settings = validated.value.carSettings;
+            if (settings) {
+                const cars = existing.filter(job => job.kind === 'car' && job.carSettings);
+                if (!cars.length) settings.isDefaultCalendarCar ??= true;
+                else if (!settings.isDefaultCalendarCar) await preserveCalendarDefault(client, siteId, cars);
+            }
+            if (validated.value.kind === 'car' && settings?.isDefaultCalendarCar) {
                 await client.query(
                     `UPDATE "SiteLoadProfile"
                      SET car_settings = jsonb_set(car_settings, '{isDefaultCalendarCar}', 'false'::jsonb, false),
@@ -494,6 +513,9 @@ export class SmartShiftJobsRepo {
                 throw new SmartShiftJobsNotFoundError();
             }
             const source = rows[sourceIndex];
+            if (source.carSettings) {
+                await preserveCalendarDefault(client, siteId, rows.filter(job => job.kind === 'car' && job.carSettings));
+            }
             const copyName = `${source.name} copy`.slice(0, 120);
             const copyId = randomUUID();
 
@@ -504,6 +526,14 @@ export class SmartShiftJobsRepo {
                     [siteId, rows[i].id, i + 1],
                 );
             }
+
+            const copiedCarSettings = source.carSettings
+                ? (() => {
+                    const copy = { ...source.carSettings };
+                    delete copy.isDefaultCalendarCar;
+                    return JSON.stringify(copy);
+                })()
+                : null;
 
             await client.query(
                 `INSERT INTO "SiteLoadProfile" (
@@ -518,7 +548,7 @@ export class SmartShiftJobsRepo {
                     source.kind,
                     source.energyKwh,
                     source.durationHours,
-                    source.carSettings ? JSON.stringify(source.carSettings) : null,
+                    copiedCarSettings,
                     source.size ?? null,
                     source.actionVerb ?? null,
                     source.symbol ?? null,

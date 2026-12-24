@@ -1,3 +1,4 @@
+import { isUserAdmin } from '@/lib/auth-checks';
 import { NextResponse } from 'next/server';
 import { resolveReauthReason } from '@/lib/reauth';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
@@ -14,7 +15,10 @@ async function handler(request: Request): Promise<NextResponse> {
     if (accounts) headers['X-Accounts-Sign-In'] = 'on';
     // The reason is part of the switch-on contract; off, the bodies are exactly as before.
     const withReason = accounts ? { reason } : {};
-    if (!reason) return new NextResponse(null, { status: 204, headers });
+    if (!reason) {
+        if (process.env.NODE_ENV === 'development' && await isUserAdmin()) headers['X-Style-Guide'] = 'on';
+        return new NextResponse(null, { status: 204, headers });
+    }
     if (reason === 'signed-out' || reason === 'session-expired') {
         const withPasskeys = accounts ? { passkeys: passkeysAvailable(request) } : {};
         return NextResponse.json({ error: 'Unauthorized', reason, ...withPasskeys }, { status: 401, headers });

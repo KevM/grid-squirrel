@@ -36,7 +36,10 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
     }
 
     func fetchSites() async throws -> [MobileSite] {
-        let data = try await request(path: "/api/sites")
+        let request = URLRequest(url: try makeURL(path: "/api/sites"), cachePolicy: .reloadIgnoringLocalCacheData)
+        let (data, response) = try await send(request)
+        if response.statusCode == 403 { throw PWUsageAPIError.signInRequired }
+        _ = try check(response, data: data)
         do {
             return try MobileContractDecoder.make().decode([MobileSite].self, from: data)
         } catch {
@@ -122,7 +125,14 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(command)
-        let data = try await perform(request)
+        let (body, http) = try await send(request)
+        // The start guard rejects before dispatch. Other 5xx responses leave the command outcome uncertain.
+        if case .park = command, http.statusCode == 503,
+           let failure = try? JSONDecoder().decode(ErrorResponse.self, from: body),
+           failure.error == "battery_saver_starts_paused" {
+            throw PWUsageAPIError.requestRejected(statusCode: http.statusCode, message: failure.error)
+        }
+        let data = try check(http, data: body)
         do {
             return try MobileContractDecoder.make().decode(BatteryHoldCommandResult.self, from: data)
                 .validating(siteID: siteID, command: command)

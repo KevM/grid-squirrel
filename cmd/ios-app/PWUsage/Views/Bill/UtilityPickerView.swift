@@ -3,7 +3,9 @@ import SwiftUI
 /// Sheet for choosing the utility whose public rates estimate days without a rate plan.
 struct UtilityPickerView: View {
     @Bindable var model: UtilityPickerModel
+    @State private var hasSearched = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationStack {
@@ -16,32 +18,59 @@ struct UtilityPickerView: View {
                     }
                 }
                 resultsSection
-                skipSection
             }
             // Blocks taps without dimming, so the chosen row's spinner and check stay readable.
             .allowsHitTesting(!model.isSaving)
             .navigationTitle("Your Utility")
-            .searchable(text: $model.query, prompt: "Search utilities")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $model.query, placement: searchPlacement, prompt: "Search utilities")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
+            }
+            .onChange(of: model.searchState, initial: true) { _, state in
+                if state != .idle { hasSearched = true }
             }
             .onChange(of: model.isDone) { _, isDone in
                 if isDone { dismiss() }
             }
             .onDisappear { model.cancelSearch() }
         }
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+    }
+
+    private var searchPlacement: SearchFieldPlacement {
+        if #available(iOS 26, *) {
+            return .automatic
+        }
+        return .navigationBarDrawer(displayMode: .always)
     }
 
     private var resultsSection: some View {
         Section {
             resultRows
         } header: {
-            Text("Your utility’s public rates fill days without a rate plan, so bills and savings can be estimated.")
+            if case .results = model.searchState {
+                Text("Utilities")
+            }
         } footer: {
-            Text("Utility names and rates come from the OpenEI Utility Rate Database, which covers US homes. "
-                + "Only the utility name is sent; never your location.")
+            if hasSearched {
+                Button {
+                    Task { await model.skip() }
+                } label: {
+                    Text("My Utility Is Not Listed")
+                        .font(.subheadline.weight(.medium))
+                        .multilineTextAlignment(.center)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+            } else {
+                Text("""
+                We use [public utility rates](https://apps.openei.org/USURDB/) to estimate bills. \
+                Only the utility name is sent, never your location.
+                """)
+            }
         }
     }
 
@@ -71,16 +100,14 @@ struct UtilityPickerView: View {
                 .foregroundStyle(.secondary)
         }
     }
+}
 
-    private var skipSection: some View {
-        Section {
-            Button("My Utility Isn’t Listed") {
-                Task { await model.skip() }
-            }
-        } footer: {
-            Text("Rate plans stay as they are. You can choose a utility later in Rate Plans.")
-        }
-    }
+#Preview("Before searching") {
+    UtilityPickerView(model: UtilityPickerModel(
+        search: { _ in ["Pacific Power"] },
+        setUtility: { _ in },
+        skipUtility: {}
+    ))
 }
 
 #Preview("Searching") {

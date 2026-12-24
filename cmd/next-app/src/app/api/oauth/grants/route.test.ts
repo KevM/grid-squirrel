@@ -1,3 +1,4 @@
+import { isPaused } from '@/lib/emergency-controls';
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,6 +9,8 @@ const mockListGrants = vi.fn();
 const mockCreateToken = vi.fn();
 const mockAuthorizedSiteIds = vi.fn();
 
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
+vi.mock('@/lib/shared-home', () => ({ sharedIntegrations: async () => ['Calendar'] }));
 vi.mock('@/lib/auth-checks', () => ({
     getCurrentUser: () => mockGetCurrentUser(),
     getCurrentSession: () => mockGetCurrentSession(),
@@ -30,7 +33,16 @@ describe('GET /api/oauth/grants', () => {
         vi.clearAllMocks();
         mockGetCurrentUser.mockResolvedValue({ id: 'user-1' });
         mockVerifySiteAccess.mockResolvedValue(true);
+        mockAuthorizedSiteIds.mockResolvedValue(['site-1']);
         mockListGrants.mockResolvedValue([]);
+    });
+
+    it('keeps grants visible for revocation during integration pauses', async () => {
+        await vi.mocked(isPaused).withImplementation(async () => true, async () => {
+            const res = await GET(new NextRequest('https://pwusage.fm.rodeo/api/oauth/grants?siteId=site-1'));
+            expect(res.status).toBe(200);
+            expect(mockListGrants.mock.calls.length).toBe(1);
+        });
     });
 
     it('marks the grant list private and uncacheable', async () => {
@@ -119,6 +131,12 @@ describe('POST /api/oauth/grants', () => {
         expect(res.headers.get('cache-control')).toBe('private, no-store');
         expect(await res.json()).toEqual({ grant: { id: 'g', kind: 'token' }, token: 'pwu_int_secret' });
         expect(mockCreateToken).toHaveBeenCalledWith('user-1', 'site-1', 'Script', 7);
+    });
+
+    it('returns 403 if membership ends during grant creation', async () => {
+        mockCreateToken.mockResolvedValue({ status: 'forbidden' });
+        const res = await post({ siteId: 'site-1', name: 'Script' });
+        expect(res.status).toBe(403);
     });
 
     it('returns 401 when the session ended before the token was written', async () => {

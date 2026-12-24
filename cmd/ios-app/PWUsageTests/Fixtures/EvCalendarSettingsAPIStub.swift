@@ -26,6 +26,17 @@ final class EvCalendarSettingsAPIStub: EvCalendarSettingsAPI {
     var failure: (any Error)?
     /// Holds the next update inside the call until `releaseHeldUpdate()`, like a slow network.
     var holdsNextUpdate = false
+    var shared: SharedHomeSummary?
+    var holdPlace = false
+    var heldPlace: CheckedContinuation<Void, Never>?
+    var holdFetch = false
+    private(set) var heldFetch: CheckedContinuation<Void, Never>?
+
+    func releaseFetch() {
+        heldFetch?.resume()
+        heldFetch = nil
+    }
+
     private(set) var heldUpdate: CheckedContinuation<Void, Never>?
     private(set) var calls: [Call] = []
 
@@ -50,7 +61,10 @@ final class EvCalendarSettingsAPIStub: EvCalendarSettingsAPI {
 
     func fetchEvCalendarSubscriptions(siteID _: String) async throws -> EvCalendarSubscriptionsResponse {
         try record(.fetch)
-        return EvCalendarSubscriptionsResponse(subscriptions: subscriptions, ignoredLocations: ignored)
+        let snapshot = EvCalendarSubscriptionsResponse(
+            subscriptions: subscriptions, ignoredLocations: ignored, shared: shared)
+        if holdFetch { await withCheckedContinuation { heldFetch = $0 } }
+        return snapshot
     }
 
     func createEvCalendarSubscription(
@@ -92,7 +106,9 @@ final class EvCalendarSettingsAPIStub: EvCalendarSettingsAPI {
     ) async throws -> EvTripMutationResponse {
         try record(.addPlace(location))
         ignored.append(EvIgnoredLocation(id: ignored.count + 1, label: location, createdAt: "2026-12-12T00:00:00Z"))
-        return EvTripMutationResponse(trips: [], forecast: forecastOnPlaceChange, ignoredLocations: ignored)
+        let response = EvTripMutationResponse(trips: [], forecast: forecastOnPlaceChange, ignoredLocations: ignored)
+        if holdPlace { await withCheckedContinuation { heldPlace = $0 } }
+        return response
     }
 
     func removeEvIgnoredLocation(siteID _: String, ignoredID: Int) async throws -> EvTripMutationResponse {

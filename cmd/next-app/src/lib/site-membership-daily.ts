@@ -1,5 +1,8 @@
+import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { createHash } from 'node:crypto';
+import { isDevDatabase } from './history-archive/bucket-guard';
 import { pool } from './db';
+import { withIoDeadline, checkIoDeadline, IoDeadlineError } from './io-deadline';
 import { Importer } from './importer';
 import { accountFingerprint, errorFields, logEvent } from './observability';
 import { siteMembershipEnabled } from './site-membership-flag';
@@ -7,17 +10,70 @@ import { SiteMembershipService } from './site-membership-service';
 import { createTeslaClientForUser } from './tesla-client-factory';
 import { SiteRepo } from './site-repo';
 
+const connectedAccount = `
+    is_active = true
+    AND NULLIF(refresh_token, '') IS NOT NULL
+    AND auth_status IS DISTINCT FROM 'revoked'
+    AND tesla_refresh_state IS DISTINCT FROM 'uncertain'
+    AND tesla_refresh_state IS DISTINCT FROM 'reconnect_required'`;
+
+// A Tesla product list covers the entire account. Any shared home makes it due
+// every two hours. UTC windows prevent small cron delays from skipping a cycle.
+const previewCutoff = `date_bin(
+    CASE WHEN EXISTS (
+        SELECT 1 FROM "SiteMember" mine
+        JOIN "SiteMember" other ON other.site_id = mine.site_id AND other.user_id <> mine.user_id
+        WHERE mine.user_id = u.id
+    ) THEN interval '2 hours' ELSE interval '24 hours' END,
+    now(), timestamptz '2000-01-01 00:00:00+00')`;
+
+export async function reconcilePreviewSignIn(userId: string): Promise<void> {
+    if (process.env.VERCEL_ENV !== 'preview' || !siteMembershipEnabled() || !await isDevDatabase(pool)) return;
+    const { rows } = await pool.query(`SELECT id FROM "User" WHERE id = $1 AND ${connectedAccount}`, [userId]);
+    if (rows.length) await checkMembership(userId, 3000);
+}
+
+async function checkMembership(userId: string, budgetMs?: number) {
+    // Which step failed: the Tesla client, Tesla's product list, or the membership writes.
+    let phase: 'client' | 'products' | 'sync' = 'client';
+    try {
+        // Bound Tesla I/O, never race the membership writes that enforce removals.
+        const deadlineMs = budgetMs === undefined ? undefined : Date.now() + budgetMs;
+        const withinBudget = async <T>(read: () => Promise<T>) => {
+            if (deadlineMs === undefined) return read();
+            const remaining = deadlineMs - Date.now();
+            if (remaining <= 0) throw new IoDeadlineError();
+            return withIoDeadline(remaining, read);
+        };
+        // Matching a Powerwall can require verifying other members and their replacement aliases.
+        const clientForUser = (id: string) => withinBudget(() => deadlineMs === undefined
+            ? createTeslaClientForUser(id)
+            : createTeslaClientForUser(id, { rateLimit: 'surface', deadlineMs }));
+        const client = await clientForUser(userId);
+        if (!client) return 'skipped';
+        checkIoDeadline();
+        const fetchedAt = new Date();
+        phase = 'products';
+        const products = await withinBudget(() => client.getProducts());
+        phase = 'sync';
+        await new SiteMembershipService(client, new Importer(client), undefined, undefined, clientForUser)
+            .syncLogin(userId, products, fetchedAt);
+        return 'checked';
+    } catch (error) {
+        logEvent('warn', 'site.member.reconcile-failed', {
+            accountId: accountFingerprint(userId), phase, ...errorFields(error),
+        });
+        return 'failed';
+    }
+}
+
 /** Check each account's own Tesla list, independently of import's last_checked_at. */
-export async function reconcileDueMemberships(deadlineMs: number): Promise<{ checked: number; failed: number; deadRemoved: number; orphanedPurged: number }> {
+export async function reconcileDueMemberships(deadlineMs: number, mode: 'daily' | 'preview' = 'daily'): Promise<{ checked: number; failed: number; deadRemoved: number; orphanedPurged: number }> {
     if (!siteMembershipEnabled()) return { checked: 0, failed: 0, deadRemoved: 0, orphanedPurged: 0 };
+    const cutoff = mode === 'preview' ? previewCutoff : "now() - interval '24 hours'";
     const { rows } = await pool.query<{ id: string }>(`
-        SELECT id FROM "User"
-        WHERE is_active = true
-          AND NULLIF(refresh_token, '') IS NOT NULL
-          AND auth_status IS DISTINCT FROM 'revoked'
-          AND tesla_refresh_state IS DISTINCT FROM 'uncertain'
-          AND tesla_refresh_state IS DISTINCT FROM 'reconnect_required'
-          AND (memberships_checked_at IS NULL OR memberships_checked_at < now() - interval '24 hours')
+        SELECT id FROM "User" u WHERE ${connectedAccount}
+          AND (memberships_checked_at IS NULL OR memberships_checked_at < ${cutoff})
         ORDER BY memberships_attempted_at NULLS FIRST, memberships_checked_at NULLS FIRST, id LIMIT 50`);
     let checked = 0;
     let failed = 0;
@@ -27,24 +83,12 @@ export async function reconcileDueMemberships(deadlineMs: number): Promise<{ che
         if (Date.now() >= deadlineMs - 5_000) break;
         // Stamp every attempt, so accounts that keep failing rotate behind the rest of the queue.
         await pool.query('UPDATE "User" SET memberships_attempted_at = now() WHERE id = $1', [row.id]);
-        // Which step failed: the Tesla client, Tesla's product list, or the membership writes.
-        let phase: 'client' | 'products' | 'sync' = 'client';
-        try {
-            const client = await createTeslaClientForUser(row.id);
-            if (!client) continue;
-            const fetchedAt = new Date();
-            phase = 'products';
-            const products = await client.getProducts();
-            phase = 'sync';
-            await new SiteMembershipService(client, new Importer(client)).syncLogin(row.id, products, fetchedAt);
-            checked++;
-        } catch (error) {
-            failed++;
-            logEvent('warn', 'site.member.reconcile-failed', {
-                accountId: accountFingerprint(row.id), phase, ...errorFields(error),
-            });
-        }
+        const result = await checkMembership(row.id);
+        if (result === 'checked') checked++;
+        if (result === 'failed') failed++;
     }
+    // Dev must never run daily dead-account or orphan cleanup.
+    if (mode === 'preview') return { checked, failed, deadRemoved, orphanedPurged };
     if (Date.now() < deadlineMs - 5_000) {
         const stale = await pool.query<{ site_id: string; user_id: string; tesla_energy_site_id: string }>(`
             SELECT m.site_id, m.user_id, m.tesla_energy_site_id
@@ -52,6 +96,7 @@ export async function reconcileDueMemberships(deadlineMs: number): Promise<{ che
             JOIN "Site" s ON s.id = m.site_id
             JOIN "User" u ON u.id = m.user_id
             WHERE m.last_seen_in_tesla_at < now() - interval '14 days'
+              AND m.access_suspended_at IS NULL AND m.site_id NOT IN (${PAUSED_SITE_IDS})
               AND u.auth_lost_at < now() - interval '14 days'
               AND (u.is_active IS NOT TRUE OR NULLIF(u.refresh_token, '') IS NULL
                    OR u.auth_status = 'revoked'
@@ -65,7 +110,7 @@ export async function reconcileDueMemberships(deadlineMs: number): Promise<{ che
                   JOIN "User" survivor ON survivor.id = other.user_id
                   WHERE (other_site.id = m.site_id
                          OR (s.tesla_hardware_id IS NOT NULL AND other_site.tesla_hardware_id = s.tesla_hardware_id))
-                    AND other.user_id <> m.user_id
+                    AND other.user_id <> m.user_id AND other.access_suspended_at IS NULL
                     AND other.last_seen_in_tesla_at >= now() - interval '2 days'
                     AND survivor.is_active = true AND NULLIF(survivor.refresh_token, '') IS NOT NULL
                     AND survivor.auth_status IS DISTINCT FROM 'revoked'

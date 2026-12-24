@@ -13,7 +13,8 @@ import { TeslaClient, TeslaRegionError, type TeslaClientConfig } from './tesla-c
 import { DEFAULT_FLEET_BASE_URL } from './tesla-region';
 
 const mockSharedSyncLogin = vi.hoisted(() => vi.fn());
-vi.mock('./site-membership-service', () => ({
+vi.mock('./site-membership-service', async importOriginal => ({
+    ...await importOriginal<typeof import('./site-membership-service')>(),
     SiteMembershipService: class { syncLogin = mockSharedSyncLogin; },
 }));
 
@@ -27,7 +28,7 @@ describe('TeslaAuthService', () => {
     };
 
     const mockSiteRepo = {
-        assignSiteToUser: vi.fn(),
+        pausedSiteIds: vi.fn<(ids: string[]) => Promise<string[]>>(async () => []), assignSiteToUser: vi.fn(),
         removeSitesMissingFromTesla: vi.fn().mockResolvedValue([]),
     };
 
@@ -48,7 +49,7 @@ describe('TeslaAuthService', () => {
 
     beforeEach(() => {
         vi.resetAllMocks();
-        process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID = 'client-id-123';
+        process.env.DEV_TESLA_CLIENT_ID = 'client-id-123';
     });
 
     it('returns state-mismatch status when state does not match savedState', async () => {
@@ -182,7 +183,10 @@ describe('TeslaAuthService', () => {
             const result = await service.handleTeslaCallback({ code: 'code', state: 'state', savedState: 'state',
                 savedNonce: 'nonce', callbackUrl: 'http://localhost/callback' });
             expect(result).toMatchObject({ status: 'success', siteIds: ['shared-home'] });
-            expect(mockSharedSyncLogin).toHaveBeenCalledWith('member', products, expect.any(Date));
+            expect(mockSharedSyncLogin.mock.calls[0]?.length).toBe(4);
+            expect(mockSharedSyncLogin.mock.calls[0]?.[0] === 'member').toBe(true);
+            expect(mockSharedSyncLogin.mock.calls[0]?.[1] === products).toBe(true);
+            expect(mockSharedSyncLogin.mock.calls[0]?.[2] instanceof Date).toBe(true);
             expect(mockSiteRepo.assignSiteToUser).not.toHaveBeenCalled();
             expect(mockSiteRepo.removeSitesMissingFromTesla).not.toHaveBeenCalled();
         } finally {
@@ -534,6 +538,19 @@ describe('TeslaAuthService', () => {
             vi.unstubAllEnvs();
         });
 
+        it.each([false, true])('reports a pause even when site lookup fails (mixed: %s)', async mixed => {
+            mockImporter.ensureSite.mockRejectedValueOnce(new Error('site info unavailable'));
+            mockSiteRepo.pausedSiteIds.mockImplementationOnce(async ids => ids.filter(id => id === '10'));
+            const { result } = await signIn({
+                products: (mixed ? [10, 20] : [10]).map(energy_site_id => ({ energy_site_id, resource_type: 'battery' })),
+            });
+            expect(result.status).toBe('success');
+            if (result.status === 'success') {
+                expect(result.archivePending).toBe(true);
+                expect(result.siteIds).toEqual(mixed ? ['20'] : []);
+            }
+        });
+
         it('logs why the product list could not be loaded', async () => {
             const { logged } = await signIn({ productsError: new Error('Tesla Fleet API Down') });
             expect(logged('warn', 'tesla.sign-in.products-failed')).toMatchObject({
@@ -606,7 +623,7 @@ describe('TeslaAuthService', () => {
         const jwt = await import('jsonwebtoken');
         vi.spyOn(jwt.default, 'decode').mockReturnValue({
             iss: 'https://auth.tesla.com/oauth2/v3',
-            aud: process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID || 'client-id-123',
+            aud: process.env.DEV_TESLA_CLIENT_ID || 'client-id-123',
             exp: Math.floor(Date.now() / 1000) + 3600,
             nonce: 'good-nonce',
             sub: 'user-sub-123',
@@ -775,11 +792,19 @@ describe('TeslaAuthService', () => {
             expect(mockTeslaClient.getProducts).toHaveBeenCalledTimes(1);
         });
 
+        it('does not report an empty list when an admin continues after a failed lookup', async () => {
+            mockUserRepo.getById.mockResolvedValue({ id: 'new-sub', roles: ['admin'] });
+            mockTeslaClient.getProducts.mockRejectedValue(new Error('Fleet down'));
+            const result = await serviceFor().handleTeslaCallback(callback);
+            expect(result.status).toBe('success');
+            expect(result).not.toHaveProperty('noEnergyProducts', true);
+        });
+
         it('keeps the row and tokens of an existing user whose product list is now empty', async () => {
             mockUserRepo.getById.mockResolvedValue({ id: 'new-sub', roles: ['user'] });
             mockTeslaClient.getProducts.mockResolvedValue([]);
             const result = await serviceFor().handleTeslaCallback(callback);
-            expect(result).toMatchObject({ status: 'success', userId: 'new-sub', siteIds: [], roles: ['user'] });
+            expect(result).toMatchObject({ status: 'success', userId: 'new-sub', siteIds: [], roles: ['user'], noEnergyProducts: true });
             expect(mockUserRepo.upsertOnTeslaAuth).toHaveBeenCalledTimes(1);
         });
 
@@ -885,7 +910,7 @@ describe('TeslaAuthService', () => {
         const jwt = await import('jsonwebtoken');
         vi.spyOn(jwt.default, 'decode').mockReturnValue({
             iss: 'https://auth.tesla.com/oauth2/v3',
-            aud: process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID || 'client-id-123',
+            aud: process.env.DEV_TESLA_CLIENT_ID || 'client-id-123',
             exp: Math.floor(Date.now() / 1000) + 3600,
             nonce: 'good-nonce',
             sub: 'user-sub-123',
@@ -941,7 +966,7 @@ describe('TeslaAuthService', () => {
         const jwt = await import('jsonwebtoken');
         vi.spyOn(jwt.default, 'decode').mockReturnValue({
             iss: 'https://auth.tesla.com/oauth2/v3',
-            aud: process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID || 'client-id-123',
+            aud: process.env.DEV_TESLA_CLIENT_ID || 'client-id-123',
             exp: Math.floor(Date.now() / 1000) + 3600,
             nonce: 'good-nonce',
             sub: 'unconfirmed-attacker-sub',
@@ -1000,7 +1025,7 @@ describe('TeslaAuthService', () => {
         const jwt = await import('jsonwebtoken');
         vi.spyOn(jwt.default, 'decode').mockReturnValue({
             iss: 'https://auth.tesla.com/oauth2/v3',
-            aud: process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID || 'client-id-123',
+            aud: process.env.DEV_TESLA_CLIENT_ID || 'client-id-123',
             exp: Math.floor(Date.now() / 1000) + 3600,
             nonce: 'good-nonce',
             sub: 'original-sub-uuid-123',
@@ -1044,7 +1069,7 @@ describe('TeslaAuthService', () => {
         const jwt = await import('jsonwebtoken');
         vi.spyOn(jwt.default, 'decode').mockReturnValue({
             iss: 'https://auth.tesla.com/oauth2/v3',
-            aud: process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID || 'client-id-123',
+            aud: process.env.DEV_TESLA_CLIENT_ID || 'client-id-123',
             exp: Math.floor(Date.now() / 1000) + 3600,
             nonce: 'good-nonce',
             sub: 'user-sub-123'
@@ -1114,7 +1139,7 @@ describe('TeslaAuthService', () => {
         const jwt = await import('jsonwebtoken');
         vi.spyOn(jwt.default, 'decode').mockReturnValue({
             iss: 'https://auth.tesla.com/oauth2/v3',
-            aud: process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID || 'client-id-123',
+            aud: process.env.DEV_TESLA_CLIENT_ID || 'client-id-123',
             exp: Math.floor(Date.now() / 1000) - 3600,
             nonce: 'good-nonce',
             sub: 'user-sub-123'
@@ -1190,7 +1215,7 @@ describe('TeslaAuthService', () => {
         const jwt = await import('jsonwebtoken');
         vi.spyOn(jwt.default, 'decode').mockReturnValue({
             iss: 'https://auth.tesla.com/oauth2/v3',
-            aud: process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID || 'client-id-123',
+            aud: process.env.DEV_TESLA_CLIENT_ID || 'client-id-123',
             exp: Math.floor(Date.now() / 1000) + 3600,
             nonce: 'wrong-nonce',
             sub: 'user-sub-123'
@@ -1229,7 +1254,7 @@ describe('TeslaAuthService', () => {
         const jwt = await import('jsonwebtoken');
         vi.spyOn(jwt.default, 'decode').mockReturnValue({
             iss: 'https://auth.tesla.com/oauth2/v3',
-            aud: process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID || 'client-id-123',
+            aud: process.env.DEV_TESLA_CLIENT_ID || 'client-id-123',
             exp: Math.floor(Date.now() / 1000) + 3600,
             nonce: 'good-nonce',
             email: 'attacker@example.com', // Mismatch!
@@ -1283,7 +1308,7 @@ describe('TeslaAuthService', () => {
         const jwt = await import('jsonwebtoken');
         vi.spyOn(jwt.default, 'decode').mockReturnValue({
             iss: 'https://auth.tesla.com/oauth2/v3',
-            aud: process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID || 'client-id-123',
+            aud: process.env.DEV_TESLA_CLIENT_ID || 'client-id-123',
             exp: Math.floor(Date.now() / 1000) + 3600,
             nonce: 'good-nonce',
             email: 'user@example.com',
@@ -1327,7 +1352,7 @@ describe('TeslaAuthService', () => {
         const jwt = await import('jsonwebtoken');
         vi.spyOn(jwt.default, 'decode').mockReturnValue({
             iss: 'https://auth.tesla.com/oauth2/v3',
-            aud: process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID || 'client-id-123',
+            aud: process.env.DEV_TESLA_CLIENT_ID || 'client-id-123',
             exp: Math.floor(Date.now() / 1000) + 3600,
             nonce: 'good-nonce',
             email: 'user@example.com',
@@ -1923,7 +1948,7 @@ describe('ID token verification has no outer timeout race', () => {
     });
 });
 
-// Regression: requireEnv trims PUBLIC_TESLA_OAUTH_CLIENT_ID before the exchange
+// Regression: requireEnv trims DEV_TESLA_CLIENT_ID before the exchange
 // sends it, so Tesla mints the ID token with `aud` set to the trimmed value. A
 // raw `process.env` read at verify time disagrees with that token the moment the
 // configured value carries surrounding whitespace, and every login then fails as
@@ -1956,8 +1981,8 @@ describe('ID token audience is compared against the normalized client id', () =>
     });
 
     it('accepts an ID token whose audience is the trimmed client id when the env var is padded', async () => {
-        process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID = PADDED_CLIENT_ID;
-        process.env.TESLA_OAUTH_SECRET = 'secret-123';
+        process.env.DEV_TESLA_CLIENT_ID = PADDED_CLIENT_ID;
+        process.env.DEV_TESLA_CLIENT_SECRET = 'secret-123';
 
         const idToken = jwt.sign(
             {
@@ -2054,13 +2079,13 @@ describe('ID token audience is compared against the normalized client id', () =>
 // the real helper and that would bypass the code under test.
 describe('authorization code exchange', () => {
     // postToTeslaTokenEndpoint reads these via requireEnv. The file's outer
-    // beforeEach only sets PUBLIC_TESLA_OAUTH_CLIENT_ID, so without these the
+    // beforeEach only sets DEV_TESLA_CLIENT_ID, so without these the
     // helper throws a plain Error (NOT TeslaTokenEndpointError), the new catch
     // rethrows it, and these tests fail with an unhandled throw.
     // Nested describes in this file set their own env, so keep it local.
     beforeEach(() => {
-        process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID = 'client-id-123';
-        process.env.TESLA_OAUTH_SECRET = 'secret-123';
+        process.env.DEV_TESLA_CLIENT_ID = 'client-id-123';
+        process.env.DEV_TESLA_CLIENT_SECRET = 'secret-123';
     });
 
     afterEach(() => {
@@ -2252,10 +2277,10 @@ describe('authorization code exchange', () => {
     // so it is deliberately NOT swallowed: a missing client_secret is a
     // deployment misconfiguration and should fail loudly rather than surface as
     // a user-facing token-exchange failure. Critically, it must never reach the
-    // wire - the old `process.env.TESLA_OAUTH_SECRET!` non-null assertion would
+    // wire - the old `process.env.DEV_TESLA_CLIENT_SECRET!` non-null assertion would
     // have posted the literal string "undefined" as the client_secret.
     it('never sends a request when the client secret is missing', async () => {
-        delete process.env.TESLA_OAUTH_SECRET;
+        delete process.env.DEV_TESLA_CLIENT_SECRET;
         const fetchMock = vi.fn();
         vi.stubGlobal('fetch', fetchMock);
 
@@ -2268,7 +2293,7 @@ describe('authorization code exchange', () => {
             savedState: 's',
             savedNonce: 'n',
             callbackUrl: 'http://localhost/callback',
-        })).rejects.toThrow(/TESLA_OAUTH_SECRET/);
+        })).rejects.toThrow(/DEV_TESLA_CLIENT_SECRET/);
 
         expect(fetchMock).not.toHaveBeenCalled();
     });
@@ -2455,7 +2480,7 @@ describe('getTeslaJwksUri fallback resolution', () => {
     });
 
     it('resolves the /nts key set for an /nts token when discovery fails', async () => {
-        process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID = 'client-id-123';
+        process.env.DEV_TESLA_CLIENT_ID = 'client-id-123';
         const { getTeslaJwksUri } = await import('./tesla-auth-service');
 
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500 }));
@@ -2465,7 +2490,7 @@ describe('getTeslaJwksUri fallback resolution', () => {
     });
 
     it('resolves the base key set for a base /v3 token when discovery fails', async () => {
-        process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID = 'client-id-123';
+        process.env.DEV_TESLA_CLIENT_ID = 'client-id-123';
         const { getTeslaJwksUri } = await import('./tesla-auth-service');
 
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500 }));
@@ -2486,7 +2511,7 @@ describe('verifyTeslaIdToken', () => {
     });
 
     it('rejects with KidNotFoundError (not a wrapped JsonWebTokenError) when the kid is absent from the JWKS', async () => {
-        process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID = 'client-id-123';
+        process.env.DEV_TESLA_CLIENT_ID = 'client-id-123';
 
         const jwksClient = (await import('jwks-rsa')).default;
         vi.mocked(jwksClient).mockReturnValue({
@@ -2551,7 +2576,7 @@ describe('JWKS client lifecycle', () => {
 
     beforeEach(async () => {
         (await import('./tesla-auth-service')).__resetJwksClientForTests();
-        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'client-id-123');
+        vi.stubEnv('DEV_TESLA_CLIENT_ID', 'client-id-123');
     });
     afterEach(() => {
         vi.unstubAllGlobals();
@@ -2640,7 +2665,7 @@ describe('JWKS key lookup error mapping', () => {
     });
 
     async function verifyWithJwksError(errorName: string): Promise<Error> {
-        process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID = 'client-id-123';
+        process.env.DEV_TESLA_CLIENT_ID = 'client-id-123';
         const { __resetJwksClientForTests } = await import('./tesla-auth-service');
         __resetJwksClientForTests();
 
@@ -2910,7 +2935,7 @@ describe('TeslaAuthService regional Fleet host', () => {
             getByTeslaSubject: vi.fn().mockResolvedValue(null),
             getByTeslaEmail: vi.fn().mockResolvedValue(null),
         };
-        const siteRepo = { assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn() };
+        const siteRepo = { pausedSiteIds: async () => [], assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn() };
         const teslaTokenRepo = { getLockedUserRefreshHandler: vi.fn() };
         const importerClients: TeslaClient[] = [];
         const importer = { ensureSite: vi.fn() };
@@ -2936,7 +2961,7 @@ describe('TeslaAuthService regional Fleet host', () => {
     };
 
     beforeEach(() => {
-        process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID = 'client-id-123';
+        process.env.DEV_TESLA_CLIENT_ID = 'client-id-123';
         vi.spyOn(console, 'log').mockImplementation(() => {});
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -2983,7 +3008,7 @@ describe('Tesla app of the login attempt', () => {
         getByTeslaSubject: vi.fn(),
         setFleetApiBaseUrl: vi.fn(),
     };
-    const mockSiteRepo = { assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn().mockResolvedValue([]) };
+    const mockSiteRepo = { pausedSiteIds: async () => [], assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn().mockResolvedValue([]) };
     const mockTeslaTokenRepo = { getLockedUserRefreshHandler: vi.fn() };
     const mockTeslaClient = { resolveRegion: vi.fn(), getBaseUrl: vi.fn(), getUserInfo: vi.fn(), getProducts: vi.fn() };
     let keypair!: { privateKey: string; publicKey: string };
@@ -2999,10 +3024,10 @@ describe('Tesla app of the login attempt', () => {
     beforeEach(() => {
         vi.resetAllMocks();
         mockSiteRepo.removeSitesMissingFromTesla.mockResolvedValue([]);
-        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'old-id');
-        vi.stubEnv('TESLA_OAUTH_SECRET', 'old-secret');
-        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
-        vi.stubEnv('TESLA_GRIDSQUIRREL_SECRET', 'new-secret');
+        vi.stubEnv('DEV_TESLA_CLIENT_ID', 'old-id');
+        vi.stubEnv('DEV_TESLA_CLIENT_SECRET', 'old-secret');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_SECRET', 'new-secret');
     });
 
     afterEach(async () => {
@@ -3071,5 +3096,39 @@ describe('Tesla app of the login attempt', () => {
         expect(result.status).toBe('success');
         expect(posted).toMatchObject({ client_id: 'old-id', client_secret: 'old-secret' });
         expect(mockUserRepo.upsertOnTeslaAuth).toHaveBeenCalledWith(expect.objectContaining({ connectionClient: 'tesla:pwusage' }));
+    });
+
+    it('aborts before persisting tokens or importing sites when beforePersist returns false', async () => {
+        const service = new TeslaAuthService({
+            userRepo: mockUserRepo as unknown as UserRepo,
+            siteRepo: mockSiteRepo as unknown as SiteRepo,
+            teslaTokenRepo: mockTeslaTokenRepo as unknown as TeslaTokenRepo,
+            teslaClientCreator: vi.fn().mockReturnValue(mockTeslaClient),
+            tokenExchange: vi.fn().mockResolvedValue({
+                access_token: 'new-access',
+                refresh_token: 'new-refresh',
+                id_token: 'id-token',
+                expires_in: 3600,
+            }),
+            verifyIdToken: vi.fn().mockResolvedValue({ sub: 'sub-existing', nonce: 'good-nonce' }),
+        });
+        mockTeslaClient.getUserInfo.mockResolvedValue({ email: 'existing@example.com' });
+        mockUserRepo.getByTeslaSubject.mockResolvedValue({ id: 'user-existing', tesla_subject: 'sub-existing' });
+        mockUserRepo.getById.mockResolvedValue({ id: 'user-existing', roles: [] });
+
+        const beforePersist = vi.fn().mockResolvedValue(false);
+        const result = await service.handleTeslaCallback({
+            code: 'code',
+            state: 's',
+            savedState: 's',
+            savedNonce: 'good-nonce',
+            callbackUrl: 'http://localhost/callback',
+            beforePersist,
+        });
+
+        expect(result).toEqual({ status: 'refused', userId: 'user-existing' });
+        expect(beforePersist).toHaveBeenCalledWith({ userId: 'user-existing', accountExists: true });
+        expect(mockUserRepo.upsertOnTeslaAuth).not.toHaveBeenCalled();
+        expect(mockTeslaClient.getProducts).not.toHaveBeenCalled();
     });
 });

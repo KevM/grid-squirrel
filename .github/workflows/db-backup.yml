@@ -76,8 +76,8 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
-          bash scripts/dump-db-backup.sh "$BACKUP_KIND" backup
           ZIP_FILENAME="backup-${BACKUP_KIND}-$(date -u +%Y-%m-%d_%H-%M-%S).zip"
+          bash scripts/dump-db-backup.sh "$BACKUP_KIND" backup
           zip -q -j "$ZIP_FILENAME" backup/*
           ls -l backup "$ZIP_FILENAME"
           echo "filename=${ZIP_FILENAME}" >> "$GITHUB_OUTPUT"
@@ -92,5 +92,9 @@ jobs:
       # folder's newest backup is fresh, so old backups survive a failed run.
       - name: Remove backups past retention
         env:
+          # Only the script may retry listings. Never replay an ambiguous delete.
+          VERCEL_BLOB_RETRIES: '0'
+          BACKUP_RECOVERY_VERIFIED: ${{ vars.BACKUP_RECOVERY_VERIFIED }}
           BACKUP_BLOB_READ_WRITE_TOKEN: ${{ secrets.BACKUP_BLOB_READ_WRITE_TOKEN }}
-        run: npx tsx scripts/db-backup-retention.ts "$BACKUP_KIND"
+          BACKUP_FILENAME: ${{ steps.dump.outputs.filename }}
+        run: npx tsx scripts/db-backup-retention.ts "$BACKUP_KIND" "$BACKUP_FILENAME"

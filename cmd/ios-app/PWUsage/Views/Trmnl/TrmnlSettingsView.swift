@@ -79,7 +79,7 @@ struct TrmnlSettingsView: View {
                 .accessibilityIdentifier("trmnl.add")
             }
         }
-        .refreshable { await model.load() }
+        .homeRefreshable { await model.load() }
     }
 
     @ViewBuilder private func deviceEditor(_ devices: [TrmnlDevice]) -> some View {

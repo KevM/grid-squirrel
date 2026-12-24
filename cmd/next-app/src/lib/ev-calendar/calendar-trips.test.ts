@@ -83,12 +83,23 @@ describe('carsForEvent', () => {
     const ioniq = car('ioniq', { calendarTags: ['ioniq5'] });
     const model3 = car('model3', { calendarTags: ['m3'], isDefaultCalendarCar: true });
 
-    it('matches every tagged car, else the default, unless tagged-only', () => {
+    it('matches every tagged car and uses the default only for untagged events', () => {
         expect(carsForEvent(['ioniq5'], [ioniq, model3], false).map(c => c.jobId)).toEqual(['ioniq']);
         expect(carsForEvent(['ioniq5', 'm3'], [ioniq, model3], false).map(c => c.jobId)).toEqual(['ioniq', 'model3']);
         expect(carsForEvent([], [ioniq, model3], false).map(c => c.jobId)).toEqual(['model3']);
-        expect(carsForEvent(['unknown'], [ioniq, model3], false).map(c => c.jobId)).toEqual(['model3']);
+        expect(carsForEvent(['bolt'], [ioniq, model3], false)).toEqual([]);
+        expect(carsForEvent(['bolt', 'ioniq5'], [ioniq, model3], false)).toEqual([ioniq]);
         expect(carsForEvent([], [ioniq, model3], true)).toEqual([]);
+    });
+
+    it('honors configured numeric tags but treats other numbers as ordinary references', () => {
+        const numbered = car('numbered', { calendarTags: ['1'] });
+        expect(carsForEvent(['1'], [numbered, model3], false)).toEqual([numbered]);
+        expect(carsForEvent(['204'], [numbered, model3], false)).toEqual([model3]);
+        expect(carsForEvent(['1'], [numbered, model3], true)).toEqual([numbered]);
+        expect(carsForEvent(['204'], [numbered, model3], true)).toEqual([]);
+        expect(carsForEvent(['204', 'bolt'], [ioniq], false)).toEqual([]);
+        expect(carsForEvent(['bolt', 'ioniq5'], [ioniq, model3], true)).toEqual([ioniq]);
     });
 
     it('uses a lone EV as the default, but never guesses between several unmarked cars', () => {
@@ -98,6 +109,65 @@ describe('carsForEvent', () => {
 });
 
 describe('attributeTrips', () => {
+    it('skips unmatched tags in titles and notes even with a single default car', () => {
+        const onlyCar = car('ionic5', { calendarTags: ['ionic5'], isDefaultCalendarCar: true });
+        const result = attributeTrips([
+            instance({ uid: 'title', summary: 'Practice #bolt' }),
+            instance({ uid: 'notes', description: 'Drive #Bolt' }),
+            instance({ uid: 'untagged', summary: 'Groceries' }),
+        ], options([onlyCar]));
+        expect(result.excluded.no_vehicle).toBe(2);
+        expect(result.trips.map(trip => trip.displayTitle)).toEqual(['Groceries']);
+    });
+
+    it.each([
+        ['Soccer Game #3', 'Suite #204'],
+        ['Appointment', 'Gate code: #4589'],
+        ['Dinner', '<p style="color:#333333; background: #f5f5f5;">Table for 4</p>'],
+        ['Meeting', '<style>p { color: #1a73e8; }</style><p>Office</p>'],
+    ])('keeps ordinary references and formatting on the default car: %s %s', (summary, description) => {
+        const result = attributeTrips([instance({ summary, description })], options([car('default')]));
+        expect(result.trips.map(trip => trip.vehicleJobId)).toEqual(['default']);
+    });
+
+    it.each([
+        ['https://example.org/<b>#anchor</b>', ['default']],
+        ['C<b>#sharp</b>', ['default']],
+        ['<!-- #bolt -->Office', ['default']],
+        ['<b>#m3</b>0', []],
+        ['Drive #m3<span hidden>0</span>', ['other']],
+        ['Drive #m3<span>0</span>', []],
+        ['<div hidden>#m3</div>', ['default']],
+        ['<span style="color: red; DISPLAY: none !important;">#bolt</span>Office', ['default']],
+        ['#m<div hidden><span>#bolt</span><br><b hidden>0</b></div>3', ['other']],
+        ['<div style="display:none"><span> #m3</span></div>#bolt', []],
+        ['<div style="display:block">#m3</div>', ['other']],
+        ['<b>#m</b>3', ['other']],
+        ['<style/>#m3', ['other']],
+        ['<span title="a > b" style="color:#1a73e8">Office</span>', ['default']],
+        ['<head><title>#bolt</title></head><script> #bolt </script><template>#bolt</template>Office', ['default']],
+        ['Office<br>#m3', ['other']],
+        ['<p>Office</p><p>#bolt</p>', []],
+        ['Office&nbsp;#m3', ['other']],
+    ])('matches tags in the visible text of %s', (description, expected) => {
+        const cars = [
+            car('default', { isDefaultCalendarCar: true }),
+            car('other', { calendarTags: ['m3'] }),
+        ];
+        const result = attributeTrips([instance({ description })], options(cars));
+        expect(result.trips.map(trip => trip.vehicleJobId)).toEqual(expected);
+    });
+
+    it('reads visible tags in formatted notes alongside title tags', () => {
+        const cars = [car('default'), car('other', { calendarTags: ['m3'] })];
+        const result = attributeTrips([
+            instance({ uid: 'unknown', description: '<p>#bolt</p>' }),
+            instance({ uid: 'mixed', summary: 'Trip #bolt', description: '<b style="color:#fff">#m3</b>' }),
+        ], options(cars));
+        expect(result.excluded.no_vehicle).toBe(1);
+        expect(result.trips.map(trip => trip.vehicleJobId)).toEqual(['other']);
+    });
+
     it('filters non-drives and counts each reason', () => {
         const ignored = locationHash('s1', 'Office');
         const result = attributeTrips([

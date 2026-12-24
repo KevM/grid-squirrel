@@ -31,32 +31,7 @@ END;
 $$;
 
 
--- Upsert the cron_secret using the placeholder {{CRON_SECRET}}
--- This placeholder is replaced at deployment time by GitHub Actions
--- using the CRON_SECRET repository secret.
-DO $$
-DECLARE
-  secret_id uuid;
-BEGIN
-  SELECT id INTO secret_id FROM vault.decrypted_secrets WHERE name = 'cron_secret';
-  
-  IF secret_id IS NOT NULL THEN
-    PERFORM vault.update_secret(
-      secret_id,
-      $cron_secret_val${{CRON_SECRET}}$cron_secret_val$,
-      'cron_secret',
-      'Vercel cron endpoint authorization bearer token'
-    );
-  ELSE
-    PERFORM vault.create_secret(
-      $cron_secret_val${{CRON_SECRET}}$cron_secret_val$,
-      'cron_secret',
-      'Vercel cron endpoint authorization bearer token'
-    );
-  END IF;
-END;
-$$;
-
+-- The operator provisions cron_secret separately. Never put its value in migration history.
 -- Unschedule old cron trigger if it exists
 SELECT cron.unschedule('restore-reserve-trigger')
 FROM cron.job

@@ -2,6 +2,8 @@
 
 Grid Squirrel (code name PWUsage).
 
+Settings → About shows the selectable version, the active environment and links to Support and the Privacy Policy. Dev and Beta also show the selectable server address. Production and Demo hide it.
+
 This directory contains the SwiftUI app source and the XcodeGen specification. The generated `PWUsage.xcodeproj` and target `Info.plist` files are local build inputs and are ignored by git.
 
 ## Generate and build
@@ -13,7 +15,11 @@ Install XcodeGen 2.46 and Xcode 27, then run:
 xcodebuild -project PWUsage.xcodeproj -scheme PWUsage -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
-Run the native tests with `./run-tests.sh`. Tests use Swift Testing (`import Testing`). It selects an available iPhone simulator and stops the run after 10 minutes if Xcode hangs. Run the default suites with `./run-tests.sh`. Use `./run-tests.sh --quick` for an everyday sniff test that skips the slow suites in `quick-test-skips.txt`, or `./run-tests.sh --full` for an optimized build plus the opt-in year-fixture parity. CI runs `./run-tests.sh --auto`, which promotes to `--full` when detector or build files change, and stays in fast default Debug mode otherwise. You can also target specific suites/tests (e.g. `./run-tests.sh AppConfigurationTests` or `./run-tests.sh AppConfigurationTests/defaultsToProductionAPIOrigin`). Use `PWUSAGE_SIMULATOR_ID=<simulator-udid> ./run-tests.sh` to choose a device or `PWUSAGE_TEST_TIMEOUT_SECONDS=<seconds> ./run-tests.sh` to adjust the deadline. The simulator is booted first, under its own limit (`PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS`, 15 minutes by default). Failed runs retain the result bundle and build files at the printed path. The `PWUsage` and `PWUsageDevOptimized` schemes pin the test host to `en`/`US` because new simulators default to `en-001`, which formats USD as "US$0.10".
+Run the native tests with `./run-tests.sh`. Tests use Swift Testing (`import Testing`). It selects an available iPhone simulator and stops the run after 10 minutes if Xcode hangs. Run the default suites with `./run-tests.sh`. Use `./run-tests.sh --quick` for an everyday sniff test that skips the slow suites in `quick-test-skips.txt`, or `./run-tests.sh --full` for an optimized build plus the opt-in year-fixture parity.
+
+CI runs the default Debug suite on the newest available iOS runtime on main. Branch runs prefer the newest available iOS 18 release and fall back to the newest runtime. Use `PWUSAGE_PREFER_MINIMUM_IOS=1 ./run-tests.sh` to reproduce that selection locally. A parallel macOS job runs PWUsageCore tests, lint, and script checks. It includes slow solar parity on main, manual runs, and PRs touching the solar paths listed in [iOS CI](../../.github/workflows/ios.yml).
+
+You can also target specific suites/tests (e.g. `./run-tests.sh AppConfigurationTests` or `./run-tests.sh AppConfigurationTests/defaultsToProductionAPIOrigin`). Use `PWUSAGE_SIMULATOR_ID=<simulator-udid> ./run-tests.sh` to choose a device or `PWUSAGE_TEST_TIMEOUT_SECONDS=<seconds> ./run-tests.sh` to adjust the deadline. CI starts the simulator after the test build when it restores DerivedData, so cold boot does not slow package resolution. Use `PWUSAGE_BOOT_AFTER_BUILD=1 ./run-tests.sh` to reproduce that order locally. With no restored cache, CI overlaps boot with compilation, the local default. Boot has its own limit (`PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS`, 15 minutes by default). Failed runs retain the result bundle and build files at the printed path. The `PWUsage` and `PWUsageDevOptimized` schemes pin the test host to `en`/`US` because new simulators default to `en-001`, which formats USD as "US$0.10".
 
 Format and lint with `./lint.sh` (or `./lint.sh --fix`). It is sandbox-safe, uses no SwiftLint baseline, and matches what CI runs. See [`AGENTS.md`](./AGENTS.md) for the Swift idioms and budgets.
 
@@ -34,7 +40,7 @@ ictool PWUsage/AppIcon.icon --export-image --output-file icon.png \
 
 [`PWUsage/Assets.xcassets/AppIcon.appiconset`](./PWUsage/Assets.xcassets/AppIcon.appiconset) holds a flat 1024 render of the light icon (`docs/grid-squirrel/assets/default.png`, alpha removed). Xcode ignores it for the primary icon, because the `.icon` supersedes it; it is the raster record of the mark.
 
-The sign-in screen's full-bleed artwork is [`BrandSky`](./PWUsage/Assets.xcassets/BrandSky.imageset): the brand kit's portrait wallpapers as vector SVGs (`horizon-wallpaper.svg` for light, `voltage-wallpaper.svg` for dark), with no baked-in text, because the screen draws its own wordmark and tagline. `AccountGateScaffold` shares the artwork, material panel and footer between account and Tesla sign-in. `SignInPresentation` holds Tesla's sign-in and reconnect copy.
+On iPad, email sign-in, email confirmation and the passkey offer use the standalone [BrandMark](./PWUsage/Assets.xcassets/BrandMark.imageset) illustrations from the brand kit above or beside the form. Other sign-in layouts use [`BrandSky`](./PWUsage/Assets.xcassets/BrandSky.imageset): the brand kit's portrait wallpapers as vector SVGs (`horizon-wallpaper.svg` for light, `voltage-wallpaper.svg` for dark), with no baked-in text, because the screen draws its own wordmark and tagline. `AccountGateScaffold` shares the artwork, material panel and footer between account and Tesla sign-in. `SignInPresentation` holds Tesla's sign-in and reconnect copy.
 
 To build for a device from the command line:
 
@@ -76,7 +82,7 @@ The tag must match `MARKETING_VERSION` in `project.yml`. The workflow runs nativ
 
 The lane queries TestFlight for the latest build of the marketing version and uses the larger of the checked-in build number or that number plus one. It applies this only to the archive, keeping `project.yml` as the version source. The About page shows the marketing version with that build number appended (`1.0.0.14` for TestFlight's `1.0.0 (14)`); App Store Connect allows at most three integers in `CFBundleShortVersionString`, so the four-part form is composed for display (`AppVersion`) rather than stored. Avoid simultaneous local and CI releases; the workflow serializes its own uploads. After archive/export, it regenerates the development project to restore automatic signing.
 
-Uploads use the **Release production API**, `https://gridsquirrel.app`, and skip beta submission and processing waits. Assign processed builds to internal testers in App Store Connect. External testing requires Apple's beta review and completed test information. Uploading does not publish to the App Store or automatically distribute to external groups. See the [Fastlane TestFlight guide](https://docs.fastlane.tools/getting-started/ios/beta-deployment/).
+Uploads use the [Release production API](#api-origin) and skip beta submission and processing waits. Assign processed builds to internal testers in App Store Connect. External testing requires Apple's beta review and completed test information. Uploading does not publish to the App Store or automatically distribute to external groups. See the [Fastlane TestFlight guide](https://docs.fastlane.tools/getting-started/ios/beta-deployment/).
 
 To hand a CI build to testers, write the What to Test notes to a text file and run `./release-beta.sh NOTES_FILE [RUN_ID] [GROUP]` right after starting the workflow. It waits for the run (default: the latest one) to pass and the build to finish processing, sets the en-US notes, and submits the build to the group (default: Beta, which goes through Apple's beta review). It needs `gh` and `asc` signed in, and it never picks a build uploaded before the run started.
 
@@ -100,11 +106,25 @@ Replaces the screenshots on the App Store version being prepared with those file
 - Verify the 1024 marketing icon has no alpha channel. Xcode generates it from `PWUsage/AppIcon.icon` at archive time, so inspect the uploaded build rather than a hand-made PNG. The app includes `PrivacyInfo.xcprivacy` for its app-private UserDefaults usage, using Apple's approved `CA92.1` reason, and declares account email, user identifiers and other service data used for app functionality.
 - Confirm production contains the mobile sign-in migration and routes described below. On a real device, verify sign-in, session renewal, sign-out, dashboard, and the optional forecast flow. Check Battery Hold only with an intentional, confirmed device command.
 - Complete App Store Connect's app privacy answers for the service's actual data collection, review the public privacy policy, and supply beta review contact details and a usable review account or review instructions.
-- Before a public App Store submission, assess and implement Apple's in-app account-deletion requirement for the Tesla-linked service account. The support page's deletion-request instructions do not replace an in-app deletion flow.
+- For both sign-in flows, Settings → Account → Sign Out ends the session on this device. Before submission, verify Delete account under Settings → Account → Danger Zone and on the email confirmation, Tesla connection and no-home screens. Cancel keeps you in the app. Continue in browser opens the configured server’s deletion page. Check the browser account before confirming. On return the app checks its own session. Offline devices may show saved data until they reconnect or the user signs out.
 
 ## API origin
 
-Release builds use `https://gridsquirrel.app` (Prod). Debug builds use `PWUSAGE_DEBUG_API_ORIGIN` in `project.yml`, which defaults to `https://beta.gridsquirrel.app` (Beta, backed by the Dev database, the host that has the accounts sign-in); set it to `https://gridsquirrel.app` (Prod) when a Debug build must talk to production, then run `./generate.sh`. A Debug build signed in to Prod is a real production client, with real Tesla tokens. `AppConfiguration` accepts an injected origin for tests and local development; Release requires HTTPS. To override a Debug build for a local server, set `PWUSAGE_API_ORIGIN` in the Xcode build environment or scheme. Do not commit credentials.
+Release defaults to `https://gridsquirrel.app`. Both app and widget inherit
+`PWUSAGE_RELEASE_API_ORIGIN` from the project settings in `project.yml`. Run
+`ruby release-origin.rb` to check the specification and `ruby release-origin-test.rb`
+for offline regression tests. The archive lane checks the specification before signing
+and both archived Info.plists before upload.
+
+Before shipping this change, verify both production hosts, legacy API and callback
+routing, Apple association, sign-in and rollback. Release still accepts
+`https://pwusage.fm.rodeo` for builds that explicitly select the legacy origin.
+Verify a clean install, an upgrade, widget refresh and physical-device passkeys.
+Keep both hosts serving installed clients through rollback. Reverting the setting
+only changes future builds. Keep the minimum version unchanged until a tested
+replacement is available.
+
+Debug builds use `PWUSAGE_DEBUG_API_ORIGIN` in `project.yml`, which defaults to `https://beta.gridsquirrel.app` (Beta, backed by the Dev database, the host that has the accounts sign-in); set it to `https://pwusage.fm.rodeo` (Prod) when a Debug build must talk to production, then run `./generate.sh`. A Debug build signed in to Prod is a real production client, with real Tesla tokens. `AppConfiguration` accepts an injected origin for tests and local development; Release requires HTTPS. To override a Debug build for a local server, set `PWUSAGE_API_ORIGIN` in the Xcode build environment or scheme. Do not commit credentials.
 
 When checking a server-side problem by hand, match the host to the build. Check `PWUSAGE_DEBUG_API_ORIGIN` before assuming which host a Debug build talks to: a `curl` against one host says nothing about what a build pointed at the other sees. Note that a `401` means the route exists but rejected the unauthenticated request, while a `404` means the route is not deployed at that host. The two are easy to conflate when only one host is checked.
 
@@ -137,11 +157,17 @@ after a user asks for it. Demo analysis continues to use bundled fixtures.
 
 ## First-release behavior
 
+- Smart Shift car pages show seven end-of-day battery estimates when a current charging plan supplies daily driving totals. The chart combines household driving with each planned home charge and its target. A charging stop away from home is flagged separately and contributes no assumed energy or cost. Personal trips stay on the map. EV Calendars shows only personal calendars, with sync feedback directly below them. Add Calendar explains what other members can see.
 - EV charging reminders use the bundled Tap sound (`PWUsage/Resources/ChargeTap.wav`) when notification sounds are enabled.
 - The native dashboard shows live solar, home, battery, and grid power; today’s energy totals; the active tariff; and the current bill estimate.
 - Home, Bill, and Smart Shift share the bill response. Bill and Smart Shift can revalidate it on appearance after the five-minute floor.
-- The app restores a prior `site_auth` cookie by requesting `/api/sites` once at launch. It opens the secure pwusage sign-in flow only when that cookie is rejected or missing. Selected site is remembered on this device.
-- On subsequent launches, the dashboard immediately restores the last successful site, live, and bill responses from a small Codable snapshot in the iOS caches directory, then validates the session and refreshes. Saved data remains visible offline with its original timestamps and a saved-data notice. Pull to refresh retries site validation after an offline launch. Snapshots are separated by API origin and site, pruned when site access changes, and cleared on sign-out or session expiry. iOS may evict this disposable cache.
+- The app restores a prior `site_auth` cookie by requesting `/api/sites` once at launch. When the session is missing or rejected, the app offers Tesla sign-in only after the server confirms accounts are off. If the sign-in mode is unknown, Try Again repeats the launch checks. Selected site is remembered on this device.
+- While active, the app checks the Grid Squirrel home list every five minutes and before manual refreshes. A rejected home request triggers an account check. Losing a home clears saved home data and reloads the remaining homes without signing out. A rejected account session still signs out.
+- A successful sites check allows read-only offline viewing for seven days. The app restores only the same account scope and exact set of homes. The tab accessory shows the latest saved update time when available, with a footer on older systems. If verification cannot reach the server, Home shows saved readings even past its normal 15-minute refresh threshold. Missing cards offer a retry. Network loss switches the signed-in dashboard to saved readings. When connectivity returns in the foreground, the app retries verification automatically. Foregrounding or pulling to refresh also retries verification. A command requires a fresh sites check, and offline commands never queue.
+- At expiry, the app locks the shared grant and keeps saved readings hidden across launches. Retry and foreground recovery check account status and verify access to all saved homes in the same local account scope before reuse. If account status is unavailable, the saved data stays hidden. The offline retry screen also offers Sign Out to clear saved data. Sign-out, account changes, confirmed session rejection or lost home access trigger deletion. The next app execution retries incomplete cleanup before publishing another home. Widget timelines end with an empty entry at expiry. Live Activities check both the home and account scope when rendering. The OS controls when an extension renders again.
+- A successful legacy Tesla reconnect can change accounts, even when both accounts share a home. The app discards the previous local scope before saving that credential. Cancelling or failing the exchange preserves the existing scope. Account-bound reconnect tickets keep their original scope.
+- A widget denial applies to the grant that started the request, including after it locks. A newer verification has its own grant ID.
+- Device verification remains open for both sign-in modes. Use disposable accounts to check offline force-quit and relaunch, the seven-day boundary, deletion and cancellation on another device, reconnection, switching accounts with a shared home, failed cleanup and reinstall. Inspect widget timelines, pending and delivered notifications, Live Activity dismissal, push deregistration and legacy device or cloud copies separately.
 - One app-owned coordinator checks visible live power every minute and normally requests the energy summary and bill every 30 minutes in the foreground. When energy is missing or over an hour old on return, the summary can revalidate after five minutes. Pulling to refresh bypasses these app cadences. The coordinator stops polling in the background and when the session ends.
 - On a mobile summary request, missing energy or a sample over 30 minutes old can trigger a server import, with a five-minute automatic interval. A pull asks for an immediate history check subject to the server's import policy. A busy import can produce up to three read-only follow-ups over about 10 seconds while the same site remains in the foreground, and a summary still pending after that is rechecked on the five-minute interval. The per-site lease protects concurrent writes and the summary reports the outcome separately from live power.
 - The app can revalidate a saved summary or bill with its server revision. A matching revision avoids loading history detail again. Source timestamps stay attached to the saved readings, and tariff changes and cycle boundaries invalidate reuse.
@@ -183,12 +209,13 @@ The tariff sheet reads saved seasons, periods, rates, and current activity with 
 The battery button beside the Load Timing gear opens a native sheet using the
 existing `GET` and `POST /api/site/[id]/battery-hold` endpoint and authenticated
 cookie transport. Hold status refreshes once per minute while Load Timing or the
-sheet is visible, and on foregrounding. GET reads saved state and does not call
-Tesla. Only explicit hold/stop commands invoke Tesla controls. The toolbar uses
+sheet is visible, and on foregrounding. This status GET only reads saved state.
+Only explicit hold/stop commands invoke Tesla controls. The toolbar uses
 an unaccented battery glyph while idle, and an accented battery with the
 confirmed hold reserve while active (not live battery charge). The accessibility label identifies the
 Battery Hold controls and their state; failed or stale refreshes disable controls
-until status is confirmed again. An active hold can be restored even when charge
+until status is confirmed again. A temporary pause on new starts preserves the
+last confirmed status and explains when to try again. An active hold can be restored even when charge
 or tariff data is unavailable. Reconnecting uses the app's existing Tesla login
 flow to grant Energy Product Commands permission.
 
@@ -209,6 +236,20 @@ The permanent refresh button has been removed. Missing charge data is refreshed
 on sheet entry before starting a hold. Try Again appears when charge or hold
 status needs recovery; pull-to-refresh remains available. Stopping a hold does
 not require charge data and explicitly confirms resetting the original reserve.
+
+The Duration menu offers automatic detection, quick timers and all 1–24 hour durations without resizing the sheet.
+Setup and active Battery Saver share the charge, history, reserve marker and primary button layout.
+Setup marks the proposed reserve. While active, the marker uses the confirmed target and the
+original reserve remains visible even without charge data. The active reserve moves to the top. The toolbar info button
+opens monitoring and Live Activity details separately from the turn-off control. Turning off still requires confirmation.
+A high-usage hint compares live home power (at most five minutes old) with the quietest decile
+of completed five-minute readings from the last two hours of today. It requires at least three
+readings and a rise of 1 kW. It does not identify appliances or control the Powerwall.
+Setup uses Home’s battery charge sparkline when history and space permit. The charge reading time
+appears after five minutes. While idle setup is visible and active, the sheet reads the member’s
+reserve from `GET /api/site/[id]/battery-hold/reserve` on entry, on pull-to-refresh and every 90 seconds.
+The last reading is marked stale after two minutes or a failed refresh and stays local to the sheet.
+The server recalculates the target from live charge and saves the original reserve at start.
 
 Starting a hold validates Tesla's current backup reserve before sending any
 command. During the first minute after stopping a prior hold, a reading

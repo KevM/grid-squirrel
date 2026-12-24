@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { queryMock } = vi.hoisted(() => ({
+const { queryMock, connect } = vi.hoisted(() => ({
+    connect: vi.fn(),
     queryMock: vi.fn()
 }));
 
 vi.mock('./db', () => ({
     pool: {
+        connect,
         query: queryMock
     }
 }));
@@ -15,6 +17,12 @@ import { TrmnlInstallationRepo } from './trmnl-installation-repo';
 describe('TrmnlInstallationRepo', () => {
     beforeEach(() => {
         queryMock.mockReset();
+        connect.mockReset();
+        connect.mockResolvedValue({
+            query: async (sql: string, params: unknown[]) =>
+                sql.includes('RETURNING id') ? queryMock(sql, params) : { rows: [] },
+            release: vi.fn(),
+        });
         process.env.TOKEN_ENCRYPTION_KEYS = `test:${Buffer.alloc(32, 1).toString('base64')}`;
         process.env.TOKEN_FINGERPRINT_KEY = Buffer.alloc(32, 2).toString('base64');
     });
@@ -52,21 +60,16 @@ describe('TrmnlInstallationRepo', () => {
         expect(params).toEqual(['site-abc']);
     });
 
-    it('findPendingByPluginId queries correct criteria and enforces verified flag when requested', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [] });
+    it('requires a single verified pending row even when the other match is unverified', async () => {
         const repo = new TrmnlInstallationRepo();
-        await repo.findPendingByPluginId(999);
-        expect(queryMock).toHaveBeenCalledWith(
-            expect.stringContaining('plugin_setting_id = $1 AND uuid IS NULL'),
-            [999]
-        );
-
-        queryMock.mockResolvedValueOnce({ rows: [] });
-        await repo.findPendingByPluginId(999, { requireVerified: true });
-        expect(queryMock).toHaveBeenLastCalledWith(
-            expect.stringContaining('plugin_setting_id = $1 AND uuid IS NULL AND plugin_setting_id_verified = true'),
-            [999]
-        );
+        const verified = { id: 1, plugin_setting_id_verified: true };
+        const legacy = { id: 2, plugin_setting_id_verified: false };
+        queryMock.mockResolvedValueOnce({ rows: [legacy] })
+            .mockResolvedValueOnce({ rows: [verified, legacy] })
+            .mockResolvedValueOnce({ rows: [verified] });
+        expect(await repo.findPendingByPluginId(999)).toBeUndefined();
+        expect(await repo.findPendingByPluginId(999)).toBe('ambiguous');
+        expect(await repo.findPendingByPluginId(999)).toEqual(verified);
     });
 
     it('findLatestLoosePending queries correctly', async () => {
@@ -99,20 +102,10 @@ describe('TrmnlInstallationRepo', () => {
     it('upsertSettings saves settings payload', async () => {
         queryMock.mockResolvedValueOnce({ rows: [{ id: 12 }] });
         const repo = new TrmnlInstallationRepo();
-        await repo.upsertSettings('uuid-1', 'site-1', { a: 1 }, 777);
+        await repo.upsertSettings('uuid-1', 'site-1', { a: 1 }, 'installer');
         expect(queryMock).toHaveBeenCalledWith(
-            expect.stringContaining('INSERT INTO "TrmnlInstallation" (uuid, site_id, json, plugin_setting_id)'),
-            ['uuid-1', 'site-1', { a: 1 }, 777]
-        );
-    });
-
-    it('updatePluginId updates plugin mapping', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new TrmnlInstallationRepo();
-        await repo.updatePluginId('uuid-1', 123);
-        expect(queryMock).toHaveBeenCalledWith(
-            expect.stringContaining('UPDATE "TrmnlInstallation" SET plugin_setting_id = $1 WHERE uuid = $2'),
-            [123, 'uuid-1']
+            expect.stringContaining('WHERE uuid = $1 AND installed_by_user_id = $4'),
+            ['uuid-1', 'site-1', { a: 1 }, 'installer']
         );
     });
 
@@ -151,22 +144,19 @@ describe('TrmnlInstallationRepo', () => {
         );
     });
 
-    it('claimPendingById links pending device atomically when uuid is null', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [{ id: 5 }] });
+    it('discards the connection after rollback failure and preserves the claim error', async () => {
+        const failure = new Error('claim failed');
+        const client = {
+            query: vi.fn().mockResolvedValueOnce({}).mockResolvedValueOnce({})
+                .mockRejectedValueOnce(failure).mockRejectedValueOnce(new Error('rollback failed')),
+            release: vi.fn(),
+        };
+        connect.mockResolvedValueOnce(client);
         const repo = new TrmnlInstallationRepo();
-        const claimed = await repo.claimPendingById(5, 'uuid-abc', 99, { data: 1 });
-        expect(claimed).toBe(true);
-        expect(queryMock).toHaveBeenCalledWith(
-            expect.stringMatching(/UPDATE "TrmnlInstallation"\s+SET uuid = \$1, plugin_setting_id = \$2, json = \$3\s+WHERE id = \$4\s+AND uuid IS NULL\s+AND \(plugin_setting_id IS NULL OR plugin_setting_id = \$2\)\s+RETURNING id/),
-            ['uuid-abc', 99, { data: 1 }, 5]
-        );
-    });
-
-    it('claimPendingById returns false when already claimed or plugin_setting_id conflicts', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new TrmnlInstallationRepo();
-        const claimed = await repo.claimPendingById(5, 'uuid-other', 99, { data: 1 });
-        expect(claimed).toBe(false);
+        await expect(repo.claimPendingById(5, 'device', 99, {})).rejects.toBe(failure);
+        expect(client.query).toHaveBeenNthCalledWith(1, 'BEGIN ISOLATION LEVEL READ COMMITTED');
+        expect(client.query).toHaveBeenLastCalledWith('ROLLBACK');
+        expect(client.release).toHaveBeenCalledWith(true);
     });
 
     it('create with allowedExistingSiteIds enforces site_id ownership in ON CONFLICT WHERE and returns null when rejected', async () => {
@@ -182,38 +172,39 @@ describe('TrmnlInstallationRepo', () => {
         );
     });
 
-    it('claimPending updates pending by plugin id', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new TrmnlInstallationRepo();
-        await repo.claimPending(88, 'uuid-x', { val: 2 });
-        expect(queryMock).toHaveBeenCalledWith(
-            expect.stringMatching(/UPDATE "TrmnlInstallation"\s+SET uuid = \$1, json = \$2\s+WHERE plugin_setting_id = \$3 AND uuid IS NULL/),
-            ['uuid-x', { val: 2 }, 88]
+    it('guards deletion against replacement after authentication', async () => {
+        queryMock.mockResolvedValueOnce({ rows: [{ id: 9, access_token: 'old' }] })
+            .mockResolvedValueOnce({ rowCount: 0 });
+        expect(await new TrmnlInstallationRepo().deleteIfTokenMatches('display', 'old')).toBe(false);
+        expect(queryMock).toHaveBeenLastCalledWith(
+            expect.stringContaining('WHERE id = $1 AND uuid = $2 AND access_token = $3'), [9, 'display', 'old']
         );
     });
 
-    it('delete removes installation', async () => {
-        queryMock.mockResolvedValueOnce({ rows: [] });
-        const repo = new TrmnlInstallationRepo();
-        await repo.delete('uuid-99');
-        expect(queryMock).toHaveBeenCalledWith(
-            expect.stringContaining('DELETE FROM "TrmnlInstallation" WHERE uuid = $1'),
-            ['uuid-99']
-        );
-    });
 });
 
 describe('TrmnlInstallationRepo.findByUuidWithSite', () => {
     beforeEach(() => {
         queryMock.mockReset();
+        connect.mockReset();
         process.env.TOKEN_ENCRYPTION_KEYS = `test:${Buffer.alloc(32, 1).toString('base64')}`;
         process.env.TOKEN_FINGERPRINT_KEY = Buffer.alloc(32, 2).toString('base64');
     });
 
+    it.each(['wrong', 'signed.management.jwt', 'enc:v1:missing:invalid:invalid'])(
+        'does not load home data or delete a display on credential mismatch (%s)', async stored => {
+            queryMock.mockResolvedValue({ rows: [{ id: 1, site_id: 'home', access_token: stored }] });
+            const repo = new TrmnlInstallationRepo();
+            expect(await repo.findByUuidWithSite('display', { includeTokens: true, deviceToken: 'other' })).toBeUndefined();
+            expect(await repo.deleteIfTokenMatches('display', 'other')).toBe(false);
+            expect(queryMock).toHaveBeenCalledTimes(2);
+        },
+    );
+
     it('returns installation + site when both exist', async () => {
         // First query: findByUuid
         queryMock.mockResolvedValueOnce({
-            rows: [{ id: 1, uuid: 'u-1', site_id: 'site-1', plugin_setting_id: null, created_at: new Date(), json: {}, access_token: null, refresh_token: null }]
+            rows: [{ id: 1, uuid: 'u-1', site_id: 'site-1', plugin_setting_id: null, created_at: new Date(), json: {}, access_token: 'device-token' }]
         });
         // Second/third queries: SiteRepo.getSite -> loadSitesFromDB
         // (site scalars query, then the tariff tree query)
@@ -228,8 +219,9 @@ describe('TrmnlInstallationRepo.findByUuidWithSite', () => {
         queryMock.mockResolvedValueOnce({ rows: [] });
 
         const repo = new TrmnlInstallationRepo();
-        const result = await repo.findByUuidWithSite('u-1', { includeTokens: true });
+        const result = await repo.findByUuidWithSite('u-1', { includeTokens: true, deviceToken: 'device-token' });
         expect(result?.installation.uuid).toBe('u-1');
+        expect(result?.installation).not.toHaveProperty('access_token');
         expect(result?.site.id).toBe('site-1');
         expect(result?.site.access_token).toBe('a');
     });

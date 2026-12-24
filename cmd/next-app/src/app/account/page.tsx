@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { Metadata } from 'next';
 import { cookies, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
@@ -7,9 +8,10 @@ import { LEGACY_TESLA_APP, parseTeslaAppId } from '@/lib/tesla-apps';
 import { teslaRevokeConsentUrl } from '@/lib/tesla-revoke-url';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
+import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { readConnectNotice } from '@/lib/accounts/connect-notice-cookie';
+import { readConnectNotice, type ConnectNotice } from '@/lib/accounts/connect-notice-cookie';
 import { connectRefusalMessage } from '@/lib/accounts/provider-connect';
 import { listPasskeySummaries } from '@/lib/accounts/passkey-repo';
 import { passkeysAvailableForHost } from '@/lib/accounts/webauthn-config';
@@ -28,7 +30,7 @@ export const metadata: Metadata = {
     robots: { index: false, follow: false },
 };
 
-export default observePage('/account', async function AccountPage({ searchParams }: { searchParams?: Promise<{ callback?: string }> } = {}) {
+export default observePage('/account', async function AccountPage({ searchParams }: { searchParams?: Promise<{ callback?: string }> }) {
     if (!accountsSignInEnabled()) notFound();
 
     // A session is enough here: an account with no Tesla connection can still manage how it signs in.
@@ -68,27 +70,44 @@ export default observePage('/account', async function AccountPage({ searchParams
         }))
         : null;
 
-    const notice = readConnectNotice(await cookies());
-    const noticeMessage = !notice ? null
-        : notice.reason === 'identity_conflict'
-            ? "We couldn't connect this Tesla account. Contact support for help."
-        : notice.reason === 'no_energy_products'
-            ? 'Tesla sign-in succeeded, but this account has no Powerwall or other Tesla Energy site yet. We have not saved anything about this account.'
-            : connectRefusalMessage({ kind: 'refuse', reason: notice.reason, maskedEmail: notice.maskedEmail });
+    const feedback = connectionFeedback(readConnectNotice(await cookies()));
 
     return (
         <PageShell maxWidth="md">
-            <PageHeader title="Account" density="compact" className="mb-6" />
+            <PageHeader
+                title="Account"
+                density="compact"
+                className="mb-6"
+                actions={isAdmin && (
+                    <Link tabIndex={0} href="/admin" prefetch={false}>
+                        <Button renderAs="span" size="sm">Admin dashboard</Button>
+                    </Link>
+                )}
+            />
 
             <TeslaConnectionSection
                 connection={connection}
-                noticeMessage={noticeMessage}
+                {...feedback}
                 disconnected={disconnected}
                 revokeUrl={connection.state === 'connected' || disconnected ? teslaRevokeConsentUrl(app, '/account') : null}
             />
-            <AccountDetailsSection user={user} isAdmin={isAdmin} callback={callback} />
+            <AccountDetailsSection user={user} callback={callback} />
             <SecuritySection passkeys={passkeys} />
             <DangerZoneSection />
         </PageShell>
     );
 });
+
+function connectionFeedback(notice: ConnectNotice | null) {
+    if (!notice) return {};
+    switch (notice.reason) {
+        case 'connected':
+        case 'connected_no_products':
+        case 'no_energy_products':
+            return { result: notice.reason };
+        case 'identity_conflict':
+            return { noticeMessage: "We couldn't connect this Tesla account. Contact support for help." };
+        default:
+            return { noticeMessage: connectRefusalMessage({ kind: 'refuse', reason: notice.reason, maskedEmail: notice.maskedEmail }) };
+    }
+}

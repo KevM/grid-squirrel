@@ -5,6 +5,7 @@ enum ConnectRefusal: String, Equatable {
     case signedInAccountNotEmpty = "signed_in_account_not_empty"
     case resolvedAccountInactive = "resolved_account_inactive"
     case noEnergyProducts = "no_energy_products"
+    case archivePending = "archive_pending"
     case identityConflict = "identity_conflict"
 
     /// Mirrors the web's connect notice (`provider-connect.ts`, `account/page.tsx`); the `identityConflict` and
@@ -22,6 +23,8 @@ enum ConnectRefusal: String, Equatable {
         case .noEnergyProducts:
             "Tesla sign-in succeeded, but this account has no Powerwall or other Tesla Energy site yet. "
                 + "We have not saved anything about this account."
+        case .archivePending:
+            "We’re deleting this home’s old energy history. Try connecting again later."
         case .identityConflict:
             "We couldn't connect this Tesla account. Contact support for help."
         }

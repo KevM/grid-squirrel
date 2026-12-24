@@ -1,3 +1,4 @@
+import { authorizeCron } from '@/lib/cron-auth';
 import { flushLogEvents, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -18,10 +19,8 @@ const HARD_DEADLINE_MS = 50_000;
 const BUDGET_MS = 40_000;
 
 async function handleGET(request: NextRequest) {
-  const cronSecret = process.env.CRON_SECRET;
-  if (!cronSecret || request.headers.get('authorization') !== `Bearer ${cronSecret}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const unauthorized = authorizeCron(request);
+  if (unauthorized) return unauthorized;
   try {
     const objects = historyArchiveEnabled() ? objectStoreFromEnv() : null;
     if (!objects) return NextResponse.json({ success: true, stopped: 'disabled' });

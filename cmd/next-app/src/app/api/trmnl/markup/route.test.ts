@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CHARGING_ICON, DISCHARGING_ICON } from '@/lib/trmnl/icons';
+
 const mocks = vi.hoisted(() => {
     return {
         logEvent: vi.fn(),
         toDataURL: vi.fn<(payload: string, options?: unknown) => Promise<string>>(async () => 'data:image/png;base64,QR'),
         verifySiteAccess: vi.fn(),
+        updateCarouselIndex: vi.fn(),
         findByUuidWithSite: vi.fn(),
         getSite: vi.fn(),
         repairConnection: vi.fn(),
@@ -22,6 +25,7 @@ const mocks = vi.hoisted(() => {
     };
 });
 
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('next/server', async (importOriginal) => {
     const actual = await importOriginal<typeof import('next/server')>();
     return {
@@ -46,7 +50,7 @@ vi.mock('@/lib/auth-checks', () => ({
 vi.mock('@/lib/trmnl-installation-repo', () => ({
     TrmnlInstallationRepo: class {
         findByUuidWithSite = mocks.findByUuidWithSite;
-        updateCarouselIndex = vi.fn();
+        updateCarouselIndex = mocks.updateCarouselIndex;
     }
 }));
 
@@ -116,6 +120,56 @@ describe('/api/trmnl/markup', () => {
         expect(response.headers.get('X-SOC-Age-Minutes')).toMatch(/^stale:/);
     });
 
+    it.each([
+        [-500, CHARGING_ICON],
+        [500, DISCHARGING_ICON],
+    ] as const)('only shows battery direction for fresh power (%i W)', async (battery_power, icon) => {
+        const url = new URL('https://pwusage.test/api/trmnl/markup?site_id=site-1');
+        url.searchParams.set('component_config', JSON.stringify({ showEnergyChart: false, showBatterySoc: false }));
+        for (const offset of [-3600000, undefined, 3600000, -1000]) {
+            const timestamp = offset === undefined ? undefined : new Date(Date.now() + offset).toISOString();
+            mocks.getSite.mockResolvedValue({
+                id: 'site-1', name: 'Home', timezone: 'UTC', tariffs: [],
+                last_live_refresh_at: Date.now(), live_status_cache: { percentage_charged: 87, battery_power, timestamp },
+            });
+            const body = await (await GET(new Request(url))).json();
+            for (const pane of [body.markup_half_horizontal, body.markup_half_vertical, body.markup_quadrant]) {
+                expect(pane).not.toContain('data-chart=');
+                expect(pane.includes(icon)).toBe(offset === -1000);
+            }
+        }
+    });
+
+    it.each([
+        ['latest', -500], ['latest', 500],
+        ['series', -500], ['series', 500],
+    ] as const)('shows fresh %s charge without stale power direction (%i W)', async (source, battery_power) => {
+        const now = Date.now();
+        const timestamp = new Date(now - 5 * 60_000);
+        mocks.getSite.mockResolvedValue({
+            id: 'site-1', name: 'Home', timezone: 'UTC', tariffs: [],
+            last_live_refresh_at: now,
+            live_status_cache: { percentage_charged: 87, battery_power, timestamp: new Date(now - 3600000).toISOString() },
+        });
+        if (source === 'latest') {
+            mocks.getLatestEnergyData.mockResolvedValue({ timestamp, batterySoc: 64 });
+        } else {
+            mocks.getRawEnergyData.mockResolvedValue([{
+                timestamp, battery_soc: 64, load_power: 100, grid_power: 100, solar_power: 0, battery_power: 0,
+            }]);
+        }
+        const url = new URL('https://pwusage.test/api/trmnl/markup?site_id=site-1');
+        url.searchParams.set('component_config', JSON.stringify({ showEnergyChart: false, showBatterySoc: false }));
+        const response = await GET(new Request(url));
+        expect(response.headers.get('X-SOC-Age-Minutes')).toMatch(/^stale:/);
+        const body = await response.json();
+        for (const pane of [body.markup, body.markup_half_horizontal, body.markup_half_vertical, body.markup_quadrant]) {
+            expect(pane.replace(/<[^>]+>/g, '').replace(/\s/g, '')).toContain('64%');
+            expect(pane).not.toContain(CHARGING_ICON);
+            expect(pane).not.toContain(DISCHARGING_ICON);
+        }
+    });
+
     it('returns DB markup on a cache miss without awaiting Tesla', async () => {
         mocks.getSite.mockResolvedValue({ id: 'site-1', name: 'Home', timezone: 'UTC', tariffs: [], refresh_token: 'r' });
         mocks.refreshLive.mockImplementation(() => new Promise(() => {}));
@@ -175,6 +229,10 @@ describe('/api/trmnl/markup', () => {
             expect(body.markup).toContain('>6pm</text>');
             expect(body.markup).toContain('>5</text>'); // Today's peak sets the scale, not tomorrow's.
             expect(body.markup).toContain('Forecast by Open-Meteo.');
+            for (const pane of [body.markup_half_horizontal, body.markup_half_vertical, body.markup_quadrant]) {
+                expect(pane).not.toContain('data-series="solar-forecast"');
+                expect(pane).not.toContain('Forecast by Open-Meteo.');
+            }
             if (mode === 'site preview') expect(body.document).toContain(body.markup);
         } finally {
             vi.useRealTimers();
@@ -191,15 +249,24 @@ describe('/api/trmnl/markup', () => {
 
     it('still returns the measured chart when the forecast lookup fails', async () => {
         mocks.getSolarForecast.mockRejectedValueOnce(new Error('Cache read failed'));
+        const now = Date.now();
         mocks.getRawEnergyData.mockResolvedValueOnce([60, 55].map((minutesAgo) => ({
-            timestamp: new Date(Date.now() - minutesAgo * 60_000),
+            timestamp: new Date(now - minutesAgo * 60_000),
             load_power: 100,
             solar_power: 100,
             battery_power: 0,
+            battery_soc: minutesAgo,
         })));
         const response = await GET(new Request('http://localhost/api/trmnl/markup?site_id=site-1'));
         expect(response.status).toBe(200);
-        const { markup } = await response.json();
+        const { markup, markup_half_horizontal, markup_half_vertical, markup_quadrant } = await response.json();
+        for (const pane of [markup_half_horizontal, markup_half_vertical, markup_quadrant]) {
+            expect(pane).toContain('data-chart="energy"');
+            expect(pane).toContain('data-chart="battery"');
+            const [energy, battery] = pane.split('data-chart="battery"');
+            expect(energy).toContain('<path d="M');
+            expect(battery).toContain('<path d="M');
+        }
         expect(markup).toContain('>Solar</span>');
         expect(markup).not.toContain('data-series="solar-forecast"');
     });
@@ -209,6 +276,9 @@ describe('/api/trmnl/markup', () => {
         const response = await GET(new Request('http://localhost/api/trmnl/markup?site_id=site-1'));
         const body = await response.json();
         expect(response.status).toBe(200);
+        expect(body.markup_half_vertical).toContain('class="view view--half_vertical"');
+        expect(body.markup_half_horizontal).toContain('class="view view--half_horizontal"');
+        expect(body.markup_quadrant).toContain('class="view view--quadrant"');
         for (const markup of Object.values(body)) expect(markup).toContain('Reconnect Tesla to update your data.');
         expect(mocks.refreshLive).not.toHaveBeenCalled();
         expect(mocks.after).not.toHaveBeenCalled();
@@ -252,18 +322,13 @@ describe('/api/trmnl/markup', () => {
         vi.useRealTimers();
     });
 
-    // Session revocation (sign-out-everywhere) must not affect TRMNL device
-    // polling: devices authenticate with installation bearer tokens, never
-    // site_auth. This test forces the human authz check to fail and still
-    // expects the device path to render.
-    it('renders device (uuid) polls authenticated by installation bearer token without consulting session auth', async () => {
-        mocks.verifySiteAccess.mockResolvedValue(false); // revoked human session
+    function devicePoll(json: unknown) {
         mocks.findByUuidWithSite.mockResolvedValue({
             installation: {
                 id: 'inst-1',
                 uuid: 'device-uuid-1',
                 access_token: 'device-token',
-                json: null,
+                json,
             },
             site: {
                 id: 'site-1',
@@ -274,10 +339,18 @@ describe('/api/trmnl/markup', () => {
             },
         });
 
-        const response = await GET(new Request('http://localhost/api/trmnl/markup?uuid=device-uuid-1', {
+        return GET(new Request('http://localhost/api/trmnl/markup?uuid=device-uuid-1', {
             headers: { Authorization: 'Bearer device-token' },
         }));
+    }
 
+    // Session revocation (sign-out-everywhere) must not affect TRMNL device
+    // polling: devices authenticate with installation bearer tokens, never
+    // site_auth. This test forces the human authz check to fail and still
+    // expects the device path to render.
+    it('renders device (uuid) polls authenticated by installation bearer token without consulting session auth', async () => {
+        mocks.verifySiteAccess.mockResolvedValue(false); // revoked human session
+        const response = await devicePoll(null);
         expect(response.status).toBe(200);
         const body = await response.json();
         expect(body.markup).toContain('Oakridge');
@@ -286,30 +359,44 @@ describe('/api/trmnl/markup', () => {
         expect(mocks.verifySiteAccess).not.toHaveBeenCalled();
     });
 
-    it('rejects a device poll whose bearer token does not match the installation', async () => {
-        mocks.verifySiteAccess.mockResolvedValue(false);
-        mocks.findByUuidWithSite.mockResolvedValue({
-            installation: {
-                id: 'inst-1',
-                uuid: 'device-uuid-1',
-                access_token: 'device-token',
-                json: null,
-            },
-            site: {
-                id: 'site-1',
-                name: 'Oakridge',
-                timezone: 'America/Chicago',
-                tariffs: [],
-                billing_start_day: 1,
-            },
-        });
+    it('logs a fixed carousel failure without installation or database details', async () => {
+        const response = await devicePoll({ component_screens: [{ id: 'first' }, { id: 'second' }] });
+        expect(response.status).toBe(200);
+        mocks.updateCarouselIndex.mockRejectedValueOnce(new Error('private-fixture'));
+        await mocks.after.mock.calls[0][0]();
+        expect(mocks.updateCarouselIndex.mock.calls.length).toBe(1);
+        expect(mocks.logEvent.mock.calls.some(args => args[1] === 'trmnl.markup.carousel-failed'
+            && JSON.stringify(args[2]) === JSON.stringify({ errorName: 'Error' }))).toBe(true);
+    });
 
-        const response = await GET(new Request('http://localhost/api/trmnl/markup?uuid=device-uuid-1', {
-            headers: { Authorization: 'Bearer wrong-token' },
-        }));
+    it('handles rejected setup QR generation without exposing the exception', async () => {
+        mocks.toDataURL.mockRejectedValueOnce(new Error('private-fixture'));
+        const res = await GET(new Request('http://localhost/api/trmnl/markup?uuid=fixture'));
+        expect(res.status).toBe(500);
+        expect((await res.json()).error === 'Unable to render TRMNL.').toBe(true);
+        expect(mocks.logEvent.mock.calls.some(args => args[1] === 'trmnl.markup.failed'
+            && JSON.stringify(args[2]) === JSON.stringify({ errorName: 'Error' }))).toBe(true);
+    });
 
-        const body = await response.json();
-        expect(body.markup).toContain('Plugin Auth Failed');
+    it('keeps lookup failures out of markup responses and logs', async () => {
+        mocks.findByUuidWithSite.mockRejectedValueOnce(new Error('private-fixture'));
+        const res = await GET(new Request('http://localhost/api/trmnl/markup?uuid=fixture', { headers: { Authorization: 'Bearer fixture' } }));
+        expect(res.status).toBe(500);
+        expect((await res.text()).includes('private-fixture')).toBe(false);
+        expect(mocks.logEvent.mock.calls.some(args => args[1] === 'trmnl.markup.failed'
+            && JSON.stringify(args[2]) === JSON.stringify({ errorName: 'Error' }))).toBe(true);
+    });
+
+    it('uses the same recovery screen for missing and rejected credentials', async () => {
+        const url = 'https://example.test/api/trmnl/markup?uuid=display';
+        const missing = await GET(new Request(url));
+        expect(mocks.findByUuidWithSite).not.toHaveBeenCalled();
+        mocks.findByUuidWithSite.mockResolvedValueOnce(undefined);
+        const denied = await GET(new Request(url, { headers: { Authorization: 'Bearer wrong' } }));
+        expect(mocks.findByUuidWithSite).toHaveBeenCalledWith('display', { includeTokens: true, deviceToken: 'wrong' });
+        expect(denied.status).toBe(missing.status);
+        expect(await denied.json()).toEqual(await missing.json());
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'trmnl.markup.unauthorized');
         expect(mocks.verifySiteAccess).not.toHaveBeenCalled();
     });
 
@@ -338,6 +425,13 @@ describe('/api/trmnl/markup', () => {
             const body = await response.json();
 
             expect(response.status).toBe(200);
+            expect(body.markup_half_vertical).toContain('class="view view--half_vertical"');
+            expect(body.markup_half_horizontal).toContain('class="view view--half_horizontal"');
+            expect(body.markup_quadrant).toContain('class="view view--quadrant"');
+            expect(body.markup).toContain('layout--col');
+            expect(body.markup_half_vertical).toContain('layout--col');
+            expect(body.markup_half_horizontal).toContain('layout--row');
+            expect(body.markup_quadrant).toContain('layout--row');
             expect(body.markup).toContain('<span class="title title--small">Confirm your email</span>');
             expect(body.markup).toContain('<span class="label">Scan to confirm</span>');
             expect(body.markup).not.toContain('Oakridge');
@@ -372,15 +466,11 @@ describe('/api/trmnl/markup', () => {
         });
 
         it('refuses a bad bearer before checking the email pause', async () => {
-            mocks.findByUuidWithSite.mockResolvedValue({
-                installation: { id: 7, uuid: 'device-uuid-1', access_token: 'device-token', json: null },
-                site: { id: 'site-1', name: 'Oakridge', timezone: 'America/Chicago', tariffs: [] },
-                installerEmailVerified: false,
-            });
+            mocks.findByUuidWithSite.mockResolvedValueOnce(undefined);
             const body = await (await GET(new Request('http://localhost/api/trmnl/markup?uuid=device-uuid-1', {
                 headers: { Authorization: 'Bearer wrong-token' },
             }))).json();
-            expect(body.markup).toContain('Plugin Auth Failed');
+            expect(body.markup).toContain('Setup Required');
             expect(mocks.logEvent).not.toHaveBeenCalledWith('info', 'trmnl.markup.email-paused', expect.anything());
         });
     });

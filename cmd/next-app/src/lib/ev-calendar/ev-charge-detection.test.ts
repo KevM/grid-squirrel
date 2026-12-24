@@ -61,6 +61,22 @@ describe('detectCompletedEvCharge', () => {
         expect(detected!.estimatedSocPct).toBe(75);
     });
 
+    it('uses the same estimated baseline for current charge and finished drive deductions', () => {
+        const car = makeCar();
+        const settings = { ...car.carSettings!, capacityKwh: 50, dailyBaselineMiles: 33, efficiencyMiPerKwh: null };
+        const now = new Date('2026-12-08T00:00:00Z');
+        const anchor: VehicleSocSnapshot = {
+            id: 1, vehicleJobId: car.id, socPct: 80, source: 'manual', confidence: 'anchored',
+            recordedAt: '2026-12-07T00:00:00Z',
+        };
+        expect(resolveVehicleCurrentSoc({ carSettings: settings }, anchor, now).socPct).toBe(60);
+        const deductions = computeFinishedDriveDeductions({
+            cars: [{ jobId: car.id, capacityKwh: 50, initialStateOfCharge: 80, driving: resolveCarDrivingSettings(settings) }],
+            latestSnapshots: new Map([[car.id, anchor]]), finishedTrips: [], earliestSubscriptionCreatedAt: now, now,
+        });
+        expect(deductions[0]?.socPct).toBe(60);
+    });
+
     it('ignores an ongoing charge that has not returned to baseline', () => {
         const watts = [
             ...Array(12).fill(500),
@@ -173,7 +189,7 @@ describe('detectCompletedEvCharge', () => {
         expect(detected?.candidates.map(c => c.vehicleJobId)).toEqual(['model-y']);
     });
 
-    it('applies detected charge energy before clamping the drifted battery trajectory', () => {
+    it.each<[number | null, number]>([[3, 90], [null, 99]])('applies baseline drift before clamping with efficiency %s', (efficiency, miles) => {
         const watts = [
             ...Array(12).fill(500),
             ...Array(36).fill(10500), // 10 kW delta * 3h = 30 wall kWh -> 27 battery kWh (+45% on 60 kWh)
@@ -187,9 +203,9 @@ describe('detectCompletedEvCharge', () => {
                 initialStateOfCharge: 20,
                 targetStateOfCharge: 80,
                 chargingLevel: 'level2',
-                efficiencyMiPerKwh: 3,
+                efficiencyMiPerKwh: efficiency,
                 chargingEfficiency: 0.9,
-                dailyBaselineMiles: 90, // 30 kWh/day = -50% over 24h
+                dailyBaselineMiles: miles, // 30 kWh/day = -50% over 24h
             },
         };
         const detected = detectCompletedEvCharge({

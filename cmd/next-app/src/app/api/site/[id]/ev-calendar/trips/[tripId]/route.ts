@@ -1,9 +1,9 @@
 import { Temporal } from '@js-temporal/polyfill';
 import { after, NextRequest, NextResponse } from 'next/server';
-import { verifySiteAccess } from '@/lib/auth-checks';
+import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
-import { clearTransientMapStops, syncSiteCalendars } from '@/lib/ev-calendar/calendar-sync-service';
+import { defaultCalendarSyncDeps, clearTransientMapStops, syncSiteCalendars } from '@/lib/ev-calendar/calendar-sync-service';
 import { getEvCalendarForecastForSite } from '@/lib/ev-calendar/ev-calendar-forecast-service';
 import { EvCalendarRepo } from '@/lib/ev-calendar/ev-calendar-repo';
 
@@ -27,7 +27,8 @@ export function PATCH(
 
         const { id: siteId, tripId: rawTripId } = await context.params;
         setLogContext({ siteId });
-        if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+        const user = await getCurrentUser();
+        if (!user?.id || !(await getAuthorizedSiteIds()).includes(siteId)) return json({ error: 'Unauthorized' }, 401);
 
         const tripId = Number(rawTripId);
         if (!Number.isInteger(tripId) || tripId <= 0) return json({ error: 'Invalid trip id.' }, 400);
@@ -48,7 +49,7 @@ export function PATCH(
             return json({ error: 'chainOverride must be true, false, or null.' }, 400);
         }
 
-        const repo = new EvCalendarRepo();
+        const repo = new EvCalendarRepo(undefined, undefined, user.id);
         const beforeTrips = typeof repo.listTripForecasts === 'function'
             ? await repo.listTripForecasts(siteId)
             : [];
@@ -63,28 +64,15 @@ export function PATCH(
         }
         if (!updated) return json({ error: 'Trip not found.' }, 404);
 
-        const needsFullResync = (() => {
-            if (hasChainOverride || !targetTrip) return true;
-            if (targetTrip.chainedFromPrevious) return true;
-            if (body.excluded === false && (targetTrip.distanceMiles === null || targetTrip.estimatedWallKwh === null)) {
-                return true;
-            }
-            const sameDayActiveSiblings = beforeTrips.filter(
-                t => t.id !== targetTrip.id
-                    && t.vehicleJobId === targetTrip.vehicleJobId
-                    && t.date === targetTrip.date
-                    && !t.excluded
-                    && t.skipReason === null,
-            );
-            // Re-routing is needed if a sibling was chained from this trip, or if re-including on a day
-            // with another active trip that might auto-chain with it.
-            return sameDayActiveSiblings.some(t => t.chainedFromPrevious)
-                || (body.excluded === false && sameDayActiveSiblings.length > 0);
-        })();
+        // A restored trip always needs a fresh route, even if an older client retained estimates.
+        const needsFullResync = hasChainOverride || body.excluded === false || !targetTrip
+            || targetTrip.chainedFromPrevious || beforeTrips.some(t =>
+                t.id !== targetTrip.id && t.vehicleJobId === targetTrip.vehicleJobId
+                && t.date === targetTrip.date && !t.excluded && t.skipReason === null && t.chainedFromPrevious);
 
         if (needsFullResync) {
             clearTransientMapStops(siteId);
-            await syncSiteCalendars(siteId, undefined, { force: true }).catch(() => null);
+            await syncSiteCalendars(siteId, defaultCalendarSyncDeps(user.id), { force: true }).catch(() => null);
         }
 
         const siteContext = await repo.getSiteContext(siteId);
@@ -94,6 +82,7 @@ export function PATCH(
         const [trips, forecast] = await Promise.all([
             repo.listTripForecasts(siteId, today),
             getEvCalendarForecastForSite(siteId, {
+                memberId: user.id,
                 syncIfStale: false,
                 scheduleBackground: fn => {
                     try { after(fn); } catch { /* Outside request lifecycle */ }

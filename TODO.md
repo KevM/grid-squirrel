@@ -6,28 +6,30 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## Production readiness
+
+2026-12-18 · `docs/production-readiness` · Track launch work in the [production readiness plan](docs/plans/production-readiness.md). Keep the detailed cutover steps below.
+
 ## Accounts: emailed sign-in and passkeys, manual steps (2026-12-15, branch `feat-accounts`)
 
 Code is in place (`Authentication.md` "Emailed sign-in and passkeys"); after merge:
 
 - [ ] After the old production deployment stops serving requests, check `SELECT count(*) FROM "User" WHERE email IS NOT NULL AND email_verified_at IS NULL`. Both email migrations run before deployment. If the count is nonzero, inspect the rows and rerun [the idempotent cleanup](cmd/next-app/db-migrations/20261214214706_user_tesla_email_rerun.sql) before enabling email sign-in.
-- [ ] Test beta on `pwusagebeta.fm.rodeo` with the Preview allowlist. The account switch and passkey host are configured for Preview.
-- [ ] Resend: create a segment "Grid Squirrel users". GitHub secrets: `RESEND_FULL_ACCESS_KEY` (a full-access key, GitHub only) and `RESEND_SEGMENT_ID`. Run the "Sync Resend contacts" workflow once by hand.
-- [ ] Production stays off: set nothing there until piece 6. The account monitors in `docs/operations/observability.md` already exist (2026-12-16); at launch, check they start seeing events.
+Keep production sign-in off until the [piece 6 launch checks](#domain-move-piece-4b-2026-12-15).
 - [ ] **Reconnect Tesla wording.** The gate landed (#631): with `ACCOUNTS_SIGN_IN` on, the home page offers email only and Tesla is **Connect Tesla** for an account with none. The `tesla-reconnect` screen in `SignInRequired` still says "Sign in with Tesla" in its button and body; it should read **Reconnect Tesla** (spec non-goal "no Sign in with Tesla").
 
 ## Tesla disconnection and retention (2026-12-16)
 
 - [ ] Implement [Home sharing, conditional Tesla membership and disconnected browsing](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md) using the [implementation plan](docs/superpowers/plans/2026-12-16-disconnected-tesla.md). Six-month expiry is proposed for inactive, disconnected homes’ readings only. Keep deletion off pending policy review.
 
-## Second Tesla app (Grid Squirrel) setup and old app retirement (2026-12-14)
+## Tesla production migration and old app retirement
 
-Code is in place (`Authentication.md` "Two Tesla apps"); these manual steps remain:
+As of 2026-12-20, [Tesla credentials](Authentication.md#two-tesla-apps) are separate for Production and Preview (#664). Beta uses the Dev registration and serves its own public key. The production `TESLA_GRIDSQUIRREL_*` pair is reserved for launch. Announcement uploads and cron now also use separate credentials in each environment (#666, #668).
 
-- [x] `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` are on Vercel. Beta (Preview) runs `TESLA_CONSENT_APP=tesla:gridsquirrel` since 2026-12-15, after registration (before it, every Fleet API call returned 412 "must be registered in the current region").
+- [x] Register the Dev app in North America and Europe. Verify beta sign-in, site discovery and the eight-hour token expiry after reconnect (#665).
 - [x] Partner registration for `tesla:gridsquirrel` on `gridsquirrel.app`, `na` and `eu`: done 2026-12-15 (register 200; the lookup still answers 403). To serve the key, `gridsquirrel.app` is a proxied CNAME to Vercel and the Cloudflare redirect rule skips `/.well-known/appspecific/` and `/.well-known/acme-challenge/`; every other path still 302s to `pwusage.fm.rodeo`.
-- [ ] At launch, flip production `TESLA_CONSENT_APP=tesla:gridsquirrel` with the domain move below. The production login origin follows it (`DesignDecisions.md`). Until then production stays on `tesla:pwusage`.
-- [ ] Retire the old app once no `connection_client = 'tesla:pwusage'` users remain (or the rest are told to reconnect); remove its env vars and key afterwards.
+- [ ] **At the domain launch**, set production `TESLA_CONSENT_APP=tesla:gridsquirrel` as planned in the [auth migration](docs/superpowers/specs/2026-12-14-accounts-email-passkeys-design.md#tesla-two-apps-lazy-migration). New Tesla connections and reconnects then use Grid Squirrel. Existing connections keep refreshing through PWUsage until users reconnect.
+- [ ] **After launch**, count remaining `connection_client = 'tesla:pwusage'` connections and notify anyone who still needs to reconnect before retiring PWUsage. Then remove its credentials and public key.
 
 ## Domain move (piece 4b, 2026-12-15)
 
@@ -38,7 +40,7 @@ Beta setup (before testing the branch):
 
 - [x] Cloudflare: `beta.gridsquirrel.app` CNAME to `cname.vercel-dns.com`, DNS only (not proxied).
 - [x] Vercel: add `beta.gridsquirrel.app` to the project, leaving the Preview env unchanged (move off), and alias it to the beta deployment, so the host serves a real site.
-- [x] Tesla developer portal: add `https://beta.gridsquirrel.app/auth/tesla-callback` as a redirect URI on both Tesla apps (beta consents through the PWUsage app until the Grid Squirrel app is registered). Tesla needs the host to be live first, and the env must not flip before this, or beta Tesla sign-in breaks.
+- [x] Verify the Dev Tesla app redirects back to `https://beta.gridsquirrel.app/auth/tesla-callback` after consent.
 - [x] Turn the move on: Preview env `NEXT_PUBLIC_APP_URL=https://beta.gridsquirrel.app`, `LEGACY_APP_URL=https://pwusagebeta.fm.rodeo`, `WEBAUTHN_RP_ID=beta.gridsquirrel.app`, then re-run CI (it aliases both beta hosts; a dashboard redeploy alone moves neither alias).
 - [x] On beta also check (2026-12-15: sign-out found a sid fork on Tesla reconnect, fixed in #634 and rechecked; Tesla sign-in during the flip skipped, covered by tests): sign out on the new host, then visit the old host and it stays signed out; start a Tesla sign-in just before the env flip completes and it still finishes; restore two old-host tabs together and both land signed in.
 - [x] Try it end to end on beta (done 2026-12-15: carry-over from the old host, Tesla connect on the new host, passkeys on the new host, a new AI app connection, iOS sign-in through the old host's `/login` forwarding; skipped: an AI app connected before the move refreshing, none on beta, covered by tests): carry-over from the old host, passkeys on the new host, Tesla connect, TRMNL "Confirm your email" screen, iOS sign-in through `/login` forwarding, a connected AI app refreshing its token.
@@ -46,7 +48,13 @@ Beta setup (before testing the branch):
 Production launch (piece 6):
 
 - [ ] Set `LEGACY_APP_URL=https://pwusage.fm.rodeo` and flip `NEXT_PUBLIC_APP_URL=https://gridsquirrel.app`, `WEBAUTHN_RP_ID=gridsquirrel.app` and `TESLA_CONSENT_APP=tesla:gridsquirrel` together (partner registration done first; see above).
+- [ ] **Rotate the production session signing key at the auth launch.** Set a fresh random `AUTH_SECRET` scoped to Vercel Production for the same deployment as the domain and sign-in changes. Warn users they’ll need to sign in again because pre-launch sessions cannot carry over to the new domain.
 - [ ] Alias the production deployment to both hosts.
+- [ ] Verify both hosts reject pre-launch session cookies. Confirm users can sign back in on web and iOS and that working Tesla connections remain linked.
+- [ ] **Enable email sign-in and passkeys.** After the email cleanup check above, deploy with `ACCOUNTS_SIGN_IN=on` and confirm passkeys are available on `gridsquirrel.app`.
+- [ ] **Verify production sign-in end to end.** Request and receive a sign-in email, verify the code and open the dashboard. Register a passkey, sign out, then sign back in with it. Confirm both flows appear in Axiom’s Security & Authentication dashboard.
+- [ ] **Monitor sign-in with UptimeRobot.** Add a five-minute keyword check for the sign-in heading at `https://gridsquirrel.app/sign-in`. Enable email and Discord outage and recovery alerts and confirm the first check is UP.
+- [ ] **After one week of production traffic**, review sign-in failures, rate limits, email delivery and latency against the [alert thresholds](docs/operations/observability.md#auth-abuse-and-production-health). Tune the existing three Axiom monitors to reduce false alarms and catch missed incidents.
 - [ ] Consider hardening the session cookies with the `__Host-` prefix (needs `Secure` and `Path=/`, no `Domain`); the carry-over nonce cookie uses `path=/carry-over`, so it cannot take the prefix as is.
 - [ ] After launch, compare `accounts.carryover.issued` with `redeemed` by hand (the `nonce_mismatch` monitor exists since 2026-12-16); see `docs/operations/observability.md`.
 - [ ] Follow-up: remove the legacy MCP resource (`acceptedMcpResources` and the old-host discovery) once connected AI apps have moved to the new address.
@@ -67,20 +75,13 @@ Do before the public App Store launch.
 - [ ] **App-to-web session handoff:** Settings → Account opens `/account` in Safari and the user signs in again there. Add a
   handoff only if that proves annoying. Universal links are not planned.
 - [ ] **Before adding Enphase/FranklinWH:** provider connection table so several accounts can share one provider login; memberships through it (`DesignDecisions.md` "One account per Tesla login").
-- [ ] **Email (Resend): set `EMAIL_ALLOWLIST` on Vercel Preview** (`docs/operations/email.md`).
-- [ ] **Email (Resend): test send from beta.** Run `npx tsx scripts/send-test-email.ts <address>` against beta's env and confirm delivery, including Apple Mail.
-- [ ] **Email (Resend): create the delivery webhook** on the production origin (`/api/webhooks/resend`) for the six events in `docs/operations/email.md`, and set `RESEND_WEBHOOK_SECRET` on Vercel Production.
-- [ ] **Email (Resend): create the six Axiom monitors** (`docs/operations/observability.md`) after the first week of real volume.
+- [ ] **Email (Resend): after launch, move the delivery webhook** from `https://pwusage.fm.rodeo/api/webhooks/resend` to
+  `https://gridsquirrel.app/api/webhooks/resend` (the old host keeps serving `/api`, so nothing breaks before then). The
+  contact sync is set up (2026-12-16) and runs daily; its first run found no confirmed production addresses (switch off).
 - [ ] **Remove the transition copy:** delete web `TRANSITION_COPY` and iOS `Brand.Transition` once the domain move lands.
 - [ ] **Reverse the Cloudflare redirect:** the 302 from `gridsquirrel.app` / `getgridsquirrel.com` to `pwusage.fm.rodeo`
   flips so the old address redirects to the new one. The `gridsquirrel.app` rule (dynamic redirect phase) already passes
   `/.well-known/appspecific/` and `/.well-known/acme-challenge/` through to Vercel; at launch, delete the rule.
-
-## EV planner forecast lookup (2026-12-12, week-ahead solar)
-
-EV planner forecast lookup misses :30 slots (`charge-planner.ts:211`). It looks up forecast power by
-exact half-hour start, but intervals are hourly, so every :30 slot misses and falls back to the usual
-pattern. Fix on its own; not part of the week-ahead solar work.
 
 ## Week-ahead solar follow-ups (2026-12-12)
 
@@ -329,7 +330,6 @@ v1 ships the read-only demo (see `cmd/ios-app/README.md#demo-mode`); these were 
 
 **Note (updated 2026-11-02):** Keep the `MobileLoginHandoff` table as a one-time PKCE sign-in exchange. Widgets use the resulting `site_auth` session, never handoff codes or Tesla credentials. See [the authorization design](docs/plans/2026-09-24-ios-widget-authorization-design.md) for rationale and edge cases.
 
-- [ ] **Legacy tokens:** `resolveAuth` still trusts JWT claims for tokens without `sub` (pre-PR #86). Drop that branch once no such tokens can still be valid.
 - [ ] **More read-only widgets:** monthly bill estimate, and car-charge advice based primarily on bill impact and tariff. The advice recommends whether to charge; it does not control charging. Add a compact server-side charge-advice contract so tariff and billing rules stay consistent with the site. Show stale readings with their original timestamps.
 - [ ] **Add the interactive hold only after write safeguards:** The Control Center control only opens the app today. A `Hold battery` App Intent would start the existing automatic load-ended hold with its eight-hour backstop. Require local device authentication on tap and fresh server authorization before the Tesla command. Use server-fetched SoC/reserve; at 85–95% SoC, open the app for an explicit 80% or 100% choice. Make repeated/concurrent taps idempotent or serialized *before* the first Tesla write. Reject cross-origin browser writes without rejecting native requests that have no `Origin` header. Show the confirmed hold state and clear errors rather than optimistic success.
 - [ ] **Validate the end-to-end lifecycle of that intent:** locked-device tap, expired/revoked sessions, changed site access, failed refresh, duplicate taps, and restore after the car load ends.

@@ -68,18 +68,12 @@ extension LoadTimingView {
     }
 
     var jobsUnavailableView: some View {
-        EmptyStateScreen(
+        HomeRetryScreen(
             symbol: "wifi.exclamationmark", title: SmartShiftJobsNotice.unavailableTitle,
-            message: SmartShiftJobsNotice.unavailableDetail, actionTitle: "Retry",
-            isBusy: isRetrying,
-            action: {
-                guard !isRetrying else { return }
-                isRetrying = true
-                Task {
-                    await profileStore.refresh()
-                    isRetrying = false
-                }
-            })
+            message: SmartShiftJobsNotice.unavailableDetail, actionTitle: "Retry"
+        ) {
+            await profileStore.refresh()
+        }
     }
 
     private var noJobsCard: some View {
@@ -93,9 +87,15 @@ extension LoadTimingView {
 
     private var noResponsePage: some View {
         let message = LoadTimingPresentation.noResponseRecommendationMessage
-        return SmartShiftPage {
+        let summary = selectedProfile.flatMap { tripSummary(for: $0, now: Date(), hasPlan: false) }
+        let hasMap = summary.map(tripsHaveMap) ?? false
+        return SmartShiftPage(supportingScrolls: !hasMap) {
             SmartShiftAnswerCard(answer: SmartShiftAnswer(headline: message.title, detail: message.detail))
+            if let job = selectedProfile, summary != nil { carPrompt(job) }
+        } wideLeading: {
+            if let summary, hasMap { tripsList(summary) }
         } supporting: {
+            if let summary { tripMapView(summary) }
         } footer: {
         }
     }

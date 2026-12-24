@@ -23,7 +23,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
     const params: TeslaCallbackParams = {
         code: 'code', state: 'state', savedState: 'state', savedNonce: 'nonce', callbackUrl: 'http://localhost/cb',
     };
-    const siteRepo = { assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn() };
+    const siteRepo = { pausedSiteIds: async () => [], assignSiteToUser: vi.fn(), removeSitesMissingFromTesla: vi.fn() };
     const importer = { ensureSite: vi.fn() };
     const teslaClient = {
         resolveRegion: vi.fn(),
@@ -173,7 +173,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         /** Unknown signing key; Fleet user info returns only the email. */
         const emailOnlyLogin = (repo: UserRepo) => {
             vi.spyOn(jwt, 'decode').mockReturnValue({
-                iss: 'https://auth.tesla.com/oauth2/v3', aud: process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID,
+                iss: 'https://auth.tesla.com/oauth2/v3', aud: process.env.DEV_TESLA_CLIENT_ID,
                 exp: Math.floor(Date.now() / 1000) + 3600, nonce: 'nonce', sub: 'unconfirmed-sub',
                 email: 'shared@example.com',
             } as unknown as JwtPayload);

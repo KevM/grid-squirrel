@@ -9,15 +9,14 @@ has no automatic backups and a 5 GB monthly egress quota shared with the app.
 | Kind | When | Folder | Kept |
 |---|---|---|---|
 | `daily` | Every day, 09:23 UTC | `db-backup/daily/` | the newest 14, plus the newest of each of the 8 weeks before them |
-| `pre-migration` | Before migrations, on merges to `main` that change them | `db-backup/pre-migration/` | 10 |
+| `pre-migration` | Before applying pending migrations on a web release from `main`, including manual dispatch | `db-backup/pre-migration/` | 10 |
 
 Every backup is a complete dump of the `public` schema. Energy history is compact
 day records (`EnergyDayArchive` + `EnergyDaySummary`, about 20 MB on production
 on 2026-10-27), so every backup holds all of it. Daily retention keeps weekly
 copies too, so there is no separate weekly run (weeks are UTC, Monday to Sunday).
 The `db-backup/weekly/` folder holds the last weekly backups from before
-2026-10-27; retention no longer touches it, so delete them by hand once the
-daily folder has eight weeks of its own.
+2026-10-27. These copies are subject to the age limit below.
 
 Until 2026-10-27 raw 5-minute `EnergyData` held the history: daily backups then
 skipped it (keeping 3 days in `energy-recent.csv`) and only weekly and
@@ -25,24 +24,56 @@ pre-migration backups were complete. The pre-migration backup taken before
 `20261027120000_drop_energy_data` is the last one that holds `EnergyData`.
 
 Backups made before 2026-10-15 sit directly under `db-backup/` as
-`backup-<timestamp>.zip`. Retention never touches them; delete them by hand when
-they are no longer wanted.
+`backup-<timestamp>.zip`. These are also subject to the age limit.
 
-Everything is defined in one place: `cmd/next-app/scripts/db-backup-kinds.ts`
-(folders, retention) and `.github/workflows/db-backup.yml`
-(schedule). To take a backup now: Actions → **Database Backup** → **Run workflow**.
+The [production workflow](../.github/workflows/production.yml) checks the migration
+ledger on each release. A later web push can trigger a backup and apply pending
+SQL even when that push adds no migrations.
+
+`cmd/next-app/scripts/db-backup-kinds.ts` defines folders and retention.
+`.github/workflows/db-backup.yml` sets the daily schedule. To take a backup now,
+choose Actions → **Database Backup** → **Run workflow**.
 
 Data dumps explicitly select `--schema public`. Supabase-managed `auth` and
 `storage` tables are excluded: some, such as `storage.buckets_vectors`, cannot
 be restored by the hosted `postgres` role. These backups cover application data,
 not Supabase Auth accounts or Storage metadata.
 
-The separate prod -> dev copy that CI makes for migration PRs is described in
+Migration PRs rehearse on disposable PostgreSQL without copying production data
+or refreshing shared Dev. For the separate development copy process, see
 [`dev-database-copy.md`](./dev-database-copy.md).
 
 Backups use a direct or session connection. `dump-db-backup.sh` switches hosted
 Supavisor URLs from transaction port 6543 to session port 5432 for every dump. This keeps backup session settings out of the
 application's transaction pool; direct and local URLs are preserved.
+
+### Enable the 90-day backup limit
+
+Before enabling deletion, inventory all four locations, confirm original UTC
+creation dates and verify that the remaining copies cover the required recovery
+window. Include a restore rehearsal and check that the last raw history dump is
+no longer needed. Record the evidence, then set the GitHub repository variable
+`BACKUP_RECOVERY_VERIFIED` to exactly `true`. Until then the workflow warns
+and runs existing count limits only. Age enforcement remains a pilot blocker.
+
+After a verified daily upload the job checks daily, pre-migration, weekly and
+root backups. A migration run checks only pre-migration copies. Each run removes
+eligible ZIPs at 87 days from the UTC timestamp in the filename before allocating
+count and weekly slots. This leaves three days before the 90-day ceiling for a missed run and scheduling delays.
+New filenames use dump start time. Uploading an old ZIP again under its original
+name does not extend its life. Preserve original names. Inventory legacy root SQL dumps and ZIPs with random
+suffixes before activation. These require manual reconciliation and block the
+sweep rather than being deleted on a guessed creation date.
+
+Inspect nested paths and ZIPs with nonstandard prefixes in every folder, including
+daily and pre-migration. With age enforcement enabled these bypass both limits.
+Before activation reconcile any such backups against their original creation dates
+and document their removal or separate expiry. Repeat this check after manual uploads.
+
+A missing or stale current dump, an invalid date on a recognized backup or an
+incomplete listing prevents deletion. Investigate failed or missed daily runs
+immediately and verify catch-up before the deadline. Inventory point-in-time
+recovery and archive versions separately. This job cannot expire those copies.
 
 ### Measured size and transfer
 
@@ -70,7 +101,12 @@ transfer. See the [post-migration validation](plans/2026-10-27-backup-validation
   being stored.
 - **Old backups go only after a new one lands.** Retention runs after a verified
   upload, and `db-backup-retention.ts` also refuses to delete anything unless the
-  folder's newest backup is under 6 hours old.
+  folder's newest backup is at most 6 hours old. An invalid reference clock or
+  any invalid or future upload timestamp among that folder's backup ZIPs blocks
+  pruning. The workflow requires the current upload in the listing. On a
+  listing or freshness failure it starts over after 2 seconds and then 5 seconds,
+  checking every page each time. It never retries a failed deletion automatically.
+  Upload freshness does not establish the recoverable transaction time.
 - **Restores only into an empty database.** `restore-db-backup.sh` refuses any
   target with tables in its `public` schema, so it cannot overwrite production or
   dev. It loads everything in one transaction: a failure leaves the target empty.

@@ -1,6 +1,52 @@
 import { describe, expect, it } from 'vitest';
 import { TrmnlRenderer, RenderContext } from './trmnl-renderer';
 
+describe('TRMNL mashups', () => {
+    it('separates today’s energy from the billing cycle in the vertical half', () => {
+        const markup = TrmnlRenderer.renderHalfVertical({
+            siteName: 'Oakridge',
+            dateRange: '11/25 - 12/25',
+            tariffGroups: [],
+            totalCost: 68.31,
+            currency: '$',
+            displayCost: '$68.31',
+            costLabel: 'Total Cost',
+            batterySoc: null,
+            todayHome: 26.1,
+            todaySolar: 39.7,
+            todayGrid: -7.6,
+        });
+
+        expect(markup).toContain('$68.31');
+        expect(markup).toContain('--%');
+        expect(markup).toContain('Today');
+        expect(markup).toContain('26.1 kWh');
+        expect(markup).toContain('39.7 kWh');
+        expect(markup).toContain('-7.6 kWh');
+    });
+
+    it('keeps daily energy and unknown battery visible in a quadrant without pricing', () => {
+        const markup = TrmnlRenderer.renderQuadrant({
+            siteName: 'Oak & Pine',
+            dateRange: '11/25 - 12/25',
+            tariffGroups: [],
+            totalCost: 0,
+            currency: '$',
+            displayCost: '--',
+            costLabel: 'Pricing unavailable',
+            batterySoc: null,
+            todaySolar: 100.1,
+            todayGrid: -105.6,
+        });
+
+        expect(markup).toContain('Oak &amp; Pine');
+        expect(markup).toContain('Pricing unavailable');
+        expect(markup).toContain('100.1 kWh');
+        expect(markup).toContain('-105.6 kWh');
+        expect(markup).toMatch(/>--<\/span>\s*<span[^>]*>%/);
+    });
+});
+
 describe('TrmnlRenderer bill formatting', () => {
     it('renders negative period costs as credits in the bill table', () => {
         const ctx: RenderContext = {

@@ -3,6 +3,14 @@ import Testing
 
 @Suite("Sign-in presentation")
 struct SignInPresentationTests {
+    @Test("The offer describes saving a passkey without assuming how the user unlocks it")
+    func passkeyOffer() {
+        #expect(PasskeyOfferPresentation.title == "Save a passkey?")
+        #expect(PasskeyOfferPresentation.subtitle == "Sign in faster without waiting for an email code.")
+        #expect(PasskeyOfferPresentation.buttonTitle == "Save Passkey")
+        #expect(PasskeyOfferPresentation.dismissTitle == "Not Now")
+    }
+
     @Test("Sign-in leads with the name and tagline, and explains Tesla's consent screen")
     func signInUsesBrand() {
         let presentation = SignInPresentation.signIn

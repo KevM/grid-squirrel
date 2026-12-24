@@ -26,6 +26,7 @@ import {
 } from '@/lib/trmnl-component-config';
 import {
     createManageLaunchController,
+    ManageAccessError,
     stripManageCredentialsFromUrl
 } from '@/lib/trmnl-manage-client';
 
@@ -47,10 +48,7 @@ function getScreenLabel(index: number): string {
 function ManageContent() {
     const searchParams = useSearchParams();
     const uuid = searchParams.get('uuid');
-    const urlToken = searchParams.get('token') || searchParams.get('jwt');
-    const handoffParam = searchParams.get('handoff');
     const pluginSettingIdParam = searchParams.get('plugin_setting_id') || searchParams.get('plugin_id');
-    const trmnlTokenRef = useRef<string | null>(urlToken);
     const [launchController] = useState(() => createManageLaunchController());
 
     const [sites, setSites] = useState<{ id: string, name: string, utility: string }[]>([]);
@@ -59,7 +57,7 @@ function ManageContent() {
     const [componentScreens, setComponentScreens] = useState<TrmnlComponentScreen[]>(buildDefaultTrmnlComponentScreens());
     const [editingScreenId, setEditingScreenId] = useState<string>('screen-1');
     const [loading, setLoading] = useState<boolean>(Boolean(uuid));
-    const [error, setError] = useState<string>(uuid ? '' : 'Missing UUID');
+    const [error, setError] = useState<string>(uuid ? '' : 'Open Configure from the TRMNL plugin, or open Screens from Settings → Connections.');
     const [success, setSuccess] = useState('');
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState('');
@@ -101,15 +99,8 @@ function ManageContent() {
         if (!uuid) return;
 
         const controller = launchController;
-        const initialToken = trmnlTokenRef.current ?? urlToken;
-        if (initialToken) {
-            trmnlTokenRef.current = initialToken;
-        }
-
         const loadEntry = controller.launch({
             uuid,
-            initialToken,
-            handoffId: handoffParam,
             pluginSettingId: pluginSettingIdParam,
             fetchImpl: fetch,
             onBeforeStart: () => {
@@ -130,9 +121,6 @@ function ManageContent() {
             try {
                 const result = await loadEntry.promise;
                 if (cancelled || !controller.isActive()) return;
-                if (result.token) {
-                    trmnlTokenRef.current = result.token;
-                }
                 if (result.redirecting || loadEntry.redirected) return;
 
                 const sitesData = result.sites;
@@ -157,19 +145,15 @@ function ManageContent() {
                     if (!installData.site_id && sitesData.length > 0) {
                         setSelectedSite(sitesData[0].id);
                     }
-                } else {
-                    if (loadEntry.pluginSettingId) {
-                        const parsed = Number.parseInt(loadEntry.pluginSettingId, 10);
-                        if (Number.isInteger(parsed) && parsed > 0) {
-                            setPluginSettingId(parsed);
-                        }
-                    }
-                    if (sitesData.length > 0) {
-                        setSelectedSite(sitesData[0].id);
-                    }
                 }
-            } catch {
-                if (!cancelled) setError('Failed to load data');
+            } catch (cause) {
+                if (cancelled) return;
+                if (cause instanceof ManageAccessError) {
+                    setSites(cause.sites);
+                    setError(cause.message);
+                } else {
+                    setError('Could not load display settings.');
+                }
             } finally {
                 if (!cancelled && !loadEntry.redirected) setLoading(false);
             }
@@ -179,7 +163,7 @@ function ManageContent() {
         return () => {
             cancelled = true;
         };
-    }, [uuid, urlToken, handoffParam, pluginSettingIdParam, launchController]);
+    }, [uuid, pluginSettingIdParam, launchController]);
 
     useEffect(() => {
         if (!selectedSite) return;
@@ -361,25 +345,22 @@ function ManageContent() {
                 body: JSON.stringify({
                     uuid,
                     site_id: selectedSite,
-                    token: trmnlTokenRef.current || null,
                     plugin_setting_id: pluginSettingId,
                     component_screens: payloadScreens
                 })
             });
 
-            if (!res.ok) {
-                const text = await res.text();
-                try {
-                    const json = JSON.parse(text);
-                    throw new Error(json.error || text);
-                } catch {
-                    throw new Error(text);
-                }
+            if (res.ok) {
+                setSuccess('Settings saved!');
+            } else if (res.status === 401) {
+                setSaveError('Sign in to Grid Squirrel in another tab with the account that installed the plugin. Then try saving again.');
+            } else if (res.status === 403 || res.status === 404) {
+                setSaveError('Couldn’t save changes. In TRMNL, open Configure on the current plugin. If you removed it, reinstall it first. Use the installer’s account with access to this home.');
+            } else {
+                setSaveError('Couldn’t save changes. Try again in a moment.');
             }
-            setSuccess('Settings saved!');
-        } catch (err) {
-            // Stay on the form: replacing the page would lose the edits and the focus.
-            setSaveError((err as Error).message);
+        } catch {
+            setSaveError('Couldn’t save changes. Check your connection and try again.');
         } finally {
             setSaving(false);
         }
@@ -398,7 +379,20 @@ function ManageContent() {
     if (error) {
         return (
             <PageShell maxWidth="7xl" className="px-4 py-6 md:px-8 lg:px-16">
-                <ErrorPanel title="Failed to load Trmnl connection" message={error} />
+                <ErrorPanel
+                    title="Couldn’t open TRMNL settings"
+                    message={error}
+                    action={
+                        <div className="flex flex-wrap items-center gap-3">
+                            {uuid && <Button onClick={() => window.location.reload()}>Try again</Button>}
+                            {sites.map(site => (
+                                <Link tabIndex={0} key={site.id} href={siteSettingsHref(site.id, 'connections')}>
+                                    {site.name} · Connections
+                                </Link>
+                            ))}
+                        </div>
+                    }
+                />
             </PageShell>
         );
     }

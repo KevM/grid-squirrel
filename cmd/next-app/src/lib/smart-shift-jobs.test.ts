@@ -220,6 +220,6 @@ describe('EV job driving settings (calendar forecast)', () => {
 
     it('wall kWh for a drive includes the charging loss', () => {
         expect(drivingWallKwh(34, { efficiencyMiPerKwh: 3.4, chargingEfficiency: 0.9 })).toBeCloseTo(11.111, 3);
-        expect(drivingWallKwh(34, { efficiencyMiPerKwh: null, chargingEfficiency: 0.9 })).toBeNull();
+        expect(drivingWallKwh(33, { efficiencyMiPerKwh: null, chargingEfficiency: 0.8 })).toBeCloseTo(12.5);
     });
 });

@@ -7,6 +7,7 @@ import { resolveReauthReason } from '@/lib/reauth';
 import { callbackPathWithQuery } from '@/lib/callback-path';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
+import { memberInstallations } from '@/lib/trmnl-devices';
 import { UserRepo } from '@/lib/user-repo';
 import { errorFields, logEvent, observePage, setLogContext } from '@/lib/observability';
 import { SiteRepo } from '@/lib/site-repo';
@@ -237,7 +238,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 site={site}
                 section={settingsSection}
                 date={queryDate}
-                installations={installations ?? []}
+                installations={memberInstallations(installations ?? [], (await getCurrentUser())?.id)}
                 memberEmails={memberEmails}
                 tariffTimeline={tariffTimeline}
                 historyAccess={historyAccess}
@@ -275,6 +276,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 jobPick: parseSmartShiftJobPick(cookieStore.get(smartShiftJobCookieName(id))?.value),
             }),
             getEvCalendarForecastForSite(id, {
+                memberId: (await getCurrentUser())?.id,
                 now,
                 site,
                 syncIfStale: true,
@@ -348,6 +350,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             const [solarForecastResult, loadedEvForecast] = await Promise.all([
                 solarForecastPromise,
                 getEvCalendarForecastForSite(id, {
+                    memberId: (await getCurrentUser())?.id,
                     site,
                     syncIfStale: false,
                     includeChargeDetection: false,
@@ -380,6 +383,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 ) : null}
                 billNavSlot={
                     <BillDateNav
+                        timeZone={site.timezone}
                         siteId={id}
                         billingDay={billingDay}
                         prevDateStr={prevDateStr}

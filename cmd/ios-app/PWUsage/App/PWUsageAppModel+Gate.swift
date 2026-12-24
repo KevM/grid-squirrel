@@ -1,6 +1,17 @@
 import PWUsageCore
 
 extension PWUsageAppModel {
+    /// A missing status is not evidence that the server uses Tesla sign-in.
+    var allowsTeslaSignIn: Bool {
+        accountsAPI == nil || authStatus?.accountsSignIn == false
+    }
+
+    func retrySignInOptions() async {
+        guard screenState == .signedOut, !isSigningOut, !allowsTeslaSignIn else { return }
+        screenState = .bootstrapping
+        await bootstrap()
+    }
+
     /// How a gate read ended.
     enum GateRead: Equatable {
         /// No answer: no accounts client, a failed request, or a status the gate does not know.
@@ -34,14 +45,15 @@ extension PWUsageAppModel {
         }
         guard let status else { return .unreadable }
         // A read that began earlier but finished later describes an older moment; the newer one stands.
-        guard serial > appliedGateSerial else { return .superseded }
+        guard !Task.isCancelled, serial == gateRequestSerial, serial > appliedGateSerial else { return .superseded }
         appliedGateSerial = serial
         authStatus = status
         if case let .signIn(passkeysAvailable) = status.gate { passkeysAvailableHint = passkeysAvailable }
         let wasGated = isGated
         // A session the server no longer accepts ends here the way an expired one does; the sites
         // fetch of a cold launch cannot, because this read bumps the install generation past it.
-        if status.accountsSignIn, case .signIn = status.gate, hasLocalSessionToEnd {
+        if status.gate.endsSession(accountsSignIn: status.accountsSignIn), hasLocalSessionToEnd,
+           status.accountsSignIn || screenState != .signedOut {
             await invalidateSession(message: nil, refreshStatus: false)
             guard serial == appliedGateSerial else { return .superseded }
         }
@@ -65,13 +77,12 @@ extension PWUsageAppModel {
         await refreshGate()
     }
 
-    /// The passkey service the sign-in screen and its email flow share. Built once per model, on first use.
+    /// The passkey service shared by sign-in and Account settings. Built once per model, on first use.
     func passkeyService(api: any AccountsAPI) -> PasskeyService {
         if let passkeys { return passkeys }
         let service = PasskeyService(
             api: api,
             authorizer: SystemPasskeyAuthorizer(),
-            defaults: userDefaults,
             passkeysAvailable: { [weak self] in
                 if case .signIn(true)? = self?.gate { return true }
                 return false
@@ -104,6 +115,17 @@ extension PWUsageAppModel {
     }
 
     /// With the switch off the gate adds no screen: today's sign-in and reconnect flows own those cases.
+    /// A successful disconnect is definitive even if the next status request fails.
+    /// Ignore an old response if the account has changed in the meantime.
+    func teslaDisconnected(scope: String?) {
+        guard accountsSignIn, !isSigningOut, screenState == .signedIn, scope == accountScopeID else { return }
+        gateRequestSerial += 1
+        appliedGateSerial = gateRequestSerial
+        let status = AuthStatus(gate: .reconnectTesla, accountsSignIn: true)
+        authStatus = status
+        routeToGate(status)
+    }
+
     private func routeToGate(_ status: AuthStatus) {
         guard status.accountsSignIn else {
             // The switch was turned off under a gate: today's flows own the screen again.
@@ -116,8 +138,9 @@ extension PWUsageAppModel {
         case .teslaSignIn:
             if isGated { screenState = .signedOut }
         case .signIn, .confirmEmail, .connectTesla, .reconnectTesla:
-            if screenState == .signedIn {
-                teardownCoordinator()
+            if screenState == .signedIn || expiredAccess != nil {
+                discardHome()
+                Task { await finishHomeCleanup() }
                 // Teardown cancels the expiry observer. Build a new coordinator even for the same site.
                 coordinator = nil
             }
@@ -129,8 +152,56 @@ extension PWUsageAppModel {
         }
     }
 
+    func reloadSitesAfterSignIn() async {
+        // Keep external navigation pending until the gate clears and reloads the sites.
+        guard !isGated, !isSigningOut else { return }
+        if pendingBatteryHoldSiteID != nil { batteryHoldNavigationMessage = nil }
+        if expiredAccess != nil {
+            screenState = .bootstrapping
+            await bootstrap()
+            return
+        }
+        await reloadUngatedSites()
+    }
+
     /// A gate that cleared while the app was away loads the sites the earlier gate held back.
     func refreshGateAfterForeground() async {
-        await refreshGate()
+        if expiredAccess != nil {
+            if siteRequestCount == 0 { await reloadSitesAfterSignIn() }
+            return
+        }
+        await resumeAfterGateRead(await readGate())
+    }
+
+    private func resumeAfterGateRead(_ result: GateRead) async {
+        guard !isDemo, !isSigningOut, result != .superseded else { return }
+        // Until a new install claims this generation, any outstanding site requests
+        // predate the revocation and cannot restore the discarded dashboard.
+        let resumeBootstrap = revokedHomeGeneration == siteInstallGeneration && screenState == .bootstrapping
+        let refreshDashboard = (sessionVerified || coordinator != nil) && siteRequestCount == 0
+        if !isGated, resumeBootstrap || refreshDashboard {
+            if case .applied(reloadedSites: true) = result { return }
+            await reloadSitesAfterSignIn()
+            if sessionVerified { awaitingDeletionCheck = false }
+            return
+        }
+        guard awaitingDeletionCheck else { return }
+        if case .applied = result, accountsSignIn {
+            awaitingDeletionCheck = false
+            return
+        }
+        // Legacy sign-in has no account gate. Only a rejected session ends local access.
+        // A network failure keeps the check pending for the next foreground.
+        let generation = siteInstallGeneration
+        do {
+            _ = try await api.fetchSites()
+            guard generation == siteInstallGeneration else { return }
+            awaitingDeletionCheck = false
+        } catch PWUsageAPIError.signInRequired {
+            guard generation == siteInstallGeneration, awaitingDeletionCheck else { return }
+            await sessionExpired()
+        } catch {
+            return
+        }
     }
 }

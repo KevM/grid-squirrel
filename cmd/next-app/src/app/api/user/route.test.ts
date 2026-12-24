@@ -26,8 +26,8 @@ describe('DELETE /api/user', () => {
     it('deletes the account and clears the session cookie', async () => {
         const response = await DELETE(makeRequest());
         expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({ ok: true });
-        expect(mocks.deleteAccount).toHaveBeenCalledWith('user-1', []);
+        expect(await response.json()).toEqual({ ok: true, primary: 'removed', archive: 'pending' });
+        expect(mocks.deleteAccount).toHaveBeenCalledWith('user-1');
         const cookie = response.cookies.get('site_auth');
         expect(cookie?.value).toBe('');
         expect(cookie?.maxAge).toBe(0);
@@ -52,9 +52,17 @@ describe('DELETE /api/user', () => {
         expect(response.status).toBe(200);
     });
 
-    it('passes the shared sites chosen for deletion through', async () => {
-        await DELETE(makeRequest({ confirm: 'DELETE', deleteSiteIds: ['s2'] }));
-        expect(mocks.deleteAccount).toHaveBeenCalledWith('user-1', ['s2']);
+    it('rejects a legacy whole-home selection before deletion', async () => {
+        const response = await DELETE(makeRequest({ confirm: 'DELETE', deleteSiteIds: ['s2'] }));
+        expect(response.status).toBe(400);
+        expect(response.cookies.has('site_auth')).toBe(false);
+        expect(mocks.deleteAccount).not.toHaveBeenCalled();
+    });
+
+    it('accepts an empty legacy selection and distinguishes retained homes', async () => {
+        mocks.deleteAccount.mockResolvedValue({ status: 'deleted', sitesDeleted: 0, sitesRetained: 1 });
+        const response = await DELETE(makeRequest({ confirm: 'DELETE', deleteSiteIds: [] }));
+        expect((await response.json()).archive).toBe('not_needed');
     });
 
     it.each([[{ confirm: 'DELETE', deleteSiteIds: 's2' }], [{ confirm: 'DELETE', deleteSiteIds: [1] }]])('rejects a malformed site list: %j', async body => {
@@ -91,6 +99,8 @@ describe('DELETE /api/user', () => {
         const response = await DELETE(makeRequest());
         expect(response.status).toBe(500);
         expect(response.cookies.get('site_auth')).toBeUndefined();
-        expect(JSON.stringify(await response.json())).not.toContain('connection lost');
+        const message = (await response.json()).error;
+        expect(message.includes('connection lost')).toBe(false);
+        expect(message.includes('could not confirm')).toBe(true);
     });
 });

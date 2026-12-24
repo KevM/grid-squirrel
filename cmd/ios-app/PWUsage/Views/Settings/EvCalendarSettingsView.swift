@@ -17,7 +17,7 @@ enum EvCalendarSyncStatusPresentation {
         case "ok", "not_modified":
             Summary(label: "Synced", detail: nil, systemImage: "checkmark.circle.fill", color: .green, isProblem: false)
         case "no_home_location":
-            warning("Home address needed", "Add your home address in Site Settings to calculate drive distances.")
+            warning("Home location needed", "Set your home location to calculate driving distances.")
         case "no_cars":
             warning("EV setup needed", "Add an electric car with driving efficiency in Smart Shift → Manage Jobs.")
         case "maps_unavailable":
@@ -76,27 +76,61 @@ struct EvCalendarSettingsView: View {
         subscription.label.isEmpty ? subscription.urlHost : subscription.label
     }
 
+    @ObservedObject var coordinator: DashboardCoordinator
+    let siteID: String
+
+    var verifiedGeneration: Int? {
+        guard coordinator.canRequestAccountData, siteID == coordinator.selectedSiteID else { return nil }
+        return coordinator.siteGeneration
+    }
+
+    var body: some View {
+        if let generation = verifiedGeneration {
+            EvCalendarSettingsContent(
+                coordinator: coordinator, siteID: siteID, model: makeModel(generation: generation)
+            )
+            .id(generation)
+        } else {
+            ContentUnavailableView(
+                "Calendars unavailable", systemImage: "calendar",
+                description: Text("Calendar settings will return when access to this home is verified.")
+            )
+            .navigationTitle("EV Calendars")
+        }
+    }
+
+    func makeModel(generation: Int) -> EvCalendarSettingsModel {
+        EvCalendarSettingsModel(
+            siteID: siteID, api: coordinator.evCalendarAPI,
+            refreshForecast: { [coordinator] in
+                guard coordinator.isCurrentEvSession(siteID: siteID, generation: generation) else { return }
+                await coordinator.refreshAfterCalendarEdit()
+            },
+            syncForecast: { await coordinator.syncLinkedCalendars(afterEdit: $0) },
+            isCurrent: { coordinator.isCurrentEvSession(siteID: siteID, generation: generation) },
+            tripProgress: { updating in
+                guard coordinator.siteGeneration == generation else { return }
+                coordinator.calendarEditsInFlight += updating ? 1 : -1
+            },
+            applyPlaceResult: { [coordinator, revision = coordinator.evLocationRevision] in
+                guard let forecast = $0.forecast else { return }
+                await coordinator.applyMutationForecast(forecast, generation: generation, revision: revision,
+                                                        trips: $0.trips)
+            }
+        )
+    }
+}
+
+private struct EvCalendarSettingsContent: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var coordinator: DashboardCoordinator
     let siteID: String
 
-    @State private var model: EvCalendarSettingsModel
+    @State var model: EvCalendarSettingsModel
+    @State private var isHomeLocationPresented = false
     @State private var isAddPresented = false
     @State private var pendingRemoval: EvCalendarSubscription?
     @State private var newIgnoredPlace = ""
-
-    init(coordinator: DashboardCoordinator, siteID: String) {
-        self.coordinator = coordinator
-        self.siteID = siteID
-        _model = State(initialValue: EvCalendarSettingsModel(
-            siteID: siteID, api: coordinator.evCalendarAPI,
-            refreshForecast: { [coordinator] in
-                _ = await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true)
-            },
-            syncForecast: { [coordinator] in _ = await coordinator.refreshEvCalendarForecast(forceSync: true) },
-            applyForecast: { [coordinator] in await coordinator.applyEvCalendarForecast($0) }
-        ))
-    }
 
     var body: some View {
         List {
@@ -117,8 +151,13 @@ struct EvCalendarSettingsView: View {
         .inlineNavigationTitle()
         .toolbar { toolbarContent }
         .sheet(isPresented: $isAddPresented) { EvCalendarAddSheet(model: model) }
+        .sheet(isPresented: $isHomeLocationPresented) {
+            if model.canSync {
+                HomeLocationSheet(coordinator: coordinator) { _ in }
+            }
+        }
         .confirmationDialog(
-            pendingRemoval.map { "Remove \(Self.displayName($0))?" } ?? "",
+            pendingRemoval.map { "Remove \(EvCalendarSettingsView.displayName($0))?" } ?? "",
             isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
             titleVisibility: .visible,
             presenting: pendingRemoval
@@ -126,9 +165,9 @@ struct EvCalendarSettingsView: View {
             Button("Remove", role: .destructive) { Task { await model.delete(subscription.id) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text(Self.removeMessage)
+            Text(EvCalendarSettingsView.removeMessage)
         }
-        .task(id: siteID) {
+        .task(id: coordinator.evLocationSyncRevision) {
             await model.load()
             await coordinator.syncEvNotificationsIfNeeded()
         }
@@ -137,19 +176,32 @@ struct EvCalendarSettingsView: View {
         }
     }
 
+    @ViewBuilder private var calendarStatus: some View {
+        if model.isSyncing || coordinator.isUpdatingTrips {
+            TripUpdateStatus()
+        } else if model.errorMessage == nil {
+            if coordinator.evForecastRefreshFailed {
+                Text("Could not refresh calendar trips. Try syncing again.")
+            } else if let forecast = coordinator.loadedEvForecast, forecast.siteId == siteID,
+                      let summary = forecast.calendarSummary {
+                Text(summary)
+            }
+        }
+    }
+
     @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             if !model.subscriptions.isEmpty {
-                if model.isSyncing {
+                if model.isSyncing || coordinator.isUpdatingTrips {
                     ProgressView()
                 } else {
                     Button("Sync") { Task { await model.syncNow() } }
+                        .disabled(!model.canSync)
                 }
             }
-            Button { isAddPresented = true } label: {
-                Image(systemName: "plus")
+            if !model.showsEmptyState {
+                Button("Add Calendar", systemImage: "plus") { isAddPresented = true }
             }
-            .accessibilityLabel("Add Calendar")
         }
     }
 
@@ -165,14 +217,17 @@ struct EvCalendarSettingsView: View {
                 .font(.footnote)
                 .foregroundStyle(.red)
         case .loaded where model.subscriptions.isEmpty:
-            Section {
+            Section("Your Calendars") {
                 EvCalendarEmptyStateCard { isAddPresented = true }
             }
         case .loaded:
-            Section("Linked Calendars") {
+            Section {
+                if model.needsHomeLocation() {
+                    CalendarHomeLocationButton(model: model, isPresented: $isHomeLocationPresented)
+                }
                 ForEach(model.subscriptions) { subscription in
                     NavigationLink {
-                        EvCalendarEditView(model: model, subscriptionID: subscription.id)
+                        EvCalendarEditView(coordinator: coordinator, model: model, subscriptionID: subscription.id)
                     } label: {
                         subscriptionRow(subscription)
                     }
@@ -180,6 +235,10 @@ struct EvCalendarSettingsView: View {
                         Button("Delete", role: .destructive) { pendingRemoval = subscription }
                     }
                 }
+            } header: {
+                Text("Your Calendars")
+            } footer: {
+                calendarStatus
             }
         }
     }
@@ -189,7 +248,7 @@ struct EvCalendarSettingsView: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.displayName(subscription))
+                    Text(EvCalendarSettingsView.displayName(subscription))
                         .font(.subheadline.weight(.semibold))
                     Text("\(subscription.urlHost) · Max \(Int(subscription.maxRoundTripMiles)) mi")
                         .font(.caption)
@@ -237,5 +296,30 @@ struct EvCalendarSettingsView: View {
         Task {
             if await model.addIgnoredPlace(place) { newIgnoredPlace = "" }
         }
+    }
+}
+
+struct CalendarHomeLocationButton: View {
+    let model: EvCalendarSettingsModel
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        Button {
+            isPresented = true
+        } label: {
+            Label("Set Home Location", systemImage: "house")
+        }
+        .disabled(!model.canSync || model.isSyncing)
+    }
+}
+
+struct TripUpdateStatus: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Updating trips…").font(.subheadline)
+        }
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
     }
 }

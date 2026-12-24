@@ -55,9 +55,13 @@ final class DashboardCoordinator: ObservableObject {
     @Published var presentedSheet: DashboardSheet?
     @Published var batteryHold = BatteryHoldState()
     /// Told about confirmed hold state only; it can never change the hold.
+    var verifyCommandAccess: (@MainActor (String) async throws -> Void)?
     weak var batteryHoldActivityObserver: (any BatteryHoldActivityObserving)?
     @Published var evForecastState: EvForecastState = .unsupported
     @Published var evTrips: [EvSavedTrip] = []
+    // A stepper save and the editor's final save can overlap across tabs.
+    @Published var calendarEditsInFlight = 0
+    var isUpdatingTrips: Bool { calendarEditsInFlight > 0 }
     /// The `generatedAt` of the forecast whose trips have landed, so "no trips" is only claimed from real data.
     var evTripsLoadedFor: String?
     @Published var evCalendarError: String?
@@ -175,7 +179,15 @@ final class DashboardCoordinator: ObservableObject {
     var billTask: Task<Void, Never>?
     var tariffsTask: Task<Void, Never>?
     var flowSyncTask: Task<Void, Never>?
-    var siteGeneration = 0
+    var siteGeneration = 0 {
+        didSet {
+            if siteGeneration != oldValue {
+                calendarEditsInFlight = 0
+                locationCalendarSync?.cancel()
+                locationCalendarSync = nil
+            }
+        }
+    }
     var forecastGeneration = 0
     var billSuccessGeneration = 0
     /// Counts bill launches so a refresh can tell whether another caller attempted the bill while it waited on live.
@@ -185,7 +197,14 @@ final class DashboardCoordinator: ObservableObject {
     var historyGeneration = 0
     var planningContextCache: [String: PlanningContextCacheEntry] = [:]
     var planningContextTasks: [String: PlanningContextTask] = [:]
+    /// Unlike in-flight reads, a saved location survives temporary loss of connectivity.
+    var awaitingLocationForecast = false
+    var locationCalendarSync: Task<Void, Never>?
     var evCalendarTask: Task<Bool, Never>?
+    var evCalendarForceSync = false
+    // Advances before the trip read. The published revision waits for the trip list too.
+    var evLocationRevision = 0
+    @Published var evLocationSyncRevision = 0
     var evCalendarRequestToken = 0
     var evCalendarLastLoadedAt: Date?
     var evPlanStore = EvPlanStore.shared
@@ -324,6 +343,7 @@ final class DashboardCoordinator: ObservableObject {
         sessionVerified = false
         forecastGeneration += 1
         siteGeneration += 1
+        awaitingLocationForecast = false
         cancelInFlightRequests()
         refreshSettled = false
         batteryHold = BatteryHoldState()

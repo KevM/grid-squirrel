@@ -1,3 +1,4 @@
+import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { isRefreshLeaseActive, requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { accountFingerprint, errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
@@ -23,7 +24,6 @@ import {
     normalizeTrmnlComponentConfig
 } from '@/lib/trmnl-component-config';
 import { TrmnlInstallationRepo } from '@/lib/trmnl-installation-repo';
-import { verifyTrmnlRequestAuth } from '@/lib/trmnl-auth';
 import { continueUrl } from '@/app/continue/continue-logic';
 import { getCurrentCycleStart, getNextCycleStart } from '@/lib/billing-cycle';
 import { aggregateUsage } from '@/lib/tou-aggregation';
@@ -41,6 +41,7 @@ const LIVE_STATUS_CACHE_TTL_MS = 16 * 60 * 1000;
 const SOC_STALE_AFTER_MS = 20 * 60 * 1000;
 
 async function handleGET(request: Request) {
+    if (await isPaused('trmnl_paused')) return pausedResponse();
     return withRequestContext(async () => {
         const routeStart = Date.now();
         try {
@@ -66,32 +67,22 @@ async function handleGET(request: Request) {
         }
 
         if (uuid) {
-            const trmnlInstallationRepo = new TrmnlInstallationRepo();
-            const result = await trmnlInstallationRepo.findByUuidWithSite(uuid, { includeTokens: true });
+            const deviceToken = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
+            const result = deviceToken
+                ? await new TrmnlInstallationRepo().findByUuidWithSite(uuid, { includeTokens: true, deviceToken })
+                : undefined;
             if (!result) {
-                console.log(`[TrmnlMarkup] UUID ${uuid} not found. Generating setup QR code.`);
-                return getQrResponse(request, uuid, null, 'Setup Required', 'Scan to Configure');
+                logEvent('warn', 'trmnl.markup.unauthorized');
+                return await getQrResponse(request, uuid, null, 'Setup Required', 'Scan to Configure');
             }
 
             installation = result.installation;
             site = result.site;
 
-            // Verify Bearer Token
-            const authHeader = request.headers.get('Authorization');
-            const token = authHeader?.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
-            console.log(`[TrmnlMarkup] UUID: ${uuid}, has auth header: ${!!authHeader}, has token: ${!!token}, stored token exists: ${!!installation.access_token}`);
-
-            const isAuthorized = token ? await verifyTrmnlRequestAuth(token, uuid, installation) : false;
-
-            if (!isAuthorized) {
-                console.warn(`[TrmnlMarkup] Unauthorized access attempt for UUID ${uuid}`);
-                return getQrResponse(request, uuid, null, 'Plugin Auth Failed', 'Scan to Re-link');
-            }
-
             // Screens stay paused until the installing account confirms its email (accounts switch on only).
             if (accountsSignInEnabled() && result.installerEmailVerified === false) {
                 logEvent('info', 'trmnl.markup.email-paused', { installation: accountFingerprint(String(installation.id)) });
-                return getQrResponse(request, uuid, null, 'Confirm your email', 'Scan to confirm', '/account');
+                return await getQrResponse(request, uuid, null, 'Confirm your email', 'Scan to confirm', '/account');
             }
 
             const screens = extractTrmnlComponentScreens(installation.json);
@@ -108,7 +99,7 @@ async function handleGET(request: Request) {
                         try {
                             await trmnlInstallationRepo.updateCarouselIndex(installationId, nextIndex);
                         } catch (error) {
-                            console.warn(`[TrmnlMarkup] Failed to advance carousel index for installation ${installationId}:`, error);
+                            logEvent('warn', 'trmnl.markup.carousel-failed', errorFields(error));
                         }
                     });
                 }
@@ -157,7 +148,6 @@ async function handleGET(request: Request) {
             const startMs = Date.now();
             const res = await repo.getLatestEnergyData(site!.id);
             dbLatestMs = Date.now() - startMs;
-            console.log(`[TrmnlMarkup] DB Latest Energy Lookup: ${dbLatestMs}ms`);
             return res;
         })();
 
@@ -165,7 +155,6 @@ async function handleGET(request: Request) {
             const startMs = Date.now();
             const res = await readBillingAvailability(()=>repo.getCycleAggregates(site!.id, start, todayStart),[]);
             dbCycleMs = Date.now() - startMs;
-            console.log(`[TrmnlMarkup] DB Cycle Aggregates Fetch: ${dbCycleMs}ms`);
             return res;
         })();
 
@@ -173,7 +162,6 @@ async function handleGET(request: Request) {
             const startMs = Date.now();
             const res = await repo.getRawEnergyData(site!.id, todayStart, now);
             dbTodayMs = Date.now() - startMs;
-            console.log(`[TrmnlMarkup] DB Today Raw Fetch: ${dbTodayMs}ms`);
             return res;
         })();
 
@@ -189,7 +177,7 @@ async function handleGET(request: Request) {
             componentConfig.showEnergyChart
                 ? getSolarForecastForSite(site, { now, allowBlockingRefresh: false, scheduleBackground: after })
                     .catch((error: unknown) => {
-                        logEvent('warn', 'trmnl.solar-forecast-failed', { error: errorFields(error) });
+                        logEvent('warn', 'trmnl.solar-forecast-failed', errorFields(error));
                         return { status: 'none' as const };
                     })
                 : undefined,
@@ -254,7 +242,7 @@ async function handleGET(request: Request) {
                         refreshLiveStatus(siteId, { cacheTtlMs: TESLA_REFRESH_MIN_INTERVAL_MS, timeoutMs: 3000 }),
                     ]);
                 } catch (error) {
-                    logEvent('error', 'trmnl.background-refresh.failed', { siteId, error });
+                    logEvent('error', 'trmnl.background-refresh.failed', errorFields(error));
                 }
             });
         } else if (hasCachedLiveStatus) {
@@ -330,8 +318,8 @@ async function handleGET(request: Request) {
             isFresh(latestSeriesSoc.timestamp)
         ) ? latestSeriesSoc.value : null;
 
-        if (latestLiveStatus) {
-            if (!isSocStale && typeof latestLiveStatus.percentage_charged === 'number') {
+        if (latestLiveStatus && !isSocStale) {
+            if (typeof latestLiveStatus.percentage_charged === 'number') {
                 batterySoc = latestLiveStatus.percentage_charged;
             }
             const power = latestLiveStatus.battery_power || 0;
@@ -387,10 +375,8 @@ async function handleGET(request: Request) {
         const markupHalfHorizontal = TrmnlRenderer.renderHalfHorizontal(renderCtx);
         const markupQuadrant = TrmnlRenderer.renderQuadrant(renderCtx);
         renderMs = Date.now() - layoutStart;
-        console.log(`[TrmnlMarkup] Rendering Logic: ${renderMs}ms`);
 
         const totalMs = Date.now() - routeStart;
-        console.log(`[TrmnlMarkup] Total Route Logic: ${totalMs}ms`);
 
         const dataAgeMinutes = latestTimestamp
             ? ((nowMs - latestTimestamp.getTime()) / 60000).toFixed(1)
@@ -452,13 +438,14 @@ async function handleGET(request: Request) {
 
 
         } catch (error) {
-            logEvent('error', 'trmnl.markup.failed', { error });
-            return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+            logEvent('error', 'trmnl.markup.failed', errorFields(error));
+            return NextResponse.json({ error: 'Unable to render TRMNL.' }, { status: 500 });
         }
     });
 }
 
 async function handlePOST(request: Request) {
+    if (await isPaused('trmnl_paused')) return pausedResponse();
     return withRequestContext(async () => {
         let uuid = new URL(request.url).searchParams.get('uuid');
 
@@ -474,7 +461,7 @@ async function handlePOST(request: Request) {
                     uuid = (formData.get('uuid') || formData.get('user_uuid')) as string;
                 }
             } catch {
-                console.log('[TrmnlMarkup] Failed to parse POST body');
+                logEvent('warn', 'trmnl.markup.invalid-body');
             }
         }
 
@@ -515,26 +502,35 @@ async function getQrResponse(request: Request, uuid: string | null, siteId: stri
         errorCorrectionLevel: 'H'
     });
 
-    const markup = `
-        <div class="view view--full">
-             <div class="layout layout--col layout--center" style="padding: 20px; text-align: center;">
-                <span class="title title--small">${title}</span>
-                <div style="position: relative; width: 150px; height: 150px; margin: 10px auto;">
-                    <img src="${qrDataUrl}" style="width: 150px; height: 150px; display: block;" />
-                    <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; background-color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
-                        <img src="${logoUrl}" style="width: 22px; height: 22px; border-radius: 50%;" />
+    const qr = `
+        <div style="position: relative; width: 150px; height: 150px; flex-shrink: 0;">
+            <img src="${qrDataUrl}" style="width: 150px; height: 150px; display: block;" />
+            <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 28px; height: 28px; background-color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+                <img src="${logoUrl}" style="width: 22px; height: 22px; border-radius: 50%;" />
+            </div>
+        </div>
+    `;
+    function renderQr(view: 'full' | 'half_vertical' | 'half_horizontal' | 'quadrant') {
+        const compact = view === 'half_horizontal' || view === 'quadrant';
+        return `
+            <div class="view view--${view}">
+                <div class="layout ${compact ? 'layout--row' : 'layout--col'} layout--center">
+                    ${compact ? qr : ''}
+                    <div class="flex flex--col">
+                        <span class="title title--small">${title}</span>
+                        ${compact ? '' : qr}
+                        <span class="label">${label}</span>
                     </div>
                 </div>
-                <span class="label">${label}</span>
-             </div>
-        </div>
-     `;
+            </div>
+        `;
+    }
 
     return NextResponse.json({
-        markup: markup,
-        markup_half_vertical: markup,
-        markup_half_horizontal: markup,
-        markup_quadrant: markup
+        markup: renderQr('full'),
+        markup_half_vertical: renderQr('half_vertical'),
+        markup_half_horizontal: renderQr('half_horizontal'),
+        markup_quadrant: renderQr('quadrant')
     }, {
         headers: {
             'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',

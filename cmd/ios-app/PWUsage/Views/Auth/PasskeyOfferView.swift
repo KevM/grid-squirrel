@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The one-time offer to save a passkey right after the first email sign-in.
+/// Offer to save a passkey after an eligible email sign-in.
 struct PasskeyOfferView: View {
     let isWorking: Bool
     let message: String?
@@ -9,8 +9,9 @@ struct PasskeyOfferView: View {
 
     var body: some View {
         AccountGateScaffold(
-            title: "Use Face ID next time?",
-            subtitle: "Sign in faster with a passkey saved on this iPhone."
+            title: PasskeyOfferPresentation.title,
+            subtitle: PasskeyOfferPresentation.subtitle,
+            usesPadIllustration: true
         ) {
             VStack(spacing: 12) {
                 if let message {
@@ -22,11 +23,11 @@ struct PasskeyOfferView: View {
                 }
                 if message == nil {
                     Button(action: onUse) {
-                        Text("Use Face ID")
+                        Text(PasskeyOfferPresentation.buttonTitle)
                     }
                     .buttonStyle(SignInButtonStyle())
                     .disabled(isWorking)
-                    Button("Not now", action: onNotNow)
+                    Button(PasskeyOfferPresentation.dismissTitle, action: onNotNow)
                         .frame(minHeight: 44)
                         .disabled(isWorking)
                 } else {
@@ -38,4 +39,11 @@ struct PasskeyOfferView: View {
             }
         }
     }
+}
+
+enum PasskeyOfferPresentation {
+    static let title = "Save a passkey?"
+    static let subtitle = "Sign in faster without waiting for an email code."
+    static let buttonTitle = "Save Passkey"
+    static let dismissTitle = "Not Now"
 }

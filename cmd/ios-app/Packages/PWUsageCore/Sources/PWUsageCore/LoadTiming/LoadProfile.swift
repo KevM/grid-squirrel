@@ -25,6 +25,16 @@ public struct CarLoadSettings: Codable, Equatable, Sendable {
     public var targetStateOfCharge: Double
     public var chargingLevel: CarChargingLevel
     public var efficiencyMiPerKwh: Double?
+    public mutating func setDrivingEfficiency(_ value: Double?) {
+        if value == nil {
+            clearEfficiencyOnEncode = clearEfficiencyOnEncode || efficiencyMiPerKwh != nil
+        } else {
+            clearEfficiencyOnEncode = false
+        }
+        efficiencyMiPerKwh = value
+    }
+
+    public var forecastMiPerKwh: Double { efficiencyMiPerKwh ?? CarDrivingUnits.crossoverMiPerKwh }
     public var chargingEfficiency: Double?
     public var calendarTags: [String]?
     public var isDefaultCalendarCar: Bool?
@@ -281,7 +291,8 @@ public enum LoadProfileDefaults {
             durationHours: carDurationHours,
             carSettings: CarLoadSettings(
                 capacityKwh: carCapacityKwh, initialStateOfCharge: carInitialSOC,
-                targetStateOfCharge: carTargetSOC, chargingLevel: carLevel)),
+                targetStateOfCharge: carTargetSOC, chargingLevel: carLevel,
+                isDefaultCalendarCar: true)),
         LoadProfile(
             id: "dishwasher", name: "Wash the dishes", kind: .appliance, energyKwh: dishwasherKwh,
             durationHours: dishwasherHours, carSettings: nil),

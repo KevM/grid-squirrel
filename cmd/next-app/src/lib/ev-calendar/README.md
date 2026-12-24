@@ -1,11 +1,22 @@
 # Calendar-driven EV trips (`src/lib/ev-calendar`)
 
-Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC estimation & pruning, Next-2-Charges planner, MapKit JS presentation helpers, and API routes). Design:
+Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC estimation & pruning, rolling charge planner, MapKit JS presentation helpers, and API routes). Design:
 [`docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md`](../../../../../docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
+
+The [emergency calendar switch](../../../../../docs/operations/incident-response.md#emergency-controls) returns `paused` before new syncs, including forced refreshes. Transient map requests return no stops while paused. Map coordinates live only during the request. Recheck current trips after geocoding.
+
+Routed trips and maps are independent of charge plans. Missing driving efficiency uses the crossover estimate (3.3 mi/kWh) for calculations only, including saved routes and baseline miles. The job stays unset until the owner supplies a value. Shared car changes reject in-flight plans. Active trips keep their saved distances and return times.
+Energy is recalculated from distance using the current or estimated efficiency, preserving the estimated
+return share. Restoring an
+excluded trip requires a fresh route. Only the editor’s feeds refresh immediately. Other owners replan on their next sync, even if their calendar provider has no new events.
+
+Suspending a home membership pauses that member’s feeds and excludes their trips from shared
+planning, return times and energy deductions. The subscription remains in place. Ended trips
+still expire on schedule. Restoring access makes unexpired trips available again.
 
 ## Pipeline
 
-`calendar-sync-service.ts` syncs all of a site's calendars together (`syncSiteCalendars`), with
+`calendar-sync-service.ts` syncs the connecting member’s calendars together (`syncSiteCalendars`), with
 injected dependencies:
 
 1. **Fetch** (`ics-fetch.ts`): `webcal://` → `https://`, HTTPS only, no embedded credentials, every
@@ -29,28 +40,71 @@ injected dependencies:
 4. **Filter and attribute** (`calendar-trips.ts`): drops events with no location, virtual
    locations (meeting links, phone numbers, "Online", "WFH", …), `TRANSP:TRANSPARENT`, declined
    events, all-day and cancelled events, and ignored places. `#tags` in `SUMMARY`/`DESCRIPTION`
-   pick every matching car; untagged events go to the car marked `isDefaultCalendarCar` (or the
-   only EV job) unless the calendar is tagged-only.
+   pick every matching car. Events with tags that match no car are skipped.
+   Parse rich-text notes with `htmlparser2` so inline formatting preserves word boundaries
+   and comments, attributes and styles cannot supply car tags. Skip subtrees marked
+   `hidden` or styled with inline `display: none`. Numeric references such as
+   `Room #204` count as tags only when configured on a car.
+   Untagged events go to the car marked `isDefaultCalendarCar` (or the
+   only EV job) unless the calendar is tagged-only. Starter cars are explicit defaults. Adding a
+   second car preserves a legacy implicit default unless the owner chose otherwise. With multiple
+   cars and no default, the forecast's optional `calendarSummary` prompts the owner to choose one.
+   Web and iOS show this summary across all cars, counting unfinished, included, routable trips.
    Declined: owner email(s) are passed to `attributeTrips` so the calendar owner's `ATTENDEE`
    line decides when present (falling back to all-declined otherwise).
-5. **Chain** (`trip-chainer.ts`): per car and site-local day, across all of the site's calendars,
+5. **Chain** (`trip-chainer.ts`): per car and site-local day, across the member’s calendars,
    Home → events → Home. Two events chain (A → B) when the gap is under 90 minutes or shorter than driving home and back; otherwise
    A → Home → B. Events whose home round trip exceeds their calendar's driving limit are kept with
    `over_driving_limit`; unresolvable places with `location_not_found`. Wall kWh =
-   `(miles / efficiencyMiPerKwh) / chargingEfficiency` (null until the car has an efficiency).
+   `(miles / efficiencyMiPerKwh) / chargingEfficiency`.
    Maps lookups run up to 6 at a time across all days, and Home → stop legs go out as one batched
    `/v1/etas` call; `map-stops` shares one in-flight load per site and geocodes concurrently too.
 6. **Store & prune** (`ev-calendar-repo.ts`): in one transaction, folds finished trips' wall kWh (and
    prorated `dailyBaselineMiles`) into `VehicleSocSnapshot` (`estimated`, only when newer than the
    latest anchor), deletes finished trip rows (`end_at <= now`) so `SiteCalendarTripForecast` holds only
-   the rolling 10-day forecast (Attachment 6 §2.5), replaces future trips, and records each fetch if
+   the rolling 10-day forecast. Only previously stored trips contribute to the estimate.
+   After a home move, a finished trip cannot contribute its old energy or return time.
+   A fresh route from the same sync can still supply its energy. This avoids
+   retaining processed identifiers. Replanning uses completed stops from the current feed transiently
+   to route remaining legs for that car and day. An in-progress trip that started before the car's
+   last drift estimate must still be in the live forecast. This prevents double counting an extended
+   appointment but can omit a newly discovered trip already in progress. During a return drive,
+   pruning keeps one return time per car and subscription without any stop details. Planning
+   uses the latest return from active members only. The car's load profile stores the next cleanup
+   deadline. The sweep deletes expired returns and advances the deadline to the next arrival.
+   Old deadlines without a known subscription cannot constrain planning. Reads hide ended
+   trips immediately. Physical cleanup runs on sync, forecast reconciliation, unsubscribe or the [scheduled sweep](#retention). Sync replaces future trips and records each fetch if
    `forecastBasis` is unchanged; otherwise re-plans (Maps results cached in memory), up to 3 times.
 7. **Plan** (`charge-planner.ts`, `ev-calendar-forecast-service.ts`, `ev-charge-detection.ts`):
+   Export cushion estimates split each half hour at solar, rate and billing boundaries. Historical grid flow fills uncovered time.
+   Daily trip counts and energy include the viewer’s trips and other members’ visible future departures, grouped for other members by the home-local departure date.
+   Coverage labels use the same departure dates and reserve ongoing shared demand immediately.
+   When starting below the comfort floor, days without driving before the recovery deadline
+   do not impose earlier deadlines on a replacement schedule. With daily mileage, keep today's
+   deadline if feasible. Otherwise allow recovery overnight until the earlier of 8 AM and
+   tomorrow’s first driving need. Count only priced time for recovery and split charges.
+   A replacement that meets each deadline may move surplus charging to a later day.
+   If both options fall short, preserve the recovery energy before the first trip.
+   Charging and aggregate energy calculations still use all active household trips. The planner
    walks up to 10 days of daily driving + `dailyBaselineMiles` from the resolved `VehicleSocSnapshot`,
    finds deadlines `D1` and `D2` before dipping below `comfortFloorPct`, compares a full pre-`D1`
    charge against an urgent split (minimum for `D1` plus a 5% margin before departure, followed by a
    cheaper post-trip top-up to target when the same total energy saves at least `$0.50` and no
-   cheaper pre-`D1` window fits the full charge), detects recent home EV-scale loads
+   cheaper pre-`D1` window fits the full charge), then repeats the home-window search through day 10.
+   When filling several home windows backwards, skip gaps in the tariff and carry the
+   unmet energy back to earlier priced hours. A continuous rate change still permits one session.
+   Savings compare the cheapest fully priced home window with the latest fully priced one before departure.
+   Later sessions follow `charge1` and `charge2` in `additionalCharges`. Each uses only the remaining
+   export banks. If a block exceeds usable capacity, price a feasible home top-up, flag the charging
+   stop and stop planning beyond that unknown charge. If charging after an earlier session
+   leaves the car short, also try scheduling from now using the original export banks. Use that
+   schedule only if it preserves earlier departures and adds more energy before the long drive.
+   On either charging level, if the available hours cannot cover the drive and comfort floor, flag a stop
+   even when the trip would fit a full battery.
+   When this is the first session, the service
+   returns it as `stopCharge` with `charge1: null` and `exceeds_capacity` so older apps still warn.
+   A second window requiring a stop leads `additionalCharges` with `charge2: null`, keeping legacy
+   details from showing dependent windows on their own. The service detects recent home EV-scale loads
    for 1-tap confirmation, and produces headless-safe DTOs + Bill Outlook totals (per-charge/day totals
    only; per-trip distances appear only on trip routes paired with MapKit / MapKit JS via transient
    in-memory `map-stops`).
@@ -60,17 +114,42 @@ injected dependencies:
 
 Plan edits (excluding a trip, ignoring a place, changing or deleting a calendar, and account
 deletion removing a user's calendars from a shared site) lock the site's
-calendar rows, so they serialize with the replacement, and clear every calendar's
-`last_parsed_at`: the next sync re-reads all of them (no 304) and re-chains the site, so no trip
-stays routed around a stop that changed. Car settings live on Smart Shift jobs; after changing a
+calendar rows so they serialize with replacement. Member edits invalidate only that member’s
+calendars. The privacy migration removes calendars and trips without a current member owner and drops ignored places whose owner cannot be established. Personal trip rows, ignored places, map stops and calendar settings stay with the
+connecting member. The subscriptions endpoint also returns a read-only household summary.
+Other members see only future departures, vehicle names and estimated energy. Shared charging
+plans still account for all vehicles’ energy requirements. Car settings live on Smart Shift jobs; after changing a
 car's efficiency or tags, sync with `{ force: true }`.
 
 The first sync of each site-local day ignores the validators (the window moved); later syncs that
 day get a 304 and cost no parsing or Maps calls. When any calendar changed, the unchanged ones are
-re-read too, since chaining needs every calendar's events. Stored trips always come from one
-route calculation: if a calendar read earlier today fails, the site's previous forecast is kept and
+re-read for that member. Each member’s routes are calculated separately to keep addresses private.
+Overlapping trips for the same car across members can overestimate energy because each route starts
+from home. If a calendar read earlier today fails, the member’s previous forecast is kept and
 the next run retries; if one not read today fails, the others are planned without it and its stale
 trips are cleared.
+
+Changing or clearing the home coordinates marks existing trips with `home_changed`
+in the same transaction. With a car configured, `hasStaleTripEstimates` hides guidance
+while any active, non-excluded trip still has that mark, even if its destination was
+unresolved or over the driving limit. Each feed clears its own warning by replacing or
+removing those trips. Skipping a trip or editing a car can force a reparse without
+invalidating distances. The household flag reveals no owner or event details.
+
+## Retention
+
+The calendar-retention trigger checks every minute, including while calendar fetching is paused.
+It calls the authenticated route only when work is due. No owner session, feed fetch or routing
+request is needed. Each pass starts up to 50 homes within 40 seconds. After a failed transaction the sweep defers that home’s
+expired trips for 15 minutes. If the retry marker fails, the home stays due and cleanup continues for other homes. Physical deletion can lag the end time by the polling interval,
+backlog or outages. Reads filter by end time independently.
+
+The same locked transaction consumes the cached drive into the vehicle estimate, preserves an
+active return boundary, deletes ended rows (including excluded or unrouted stops) and advances
+the calendar revision to reject older plans. Future legs remain intact. A failed global cleanup counts toward the cron failure total without cancelling the other cleanup. The sweep separately clears
+elapsed return boundaries and up to 1,000 obsolete processed hashes per pass, even without a
+subscription. The shared-home migration deletes ignored places without an identifiable member owner.
+The route reports aggregate counts only. Check for HTTP 503 and remaining due work after retries.
 
 ## Privacy and Apple Maps terms
 

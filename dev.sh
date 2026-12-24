@@ -67,9 +67,14 @@ grep -q DEV_PUBLIC_ORIGIN "$next/next.config.ts" 2>/dev/null ||
 unset DATABASE_URL DEV_PUBLIC_ORIGIN NEXT_PUBLIC_APP_URL
 while IFS= read -r -d '' pair; do export "$pair"; done < <(node -e '
     const text = require("fs").readFileSync(process.argv[1], "utf8");
-    for (const [key, value] of Object.entries(require("util").parseEnv(text))) process.stdout.write(`${key}=${value}\0`);
+    for (const [key, value] of Object.entries(require("util").parseEnv(text))) {
+        if (!key.startsWith("R2_")) process.stdout.write(`${key}=${value}\0`);
+    }
 ' "$settings")
 [[ "${DATABASE_URL:-}" =~ @(127\.0\.0\.1|localhost)[:/] ]] || die "DATABASE_URL in $settings must be the local sandbox database."
+# Keep the local archive isolated even when serving an older checkout or inheriting shell settings.
+export R2_ACCOUNT_ID="" R2_ACCESS_KEY_ID="" R2_SECRET_ACCESS_KEY="" R2_HISTORY_BUCKET=""
+export PWUSAGE_LOCAL_ARCHIVE=s3mock
 origin="${DEV_PUBLIC_ORIGIN:-}"
 origin="${origin%/}"
 [ -n "$origin" ] || die "set DEV_PUBLIC_ORIGIN in $settings."
@@ -113,6 +118,19 @@ if ! docker info >/dev/null 2>&1; then
     open -a Docker || die "start Docker Desktop first."
     for _ in $(seq 1 90); do docker info >/dev/null 2>&1 && break; sleep 2; done
 fi
+say "Starting the local history archive"
+docker compose --env-file /dev/null -p pwusage-sandbox -f "$repo/compose.sandbox.yaml" up -d s3mock ||
+    die "could not start local S3Mock."
+ready=""
+for _ in $(seq 1 45); do
+    if [ "$(curl -q --noproxy '*' -s --max-time 2 -o /dev/null -w '%{http_code}' \
+        http://127.0.0.1:19190/pwusage-history-local)" = 200 ]; then
+        ready=yes
+        break
+    fi
+    sleep 1
+done
+[ -n "$ready" ] || die "local S3Mock did not become ready."
 running="$(docker ps -q -f "name=^${container}\$")" || die "Docker did not start. Open Docker Desktop and try again."
 [ -n "$running" ] || (cd "$home" && supabase db start)
 

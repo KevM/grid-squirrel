@@ -4,11 +4,8 @@ import SwiftUI
 
 extension PWUsageAppModel {
     func refreshDashboard(trigger: DashboardCoordinator.RefreshTrigger = .userGesture) async {
-        if sessionVerified {
-            await coordinator?.refreshAll(trigger: trigger)
-        } else {
-            await reloadSitesAfterSignIn()
-        }
+        guard await verifyRefreshAccess() else { return }
+        await coordinator?.refreshAll(trigger: trigger)
     }
 
     func selectSite(_ site: MobileSite) {

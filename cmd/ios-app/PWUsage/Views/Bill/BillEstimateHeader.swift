@@ -39,7 +39,7 @@ struct BillEstimateHeader: View {
         .background(SectionTheme.secondaryGroupedBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .onAppear { if isSelected { revealAnimated() } }
         .onChange(of: isSelected) { _, selected in
-            if selected { revealAnimated() } else { isRevealed = false }
+            if selected { revealAnimated() }
         }
     }
 

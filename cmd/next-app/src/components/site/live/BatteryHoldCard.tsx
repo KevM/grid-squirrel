@@ -80,6 +80,10 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
       body: JSON.stringify(payload),
     });
     const body = await res.json().catch(() => ({}));
+    if (res.status === 503 && body?.error === 'battery_saver_starts_paused') {
+      setError('You can’t turn on Battery Saver right now. Try again later.');
+      return { ok: false, body };
+    }
     if (res.status === 409 && body?.error === 'needs_reauth') { setNeedsReauth(true); return { ok: false, body }; }
     if (res.status === 403 && body?.error === 'commands_denied') { setCommandsDenied(true); return { ok: false, body }; }
     if (res.status === 409 && body?.error === 'reserve_sync_pending') { setError('Tesla is still reporting the reserve from the last Battery Saver. Wait a moment, then try starting again.'); return { ok: false, body }; }

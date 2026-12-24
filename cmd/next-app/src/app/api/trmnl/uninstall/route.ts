@@ -1,50 +1,28 @@
+import { errorFields, logEvent } from '@/lib/observability';
 import { NextResponse } from 'next/server';
 import { TrmnlService } from '@/lib/trmnl-service';
-import { verifyTrmnlRequestAuth } from '@/lib/trmnl-auth';
 
 export async function POST(request: Request) {
     try {
         const body = await request.json();
-        const { user_uuid } = body;
+        const user_uuid = body?.user_uuid;
 
-        if (!user_uuid) {
-            console.error('Uninstall webhook missing user_uuid:', body);
-            // Return 200 to acknowledge webhook reception even if payload is bad, or 400?
-            // Trmnl retries on 500. 400 is probably best.
+        if (typeof user_uuid !== 'string' || !user_uuid.trim()) {
             return NextResponse.json({ error: 'Missing user_uuid' }, { status: 400 });
         }
 
-        const service = new TrmnlService();
-        const installation = await service.getInstallationByUuid(user_uuid, { includeTokens: true });
-
-        if (!installation) {
-            console.log(`[TrmnlUninstall] Installation not found for UUID ${user_uuid}. Already deleted?`);
-            // Idempotent success
-            return NextResponse.json({ success: true });
-        }
-
-        // Verify Bearer Token
-        const authHeader = request.headers.get('Authorization');
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            console.warn(`[TrmnlUninstall] Missing Bearer token for UUID ${user_uuid}`);
+        const token = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
+        if (!token) {
+            logEvent('warn', 'trmnl.uninstall.unauthorized');
             return NextResponse.json({ error: 'Unauthorized: Missing Bearer token' }, { status: 401 });
         }
 
-        const token = authHeader.split(' ')[1];
-        const isAuthorized = await verifyTrmnlRequestAuth(token, user_uuid, installation);
-
-        if (!isAuthorized) {
-            console.warn(`[TrmnlUninstall] Invalid Bearer token for UUID ${user_uuid}`);
-            return NextResponse.json({ error: 'Unauthorized: Invalid token' }, { status: 401 });
-        }
-
-        // Proceed to delete
-        console.log(`[TrmnlUninstall] Deleting installation for UUID ${user_uuid}`);
-        await service.deleteInstallation(user_uuid);
-
+        // Acknowledge retries without revealing whether this UUID is still linked.
+        const deleted = await new TrmnlService().deleteInstallation(user_uuid, token);
+        if (!deleted) logEvent('info', 'trmnl.uninstall.not-matched');
         return NextResponse.json({ success: true });
     } catch (error) {
-        console.error('Uninstall error:', error);
-        return NextResponse.json({ error: (error as Error).message }, { status: 500 });
+        logEvent('error', 'trmnl.uninstall.failed', errorFields(error));
+        return NextResponse.json({ error: 'Could not uninstall the display.' }, { status: 500 });
     }
 }

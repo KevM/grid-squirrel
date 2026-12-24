@@ -1,15 +1,16 @@
 import PWUsageCore
 import SwiftUI
 
-/// The Settings tab: site, Rate Plans, Solar System, Trmnl, Connections, About, and Sign Out
+/// The Settings tab: site, Rate Plans, Solar System, Trmnl, Connections, Account and About
 /// (Exit Demo in the demo).
 /// It has no stack of its own; the tab's `NavigationStack` hosts the pushes.
 struct SettingsView: View {
     let site: MobileSite
+    let apiOrigin: URL?
     @ObservedObject var coordinator: DashboardCoordinator
     let onChooseSite: () -> Void
     let onSignOut: () -> Void
-    /// Set in the demo, where it replaces Sign Out. Nothing is lost by leaving,
+    /// Set in the demo, where it replaces Account. Nothing is lost by leaving,
     /// so it asks no confirmation.
     var onExitDemo: (() -> Void)?
     /// The site's onboarding status from the server; nil without solar history.
@@ -29,11 +30,10 @@ struct SettingsView: View {
     var trmnl: TrmnlSettingsAccess?
     /// Where the Connections screen reads from; nil hides the row (the demo, isolated previews).
     var connections: ConnectionsSettingsAccess?
-    /// The web account page; nil hides the Account row (accounts off, the demo).
+    /// The optional web fallback. Local sign-out is available with either sign-in flow.
     var accountURL: URL?
 
-    @Environment(\.openURL) private var openURL
-    @State private var isConfirmingSignOut = false
+    var passkeys: PasskeyService?
     /// Loaded when Settings opens, for the row's device count, and handed to the Trmnl screen.
     @State private var trmnlModel: TrmnlSettingsModel?
     /// Whether the owner edited the solar system; read again on return from the Solar System screen.
@@ -115,19 +115,10 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("settings.ev-calendars")
                 }
-                if let accountURL {
-                    Button { openURL(accountURL) } label: {
-                        LabeledContent {
-                            Image(systemName: "arrow.up.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .accessibilityHidden(true)
-                        } label: {
-                            Label(AccountSettingsPresentation.title, systemImage: "person.crop.circle")
-                                .foregroundStyle(.primary)
-                        }
+                if onExitDemo == nil {
+                    NavigationLink(value: SettingsDestination.account) {
+                        Label(AccountSettingsPresentation.title, systemImage: "person.crop.circle")
                     }
-                    .accessibilityHint("Opens your account in Safari")
                     .accessibilityIdentifier("settings.account")
                 }
                 NavigationLink(value: SettingsDestination.about) {
@@ -138,8 +129,6 @@ struct SettingsView: View {
                 Section {
                     Button("Exit Demo", action: onExitDemo)
                 }
-            } else {
-                signOutSection
             }
         }
         .navigationTitle("Settings")
@@ -178,8 +167,12 @@ struct SettingsView: View {
             case .evCalendars:
                 EvCalendarSettingsView(coordinator: coordinator, siteID: site.id)
                     .id(site.id)
+            case .account:
+                if onExitDemo == nil {
+                    AccountSettingsView(accountURL: accountURL, passkeys: passkeys, onSignOut: onSignOut)
+                }
             case .about:
-                AboutSheet()
+                AboutSheet(apiOrigin: apiOrigin)
             }
         }
     }
@@ -190,17 +183,6 @@ struct SettingsView: View {
         let model = TrmnlSettingsModel(siteID: site.id, api: trmnl.api)
         trmnlModel = model
         await model.reloadDevices()
-    }
-
-    private var signOutSection: some View {
-        Section {
-            Button("Sign Out", role: .destructive) { isConfirmingSignOut = true }
-                .confirmationDialog("Sign out of \(Brand.name)?", isPresented: $isConfirmingSignOut,
-                                    titleVisibility: .visible) {
-                    Button("Sign Out", role: .destructive, action: onSignOut)
-                    Button("Cancel", role: .cancel) {}
-                }
-        }
     }
 }
 
@@ -217,6 +199,7 @@ enum SettingsDestination: Hashable {
     case trmnl
     case connections
     case evCalendars
+    case account
     case about
 }
 
@@ -225,6 +208,7 @@ enum SettingsDestination: Hashable {
         NavigationStack {
             SettingsView(
                 site: MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility"),
+                apiOrigin: AppConfiguration.debugFallbackAPIOrigin,
                 coordinator: DashboardCoordinator(siteID: "preview-home",
                                                   api: DashboardPreviewAPI(mode: .normal),
                                                   timerInterval: nil),

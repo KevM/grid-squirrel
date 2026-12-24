@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 import { PageBreadcrumbs } from '@/components/PageBreadcrumbs';
@@ -12,10 +12,28 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 
+function trustedCallback(value: string): boolean {
+    // Require an absolute HTTPS URL. A browser can resolve "https:host" relative to this page.
+    if (!/^https:\/\//i.test(value)) return false;
+    try {
+        const url = new URL(value);
+        return url.protocol === 'https:' && url.origin === 'https://trmnl.com' && !url.username && !url.password;
+    } catch {
+        return false;
+    }
+}
+
 function InstallContent() {
     const searchParams = useSearchParams();
     const code = searchParams.get('code');
     const installationCallbackUrl = searchParams.get('installation_callback_url');
+    if (!code?.trim() || (installationCallbackUrl !== null && !trustedCallback(installationCallbackUrl))) {
+        return (
+            <PageShell maxWidth="md" className="pt-10">
+                <ErrorPanel title="Invalid TRMNL link" message="Start a new installation from your TRMNL account." />
+            </PageShell>
+        );
+    }
 
     // detailed_install_url has the uuid in it usually, but we also look for uuid or installation_uuid
     let installationUuid = searchParams.get('installation_uuid') || searchParams.get('uuid');
@@ -28,29 +46,41 @@ function InstallContent() {
         }
     }
 
+    return <ConfirmInstallation key={searchParams.toString()} code={code}
+        installationCallbackUrl={installationCallbackUrl} installationUuid={installationUuid} />;
+}
+
+function ConfirmInstallation({ code, installationCallbackUrl, installationUuid }: {
+    code: string;
+    installationCallbackUrl: string | null;
+    installationUuid: string | null;
+}) {
     const [sites, setSites] = useState<{ id: string, name: string }[]>([]);
     const [selectedSite, setSelectedSite] = useState('');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
-    const [autoConnecting, setAutoConnecting] = useState(false);
+    const submitting = useRef(false);
+    const [status, setStatus] = useState<'idle' | 'connecting' | 'complete'>('idle');
+    const connecting = status === 'connecting';
+    const homeName = sites.find(site => site.id === selectedSite)?.name || 'your home';
 
-    const performSetup = async (
-        siteId: string,
-        authCode: string,
-        callbackUrl: string | null,
-        uuid: string | null,
-        pluginSettingId: string | null = null,
-    ) => {
+    const performSetup = async () => {
+        // Guard repeated clicks before React renders the disabled controls.
+        if (submitting.current || !selectedSite) return;
+        submitting.current = true;
+        setStatus('connecting');
+        setError('');
+        const pluginSettingId = installationCallbackUrl?.match(/\/plugin_settings\/(\d+)/)?.[1] ?? null;
         try {
             const res = await fetch('/api/trmnl/setup', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'include',
                 body: JSON.stringify({
-                    code: authCode,
-                    site_id: siteId,
-                    uuid,
+                    code,
+                    site_id: selectedSite,
+                    uuid: installationUuid,
                     plugin_setting_id: pluginSettingId,
                 }),
             });
@@ -58,29 +88,24 @@ function InstallContent() {
             if (!res.ok) throw new Error(await res.text());
 
             // Redirect back to Trmnl
-            if (callbackUrl) {
-                window.location.href = callbackUrl;
+            if (installationCallbackUrl) {
+                window.location.assign(installationCallbackUrl);
             } else {
-                alert('Setup complete! You can close this window.');
+                setStatus('complete');
             }
-        } catch (err) {
-            setError((err as Error).message);
+        } catch {
+            submitting.current = false;
+            setError('Couldn’t connect to TRMNL. Try again.');
             setLoading(false);
-            setAutoConnecting(false);
+            setStatus('idle');
         }
     };
 
-    // Effect to handle initial data load and auto-connection
+    // Loading an installation link must never grant a display access to a home.
     useEffect(() => {
-        if (!code) return; // Wait for code
-
-        let redirecting = false;
-
-        // 1. Fetch sites
         fetch('/api/sites', { credentials: 'include' })
             .then(async res => {
                 if (res.status === 401) {
-                    redirecting = true;
                     // Construct callback URL with all current parameters
                     const currentSearch = window.location.search;
                     const callbackUrl = encodeURIComponent(`/trmnl/install${currentSearch}`);
@@ -89,63 +114,43 @@ function InstallContent() {
                     window.location.assign(`/login?callback=${callbackUrl}`);
                     return null;
                 }
-                return res.json();
+                if (!res.ok) throw new Error('Failed to load sites');
+                const sites = await res.json();
+                if (!Array.isArray(sites) || !sites.every(site =>
+                    typeof site?.id === 'string' && site.id && typeof site.name === 'string'
+                )) throw new Error('Invalid sites response');
+                return sites;
             })
             .then(data => {
                 if (!data) return; // Handled redirect or error
 
                 setSites(data);
-                if (data.length > 0) {
-                    const firstSiteId = data[0].id;
-                    setSelectedSite(firstSiteId);
-
-                    // Auto-connect if only one site
-                    if (data.length === 1) {
-                        setAutoConnecting(true);
-                        // Extract plugin ID here too for auto-connect
-                        let pluginSettingId: string | null = null;
-                        if (installationCallbackUrl) {
-                            const match = installationCallbackUrl.match(/\/plugin_settings\/(\d+)/);
-                            if (match) pluginSettingId = match[1];
-                        }
-                        void performSetup(firstSiteId, code, installationCallbackUrl, installationUuid, pluginSettingId);
-                    } else if (!redirecting) {
-                        setLoading(false);
-                    }
-                } else if (!redirecting) {
-                    setLoading(false);
-                }
+                setSelectedSite(data[0]?.id ?? '');
+                setLoading(false);
             })
             .catch(() => {
                 setError('Failed to load sites');
                 setLoading(false);
             });
-    }, [code, installationCallbackUrl, installationUuid]); // Only run once on mount (with code)
+    }, []);
 
-    const handleSetup = () => {
-        // Extract plugin_setting_id from callback URL if possible for robust linking
-        let pluginSettingId: string | null = null;
-        if (installationCallbackUrl) {
-            const match = installationCallbackUrl.match(/\/plugin_settings\/(\d+)/);
-            if (match) {
-                pluginSettingId = match[1];
-            }
-        }
-        void performSetup(selectedSite, code!, installationCallbackUrl, installationUuid, pluginSettingId);
-    };
-
-    if (loading || autoConnecting) {
+    if (status === 'complete') {
         return (
             <PageShell maxWidth="md" className="pt-10">
-                <LoadingPanel
-                    title="Connecting to Trmnl..."
-                    description={autoConnecting && sites.length > 0 ? `Linking to ${sites[0].name}` : undefined}
-                />
+                <Alert variant="success">Setup complete. You can close this window.</Alert>
             </PageShell>
         );
     }
 
-    if (error) {
+    if (loading) {
+        return (
+            <PageShell maxWidth="md" className="pt-10">
+                <LoadingPanel title="Loading homes…" />
+            </PageShell>
+        );
+    }
+
+    if (error && sites.length === 0) {
         return (
             <PageShell maxWidth="md" className="pt-10">
                 <ErrorPanel title="Error" message={error} />
@@ -159,14 +164,15 @@ function InstallContent() {
                 { label: 'Install' },
             ]} />
 
-            <PageHeader title="Connect to Trmnl" titleTag="h1" density="compact" />
+            <PageHeader title="Connect to TRMNL" titleTag="h1" density="compact" />
 
             <SectionCard>
                 {sites.length > 1 ? (
                     <div className="mb-6 space-y-2">
-                        <Label htmlFor="trmnl-site-select">Select Site to Display</Label>
+                        <Label htmlFor="trmnl-site-select">Choose a home</Label>
                         <Select
                             id="trmnl-site-select"
+                            disabled={connecting}
                             value={selectedSite}
                             onChange={(e) => setSelectedSite(e.target.value)}
                         >
@@ -175,12 +181,7 @@ function InstallContent() {
                             ))}
                         </Select>
                     </div>
-                ) : sites.length === 1 ? (
-                    <div className="mb-6">
-                        <p className="mb-1 text-sm font-medium text-gray-500 dark:text-gray-400">Link to Site:</p>
-                        <p className="text-lg font-bold text-gray-900 dark:text-white">{sites[0].name}</p>
-                    </div>
-                ) : (
+                ) : sites.length === 0 ? (
                     <div className="mb-6">
                         <Alert variant="warning">
                             <AlertTitle>No Energy Sites Found</AlertTitle>
@@ -189,15 +190,26 @@ function InstallContent() {
                             </AlertDescription>
                         </Alert>
                     </div>
+                ) : null}
+
+                {selectedSite && (
+                    <Alert variant="warning" className="mb-4">
+                        <AlertTitle>Share energy data from {homeName} with this TRMNL display?</AlertTitle>
+                        <AlertDescription>
+                            Only connect if you started this installation in your own TRMNL account.
+                            If someone sent you this link, close this page.
+                        </AlertDescription>
+                    </Alert>
                 )}
 
+                {error && <Alert variant="danger" className="mb-4">{error}</Alert>}
                 <div className="flex flex-col gap-4 sm:flex-row">
                     <Button
-                        onClick={handleSetup}
-                        disabled={!selectedSite || !code}
+                        onClick={performSetup}
+                        disabled={connecting || !selectedSite}
                         className="flex-1"
                     >
-                        Connect
+                        {connecting ? `Connecting to ${homeName}…` : 'Connect'}
                     </Button>
 
                     <a
@@ -208,7 +220,7 @@ function InstallContent() {
                         className="flex-1"
                     >
                         <Button renderAs="span" variant="secondary" className="w-full">
-                            Back to Trmnl
+                            Back to TRMNL
                         </Button>
                     </a>
                 </div>

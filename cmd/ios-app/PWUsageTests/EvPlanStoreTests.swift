@@ -33,11 +33,12 @@ enum EvPlanFixtures {
 
     static func forecast(
         siteID: String = "site-1", hasCalendars: Bool = true, generatedAt: String = "2026-12-10T01:00:00Z",
-        vehicles: [EvVehicleChargePlan]? = nil, withDetectedCharge: Bool = false
+        vehicles: [EvVehicleChargePlan]? = nil, withDetectedCharge: Bool = false, syncStatus: String? = nil,
+        hasStaleTripEstimates: Bool? = nil, subscriptions: [EvCalendarSubscription] = []
     ) -> EvCalendarForecast {
         EvCalendarForecast(
             siteId: siteID, timeZone: "UTC", currencyCode: "USD", hasCalendars: hasCalendars,
-            subscriptions: [],
+            subscriptions: subscriptions, syncStatus: syncStatus, hasStaleTripEstimates: hasStaleTripEstimates,
             detectedCharge: withDetectedCharge ? EvDetectedChargePrompt(
                 vehicleJobId: "car-1", vehicleName: "Car", addedWallKwh: 12,
                 estimatedSocPct: 70, chargeEndedAt: "2026-12-10T01:00:00Z", candidates: []
@@ -103,6 +104,22 @@ struct EvPlanStoreTests {
             EvPlanSnapshot(forecast: EvPlanFixtures.forecast(), trips: [], savedAt: savedAt), for: EvPlanFixtures.scope
         )
         #expect(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    }
+
+    @Test func pendingLocationIsScopedAndClearedWithThePlan() throws {
+        let store = EvPlanFixtures.makeStore()
+        let scope = SolarForecastSiteScope(accountScopeID: "first", siteID: "site-1")
+        let other = SolarForecastSiteScope(accountScopeID: "first", siteID: "site-2")
+        try store.markLocationPending(for: scope)
+        #expect(store.needsLocationForecast(for: scope))
+        #expect(!store.needsLocationForecast(for: other))
+        #expect(!store.needsLocationForecast(for: SolarForecastSiteScope(accountScopeID: "second", siteID: "site-1")))
+        try store.markLocationPending(for: other)
+        try store.remove(for: scope)
+        #expect(!store.needsLocationForecast(for: scope))
+        #expect(store.needsLocationForecast(for: other))
+        try store.removeAll()
+        #expect(!store.needsLocationForecast(for: other))
     }
 
     @Test func removeAndRemoveAllDeleteSavedPlans() throws {

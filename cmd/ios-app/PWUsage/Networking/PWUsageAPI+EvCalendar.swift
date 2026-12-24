@@ -38,7 +38,7 @@ protocol EvCalendarAPI: EvCalendarSettingsAPI {
         vehicleJobID: String,
         socPct: Double,
         chargeEndedAt: String
-    ) async throws -> EvCalendarForecast
+    ) async throws -> EvChargeConfirmation
     func dismissDetectedEvCharge(siteID: String, chargeEndedAt: String) async throws -> EvCalendarForecast
 }
 
@@ -157,7 +157,7 @@ extension PWUsageAPI {
         vehicleJobID: String,
         socPct: Double,
         chargeEndedAt: String
-    ) async throws -> EvCalendarForecast {
+    ) async throws -> EvChargeConfirmation {
         let url = try makeSiteURL(siteID: siteID, suffix: "ev-calendar/soc")
         let body = ConfirmChargeBody(
             action: "confirm_charge",
@@ -166,8 +166,7 @@ extension PWUsageAPI {
             chargeEndedAt: chargeEndedAt
         )
         let req = try jsonRequest(url: url, method: "POST", body: body)
-        let envelope: EvCalendarForecastEnvelope = try await decodeJSON(req)
-        return envelope.forecast
+        return try await decodeJSON(req)
     }
 
     func dismissDetectedEvCharge(siteID: String, chargeEndedAt: String) async throws -> EvCalendarForecast {

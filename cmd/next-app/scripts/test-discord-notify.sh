@@ -1,20 +1,10 @@
-#!/bin/bash
-
-# Usage: ./test-discord-notify.sh <COMMIT_SHA> [DISCORD_WEBHOOK_URL]
-
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ $# != 1 || ! "$1" =~ ^[0-9a-fA-F]{7,40}$ || -z "${DISCORD_TEST_WEBHOOK:-}" ]]; then
+  echo "Provide a commit SHA and configure a dedicated DISCORD_TEST_WEBHOOK." >&2
+  exit 1
+fi
 COMMIT_SHA=$1
-DISCORD_WEBHOOK=${2:-$DISCORD_WEBHOOK}
-
-if [ -z "$COMMIT_SHA" ]; then
-  echo "Usage: $0 <COMMIT_SHA> [DISCORD_WEBHOOK_URL]"
-  exit 1
-fi
-
-if [ -z "$DISCORD_WEBHOOK" ]; then
-  echo "Error: DISCORD_WEBHOOK environment variable or argument is required."
-  exit 1
-fi
-
 REPO="kevm/pwusage" # Hardcoded for this script or could be dynamic
 echo "Fetching details for commit $COMMIT_SHA in $REPO..."
 
@@ -48,12 +38,4 @@ jq -n \
       ],
       footer: { text: "Powered by GitHub Actions" }
     }]
-  }' > manual_discord_payload.json
-
-echo "Sending webhook..."
-curl -v -H "Content-Type: application/json" \
-     -d @manual_discord_payload.json \
-     "$DISCORD_WEBHOOK"
-
-echo ""
-echo "Done. Payload saved to manual_discord_payload.json"
+  }' | node "$(dirname "$0")/send-discord.mjs" --test

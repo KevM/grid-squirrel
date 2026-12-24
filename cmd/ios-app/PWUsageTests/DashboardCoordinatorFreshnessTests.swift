@@ -37,6 +37,28 @@ extension DashboardCoordinatorTests {
         #expect(coordinator.bill.response != nil)
     }
 
+    @Test("Offline Home releases old snapshots, settles missing cards and resumes freshness checks")
+    func offlineHomeSettles() async {
+        let clock = DashboardTestClock()
+        let (coordinator, fileURL) = await restored(after: 16, clock: clock, api: DashboardAPISpy())
+        defer { try? FileManager.default.removeItem(at: fileURL.deletingLastPathComponent()) }
+        coordinator.launchSiteCheckFailed()
+        #expect(coordinator.today.freshReadingWait == nil)
+        #expect(coordinator.power.freshReadingWait == nil)
+        #expect(coordinator.bill.freshReadingWait == nil)
+        #expect(!coordinator.canRequestAccountData)
+        coordinator.scenePhaseChanged(isActive: true)
+        coordinator.authenticationRestored()
+        #expect(coordinator.todayAwaitsFetch)
+        #expect(coordinator.powerAwaitsFetch)
+        #expect(coordinator.billAwaitsFetch)
+        coordinator.launchSiteCheckFailed()
+        coordinator.selectSite("site-2")
+        #expect(coordinator.today.freshReadingWait?.hasFailed == true)
+        #expect(coordinator.power.freshReadingWait?.hasFailed == true)
+        #expect(coordinator.bill.freshReadingWait?.hasFailed == true)
+    }
+
     @Test("Readings restored within 15 minutes show right away")
     func restoreShowsRecentReadings() async throws {
         let clock = DashboardTestClock()

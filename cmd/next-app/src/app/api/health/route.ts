@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { BatteryHoldRepo } from '@/lib/battery-hold-repo';
+import { logEvent, observeRoute } from '@/lib/observability';
 import { pool } from '@/lib/db';
 import { isUserAdmin } from '@/lib/auth-checks';
 
@@ -18,7 +20,22 @@ export interface HealthChecks {
     env: HealthCheckStatus;
 }
 
-export async function GET() {
+// The external uptime probe runs even if pg_cron or the restore queue gate fails.
+// Keep individual household incidents out of the public availability response.
+async function checkBatteryRestoration() {
+    try {
+        const counts = await new BatteryHoldRepo().restoreHealth();
+        if (counts.expired || counts.stale || counts.uncertain || counts.verificationLate) {
+            logEvent('warn', 'battery-hold.watchdog.overdue', { ...counts });
+        } else {
+            logEvent('info', 'battery-hold.watchdog.ok');
+        }
+    } catch {
+        logEvent('error', 'battery-hold.watchdog.failed');
+    }
+}
+
+async function handleGET() {
     let isAdmin = false;
     try {
         isAdmin = await isUserAdmin();
@@ -65,6 +82,9 @@ export async function GET() {
         }
     }
 
+    if (checks.database.status === 'ok') await checkBatteryRestoration();
+    else logEvent('error', 'battery-hold.watchdog.failed');
+
     // 3. Tesla API Check
     checks.tesla = { status: 'ok', message: 'API Check Skipped (Requires User Context)' };
 
@@ -88,3 +108,5 @@ export async function GET() {
 
     return NextResponse.json(checks, { status: 200 });
 }
+
+export const GET = observeRoute('/api/health', handleGET);

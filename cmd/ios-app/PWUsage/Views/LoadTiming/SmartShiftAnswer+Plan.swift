@@ -20,11 +20,15 @@ extension SmartShiftAnswer {
         let isNow = EvCalendarDateFormatting.isWithin(start: charge.startAt, end: charge.endAt, now: now)
         let when = EvCalendarDateFormatting.startPhrase(
             charge.startAt, timeZoneID: timeZoneID, now: now, locale: locale)
+        let target = Int(charge.toSocPct.rounded())
+        let detail = charge.needsChargingStop == true
+            ? "Charge to \(target)%. Plan a charging stop along the way."
+            : "Charge to \(target)% for \(covers) through \(through)."
         var answer = SmartShiftAnswer(
             headline: isNow ? "Plug in now" : "Plug in \(when.headline)",
             savings: charge.estimatedSavings >= minimumSavings
                 ? saving(charge.estimatedSavings, currencyCode: currencyCode, locale: locale) : nil,
-            detail: "Covers \(covers) through \(through)",
+            detail: detail,
             menuLine: isNow ? "Now" : when.menu)
         if let next = plan.charge2 {
             let phrase = EvCalendarDateFormatting.startPhrase(
@@ -51,9 +55,9 @@ extension SmartShiftAnswer {
         case "insufficient_time":
             SmartShiftAnswer(headline: "Plug in now", detail: "Your next trip is soon", menuLine: "Now")
         case "exceeds_capacity":
-            SmartShiftAnswer(headline: "Charge to 100%",
-                             detail: "Your trips need more than a full battery. Plan a stop to charge.",
-                             menuLine: "Charge to 100%")
+            SmartShiftAnswer(headline: "Plan a charging stop",
+                             detail: "Even a full charge may leave you below your minimum.",
+                             menuLine: "Plan a charging stop")
         default:
             blocked("Check back in a little while.")
         }

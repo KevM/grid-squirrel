@@ -1,3 +1,4 @@
+import { CROSSOVER_MI_PER_KWH } from './ev-calendar/efficiency-units';
 import type {
     SmartShiftCarSettingsDTO,
     SmartShiftLoadProfileDTO,
@@ -202,6 +203,7 @@ export const STARTER_LOAD_PROFILES: readonly StarterProfileSeed[] = [
             initialStateOfCharge: 20,
             targetStateOfCharge: 80,
             chargingLevel: 'level2',
+            isDefaultCalendarCar: true,
         },
         size: null,
         actionVerb: null,
@@ -209,48 +211,6 @@ export const STARTER_LOAD_PROFILES: readonly StarterProfileSeed[] = [
         sortOrder: 0,
         isSelected: true,
         isLastEv: true,
-    },
-    {
-        id: 'dishwasher',
-        name: 'Wash the dishes',
-        kind: 'appliance',
-        energyKwh: 5,
-        durationHours: 2,
-        carSettings: null,
-        size: null,
-        actionVerb: null,
-        symbol: null,
-        sortOrder: 1,
-        isSelected: false,
-        isLastEv: false,
-    },
-    {
-        id: 'washer',
-        name: 'Wash the laundry',
-        kind: 'appliance',
-        energyKwh: 2,
-        durationHours: 1.5,
-        carSettings: null,
-        size: null,
-        actionVerb: null,
-        symbol: null,
-        sortOrder: 2,
-        isSelected: false,
-        isLastEv: false,
-    },
-    {
-        id: 'dryer',
-        name: 'Dry the laundry',
-        kind: 'appliance',
-        energyKwh: 3,
-        durationHours: 1,
-        carSettings: null,
-        size: null,
-        actionVerb: null,
-        symbol: null,
-        sortOrder: 3,
-        isSelected: false,
-        isLastEv: false,
     },
     {
         id: 'washer-dryer-combo',
@@ -262,21 +222,21 @@ export const STARTER_LOAD_PROFILES: readonly StarterProfileSeed[] = [
         size: null,
         actionVerb: null,
         symbol: null,
-        sortOrder: 4,
+        sortOrder: 1,
         isSelected: false,
         isLastEv: false,
     },
     {
-        id: 'custom-example',
-        name: 'Bake bread',
-        kind: 'custom',
-        energyKwh: 20,
-        durationHours: 4,
+        id: 'dishwasher',
+        name: 'Wash the dishes',
+        kind: 'appliance',
+        energyKwh: 5,
+        durationHours: 2,
         carSettings: null,
         size: null,
         actionVerb: null,
         symbol: null,
-        sortOrder: 5,
+        sortOrder: 2,
         isSelected: false,
         isLastEv: false,
     },
@@ -489,13 +449,12 @@ export function carDrivingSettingsChanged(
     );
 }
 
-/** Grid/wall kWh to replace a drive: `(miles / mi-per-kWh) / charging efficiency`; null without an efficiency. */
+/** Grid/wall kWh to replace a drive: `(miles / mi-per-kWh) / charging efficiency`. */
 export function drivingWallKwh(
     distanceMiles: number,
     settings: Pick<ResolvedCarDrivingSettings, 'efficiencyMiPerKwh' | 'chargingEfficiency'>,
-): number | null {
-    if (!settings.efficiencyMiPerKwh || settings.efficiencyMiPerKwh <= 0) return null;
-    return distanceMiles / settings.efficiencyMiPerKwh / settings.chargingEfficiency;
+): number {
+    return distanceMiles / (settings.efficiencyMiPerKwh ?? CROSSOVER_MI_PER_KWH) / settings.chargingEfficiency;
 }
 
 export interface ValidatedJobFields {

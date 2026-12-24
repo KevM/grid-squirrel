@@ -80,11 +80,9 @@ export default async function UsagePage({ params, searchParams }: {
         // Parse dates as site-local time, convert to UTC instant at midnight.
         start = getSiteLocalDate(sy, sm, sd, site.timezone);
 
-        // For end date: repo.getUsageByTOU expects exclusive upper bound.
-        // If user picks "Dec 11" as end date, they mean "Include Dec 11".
-        // So we set end to Dec 12 00:00 UTC.
-        end = getSiteLocalDate(ey, em, ed, site.timezone);
-        end = new Date(end.getTime() + 24 * 60 * 60 * 1000);
+        // Advance the calendar date before resolving midnight. Some days start at 01:00.
+        const nextDay = Temporal.PlainDate.from({ year: ey, month: em, day: ed }).add({ days: 1 });
+        end = getSiteLocalDate(nextDay.year, nextDay.month, nextDay.day, site.timezone);
 
         isCustomRange = true;
     } else if (queryDate) {
@@ -136,10 +134,8 @@ export default async function UsagePage({ params, searchParams }: {
         return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     };
 
-    // Recalculate end display date (inclusive) for UI label
-    // If end is Dec 12 00:00, we want to display Dec 11.
-    const displayEnd = new Date(end);
-    displayEnd.setDate(displayEnd.getDate() - 1);
+    // Format the last included instant in the site's timezone.
+    const displayEnd = new Date(end.getTime() - 1);
 
     // Previous and Next month links (only relevant for non-custom)
     // Use timezone-aware month arithmetic to handle sites east of UTC correctly
@@ -184,6 +180,7 @@ export default async function UsagePage({ params, searchParams }: {
                     density="compact"
                     actions={(
                         <BillDateNav
+                        timeZone={site.timezone}
                         siteId={id}
                         billingDay={site.billing_start_day || 1}
                         prevDateStr={fmtDate(prevDate)}

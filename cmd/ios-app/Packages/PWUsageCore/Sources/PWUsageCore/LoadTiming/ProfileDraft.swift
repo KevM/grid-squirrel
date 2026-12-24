@@ -60,6 +60,15 @@ public struct ProfileDraft: Identifiable, Equatable, Sendable {
                      durationHours: JobSize.medium.defaultDurationHours, size: .medium, symbol: "slider.horizontal.3")
     }
 
+    /// Show the same implicit single-car default as the calendar service, including older jobs.
+    public func applyingCalendarDefault(among jobs: [LoadProfile]) -> ProfileDraft {
+        guard kind == .car, carSettings?.isDefaultCalendarCar == nil,
+              !jobs.contains(where: { $0.kind == .car && $0.id != id }) else { return self }
+        var draft = self
+        draft.carSettings?.isDefaultCalendarCar = true
+        return draft
+    }
+
     public static func newCar() -> ProfileDraft {
         let defaults = LoadProfileDefaults.self
         return ProfileDraft(
@@ -106,5 +115,16 @@ public struct ProfileDraft: Identifiable, Equatable, Sendable {
     /// Whether closing the editor now would lose something the person typed.
     /// A value edited and put back is not a change, so the editor stays one
     /// swipe away unless there is genuinely something to discard.
-    public func hasUnsavedChanges(from original: ProfileDraft) -> Bool { self != original }
+    public func hasUnsavedChanges(from original: ProfileDraft) -> Bool {
+        var comparable = self
+        comparable.carSettings?.clearEfficiencyOnEncode = original.carSettings?.clearEfficiencyOnEncode ?? false
+        return comparable != original
+    }
+}
+
+extension LoadProfile {
+    public var efficiencyPromptDraft: ProfileDraft? {
+        guard kind == .car, let carSettings, carSettings.efficiencyMiPerKwh == nil else { return nil }
+        return ProfileDraft(profile: self)
+    }
 }

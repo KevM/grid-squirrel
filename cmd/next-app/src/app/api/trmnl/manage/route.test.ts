@@ -1,300 +1,122 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const mocks = vi.hoisted(() => ({
-    cookies: vi.fn(),
-    verifyTrmnlToken: vi.fn(),
-    verifySiteToken: vi.fn(),
-    getInstallationByUuid: vi.fn(),
-    upsertSettings: vi.fn(),
-    validateSiteAccess: vi.fn(),
-    getTokens: vi.fn(),
-    verifySiteAccess: vi.fn(),
-    getCurrentUser: vi.fn(),
-    createTeslaClientForAccessToken: vi.fn(),
-}));
-
-vi.mock('@/lib/auth-checks', () => ({
-    verifySiteAccess: mocks.verifySiteAccess,
-    getCurrentUser: mocks.getCurrentUser
-}));
-
-vi.mock('next/headers', () => ({
-    cookies: mocks.cookies
-}));
-
-vi.mock('@/lib/trmnl-auth', () => ({
-    verifyTrmnlToken: mocks.verifyTrmnlToken
-}));
-
-vi.mock('@/lib/auth-jwt', () => ({
-    verifySiteToken: mocks.verifySiteToken
-}));
-
-vi.mock('@/lib/trmnl-service', () => ({
-    TrmnlService: class {
-        getInstallationByUuid = mocks.getInstallationByUuid;
-    }
-}));
-
-vi.mock('@/lib/trmnl-installation-repo', () => ({
-    TrmnlInstallationRepo: class {
-        upsertSettings = mocks.upsertSettings;
-    }
-}));
-
-vi.mock('@/lib/site-repo', () => ({
-    SiteRepo: class {}
-}));
-
-vi.mock('@/lib/user-repo', () => ({
-    UserRepo: class {
-        getTokens = mocks.getTokens;
-    }
-}));
-
-vi.mock('@/lib/site-service', () => ({
-    SiteService: class {
-        validateSiteAccess = mocks.validateSiteAccess;
-    }
-}));
-
-vi.mock('@/lib/tesla-client-factory', () => ({
-    createTeslaClientForAccessToken: mocks.createTeslaClientForAccessToken
-}));
-
+import { loadManageInitialData } from '@/lib/trmnl-manage-client';
 import { GET, POST } from './route';
 
-describe('/api/trmnl/manage', () => {
+const state = vi.hoisted(() => ({
+    viewer: 'owner',
+    homes: ['home'],
+    save: vi.fn(async (): Promise<number | null> => 1),
+    installed: true,
+}));
+vi.mock('@/lib/trmnl-auth', () => ({ verifyTrmnlToken: async () => ({ sub: 'device' }) }));
+vi.mock('@/lib/emergency-controls', () => ({ isPaused: async () => false }));
+vi.mock('@/lib/auth-checks', () => ({
+    getCurrentUser: async () => state.viewer ? { id: state.viewer } : null,
+    getAuthorizedSiteIds: async () => state.homes,
+}));
+vi.mock('@/lib/trmnl-installation-repo', () => ({
+    TrmnlInstallationRepo: class {
+        upsertSettings = state.save;
+        async findSettingsByUuid() {
+            return state.installed ? { site_id: 'home', installed_by_user_id: 'owner', plugin_setting_id: 42 } : undefined;
+        }
+    },
+}));
+
+const read = () => GET(new Request('https://example.test/manage?uuid=device'));
+const write = (site = 'home', headers: HeadersInit = {}) => POST(new Request('https://example.test/manage', {
+    method: 'POST', headers, body: JSON.stringify({ uuid: 'device', site_id: site, component_screens: ['solar_overview'] }),
+}));
+
+describe('installer-only settings', () => {
     beforeEach(() => {
-        vi.clearAllMocks();
-        mocks.cookies.mockResolvedValue({
-            get: vi.fn().mockReturnValue(undefined)
+        state.viewer = 'owner';
+        state.installed = true;
+        state.homes = ['home'];
+        state.save.mockClear();
+    });
+    it.each([
+        ['uuid-not-linked', true, 'owner', ['home'], 'home', 403],
+        ['different-installer', false, 'other', ['home'], 'home', 403],
+        ['home-access-denied', false, 'owner', [], 'home', 403],
+        ['target-home-access-denied', false, 'owner', ['home'], 'unavailable', 403],
+        ['sign-in-required', false, '', [], 'home', 401],
+        ['cross-origin', false, 'owner', ['home'], 'home', 403],
+    ] as const)('records %s privately and does not write', async (reason, missing, viewer, homes, target, status) => {
+        state.installed = !missing;
+        state.viewer = viewer;
+        state.homes = [...homes];
+        using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const response = await write(target, {
+            authorization: 'Bearer sensitive-token',
+            origin: reason === 'cross-origin' ? 'https://other.test' : 'https://example.test',
         });
-        mocks.verifySiteAccess.mockResolvedValue(false);
-        mocks.getCurrentUser.mockResolvedValue(null);
+        expect(response.status).toBe(status);
+        if (status === 403 && reason !== 'cross-origin') expect(await response.json()).toEqual({ error: 'Unauthorized' });
+        expect(state.save).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith('trmnl.manage.save-rejected', expect.objectContaining({ reason, status }));
+        expect(warn).toHaveBeenCalledWith('request.completed', expect.objectContaining({ method: 'POST', status }));
+        expect(JSON.stringify(warn.mock.calls)).not.toMatch(/sensitive-token|device|unavailable/);
     });
 
-    describe('GET', () => {
-        it('returns 400 when uuid parameter is missing', async () => {
-            const req = new Request('http://localhost/api/trmnl/manage');
-            const res = await GET(req);
-            expect(res.status).toBe(400);
-        });
-
-        it('allows GET with valid TRMNL token in Authorization header', async () => {
-            mocks.verifyTrmnlToken.mockResolvedValue({ sub: 'dev-1' });
-            mocks.getInstallationByUuid.mockResolvedValue({
-                site_id: 'site-1',
-                plugin_setting_id: 12,
-                json: { component_screens: ['solar_overview'] }
-            });
-
-            const req = new Request('http://localhost/api/trmnl/manage?uuid=dev-1', {
-                headers: { Authorization: 'Bearer valid-trmnl-token' }
-            });
-            const res = await GET(req);
-            expect(res.status).toBe(200);
-            const data = await res.json();
-            expect(data.site_id).toBe('site-1');
-            expect(data.plugin_setting_id).toBe(12);
-        });
-
-        it('rejects GET when TRMNL token is only supplied in the query string', async () => {
-            mocks.verifyTrmnlToken.mockResolvedValue({ sub: 'dev-1' });
-            mocks.getInstallationByUuid.mockResolvedValue({
-                site_id: 'site-1',
-                plugin_setting_id: 12,
-                json: {}
-            });
-
-            const req = new Request('http://localhost/api/trmnl/manage?uuid=dev-1&token=valid-trmnl-token');
-            const res = await GET(req);
-            expect(res.status).toBe(401);
-            expect(mocks.verifyTrmnlToken).not.toHaveBeenCalled();
-        });
-
-        it('allows GET with site cookie for linked owned site', async () => {
-            mocks.cookies.mockResolvedValue({
-                get: vi.fn((name: string) => name === 'site_auth' ? { value: 'site-cookie-jwt' } : undefined)
-            });
-            mocks.verifySiteToken.mockReturnValue({ sub: 'user-1', sites: ['site-1'], roles: [] });
-            mocks.verifySiteAccess.mockResolvedValue(true);
-            mocks.getInstallationByUuid.mockResolvedValue({
-                site_id: 'site-1',
-                plugin_setting_id: 12,
-                json: {}
-            });
-
-            const req = new Request('http://localhost/api/trmnl/manage?uuid=dev-1');
-            const res = await GET(req);
-            expect(res.status).toBe(200);
-            const data = await res.json();
-            expect(data.site_id).toBe('site-1');
-        });
-
-        it('rejects GET with a revoked session even when the JWT claims the linked site', async () => {
-            mocks.cookies.mockResolvedValue({
-                get: vi.fn((name: string) => name === 'site_auth' ? { value: 'site-cookie-jwt' } : undefined)
-            });
-            // Signature-valid token still lists site-1, but the DB-backed check
-            // rejects it (sign-out-everywhere bumped session_version).
-            mocks.verifySiteToken.mockReturnValue({ sub: 'user-1', sites: ['site-1'], roles: ['admin'] });
-            mocks.verifySiteAccess.mockResolvedValue(false);
-            mocks.getInstallationByUuid.mockResolvedValue({
-                site_id: 'site-1',
-                plugin_setting_id: 12,
-                json: {}
-            });
-
-            const req = new Request('http://localhost/api/trmnl/manage?uuid=dev-1');
-            const res = await GET(req);
-            expect(res.status).toBe(401);
-            expect(mocks.verifySiteAccess).toHaveBeenCalledWith('site-1');
-        });
-
-        it('rejects GET for unlinked device with site cookie only', async () => {
-            mocks.cookies.mockResolvedValue({
-                get: vi.fn((name: string) => name === 'site_auth' ? { value: 'site-cookie-jwt' } : undefined)
-            });
-            mocks.verifySiteToken.mockReturnValue({ sub: 'user-1', sites: ['site-1'], roles: [] });
-            mocks.getInstallationByUuid.mockResolvedValue(null);
-
-            const req = new Request('http://localhost/api/trmnl/manage?uuid=dev-unlinked');
-            const res = await GET(req);
-            expect(res.status).toBe(401);
-        });
+    it('records a display disappearing during the write', async () => {
+        using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        state.save.mockResolvedValueOnce(null);
+        expect((await write()).status).toBe(404);
+        expect(warn).toHaveBeenCalledWith('trmnl.manage.save-rejected', expect.objectContaining({ reason: 'installation-changed' }));
     });
 
-    describe('POST', () => {
-        it('returns 400 for invalid component_screens (empty array)', async () => {
-            const req = new Request('http://localhost/api/trmnl/manage', {
-                method: 'POST',
-                body: JSON.stringify({
-                    uuid: 'dev-1',
-                    site_id: 'site-1',
-                    component_screens: []
-                })
+    it('opens Configure when the webhook binds the UUID after the first read', async () => {
+        state.installed = false;
+        const statuses: number[] = [];
+        vi.useFakeTimers();
+        try {
+            const loaded = loadManageInitialData({
+                uuid: 'device', onRedirect: vi.fn(),
+                fetchImpl: async url => {
+                    if (url === '/api/sites') return Response.json([{ id: 'home' }]);
+                    expect(url).toBe('/api/trmnl/manage?uuid=device');
+                    const response = await read();
+                    statuses.push(response.status);
+                    state.installed = true;
+                    return response;
+                },
             });
-            const res = await POST(req);
-            expect(res.status).toBe(400);
+            const check = expect(loaded).resolves.toMatchObject({ installData: { site_id: 'home' } });
+            await vi.runAllTimersAsync();
+            await check;
+            expect(statuses).toEqual([403, 200]);
+            expect(state.save).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+    it('denies device-only reads even when the device still exists', async () => {
+        state.viewer = '';
+        const request = new Request('https://example.test/manage?uuid=device', {
+            headers: { Authorization: `Bearer ${crypto.randomUUID()}` },
         });
-
-        it('allows POST with TRMNL token to link a device to an authorized target site', async () => {
-            mocks.verifyTrmnlToken.mockResolvedValue({ sub: 'dev-1', plugin_setting_id: 55 });
-            mocks.validateSiteAccess.mockResolvedValue(true);
-            mocks.upsertSettings.mockResolvedValue('installation-id-1');
-
-            const req = new Request('http://localhost/api/trmnl/manage', {
-                method: 'POST',
-                body: JSON.stringify({
-                    uuid: 'dev-1',
-                    site_id: 'site-1',
-                    token: 'valid-token',
-                    component_screens: ['solar_overview']
-                })
-            });
-            const res = await POST(req);
-            expect(res.status).toBe(200);
-            expect(mocks.upsertSettings).toHaveBeenCalledWith(
-                'dev-1',
-                'site-1',
-                expect.any(Object),
-                55
-            );
-        });
-
-        it('allows POST site-auth fallback only for existing linked installation the user owns', async () => {
-            mocks.cookies.mockResolvedValue({
-                get: vi.fn((name: string) => name === 'site_auth' ? { value: 'site-cookie-jwt' } : undefined)
-            });
-            mocks.verifySiteToken.mockReturnValue({ sub: 'user-1', sites: ['site-1'], roles: [] });
-            mocks.getInstallationByUuid.mockResolvedValue({
-                uuid: 'dev-1',
-                site_id: 'site-1',
-                json: {}
-            });
-            mocks.validateSiteAccess.mockResolvedValue(true);
-            mocks.upsertSettings.mockResolvedValue('inst-id');
-
-            const req = new Request('http://localhost/api/trmnl/manage', {
-                method: 'POST',
-                body: JSON.stringify({
-                    uuid: 'dev-1',
-                    site_id: 'site-1',
-                    component_screens: ['solar_overview']
-                })
-            });
-            const res = await POST(req);
-            expect(res.status).toBe(200);
-        });
-
-        it('passes the token owner id so a learned Fleet host is persisted', async () => {
-            const EU = 'https://fleet-api.prd.eu.vn.cloud.tesla.com';
-            mocks.cookies.mockResolvedValue({
-                get: vi.fn((name: string) => name === 'site_auth' ? { value: 'site-cookie-jwt' } : undefined)
-            });
-            mocks.getCurrentUser.mockResolvedValue({ id: 'user-1' });
-            mocks.getTokens.mockResolvedValue({ access_token: 'acc-token', fleet_api_base_url: EU });
-            mocks.verifySiteToken.mockReturnValue({ sub: 'user-1', sites: ['site-1'], roles: [] });
-            mocks.getInstallationByUuid.mockResolvedValue(null);
-
-            const req = new Request('http://localhost/api/trmnl/manage', {
-                method: 'POST',
-                body: JSON.stringify({
-                    uuid: 'dev-1',
-                    site_id: 'site-1',
-                    component_screens: ['solar_overview']
-                })
-            });
-            await POST(req);
-
-            expect(mocks.createTeslaClientForAccessToken).toHaveBeenCalledWith(
-                'acc-token',
-                undefined,
-                { baseUrl: EU, userId: 'user-1' }
-            );
-        });
-
-        it('does not load Tesla tokens for a revoked session cookie', async () => {
-            mocks.cookies.mockResolvedValue({
-                get: vi.fn((name: string) => name === 'site_auth' ? { value: 'site-cookie-jwt' } : undefined)
-            });
-            mocks.verifySiteToken.mockReturnValue({ sub: 'user-1', sites: ['site-1'], roles: [] });
-            mocks.getCurrentUser.mockResolvedValue(null);
-            mocks.getInstallationByUuid.mockResolvedValue({ uuid: 'dev-1', site_id: 'site-1', json: {} });
-            mocks.validateSiteAccess.mockResolvedValue(false);
-
-            const req = new Request('http://localhost/api/trmnl/manage', {
-                method: 'POST',
-                body: JSON.stringify({
-                    uuid: 'dev-1',
-                    site_id: 'site-1',
-                    component_screens: ['solar_overview']
-                })
-            });
-            const res = await POST(req);
-            expect(res.status).toBe(401);
-            expect(mocks.getTokens).not.toHaveBeenCalled();
-        });
-
-        it('validates target site access when re-linking to a different target site', async () => {
-            mocks.verifyTrmnlToken.mockResolvedValue({ sub: 'dev-1' });
-            // User does NOT have access to target site-2
-            mocks.validateSiteAccess.mockResolvedValue(false);
-
-            const req = new Request('http://localhost/api/trmnl/manage', {
-                method: 'POST',
-                body: JSON.stringify({
-                    uuid: 'dev-1',
-                    site_id: 'site-2',
-                    token: 'valid-token',
-                    component_screens: ['solar_overview']
-                })
-            });
-            const res = await POST(req);
-            expect(res.status).toBe(403);
-            const data = await res.json();
-            expect(data.error).toContain('Unauthorized access to target site');
-        });
+        expect((await GET(request)).status).toBe(401);
+    });
+    it('allows the installer to read and update an existing device', async () => {
+        expect((await read()).status).toBe(200);
+        expect((await write()).status).toBe(200);
+        expect(state.save).toHaveBeenCalledTimes(1);
+    });
+    it.each(['other', ''])('denies a different or absent member', async viewer => {
+        state.viewer = viewer;
+        expect((await read()).status).toBe(viewer ? 403 : 401);
+        expect((await write()).status).toBe(viewer ? 403 : 401);
+        expect(state.save).not.toHaveBeenCalled();
+    });
+    it('rejects reassignment outside membership and recreation after cleanup', async () => {
+        expect((await write('other')).status).toBe(403);
+        state.homes = [];
+        expect((await read()).status).toBe(403);
+        expect((await write()).status).toBe(403);
+        state.homes = ['home'];
+        state.installed = false;
+        expect((await write()).status).toBe(403);
+        expect(state.save).not.toHaveBeenCalled();
     });
 });

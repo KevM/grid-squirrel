@@ -48,9 +48,9 @@ final class EvTripsModel: Identifiable {
     @ObservationIgnored private let siteID: String
     @ObservationIgnored let jobID: String?
     /// False once the sign-in or home this screen opened for has changed: nothing is then written or reported.
-    @ObservationIgnored private let isCurrent: @MainActor () -> Bool
+    @ObservationIgnored let isCurrent: @MainActor () -> Bool
     /// Told, after a batch of changes was sent, so the page behind can fetch its forecast, trips and stops.
-    @ObservationIgnored private let onChanged: @MainActor (EvCalendarForecast?) -> Void
+    @ObservationIgnored private let onChanged: @MainActor (EvTripMutationResponse) -> Void
     /// What the server last answered with, before this screen's waiting changes were laid over it, so a change it
     /// rejected can be taken back even when the reload that follows fails too.
     @ObservationIgnored private var serverTrips: [EvTripForecast] = []
@@ -61,13 +61,17 @@ final class EvTripsModel: Identifiable {
     init(
         api: (any EvCalendarAPI)?, siteID: String, jobID: String?,
         isCurrent: @escaping @MainActor () -> Bool,
-        onChanged: @escaping @MainActor (EvCalendarForecast?) -> Void
+        onChanged: @escaping @MainActor (EvTripMutationResponse) -> Void
     ) {
         self.api = api
         self.siteID = siteID
         self.jobID = jobID
-        self.isCurrent = isCurrent
+        // Restoring access need not advance the generation. A model opened offline
+        // must stay inactive so the cover starts a fresh load on verification.
+        let verifiedAtOpen = isCurrent()
+        self.isCurrent = { verifiedAtOpen && isCurrent() }
         self.onChanged = onChanged
+        if !verifiedAtOpen { phase = .failed("Check your connection and try again.") }
     }
 
     // MARK: - Reading
@@ -183,6 +187,7 @@ final class EvTripsModel: Identifiable {
     /// Loads the trips. A failure replaces a list not yet loaded with the failure, but leaves a list on screen
     /// alone and only says why. Changes still waiting stay applied over what the server answers.
     func reload() async {
+        guard isCurrent() else { return }
         guard let api else {
             phase = .ready
             return
@@ -234,8 +239,7 @@ final class EvTripsModel: Identifiable {
     private func drainQueue() async {
         defer { mutationTask = nil }
         guard let api else { return }
-        var latestForecast: EvCalendarForecast?
-        var sentAny = false
+        var latestResult: EvTripMutationResponse?
         while !mutationQueueOrder.isEmpty {
             guard isCurrent() else { return dropQueue() }
             let key = mutationQueueOrder.removeFirst()
@@ -245,8 +249,7 @@ final class EvTripsModel: Identifiable {
                 let result = try await send(api: api, tripID: current.id, mutation)
                 guard isCurrent() else { return dropQueue() }
                 setTripsKeepingPending(result.trips)
-                sentAny = true
-                if let forecast = result.forecast { latestForecast = forecast }
+                latestResult = result
             } catch {
                 guard isCurrent() else { return dropQueue() }
                 mutationError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update trip."
@@ -256,9 +259,14 @@ final class EvTripsModel: Identifiable {
                 dropQueue()
                 setTripsKeepingPending(serverTrips)
                 await reload()
+                // The failed write may have committed. Never publish an earlier
+                // forecast alongside the recovered list. Ask for a fresh pair.
+                if latestResult != nil {
+                    latestResult = EvTripMutationResponse(trips: serverTrips, forecast: nil)
+                }
             }
         }
-        if sentAny, isCurrent() { onChanged(latestForecast) }
+        if let latestResult, isCurrent() { onChanged(latestResult) }
     }
 
     private func dropQueue() {

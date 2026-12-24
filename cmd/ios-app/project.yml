@@ -20,6 +20,8 @@ settings:
     # The server a Debug build signs in to; Release always uses Prod. Switch to Beta
     # (https://beta.gridsquirrel.app, the Dev database) when testing unmerged server changes.
     PWUSAGE_DEBUG_API_ORIGIN: https://beta.gridsquirrel.app
+    # Change only at production cutover. Both Release targets inherit this origin.
+    PWUSAGE_RELEASE_API_ORIGIN: https://gridsquirrel.app
 packages:
   PWUsageCore:
     path: Packages/PWUsageCore
@@ -45,7 +47,7 @@ targets:
         UIBackgroundModes:
           - fetch
           - remote-notification
-        NSLocationWhenInUseUsageDescription: "Grid Squirrel uses your home’s approximate location once to work out which way your solar panels face."
+        NSLocationWhenInUseUsageDescription: "Grid Squirrel reads your location once to estimate panel direction, forecast solar power and help plan EV trips if you choose. Everyone with access to your home can see the saved, rounded location."
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false
@@ -102,7 +104,7 @@ targets:
           PWUSAGE_PASSKEY_DOMAIN: beta.gridsquirrel.app
           SWIFT_OPTIMIZATION_LEVEL: "-O"
         Release:
-          PWUSAGE_API_ORIGIN: https://gridsquirrel.app
+          PWUSAGE_API_ORIGIN: $(PWUSAGE_RELEASE_API_ORIGIN)
           PWUSAGE_PASSKEY_DOMAIN: gridsquirrel.app
   PWUsageWidgets:
     type: app-extension
@@ -142,7 +144,7 @@ targets:
           PWUSAGE_API_ORIGIN: $(PWUSAGE_DEBUG_API_ORIGIN)
           SWIFT_OPTIMIZATION_LEVEL: "-O"
         Release:
-          PWUSAGE_API_ORIGIN: https://gridsquirrel.app
+          PWUSAGE_API_ORIGIN: $(PWUSAGE_RELEASE_API_ORIGIN)
     dependencies:
       - package: PWUsageCore
   PWUsageTests:

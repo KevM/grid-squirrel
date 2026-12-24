@@ -151,10 +151,21 @@ match. Rationale: [rate plan selection design](docs/plans/2026-11-17-rate-plan-s
   a legitimate retry by the same device succeeds idempotently, while a competing
   device receives `409 Conflict`.
 
-**Why it exists:** At setup time we try three ways to learn the device UUID (OAuth
-response fields → JWT decode → Trmnl `/api/me`). All three can fail. When they
-do, we still want the install to succeed, so we persist what we have rather than
-discarding the setup.
+**Why it exists:** The [TRMNL installation flow](https://docs.trmnl.com/go/plugin-marketplace/plugin-installation-flow)
+can return only an access token. The instance identifiers arrive on Save via a
+one-shot webhook. Two setup attempts with the same credential can otherwise
+make that webhook ambiguous. A transaction-scoped advisory lock serializes
+setup by credential fingerprint. Only a single recent, still-unlinked row with
+the same installer, site and fingerprint can refresh its 15-minute window.
+Expired attempts stay expired. Conflicting homes or installers stay separate
+so the webhook still rejects ambiguous claims. Existing duplicates roll back.
+
+When the provider supplies a plugin setting ID before the UUID, setup and
+webhook claims serialize on that ID. Locking only by credential would allow
+two different credentials to reserve the same ID. After taking the lock we
+read a fresh snapshot at READ COMMITTED. We reject duplicate matches rather
+than assigning ownership by row order. A verified ID does not use the loose
+credential window.
 
 **Guardrails — do not "simplify" by:**
 - Deleting the loose-pending fallback because the UUID "should always be

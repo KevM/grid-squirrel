@@ -11,6 +11,7 @@ export type TeslaConnectionView =
     | { state: 'not_connected' };
 
 interface ConnectionDependencies {
+    rememberName?: UserRepo['rememberMemberName'];
     gateState?: UserRepo['getGateState'];
     client?: (id: string) => Promise<Pick<TeslaClient, 'getUserInfo'> | null>;
     connectionClient?: (id: string) => Promise<TeslaAppId>;
@@ -26,6 +27,7 @@ function profilePhoto(value?: string | null): string | null {
 }
 
 export async function loadTeslaConnection(userId: string, {
+    rememberName = (id, name) => new UserRepo().rememberMemberName(id, name),
     gateState = id => new UserRepo().getGateState(id),
     client = createTeslaClientForUser,
     connectionClient = async id => parseTeslaAppId(await new UserRepo().getConnectionClient(id)) ?? LEGACY_TESLA_APP,
@@ -38,6 +40,11 @@ export async function loadTeslaConnection(userId: string, {
         const tesla = await client(userId);
         if (!tesla) return { state: 'unreachable' };
         const [profile, app] = await Promise.all([tesla.getUserInfo(), connectionClient(userId)]);
+        const name = profile.full_name?.trim();
+        if (name && !name.includes('@')) {
+            // A missing display name must not prevent the account page from loading.
+            await rememberName(userId, name).catch(() => logEvent('warn', 'account.member_name.failed', {}));
+        }
         return {
             state: 'connected',
             fullName: profile.full_name ?? null,

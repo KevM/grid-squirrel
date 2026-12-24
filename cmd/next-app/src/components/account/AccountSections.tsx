@@ -8,34 +8,27 @@ import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
 import type { TeslaConnectionView } from '@/lib/accounts/tesla-connection-view';
 import type { User } from '@/lib/db-types';
+import { TeslaStatus } from './TeslaStatus';
 import { TeslaDisconnect } from './TeslaDisconnect';
 
 interface AccountDetailsProps {
-    user: Pick<User, 'id' | 'created_at' | 'email' | 'email_verified_at' | 'tesla_email'>;
-    isAdmin: boolean;
+    user: Pick<User, 'created_at' | 'email' | 'email_verified_at' | 'tesla_email'>;
     callback?: string;
 }
 
-export function AccountDetailsSection({ user, isAdmin, callback }: AccountDetailsProps) {
+export function AccountDetailsSection({ user, callback }: AccountDetailsProps) {
     const confirmedEmail = user.email_verified_at ? user.email ?? null : null;
     return (
         <SectionCard className="mt-6" bodyClassName="space-y-4 text-sm">
             <SignInEmail confirmedEmail={confirmedEmail} suggestedEmail={confirmedEmail ? null : user.tesla_email} callback={callback} />
-            <div className="flex flex-wrap items-baseline justify-between gap-3 border-t border-gray-200 dark:border-slate-700 pt-4">
-                {user.created_at && (
-                    <p className="text-gray-600 dark:text-gray-300">
-                        <span>Member since</span>{' '}
-                        {new Date(Number(user.created_at)).toLocaleDateString(undefined, {
-                            year: 'numeric', month: 'long', day: 'numeric',
-                        })}
-                    </p>
-                )}
-                {isAdmin && <Link tabIndex={0} className="underline" href="/admin">Admin dashboard</Link>}
-            </div>
-            <details className="text-gray-600 dark:text-gray-300">
-                <summary tabIndex={0} className="cursor-pointer">User ID</summary>
-                <p className="mt-1 break-all font-mono select-all">{user.id}</p>
-            </details>
+            {user.created_at && (
+                <p className="border-t border-gray-200 pt-4 text-gray-600 dark:border-slate-700 dark:text-gray-300">
+                    <span>Member since</span>{' '}
+                    {new Date(Number(user.created_at)).toLocaleDateString(undefined, {
+                        year: 'numeric', month: 'long', day: 'numeric',
+                    })}
+                </p>
+            )}
         </SectionCard>
     );
 }
@@ -55,17 +48,19 @@ export function SecuritySection({ passkeys }: { passkeys: PasskeyRow[] | null })
 
 interface TeslaConnectionProps {
     connection: TeslaConnectionView;
+    result?: 'connected' | 'connected_no_products' | 'no_energy_products';
     disconnected: boolean;
-    noticeMessage: string | null;
+    noticeMessage?: string;
     revokeUrl: string | null;
 }
 
-export function TeslaConnectionSection({ connection, disconnected, noticeMessage, revokeUrl }: TeslaConnectionProps) {
+export function TeslaConnectionSection({ connection, result, disconnected, noticeMessage, revokeUrl }: TeslaConnectionProps) {
     return (
         <SectionCard title="Connections" bodyClassName="space-y-4">
+            {result === 'no_energy_products' && <TeslaStatus result={result} />}
             {noticeMessage && (
                 <Alert variant="danger" role="alert">
-                    <AlertTitle>Tesla account not connected</AlertTitle>
+                    <AlertTitle>Couldn’t connect that Tesla account</AlertTitle>
                     <AlertDescription>{noticeMessage}</AlertDescription>
                 </Alert>
             )}
@@ -75,13 +70,15 @@ export function TeslaConnectionSection({ connection, disconnected, noticeMessage
             >
                 {connection.state === 'connected' && (
                     <div className="flex min-w-0 items-center gap-3">
-                        {connection.photoUrl ? (
-                            <Image src={connection.photoUrl} alt="" width={40} height={40} className="rounded-full object-cover" />
-                        ) : (
-                            <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-bg-muted dark:bg-slate-700">
-                                {connection.fullName?.[0] || connection.email?.[0] || 'T'}
-                            </span>
-                        )}
+                        <TeslaStatus result={result === 'no_energy_products' ? undefined : result}>
+                            {connection.photoUrl ? (
+                                <Image src={connection.photoUrl} alt="" width={40} height={40} className="rounded-full object-cover" />
+                            ) : (
+                                <span aria-hidden="true" className="grid size-10 place-items-center rounded-full bg-bg-muted dark:bg-slate-700">
+                                    {connection.fullName?.[0] || connection.email?.[0] || 'T'}
+                                </span>
+                            )}
+                        </TeslaStatus>
                         <div className="min-w-0 text-sm">
                             <h4 className="font-medium">Tesla Powerwall</h4>
                             <div className="break-words text-gray-600 dark:text-gray-300">

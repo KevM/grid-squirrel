@@ -38,7 +38,95 @@ function mapRow(row: {
 /** How long a start owns its hardware claim before another request may take it. */
 export const START_LEASE_MS = 90 * 1000;
 
+// No row means no permission to start. Never cache across requests or live reads.
+const startsAllowedSql = 'EXISTS (SELECT 1 FROM "BatterySaverControl" WHERE NOT starts_paused)';
+
+interface RestoreHealth {
+  expired: number;
+  stale: number;
+  uncertain: number;
+  verificationLate: number;
+}
+
+export interface ReserveCheck {
+  id: string;
+  site_id: string;
+  status: 'active' | 'restored';
+  expected: number;
+  owner: string;
+  attempt: number;
+}
+
+export type ReserveResult = 'confirmed' | 'mismatch' | 'unavailable' | 'invalid';
+
+// A replacement can be on another site row representing the same Powerwall.
+export const RESERVE_CHECK_SUPERSEDED = `EXISTS (
+  SELECT 1 FROM "BatteryHold" newer
+  JOIN "Site" n ON n.id = newer.site_id JOIN "Site" s ON s.id = h.site_id
+  WHERE newer.id > h.id AND (n.id = s.id OR n.tesla_hardware_id = s.tesla_hardware_id)
+)`;
+
 export class BatteryHoldRepo {
+  async claimReserveChecks(): Promise<ReserveCheck[]> {
+    const { rows } = await pool.query<ReserveCheck>(`
+      WITH obsolete AS (
+        SELECT h.id FROM "BatteryHold" h
+        WHERE h.verify_due_at <= now()
+          AND ((h.status = 'active' AND h.restore_attempted_at IS NOT NULL) OR ${RESERVE_CHECK_SUPERSEDED})
+        FOR UPDATE OF h SKIP LOCKED
+      ), cleared AS (
+        UPDATE "BatteryHold" h SET verify_due_at = NULL, verify_owner = NULL
+        FROM obsolete WHERE h.id = obsolete.id
+      ), due AS (
+        SELECT h.id FROM "BatteryHold" h
+        WHERE h.verify_due_at <= now()
+          AND NOT ((h.status = 'active' AND h.restore_attempted_at IS NOT NULL) OR ${RESERVE_CHECK_SUPERSEDED})
+        ORDER BY h.verify_due_at, h.id
+        LIMIT 3 FOR UPDATE OF h SKIP LOCKED
+      )
+      UPDATE "BatteryHold" h SET
+        verify_due_at = now() + interval '1 minute',
+        verify_owner = gen_random_uuid()
+      FROM due WHERE h.id = due.id
+      RETURNING h.id::text, h.site_id, h.status, h.verify_owner AS owner,
+        h.verify_attempts + 1 AS attempt,
+        CASE WHEN h.status = 'active' THEN h.target_reserve ELSE h.original_reserve END AS expected
+    `);
+    return rows;
+  }
+
+  async finishReserveCheck(check: ReserveCheck, result: ReserveResult): Promise<boolean> {
+    const saved = await pool.query(`
+      UPDATE "BatteryHold" h SET verify_owner = NULL, verify_result = $3,
+        verify_attempts = verify_attempts + 1,
+        verify_due_at = CASE WHEN $3 <> 'confirmed' AND verify_attempts < 2
+          THEN now() + interval '4 minutes' END
+      WHERE h.id = $1 AND verify_owner = $2::uuid AND NOT ${RESERVE_CHECK_SUPERSEDED}
+        AND (h.status = 'restored' OR h.restore_attempted_at IS NULL)
+    `, [check.id, check.owner, result]);
+    return saved.rowCount === 1;
+  }
+
+  /** Read-only snapshot independent of the restore scheduler. Counts may overlap. */
+  async restoreHealth(): Promise<RestoreHealth> {
+    const { rows } = await pool.query<RestoreHealth>(`
+      SELECT
+        count(*) FILTER (WHERE safety_expires_at <= now() - interval '10 minutes')::int AS expired,
+        count(*) FILTER (WHERE COALESCE((monitoring->>'checked_at')::timestamptz, created_at)
+          <= now() - interval '15 minutes')::int AS stale,
+        count(*) FILTER (WHERE restore_attempted_at <= now() - interval '10 minutes')::int AS uncertain,
+        (SELECT count(*)::int FROM "BatteryHold"
+         WHERE verify_due_at <= now() - interval '10 minutes') AS "verificationLate"
+      FROM "BatteryHold" WHERE status = 'active'
+    `);
+    return rows[0];
+  }
+
+  async startsAllowed(): Promise<boolean> {
+    const { rows } = await pool.query<{ allowed: boolean }>(`SELECT ${startsAllowedSql} AS allowed`);
+    return rows[0]?.allowed === true;
+  }
+
   async getRestoreCandidates(holdId: number, preferredUserId?: string): Promise<string[]> {
     const { rows } = await pool.query<{ user_id: string }>(`
       SELECT m.user_id FROM "BatteryHold" h
@@ -49,7 +137,7 @@ export class BatteryHoldRepo {
         AND u.auth_status IS DISTINCT FROM 'revoked'
         AND u.tesla_refresh_state IS DISTINCT FROM 'uncertain'
         AND u.tesla_refresh_state IS DISTINCT FROM 'reconnect_required'
-      ORDER BY COALESCE(m.commands_denied_at >= now() - interval '7 days', false) ASC,
+      ORDER BY (m.access_suspended_at IS NOT NULL), COALESCE(m.commands_denied_at >= now() - interval '7 days', false) ASC,
         CASE WHEN m.user_id = $2 THEN 0
              WHEN m.user_id = h.started_by_user_id THEN 1
              WHEN m.user_id = s.tesla_connection_user_id THEN 2 ELSE 3 END,
@@ -84,7 +172,8 @@ export class BatteryHoldRepo {
       )
       INSERT INTO "BatteryHoldStartClaim" (claim_key, owner, expires_at)
       SELECT $1, $2::uuid, clock_timestamp() + $3::int * interval '1 millisecond'
-      FROM (SELECT count(*) FROM site_locks) AS locked
+      FROM (SELECT count(*) AS n FROM site_locks) AS locked
+      WHERE locked.n > 0 -- discovery may have replaced the fallback key before we acquired the lock
       ON CONFLICT (claim_key) DO UPDATE
       SET owner = EXCLUDED.owner, expires_at = EXCLUDED.expires_at
       WHERE "BatteryHoldStartClaim".expires_at <= clock_timestamp()
@@ -92,12 +181,31 @@ export class BatteryHoldRepo {
     return result.rowCount === 1;
   }
 
-  /** Extend a live lease; false if it lapsed or another start owns it now. */
+  /** Authorize dispatch and renew the live lease in the same statement. */
   async renewStart(key: string, owner: string): Promise<boolean> {
     const result = await pool.query(`
       UPDATE "BatteryHoldStartClaim"
       SET expires_at = clock_timestamp() + $3::int * interval '1 millisecond'
       WHERE claim_key = $1 AND owner = $2::uuid AND expires_at > clock_timestamp()
+        AND ${startsAllowedSql}
+        -- A different member's home can learn this hardware key during Tesla reads.
+        AND NOT EXISTS (
+          SELECT 1 FROM "BatteryHold" h JOIN "Site" s ON s.id = h.site_id
+          WHERE h.status = 'active' AND COALESCE(s.tesla_hardware_id, 'site:' || s.id) = $1
+        )
+        -- A suspended home and a listed replacement can have different claim keys
+        -- until both hardware IDs are known. Never start over an unresolved hold.
+        AND NOT EXISTS (
+          SELECT 1 FROM "Site" candidate
+          JOIN "SiteMember" listed ON listed.site_id = candidate.id
+          JOIN "SiteMember" previous ON previous.user_id = listed.user_id
+            AND previous.site_id <> candidate.id AND previous.access_suspended_at IS NOT NULL
+          JOIN "Site" original ON original.id = previous.site_id
+          JOIN "BatteryHold" h ON h.site_id = original.id AND h.status = 'active'
+          WHERE COALESCE(candidate.tesla_hardware_id, 'site:' || candidate.id) = $1
+            AND (NOT COALESCE(original.tesla_hardware_id ~ '[^[:space:]]', false)
+              OR NOT COALESCE(candidate.tesla_hardware_id ~ '[^[:space:]]', false))
+        )
     `, [key, owner, START_LEASE_MS]);
     return result.rowCount === 1;
   }

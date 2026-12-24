@@ -29,6 +29,8 @@ struct ConnectTeslaView: View {
             }
             .buttonStyle(SignInButtonStyle())
             .disabled(isWorking)
+            DeleteAccountButton()
+                .disabled(isWorking)
             Button("Sign out", action: onSignOut)
                 .frame(minHeight: 44)
                 .disabled(isWorking)

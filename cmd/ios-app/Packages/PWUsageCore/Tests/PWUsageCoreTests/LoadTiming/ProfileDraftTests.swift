@@ -14,6 +14,25 @@ struct ProfileDraftTests {
                                      targetStateOfCharge: 80, chargingLevel: .level2)
     )
 
+    @Test("Only the first car starts as the calendar default")
+    func calendarDefault() {
+        let first = ProfileDraft.newCar().applyingCalendarDefault(among: [washer])
+        #expect(first.carSettings?.isDefaultCalendarCar == true)
+        let second = ProfileDraft.newCar().applyingCalendarDefault(among: [car])
+        #expect(second.carSettings?.isDefaultCalendarCar != true)
+        let legacy = ProfileDraft(profile: car).applyingCalendarDefault(among: [car])
+        #expect(legacy.carSettings?.isDefaultCalendarCar == true)
+    }
+
+    @Test("Erasing an unconfirmed estimate returns to the original draft")
+    func eraseEstimate() {
+        let original = ProfileDraft(profile: car)
+        var draft = original
+        draft.carSettings?.setDrivingEfficiency(3.3)
+        draft.carSettings?.setDrivingEfficiency(nil)
+        #expect(!draft.hasUnsavedChanges(from: original))
+    }
+
     @Test("An untouched draft has no unsaved changes")
     func untouchedDraftIsClean() {
         let original = ProfileDraft(profile: washer)

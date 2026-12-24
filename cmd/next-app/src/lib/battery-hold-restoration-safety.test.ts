@@ -35,6 +35,12 @@ describe('hold identity and uncertain restoration', () => {
     expect(repo.clearRestoreAttempt).toHaveBeenCalled();
     expect(repo.markRestored).not.toHaveBeenCalled();
   });
+  it('a manual confirmation cannot claim or restore a replacement hold', async () => {
+    const { deps, client, repo } = setup({ id: 2 });
+    expect((await restoreBattery({ ...deps, expectedHoldId: 1 })).status).toBe('no_active_hold');
+    expect(repo.claimHold).not.toHaveBeenCalled();
+    expect(client.setBackupReserve).not.toHaveBeenCalled();
+  });
   it('a monitor snapshot cannot restore a replacement hold', async () => {
     const { deps, client } = setup({ id: 2 });
     expect((await restoreBattery({ ...deps, expectedHoldId: 1, leaseOwner: crypto.randomUUID() })).status).toBe('no_active_hold');
