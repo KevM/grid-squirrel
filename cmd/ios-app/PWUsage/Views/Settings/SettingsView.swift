@@ -71,7 +71,9 @@ struct SettingsView: View {
                     .id(path.last ?? .billingDay)
                     .frame(maxWidth: SectionTheme.maxContentWidth)
                 }
-                .frame(maxWidth: .infinity, alignment: navigation == .appSidebar ? .leading : .center)
+                // Center the detail in the remaining space in both modes. The
+                // app sidebar takes roughly the space of the category column.
+                .frame(maxWidth: .infinity)
                 .background(SectionTheme.groupedBackground)
             }
         }
