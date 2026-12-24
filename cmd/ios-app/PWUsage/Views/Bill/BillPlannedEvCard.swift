@@ -5,13 +5,23 @@ import SwiftUI
 /// never added on top of the historical baseline bill projection).
 struct BillPlannedEvCard: View {
     let summary: EvCalendarBillSummary
+    var vehicles: [EvVehicleChargePlan] = []
+    var onOpenSmartShift: ((String) -> Void)?
+
+    var plannedVehicles: [EvVehicleChargePlan] {
+        vehicles.filter { !$0.sessions.isEmpty }
+    }
 
     var body: some View {
         DisclosureGroup {
-            Text("Next 10 days. Your bill estimate already accounts for your usual charging.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Next 10 days. Your bill estimate already accounts for your usual charging.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                smartShiftLink
+                    .font(.caption.weight(.medium))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 ViewThatFits(in: .horizontal) {
@@ -41,6 +51,22 @@ struct BillPlannedEvCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(SectionTheme.secondaryGroupedBackground, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    @ViewBuilder
+    private var smartShiftLink: some View {
+        let plans = plannedVehicles
+        if let onOpenSmartShift, let first = plans.first {
+            if plans.count == 1 {
+                Button("View in Smart Shift") { onOpenSmartShift(first.vehicleJobId) }
+            } else {
+                Menu("View in Smart Shift") {
+                    ForEach(plans) { plan in
+                        Button(plan.vehicleName) { onOpenSmartShift(plan.vehicleJobId) }
+                    }
+                }
+            }
+        }
     }
 
     private var title: some View {
