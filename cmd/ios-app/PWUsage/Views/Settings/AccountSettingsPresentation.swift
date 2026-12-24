@@ -14,3 +14,19 @@ enum AccountSettingsPresentation {
         return apiOrigin.appendingPathComponent("account")
     }
 }
+
+extension AccountDetails.Powerwall {
+    func summary(locale: Locale = .current) -> String {
+        let equipment = switch (count, model) {
+        case let (count?, model?) where count > 1: "\(count) × \(model)"
+        case let (_, model?): model
+        case let (count?, nil): count == 1 ? "1 Powerwall" : "\(count) Powerwalls"
+        default: "Powerwall"
+        }
+        guard let day = installed ?? systemDate,
+              let date = try? Date(day, strategy: .iso8601.year().month().day()) else { return equipment }
+        let style = Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale, timeZone: .gmt)
+        let label = installed == nil ? "System installed" : "Installed"
+        return "\(equipment) · \(label) \(date.formatted(style))"
+    }
+}

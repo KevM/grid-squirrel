@@ -786,7 +786,10 @@ Tesla sheet over the app's window on a Mac.
 
 **Native Account settings.** With accounts enabled, `GET /api/account` returns only the
 signed-in member's verified email (otherwise null), verification status and Tesla connection
-state. This uncached read uses stored connection metadata without contacting Tesla. Disconnect
+state, plus available Powerwall counts, models and installation dates for authorized homes
+while connected. This uncached read uses stored metadata without contacting Tesla.
+The Sign-In Email disclosure uses the account email-change challenge and refreshes the
+address from the server when the editor closes. Disconnect
 uses the existing server-side Battery Saver guard. A confirmed disconnect clears local home
 access and opens the Tesla reconnect gate. Sign Out Everywhere uses the same revocation
 endpoint as Connections. Account deletion still requires final confirmation in the browser.

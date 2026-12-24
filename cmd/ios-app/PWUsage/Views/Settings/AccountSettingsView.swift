@@ -9,6 +9,7 @@ struct AccountSettingsView: View {
     @State private var sheetTask: Task<Void, Never>?
     @State private var confirmation: AccountSettingsModel.Action?
     @State private var refresh = 0
+    @State private var editingEmail = false
     @State private var showingTeslaDetails = false
 
     private var api: (any AccountSettingsAPI)? { app.accountsAPI as? any AccountSettingsAPI }
@@ -43,6 +44,11 @@ struct AccountSettingsView: View {
         }
         .task(id: refresh) { if let api { await model.load(api) } }
         .refreshable { if let api { await model.load(api) } }
+        .sheet(isPresented: $editingEmail, onDismiss: { refresh += 1 }, content: {
+            if let accounts = app.accountsAPI {
+                AccountEmailEditor(api: accounts)
+            }
+        })
         .onDisappear { sheetTask?.cancel() }
         .alert(confirmation?.title ?? "", isPresented: Binding(
             get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
@@ -54,28 +60,43 @@ struct AccountSettingsView: View {
 
     private func identity(_ account: AccountDetails) -> some View {
         Section("Sign-In Email") {
-            if let email = account.email, account.verified {
-                Label {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(email).textSelection(.enabled)
-                        Label("Verified", systemImage: "checkmark.seal.fill")
-                            .labelStyle(.titleAndIcon)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                } icon: {
-                    Image(systemName: "envelope")
+            DisclosureGroup {
+                Button { editingEmail = true } label: {
+                    Label(account.verified ? "Change Email" : "Add Email", systemImage: "pencil")
                 }
-            } else {
-                Label("Email not verified", systemImage: "envelope.badge")
+            } label: {
+                if let email = account.email, account.verified {
+                    Label {
+                        Text(verbatim: email).foregroundStyle(.primary)
+                    } icon: {
+                        connectionIcon("envelope.fill", badge: "checkmark.circle.fill", color: .green)
+                    }
+                    .accessibilityValue("Verified")
+                } else {
+                    Label("Email not verified", systemImage: "envelope.badge")
+                }
             }
         }
+    }
+
+    private func connectionIcon(_ symbol: String, badge: String, color: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.title2)
+            .overlay(alignment: .bottomTrailing) {
+                Image(systemName: badge)
+                    .font(.caption2.bold())
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, color)
+                    .background(.background, in: Circle())
+                    .offset(x: 3, y: 2)
+            }
+            .accessibilityHidden(true)
     }
 
     private func tesla(_ account: AccountDetails) -> some View {
         Section("Connections") {
             DisclosureGroup(isExpanded: $showingTeslaDetails) {
-                teslaDetails(account.tesla)
+                teslaDetails(account)
             } label: {
                 LabeledContent {
                     Text(account.tesla.label)
@@ -85,17 +106,8 @@ struct AccountSettingsView: View {
                     Label {
                         Text("Tesla").foregroundStyle(.primary)
                     } icon: {
-                        Image(systemName: "bolt.circle.fill")
-                            .font(.title2)
-                            .overlay(alignment: .bottomTrailing) {
-                                Image(systemName: account.tesla.statusSymbol)
-                                    .font(.caption2.bold())
-                                    .symbolRenderingMode(.palette)
-                                    .foregroundStyle(.white, account.tesla == .connected ? Color.green : Color.orange)
-                                    .background(.background, in: Circle())
-                                    .offset(x: 3, y: 2)
-                            }
-                            .accessibilityHidden(true)
+                        connectionIcon("bolt.circle.fill", badge: account.tesla.statusSymbol,
+                                       color: account.tesla == .connected ? .green : .orange)
                     }
                 }
             }
@@ -104,11 +116,20 @@ struct AccountSettingsView: View {
     }
 
     @ViewBuilder
-    private func teslaDetails(_ status: AccountDetails.TeslaStatus) -> some View {
+    private func teslaDetails(_ account: AccountDetails) -> some View {
+        let status = account.tesla
         if status == .connected {
             ForEach(app.sites) { site in
-                Label(site.name, systemImage: "house")
-                    .foregroundStyle(.secondary)
+                Label {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(site.name)
+                        if let equipment = account.powerwalls?[site.id] {
+                            Text(equipment.summary()).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                } icon: {
+                    Image(systemName: "house").foregroundStyle(.secondary)
+                }
             }
         } else {
             Text("Reconnect Tesla to resume energy updates.")
@@ -255,6 +276,36 @@ extension AccountSettingsModel.Action {
         case .signOut:
             "This signs you out on every device, including this one, disconnects all connected apps "
                 + "and revokes all integration tokens."
+        }
+    }
+}
+
+private struct AccountEmailEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var model: EmailCodeModel
+
+    init(api: any AccountsAPI) {
+        _model = StateObject(wrappedValue: EmailCodeModel(purpose: .confirmEmail, api: api, onSignedIn: { false }))
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                EmailCodeView(model: model, emailButtonTitle: "Send Code")
+                    .frame(maxWidth: 420)
+                    .padding()
+            }
+            .navigationTitle("New Sign-In Email")
+            .inlineNavigationTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(model.isWorking)
+                }
+            }
+        }
+        .interactiveDismissDisabled(model.isWorking)
+        .onChange(of: model.step) { _, step in
+            if step == .done { dismiss() }
         }
     }
 }

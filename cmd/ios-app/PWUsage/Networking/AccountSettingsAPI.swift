@@ -6,6 +6,14 @@ struct AccountDetails: Decodable, Sendable, Equatable {
     let email: String?
     let verified: Bool
     let tesla: TeslaStatus
+    var powerwalls: [String: Powerwall]?
+
+    struct Powerwall: Decodable, Sendable, Equatable {
+        let count: Int?
+        let model: String?
+        let installed: String?
+        let systemDate: String?
+    }
 }
 
 struct AccountPasskey: Identifiable, Decodable, Equatable, Sendable {

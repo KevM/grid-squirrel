@@ -27,6 +27,23 @@ struct AccountSettingsPresentationTests {
         #expect(AccountDetails.TeslaStatus.reconnect.showsReconnect)
     }
 
+    @Test("Tesla details distinguish a system date from the Powerwall installation")
+    func equipmentSummary() throws {
+        let data = Data(#"""
+        {"verified":true,"tesla":"connected","powerwalls":{
+            "a":{"count":2,"model":"Powerwall 3","installed":"2024-01-02"},
+            "b":{"count":1,"systemDate":"2020-03-01"},
+            "c":{"count":3}
+        }}
+        """#.utf8)
+        let homes = try #require(JSONDecoder().decode(AccountDetails.self, from: data).powerwalls)
+        let locale = Locale(identifier: "en_US")
+        #expect(homes["a"]?.summary(locale: locale) == "2 × Powerwall 3 · Installed Jan 2, 2024")
+        #expect(homes["b"]?.summary(locale: locale) == "1 Powerwall · System installed Mar 1, 2020")
+        #expect(homes["c"]?.summary() == "3 Powerwalls")
+        #expect(homes["other"] == nil)
+    }
+
     @Test("The demo has no account")
     func demoHasNoAccount() {
         #expect(AccountSettingsPresentation.accountURL(accountsOn: true, isDemo: true, apiOrigin: origin) == nil)
