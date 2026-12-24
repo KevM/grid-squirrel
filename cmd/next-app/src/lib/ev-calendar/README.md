@@ -62,7 +62,9 @@ injected dependencies:
 6. **Store & prune** (`ev-calendar-repo.ts`): in one transaction, folds finished trips' wall kWh (and
    prorated `dailyBaselineMiles`) into `VehicleSocSnapshot` (`estimated`, only when newer than the
    latest anchor), deletes finished trip rows (`end_at <= now`) so `SiteCalendarTripForecast` holds only
-   the rolling 10-day forecast. Only previously stored trips contribute to the estimate. This avoids
+   the rolling 10-day forecast. Only previously stored trips contribute to the estimate.
+   After a home move, a finished trip cannot contribute its old energy or return time.
+   A fresh route from the same sync can still supply its energy. This avoids
    retaining processed identifiers. Replanning uses completed stops from the current feed transiently
    to route remaining legs for that car and day. An in-progress trip that started before the car's
    last drift estimate must still be in the live forecast. This prevents double counting an extended

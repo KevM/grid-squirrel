@@ -269,6 +269,34 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect((await repo.forecastBasis('s1')).calendars === prior.calendars).toBe(false);
     });
 
+    it.each([false, true])('ignores pre-move energy and return time on expiry (fresh route: %s)', async fresh => {
+        const { id } = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        await soc.record('s1', 'ioniq', {
+            socPct: 80, source: 'manual', confidence: 'anchored', recordedAt: new Date('2026-12-07T08:00:00Z'),
+        });
+        const trip = planned('drive', { estimatedWallKwh: 10 });
+        trip.returnAt = trip.end.add({ minutes: 45 });
+        await replace('s1', id, [trip]);
+        await pool.query(`INSERT INTO "SiteSolarLayout" (site_id, latitude, longitude) VALUES ('s1', 43, -88)`);
+        const now = new Date(trip.end.epochMilliseconds + 1000);
+        const cars = [{
+            jobId: 'ioniq', capacityKwh: 77, initialStateOfCharge: 80,
+            driving: { efficiencyMiPerKwh: null, chargingEfficiency: 0.9, calendarTags: [],
+                isDefaultCalendarCar: true, comfortFloorPct: 20, dailyBaselineMiles: 0 },
+        }];
+        expect.soft((await repo.vehicleUnavailability('s1', now)).has('ioniq')).toBe(false);
+        if (fresh) {
+            await repo.replaceSiteTripForecasts('s1', await repo.forecastBasis('s1'), [
+                { subscriptionId: id, trips: [planned('drive', { estimatedWallKwh: 4 })] },
+            ], { now, cars });
+        } else {
+            await repo.pruneFinishedTrips('s1', now, cars);
+        }
+        expect.soft((await repo.vehicleUnavailability('s1', now)).has('ioniq')).toBe(false);
+        expect((await soc.latest('s1', 'ioniq'))?.socPct).toBeCloseTo(fresh ? 80 - 4 * 0.9 / 77 * 100 : 80);
+        expect(await repo.listTripForecasts('s1')).toHaveLength(0);
+    });
+
     it('deducts another member’s saved drive and preserves their return after a car edit', async () => {
         const sub = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
         await soc.record('s1', 'ioniq', {
