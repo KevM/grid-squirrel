@@ -94,6 +94,8 @@ extension DashboardCoordinator {
             }
             restoreEvPlan(loadSaved: false)
             evCalendarLastLoadedAt = nil
+            await evChargeNotificationScheduler?.clearPendingNotifications(for: siteID)
+            guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
             _ = await syncLinkedCalendars(afterLocationSave: true)
             if isCurrentEvSession(siteID: siteID, generation: generation), case .waiting = evForecastState {
                 // A cancelled transport can return without publishing a result.
