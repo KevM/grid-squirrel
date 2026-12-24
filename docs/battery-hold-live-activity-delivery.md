@@ -194,4 +194,4 @@ for pg_cron, Vault and pg_net to prove when it calls the route.
   and rotated-token handling, lease recovery. End to end against a mock APNs:
   update then end, accepted vs delivered, transient and authentication failures,
   overlapping runs, and ten holds × three phones against failing and hung Apple
-  endpoints. A concurrent monitor run finishes normally, in its usual time.
+  endpoints. A concurrent monitor run completes before the mock releases any replies.
