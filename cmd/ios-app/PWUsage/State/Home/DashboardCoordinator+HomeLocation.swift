@@ -64,7 +64,14 @@ extension DashboardCoordinator {
             else { return .cancelled }
             if selectedSiteID == confirmedSiteID {
                 invalidateSolarLayout()
+                if canRequestAccountData {
+                    // The user returned to this home. Refresh for the new session only.
+                    await syncSavedLocation(siteID: confirmedSiteID, generation: siteGeneration)
+                    return .cancelled
+                }
                 invalidateLocationPlan()
+                evForecastState = .failed(saved: nil)
+                evForecastRefreshFailed = true
             } else {
                 markLocationPending(for: scope)
             }

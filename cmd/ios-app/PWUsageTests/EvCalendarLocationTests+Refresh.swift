@@ -4,6 +4,25 @@ import PWUsageCore
 import Testing
 
 extension EvCalendarLocationTests {
+    @Test("Returning before a location save completes refreshes the current home")
+    func returnDuringLocationSave() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        await harness.setupAPI.pauseLocationSave()
+        let coordinator = makeCoordinator(harness)
+        let scope = try #require(coordinator.solarScope)
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventuallyAsync { await harness.setupAPI.count("saveLocation") == 1 }
+        coordinator.selectSite("site-b")
+        coordinator.selectSite("site-a")
+        await harness.setupAPI.resumeLocationSave()
+        #expect(await save.value == .cancelled)
+        #expect(api.forcedSyncCount == 1)
+        #expect(coordinator.evCalendarForecast == api.forecast)
+        #expect(!coordinator.evPlanStore.needsLocationForecast(for: scope))
+        #expect(!coordinator.awaitingLocationForecast)
+    }
+
     @Test("A competing refresh waits for the saved location even after the sheet closes")
     func refreshDuringLocationSave() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)

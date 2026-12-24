@@ -222,14 +222,25 @@ extension EvCalendarLocationTests {
         try await eventuallyAsync { await harness.setupAPI.count("saveLocation") == 1 }
         coordinator.selectSite("site-b")
         let other = try #require(coordinator.solarScope)
-        if returnEarly { coordinator.selectSite("site-a") }
+        if returnEarly {
+            coordinator.selectSite("site-a")
+            api.failure = URLError(.notConnectedToInternet)
+        }
         await harness.setupAPI.resumeLocationSave()
         #expect(await save.value == .cancelled)
         #expect(center.pendingIDs == ["ev-charge-site-b-car-1"])
         #expect(!coordinator.evPlanStore.needsLocationForecast(for: other))
         #expect(coordinator.evPlanStore.needsLocationForecast(for: scope))
         #expect(coordinator.awaitingLocationForecast == returnEarly)
-        if !returnEarly { coordinator.selectSite("site-a") }
+        if returnEarly {
+            #expect(coordinator.evForecastRefreshFailed)
+            guard case .failed = coordinator.evForecastState else {
+                Issue.record("Expected a retryable forecast")
+                return
+            }
+        } else {
+            coordinator.selectSite("site-a")
+        }
         #expect(coordinator.awaitingLocationForecast)
         #expect(coordinator.evCalendarForecast == nil)
     }
