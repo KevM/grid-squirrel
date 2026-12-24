@@ -108,16 +108,19 @@ extension PWUsageAppModelTests {
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])
         let model = try makeSessionModel(api: api, accounts: accounts)
         await model.bootstrap()
+        model.passkeyPreference.isPreferred = true
         model.awaitingDeletionCheck = true
         api.sitesError = URLError(.notConnectedToInternet)
         await model.refreshGateAfterForeground()
         #expect(model.awaitingDeletionCheck)
+        #expect(model.passkeyPreference.isPreferred)
         #expect(model.screenState == .signedIn)
         #expect(api.cookieClearCount == 0)
 
         api.sitesError = PWUsageAPIError.signInRequired
         await model.refreshGateAfterForeground()
         #expect(!model.awaitingDeletionCheck)
+        #expect(!model.passkeyPreference.isPreferred)
         #expect(model.screenState == .signedOut)
         #expect(model.sites.isEmpty)
         #expect(model.accountScopeID == nil)

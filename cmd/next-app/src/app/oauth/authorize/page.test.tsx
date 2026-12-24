@@ -51,18 +51,18 @@ describe('/oauth/authorize sign-in', () => {
         h.reason.mockResolvedValue('signed-out');
     });
 
-    it('offers email sign-in when the switch is on and the visitor is signed out', async () => {
+    it('offers account sign-in when the switch is on and the visitor is signed out', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         await renderPage();
 
         expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Connect to Grid Squirrel');
         expect(screen.getByText('Sign in to connect Example Assistant')).toBeTruthy();
-        const link = screen.getByRole('link');
+        const link = screen.getByRole('link', { name: 'Sign in' });
         expect(link.getAttribute('href')).toBe(`/sign-in?callback=${encodeURIComponent(authorizePath())}`);
         expect(document.querySelector('a[href^="/login"]')).toBeNull();
     });
 
-    it('also uses the email card for an expired session', async () => {
+    it('also uses the account sign-in card for an expired session', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         h.reason.mockResolvedValue('session-expired');
         await renderPage();
@@ -70,7 +70,7 @@ describe('/oauth/authorize sign-in', () => {
         expect(document.querySelector('a[href^="/sign-in?callback="]')).not.toBeNull();
     });
 
-    it('shows the email card, never Tesla, when the user vanishes after the gate check', async () => {
+    it('shows the account sign-in card, never Tesla, when the user vanishes after the gate check', async () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         h.reason.mockResolvedValue(null);
         await renderPage();
