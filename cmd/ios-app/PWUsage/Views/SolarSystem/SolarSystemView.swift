@@ -10,10 +10,7 @@ struct SolarSystemView: View {
     let site: MobileSite
     let status: SiteHistoryStatus?
     var debugActions: SiteHistoryDebugActions?
-    /// Opened from the banner's location prompt: go straight to the location step.
-    var startsAtLocation = false
-    /// Opened from the Full History accessory: scroll to the Full History section, where the load is.
-    var focusesFullHistory = false
+    var launch: SolarSystemLaunch?
     /// After a new home location is saved, so a search that stopped for want of one resumes.
     var onLocationSaved: () -> Void = {}
     /// The reveal owed for a system found while nobody was watching has been seen.
@@ -31,8 +28,6 @@ struct SolarSystemView: View {
     @Environment(\.reconnectTesla) private var reconnectTesla
     @State private var isConfirmingLocation = false
     @State private var outcome: SolarLocationShareResult?
-    @State private var didStartAtLocation = false
-    @State private var didFocusFullHistory = false
     @State private var record: SolarLayoutRecord?
     @State private var isEditingLayout = false
     @State private var isShowingFindings = false
@@ -77,9 +72,7 @@ struct SolarSystemView: View {
         .onAppear {
             solarHealth?.markFindingsSeen()
             coordinator.markSolarAnalysisFindingsSeen()
-            guard startsAtLocation, !didStartAtLocation else { return }
-            didStartAtLocation = true
-            isConfirmingLocation = true
+            if launch?.takeLocation() == true { isConfirmingLocation = true }
         }
         .task { await solarHealth?.reloadIfNeeded() }
         .task(id: "\(site.id)-\(scenePhase)") {
@@ -157,9 +150,9 @@ struct SolarSystemView: View {
                 // The screen keeps its place between visits, and an owed reveal plays only once.
                 .onAppear {
                     scrollToRevealIfOwed(proxy)
-                    focusFullHistoryIfAsked(proxy, done: $didFocusFullHistory)
+                    focusFullHistoryIfAsked(proxy)
                 }
-                .onChange(of: fullHistory?.access != nil) { focusFullHistoryIfAsked(proxy, done: $didFocusFullHistory) }
+                .onChange(of: fullHistory?.access != nil) { focusFullHistoryIfAsked(proxy) }
                 .onChange(of: status?.isRevealOwed) { withAnimation { scrollToRevealIfOwed(proxy) } }
         }
     }

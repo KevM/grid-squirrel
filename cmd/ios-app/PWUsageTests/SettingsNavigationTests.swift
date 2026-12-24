@@ -19,9 +19,10 @@ struct SettingsNavigationTests {
         #expect(SettingsNavigation(layout: .wide, placement: nil) == .list)
     }
 
+    @MainActor
     @Test("External Solar System routes select the matching category")
     func solarRoute() {
-        let route = SettingsDestination.solarSystem(.root(focusesFullHistory: true))
+        let route = SettingsDestination.solarSystem(SolarSystemLaunch(location: false, fullHistory: true))
         #expect(route.category == .solarSystem())
         #expect(SettingsDestination.ratePlans.category == .ratePlans)
     }

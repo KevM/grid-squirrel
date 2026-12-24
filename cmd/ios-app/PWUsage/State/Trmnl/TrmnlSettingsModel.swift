@@ -27,6 +27,14 @@ final class TrmnlSettingsModel {
         self.api = api
     }
 
+    /// Reappearing Settings must keep drafts, but never across sites.
+    static func forSite(
+        _ id: String, api: any MobileTrmnlAPI, retaining current: TrmnlSettingsModel?
+    ) -> TrmnlSettingsModel {
+        if let current, current.siteID == id { return current }
+        return TrmnlSettingsModel(siteID: id, api: api)
+    }
+
     var selectedDevice: TrmnlDevice? {
         guard case .loaded(let devices) = devices else { return nil }
         return devices.first { $0.id == selectedDeviceID }

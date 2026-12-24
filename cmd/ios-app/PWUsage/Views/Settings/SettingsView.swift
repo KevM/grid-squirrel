@@ -96,7 +96,7 @@ struct SettingsView: View {
                 NavigationLink(value: SettingsDestination.ratePlans) {
                     Label("Rate Plans", systemImage: "list.bullet.rectangle")
                 }
-                NavigationLink(value: SettingsDestination.solarSystem(.root())) {
+                NavigationLink(value: SettingsDestination.solarSystem()) {
                     LabeledContent {
                         HStack(spacing: 6) {
                             if solarHealth?.hasUnreadFinding == true || coordinator.hasUnreadSolarAnalysisFinding {
@@ -236,10 +236,10 @@ struct SettingsView: View {
                 actions: .live(coordinator)
             )
             .id(site.id)
-        case .solarSystem(.root(let startsAtLocation, let focusesFullHistory)):
+        case .solarSystem(let launch):
             SolarSystemView(
                 coordinator: coordinator, site: site, status: siteHistory, debugActions: siteHistoryDebug,
-                startsAtLocation: startsAtLocation, focusesFullHistory: focusesFullHistory,
+                launch: launch,
                 onLocationSaved: onLocationSaved,
                 onRevealSeen: onRevealSeen, onWatchingChanged: onWatchingSolarSystem,
                 fullHistory: fullHistory, solarHealth: solarHealth)
@@ -276,22 +276,42 @@ struct SettingsView: View {
     /// Counts the site's Trmnl devices for the row. Only devices: the previews wait for the Trmnl screen.
     private func loadTrmnlDevices() async {
         guard let trmnl else { return }
-        let model = TrmnlSettingsModel(siteID: site.id, api: trmnl.api)
+        let model = TrmnlSettingsModel.forSite(site.id, api: trmnl.api, retaining: trmnlModel)
         trmnlModel = model
         await model.reloadDevices()
     }
 }
 
-enum SolarSystemDestination: Hashable {
-    /// `startsAtLocation` opens straight into the home location step; `focusesFullHistory` scrolls to the
-    /// Full History row.
-    case root(startsAtLocation: Bool = false, focusesFullHistory: Bool = false)
+/// A launch belongs to the navigation path, so replacing the detail view on resize
+/// cannot replay it. Consuming an action must leave the path's identity unchanged.
+@MainActor
+final class SolarSystemLaunch: Hashable {
+    private var location: Bool
+    private var fullHistory: Bool
+
+    init(location: Bool, fullHistory: Bool) {
+        self.location = location
+        self.fullHistory = fullHistory
+    }
+
+    func takeLocation() -> Bool {
+        defer { location = false }
+        return location
+    }
+
+    func takeFullHistory() -> Bool {
+        defer { fullHistory = false }
+        return fullHistory
+    }
+
+    nonisolated static func == (lhs: SolarSystemLaunch, rhs: SolarSystemLaunch) -> Bool { lhs === rhs }
+    nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 }
 
 enum SettingsDestination: Hashable {
     case ratePlans
     case billingDay
-    case solarSystem(SolarSystemDestination = .root())
+    case solarSystem(SolarSystemLaunch? = nil)
     case trmnl
     case connections
     case evCalendars
