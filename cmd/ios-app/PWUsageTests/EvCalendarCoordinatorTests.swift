@@ -21,6 +21,8 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     var failure: (any Error)?
     var pendingDismissal: CheckedContinuation<Void, Never>?
     var holdDismissal = false
+    var holdChargeCommit = false
+    var pendingChargeCommit: CheckedContinuation<Void, Never>?
     var holdForecast = false
     private var pendingForecast: CheckedContinuation<Void, Never>?
     var trips: [EvTripForecast] = []
@@ -185,6 +187,7 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
         chargeEndedAt _: String
     ) async throws -> EvChargeConfirmation {
         confirmCalls.append(ConfirmCall(siteID: siteID, vehicleJobID: vehicleJobID, socPct: socPct))
+        if holdChargeCommit { await withCheckedContinuation { pendingChargeCommit = $0 } }
         if let failure { throw failure }
         let updated = EvCalendarForecast(
             siteId: forecast.siteId,
@@ -202,6 +205,7 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
 
     func dismissDetectedEvCharge(siteID _: String, chargeEndedAt _: String) async throws -> EvCalendarForecast {
         dismissCalls += 1
+        if holdChargeCommit { await withCheckedContinuation { pendingChargeCommit = $0 } }
         let forecast = self.forecast
         if holdDismissal { await withCheckedContinuation { pendingDismissal = $0 } }
         if let failure { throw failure }

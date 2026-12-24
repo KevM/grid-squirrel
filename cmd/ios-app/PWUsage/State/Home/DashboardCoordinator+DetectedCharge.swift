@@ -22,8 +22,7 @@ extension DashboardCoordinator {
             )
             guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData else { return false }
             profileStore?.applyConfirmedCharge(jobs: confirmation.jobs, siteID: siteID)
-            guard revision == evLocationRevision else { return true }
-            await applyEvCalendarForecast(confirmation.forecast, generation: generation)
+            await applyMutationForecast(confirmation.forecast, generation: generation, revision: revision)
             return true
         } catch {
             guard generation == siteGeneration, siteID == selectedSiteID else { return false }
@@ -43,8 +42,7 @@ extension DashboardCoordinator {
                 chargeEndedAt: chargeEndedAt
             )
             guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData else { return }
-            guard revision == evLocationRevision else { return }
-            await applyEvCalendarForecast(forecast, generation: generation)
+            await applyMutationForecast(forecast, generation: generation, revision: revision)
         } catch {
             guard generation == siteGeneration, siteID == selectedSiteID else { return }
             evCalendarError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not dismiss prompt."

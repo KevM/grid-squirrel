@@ -22,6 +22,33 @@ extension EvCalendarLocationTests {
         #expect(coordinator.evPlanStore.snapshot(for: scope)?.forecast == api.forecast)
     }
 
+    @Test("A charge change committed after moving refreshes the live and saved plan", arguments: [true, false])
+    func chargeCommittedAfterMove(confirm: Bool) async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        api.holdChargeCommit = true
+        let change = Task {
+            let ended = "2026-12-10T00:00:00Z"
+            if confirm {
+                await coordinator.confirmDetectedEvCharge(vehicleJobID: "car-1", socPct: 75, chargeEndedAt: ended)
+            } else {
+                await coordinator.dismissDetectedEvCharge(chargeEndedAt: ended)
+            }
+        }
+        try await eventually { api.pendingChargeCommit != nil }
+        let result = await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a")
+        let reads = api.fetchCount
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", generatedAt: "2026-12-10T05:00:00Z")
+        api.pendingChargeCommit?.resume()
+        await change.value
+        #expect(result == .shared)
+        #expect(api.fetchCount == reads + 1)
+        let scope = try #require(coordinator.solarScope)
+        #expect(coordinator.loadedEvForecast == api.forecast)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.forecast == api.forecast)
+    }
+
     @Test("A trip editor kept open across a move reloads the committed change")
     func editorAfterMove() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
@@ -31,7 +58,7 @@ extension EvCalendarLocationTests {
         let original = api.forecast
         #expect(await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") == .shared)
         api.forecast = EvPlanFixtures.forecast(siteID: "site-a", generatedAt: "2026-12-10T04:00:00Z")
-        await coordinator.applyEditorForecast(original, generation: coordinator.siteGeneration, revision: revision)
+        await coordinator.applyMutationForecast(original, generation: coordinator.siteGeneration, revision: revision)
         #expect(coordinator.loadedEvForecast == api.forecast)
     }
 }

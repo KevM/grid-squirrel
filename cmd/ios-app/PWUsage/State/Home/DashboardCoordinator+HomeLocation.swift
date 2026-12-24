@@ -116,10 +116,11 @@ extension DashboardCoordinator {
         awaitingLocationForecast = false
     }
 
-    /// A trip editor can outlive a move. Re-read its committed edits if its original
-    /// location is obsolete, since the returned forecast may predate the move.
-    func applyEditorForecast(_ forecast: EvCalendarForecast, generation: Int, revision: Int) async {
+    /// The server can commit a change before or after the move's forecast read.
+    /// Once the location changes, only a new read can account for both writes.
+    func applyMutationForecast(_ forecast: EvCalendarForecast, generation: Int, revision: Int) async {
         guard isCurrentEvSession(siteID: forecast.siteId, generation: generation) else { return }
+        guard await waitForLocationSync(), generation == siteGeneration else { return }
         if revision == evLocationRevision {
             await applyEvCalendarForecast(forecast, generation: generation)
         } else {

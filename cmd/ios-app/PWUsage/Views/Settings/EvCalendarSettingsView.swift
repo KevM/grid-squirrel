@@ -113,7 +113,7 @@ struct EvCalendarSettingsView: View {
                 coordinator.calendarEditsInFlight += updating ? 1 : -1
             },
             applyForecast: { [coordinator, revision = coordinator.evLocationRevision] in
-                await coordinator.applyEditorForecast($0, generation: generation, revision: revision)
+                await coordinator.applyMutationForecast($0, generation: generation, revision: revision)
             }
         )
     }

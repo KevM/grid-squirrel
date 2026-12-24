@@ -167,7 +167,7 @@ final class EvTripsPresentation: Identifiable {
                 Task {
                     // A new forecast makes the page fetch its trips; forcing them as well would fetch them twice.
                     if let forecast {
-                        await coordinator.applyEditorForecast(forecast, generation: generation, revision: revision)
+                        await coordinator.applyMutationForecast(forecast, generation: generation, revision: revision)
                         await coordinator.refreshEvTripsIfNeeded(force: false)
                     } else {
                         await coordinator.refreshEvTripsIfNeeded(force: true)
