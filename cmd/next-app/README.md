@@ -116,6 +116,8 @@ A null value means the creator is unknown or the account was deleted. Never infe
 Administrator roles grant platform operations only. Battery Saver starts and rate plan sync use the
 signed-in member’s own Tesla mapping, checked again before each request. Tesla enforces command
 permission. Emergency pauses and restoration of an existing hold remain independent.
+Manual Battery Saver restore requests can include `expectedHoldId` to reject a replacement hold.
+Older clients that omit it retain the existing site-level restore behavior.
 The iOS setup preview uses a separate, uncached `GET /api/site/[id]/battery-hold/reserve`.
 It checks the same personal mapping and reads only Tesla site info on demand. The response
 contains the home ID, reserve percentage and lookup time. The normal status GET stays database-only,

@@ -22,7 +22,6 @@ enum BatterySaverDuration: Hashable {
 
 struct BatteryHoldSetupSection: View {
     let preview: BatteryHoldSetupPreview?
-    let refreshing: Bool
     let progressTitle: String?
     let hasTariff: Bool
     let canConfigure: Bool
@@ -123,7 +122,6 @@ struct BatteryHoldSetupSection: View {
         VStack(spacing: 10) {
             restorationNote
             Button {
-                guard !refreshing else { return }
                 onStart(duration.choice(reserve: preview.reserveChoice))
             } label: {
                 Text("Turn On Battery Saver")
@@ -132,7 +130,6 @@ struct BatteryHoldSetupSection: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(BatterySaverButtonStyle(available: canConfigure, progressTitle: progressTitle))
-            .allowsHitTesting(!refreshing)
             .accessibilityValue("Temporary reserve \(preview.target)%")
             .accessibilityInputLabels(["Turn on Battery Saver", "Battery Saver"])
         }

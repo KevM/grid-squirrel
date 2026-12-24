@@ -120,6 +120,20 @@ describe('battery-hold route', () => {
     expect(restoreMock.mock.calls.length).toBe(1);
   });
 
+  it('binds a manual restore to the confirmed hold and reports replacement', async () => {
+    restoreMock.mockResolvedValue({ status: 'no_active_hold' });
+    const response = await POST(req({ action: 'restore', expectedHoldId: 42 }), ctx);
+    expect(restoreMock).toHaveBeenCalledWith(expect.objectContaining({ expectedHoldId: 42 }));
+    expect(response.status).toBe(409);
+  });
+
+  it.each([null, 0, -1, 1.5, '42', Number.MAX_SAFE_INTEGER + 1])(
+    'rejects invalid restore identity %j without falling back to the current hold', async expectedHoldId => {
+      expect((await POST(req({ action: 'restore', expectedHoldId }), ctx)).status).toBe(400);
+      expect(restoreMock).not.toHaveBeenCalled();
+    },
+  );
+
   it('POST restore reserve_changed maps to 200 with current', async () => {
     restoreMock.mockResolvedValue({ status: 'reserve_changed', current: 50 });
     const res = await POST(req({ action: 'restore' }) as never, ctx as never);

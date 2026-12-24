@@ -61,7 +61,8 @@ struct BatteryHoldSetupPreviewTests {
                 try await Task.sleep(for: .milliseconds(400))
                 #expect(host.presentedViewController === sheet)
                 #expect(sheet.view.bounds.height == initial)
-                await coordinator.sendBatteryHoldCommand(.restore)
+                let id = try #require(coordinator.batteryHold.response?.hold?.id)
+                await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: id))
                 #expect(coordinator.batteryHold.response?.hold == nil)
                 try await Task.sleep(for: .milliseconds(400))
                 #expect(host.presentedViewController === sheet)
@@ -89,7 +90,7 @@ struct BatteryHoldSetupPreviewTests {
         let preview = BatteryHoldSetupPreview(charge: charge, requiresChoice: false, selection: 100)
         func height(_ duration: BatterySaverDuration) throws -> CGFloat {
             let view = BatteryHoldSetupSection(
-                preview: preview, refreshing: false, progressTitle: nil, hasTariff: true, canConfigure: true,
+                preview: preview, progressTitle: nil, hasTariff: true, canConfigure: true,
                 onStart: { _ in }, duration: .constant(duration), reserve: .constant(100))
                 .environment(\.dynamicTypeSize, .xxLarge)
             let renderer = ImageRenderer(content: view)
@@ -107,7 +108,7 @@ struct BatteryHoldSetupPreviewTests {
     func commandProgress() {
         let choice = BatteryHoldChoice(mode: .auto, durationHours: 4, reserveChoice: nil)
         #expect(BatteryHoldPresentation.progressTitle(for: .park(choice)) == "Turning On Battery Saver")
-        #expect(BatteryHoldPresentation.progressTitle(for: .restore) == "Turning Off Battery Saver")
+        #expect(BatteryHoldPresentation.progressTitle(for: .restore(expectedHoldID: 1)) == "Turning Off Battery Saver")
         #expect(BatteryHoldPresentation.progressTitle(for: .dismiss) == nil)
         #expect(BatteryHoldPresentation.progressTitle(for: nil) == nil)
     }
@@ -186,7 +187,7 @@ struct BatteryHoldSetupPreviewTests {
         state.isCurrent = false
         #expect(!BatteryHoldPresentation.canConfigure(state: state, stateOfCharge: 50, hasTariff: true, at: now))
         state.isRefreshing = false
-        state.pendingCommand = .restore
+        state.pendingCommand = .restore(expectedHoldID: 1)
         #expect(!BatteryHoldPresentation.showsProgress(state))
         #expect(!BatteryHoldPresentation.canControl(state: state, at: now))
     }
@@ -258,7 +259,7 @@ struct BatteryHoldSetupPreviewTests {
 
         api.response = .init(hold: nil, notice: nil)
         api.pauseRead = true
-        let restore = Task { await coordinator.sendBatteryHoldCommand(.restore) }
+        let restore = Task { await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1)) }
         await api.waitForCommand()
         #expect(coordinator.batteryHold.response?.hold == nil)
         #expect(!coordinator.batteryHold.canReadSetupReserve)

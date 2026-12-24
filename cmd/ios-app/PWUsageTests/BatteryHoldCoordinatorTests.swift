@@ -18,7 +18,7 @@ struct BatteryHoldCoordinatorTests {
         #expect(coordinator.batteryHold.response?.hold?.targetReserve == 80)
         api.commandResult = .init(status: .reserveChanged, hold: nil, current: 45)
         api.response = .init(hold: nil, notice: try Self.hold(cancelled: true))
-        await coordinator.sendBatteryHoldCommand(.restore)
+        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
         #expect(coordinator.batteryHold.response?.hold == nil)
         #expect(coordinator.batteryHold.response?.notice?.cancelledObservedReserve == 45)
         api.commandResult = .init(status: .succeeded, hold: nil, current: nil)
@@ -35,7 +35,7 @@ struct BatteryHoldCoordinatorTests {
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
         await coordinator.refreshBatteryHold()
         coordinator.verifyCommandAccess = { _ in throw URLError(.notConnectedToInternet) }
-        await coordinator.sendBatteryHoldCommand(.restore)
+        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
         #expect(api.commands.isEmpty)
     }
 
@@ -49,7 +49,7 @@ struct BatteryHoldCoordinatorTests {
         await coordinator.refreshBatteryHold()
         #expect(coordinator.batteryHold.response?.hold != nil)
         #expect(coordinator.batteryHold.isCurrent == false)
-        await coordinator.sendBatteryHoldCommand(.restore)
+        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
         #expect(api.commands.isEmpty)
         api.error = nil
         await coordinator.refreshBatteryHold()
@@ -111,8 +111,8 @@ struct BatteryHoldCoordinatorTests {
         await coordinator.refreshBatteryHold()
         #expect(coordinator.batteryHold.failure == nil)
         api.response = .init(hold: nil, notice: nil)
-        await coordinator.sendBatteryHoldCommand(.restore)
-        #expect(api.commands.last == .restore)
+        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
+        #expect(api.commands.last == .restore(expectedHoldID: 1))
         #expect(coordinator.batteryHold.response?.hold == nil)
     }
 
@@ -128,14 +128,15 @@ struct BatteryHoldCoordinatorTests {
     }
 
     @Test("Site changes discard pending state and duplicate commands are blocked")
-    func siteChangeDuringCommand() async {
+    func siteChangeDuringCommand() async throws {
         let api = BatteryHoldAPISpy()
+        api.response = .init(hold: try Self.hold(), notice: nil)
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
         await coordinator.refreshBatteryHold()
         api.pauseCommand = true
-        let pending = Task { await coordinator.sendBatteryHoldCommand(.restore) }
+        let pending = Task { await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1)) }
         await api.waitForCommand()
-        await coordinator.sendBatteryHoldCommand(.restore)
+        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
         #expect(api.commands.count == 1)
         coordinator.selectSite("site-2")
         api.resume()
@@ -203,7 +204,7 @@ struct BatteryHoldCoordinatorTests {
         api.pauseRead = !command
         let pending = Task {
             if command {
-                await coordinator.sendBatteryHoldCommand(.restore)
+                await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
             } else {
                 await coordinator.refreshBatteryHold()
             }
@@ -266,8 +267,8 @@ struct BatteryHoldCoordinatorTests {
         #expect(coordinator.batteryHoldStateOfCharge(at: .now) == nil)
         #expect(BatteryHoldPresentation.canControl(state: coordinator.batteryHold, at: .now))
         api.response = .init(hold: nil, notice: nil)
-        await coordinator.sendBatteryHoldCommand(.restore)
-        #expect(api.commands == [.restore])
+        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
+        #expect(api.commands == [.restore(expectedHoldID: 1)])
     }
 
     @Test("Expired hold status cannot authorize a new command")
@@ -348,7 +349,7 @@ struct BatteryHoldCoordinatorTests {
 
         api.commandResult = .init(status: .succeeded, hold: nil, current: nil)
         api.response = .init(hold: nil, notice: nil)
-        await coordinator.sendBatteryHoldCommand(.restore)
+        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
         #expect(observer.events.suffix(2) == ["stopped:\(holdID)", "refreshed:nil"])
         #expect(observer.siteIDs == Set(["site-1"]))
 

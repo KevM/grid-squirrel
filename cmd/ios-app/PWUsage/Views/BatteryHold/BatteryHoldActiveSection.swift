@@ -6,7 +6,6 @@ struct BatteryHoldActiveSection: View {
     let timeZone: String
     let now: Date
     let progressTitle: String?
-    let canRestore: Bool
     let restoreAvailable: Bool
     let onRestore: () -> Void
     var liveActivity: BatteryHoldLiveActivityOffer?
@@ -49,10 +48,10 @@ struct BatteryHoldActiveSection: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(BatterySaverButtonStyle(available: restoreAvailable, progressTitle: progressTitle))
-        .disabled(!canRestore)
+        .disabled(!restoreAvailable)
         .confirmationDialog("Turn Off Battery Saver?", isPresented: $isConfirmingRestore,
                             titleVisibility: .visible) {
-            Button("Turn Off Battery Saver", action: onRestore).disabled(!canRestore)
+            Button("Turn Off Battery Saver", action: onRestore).disabled(!restoreAvailable)
             Button("Cancel", role: .cancel) { }
         } message: {
             Text(BatteryHoldPresentation.restoreConfirmationText(originalReserve: hold.originalReserve))
