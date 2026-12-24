@@ -126,7 +126,7 @@ how "active with a restore in progress" is presented.
 3. **Download `AuthKey_<KEYID>.p8`.** Apple lets you download it only once. Store
    it in your password manager; don't commit it.
 4. Note the 10-character **Key ID** shown with the key, and the Team ID `6HQGHHRK87`.
-5. Confirm the App ID `fm.rodeo.pwusage` has the **Push Notifications**
+5. Confirm both `fm.rodeo.pwusage` and `fm.rodeo.pwusage.debug` have the **Push Notifications**
    capability. Task 6 adds the entitlement and ActivityKit to the app; the
    server needs nothing more.
 
@@ -137,7 +137,7 @@ how "active with a restore in progress" is presented.
 | `APNS_KEY_ID` | The 10-character Key ID |
 | `APNS_TEAM_ID` | `6HQGHHRK87` |
 | `APNS_PRIVATE_KEY` | The full `.p8` PEM, including the BEGIN/END lines. Real newlines or `\n` escapes both work. |
-| `APNS_BUNDLE_ID` | Optional; defaults to `fm.rodeo.pwusage`. The topic is `<bundle id>.push-type.liveactivity`. |
+| `APNS_BUNDLE_ID` | Optional; defaults to `fm.rodeo.pwusage`. Production uses `<bundle id>.push-type.liveactivity` and sandbox uses `<bundle id>.debug.push-type.liveactivity`. |
 
 From `cmd/next-app` (Vercel stores Production and Preview values as sensitive by default):
 

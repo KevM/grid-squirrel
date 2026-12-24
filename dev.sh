@@ -299,7 +299,7 @@ if [ -n "$install" ]; then
     (
         for _ in $(seq 1 60); do
             if lsof -nP -tiTCP:$port -sTCP:LISTEN >/dev/null; then
-                xcrun devicectl device process launch --device "$device" --terminate-existing fm.rodeo.pwusage >/dev/null 2>&1 ||
+                xcrun devicectl device process launch --device "$device" --terminate-existing fm.rodeo.pwusage.debug >/dev/null 2>&1 ||
                     say "Installed. Unlock your phone and open PWUsage."
                 break
             fi

@@ -35,7 +35,7 @@ targets:
     info:
       path: PWUsage/Info.plist
       properties:
-        CFBundleDisplayName: Grid Squirrel
+        CFBundleDisplayName: "$(APP_DISPLAY_NAME)"
         PWUSAGE_APP_GROUP: "$(PWUSAGE_APP_GROUP)"
         PWUSAGE_API_ORIGIN: "$(PWUSAGE_API_ORIGIN)"
         # Read at runtime so each Live Activity registration reports the APNs
@@ -85,6 +85,7 @@ targets:
         PWUSAGE_APP_GROUP: group.fm.rodeo.pwusage
         PWUSAGE_APS_ENVIRONMENT: production
         PRODUCT_BUNDLE_IDENTIFIER: fm.rodeo.pwusage
+        APP_DISPLAY_NAME: Grid Squirrel
         CODE_SIGN_STYLE: Automatic
         # The primary icon is PWUsage/AppIcon.icon. The value has to match that
         # document's basename; XcodeGen supplies the same default, but naming it
@@ -93,11 +94,15 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: Emphasis
       configs:
         Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: fm.rodeo.pwusage.debug
+          APP_DISPLAY_NAME: Grid Squirrel Debug
           PWUSAGE_APP_GROUP: group.fm.rodeo.pwusage.debug
           PWUSAGE_API_ORIGIN: $(PWUSAGE_DEBUG_API_ORIGIN)
           PWUSAGE_APS_ENVIRONMENT: development
           PWUSAGE_PASSKEY_DOMAIN: beta.gridsquirrel.app
         DebugOptimized:
+          PRODUCT_BUNDLE_IDENTIFIER: fm.rodeo.pwusage.debug
+          APP_DISPLAY_NAME: Grid Squirrel Debug
           PWUSAGE_APP_GROUP: group.fm.rodeo.pwusage.debug
           PWUSAGE_API_ORIGIN: $(PWUSAGE_DEBUG_API_ORIGIN)
           PWUSAGE_APS_ENVIRONMENT: development
@@ -137,9 +142,11 @@ targets:
         PWUSAGE_APP_GROUP: group.fm.rodeo.pwusage
       configs:
         Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: fm.rodeo.pwusage.debug.widgets
           PWUSAGE_APP_GROUP: group.fm.rodeo.pwusage.debug
           PWUSAGE_API_ORIGIN: $(PWUSAGE_DEBUG_API_ORIGIN)
         DebugOptimized:
+          PRODUCT_BUNDLE_IDENTIFIER: fm.rodeo.pwusage.debug.widgets
           PWUSAGE_APP_GROUP: group.fm.rodeo.pwusage.debug
           PWUSAGE_API_ORIGIN: $(PWUSAGE_DEBUG_API_ORIGIN)
           SWIFT_OPTIMIZATION_LEVEL: "-O"

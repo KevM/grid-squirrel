@@ -176,7 +176,7 @@ describe('ApnsClient', () => {
     expect(headers[':method']).toBe('POST');
     expect(headers[':path']).toBe(`/3/device/${TOKEN}`);
     expect(headers['apns-push-type']).toBe('liveactivity');
-    expect(headers['apns-topic']).toBe('fm.rodeo.pwusage.push-type.liveactivity');
+    expect(headers['apns-topic']).toBe('fm.rodeo.pwusage.debug.push-type.liveactivity');
     expect(headers['apns-priority']).toBe('5');
     expect(headers['apns-expiration']).toBe(String(EXPIRES.getTime() / 1000));
     expect(headers['apns-id']).toMatch(/^[0-9a-f-]{36}$/);
@@ -194,6 +194,7 @@ describe('ApnsClient', () => {
       await client.send({ ...request(), environment: 'production' });
       expect(sandbox.received).toHaveLength(2);
       expect(production.received).toHaveLength(1);
+      expect(production.received[0].headers['apns-topic']).toBe('fm.rodeo.pwusage.push-type.liveactivity');
       expect(sandbox.sessions.size).toBe(1);
       await client.close();
       await vi.waitFor(() => expect(sandbox.sessions.size + production.sessions.size).toBe(0));
