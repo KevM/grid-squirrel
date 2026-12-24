@@ -98,6 +98,8 @@ export interface UpdateCalendarSubscriptionInput {
 }
 
 export interface TripForecast {
+    /** The home changed after this route was planned. */
+    homeChanged?: boolean;
     id: number;
     subscriptionId: string;
     vehicleJobId: string;
@@ -163,6 +165,7 @@ interface RawSubscriptionRow {
 }
 
 interface RawTripRow {
+    home_changed: boolean;
     driving_settings?: Parameters<typeof resolveCarDrivingSettings>[0] | null;
     id: string | number;
     subscription_id: string;
@@ -228,6 +231,7 @@ function mapTrip(row: RawTripRow): TripForecast {
         chainOverride: row.chain_override ?? null,
         excluded: row.excluded,
         skipReason: row.skip_reason,
+        ...(row.home_changed ? { homeChanged: true } : {}),
     };
 }
 
@@ -249,7 +253,7 @@ function validateMaxRoundTrip(value: unknown): number {
 
 const SUBSCRIPTION_COLUMNS = `id, site_id, label, url_host, encrypted_url, tagged_only, max_round_trip_miles,
     etag, last_modified, last_fetched_at, last_parsed_at, last_status, created_at, updated_at`;
-const TRIP_COLUMNS = `id, subscription_id, vehicle_job_id, event_uid_hash, to_char(trip_date, 'YYYY-MM-DD') AS trip_date,
+const TRIP_COLUMNS = `id, home_changed, subscription_id, vehicle_job_id, event_uid_hash, to_char(trip_date, 'YYYY-MM-DD') AS trip_date,
     start_at, end_at, depart_at, return_at, display_title, distance_miles, estimated_wall_kwh, return_wall_kwh, chained_from_previous, chain_override, excluded, skip_reason,
     CASE WHEN estimated_wall_kwh IS NULL THEN (
         SELECT j.car_settings FROM "SiteLoadProfile" j

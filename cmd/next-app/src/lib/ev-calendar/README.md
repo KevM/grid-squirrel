@@ -126,10 +126,12 @@ from home. If a calendar read earlier today fails, the member’s previous forec
 the next run retries; if one not read today fails, the others are planned without it and its stale
 trips are cleared.
 
-After a home move, `hasStaleTripEstimates` warns that a household calendar still needs
-to recalculate trips. With a car configured, any non-excluded trip on an unparsed feed
-counts, even a previously unresolved or over-limit trip. The flag reveals no owner or
-event details. Clearing the feed's trips or parsing it again removes its warning.
+Changing or clearing the home coordinates marks existing trips with `home_changed`
+in the same transaction. With a car configured, `hasStaleTripEstimates` hides guidance
+while any active, non-excluded trip still has that mark, even if its destination was
+unresolved or over the driving limit. Each feed clears its own warning by replacing or
+removing those trips. Skipping a trip or editing a car can force a reparse without
+invalidating distances. The household flag reveals no owner or event details.
 
 ## Retention
 

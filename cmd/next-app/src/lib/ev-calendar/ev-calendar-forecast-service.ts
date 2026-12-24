@@ -461,12 +461,10 @@ export async function getEvCalendarForecastForSite(
         }))
         : [];
 
-    // A move invalidates every owner's parse. A failed feed with no remaining
-    // routes does not make another feed's newly calculated distances stale.
-    const parsedIds = new Set(subscriptions.filter(sub => sub.lastParsedAt).map(sub => sub.id));
-    // Even skipped trips may become reachable from the new home.
+    // Car and trip edits also clear lastParsedAt. Only an actual move
+    // invalidates distances, including previously unreachable destinations.
     const hasStaleTripEstimates = carJobs.length > 0 && trips.some(trip =>
-        !trip.excluded && !parsedIds.has(trip.subscriptionId));
+        !trip.excluded && trip.homeChanged);
     const latestFetched = visible
         .map(s => s.lastFetchedAt)
         .filter((v): v is string => Boolean(v))
