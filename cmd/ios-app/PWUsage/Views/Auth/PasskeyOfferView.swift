@@ -1,19 +1,16 @@
-import LocalAuthentication
 import SwiftUI
 
-/// The one-time offer to save a passkey right after the first email sign-in.
+/// Offer to save a passkey after an eligible email sign-in.
 struct PasskeyOfferView: View {
     let isWorking: Bool
     let message: String?
     let onUse: () -> Void
     let onNotNow: () -> Void
 
-    @State private var offer = PasskeyOfferPresentation(biometry: .none)
-
     var body: some View {
         AccountGateScaffold(
-            title: offer.title,
-            subtitle: "Save a passkey to sign in faster.",
+            title: PasskeyOfferPresentation.title,
+            subtitle: PasskeyOfferPresentation.subtitle,
             usesPadIllustration: true
         ) {
             VStack(spacing: 12) {
@@ -26,11 +23,11 @@ struct PasskeyOfferView: View {
                 }
                 if message == nil {
                     Button(action: onUse) {
-                        Text(offer.buttonTitle)
+                        Text(PasskeyOfferPresentation.buttonTitle)
                     }
                     .buttonStyle(SignInButtonStyle())
                     .disabled(isWorking)
-                    Button("Not now", action: onNotNow)
+                    Button(PasskeyOfferPresentation.dismissTitle, action: onNotNow)
                         .frame(minHeight: 44)
                         .disabled(isWorking)
                 } else {
@@ -41,29 +38,12 @@ struct PasskeyOfferView: View {
                 }
             }
         }
-        .onAppear {
-            let context = LAContext()
-            let available = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
-            offer = PasskeyOfferPresentation(biometry: available ? context.biometryType : .none)
-        }
     }
 }
 
-struct PasskeyOfferPresentation {
-    let title: String
-    let buttonTitle: String
-
-    init(biometry: LABiometryType) {
-        switch biometry {
-        case .touchID:
-            title = "Use Touch ID next time?"
-            buttonTitle = "Use Touch ID"
-        case .faceID:
-            title = "Use Face ID next time?"
-            buttonTitle = "Use Face ID"
-        default:
-            title = "Use a passkey next time?"
-            buttonTitle = "Save a passkey"
-        }
-    }
+enum PasskeyOfferPresentation {
+    static let title = "Save a passkey?"
+    static let subtitle = "Sign in faster without waiting for an email code."
+    static let buttonTitle = "Save Passkey"
+    static let dismissTitle = "Not Now"
 }

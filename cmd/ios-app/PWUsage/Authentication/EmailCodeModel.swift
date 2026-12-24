@@ -92,7 +92,7 @@ final class EmailCodeModel: ObservableObject {
         message = nil
         do {
             let serverOffersPasskey = try await verify(challengeID: challengeID, code: digits)
-            // The one-time passkey offer comes before the gate moves the app on, only when the server says the
+            // The passkey offer comes before the gate moves the app on, only when the server says the
             // account has no passkey yet; email confirmation never offers.
             if serverOffersPasskey { await beforeGateRefresh?() }
             // The gate is read again with the new session; still seeing this screen's gate means the

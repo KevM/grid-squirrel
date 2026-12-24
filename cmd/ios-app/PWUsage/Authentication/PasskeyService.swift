@@ -15,11 +15,9 @@ protocol PasskeyAuthorizing: Sendable {
     @MainActor func register(_ options: WebAuthnJSON.RegistrationOptions) async throws -> Data
 }
 
-/// Passkey sign-in, registration, and the one-time offer to save a passkey.
+/// Passkey sign-in, registration, and the email sign-in offer to save a passkey.
 @MainActor
 final class PasskeyService: ObservableObject {
-    static let offerSeenKey = "accounts.passkeyOfferSeen"
-
     /// A passkey sign-in or registration failure the owner should read; `nil` after a cancel.
     @Published private(set) var message: String?
     @Published private(set) var isWorking = false
@@ -29,7 +27,6 @@ final class PasskeyService: ObservableObject {
 
     private let api: any AccountsAPI
     private let authorizer: any PasskeyAuthorizing
-    private let defaults: UserDefaults
     private let passkeysAvailable: @MainActor () -> Bool
     /// Re-reads the gate; true when it still asks to sign in or could not be read.
     private let refreshGate: @MainActor () async -> Bool
@@ -40,13 +37,11 @@ final class PasskeyService: ObservableObject {
     init(
         api: any AccountsAPI,
         authorizer: any PasskeyAuthorizing,
-        defaults: UserDefaults,
         passkeysAvailable: @escaping @MainActor () -> Bool,
         refreshGate: @escaping @MainActor () async -> Bool
     ) {
         self.api = api
         self.authorizer = authorizer
-        self.defaults = defaults
         self.passkeysAvailable = passkeysAvailable
         self.refreshGate = refreshGate
     }
@@ -62,8 +57,13 @@ final class PasskeyService: ObservableObject {
     }
 
     func register() async throws {
+        let generation = offerGeneration
         let options = try decode(WebAuthnJSON.RegistrationOptions.self, from: await api.passkeyRegistrationOptions())
+        try Task.checkCancellation()
+        guard generation == offerGeneration else { throw PasskeyError.cancelled }
         let response = try await authorizer.register(options)
+        try Task.checkCancellation()
+        guard generation == offerGeneration else { throw PasskeyError.cancelled }
         try await api.registerPasskey(response)
     }
 
@@ -86,10 +86,10 @@ final class PasskeyService: ObservableObject {
 
     // MARK: Offer
 
-    /// Presents the offer and returns when it is answered, unless passkeys are unavailable or the owner
-    /// already answered once on this device.
+    /// Email verification decides eligibility on each sign-in. A previously saved
+    /// passkey may have been removed, and this device may now have a different owner.
     func offerIfNeeded() async {
-        guard passkeysAvailable(), !defaults.bool(forKey: Self.offerSeenKey), offerContinuation == nil else { return }
+        guard passkeysAvailable(), offerContinuation == nil else { return }
         message = nil
         isOffering = true
         await withCheckedContinuation { offerContinuation = $0 }
@@ -103,11 +103,7 @@ final class PasskeyService: ObservableObject {
         let generation = offerGeneration
         do {
             try await register()
-            if generation == offerGeneration {
-                finishOffer(markSeen: true)
-            } else {
-                defaults.set(true, forKey: Self.offerSeenKey) // The passkey was saved even though the offer ended.
-            }
+            if generation == offerGeneration { finishOffer() }
         } catch PasskeyError.cancelled {
             return // Back to the offer, no message.
         } catch {
@@ -118,21 +114,20 @@ final class PasskeyService: ObservableObject {
     }
 
     func declineOffer() {
-        finishOffer(markSeen: true)
+        finishOffer()
     }
 
     /// The screen went away while the offer was open (the gate moved on): end it, ask again next time.
     func abandonOffer() {
-        finishOffer(markSeen: false)
+        finishOffer()
     }
 
     /// The session ended: nothing from it (an open offer, a message) may show on the next sign-in.
     func reset() {
-        finishOffer(markSeen: false)
+        finishOffer()
     }
 
-    private func finishOffer(markSeen: Bool) {
-        if markSeen { defaults.set(true, forKey: Self.offerSeenKey) }
+    private func finishOffer() {
         offerGeneration += 1
         isOffering = false
         registrationFailed = false

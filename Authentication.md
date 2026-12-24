@@ -775,10 +775,25 @@ sign-in, unchanged.
 configuration (`cmd/ios-app/project.yml`), and Apple fetches that host's
 `/.well-known/apple-app-site-association` (above), so the host must pass it through Cloudflare. A passkey made in
 the app is the same credential Safari uses on that host, and the reverse. After a code sign-in the app offers a
-passkey once, behind Face ID, only when `/api/auth/email/verify` answers `offerPasskey: true` (the same rule as the
+passkey on each eligible sign-in, only when `/api/auth/email/verify` answers `offerPasskey: true` (the same rule as the
 web offer: a passkey host and an account with no passkey yet), so an account that already has one is never asked
-to make a second. Sheets present over a stable window anchor (`PresentationAnchor`), which keeps the
+to make a second. Choosing “Not now” skips that sign-in only. Removing the last passkey makes
+the account eligible again. Settings → Account checks `GET /api/account/passkeys` for availability
+and shows dates for adding and last using each key. It offers **Add Passkey** independently
+of the sign-in prompt. Removing a key invalidates it on the server. The password manager may
+still hold a copy. Sheets present over a stable window anchor (`PresentationAnchor`), which keeps the
 Tesla sheet over the app's window on a Mac.
+
+**Native Account settings.** With accounts enabled, `GET /api/account` returns only the
+signed-in member's verified email (otherwise null), verification status, account creation time
+(in milliseconds when known) and Tesla connection
+state, plus available Powerwall counts, models and installation dates for authorized homes
+while connected. This uncached read uses stored metadata without contacting Tesla.
+The Sign-In Email disclosure uses the account email-change challenge and refreshes the
+address from the server when the editor closes. Disconnect
+uses the existing server-side Battery Saver guard. A confirmed disconnect clears local home
+access and opens the Tesla reconnect gate. Sign Out Everywhere uses the same revocation
+endpoint as Connections. Account deletion still requires final confirmation in the browser.
 
 **Connecting Tesla.** The signed-in app connects Tesla with the connect ticket flow in "Mobile connect" below
 (`POST /api/mobile/connect-ticket`, then `/login?…&connect_ticket=…` in `ASWebAuthenticationSession`: peeked at

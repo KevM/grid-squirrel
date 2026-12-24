@@ -115,6 +115,21 @@ export class SiteRepo {
         return rows as Site[];
     }
 
+    // Site.installed may be the import time. Keep Tesla's system date separate
+    // from the Powerwall installation date recorded by the household.
+    async getPowerwallsForUser(userId: string) {
+        const { rows } = await pool.query<{
+            id: string; count: unknown; model: string | null; installed: string | null; systemDate: string | null;
+        }>(`
+            SELECT id, json -> 'battery_count' AS count, json #>> '{components,battery_type}' AS model,
+                   json ->> 'installation_date' AS "systemDate",
+                   (SELECT install_date::text FROM "SiteSystemCost"
+                    WHERE site_id = "Site".id AND component = 'powerwall') AS installed
+            FROM "Site" WHERE ${userSitesPredicate()}
+        `, [userId]);
+        return rows;
+    }
+
     /** The user's sites as id and name only, in getSitesForUser's order. */
     async getSiteSummariesForUser(userId: string): Promise<SiteSummary[]> {
         const { rows } = await pool.query<SiteSummary>(`SELECT ${SITE_SUMMARY_COLUMNS} FROM "Site" WHERE ${userSitesPredicate()} ORDER BY id`, [userId]);

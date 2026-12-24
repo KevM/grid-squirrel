@@ -21,7 +21,7 @@ protocol AccountsAPI: Sendable {
     func authStatus() async throws -> AuthStatus?
     /// Returns the challenge id the code is verified against.
     func startEmailSignIn(email: String) async throws -> String
-    /// Returns whether the server suggests the one-time passkey offer (the account has no passkey yet).
+    /// Returns whether the server suggests the passkey offer (the account has no passkey yet).
     func verifyEmailSignIn(challengeID: String, code: String) async throws -> Bool
     func startEmailConfirmation(email: String) async throws -> String
     func verifyEmailConfirmation(challengeID: String, code: String) async throws

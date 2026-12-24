@@ -66,13 +66,12 @@ extension PWUsageAppModel {
         await refreshGate()
     }
 
-    /// The passkey service the sign-in screen and its email flow share. Built once per model, on first use.
+    /// The passkey service shared by sign-in and Account settings. Built once per model, on first use.
     func passkeyService(api: any AccountsAPI) -> PasskeyService {
         if let passkeys { return passkeys }
         let service = PasskeyService(
             api: api,
             authorizer: SystemPasskeyAuthorizer(),
-            defaults: userDefaults,
             passkeysAvailable: { [weak self] in
                 if case .signIn(true)? = self?.gate { return true }
                 return false
@@ -105,6 +104,17 @@ extension PWUsageAppModel {
     }
 
     /// With the switch off the gate adds no screen: today's sign-in and reconnect flows own those cases.
+    /// A successful disconnect is definitive even if the next status request fails.
+    /// Ignore an old response if the account has changed in the meantime.
+    func teslaDisconnected(scope: String?) {
+        guard accountsSignIn, !isSigningOut, screenState == .signedIn, scope == accountScopeID else { return }
+        gateRequestSerial += 1
+        appliedGateSerial = gateRequestSerial
+        let status = AuthStatus(gate: .reconnectTesla, accountsSignIn: true)
+        authStatus = status
+        routeToGate(status)
+    }
+
     private func routeToGate(_ status: AuthStatus) {
         guard status.accountsSignIn else {
             // The switch was turned off under a gate: today's flows own the screen again.

@@ -12,7 +12,7 @@ import { TeslaStatus } from './TeslaStatus';
 import { TeslaDisconnect } from './TeslaDisconnect';
 
 interface AccountDetailsProps {
-    user: Pick<User, 'id' | 'created_at' | 'email' | 'email_verified_at' | 'tesla_email'>;
+    user: Pick<User, 'created_at' | 'email' | 'email_verified_at' | 'tesla_email'>;
     callback?: string;
 }
 
@@ -29,10 +29,6 @@ export function AccountDetailsSection({ user, callback }: AccountDetailsProps) {
                     })}
                 </p>
             )}
-            <details className="text-gray-600 dark:text-gray-300">
-                <summary tabIndex={0} className="cursor-pointer">User ID</summary>
-                <p className="mt-1 break-all font-mono select-all">{user.id}</p>
-            </details>
         </SectionCard>
     );
 }
