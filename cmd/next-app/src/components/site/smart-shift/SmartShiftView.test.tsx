@@ -1038,6 +1038,93 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     expect(writes).toEqual(['/api/site/s1/jobs/car-1', '/api/site/s1/jobs/car-1']);
   });
 
+  it.each([true, false])('keeps the stale-trip warning and correct charge after confirmation (claimed %s)', async claimed => {
+    const car = makeCarJob('car-1', 'EV', true, 0);
+    const model = makeReadyModel([car], car.id);
+    const confirmed = { ...car, carSettings: { ...car.carSettings!, initialStateOfCharge: 55 } };
+    const forecast = pendingForecast();
+    const candidate = { vehicleJobId: car.id, vehicleName: car.name, estimatedSocPct: 55 };
+    const detectedCharge = { ...candidate, addedWallKwh: 14, chargeEndedAt: forecast.generatedAt, candidates: [candidate] };
+    let finishRead!: (response: Response) => void;
+    let finishWrite!: (response: Response) => void;
+    const read = new Promise<Response>(resolve => { finishRead = resolve; });
+    const write = new Promise<Response>(resolve => { finishWrite = resolve; });
+    let rechecks = 0;
+    let sentCharge: number | undefined;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'PATCH') sentCharge = JSON.parse(String(init.body)).quickEditCarCharge.current;
+      const url = String(input);
+      if (url.endsWith('/trips')) return Response.json({ trips: [] });
+      if (url.endsWith('/soc')) return write;
+      if (url.endsWith('/forecast')) return read;
+      if (url.endsWith('/forecast?sync=0')) rechecks++;
+      return new Response(null, { status: 503 });
+    }));
+    render(<SmartShiftView siteId="s1" initialModel={model} initialPresentation={buildSmartShiftPresentation(model)}
+      initialEvForecast={{ ...forecast, detectedCharge }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update to 55%' }));
+    const settled = { ...forecast, syncPending: false };
+    await act(async () => finishRead(Response.json({ forecast: { ...settled, hasStaleTripEstimates: true } })));
+    expect(screen.getByText(/Trip estimates need an update/)).toBeTruthy();
+    const vehicle = settled.vehicles[0];
+    const saved = { ...settled, vehicles: [{ ...vehicle, estimatedSoc: { ...vehicle.estimatedSoc, socPct: 55 } }] };
+    const response = claimed
+      ? { snapshot: { vehicleJobId: car.id, socPct: 55 }, jobs: [confirmed], forecast: saved }
+      : { snapshot: null, jobs: [car], forecast: settled };
+    await act(async () => finishWrite(Response.json(response)));
+    expect(rechecks).toBe(1);
+    expect(Boolean(screen.queryByText(/Charge saved/))).toBe(claimed);
+    expect((screen.getByLabelText('Current charge percentage') as HTMLInputElement).value).toBe(claimed ? '55' : '50');
+    expect(screen.getByText(/Trip estimates need an update/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Jobs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect((screen.getByLabelText('Charge now (%)') as HTMLInputElement).value).toBe(claimed ? '55' : '40');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Increase current charge by 5%' }));
+    await waitFor(() => expect(sentCharge).toBe(claimed ? 60 : 55));
+  });
+
+  it.each([
+    ['Refresh Trips', false, false],
+    ['Dismiss', false, false],
+    ['Refresh Trips', true, false],
+    ['Dismiss', false, true],
+  ] as const)('rechecks after %s overlaps stale distances (pending %s, still stale %s)', async (action, pending, stale) => {
+    const car = makeCarJob('car-1', 'EV', true, 0);
+    const model = makeReadyModel([car], car.id);
+    const forecast = pendingForecast();
+    const settled = { ...forecast, syncPending: false, hasStaleTripEstimates: false };
+    const candidate = { vehicleJobId: car.id, vehicleName: car.name, estimatedSocPct: 55 };
+    const detectedCharge = { ...candidate, addedWallKwh: 14, chargeEndedAt: forecast.generatedAt, candidates: [candidate] };
+    let finishRead!: (response: Response) => void;
+    let finishWrite!: (response: Response) => void;
+    let finishCheck!: (response: Response) => void;
+    const read = new Promise<Response>(resolve => { finishRead = resolve; });
+    const write = new Promise<Response>(resolve => { finishWrite = resolve; });
+    const check = new Promise<Response>(resolve => { finishCheck = resolve; });
+    let rechecks = 0;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/trips')) return Response.json({ trips: [] });
+      if (url.endsWith('/forecast')) return read;
+      if (url.endsWith('/forecast?sync=0')) {
+        rechecks++;
+        return check;
+      }
+      return write;
+    }));
+    render(<SmartShiftView siteId="s1" initialModel={model} initialPresentation={buildSmartShiftPresentation(model)}
+      initialEvForecast={{ ...forecast, detectedCharge }} />);
+    fireEvent.click(screen.getByRole('button', { name: action }));
+    await act(async () => finishRead(Response.json({ forecast: { ...forecast, syncPending: pending, hasStaleTripEstimates: true } })));
+    await act(async () => finishWrite(Response.json({ forecast: settled })));
+    expect(screen.getByText(/Trip estimates need an update/)).toBeTruthy();
+    expect(rechecks).toBe(1);
+    await act(async () => finishCheck(Response.json({ forecast: { ...settled, hasStaleTripEstimates: stale } })));
+    expect(Boolean(screen.queryByText(/Trip estimates need an update/))).toBe(stale);
+    expect(rechecks).toBe(1);
+  });
+
   it.each(['delayed', 'failed'])('preserves a confirmed charge across a %s pricing refresh', async outcome => {
     const car = makeCarJob('car-1', 'EV', true, 0);
     const model = makeReadyModel([car], car.id);
@@ -1053,7 +1140,7 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith('/trips')) return Response.json({ trips: [] });
-      if (url.endsWith('/soc')) return Response.json({ jobs: [confirmed], forecast });
+      if (url.endsWith('/soc')) return Response.json({ snapshot: { vehicleJobId: car.id, socPct: 55 }, jobs: [confirmed], forecast });
       if (url.includes('/forecast')) return Response.json({ forecast });
       if (init?.method === 'PATCH') {
         savedCharge = JSON.parse(String(init.body)).carSettings.initialStateOfCharge;
