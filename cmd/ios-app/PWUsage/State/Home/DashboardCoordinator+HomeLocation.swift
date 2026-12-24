@@ -52,30 +52,24 @@ extension DashboardCoordinator {
         do {
             guard let solarSetup else { return .failed }
             try await solarSetup.setLocation(location, scope: scope)
-        } catch is CancellationError {
-            return .cancelled
         } catch {
+            // A lost reply does not tell us whether the server stored the move.
+            // Keep the write unconfirmed and require a fresh plan without replaying it.
+            if Self.locationMayHaveChanged(error) {
+                await invalidateUnverifiedLocation(scope)
+            }
+            guard !(error is CancellationError), !Task.isCancelled,
+                  isCurrentEvSession(siteID: confirmedSiteID, generation: generation) else { return .cancelled }
             return .failed
         }
         guard isCurrentEvSession(siteID: confirmedSiteID, generation: generation) else {
-            // A confirmed write still invalidates the original home's plan. Never start a
-            // sync on behalf of an old screen or recreate data after access was removed.
-            guard !requiresSignIn, siteStore?.snapshot.sites.contains(where: { $0.id == confirmedSiteID }) != false
-            else { return .cancelled }
-            if selectedSiteID == confirmedSiteID {
+            if selectedSiteID == confirmedSiteID, canRequestAccountData, retainsLocationAccess(scope) {
+                // The user returned to this home. Refresh for the new session only.
                 invalidateSolarLayout()
-                if canRequestAccountData {
-                    // The user returned to this home. Refresh for the new session only.
-                    await syncSavedLocation(siteID: confirmedSiteID, generation: siteGeneration)
-                    return .cancelled
-                }
-                invalidateLocationPlan()
-                evForecastState = .failed(saved: nil)
-                evForecastRefreshFailed = true
+                await syncSavedLocation(siteID: confirmedSiteID, generation: siteGeneration)
             } else {
-                markLocationPending(for: scope)
+                await invalidateUnverifiedLocation(scope)
             }
-            await evChargeNotificationScheduler?.clearPendingNotifications(for: confirmedSiteID)
             return .cancelled
         }
         invalidateSolarLayout()
@@ -89,6 +83,35 @@ extension DashboardCoordinator {
             Task { [weak self] in await self?.syncSiteRateCountry(stored: stored) }
         }
         return .shared
+    }
+
+    private static func locationMayHaveChanged(_ error: any Error) -> Bool {
+        switch error {
+        case PWUsageAPIError.requestRejected, PWUsageAPIError.signInRequired, PWUsageAPIError.updateRequired,
+             ServerSolarLayoutRecordsError.unavailable, URLError.notConnectedToInternet,
+             URLError.cannotFindHost, URLError.cannotConnectToHost:
+            false
+        default:
+            true
+        }
+    }
+
+    private func retainsLocationAccess(_ scope: SolarForecastSiteScope) -> Bool {
+        !requiresSignIn && accountScopeID == scope.accountScopeID
+            && siteStore?.snapshot.sites.contains(where: { $0.id == scope.siteID }) != false
+    }
+
+    private func invalidateUnverifiedLocation(_ scope: SolarForecastSiteScope) async {
+        guard retainsLocationAccess(scope) else { return }
+        if selectedSiteID == scope.siteID {
+            invalidateSolarLayout()
+            invalidateLocationPlan()
+            evForecastState = .failed(saved: nil)
+            evForecastRefreshFailed = true
+        } else {
+            markLocationPending(for: scope)
+        }
+        await evChargeNotificationScheduler?.clearPendingNotifications(for: scope.siteID)
     }
 
     // A committed location needs a complete sync even when its sheet disappears.
