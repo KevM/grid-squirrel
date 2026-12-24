@@ -20,7 +20,7 @@ export function TeslaStatus({ result, children }: { result?: Result; children?: 
     const label = empty ? `${status}. Tesla shared no energy products.` : status;
 
     return (
-        <div role="presentation" className="relative w-fit shrink-0"
+        <div role="presentation" className="relative flex w-fit shrink-0"
             onMouseEnter={() => setMode(current => current === 'closed' ? 'preview' : current)}
             onMouseLeave={() => setMode(current => current === 'preview' ? 'closed' : current)}>
             <Button type="button" appearance="glyph" aria-label={label} aria-expanded={open}

@@ -112,6 +112,17 @@ describe('/account', () => {
         expect(screen.queryByLabelText(/no energy products/i)).toBeNull();
     });
 
+    it('keeps the status ring aligned to the photo without an inline baseline gap', async () => {
+        mocks.loadTeslaConnection.mockResolvedValue({
+            state: 'connected', photoUrl: 'https://vehicle-files.prd.usw2.vn.cloud.tesla.com/profile_images/avatar.png',
+        });
+        mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'connected' }) });
+        render(await AccountPage({}));
+        const avatar = screen.getByRole('button', { name: 'Tesla connection updated' });
+        expect(avatar.querySelector('img')).toBeTruthy();
+        expect(avatar.parentElement?.classList.contains('flex')).toBe(true);
+    });
+
     it('shows both the connected badge and optional help when Tesla shared no energy products', async () => {
         mocks.loadTeslaConnection.mockResolvedValue({ state: 'connected' });
         mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'connected_no_products' }) });
