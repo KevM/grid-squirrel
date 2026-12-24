@@ -30,7 +30,7 @@ export default async function SignInPage({
 
     const passkeysAvailable = passkeysAvailableForHost((await headers()).get('host'));
     const cookieStore = await cookies();
-    const autoPrompt = passkeysAvailable && !email && prefersPasskey(cookieStore)
+    const autoPrompt = passkeysAvailable && !email && first(raw.method) !== 'email' && prefersPasskey(cookieStore)
         && !(await hasValidSession());
 
     return (

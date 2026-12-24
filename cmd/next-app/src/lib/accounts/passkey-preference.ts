@@ -2,7 +2,7 @@ import type { NextRequest, NextResponse } from 'next/server';
 import { isSecureRequest } from '@/lib/request-security';
 
 /** Host-only UI hint. A successful ceremony arms one future prompt. */
-const PASSKEY_PREFERRED = 'passkey_preferred';
+export const PASSKEY_PREFERRED = 'passkey_preferred';
 export const SIGNED_OUT = 'passkey_signed_out';
 
 export function prefersPasskey(cookies: { get(name: string): { value: string } | undefined }): boolean {
@@ -31,12 +31,20 @@ export function rememberPasskey(response: NextResponse, request: NextRequest): v
     });
 }
 
+export function hasPasskeyPreference(): boolean {
+    try {
+        const entries = document.cookie.split('; ');
+        return entries.includes(`${PASSKEY_PREFERRED}=true`) && !entries.includes(`${SIGNED_OUT}=true`);
+    } catch {
+        return false;
+    }
+}
+
 export function consumePasskeyPreference(): boolean {
     try {
-        const preferred = () => document.cookie.split('; ').includes(`${PASSKEY_PREFERRED}=true`);
-        if (!preferred() || document.cookie.split('; ').includes(`${SIGNED_OUT}=true`)) return false;
+        if (!hasPasskeyPreference()) return false;
         document.cookie = `${PASSKEY_PREFERRED}=; Max-Age=0; Path=/; SameSite=Lax`;
-        return !preferred();
+        return !hasPasskeyPreference();
     } catch {
         return false;
     }

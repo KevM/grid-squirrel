@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const mocks = vi.hoisted(() => ({ beginAuthentication: vi.fn(), checkAuthRateLimit: vi.fn() }));
+const mocks = vi.hoisted(() => ({ hasValidSession: vi.fn(), beginAuthentication: vi.fn(), checkAuthRateLimit: vi.fn() }));
+vi.mock('@/lib/auth-checks', () => ({ hasValidSession: mocks.hasValidSession }));
 vi.mock('@/lib/auth-rate-limit', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/lib/auth-rate-limit')>()),
     checkAuthRateLimit: mocks.checkAuthRateLimit,
@@ -49,6 +50,21 @@ describe('POST /api/auth/passkey/options', () => {
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ challenge: 'abc' });
         expect(response.cookies.get('webauthn_challenge')).toMatchObject({ value: 'c1', httpOnly: true, maxAge: 300 });
+    });
+
+    it('leaves a rearmed preference untouched when another tab has already signed in', async () => {
+        mocks.hasValidSession.mockResolvedValueOnce(true);
+        const response = await POST(post({ 'x-passkey-auto': '1', cookie: 'passkey_preferred=true' }));
+        expect(response.status).toBe(204);
+        expect(response.headers.has('set-cookie')).toBe(false);
+        expect(mocks.beginAuthentication).not.toHaveBeenCalled();
+    });
+
+    it('reserves a separate challenge for an automatic sheet alongside waiting autofill', async () => {
+        mocks.hasValidSession.mockResolvedValueOnce(false);
+        const response = await POST(post({ 'x-passkey-auto': '1', cookie: 'passkey_preferred=true' }));
+        expect(response.cookies.get('webauthn_auto_challenge')).toMatchObject({ value: 'c1', httpOnly: true, maxAge: 300 });
+        expect(response.cookies.has('webauthn_challenge')).toBe(false);
     });
 
     it('counts the request against the per-IP limit before creating a challenge', async () => {

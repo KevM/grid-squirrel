@@ -51,7 +51,7 @@ vi.mock('next/headers', () => ({
         return name === 'site_auth' && h.cookie ? { value: h.cookie } : undefined;
     } }),
 }));
-vi.mock('next/navigation', () => ({ redirect: h.redirect }));
+vi.mock('next/navigation', () => ({ redirect: h.redirect, useRouter: () => ({}) }));
 vi.mock('@/lib/auth-jwt', async importOriginal => ({
     ...await importOriginal<typeof import('@/lib/auth-jwt')>(),
     verifySiteToken: () => h.token,
@@ -153,7 +153,9 @@ describe('Home', () => {
         h.cookie = undefined;
         h.signedOut = true;
         h.preferred = true;
-        expect(renderToStaticMarkup(await Home())).toContain('Welcome');
+        const landing = renderToStaticMarkup(await Home());
+        expect(landing).toContain('Welcome');
+        expect(landing).toContain('/sign-in?method=email&amp;callback=%2F');
         h.signedOut = false;
         await expect(Home()).rejects.toThrow('REDIRECT:/sign-in?callback=%2F');
     });

@@ -55,16 +55,17 @@ describe('/sign-in', () => {
 
     it.each([
         { email: '', signedIn: false, expected: true },
+        { email: '', method: 'email', signedIn: false, expected: false },
         { email: '', signedIn: false, signedOut: true, expected: false },
         { email: 'someone@example.com', signedIn: false, expected: false },
         { email: '', signedIn: true, expected: false },
-    ])('limits automatic prompts to a signed-out return without a prefilled email ($expected)', async ({ email, signedIn, expected, signedOut }) => {
+    ])('limits automatic prompts to a signed-out return without a prefilled email ($expected)', async ({ email, signedIn, expected, signedOut, method }) => {
         mocks.signedOut = !!signedOut;
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
         mocks.preferred = true;
         mocks.signedIn = signedIn;
-        const page = await SignInPage({ searchParams: Promise.resolve({ email }) });
+        const page = await SignInPage({ searchParams: Promise.resolve({ email, method }) });
         expect(page.props.children.props.children[1].props.autoPrompt).toBe(expected);
     });
 

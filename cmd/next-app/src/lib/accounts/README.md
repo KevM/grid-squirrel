@@ -74,7 +74,7 @@ Passkeys (WebAuthn, via `@simplewebauthn/server`):
   challenge, bad signature, unusable account) all return `failed`. The reason stays in server logs.
   Successful registration triggers a best-effort alert to the confirmed email address.
   An account that is inactive or has no confirmed email gets no session.
-- `passkey-http.ts`: the `webauthn_challenge` cookie (challenge id, httpOnly, five minutes) and the shared
+- `passkey-http.ts`: the `webauthn_challenge` cookie and the separate `webauthn_auto_challenge` for automatic web prompts (challenge id, httpOnly, five minutes) and the shared
   JSON answers for the passkey routes under `/api/account/passkeys` and `/api/auth/passkey`.
 
 The email-challenge table is defined in `cmd/next-app/db-migrations/20261214191107_email_sign_in_challenge.sql`

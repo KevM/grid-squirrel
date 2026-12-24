@@ -161,7 +161,7 @@ export function EmailSignInForm({ callback, onUpdated, prefillEmail = '', purpos
                 <Label htmlFor={emailId}>Email</Label>
                 <Input
                     id={emailId}
-                    disabled={passkeyBusy}
+                    readOnly={passkeyBusy}
                     name="email"
                     type="email"
                     autoComplete={withPasskeys ? 'username webauthn' : 'email'}

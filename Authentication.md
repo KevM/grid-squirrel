@@ -748,11 +748,12 @@ iOS stores a Boolean in UserDefaults per API origin. Neither stores an account i
 credential in the preference. The client consumes it before requesting the passkey, so cancellation
 or failure leaves email and manual passkey sign-in available without repeated prompts. Sign-out
 leaves the current screen quiet and preserves the preference for the next iOS cold launch or
-fresh web visit. A short-lived web sign-out marker clears on landing. Web Locks coordinate
-automatic and conditional requests between tabs sharing a challenge cookie. Without Web Locks
+fresh web visit. A short-lived web sign-out marker clears on landing. Web Locks serialize
+automatic requests. The options route checks the current session again and uses a separate
+challenge cookie for automatic requests so an idle autofill tab cannot block them. Without Web Locks
 only manual sign-in and conditional autofill run. Session expiry preserves the preference. The signed-out web
-home page forwards returning browsers to sign-in with a home callback. A prefilled email skips the
-shortcut. The system still requires user verification and the server verifies the same assertion.
+home page forwards returning browsers to sign-in with a home callback. The welcome card offers a direct passkey button on supported browsers.
+Choosing email or following a prefilled email link skips the automatic prompt. The system still requires user verification and the server verifies the same assertion.
 
 **Email change.** Starting a new change expires the same account’s earlier pending changes, including
 their links. Sign-in challenges stay valid. The code goes to the new address. Only an active account

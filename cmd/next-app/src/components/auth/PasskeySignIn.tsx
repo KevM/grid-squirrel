@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { WebAuthnAbortService, browserSupportsWebAuthn, browserSupportsWebAuthnAutofill } from '@simplewebauthn/browser';
-import { consumePasskeyPreference } from '@/lib/accounts/passkey-preference';
+import { consumePasskeyPreference, hasPasskeyPreference } from '@/lib/accounts/passkey-preference';
 import { Button } from '@/components/ui/Button';
 import { safeNextPath } from './copy';
 import { requestSignInOptions, signInWithPasskey } from './passkey-client';
@@ -12,7 +12,9 @@ interface PasskeySignInProps {
     /** The page the person was heading to; passkey sign-in lands there instead of /account. */
     callback?: string;
     autoPrompt: boolean;
-    emailStarted: React.RefObject<boolean>;
+    primary?: boolean;
+    /** Only the email form can host a conditional WebAuthn request. */
+    emailStarted?: React.RefObject<boolean>;
     busy: boolean;
     setBusy: (busy: boolean) => void;
 }
@@ -22,8 +24,9 @@ interface PasskeySignInProps {
  * passkey from the email field's autofill. Pressing the button ends that waiting ceremony first.
  * The parent renders it only when the server says passkeys are available for this host.
  */
-export function PasskeySignIn({ callback, autoPrompt, emailStarted, busy, setBusy }: PasskeySignInProps) {
+export function PasskeySignIn({ callback, autoPrompt, primary, emailStarted, busy, setBusy }: PasskeySignInProps) {
     const router = useRouter();
+    const welcome = !emailStarted;
     // False on the server and during hydration, then the browser's answer (it never changes).
     const supported = useSyncExternalStore(() => () => undefined, browserSupportsWebAuthn, () => false);
     const [error, setError] = useState<string | null>(null);
@@ -34,7 +37,8 @@ export function PasskeySignIn({ callback, autoPrompt, emailStarted, busy, setBus
     const handle = (result: Awaited<ReturnType<typeof signInWithPasskey>>): void => {
         if (result.ok) {
             finishing.current = true;
-            router.push(safeNextPath(callback ?? result.next));
+            if (welcome) router.refresh();
+            else router.push(safeNextPath(callback ?? result.next));
         } else {
             finishing.current = false;
             setBusy(false);
@@ -43,16 +47,21 @@ export function PasskeySignIn({ callback, autoPrompt, emailStarted, busy, setBus
     };
 
     useEffect(() => {
-        if (!supported) return;
+        if (!supported || !emailStarted) return;
         let mounted = true;
         const start = async (exclusive: boolean) => {
             const canAutofill = () => mounted && !manualStarted.current && !emailStarted.current;
-            // Defer consumption until after the development Strict Mode setup/cleanup cycle.
-            await Promise.resolve();
             if (!canAutofill() || document.visibilityState === 'hidden') return;
-            if (exclusive && autoPrompt && consumePasskeyPreference()) {
+            if (exclusive && autoPrompt && hasPasskeyPreference()) {
                 setBusy(true);
-                const result = await signInWithPasskey(false, requestSignInOptions(AbortSignal.timeout?.(15000)), canAutofill);
+                const options = await requestSignInOptions(true);
+                if (!canAutofill()) return;
+                // A 204 means the page is stale. Leave any newly armed preference intact.
+                if ((!options.ok && !options.message) || document.hidden || !consumePasskeyPreference()) {
+                    setBusy(false);
+                    return;
+                }
+                const result = await signInWithPasskey(false, Promise.resolve(options), canAutofill);
                 if (mounted && result.ok) router.replace(safeNextPath(callback ?? '/'));
                 else if (mounted) handle(result);
                 return;
@@ -70,12 +79,12 @@ export function PasskeySignIn({ callback, autoPrompt, emailStarted, busy, setBus
             // A cancelled or ended autofill says nothing and must not wipe an error the button showed.
             if (mounted && (result.ok || (!manualStarted.current && result.message))) handle(result);
         };
-        // All tabs share the challenge cookie. A second mount must neither prompt nor
-        // replace another tab's challenge with one for conditional autofill.
+        // Only automatic requests need this lock. Conditional autofill has a
+        // different challenge cookie and can wait indefinitely in another tab.
         const whenVisible = () => {
-            if (document.visibilityState === 'hidden') return;
+            if (!mounted || document.visibilityState === 'hidden') return;
             document.removeEventListener('visibilitychange', whenVisible);
-            if (!navigator.locks) {
+            if (!autoPrompt || !navigator.locks) {
                 void start(false);
                 return;
             }
@@ -84,7 +93,8 @@ export function PasskeySignIn({ callback, autoPrompt, emailStarted, busy, setBus
             }).catch(() => { /* Storage access denied. Manual sign-in stays available. */ });
         };
         document.addEventListener('visibilitychange', whenVisible);
-        whenVisible();
+        // Avoid competing with the discarded Strict Mode mount for the same lock.
+        queueMicrotask(whenVisible);
         return () => {
             mounted = false;
             document.removeEventListener('visibilitychange', whenVisible);
@@ -99,6 +109,7 @@ export function PasskeySignIn({ callback, autoPrompt, emailStarted, busy, setBus
     const press = async () => {
         if (finishing.current || busy) return;
         manualStarted.current = true;
+        consumePasskeyPreference();
         // The waiting autofill ceremony must not collide with this one.
         WebAuthnAbortService.cancelCeremony();
         setBusy(true);
@@ -110,9 +121,49 @@ export function PasskeySignIn({ callback, autoPrompt, emailStarted, busy, setBus
     return (
         <div className="space-y-3">
             {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
-            <Button type="button" variant="outline" disabled={busy} className="w-full" onClick={() => { void press(); }}>
+            <Button
+                type="button"
+                variant={primary ? 'primary' : 'outline'}
+                size={welcome ? 'lg' : 'md'}
+                disabled={busy}
+                className={primary ? 'w-full dark:bg-cyan-200 dark:text-slate-950' : 'w-full'}
+                onClick={() => { void press(); }}
+            >
                 Sign in with a passkey
             </Button>
+        </div>
+    );
+}
+
+/** Explicit choices on the signed-out home card. No challenge until the person asks. */
+export function WelcomeSignIn({ preferred }: { preferred: boolean }) {
+    const [busy, setBusy] = useState(false);
+    const supported = useSyncExternalStore(() => () => undefined, browserSupportsWebAuthn, () => false);
+    const passkeyFirst = supported && preferred;
+    const passkey = supported && (
+        <PasskeySignIn autoPrompt={false} primary={passkeyFirst} busy={busy} setBusy={setBusy} />
+    );
+    return (
+        <div className="mt-6 space-y-3">
+            {passkeyFirst && passkey}
+            <a
+                tabIndex={0}
+                href="/sign-in?method=email&callback=%2F"
+                aria-disabled={busy}
+                onClick={event => { if (busy) event.preventDefault(); }}
+                className="block rounded-md"
+            >
+                <Button
+                    renderAs="span"
+                    variant={passkeyFirst ? 'outline' : 'primary'}
+                    size="lg"
+                    className={passkeyFirst ? 'w-full' : 'w-full dark:bg-cyan-200 dark:text-slate-950'}
+                    disabled={busy}
+                >
+                    Sign in with email
+                </Button>
+            </a>
+            {!passkeyFirst && passkey}
         </div>
     );
 }

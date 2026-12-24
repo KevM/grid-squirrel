@@ -67,6 +67,15 @@ describe('POST /api/auth/passkey/verify', () => {
         expect(mocks.finishAuthentication).not.toHaveBeenCalled();
     });
 
+    it('verifies and clears only the automatic challenge when autofill is pending', async () => {
+        const response = await POST(post(undefined, {
+            'x-passkey-auto': '1', cookie: 'webauthn_auto_challenge=auto1; webauthn_challenge=conditional',
+        }));
+        expect(mocks.finishAuthentication).toHaveBeenCalledWith(expect.objectContaining({ challengeId: 'auto1' }));
+        expect(response.cookies.get('webauthn_auto_challenge')?.maxAge).toBe(0);
+        expect(response.cookies.has('webauthn_challenge')).toBe(false);
+    });
+
     it('success returns the next page and clears the challenge cookie', async () => {
         const response = await POST(post());
 

@@ -4,6 +4,12 @@ import { isSecureRequest } from '@/lib/request-security';
 
 /** The cookie carrying the id of the ceremony's challenge between the options and the answer. */
 export const CHALLENGE_COOKIE = 'webauthn_challenge';
+// Automatic prompts must not replace the challenge of a waiting autofill tab.
+// Registration and native clients always use the original cookie.
+export function signInChallengeCookie(request: NextRequest): string {
+    return request.headers.get('x-passkey-auto') === '1' ? 'webauthn_auto_challenge' : CHALLENGE_COOKIE;
+}
+
 const CHALLENGE_COOKIE_SECONDS = 5 * 60;
 
 const NO_STORE = { 'Cache-Control': 'no-store', Pragma: 'no-cache' };
@@ -28,14 +34,14 @@ export function passkeyFailed(): NextResponse {
     return json({ error: 'passkey_failed' }, 400);
 }
 
-export function setChallengeCookie(response: NextResponse, request: NextRequest, challengeId: string): void {
-    response.cookies.set(CHALLENGE_COOKIE, challengeId, {
+export function setChallengeCookie(response: NextResponse, request: NextRequest, challengeId: string, name = CHALLENGE_COOKIE): void {
+    response.cookies.set(name, challengeId, {
         httpOnly: true, secure: isSecureRequest(request), maxAge: CHALLENGE_COOKIE_SECONDS, path: '/', sameSite: 'lax',
     });
 }
 
-export function clearChallengeCookie(response: NextResponse, request: NextRequest): void {
-    response.cookies.set(CHALLENGE_COOKIE, '', {
+export function clearChallengeCookie(response: NextResponse, request: NextRequest, name = CHALLENGE_COOKIE): void {
+    response.cookies.set(name, '', {
         httpOnly: true, secure: isSecureRequest(request), maxAge: 0, path: '/', sameSite: 'lax',
     });
 }

@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
 import { observePage } from '@/lib/observability';
 import { APP_TITLE, DEFAULT_DESCRIPTION, socialMetadata } from '@/lib/social-metadata';
+import { WelcomeSignIn } from '@/components/auth/PasskeySignIn';
 import { SignOutLanding } from '@/components/auth/SignOutLanding';
-import { prefersPasskey, SIGNED_OUT } from '@/lib/accounts/passkey-preference';
+import { PASSKEY_PREFERRED, prefersPasskey, SIGNED_OUT } from '@/lib/accounts/passkey-preference';
 import { passkeysAvailableForHost } from '@/lib/accounts/webauthn-config';
 import { cookies, headers } from 'next/headers';
 import Image from 'next/image';
@@ -39,6 +40,7 @@ export default observePage('/', async function Home() {
   if (!siteAuthToken) {
     if (await shouldPrompt()) redirect('/sign-in?callback=%2F');
     const offerEmail = accountsSignInEnabled();
+    const offerPasskey = offerEmail && passkeysAvailableForHost((await headers()).get('host'));
     // Only the login screen shows the announcement.
     const latestAnnouncement = await new AnnouncementRepo().getLatest();
     return (
@@ -54,7 +56,9 @@ export default observePage('/', async function Home() {
                 Sign in to see your energy use and what it costs.
               </p>
               {/* With accounts on, Tesla is a connection made after sign-in, not a way to sign in. */}
-              {offerEmail ? (
+              {offerPasskey ? (
+                <WelcomeSignIn preferred={cookieStore.get(PASSKEY_PREFERRED)?.value === 'true'} />
+              ) : offerEmail ? (
                 <a tabIndex={0} href="/sign-in" className="mt-6 block rounded-md">
                   <Button renderAs="span" size="lg" className="w-full dark:bg-cyan-200 dark:text-slate-950">
                     Sign in with email
