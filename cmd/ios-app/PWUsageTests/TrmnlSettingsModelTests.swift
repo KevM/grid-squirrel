@@ -74,6 +74,30 @@ struct TrmnlSettingsModelTests {
         #expect(api.previewRequests.isEmpty)
     }
 
+    @Test("Returning during a cancelled device load restarts only the interrupted editor")
+    func interruptedSelection() async throws {
+        let api = FakeTrmnlAPI(devices: .success([first, second]))
+        let model = TrmnlSettingsModel(siteID: "s", api: api)
+        await model.reloadDevices()
+        model.selectedDeviceID = second.id
+        let interrupted = try #require(model.selectedEditor(retaining: nil))
+        let task = Task { @MainActor in await interrupted.load() }
+        task.cancel()
+        await task.value
+        #expect(interrupted.loadState == .loading)
+
+        let resumed = try #require(model.selectedEditor(retaining: interrupted))
+        #expect(resumed !== interrupted)
+        #expect(resumed.device == second)
+        await resumed.load()
+        #expect(resumed.loadState == .ready)
+        #expect(model.selectedEditor(retaining: resumed) === resumed)
+        model.selectedDeviceID = first.id
+        #expect(model.selectedEditor(retaining: resumed)?.device == first)
+        model.selectedDeviceID = nil
+        #expect(model.selectedEditor(retaining: resumed) == nil)
+    }
+
     @Test("Returning to Settings keeps the selected device and failed save only for the same site")
     func returningToSettings() async {
         let api = FakeTrmnlAPI(devices: .success([first, second]))
@@ -90,6 +114,7 @@ struct TrmnlSettingsModelTests {
         let reopened = TrmnlSettingsModel.forSite("s", api: api, retaining: model)
         await reopened.reloadDevices()
         #expect(reopened.selectedDevice == second)
+        #expect(reopened.selectedEditor(retaining: draft) === draft)
         let retry = reopened.editor(for: second)
         #expect(retry === draft)
         #expect(retry.hasUnsavedChanges)
@@ -153,7 +178,8 @@ private final class FakeTrmnlAPI: MobileTrmnlAPI, @unchecked Sendable {
     }
 
     func fetchTrmnlScreens(uuid _: String) async throws -> [TrmnlManagedScreen] {
-        [TrmnlManagedScreen(id: "a", name: "Screen 1", componentConfig: .fixture())]
+        try Task.checkCancellation()
+        return [TrmnlManagedScreen(id: "a", name: "Screen 1", componentConfig: .fixture())]
     }
 
     func saveTrmnlScreens(_: [TrmnlManagedScreen], for _: TrmnlDevice, siteID _: String) async throws {

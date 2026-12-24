@@ -47,6 +47,16 @@ final class TrmnlSettingsModel {
         return devices.count
     }
 
+    /// A view task can be cancelled while its editor is still loading. Give the next
+    /// task a fresh editor so a late reply cannot overwrite edits made after returning.
+    func selectedEditor(retaining current: TrmnlScreensEditorModel?) -> TrmnlScreensEditorModel? {
+        guard let selectedDevice else { return nil }
+        if let current, current === editors[selectedDevice.id], current.loadState == .ready {
+            return current
+        }
+        return editor(for: selectedDevice)
+    }
+
     /// The editor for `device`. One with edits the server does not have yet is kept and handed back, so leaving the
     /// screen while offline does not lose them; otherwise a fresh one loads what the server has now.
     func editor(for device: TrmnlDevice) -> TrmnlScreensEditorModel {
@@ -67,6 +77,7 @@ final class TrmnlSettingsModel {
     func reloadDevices() async {
         do {
             let loaded = try await api.fetchTrmnlDevices(siteID: siteID)
+            guard !Task.isCancelled else { return }
             devices = .loaded(loaded)
             if !loaded.contains(where: { $0.id == selectedDeviceID }) { selectedDeviceID = loaded.first?.id }
         } catch {
