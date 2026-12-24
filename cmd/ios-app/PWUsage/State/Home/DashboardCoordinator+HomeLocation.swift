@@ -8,7 +8,7 @@ enum SolarLocationShareResult: Equatable {
     case restricted
     case unavailable
     case failed
-    /// The account or site changed before the fix arrived, so nothing was sent.
+    /// The originating screen is no longer current. A submitted save may have completed.
     case cancelled
 
     /// Only a permission the user can change in Settings gets the Open Settings button.
@@ -58,6 +58,17 @@ extension DashboardCoordinator {
             return .failed
         }
         guard isCurrentEvSession(siteID: confirmedSiteID, generation: generation) else {
+            // A confirmed write still invalidates the original home's plan. Never start a
+            // sync on behalf of an old screen or recreate data after access was removed.
+            guard !requiresSignIn, siteStore?.snapshot.sites.contains(where: { $0.id == confirmedSiteID }) != false
+            else { return .cancelled }
+            if selectedSiteID == confirmedSiteID {
+                invalidateSolarLayout()
+                invalidateLocationPlan()
+            } else {
+                markLocationPending(for: scope)
+            }
+            await evChargeNotificationScheduler?.clearPendingNotifications(for: confirmedSiteID)
             return .cancelled
         }
         invalidateSolarLayout()
@@ -81,15 +92,7 @@ extension DashboardCoordinator {
         let sync = Task {
             defer { if generation == siteGeneration { locationCalendarSync = nil } }
             guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
-            // A pre-move response must not validate the new home while reminder cleanup waits.
-            evCalendarTask?.cancel()
-            evCalendarTask = nil
-            evCalendarRequestToken += 1
-            // A location change invalidates the live forecast as well as its trips.
-            // Keep the last complete offline snapshot untouched until a new forecast arrives.
-            requireFreshEvDistances()
-            restoreEvPlan(loadSaved: false)
-            evCalendarLastLoadedAt = nil
+            invalidateLocationPlan()
             await evChargeNotificationScheduler?.clearPendingNotifications(for: siteID)
             guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
             _ = await syncLinkedCalendars(afterLocationSave: true)
@@ -103,17 +106,31 @@ extension DashboardCoordinator {
         await sync.value
     }
 
+    private func invalidateLocationPlan() {
+        // A pre-move response must not validate the new home while reminder cleanup waits.
+        evCalendarTask?.cancel()
+        evCalendarTask = nil
+        evCalendarRequestToken += 1
+        // A location change invalidates the live forecast as well as its trips.
+        // Keep the last complete offline snapshot untouched until a new forecast arrives.
+        requireFreshEvDistances()
+        restoreEvPlan(loadSaved: false)
+        evCalendarLastLoadedAt = nil
+    }
+
     /// Another device can move this home. Persist the same validation requirement
     /// whether we saved the location here or received stale household estimates.
     func requireFreshEvDistances() {
         awaitingLocationForecast = true
-        if let scope = solarScope {
-            do {
-                try evPlanStore.markLocationPending(for: scope)
-            } catch {
-                Logger(subsystem: "fm.rodeo.pwusage", category: "ev-plan")
-                    .error("Could not persist the pending location check")
-            }
+        if let scope = solarScope { markLocationPending(for: scope) }
+    }
+
+    private func markLocationPending(for scope: SolarForecastSiteScope) {
+        do {
+            try evPlanStore.markLocationPending(for: scope)
+        } catch {
+            Logger(subsystem: "fm.rodeo.pwusage", category: "ev-plan")
+                .error("Could not persist the pending location check")
         }
     }
 
