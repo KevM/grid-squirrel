@@ -178,6 +178,28 @@ describe('getEvCalendarForecastForSite', () => {
         expect((await getEvCalendarForecastForSite('site-1', options))?.hasStaleTripEstimates).toBe(false);
     });
 
+    it.each(['over_driving_limit', 'location_not_found', null] as const)(
+        'requires a new household estimate for a distance-less trip (%s) after moving', async skipReason => {
+            const { options, jobs } = scenario();
+            const repo = options.deps!.calendarRepo!;
+            const [owner] = await repo.listSubscriptions('site-1');
+            const [trip] = await repo.listTripForecasts('site-1');
+            const mine = { ...owner, id: 'mine' };
+            options.deps!.viewerRepo = { listSubscriptions: async () => [mine] };
+            repo.listSubscriptions = async () => [mine, { ...owner, lastParsedAt: null }];
+            const skipped = { ...trip, skipReason, distanceMiles: null };
+            repo.listTripForecasts = async () => [skipped];
+            const result = await getEvCalendarForecastForSite('site-1', options);
+            expect(result?.subscriptions).toEqual([mine]);
+            expect(result?.hasStaleTripEstimates).toBe(true);
+            repo.listTripForecasts = async () => [{ ...skipped, excluded: true }];
+            expect((await getEvCalendarForecastForSite('site-1', options))?.hasStaleTripEstimates).toBe(false);
+            jobs.length = 0;
+            repo.listTripForecasts = async () => [skipped];
+            expect((await getEvCalendarForecastForSite('site-1', options))?.hasStaleTripEstimates).toBe(false);
+        },
+    );
+
     it('keeps fresh driving estimates usable when another feed failed and its routes were cleared', async () => {
         const { options, syncCalendars } = scenario();
         const repo = options.deps!.calendarRepo!;
