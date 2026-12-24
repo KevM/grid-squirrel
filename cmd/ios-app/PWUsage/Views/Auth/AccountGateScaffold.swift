@@ -11,28 +11,23 @@ struct AccountGateScaffold<Actions: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var landscapePhone: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone && verticalSizeClass == .compact
+    }
+
     private var showsIllustration: Bool {
-        usesPadIllustration && UIDevice.current.userInterfaceIdiom == .pad
+        landscapePhone || (usesPadIllustration && UIDevice.current.userInterfaceIdiom == .pad)
     }
 
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
-                Group {
-                    if showsIllustration {
-                        illustratedForm(in: proxy.size)
-                    } else {
-                        VStack(spacing: 24) {
-                            heading
-                            Spacer(minLength: dynamicTypeSize.isAccessibilitySize ? 24 : 160)
-                            actionPanel
-                        }
-                        .frame(maxWidth: 460)
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 24)
-                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                form(in: proxy.size)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, landscapePhone ? 12 : 24)
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.hidden)
@@ -48,23 +43,37 @@ struct AccountGateScaffold<Actions: View>: View {
     }
 
     /// Keep the field mounted when rotation moves Frankie above or beside the form.
-    private func illustratedForm(in size: CGSize) -> some View {
-        let wide = size.width >= 968 // 420 + 460, a 48-point gap and two 20-point margins.
-        let layout = wide ? AnyLayout(HStackLayout(spacing: 48)) : AnyLayout(VStackLayout(spacing: 32))
-        let markSize = wide ? min(360, max(144, size.height - 380)) : min(280, size.height * 0.24)
+    private func form(in size: CGSize) -> some View {
+        let wide = landscapePhone || (showsIllustration && size.width >= 968)
+        let layout = wide
+            ? AnyLayout(HStackLayout(spacing: landscapePhone ? 20 : 48))
+            : AnyLayout(VStackLayout(spacing: showsIllustration ? 32 : 24))
         return layout {
-            VStack(spacing: 24) {
-                if wide { heading }
-                Image("BrandMark")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: markSize, maxHeight: markSize)
-                    .accessibilityHidden(true)
-                if !wide { heading }
+            if showsIllustration {
+                illustratedHeading(in: size, wide: wide)
+                    .frame(maxWidth: landscapePhone ? size.width * 0.40 : 420)
+            } else {
+                heading
+                Spacer(minLength: dynamicTypeSize.isAccessibilitySize ? 24 : 160)
             }
-            .frame(maxWidth: 420)
             actionPanel
                 .frame(maxWidth: 460)
+        }
+        .frame(maxWidth: showsIllustration ? .infinity : 460)
+    }
+
+    private func illustratedHeading(in size: CGSize, wide: Bool) -> some View {
+        let markSize = landscapePhone
+            ? min(180, size.height * 0.45)
+            : wide ? min(360, max(144, size.height - 380)) : min(280, size.height * 0.24)
+        return VStack(spacing: landscapePhone ? 12 : 24) {
+            if wide { heading }
+            Image("BrandMark")
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: markSize, maxHeight: markSize)
+                .accessibilityHidden(true)
+            if !wide { heading }
         }
     }
 
