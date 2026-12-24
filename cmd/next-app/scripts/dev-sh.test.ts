@@ -179,7 +179,7 @@ echo '    PWUSAGE_DEBUG_API_ORIGIN = "https://pwusagebeta.fm.rodeo";' > "$(dirna
         const log = await read(path.join(root, 'log'));
         expect(log).toMatch(/xcodebuild .*-configuration Debug -destination id=Test-Phone /);
         expect(log).toMatch(/devicectl device install app --device Test-Phone .*\/Debug-iphoneos\/PWUsage\.app/);
-        expect(log).toContain('devicectl device process launch --device Test-Phone --terminate-existing fm.rodeo.pwusage');
+        expect(log).toContain('devicectl device process launch --device Test-Phone --terminate-existing fm.rodeo.pwusage.debug');
         expect(await project()).toContain(POINTED_AT_THE_MAC);
         expect(log).not.toMatch(OPENED_XCODE);
         expect(log).not.toContain('osascript');

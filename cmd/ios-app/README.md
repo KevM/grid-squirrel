@@ -23,7 +23,9 @@ You can also target specific suites/tests (e.g. `./run-tests.sh AppConfiguration
 
 Format and lint with `./lint.sh` (or `./lint.sh --fix`). It is sandbox-safe, uses no SwiftLint baseline, and matches what CI runs. See [`AGENTS.md`](./AGENTS.md) for the Swift idioms and budgets.
 
-The app targets iOS 18 and uses `fm.rodeo.pwusage` as its bundle identifier. The project intentionally configures `DEVELOPMENT_TEAM: 6HQGHHRK87` in `project.yml` for device deployment. Preserve this setting unless the user explicitly asks to change or remove it. Regenerate the project with `./generate.sh`, select your connected device in Xcode, and run. Simulator CI disables signing with `CODE_SIGNING_ALLOWED=NO`.
+The app targets iOS 18. Release and TestFlight use `fm.rodeo.pwusage`. Debug and DebugOptimized install as **Grid Squirrel Debug** (`fm.rodeo.pwusage.debug`) so both apps can coexist. Sign in again on the first install. For beta passkeys, check that Apple's [cached association](https://app-site-association.cdn-apple.com/a/v1/beta.gridsquirrel.app) lists the Debug ID before installing. See [iOS sign-in](../../Authentication.md#ios-sign-in-accounts-on).
+
+The project intentionally configures `DEVELOPMENT_TEAM: 6HQGHHRK87` in `project.yml` for device deployment. Preserve this setting unless the user explicitly asks to change or remove it. Regenerate the project with `./generate.sh`, select your connected device in Xcode, and run. Simulator CI disables signing with `CODE_SIGNING_ALLOWED=NO`.
 
 ### App icon
 
@@ -314,10 +316,11 @@ See [Apple's refresh guidance](https://developer.apple.com/documentation/widgetk
 
 ### Apple and Xcode setup
 
-1. Register the extension App ID `fm.rodeo.pwusage.widgets` under team `6HQGHHRK87`.
-2. Register `group.fm.rodeo.pwusage` and `group.fm.rodeo.pwusage.debug` in Apple Developer,
-   and enable both App Groups for **both** the app and extension App IDs. The build
-   configuration selects the production or debug group through `PWUSAGE_APP_GROUP`.
+1. Each app ID has a widget ID ending in `.widgets` under team `6HQGHHRK87`.
+   Release uses `fm.rodeo.pwusage.widgets` and Debug uses `fm.rodeo.pwusage.debug.widgets`.
+2. Enable `group.fm.rodeo.pwusage` for the Release app and widget, and
+   `group.fm.rodeo.pwusage.debug` for the Debug app and widget. Each app also
+   needs Associated Domains for its passkey host.
 3. Run `./generate.sh`. XcodeGen configures the extension dependency/embedding,
    entitlements, WidgetKit extension point and the shared sources. Both targets retain
    automatic development signing and the committed team ID. Allow Xcode to refresh
@@ -380,6 +383,10 @@ Open pwusage and sign in so the app can load your sites. In Control Center, choo
 keeps its own site, independently of the dashboard selection. Tap it to open the
 existing Battery Saver sheet and choose a reserve/duration or review an active hold.
 Adding or tapping the control does not send a Tesla command.
+
+Control Center and widget links use `pwusage-debug://` for Debug and DebugOptimized
+and `pwusage://` for Release. The web authentication session still captures
+`pwusage://auth/callback` in every build.
 
 The launcher is included in both app and extension intent metadata. Its OpenIntent
 runs in the foreground app and queues the requested site until the UI is ready.
@@ -452,7 +459,7 @@ unregisters before clearing every activity. It stores a token digest, never the 
 Apple ends a standard Live Activity after eight hours. Fixed holds can run 24 hours,
 so the activity and the sheet say when the display ends; the app never restarts it.
 
-Setup: enable **Push Notifications** on the App ID `fm.rodeo.pwusage`, let Xcode refresh
+Setup: enable **Push Notifications** on both app IDs, let Xcode refresh
 development profiles, and run `bundle exec fastlane ios prepare_signing` so the App
 Store profile carries `aps-environment` before the next TestFlight build. The
 entitlement and `PWUSAGE_APS_ENVIRONMENT` come from one build setting: `development`

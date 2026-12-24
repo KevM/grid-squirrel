@@ -210,12 +210,14 @@ export class ApnsClient {
       };
       const timer = setTimeout(() => finish({ kind: 'transient', reason: 'timeout' }), this.timeoutMs);
       try {
+        const { bundleId } = this.options.credentials;
+        const topic = request.environment === 'sandbox' ? `${bundleId}.debug` : bundleId;
         stream = this.session(request.environment).request({
           ':method': 'POST',
           ':path': `/3/device/${request.token}`,
           authorization,
           'apns-push-type': 'liveactivity',
-          'apns-topic': `${this.options.credentials.bundleId}.push-type.liveactivity`,
+          'apns-topic': `${topic}.push-type.liveactivity`,
           'apns-priority': String(request.priority),
           'apns-expiration': String(request.expiration),
           'apns-id': randomUUID(),

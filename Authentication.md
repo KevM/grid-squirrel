@@ -770,8 +770,9 @@ The native iOS app signs in with email and passkeys. Two server pieces support i
 
 - **Apple app-site association.** `GET /.well-known/apple-app-site-association`
   (`cmd/next-app/src/app/.well-known/apple-app-site-association/route.ts`) serves
-  `{"webcredentials":{"apps":["6HQGHHRK87.fm.rodeo.pwusage"]}}` as `application/json` with
-  `Cache-Control: public, max-age=3600`, on any host. The app id is the Apple team id plus the bundle id
+  `webcredentials.apps` as JSON with `Cache-Control: public, max-age=3600`. All hosts list
+  `6HQGHHRK87.fm.rodeo.pwusage` (Release and older Debug builds). Only `beta.gridsquirrel.app`
+  also lists `6HQGHHRK87.fm.rodeo.pwusage.debug` (Debug and DebugOptimized). The app id is the Apple team id plus the bundle id
   from `cmd/ios-app/project.yml`; Apple checks it before the app may use passkeys for the site.
 - **Passkeys flag and switch header on `/api/auth/status`.** With `ACCOUNTS_SIGN_IN=on`, the 401 bodies
   (`signed-out`, `session-expired`) gain `passkeys: boolean`, which is `passkeysAvailable(request)`: the

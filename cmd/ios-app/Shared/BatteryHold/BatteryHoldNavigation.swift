@@ -26,10 +26,19 @@ struct OpenBatteryHoldIntent: OpenIntent {
     }
 }
 
+/// Both the widget and its containing app must use the same build's scheme.
+enum NavigationScheme {
+    static let current: String = {
+        guard let scheme = Bundle.main.object(forInfoDictionaryKey: "NavigationScheme") as? String,
+              !scheme.isEmpty else { preconditionFailure("Missing navigation scheme") }
+        return scheme
+    }()
+}
+
 enum BatteryHoldLink {
     static func url(siteID: String) -> URL {
         var parts = URLComponents()
-        parts.scheme = Brand.legacyURLScheme
+        parts.scheme = NavigationScheme.current
         parts.host = "battery-hold"
         parts.queryItems = [URLQueryItem(name: "site", value: siteID)]
         // The scheme and host are literals and URLComponents encodes the query
@@ -41,7 +50,7 @@ enum BatteryHoldLink {
     }
 
     static func siteID(from url: URL) -> String? {
-        guard url.scheme == Brand.legacyURLScheme, url.host == "battery-hold",
+        guard url.scheme == NavigationScheme.current, url.host == "battery-hold",
               url.path.isEmpty, url.fragment == nil,
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let items = parts.queryItems, items.count == 1,
@@ -52,5 +61,10 @@ enum BatteryHoldLink {
 }
 
 enum DashboardLink {
-    static let url = URL(string: "pwusage://dashboard")!
+    static let url: URL = {
+        guard let url = URL(string: "\(NavigationScheme.current)://dashboard") else {
+            preconditionFailure("Invalid dashboard URL")
+        }
+        return url
+    }()
 }
