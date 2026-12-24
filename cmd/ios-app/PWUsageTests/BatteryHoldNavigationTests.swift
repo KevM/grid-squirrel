@@ -14,12 +14,29 @@ struct BatteryHoldNavigationTests {
         #expect(UIImage(systemName: BatteryHoldControlIdentity.symbolName) != nil)
     }
 
+    @Test("The control targets only this install's registered scheme")
+    func controlScheme() throws {
+        let types = try #require(Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]])
+        let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+        let release = Brand.legacyURLScheme
+        let debug = release + "-debug"
+        let isDebugApp = Bundle.main.bundleIdentifier?.hasSuffix(".debug") == true
+        let expected = isDebugApp ? debug : release
+        let other = isDebugApp ? release : debug
+        #expect(schemes == [expected])
+        #expect(BatteryHoldLink.url(siteID: "home").scheme == expected)
+        #expect(DashboardLink.url.scheme == expected)
+        let foreign = try #require(URL(string: "\(other)://battery-hold?site=home"))
+        #expect(BatteryHoldLink.siteID(from: foreign) == nil)
+    }
+
     @Test("Site identifiers round trip without changing their meaning")
     func links() throws {
         for id in ["site-2", "a/b?c=d&e", "a space", "家"] {
             #expect(BatteryHoldLink.siteID(from: BatteryHoldLink.url(siteID: id)) == id)
         }
-        #expect(BatteryHoldLink.siteID(from: try #require(URL(string: "pwusage://battery-hold?site=a#other"))) == nil)
+        let fragment = try #require(URL(string: "\(NavigationScheme.current)://battery-hold?site=a#other"))
+        #expect(BatteryHoldLink.siteID(from: fragment) == nil)
     }
 
     @Test("Intent mailbox retains a cold-launch request and consumes each tap once")

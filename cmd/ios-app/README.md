@@ -384,6 +384,10 @@ keeps its own site, independently of the dashboard selection. Tap it to open the
 existing Battery Saver sheet and choose a reserve/duration or review an active hold.
 Adding or tapping the control does not send a Tesla command.
 
+Control Center and widget links use `pwusage-debug://` for Debug and DebugOptimized
+and `pwusage://` for Release. The web authentication session still captures
+`pwusage://auth/callback` in every build.
+
 The launcher is included in both app and extension intent metadata. Its OpenIntent
 runs in the foreground app and queues the requested site until the UI is ready.
 The app reloads the authorized site list before presenting the sheet. Sign-in and
