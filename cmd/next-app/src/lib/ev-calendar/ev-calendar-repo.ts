@@ -876,7 +876,11 @@ export class EvCalendarRepo {
             `SELECT event_uid_hash, vehicle_job_id,
                     start_at,
                     end_at,
-                    distance_miles, estimated_wall_kwh, return_wall_kwh, excluded, skip_reason
+                    -- Keep the event key so a newly routed leg can replace it during this sync.
+                    CASE WHEN NOT home_changed THEN distance_miles END AS distance_miles,
+                    CASE WHEN NOT home_changed THEN estimated_wall_kwh END AS estimated_wall_kwh,
+                    CASE WHEN NOT home_changed THEN return_wall_kwh END AS return_wall_kwh,
+                    excluded, skip_reason
              FROM "SiteCalendarTripForecast"
              WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND (estimated_wall_kwh IS NOT NULL OR distance_miles IS NOT NULL)`,
             [siteId, now],
@@ -889,7 +893,7 @@ export class EvCalendarRepo {
                 INSERT INTO "SiteCalendarReturn" AS r (site_id, vehicle_job_id, subscription_id, available_at)
                 SELECT site_id, vehicle_job_id, subscription_id, max(return_at)
                 FROM "SiteCalendarTripForecast"
-                WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND return_at > $2 AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
+                WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND return_at > $2 AND NOT home_changed AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
                 GROUP BY site_id, vehicle_job_id, subscription_id
                 ON CONFLICT (site_id, vehicle_job_id, subscription_id) DO UPDATE
                 SET available_at = GREATEST(r.available_at, excluded.available_at)
@@ -1016,7 +1020,7 @@ export class EvCalendarRepo {
                 WHERE site_id = $1 AND available_at > $2 AND subscription_id IN (${ACTIVE_FEEDS})
                 UNION ALL
                 SELECT vehicle_job_id, return_at FROM "SiteCalendarTripForecast"
-                WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND return_at > $2 AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
+                WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND return_at > $2 AND NOT home_changed AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
             ) AS returns GROUP BY job_id`,
             [siteId, now],
         );
