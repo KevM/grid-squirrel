@@ -27,6 +27,15 @@ struct AccountSettingsPresentationTests {
         #expect(AccountDetails.TeslaStatus.reconnect.showsReconnect)
     }
 
+    @Test("Member since uses the account creation time and stays hidden on older servers")
+    func membershipDate() throws {
+        let data = Data(#"{"verified":true,"tesla":"connected","memberSince":1710072000000}"#.utf8)
+        let details = try JSONDecoder().decode(AccountDetails.self, from: data)
+        #expect(details.membershipDate == Date(timeIntervalSince1970: 1_710_072_000))
+        let legacy = Data(#"{"verified":true,"tesla":"connected"}"#.utf8)
+        #expect(try JSONDecoder().decode(AccountDetails.self, from: legacy).membershipDate == nil)
+    }
+
     @Test("Tesla details distinguish a system date from the Powerwall installation")
     func equipmentSummary() throws {
         let data = Data(#"""

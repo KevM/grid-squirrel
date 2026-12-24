@@ -15,6 +15,13 @@ enum AccountSettingsPresentation {
     }
 }
 
+extension AccountDetails {
+    var membershipDate: Date? {
+        guard let memberSince, memberSince > 0 else { return nil }
+        return Date(timeIntervalSince1970: memberSince / 1000)
+    }
+}
+
 extension AccountDetails.Powerwall {
     func summary(locale: Locale = .current) -> String {
         let equipment = switch (count, model) {

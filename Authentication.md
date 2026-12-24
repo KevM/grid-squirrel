@@ -785,7 +785,8 @@ still hold a copy. Sheets present over a stable window anchor (`PresentationAnch
 Tesla sheet over the app's window on a Mac.
 
 **Native Account settings.** With accounts enabled, `GET /api/account` returns only the
-signed-in member's verified email (otherwise null), verification status and Tesla connection
+signed-in member's verified email (otherwise null), verification status, account creation time
+(in milliseconds when known) and Tesla connection
 state, plus available Powerwall counts, models and installation dates for authorized homes
 while connected. This uncached read uses stored metadata without contacting Tesla.
 The Sign-In Email disclosure uses the account email-change challenge and refreshes the

@@ -6,6 +6,7 @@ struct AccountDetails: Decodable, Sendable, Equatable {
     let email: String?
     let verified: Bool
     let tesla: TeslaStatus
+    var memberSince: Double?
     var powerwalls: [String: Powerwall]?
 
     struct Powerwall: Decodable, Sendable, Equatable {

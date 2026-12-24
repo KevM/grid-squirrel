@@ -63,9 +63,8 @@ describe('/account', () => {
         expect(headings.map(node => node.textContent)).toEqual(['Account', 'Connections', 'Sign-in email', 'Security', 'Danger zone']);
         expect(screen.queryByText('Sign-in and email')).toBeNull();
         expect(screen.getByText('Member since')).toBeTruthy();
-        const details = screen.getByText('User ID').closest('details');
-        expect(details?.open).toBe(false);
-        expect(details?.textContent).toContain('u1');
+        expect(screen.queryByText('User ID')).toBeNull();
+        expect(screen.queryByText('u1')).toBeNull();
         expect(screen.getByText('This browser')).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Sign out' }).closest('form')?.getAttribute('action')).toBe('/logout');
         expect(screen.getByText('All devices')).toBeTruthy();

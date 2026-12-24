@@ -28,6 +28,12 @@ describe('GET /api/account', () => {
         expect(response.headers.get('cache-control')).toContain('no-store');
         expect(await response.json()).toEqual({ email: 'member@example.test', verified: true, tesla: 'connected' });
     });
+    it('returns the account creation time in milliseconds without the internal identifier', async () => {
+        details.mockResolvedValue({ id: 'private', created_at: new Date('2024-03-10T12:00:00Z') });
+        expect(await (await read()).json()).toEqual({
+            email: null, verified: false, tesla: 'connected', memberSince: 1710072000000,
+        });
+    });
     it('returns only known equipment facts for the signed-in member’s homes', async () => {
         homes.mockResolvedValue([
             { id: 'a', count: 2, model: 'Powerwall 3', installed: '2024-01-02', systemDate: '2022-03-04', serial: 'private' },

@@ -61,6 +61,13 @@ struct AccountSettingsView: View {
     private func identity(_ account: AccountDetails) -> some View {
         Section("Sign-In Email") {
             DisclosureGroup {
+                if let date = account.membershipDate {
+                    LabeledContent {
+                        Text(date, format: .dateTime.month(.wide).year())
+                    } label: {
+                        Label("Member since", systemImage: "calendar")
+                    }
+                }
                 Button { editingEmail = true } label: {
                     Label(account.verified ? "Change Email" : "Add Email", systemImage: "pencil")
                 }

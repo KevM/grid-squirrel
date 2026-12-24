@@ -39,11 +39,13 @@ export const GET = observeRoute('/api/account', async () => {
     const [details, gate] = await Promise.all([repo.getAccountDetails(user.id), repo.getGateState(user.id)]);
     if (!details || !gate?.is_active) return json({ error: 'unauthorized' }, 401);
 
+    const created = Number(details.created_at);
     const verified = Boolean(details.email_verified_at && details.email);
     const tesla = !gate.has_refresh_token ? 'disconnected' : requiresTeslaReconnect(gate) ? 'reconnect' : 'connected';
     return json({
         email: verified ? details.email : null,
         verified,
+        memberSince: created > 0 && Number.isFinite(created) ? created : undefined,
         tesla,
         powerwalls: tesla === 'connected' ? await powerwallsForUser(user.id) : undefined,
     });
