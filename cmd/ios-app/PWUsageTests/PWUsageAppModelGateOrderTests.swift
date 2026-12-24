@@ -109,10 +109,81 @@ extension PWUsageAppModelTests {
         #expect(model.screenState == .signedIn)
     }
 
+    @Test("A failed status check and missing session retry without opening Tesla")
+    func retryUnknownSignIn() async throws {
+        let accounts = AccountsAPIGateFake([nil])
+        accounts.statusError = PWUsageAPIError.invalidResponse
+        let api = ApplicationAPISpy(sites: [], sitesError: PWUsageAPIError.signInRequired)
+        let session = AppAuthWebSession()
+        let model = try makeOrderModel(api: api, accounts: accounts, session: session)
+        await model.bootstrap()
+        #expect(model.screenState == .signedOut)
+        #expect(!model.allowsTeslaSignIn)
+        await model.signIn()
+        #expect(session.loginURL == nil)
+
+        accounts.statusError = nil
+        await model.retrySignInOptions()
+        #expect(model.screenState == .signedOut)
+        #expect(!model.allowsTeslaSignIn)
+
+        accounts.statuses = [Self.accountsOn(.signIn(passkeysAvailable: true))]
+        await model.retrySignInOptions()
+        #expect(model.screenState == .accountGate(.signIn(passkeysAvailable: true)))
+        #expect(session.loginURL == nil)
+    }
+
+    @Test("Retry can confirm legacy Tesla sign-in")
+    func retryLegacySignIn() async throws {
+        let accounts = AccountsAPIGateFake([nil, AuthStatus(gate: .teslaSignIn, accountsSignIn: false)])
+        let api = ApplicationAPISpy(sites: [], sitesError: PWUsageAPIError.signInRequired)
+        let model = try makeOrderModel(api: api, accounts: accounts)
+        await model.bootstrap()
+        #expect(!model.allowsTeslaSignIn)
+        await model.retrySignInOptions()
+        #expect(model.screenState == .signedOut)
+        #expect(model.allowsTeslaSignIn)
+    }
+
+    @Test("Reconnect waits for a known sign-in mode and preserves the dashboard on failure")
+    func reconnectUnknownMode() async throws {
+        let accounts = AccountsAPIGateFake([nil])
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let session = AppAuthWebSession()
+        let model = try makeOrderModel(api: api, accounts: accounts, session: session)
+        await model.bootstrap()
+        accounts.statusError = PWUsageAPIError.invalidResponse
+        let attempt = Task { await model.reconnectTesla() }
+        try await waitUntil { session.completion != nil || model.signInMessage != nil }
+        session.completion?(nil, ASWebAuthenticationSessionError(.canceledLogin))
+        await attempt.value
+        #expect(session.loginURL == nil)
+        #expect(model.signInMessage != nil)
+        #expect(model.screenState == .signedIn)
+        #expect(model.selectedSiteID == "site-1")
+    }
+
+    @Test("Reconnect checks the mode before choosing a ticket or legacy login", arguments: [true, false])
+    func recoverReconnectMode(enabled: Bool) async throws {
+        let accounts = AccountsAPIGateFake([nil, AuthStatus(gate: .ready, accountsSignIn: enabled)])
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let session = AppAuthWebSession()
+        let model = try makeOrderModel(api: api, accounts: accounts, session: session)
+        await model.bootstrap()
+        let attempt = Task { await model.reconnectTesla() }
+        try await waitUntil { session.completion != nil }
+        session.completion?(nil, ASWebAuthenticationSessionError(.canceledLogin))
+        await attempt.value
+        #expect(accounts.statusReads == 2)
+        #expect(session.loginURL?.query?.contains("connect_ticket") == enabled)
+    }
+
     @Test("A Tesla sign-in refused for an email account re-reads the gate and explains why")
     func teslaSignInRefusedForEmailAccountReadsTheGate() async throws {
-        // The app could not see the switch at launch, so it offered Tesla; the server refuses the sign-in.
-        let accounts = AccountsAPIGateFake([nil, Self.accountsOn(.signIn(passkeysAvailable: false))])
+        // The server enabled accounts after explicitly offering Tesla sign-in.
+        let accounts = AccountsAPIGateFake([
+            AuthStatus(gate: .teslaSignIn, accountsSignIn: false), Self.accountsOn(.signIn(passkeysAvailable: false))
+        ])
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])
         let session = AppAuthWebSession()
         let model = try makeOrderModel(api: api, accounts: accounts, session: session)
