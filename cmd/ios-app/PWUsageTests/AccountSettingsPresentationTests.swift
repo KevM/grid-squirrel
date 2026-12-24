@@ -7,8 +7,8 @@ import Testing
 struct AccountSettingsPresentationTests {
     private let origin = URL(string: "https://beta.gridsquirrel.app")!
 
-    @Test("The Account row shows only when accounts are on")
-    func accountRowOnlyWhenAccountsAreOn() {
+    @Test("The Safari account link is available only when accounts are on")
+    func accountLinkOnlyWhenAccountsAreOn() {
         #expect(AccountSettingsPresentation.accountURL(accountsOn: true, isDemo: false, apiOrigin: origin)
             == URL(string: "https://beta.gridsquirrel.app/account"))
         #expect(AccountSettingsPresentation.accountURL(accountsOn: false, isDemo: false, apiOrigin: origin) == nil)

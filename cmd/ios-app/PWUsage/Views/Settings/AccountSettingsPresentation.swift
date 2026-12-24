@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Settings "Account" row: it needs accounts on and a real session.
+/// Account actions shared by the native and browser sign-in flows.
 enum AccountSettingsPresentation {
     static func deletionURL(isDemo: Bool, apiOrigin: URL) -> URL? {
         isDemo ? nil : apiOrigin.appendingPathComponent("account-delete")
@@ -8,7 +8,7 @@ enum AccountSettingsPresentation {
 
     static let title = "Account"
 
-    /// The account management link; nil hides the row (accounts off, or the demo).
+    /// Only the newer sign-in flow supports email, passkeys and web account management.
     static func accountURL(accountsOn: Bool, isDemo: Bool, apiOrigin: URL) -> URL? {
         guard accountsOn, !isDemo else { return nil }
         return apiOrigin.appendingPathComponent("account")

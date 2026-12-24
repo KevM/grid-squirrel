@@ -1,8 +1,10 @@
 import SwiftUI
 
 struct AccountSettingsView: View {
-    let accountURL: URL
+    let accountURL: URL?
     let passkeys: PasskeyService?
+    let onSignOut: () -> Void
+    @State private var isConfirmingSignOut = false
     @EnvironmentObject private var app: PWUsageAppModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var model = AccountSettingsModel()
@@ -12,7 +14,9 @@ struct AccountSettingsView: View {
     @State private var editingEmail = false
     @State private var showingTeslaDetails = false
 
-    private var api: (any AccountSettingsAPI)? { app.accountsAPI as? any AccountSettingsAPI }
+    private var api: (any AccountSettingsAPI)? {
+        accountURL == nil ? nil : app.accountsAPI as? any AccountSettingsAPI
+    }
 
     private var nativeAvailable: Bool { api != nil && passkeys != nil }
 
@@ -29,13 +33,15 @@ struct AccountSettingsView: View {
                 }
             }
             .disabled(model.loading || app.isSigningIn)
-            if model.showsSafariFallback(nativeAvailable: nativeAvailable) {
+            if let accountURL, model.showsSafariFallback(nativeAvailable: nativeAvailable) {
                 Section {
                     Link(destination: accountURL) {
                         Label("Manage Account in Safari", systemImage: "arrow.up.right.square")
                     }
                 }
             }
+            signOutSection
+                .disabled(app.isSigningIn || app.isSigningOut)
             AccountDangerZone(onSignOutEverywhere: nativeAvailable ? { confirmation = .signOut } : nil)
                 .disabled(app.isSigningIn)
         }
@@ -60,6 +66,21 @@ struct AccountSettingsView: View {
             Button(choice.title, role: .destructive) { run(choice) }
             Button("Cancel", role: .cancel) {}
         } message: { choice in Text(choice.warning) }
+    }
+
+    private var signOutSection: some View {
+        Section {
+            Button { isConfirmingSignOut = true } label: {
+                Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
+                    .frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("account.sign-out")
+            .confirmationDialog("Sign out of \(Brand.name) on this device?", isPresented: $isConfirmingSignOut,
+                                titleVisibility: .visible) {
+                Button("Sign Out", role: .destructive, action: onSignOut)
+                Button("Cancel", role: .cancel) {}
+            }
+        }
     }
 
     private func identity(_ account: AccountDetails) -> some View {
@@ -230,14 +251,14 @@ struct AccountSettingsView: View {
     }
 }
 
-struct AccountDangerZone: View {
+private struct AccountDangerZone: View {
     var onSignOutEverywhere: (() -> Void)?
 
     var body: some View {
         Section("Danger Zone") {
             if let onSignOutEverywhere {
                 Button(role: .destructive, action: onSignOutEverywhere) {
-                    Label("Sign Out Everywhere", systemImage: "rectangle.portrait.and.arrow.right")
+                    Label("Sign Out Everywhere", systemImage: "desktopcomputer.and.iphone")
                         .frame(minHeight: 44)
                 }
             }

@@ -1,7 +1,7 @@
 import PWUsageCore
 import SwiftUI
 
-/// The Settings tab: site, Rate Plans, Solar System, Trmnl, Connections, About, Sign Out and Danger zone
+/// The Settings tab: site, Rate Plans, Solar System, Trmnl, Connections, Account and About
 /// (Exit Demo in the demo).
 /// It has no stack of its own; the tab's `NavigationStack` hosts the pushes.
 struct SettingsView: View {
@@ -10,7 +10,7 @@ struct SettingsView: View {
     @ObservedObject var coordinator: DashboardCoordinator
     let onChooseSite: () -> Void
     let onSignOut: () -> Void
-    /// Set in the demo, where it replaces Sign Out. Nothing is lost by leaving,
+    /// Set in the demo, where it replaces Account. Nothing is lost by leaving,
     /// so it asks no confirmation.
     var onExitDemo: (() -> Void)?
     /// The site's onboarding status from the server; nil without solar history.
@@ -30,11 +30,10 @@ struct SettingsView: View {
     var trmnl: TrmnlSettingsAccess?
     /// Where the Connections screen reads from; nil hides the row (the demo, isolated previews).
     var connections: ConnectionsSettingsAccess?
-    /// The web account page; nil hides the Account row (accounts off, the demo).
+    /// The optional web fallback. Local sign-out is available with either sign-in flow.
     var accountURL: URL?
 
     var passkeys: PasskeyService?
-    @State private var isConfirmingSignOut = false
     /// Loaded when Settings opens, for the row's device count, and handed to the Trmnl screen.
     @State private var trmnlModel: TrmnlSettingsModel?
     /// Whether the owner edited the solar system; read again on return from the Solar System screen.
@@ -116,7 +115,7 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("settings.ev-calendars")
                 }
-                if accountURL != nil {
+                if onExitDemo == nil {
                     NavigationLink(value: SettingsDestination.account) {
                         Label(AccountSettingsPresentation.title, systemImage: "person.crop.circle")
                     }
@@ -130,9 +129,6 @@ struct SettingsView: View {
                 Section {
                     Button("Exit Demo", action: onExitDemo)
                 }
-            } else {
-                signOutSection
-                if accountURL == nil { AccountDangerZone() }
             }
         }
         .navigationTitle("Settings")
@@ -172,8 +168,8 @@ struct SettingsView: View {
                 EvCalendarSettingsView(coordinator: coordinator, siteID: site.id)
                     .id(site.id)
             case .account:
-                if let accountURL {
-                    AccountSettingsView(accountURL: accountURL, passkeys: passkeys)
+                if onExitDemo == nil {
+                    AccountSettingsView(accountURL: accountURL, passkeys: passkeys, onSignOut: onSignOut)
                 }
             case .about:
                 AboutSheet(apiOrigin: apiOrigin)
@@ -187,17 +183,6 @@ struct SettingsView: View {
         let model = TrmnlSettingsModel(siteID: site.id, api: trmnl.api)
         trmnlModel = model
         await model.reloadDevices()
-    }
-
-    private var signOutSection: some View {
-        Section {
-            Button("Sign Out") { isConfirmingSignOut = true }
-                .confirmationDialog("Sign out of \(Brand.name)?", isPresented: $isConfirmingSignOut,
-                                    titleVisibility: .visible) {
-                    Button("Sign Out", role: .destructive, action: onSignOut)
-                    Button("Cancel", role: .cancel) {}
-                }
-        }
     }
 }
 
