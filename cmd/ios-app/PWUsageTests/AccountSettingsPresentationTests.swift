@@ -1,5 +1,6 @@
 import Foundation
 @testable import PWUsage
+import SwiftUI
 import Testing
 
 @Suite("Account settings presentation")
@@ -47,10 +48,30 @@ struct AccountSettingsPresentationTests {
         """#.utf8)
         let homes = try #require(JSONDecoder().decode(AccountDetails.self, from: data).powerwalls)
         let locale = Locale(identifier: "en_US")
-        #expect(homes["a"]?.summary(locale: locale) == "2 × Powerwall 3 · Installed Jan 2, 2024")
-        #expect(homes["b"]?.summary(locale: locale) == "1 Powerwall · System installed Mar 1, 2020")
-        #expect(homes["c"]?.summary() == "3 Powerwalls")
+        #expect(homes["a"]?.equipmentLabel == "2 × Powerwall 3")
+        #expect(homes["a"]?.installationLabel(locale: locale) == "Installed Jan 2, 2024")
+        #expect(homes["b"]?.equipmentLabel == "1 Powerwall")
+        #expect(homes["b"]?.installationLabel(locale: locale) == "System installed Mar 1, 2020")
+        #expect(homes["c"]?.equipmentLabel == "3 Powerwalls")
+        #expect(homes["c"]?.installationLabel() == nil)
         #expect(homes["other"] == nil)
+    }
+
+    @MainActor
+    @Test("Powerwall installation moves below the equipment when the full line is too wide")
+    func installationWrapping() {
+        let equipment = AccountDetails.Powerwall(
+            count: 2, model: "Powerwall 3", installed: "2024-01-02", systemDate: nil
+        )
+        let view = PowerwallSummary(equipment: equipment)
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .dynamicTypeSize(.large)
+        let host = UIHostingController(rootView: view)
+        let wide = host.sizeThatFits(in: CGSize(width: 500, height: 200))
+        let narrow = host.sizeThatFits(in: CGSize(width: 175, height: 200))
+        #expect(wide.width > 175)
+        #expect(narrow.width <= 175)
+        #expect(narrow.height > wide.height)
     }
 
     @Test("The demo has no account")

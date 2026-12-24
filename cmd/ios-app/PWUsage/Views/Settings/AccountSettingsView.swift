@@ -135,7 +135,7 @@ struct AccountSettingsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(site.name)
                         if let equipment = account.powerwalls?[site.id] {
-                            Text(equipment.summary()).font(.footnote).foregroundStyle(.secondary)
+                            PowerwallSummary(equipment: equipment)
                         }
                     }
                 } icon: {
@@ -288,6 +288,27 @@ extension AccountSettingsModel.Action {
             "This signs you out on every device, including this one, disconnects all connected apps "
                 + "and revokes all integration tokens."
         }
+    }
+}
+
+struct PowerwallSummary: View {
+    let equipment: AccountDetails.Powerwall
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let name = equipment.equipmentLabel
+        Group {
+            if let installation = equipment.installationLabel(locale: locale) {
+                ViewThatFits(in: .horizontal) {
+                    Text("\(name) · \(installation)").fixedSize()
+                    Text("\(name)\n\(installation)").fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                Text(name)
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
     }
 }
 
