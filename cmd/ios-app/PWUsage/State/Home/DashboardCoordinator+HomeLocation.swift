@@ -81,6 +81,10 @@ extension DashboardCoordinator {
         let sync = Task {
             defer { if generation == siteGeneration { locationCalendarSync = nil } }
             guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
+            // A pre-move response must not validate the new home while reminder cleanup waits.
+            evCalendarTask?.cancel()
+            evCalendarTask = nil
+            evCalendarRequestToken += 1
             // A location change invalidates the live forecast as well as its trips.
             // Keep the last complete offline snapshot untouched until a new forecast arrives.
             awaitingLocationForecast = true
@@ -94,6 +98,8 @@ extension DashboardCoordinator {
             }
             restoreEvPlan(loadSaved: false)
             evCalendarLastLoadedAt = nil
+            await evChargeNotificationScheduler?.clearPendingNotifications(for: siteID)
+            guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
             _ = await syncLinkedCalendars(afterLocationSave: true)
             if isCurrentEvSession(siteID: siteID, generation: generation), case .waiting = evForecastState {
                 // A cancelled transport can return without publishing a result.
