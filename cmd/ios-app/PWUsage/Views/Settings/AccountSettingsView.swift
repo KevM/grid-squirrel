@@ -14,10 +14,12 @@ struct AccountSettingsView: View {
 
     private var api: (any AccountSettingsAPI)? { app.accountsAPI as? any AccountSettingsAPI }
 
+    private var nativeAvailable: Bool { api != nil && passkeys != nil }
+
     var body: some View {
         List {
             Group {
-                if api != nil, passkeys != nil {
+                if nativeAvailable {
                     if model.loading, model.details == nil { ProgressView("Loading account…") }
                     if let account = model.details {
                         identity(account)
@@ -27,12 +29,14 @@ struct AccountSettingsView: View {
                 }
             }
             .disabled(model.loading || app.isSigningIn)
-            Section {
-                Link(destination: accountURL) {
-                    Label("Manage Account in Safari", systemImage: "arrow.up.right.square")
+            if model.showsSafariFallback(nativeAvailable: nativeAvailable) {
+                Section {
+                    Link(destination: accountURL) {
+                        Label("Manage Account in Safari", systemImage: "arrow.up.right.square")
+                    }
                 }
             }
-            AccountDangerZone(onSignOutEverywhere: api != nil && passkeys != nil ? { confirmation = .signOut } : nil)
+            AccountDangerZone(onSignOutEverywhere: nativeAvailable ? { confirmation = .signOut } : nil)
                 .disabled(app.isSigningIn)
         }
         .disabled(model.pending != nil)

@@ -16,6 +16,10 @@ final class AccountSettingsModel {
     private(set) var needsRetry = false
     private var revision = 0
 
+    func showsSafariFallback(nativeAvailable: Bool) -> Bool {
+        !nativeAvailable || (!loading && needsRetry)
+    }
+
     func load(_ api: any AccountSettingsAPI) async {
         guard pending == nil else { return }
         revision += 1

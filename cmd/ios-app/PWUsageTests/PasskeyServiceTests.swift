@@ -24,8 +24,12 @@ private actor PasskeyAPIFake: AccountsAPI, AccountSettingsAPI {
     private var keys: [AccountPasskey] = []
     private var actionError: AccountsAPIError?
     func setActionError(_ error: AccountsAPIError?) { actionError = error }
+    private var detailsUnavailable = false
+    func setDetailsUnavailable(_ unavailable: Bool) { detailsUnavailable = unavailable }
+
     func accountDetails() async throws -> AccountDetails {
-        AccountDetails(email: "member@example.test", verified: true, tesla: .connected)
+        if detailsUnavailable { throw AccountsAPIError.unavailable }
+        return AccountDetails(email: "member@example.test", verified: true, tesla: .connected)
     }
 
     func passkeySummaries() async throws -> [AccountPasskey]? { keys }
@@ -174,6 +178,20 @@ struct PasskeyServiceTests {
         #expect(await api.registeredBodies == [Data("registration".utf8)])
         #expect(service.message == nil)
         #expect(!service.isOffering)
+    }
+
+    @Test("Safari is a fallback while native controls are unavailable or a load needs retry")
+    func safariFallback() async {
+        let api = PasskeyAPIFake()
+        let model = AccountSettingsModel()
+        #expect(model.showsSafariFallback(nativeAvailable: false))
+        #expect(!model.showsSafariFallback(nativeAvailable: true))
+        await api.setDetailsUnavailable(true)
+        await model.load(api)
+        #expect(model.showsSafariFallback(nativeAvailable: true))
+        await api.setDetailsUnavailable(false)
+        await model.load(api)
+        #expect(!model.showsSafariFallback(nativeAvailable: true))
     }
 
     @Test("Account can add a passkey outside the sign-in gate and retry a failed save")
