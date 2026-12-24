@@ -110,6 +110,24 @@ describe('EvCalendarForecastCard and BillPlannedEvCallout', () => {
         vi.unstubAllGlobals();
     });
 
+    it('withholds stale household guidance and bill totals until a fresh forecast arrives', () => {
+        const fetchMock = vi.fn(async () => new Response(JSON.stringify({ trips: [] })));
+        vi.stubGlobal('fetch', fetchMock);
+        const cards = (forecast: EvCalendarForecastDTO) => <>
+            <EvCalendarForecastCard siteId="s1" selectedJobId="car-1" forecast={forecast}
+                onEditEfficiency={vi.fn()} onForecastUpdated={vi.fn()} />
+            <BillPlannedEvCallout siteId="s1" forecast={forecast} />
+        </>;
+        const view = render(cards(makeForecast({ hasStaleTripEstimates: true })));
+        expect(screen.getByText(/Trip estimates need an update/)).toBeTruthy();
+        expect(screen.queryByText(/Charge about 22 kWh/)).toBeNull();
+        expect(screen.queryByText('Planned EV Charging')).toBeNull();
+        expect(fetchMock).not.toHaveBeenCalled();
+        view.rerender(cards(makeForecast({ hasStaleTripEstimates: false })));
+        expect(screen.getAllByText(/Charge about 22 kWh/)).toHaveLength(2);
+        expect(screen.getByText('Planned EV Charging')).toBeTruthy();
+    });
+
     it('renders Next-2-Charges summary and 1-tap charge confirmation', async () => {
         const forecast = makeForecast();
         const updatedForecast = makeForecast({ detectedCharge: null });

@@ -61,4 +61,67 @@ extension EvCalendarLocationTests {
         await coordinator.applyMutationForecast(original, generation: coordinator.siteGeneration, revision: revision)
         #expect(coordinator.loadedEvForecast == api.forecast)
     }
+
+    @Test("A stale snapshot saved by an earlier version stays hidden on launch")
+    func staleSavedPlan() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let scope = try #require(coordinator.solarScope)
+        let stale = EvPlanFixtures.forecast(siteID: "site-a", hasStaleTripEstimates: true)
+        try coordinator.evPlanStore.save(EvPlanSnapshot(forecast: stale, trips: [], savedAt: Date()), for: scope)
+        coordinator.restoreLaunchCache(nil)
+        #expect(coordinator.evCalendarForecast == nil)
+        #expect(coordinator.awaitingLocationForecast)
+    }
+
+    @Test("A second phone withholds stale household plans until a fresh read", arguments: [true, false])
+    func staleSharedPlan(mutation: Bool) async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        let coordinator = makeCoordinator(harness)
+        let scope = try #require(coordinator.solarScope)
+        await coordinator.refreshEvCalendarForecast()
+        let previous = try #require(coordinator.evPlanStore.snapshot(for: scope))
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", hasStaleTripEstimates: true)
+        if mutation {
+            await coordinator.dismissDetectedEvCharge(chargeEndedAt: "2026-12-10T00:00:00Z")
+        } else {
+            await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
+        }
+        #expect(coordinator.evCalendarForecast == nil)
+        #expect(coordinator.evForecastRefreshFailed)
+        #expect(coordinator.evPlanStore.snapshot(for: scope) == previous)
+        let reopened = makeCoordinator(harness)
+        reopened.evPlanStore = coordinator.evPlanStore
+        reopened.restoreLaunchCache(nil)
+        #expect(reopened.evCalendarForecast == nil)
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", hasStaleTripEstimates: false)
+        await reopened.refreshEvCalendarForecast()
+        #expect(reopened.loadedEvForecast == api.forecast)
+        #expect(!reopened.evPlanStore.needsLocationForecast(for: scope))
+    }
+
+    @Test("A charge committed during a failed move’s retry supersedes the pending read", arguments: [true, false])
+    func chargeDuringRetry(confirm: Bool) async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        api.failure = URLError(.notConnectedToInternet)
+        #expect(await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") == .shared)
+        api.failure = nil
+        api.holdForecast = true
+        let retry = Task { await coordinator.refreshEvCalendarForecast() }
+        try await eventually { api.forecastIsPending }
+        api.holdForecast = false
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", generatedAt: "2026-12-10T05:00:00Z")
+        let ended = "2026-12-10T00:00:00Z"
+        if confirm {
+            await coordinator.confirmDetectedEvCharge(vehicleJobID: "car-1", socPct: 75, chargeEndedAt: ended)
+        } else {
+            await coordinator.dismissDetectedEvCharge(chargeEndedAt: ended)
+        }
+        api.releaseForecast()
+        _ = await retry.value
+        let scope = try #require(coordinator.solarScope)
+        #expect(coordinator.loadedEvForecast == api.forecast)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.forecast == api.forecast)
+    }
 }
