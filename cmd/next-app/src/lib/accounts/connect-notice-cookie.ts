@@ -3,15 +3,17 @@ import type { ConnectRefusal } from '@/lib/accounts/provider-connect';
 export const CONNECT_NOTICE_COOKIE = 'connect_notice';
 export const CONNECT_NOTICE_SECONDS = 120;
 
-export interface ConnectNotice {
+export interface ConnectRefusalNotice {
     reason: ConnectRefusal | 'no_energy_products' | 'identity_conflict';
     /** Only for `owned_by_confirmed_account`. Lives in this httpOnly cookie, never in a URL or a log. */
     maskedEmail?: string;
 }
 
+export type ConnectNotice = ConnectRefusalNotice | { reason: 'connected' };
+
 const REASONS: readonly ConnectNotice['reason'][] = [
     'owned_by_confirmed_account', 'signed_in_account_not_empty', 'resolved_account_inactive', 'no_energy_products',
-    'identity_conflict',
+    'identity_conflict', 'connected',
 ];
 
 /** `maskEmail` output: one character, the mask, then the domain (no spaces, at most 253 characters). */

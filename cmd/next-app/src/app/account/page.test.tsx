@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     notFound: vi.fn(),
     loadTeslaConnection: vi.fn(),
     isUserAdmin: vi.fn(),
+    getAuthorizedSites: vi.fn(),
     getDefaultSiteId: vi.fn(),
     resolveReauthReason: vi.fn(),
     getCurrentUser: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock('next/headers', () => ({
 vi.mock('@/lib/accounts/passkey-repo', () => ({ listPasskeySummaries: mocks.listPasskeySummaries }));
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: mocks.resolveReauthReason }));
 vi.mock('@/lib/auth-checks', () => ({
+    getAuthorizedSites: mocks.getAuthorizedSites,
     getCurrentUser: mocks.getCurrentUser, isUserAdmin: mocks.isUserAdmin, getDefaultSiteId: mocks.getDefaultSiteId,
 }));
 vi.mock('@/lib/accounts/tesla-connection-view', () => ({ loadTeslaConnection: mocks.loadTeslaConnection }));
@@ -52,6 +54,7 @@ describe('/account', () => {
         mocks.listPasskeySummaries.mockResolvedValue([]);
         mocks.getCookie.mockReturnValue(undefined);
         mocks.getAccountDetails.mockResolvedValue({ id: 'u1', created_at: 1700000000000 });
+        mocks.getAuthorizedSites.mockResolvedValue([]);
         mocks.getDefaultSiteId.mockResolvedValue(null);
         mocks.isUserAdmin.mockResolvedValue(false);
         mocks.loadTeslaConnection.mockResolvedValue({ state: 'not_connected' });
@@ -92,6 +95,29 @@ describe('/account', () => {
         expect(screen.getByRole('button', { name: 'Disconnect' })).toBeTruthy();
     });
 
+    it('confirms the return from Tesla and keeps the current home count after the notice expires', async () => {
+        mocks.loadTeslaConnection.mockResolvedValue({ state: 'connected' });
+        mocks.getAuthorizedSites.mockResolvedValue([{ id: 'a', name: 'Lake' }, { id: 'b', name: 'Hill' }]);
+        mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'connected' }) });
+        const { rerender } = render(await AccountPage({}));
+        expect(screen.getByText('Tesla connection updated').closest('[role="status"]')).toBeTruthy();
+        expect(screen.getByText('2 homes')).toBeTruthy();
+        mocks.getCookie.mockReturnValue(undefined);
+        mocks.getAuthorizedSites.mockResolvedValue([{ id: 'a', name: 'Lake' }]);
+        rerender(await AccountPage({}));
+        expect(screen.queryByText('Tesla connection updated')).toBeNull();
+        expect(screen.getByText('1 home · Lake')).toBeTruthy();
+    });
+
+    it('distinguishes a successful reconnect without homes from a refused connection', async () => {
+        mocks.loadTeslaConnection.mockResolvedValue({ state: 'connected' });
+        mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'connected' }) });
+        render(await AccountPage({}));
+        expect(screen.getByText('Tesla connected, but no homes are available')).toBeTruthy();
+        expect(screen.getByText(/ask the owner to invite you/i)).toBeTruthy();
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
     it('keeps the revoke link when the refreshed server page offers to connect again', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 204 }));
         mocks.loadTeslaConnection.mockResolvedValueOnce({
@@ -116,8 +142,11 @@ describe('/account', () => {
     });
 
     it('offers only reconnect when Tesla is unreachable', async () => {
+        mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'connected' }) });
         mocks.loadTeslaConnection.mockResolvedValue({ state: 'unreachable' });
         render(await AccountPage({}));
+        expect(screen.queryByText('Tesla connection updated')).toBeNull();
+        expect(screen.queryByText(/Tesla connected/)).toBeNull();
         expect(screen.getByText("We couldn't reach Tesla.")).toBeTruthy();
         expect(screen.getByRole('link', { name: 'Reconnect' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
         expect(screen.queryByText('Disconnect')).toBeNull();
@@ -139,7 +168,7 @@ describe('/account', () => {
         mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
         mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'no_energy_products' }) });
         const { unmount } = render(await AccountPage({}));
-        expect(screen.getByRole('alert').textContent).toContain('has no Powerwall or other Tesla Energy site yet');
+        expect(screen.getByRole('alert').textContent).toContain('Tesla shared no energy products');
         unmount();
         mocks.getCookie.mockReturnValue({ value: 'not json' });
         render(await AccountPage({}));
@@ -236,6 +265,7 @@ describe('/account', () => {
         ['pwusage.fm.rodeo', 'gridsquirrel.app'],
     ])('keeps reconnect available across %s and %s but only offers passkeys on the launch host', async (legacy, launch) => {
         vi.stubEnv('WEBAUTHN_RP_ID', launch);
+        mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'connected' }) });
         mocks.loadTeslaConnection.mockResolvedValue({ state: 'unreachable' });
         for (const host of [legacy, launch]) {
             mocks.host.mockReturnValue(host);

@@ -635,6 +635,15 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
         expect(mocks.cookieDelete).toHaveBeenCalledWith('connect_notice');
     });
 
+    it('confirms a reconnect returning to Account even when home access was lost', async () => {
+        signedInAs('user-123');
+        withAttempt({ connectUserId: 'user-123', callback: '/account' });
+        mocks.handleTeslaCallback.mockResolvedValue(success('user-123', []));
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(mocks.redirect).toHaveBeenCalledWith('/account');
+        expect(noticeCookie()?.value).toEqual({ reason: 'connected' });
+    });
+
     it('a refusal keeps its own notice (does not clear it)', async () => {
         signedInAs('user-123', { isEmpty: false });
         mocks.handleTeslaCallback.mockResolvedValue({ status: 'no-account' });

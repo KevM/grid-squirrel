@@ -7,6 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
 import type { TeslaConnectionView } from '@/lib/accounts/tesla-connection-view';
+import type { SiteSummary } from '@/lib/site-repo';
 import type { User } from '@/lib/db-types';
 import { TeslaDisconnect } from './TeslaDisconnect';
 
@@ -51,12 +52,14 @@ export function SecuritySection({ passkeys }: { passkeys: PasskeyRow[] | null })
 
 interface TeslaConnectionProps {
     connection: TeslaConnectionView;
+    updated: boolean;
+    sites: SiteSummary[];
     disconnected: boolean;
     noticeMessage: string | null;
     revokeUrl: string | null;
 }
 
-export function TeslaConnectionSection({ connection, disconnected, noticeMessage, revokeUrl }: TeslaConnectionProps) {
+export function TeslaConnectionSection({ connection, updated, sites, disconnected, noticeMessage, revokeUrl }: TeslaConnectionProps) {
     return (
         <SectionCard title="Connections" bodyClassName="space-y-4">
             {noticeMessage && (
@@ -69,6 +72,17 @@ export function TeslaConnectionSection({ connection, disconnected, noticeMessage
                 status={disconnected ? 'disconnected' : connection.state}
                 revokeUrl={revokeUrl}
             >
+                {connection.state === 'connected' && (updated || !sites.length) && (
+                    <Alert variant={sites.length ? 'success' : 'warning'} className="w-full">
+                        <AlertTitle>{sites.length ? 'Tesla connection updated'
+                            : updated ? 'Tesla connected, but no homes are available' : 'No homes available'}</AlertTitle>
+                        {!sites.length && (
+                            <AlertDescription>
+                                Check that your home appears in the Tesla app. If someone else owns it, ask the owner to invite you. Then reconnect Tesla.
+                            </AlertDescription>
+                        )}
+                    </Alert>
+                )}
                 {connection.state === 'connected' && (
                     <div className="flex min-w-0 items-center gap-3">
                         {connection.photoUrl ? (
@@ -79,7 +93,12 @@ export function TeslaConnectionSection({ connection, disconnected, noticeMessage
                             </span>
                         )}
                         <div className="min-w-0 text-sm">
-                            <h4 className="font-medium">Tesla Powerwall</h4>
+                            <h4 className="font-medium">Tesla Powerwall · Connected</h4>
+                            {sites.length > 0 && (
+                                <p className="break-words">
+                                    {sites.length === 1 ? (sites[0].name ? `1 home · ${sites[0].name}` : '1 home') : `${sites.length} homes`}
+                                </p>
+                            )}
                             <div className="break-words text-gray-600 dark:text-gray-300">
                                 {connection.fullName && <p>{connection.fullName}</p>}
                                 {connection.email && <p className="break-all">{connection.email}</p>}
