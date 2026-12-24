@@ -10,9 +10,11 @@ struct BillingDayForm: View {
     let save: (Int) async throws -> Void
     var onSaved: () -> Void = {}
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var day: Int
     @State private var isSaving = false
     @State private var saveFailed = false
+    @State private var savedDay: Int?
 
     init(
         initialDay: Int, title: String? = nil, message: String? = nil, buttonTitle: String,
@@ -32,17 +34,19 @@ struct BillingDayForm: View {
                 Section { intro }
             }
             Section {
-                Picker(BillingDayPresentation.settingTitle, selection: $day) {
-                    ForEach(BillingDayPresentation.days, id: \.self) { Text("\($0)").tag($0) }
+                if sizeClass == .regular {
+                    dayPicker.pickerStyle(.menu)
+                } else {
+                    dayPicker.pickerStyle(.wheel)
                 }
-                .pickerStyle(.wheel)
-                .disabled(isSaving)
             } footer: {
                 Text(BillingDayPresentation.footer)
             }
             Section {
                 ProminentActionButton(
-                    title: buttonTitle, busyTitle: BillingDayPresentation.savingTitle, isBusy: isSaving, action: submit
+                    title: savedDay == day ? "Saved" : buttonTitle,
+                    busyTitle: BillingDayPresentation.savingTitle, isBusy: isSaving,
+                    isEnabled: savedDay != day, fillsWidth: sizeClass != .regular, action: submit
                 )
                 .accessibilityIdentifier("billing-day.save")
                 if saveFailed {
@@ -52,6 +56,13 @@ struct BillingDayForm: View {
                 }
             }
         }
+    }
+
+    private var dayPicker: some View {
+        Picker(BillingDayPresentation.settingTitle, selection: $day) {
+            ForEach(BillingDayPresentation.days, id: \.self) { Text("\($0)").tag($0) }
+        }
+        .disabled(isSaving)
     }
 
     @ViewBuilder private var intro: some View {
@@ -69,6 +80,7 @@ struct BillingDayForm: View {
         Task {
             do {
                 try await save(day)
+                savedDay = day
                 onSaved()
             } catch {
                 saveFailed = true

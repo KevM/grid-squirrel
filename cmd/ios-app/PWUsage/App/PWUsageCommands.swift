@@ -24,6 +24,9 @@ struct PWUsageCommands: Commands {
         }
 
         CommandGroup(after: .appInfo) {
+            Button("Settings…") { model.selectTab(.settings) }
+                .keyboardShortcut(",", modifiers: .command)
+                .disabled(model.screenState != .signedIn)
             Button("Sign Out") {
                 Task {
                     await model.signOut()

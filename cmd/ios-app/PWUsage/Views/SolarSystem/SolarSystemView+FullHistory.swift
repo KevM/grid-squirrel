@@ -19,9 +19,8 @@ extension SolarSystemView {
 
     /// Opened from the accessory: scroll to the section once per visit, after the access state has loaded so
     /// the section exists to scroll to.
-    func focusFullHistoryIfAsked(_ proxy: ScrollViewProxy, done: Binding<Bool>) {
-        guard focusesFullHistory, !done.wrappedValue, fullHistory?.access != nil else { return }
-        done.wrappedValue = true
+    func focusFullHistoryIfAsked(_ proxy: ScrollViewProxy) {
+        guard fullHistory?.access != nil, launch?.takeFullHistory() == true else { return }
         withAnimation { proxy.scrollTo(Self.fullHistoryID, anchor: .top) }
     }
 }

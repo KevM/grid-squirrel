@@ -47,6 +47,7 @@ struct BillOutlookChart: View {
     let currency: String
     /// The bill's rate-period totals so far; lane headers show these until a day is selected.
     let totals: [Period]
+    var isWide = false
     @State private var selectedDate: Date?
     @State private var scrubDate: Date?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -207,7 +208,7 @@ struct BillOutlookChart: View {
         .chartXAxis(.hidden)
         .chartLegend(.hidden)
         .chartXSelection(value: $scrubDate)
-        .frame(height: 125)
+        .frame(height: isWide ? 200 : 125)
         .accessibilityLabel("\(period.periodName) export cushion and import gap in kilowatt-hours")
         .accessibilityAdjustableAction { direction in
             switch direction {

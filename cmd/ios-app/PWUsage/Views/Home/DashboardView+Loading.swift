@@ -94,6 +94,21 @@ extension DashboardView {
         .contentShape(Rectangle())
     }
 
+    var smartShiftDetail: String? {
+        let now = coordinator.now()
+        var details: [String] = []
+        if let next = coordinator.todayRateBands.first(where: { $0.start > now }),
+           let zone = coordinator.knownSiteTimeZone {
+            let time = next.start.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone))
+            let remaining = (now ..< next.start).formatted(.components(style: .abbreviated, fields: [.hour, .minute]))
+            details.append("\(next.period.displayName) at \(time) · in \(remaining)")
+        }
+        if let hold = BatteryHoldAccessoryModel(state: coordinator.batteryHold, now: now) {
+            details.append(hold.title)
+        }
+        return details.isEmpty ? nil : details.joined(separator: "\n")
+    }
+
     func smartShiftCardContent(_ summary: DashboardPresentation.LoadTimingSummary) -> some View {
         HStack(spacing: 14) {
             Image(systemName: AppTab.smartShift.systemImage)

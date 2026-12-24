@@ -1,17 +1,14 @@
 import PWUsageCore
 import SwiftUI
 
-/// The signed-in root: one tab per `AppTab`, a sidebar on iPad and a
-/// tab bar on iPhone and Mac. Sheets that must show over any tab live here, not on a
+/// The signed-in root: one tab per `AppTab`, with top tabs on iPad and Mac.
+/// Sheets that must show over any tab live here, not on a
 /// tab's content, so an external launch can clear them from the model.
 struct AppTabView: View {
     @ObservedObject var model: PWUsageAppModel
     @ObservedObject var coordinator: DashboardCoordinator
     let site: MobileSite
     @Environment(\.demoMode) private var demoMode
-    private var defaultTabPlacement: AdaptableTabBarPlacement {
-        ProcessInfo.processInfo.isiOSAppOnMac ? .tabBar : .sidebar
-    }
     /// The banner's motion outlives its content, which the tab bar recreates as it updates.
     @State private var bannerClocks = SolarSystemBannerClocks()
     @State private var accessoryDismissals = RateEstimatesAccessoryDismissals()
@@ -29,8 +26,7 @@ struct AppTabView: View {
                 )
             } else if model.isDemo {
                 // Stacked rather than a safe-area inset: the floating tab bar ignores
-                // an inset and would sit under the bar. Below the tab bar on iPhone,
-                // across the window's foot under the sidebar on iPad.
+                // an inset and would sit under the bar.
                 // Ignoring the keyboard keeps the TabView's frame fixed when a sheet's
                 // keyboard opens or closes, avoiding a UITabBarController layout loop.
                 VStack(spacing: 0) {
@@ -136,7 +132,7 @@ struct AppTabView: View {
         }
     }
 
-    private var tabView: some View {
+    private var tabContent: some View {
         TabView(selection: Binding(get: { model.selectedTab }, set: { model.selectTab($0) })) {
             ForEach(AppTab.allCases) { tab in
                 Tab(tab.title, systemImage: tab.systemImage, value: tab) {
@@ -148,49 +144,66 @@ struct AppTabView: View {
                 }
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
-        .defaultAdaptableTabBarPlacement(defaultTabPlacement)
-        .tabViewSidebarHeader { siteHeader }
-        .sheet(item: $coordinator.presentedSheet) { sheet in
-            switch sheet {
-            case .batteryHold:
-                BatteryHoldSheet(coordinator: coordinator, site: site)
-            case .confirmCountry:
-                estimateSetupSheet(.confirmCountry)
-            case .chooseUtility:
-                estimateSetupSheet(.pickUtility)
-            case .choosePlan:
-                estimateSetupSheet(.pickPlan)
-            case .rateHistory:
-                rateHistorySheet
+    }
+
+    @ViewBuilder private var platformTabs: some View {
+        if ProcessInfo.processInfo.isiOSAppOnMac || UIDevice.current.userInterfaceIdiom == .pad {
+            tabContent.tabViewStyle(.tabBarOnly)
+        } else {
+            tabContent
+                .tabViewStyle(.sidebarAdaptable)
+                .defaultAdaptableTabBarPlacement(.sidebar)
+                .tabViewSidebarHeader { siteHeader }
+                .tabViewSidebarFooter {
+                    if model.selectedTab == .settings {
+                        settings.categories()
+                    }
+                }
+        }
+    }
+
+    private var tabView: some View {
+        platformTabs
+            .sheet(item: $coordinator.presentedSheet) { sheet in
+                switch sheet {
+                case .batteryHold:
+                    BatteryHoldSheet(coordinator: coordinator, site: site)
+                case .confirmCountry:
+                    estimateSetupSheet(.confirmCountry)
+                case .chooseUtility:
+                    estimateSetupSheet(.pickUtility)
+                case .choosePlan:
+                    estimateSetupSheet(.pickPlan)
+                case .rateHistory:
+                    rateHistorySheet
+                }
             }
-        }
-        .sheet(isPresented: $model.isSitePickerPresented) {
-            SitePickerView(sites: model.sites, selectedSiteID: site.id) { selected in
-                model.selectSite(selected)
-                model.isSitePickerPresented = false
+            .sheet(isPresented: $model.isSitePickerPresented) {
+                SitePickerView(sites: model.sites, selectedSiteID: site.id) { selected in
+                    model.selectSite(selected)
+                    model.isSitePickerPresented = false
+                }
+                .presentationDetents(model.sites.count > 4 ? [.medium, .large] : [.medium])
             }
-            .presentationDetents(model.sites.count > 4 ? [.medium, .large] : [.medium])
-        }
-        .sheet(item: billingDayPromptBinding) { prompted in
-            BillingDayPromptSheet(
-                site: prompted,
-                save: { try await model.saveBillingDay($0, siteID: prompted.id) },
-                onNotNow: model.dismissBillingDayPrompt
-            )
-            .presentationDetents([.large])
-        }
-        .sheet(isPresented: $model.isDemoSheetPresented) {
-            DemoModeSheet(
-                onSignIn: { demoMode?.exitAndSignIn() },
-                onKeepExploring: { model.isDemoSheetPresented = false }
-            )
-        }
+            .sheet(item: billingDayPromptBinding) { prompted in
+                BillingDayPromptSheet(
+                    site: prompted,
+                    save: { try await model.saveBillingDay($0, siteID: prompted.id) },
+                    onNotNow: model.dismissBillingDayPrompt
+                )
+                .presentationDetents([.large])
+            }
+            .sheet(isPresented: $model.isDemoSheetPresented) {
+                DemoModeSheet(
+                    onSignIn: { demoMode?.exitAndSignIn() },
+                    onKeepExploring: { model.isDemoSheetPresented = false }
+                )
+            }
     }
 
     @ViewBuilder private func stack(for tab: AppTab) -> some View {
         if tab == .settings {
-            NavigationStack(path: $model.settingsPath) { content(for: tab) }
+            content(for: tab)
         } else {
             NavigationStack { content(for: tab) }
         }
@@ -199,11 +212,15 @@ struct AppTabView: View {
     @ViewBuilder private func content(for tab: AppTab) -> some View {
         switch tab {
         case .home:
-            DashboardView(coordinator: coordinator, site: site, onOpenTab: model.selectTab,
-                          onRefresh: { await model.refreshDashboard() })
+            AdaptiveTab { layout in
+                DashboardView(coordinator: coordinator, site: site, onOpenTab: model.selectTab,
+                              onRefresh: { await model.refreshDashboard() }, layout: layout)
+            }
         case .bill:
-            BillView(coordinator: coordinator, site: site, isSelected: model.selectedTab == .bill,
-                     onOpenSmartShift: { model.selectTab(.smartShift) })
+            AdaptiveTab { layout in
+                BillView(coordinator: coordinator, site: site, layout: layout, isSelected: model.selectedTab == .bill,
+                         onOpenSmartShift: { model.selectTab(.smartShift) })
+            }
         case .smartShift:
             // Reconnecting the same home replaces its jobs store. Drop drafts and tasks from the old session.
             let store = model.loadProfileStore(siteID: site.id)
@@ -211,27 +228,32 @@ struct AppTabView: View {
                            profileStore: store)
                 .id(ObjectIdentifier(store))
         case .settings:
-            SettingsView(site: site, apiOrigin: model.isDemo ? nil : model.apiOrigin, coordinator: coordinator,
-                         onChooseSite: model.openSitePicker,
-                         onSignOut: { Task { await model.signOut() } },
-                         onExitDemo: model.isDemo ? { demoMode?.exit() } : nil,
-                         siteHistory: coordinator.solarLayoutStatus == .disabled ? nil : model.siteHistoryStatus,
-                         siteHistoryDebug: siteHistoryDebug,
-                         onLocationSaved: model.homeLocationSaved,
-                         onSaveBillingDay: { try await model.saveBillingDay($0, siteID: site.id) },
-                         onRevealSeen: model.solarSystemRevealSeen,
-                         onWatchingSolarSystem: { model.setWatchingSolarSetup(.solarSystem, $0) },
-                         fullHistory: coordinator.solarLayoutStatus == .disabled
-                             ? nil : model.siteHistory?.fullHistory,
-                         solarHealth: coordinator.solarLayoutStatus == .disabled
-                             ? nil : model.demoSolarHealth,
-                         trmnl: TrmnlSettingsAccess(api: model.api),
-                         connections: connectionsAccess,
-                         accountURL: AccountSettingsPresentation.accountURL(
-                             accountsOn: model.accountsSignIn, isDemo: model.isDemo, apiOrigin: model.apiOrigin),
-                         passkeys: model.accountsSignIn && !model.isDemo
-                             ? model.accountsAPI.map { model.passkeyService(api: $0) } : nil)
+            settings
         }
+    }
+
+    private var settings: SettingsView {
+        SettingsView(path: $model.settingsPath, site: site, apiOrigin: model.isDemo ? nil : model.apiOrigin,
+                     coordinator: coordinator,
+                     onChooseSite: model.openSitePicker,
+                     onSignOut: { Task { await model.signOut() } },
+                     onExitDemo: model.isDemo ? { demoMode?.exit() } : nil,
+                     siteHistory: coordinator.solarLayoutStatus == .disabled ? nil : model.siteHistoryStatus,
+                     siteHistoryDebug: siteHistoryDebug,
+                     onLocationSaved: model.homeLocationSaved,
+                     onSaveBillingDay: { try await model.saveBillingDay($0, siteID: site.id) },
+                     onRevealSeen: model.solarSystemRevealSeen,
+                     onWatchingSolarSystem: { model.setWatchingSolarSetup(.solarSystem, $0) },
+                     fullHistory: coordinator.solarLayoutStatus == .disabled
+                         ? nil : model.siteHistory?.fullHistory,
+                     solarHealth: coordinator.solarLayoutStatus == .disabled
+                         ? nil : model.demoSolarHealth,
+                     trmnl: TrmnlSettingsAccess(api: model.api),
+                     connections: connectionsAccess,
+                     accountURL: AccountSettingsPresentation.accountURL(
+                         accountsOn: model.accountsSignIn, isDemo: model.isDemo, apiOrigin: model.apiOrigin),
+                     passkeys: model.accountsSignIn && !model.isDemo
+                         ? model.accountsAPI.map { model.passkeyService(api: $0) } : nil)
     }
 
     /// Nil in the demo, which has no connections to manage.
@@ -334,8 +356,7 @@ struct AppTabView: View {
 
 #if DEBUG
     /// The signed-in app for an account with several sites. Switching works: the
-    /// Settings site row and ⌘K open the picker, and on iPad the sidebar header is
-    /// a site menu.
+    /// Settings site row and ⌘K open the picker.
     @MainActor
     private struct MultiSitePreview: View {
         @StateObject private var model: PWUsageAppModel
@@ -367,9 +388,9 @@ struct AppTabView: View {
         MultiSitePreview(tab: .settings, opensPicker: true)
     }
 
-    #Preview("Multiple sites · iPad sidebar", traits: .landscapeLeft, .fixedLayout(width: 1180, height: 820)) {
+    #Preview("Multiple sites · iPad Settings", traits: .landscapeLeft, .fixedLayout(width: 1180, height: 820)) {
         // A fixed layout alone can report a compact size class, so pin it to regular.
-        MultiSitePreview()
+        MultiSitePreview(tab: .settings)
             .environment(\.horizontalSizeClass, .regular)
     }
 #endif

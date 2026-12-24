@@ -3,8 +3,11 @@ import SwiftUI
 
 /// The Settings tab: site, Rate Plans, Solar System, Trmnl, Connections, Account and About
 /// (Exit Demo in the demo).
-/// It has no stack of its own; the tab's `NavigationStack` hosts the pushes.
+/// Both layouts use the same path, including external Solar System routes.
 struct SettingsView: View {
+    @Binding var path: [SettingsDestination]
+    @State private var showsCategories = false
+    @Environment(\.tabBarPlacement) private var placement
     let site: MobileSite
     let apiOrigin: URL?
     @ObservedObject var coordinator: DashboardCoordinator
@@ -40,26 +43,47 @@ struct SettingsView: View {
     @State private var hasManualLayout = false
 
     var body: some View {
-        List {
-            Section("Site") {
-                Button(action: onChooseSite) {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(site.name).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                            Text(site.utility).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
-                    }
-                    .contentShape(Rectangle())
+        AdaptiveTab { layout in
+            let navigation = SettingsNavigation(layout: layout, placement: placement)
+            if navigation == .list {
+                NavigationStack(path: $path) {
+                    compactList
+                        .navigationTitle("Settings")
+                        .inlineNavigationTitle()
+                        .navigationDestination(for: SettingsDestination.self) { detail($0) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
-                .accessibilityHint("Choose a different site")
+            } else {
+                HStack(spacing: 0) {
+                    if case let .split(width) = navigation {
+                        sidebar.frame(width: width)
+                        Divider()
+                    }
+                    NavigationStack {
+                        detail(path.last ?? .billingDay)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(SectionTheme.groupedBackground)
+                            .toolbar {
+                                if navigation == .appSidebar {
+                                    ToolbarItem(placement: .topBarLeading) { categoryPicker }
+                                }
+                            }
+                    }
+                    .id(path.last ?? .billingDay)
+                    .frame(maxWidth: SectionTheme.maxContentWidth)
+                }
+                // Center the detail in the remaining space in both modes. The
+                // app sidebar takes roughly the space of the category column.
+                .frame(maxWidth: .infinity)
+                .background(SectionTheme.groupedBackground)
             }
+        }
+        .task(id: site.id) { await loadTrmnlDevices() }
+        .task(id: site.id) { await coordinator.refreshSolarAnalysis() }
+    }
+
+    private var compactList: some View {
+        List {
+            siteSection
             Section {
                 NavigationLink(value: SettingsDestination.billingDay) {
                     LabeledContent {
@@ -72,7 +96,7 @@ struct SettingsView: View {
                 NavigationLink(value: SettingsDestination.ratePlans) {
                     Label("Rate Plans", systemImage: "list.bullet.rectangle")
                 }
-                NavigationLink(value: SettingsDestination.solarSystem(.root())) {
+                NavigationLink(value: SettingsDestination.solarSystem()) {
                     LabeledContent {
                         HStack(spacing: 6) {
                             if solarHealth?.hasUnreadFinding == true || coordinator.hasUnreadSolarAnalysisFinding {
@@ -125,77 +149,169 @@ struct SettingsView: View {
                     Label("About", systemImage: "info.circle")
                 }
             }
-            if let onExitDemo {
-                Section {
-                    Button("Exit Demo", action: onExitDemo)
+            exitSection
+        }
+        .task(id: site.id) { hasManualLayout = await coordinator.manualLayoutRecord()?.manualLayout != nil }
+    }
+
+    private var siteSection: some View {
+        Section("Site") { siteButton }
+    }
+
+    private var siteButton: some View {
+        Button(action: onChooseSite) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(site.name).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                    Text(site.utility).font(.footnote).foregroundStyle(.secondary)
                 }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Choose a different site")
+    }
+
+    @ViewBuilder private var exitSection: some View {
+        if let onExitDemo {
+            Section {
+                Button("Exit Demo", action: onExitDemo)
             }
         }
-        .navigationTitle("Settings")
-        .inlineNavigationTitle()
-        .task(id: site.id) { await loadTrmnlDevices() }
-        .task(id: site.id) { await coordinator.refreshSolarAnalysis() }
-        .onAppear { Task { hasManualLayout = await coordinator.manualLayoutRecord()?.manualLayout != nil } }
-        .navigationDestination(for: SettingsDestination.self) { destination in
-            switch destination {
-            case .ratePlans:
-                TariffSheet(
-                    site: site,
-                    actions: .live(coordinator)
-                )
-                .id(site.id)
-            case .solarSystem(.root(let startsAtLocation, let focusesFullHistory)):
-                SolarSystemView(
-                    coordinator: coordinator, site: site, status: siteHistory, debugActions: siteHistoryDebug,
-                    startsAtLocation: startsAtLocation, focusesFullHistory: focusesFullHistory,
-                    onLocationSaved: onLocationSaved,
-                    onRevealSeen: onRevealSeen, onWatchingChanged: onWatchingSolarSystem,
-                    fullHistory: fullHistory, solarHealth: solarHealth)
-            case .billingDay:
-                BillingDaySettingsView(site: site, save: onSaveBillingDay)
-                    .id(site.id)
-            case .trmnl:
-                if trmnl != nil, let trmnlModel {
-                    TrmnlSettingsView(model: trmnlModel)
-                        .id(site.id)
-                }
-            case .connections:
-                if let connections {
-                    ConnectionsSettingsView(siteID: site.id, access: connections)
-                        .id(site.id)
-                }
-            case .evCalendars:
-                EvCalendarSettingsView(coordinator: coordinator, siteID: site.id)
-                    .id(site.id)
-            case .account:
-                if onExitDemo == nil {
-                    AccountSettingsView(accountURL: accountURL, passkeys: passkeys, onSignOut: onSignOut)
-                }
-            case .about:
-                AboutSheet(apiOrigin: apiOrigin)
+    }
+
+    // The system can drop the tab sidebar footer on a tab change. Keep a
+    // category switcher on the detail page independent of that footer.
+    private var categoryPicker: some View {
+        Button {
+            showsCategories = true
+        } label: {
+            HStack(spacing: 6) {
+                Text("Settings")
+                Image(systemName: "chevron.down").font(.caption.bold())
             }
+        }
+        .accessibilityLabel("Choose settings category")
+        .popover(isPresented: $showsCategories) {
+            ScrollView {
+                categories(deviceCount: trmnlModel?.connectedDeviceCount) { showsCategories = false }
+                    .padding(12)
+            }
+            .frame(width: 300, height: 540)
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    func categories(deviceCount: Int? = nil, onSelect: @escaping () -> Void = {}) -> SettingsCategories {
+        SettingsCategories(
+            path: $path, hasTrmnl: trmnl != nil, hasConnections: connections != nil,
+            hasCalendars: coordinator.evCalendarAPI != nil,
+            unread: solarHealth?.hasUnreadFinding == true || coordinator.hasUnreadSolarAnalysisFinding,
+            exitDemo: onExitDemo, deviceCount: deviceCount, onSelect: onSelect)
+    }
+
+    private var sidebar: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Settings").font(.title2.bold()).padding(.horizontal, 12)
+                siteButton.padding(12)
+                Divider()
+                categories(deviceCount: trmnlModel?.connectedDeviceCount)
+            }
+            .padding(16)
+        }
+    }
+
+    @ViewBuilder private func detail(_ destination: SettingsDestination) -> some View {
+        switch destination {
+        case .ratePlans:
+            TariffSheet(
+                site: site,
+                actions: .live(coordinator)
+            )
+            .id(site.id)
+        case .solarSystem(let launch):
+            SolarSystemView(
+                coordinator: coordinator, site: site, status: siteHistory, debugActions: siteHistoryDebug,
+                launch: launch,
+                onLocationSaved: onLocationSaved,
+                onRevealSeen: onRevealSeen, onWatchingChanged: onWatchingSolarSystem,
+                fullHistory: fullHistory, solarHealth: solarHealth)
+        case .billingDay:
+            BillingDaySettingsView(site: site, save: onSaveBillingDay)
+                .frame(maxWidth: 640)
+                .id(site.id)
+        case .trmnl:
+            if trmnl != nil, let trmnlModel {
+                TrmnlSettingsView(model: trmnlModel)
+                    .id(site.id)
+            }
+        case .connections:
+            if let connections {
+                ConnectionsSettingsView(siteID: site.id, access: connections)
+                    .id(site.id)
+            }
+        case .evCalendars:
+            EvCalendarSettingsView(coordinator: coordinator, siteID: site.id)
+                .id(site.id)
+        case .account:
+            accountDetail
+        case .about:
+            AboutSheet(apiOrigin: apiOrigin)
+        }
+    }
+
+    @ViewBuilder private var accountDetail: some View {
+        if onExitDemo == nil {
+            AccountSettingsView(accountURL: accountURL, passkeys: passkeys, onSignOut: onSignOut)
         }
     }
 
     /// Counts the site's Trmnl devices for the row. Only devices: the previews wait for the Trmnl screen.
     private func loadTrmnlDevices() async {
         guard let trmnl else { return }
-        let model = TrmnlSettingsModel(siteID: site.id, api: trmnl.api)
+        let model = TrmnlSettingsModel.forSite(site.id, api: trmnl.api, retaining: trmnlModel)
         trmnlModel = model
         await model.reloadDevices()
     }
 }
 
-enum SolarSystemDestination: Hashable {
-    /// `startsAtLocation` opens straight into the home location step; `focusesFullHistory` scrolls to the
-    /// Full History row.
-    case root(startsAtLocation: Bool = false, focusesFullHistory: Bool = false)
+/// A launch belongs to the navigation path, so replacing the detail view on resize
+/// cannot replay it. Consuming an action must leave the path's identity unchanged.
+@MainActor
+final class SolarSystemLaunch: Hashable {
+    private var location: Bool
+    private var fullHistory: Bool
+
+    init(location: Bool, fullHistory: Bool) {
+        self.location = location
+        self.fullHistory = fullHistory
+    }
+
+    func takeLocation() -> Bool {
+        defer { location = false }
+        return location
+    }
+
+    func takeFullHistory() -> Bool {
+        defer { fullHistory = false }
+        return fullHistory
+    }
+
+    nonisolated static func == (lhs: SolarSystemLaunch, rhs: SolarSystemLaunch) -> Bool { lhs === rhs }
+    nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 }
 
 enum SettingsDestination: Hashable {
     case ratePlans
     case billingDay
-    case solarSystem(SolarSystemDestination = .root())
+    case solarSystem(SolarSystemLaunch? = nil)
     case trmnl
     case connections
     case evCalendars
@@ -205,16 +321,14 @@ enum SettingsDestination: Hashable {
 
 #if DEBUG
     #Preview("Settings") {
-        NavigationStack {
-            SettingsView(
-                site: MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility"),
-                apiOrigin: AppConfiguration.debugFallbackAPIOrigin,
-                coordinator: DashboardCoordinator(siteID: "preview-home",
-                                                  api: DashboardPreviewAPI(mode: .normal),
-                                                  timerInterval: nil),
-                onChooseSite: {},
-                onSignOut: {}
-            )
-        }
+        SettingsView(
+            path: .constant([]), site: MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility"),
+            apiOrigin: AppConfiguration.debugFallbackAPIOrigin,
+            coordinator: DashboardCoordinator(siteID: "preview-home",
+                                              api: DashboardPreviewAPI(mode: .normal),
+                                              timerInterval: nil),
+            onChooseSite: {},
+            onSignOut: {}
+        )
     }
 #endif

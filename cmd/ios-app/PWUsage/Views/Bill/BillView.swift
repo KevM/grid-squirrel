@@ -4,6 +4,7 @@ import SwiftUI
 struct BillView: View {
     @ObservedObject var coordinator: DashboardCoordinator
     let site: MobileSite
+    var layout: TabLayout = .compact
     var isSelected = true
     var onOpenSmartShift: (() -> Void)?
     @Environment(\.scenePhase) private var scenePhase
@@ -52,7 +53,7 @@ struct BillView: View {
             }
             .padding(20)
             .coordinateSpace(name: scrollSpace)
-            .frame(maxWidth: SectionTheme.maxContentWidth)
+            .frame(maxWidth: layout == .wide ? layout.dashboardWidth : SectionTheme.maxContentWidth)
             .frame(maxWidth: .infinity)
         }
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
@@ -133,10 +134,37 @@ struct BillView: View {
             return projections.result(history: history, context: context, forecast: forecast, now: now,
                                       cycleEnd: response.currentBill.cycleEnd)
         }()
-        let projected = result.points
         let bill = response.currentBill
         let daysLeft = BillOutlookPresentation.daysLeft(now: now, end: bill.cycleEnd, timeZone: timeZone)
-        estimateHeader(response, result: result, daysLeft: daysLeft, isPending: isPending)
+        let header = estimateHeader(response, result: result, daysLeft: daysLeft, isPending: isPending)
+        let supporting = supportingCards(response, projected: result.points, daysLeft: daysLeft)
+        let chart = outlookChart(response, result: result, now: now, isPending: isPending)
+        if layout == .wide {
+            HStack(alignment: .top, spacing: 22) {
+                VStack(alignment: .leading, spacing: 16) {
+                    header
+                    chart
+                }
+                .frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: 16) {
+                    supporting
+                    if response.outlook?.points.isEmpty == false, !bill.periods.isEmpty {
+                        BillRatePeriodTotals(periods: bill.periods, currency: bill.currency)
+                    }
+                    billMetadata(response, usesSolar: result.usesSolar)
+                }
+                .frame(width: 420)
+            }
+        } else {
+            header
+            supporting
+            chart
+        }
+    }
+
+    @ViewBuilder private func supportingCards(_ response: MobileBillResponse, projected: [BillOutlookPoint],
+                                              daysLeft: Int?) -> some View {
+        let bill = response.currentBill
         if let move = BillOutlookPresentation.savingsMove(projected: projected,
                                                           remaining: response.outlook?.tariffTimeline ?? [],
                                                           cycleEnd: bill.cycleEnd, daysLeft: daysLeft) {
@@ -156,11 +184,17 @@ struct BillView: View {
             plannedEvCard(evForecast)
         }
         savingsCard(bill)
+    }
+
+    @ViewBuilder private func outlookChart(_ response: MobileBillResponse, result: BillOutlook.ProjectionResult,
+                                           now: Date, isPending: Bool) -> some View {
+        let bill = response.currentBill
+        let projected = result.points
         if let history = response.outlook, !history.points.isEmpty {
             BillOutlookChart(history: history, projected: projected, cycleStart: bill.cycleStart,
                              cycleEnd: bill.cycleEnd, now: now, timeZone: timeZone,
                              currency: bill.currency,
-                             totals: bill.periods)
+                             totals: bill.periods, isWide: layout == .wide)
             if projected.isEmpty && history.complete && !isPending {
                 Text("Forecast unavailable. Showing recorded energy with its original calculation time.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -168,7 +202,7 @@ struct BillView: View {
         } else {
             BillRatePeriodTotals(periods: bill.periods, currency: bill.currency)
         }
-        billMetadata(response, usesSolar: result.usesSolar)
+        if layout != .wide { billMetadata(response, usesSolar: result.usesSolar) }
     }
 
     func plannedEvCard(_ forecast: EvCalendarForecast) -> BillPlannedEvCard {

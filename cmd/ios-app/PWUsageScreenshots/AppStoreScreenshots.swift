@@ -139,9 +139,11 @@ final class AppStoreScreenshots: XCTestCase {
         XCTAssertTrue(element("home.bill").isHittable, "Current bill isn't on screen")
     }
 
-    /// A tab is a tab bar button on iPhone and a sidebar row on iPad.
+    /// The iPad top bar can expose nested buttons with the same label.
+    /// Choose the hittable one before checking sidebar rows.
     private func open(_ title: String) {
-        let candidates = [app.tabBars.buttons[title], app.buttons[title], app.cells[title], app.staticTexts[title]]
+        let buttons = app.buttons.matching(NSPredicate(format: "label == %@", title)).allElementsBoundByIndex
+        let candidates = [app.tabBars.buttons[title]] + buttons + [app.cells[title], app.staticTexts[title]]
         for candidate in candidates where candidate.exists && candidate.isHittable {
             candidate.tap()
             return

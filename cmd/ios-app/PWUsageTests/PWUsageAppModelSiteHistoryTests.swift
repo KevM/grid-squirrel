@@ -126,9 +126,23 @@ struct PWUsageAppModelSiteHistoryTests {
         #expect(model.selectedTab == .settings)
         #expect(model.settingsPath == [.solarSystem()])
         model.openSolarSystem(focusingLocation: true)
-        #expect(model.settingsPath == [.solarSystem(.root(startsAtLocation: true))])
+        guard case let .solarSystem(location?) = model.settingsPath.last else {
+            Issue.record("Missing location launch")
+            return
+        }
+        #expect(location.takeLocation())
+        #expect(!location.takeLocation())
+        #expect(!location.takeFullHistory())
+        model.openSolarSystem(focusingLocation: true)
+        #expect(model.settingsPath.last != .solarSystem(location))
         model.openSolarSystem(focusingFullHistory: true)
-        #expect(model.settingsPath == [.solarSystem(.root(focusesFullHistory: true))])
+        guard case let .solarSystem(history?) = model.settingsPath.last else {
+            Issue.record("Missing history launch")
+            return
+        }
+        #expect(!history.takeLocation())
+        #expect(history.takeFullHistory())
+        #expect(!history.takeFullHistory())
         model.resetNavigation()
         #expect(model.settingsPath.isEmpty)
     }

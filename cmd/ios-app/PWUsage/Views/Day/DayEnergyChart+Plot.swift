@@ -29,7 +29,7 @@ extension DayEnergyChart {
     }
 
     @AxisContentBuilder private var xAxisMarks: some AxisContent {
-        AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+        AxisMarks(values: .automatic(desiredCount: isDashboard ? 8 : 3)) { _ in
             AxisGridLine()
             if !showSocChart {
                 if spanHours <= 4 {
