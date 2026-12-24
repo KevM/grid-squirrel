@@ -43,9 +43,20 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
         return answer
     }
 
+    private var holdLocation = false
+    private var locationWaiter: CheckedContinuation<Void, Never>?
+
+    func pauseLocationSave() { holdLocation = true }
+    func resumeLocationSave() {
+        holdLocation = false
+        locationWaiter?.resume()
+        locationWaiter = nil
+    }
+
     func saveLocation(_ location: SolarHomeLocation, siteID: String) async throws -> SolarSystemFetch {
         calls.append("saveLocation")
         lastLocation = location
+        if holdLocation { await withCheckedContinuation { locationWaiter = $0 } }
         return writeNext ?? next
     }
 

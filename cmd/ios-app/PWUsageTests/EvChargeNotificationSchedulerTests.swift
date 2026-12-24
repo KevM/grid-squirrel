@@ -203,6 +203,37 @@ struct EvChargeNotificationSchedulerTests {
 }
 
 extension EvCalendarLocationTests {
+    @Test("A location saved after switching clears only the original home", arguments: [true, false])
+    func switchDuringLocationSave(returnEarly: Bool) async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        await harness.setupAPI.pauseLocationSave()
+        let coordinator = makeCoordinator(harness)
+        let scope = try #require(coordinator.solarScope)
+        await coordinator.applyEvCalendarForecast(api.forecast)
+        let center = SpyNotificationCenter()
+        let suite = "pwusage.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        coordinator.evChargeNotificationScheduler = EvChargeNotificationScheduler(
+            center: center, userDefaults: defaults)
+        center.pendingIDs = ["ev-charge-site-a-car-1", "ev-charge-site-b-car-1"]
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventuallyAsync { await harness.setupAPI.count("saveLocation") == 1 }
+        coordinator.selectSite("site-b")
+        let other = try #require(coordinator.solarScope)
+        if returnEarly { coordinator.selectSite("site-a") }
+        await harness.setupAPI.resumeLocationSave()
+        #expect(await save.value == .cancelled)
+        #expect(center.pendingIDs == ["ev-charge-site-b-car-1"])
+        #expect(!coordinator.evPlanStore.needsLocationForecast(for: other))
+        #expect(coordinator.evPlanStore.needsLocationForecast(for: scope))
+        #expect(coordinator.awaitingLocationForecast == returnEarly)
+        if !returnEarly { coordinator.selectSite("site-a") }
+        #expect(coordinator.awaitingLocationForecast)
+        #expect(coordinator.evCalendarForecast == nil)
+    }
+
     @Test("Launch clears stale reminders before scheduling a replacement", arguments: [true, false])
     func restorePendingReminder(marker: Bool) async throws {
         let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
