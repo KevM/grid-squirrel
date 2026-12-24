@@ -145,6 +145,39 @@ extension PWUsageAppModelTests {
         #expect(model.allowsTeslaSignIn)
     }
 
+    @Test("Reconnect waits for a known sign-in mode and preserves the dashboard on failure")
+    func reconnectUnknownMode() async throws {
+        let accounts = AccountsAPIGateFake([nil])
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let session = AppAuthWebSession()
+        let model = try makeOrderModel(api: api, accounts: accounts, session: session)
+        await model.bootstrap()
+        accounts.statusError = PWUsageAPIError.invalidResponse
+        let attempt = Task { await model.reconnectTesla() }
+        try await waitUntil { session.completion != nil || model.signInMessage != nil }
+        session.completion?(nil, ASWebAuthenticationSessionError(.canceledLogin))
+        await attempt.value
+        #expect(session.loginURL == nil)
+        #expect(model.signInMessage != nil)
+        #expect(model.screenState == .signedIn)
+        #expect(model.selectedSiteID == "site-1")
+    }
+
+    @Test("Reconnect checks the mode before choosing a ticket or legacy login", arguments: [true, false])
+    func recoverReconnectMode(enabled: Bool) async throws {
+        let accounts = AccountsAPIGateFake([nil, AuthStatus(gate: .ready, accountsSignIn: enabled)])
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let session = AppAuthWebSession()
+        let model = try makeOrderModel(api: api, accounts: accounts, session: session)
+        await model.bootstrap()
+        let attempt = Task { await model.reconnectTesla() }
+        try await waitUntil { session.completion != nil }
+        session.completion?(nil, ASWebAuthenticationSessionError(.canceledLogin))
+        await attempt.value
+        #expect(accounts.statusReads == 2)
+        #expect(session.loginURL?.query?.contains("connect_ticket") == enabled)
+    }
+
     @Test("A Tesla sign-in refused for an email account re-reads the gate and explains why")
     func teslaSignInRefusedForEmailAccountReadsTheGate() async throws {
         // The server enabled accounts after explicitly offering Tesla sign-in.

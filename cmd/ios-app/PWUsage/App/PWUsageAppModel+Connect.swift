@@ -21,7 +21,15 @@ extension PWUsageAppModel {
     /// The Tesla login sheet. With accounts on, a single-use ticket first ties the sheet to the
     /// signed-in account (the sheet shares no cookies with the app); off, it is today's sign-in.
     func runTeslaLogin() async throws {
-        guard accountsSignIn, let accountsAPI else { return try await legacySignIn() }
+        // A successful homes read can restore the dashboard before the sign-in mode is known.
+        if accountsAPI != nil, authStatus == nil {
+            let generation = siteInstallGeneration
+            guard case .applied = await readGate(), generation == siteInstallGeneration,
+                  screenState == .signedIn, !isSigningOut, !Task.isCancelled
+            else { throw PWUsageAPIError.invalidResponse }
+        }
+        if allowsTeslaSignIn { return try await legacySignIn() }
+        guard accountsSignIn, let accountsAPI else { throw PWUsageAPIError.invalidResponse }
         let ticket = try await accountsAPI.connectTicket()
         try await authService.connectTesla(ticket: ticket)
     }
