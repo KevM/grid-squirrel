@@ -1049,6 +1049,7 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     let finishWrite!: (response: Response) => void;
     const read = new Promise<Response>(resolve => { finishRead = resolve; });
     const write = new Promise<Response>(resolve => { finishWrite = resolve; });
+    let rechecks = 0;
     let sentCharge: number | undefined;
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === 'PATCH') sentCharge = JSON.parse(String(init.body)).quickEditCarCharge.current;
@@ -1056,6 +1057,7 @@ describe('SmartShiftView revalidation via SiteStore', () => {
       if (url.endsWith('/trips')) return Response.json({ trips: [] });
       if (url.endsWith('/soc')) return write;
       if (url.endsWith('/forecast')) return read;
+      if (url.endsWith('/forecast?sync=0')) rechecks++;
       return new Response(null, { status: 503 });
     }));
     render(<SmartShiftView siteId="s1" initialModel={model} initialPresentation={buildSmartShiftPresentation(model)}
@@ -1067,6 +1069,7 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     const vehicle = settled.vehicles[0];
     const saved = { ...settled, vehicles: [{ ...vehicle, estimatedSoc: { ...vehicle.estimatedSoc, socPct: 55 } }] };
     await act(async () => finishWrite(Response.json({ jobs: [confirmed], forecast: saved })));
+    expect(rechecks).toBe(1);
     expect((screen.getByLabelText('Current charge percentage') as HTMLInputElement).value).toBe('55');
     expect(screen.getByText(/Trip estimates need an update/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Manage Jobs' }));
@@ -1075,6 +1078,47 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByRole('button', { name: 'Increase current charge by 5%' }));
     await waitFor(() => expect(sentCharge).toBe(60));
+  });
+
+  it.each([
+    ['Refresh Trips', false, false],
+    ['Dismiss', false, false],
+    ['Refresh Trips', true, false],
+    ['Dismiss', false, true],
+  ] as const)('rechecks after %s overlaps stale distances (pending %s, still stale %s)', async (action, pending, stale) => {
+    const car = makeCarJob('car-1', 'EV', true, 0);
+    const model = makeReadyModel([car], car.id);
+    const forecast = pendingForecast();
+    const settled = { ...forecast, syncPending: false, hasStaleTripEstimates: false };
+    const candidate = { vehicleJobId: car.id, vehicleName: car.name, estimatedSocPct: 55 };
+    const detectedCharge = { ...candidate, addedWallKwh: 14, chargeEndedAt: forecast.generatedAt, candidates: [candidate] };
+    let finishRead!: (response: Response) => void;
+    let finishWrite!: (response: Response) => void;
+    let finishCheck!: (response: Response) => void;
+    const read = new Promise<Response>(resolve => { finishRead = resolve; });
+    const write = new Promise<Response>(resolve => { finishWrite = resolve; });
+    const check = new Promise<Response>(resolve => { finishCheck = resolve; });
+    let rechecks = 0;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/trips')) return Response.json({ trips: [] });
+      if (url.endsWith('/forecast')) return read;
+      if (url.endsWith('/forecast?sync=0')) {
+        rechecks++;
+        return check;
+      }
+      return write;
+    }));
+    render(<SmartShiftView siteId="s1" initialModel={model} initialPresentation={buildSmartShiftPresentation(model)}
+      initialEvForecast={{ ...forecast, detectedCharge }} />);
+    fireEvent.click(screen.getByRole('button', { name: action }));
+    await act(async () => finishRead(Response.json({ forecast: { ...forecast, syncPending: pending, hasStaleTripEstimates: true } })));
+    await act(async () => finishWrite(Response.json({ forecast: settled })));
+    expect(screen.getByText(/Trip estimates need an update/)).toBeTruthy();
+    expect(rechecks).toBe(1);
+    await act(async () => finishCheck(Response.json({ forecast: { ...settled, hasStaleTripEstimates: stale } })));
+    expect(Boolean(screen.queryByText(/Trip estimates need an update/))).toBe(stale);
+    expect(rechecks).toBe(1);
   });
 
   it.each(['delayed', 'failed'])('preserves a confirmed charge across a %s pricing refresh', async outcome => {
