@@ -1089,6 +1089,8 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     ['Dismiss', false, false],
     ['Refresh Trips', true, false],
     ['Dismiss', false, true],
+    ['Dismiss', false, 'failed'],
+    ['Refresh Trips', false, 'failed'],
   ] as const)('rechecks after %s overlaps stale distances (pending %s, still stale %s)', async (action, pending, stale) => {
     const car = makeCarJob('car-1', 'EV', true, 0);
     const model = makeReadyModel([car], car.id);
@@ -1103,10 +1105,11 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     const write = new Promise<Response>(resolve => { finishWrite = resolve; });
     const check = new Promise<Response>(resolve => { finishCheck = resolve; });
     let rechecks = 0;
+    const retries: Array<(response: Response) => void> = [];
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/trips')) return Response.json({ trips: [] });
-      if (url.endsWith('/forecast')) return read;
+      if (url.endsWith('/forecast')) return rechecks ? new Promise<Response>(resolve => retries.push(resolve)) : read;
       if (url.endsWith('/forecast?sync=0')) {
         rechecks++;
         return check;
@@ -1120,6 +1123,24 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     await act(async () => finishWrite(Response.json({ forecast: settled })));
     expect(screen.getByText(/Trip estimates need an update/)).toBeTruthy();
     expect(rechecks).toBe(1);
+    if (stale === 'failed') {
+      await act(async () => finishCheck(new Response(null, { status: 503 })));
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      const checking = screen.getByRole('button', { name: 'Checking…' });
+      expect(checking.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(checking);
+      expect(retries).toHaveLength(1);
+      await act(async () => retries[0](Response.json({ forecast: { ...settled, hasStaleTripEstimates: true } })));
+      expect(screen.getByText(/still unavailable/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await act(async () => retries[1](new Response(null, { status: 503 })));
+      expect(screen.getByText(/Could not check for updates/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await act(async () => retries[2](Response.json({ forecast: settled })));
+      expect(screen.queryByText(/Trip estimates need an update/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Refresh Trips' })).toBeTruthy();
+      return;
+    }
     await act(async () => finishCheck(Response.json({ forecast: { ...settled, hasStaleTripEstimates: stale } })));
     expect(Boolean(screen.queryByText(/Trip estimates need an update/))).toBe(stale);
     expect(rechecks).toBe(1);
