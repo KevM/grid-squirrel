@@ -203,6 +203,35 @@ struct EvChargeNotificationSchedulerTests {
 }
 
 extension EvCalendarLocationTests {
+    @Test("Launch clears stale reminders before scheduling a replacement", arguments: [true, false])
+    func restorePendingReminder(marker: Bool) async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let scope = try #require(coordinator.solarScope)
+        let center = SpyNotificationCenter()
+        let suite = "pwusage.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let scheduler = EvChargeNotificationScheduler(center: center, userDefaults: defaults)
+        coordinator.evChargeNotificationScheduler = scheduler
+        center.pendingIDs = ["ev-charge-site-a-car-1", "ev-charge-site-b-car-1"]
+        if marker {
+            try coordinator.evPlanStore.markLocationPending(for: scope)
+        } else {
+            let stale = EvPlanFixtures.forecast(siteID: "site-a", hasStaleTripEstimates: true)
+            try coordinator.evPlanStore.save(EvPlanSnapshot(forecast: stale, trips: [], savedAt: Date()), for: scope)
+        }
+        coordinator.restoreLaunchCache(nil, sessionVerified: false)
+        #expect(coordinator.awaitingLocationForecast)
+        let fixture = EvChargeNotificationSchedulerTests().makeForecast()
+        let forecast = EvPlanFixtures.forecast(
+            siteID: "site-a", generatedAt: fixture.generatedAt, vehicles: fixture.vehicles)
+        _ = await scheduler.sync(
+            siteID: "site-a", forecast: forecast, now: EvPlanFixtures.date("2026-12-07T18:00:00Z"))
+        #expect(center.removedIDs.contains("ev-charge-site-a-car-1"))
+        #expect(center.pendingIDs.count == 2)
+        #expect(center.pendingIDs.contains("ev-charge-site-b-car-1"))
+    }
+
     @Test("A failed move clears only this home’s reminders, including additions in progress", arguments: [true, false])
     func clearOldReminder(hold: Bool) async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)

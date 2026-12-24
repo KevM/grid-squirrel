@@ -152,7 +152,12 @@ final class EvChargeNotificationScheduler {
     }
 
     func clearPendingNotifications(for siteID: String) async {
-        await enqueue { await self.removePending(for: siteID) }.value
+        await beginClearingPendingNotifications(for: siteID).value
+    }
+
+    /// Queue immediately so a launch refresh cannot schedule a replacement ahead of cleanup.
+    func beginClearingPendingNotifications(for siteID: String) -> Task<Void, Never> {
+        enqueue { await self.removePending(for: siteID) }
     }
 
     private func removePending(for siteID: String) async {
