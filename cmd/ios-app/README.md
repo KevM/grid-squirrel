@@ -239,13 +239,15 @@ not require charge data and explicitly confirms resetting the original reserve.
 
 The Duration menu offers automatic detection, quick timers and all 1–24 hour durations without resizing the sheet.
 Setup and active Battery Saver share the charge, history, reserve marker and primary button layout.
+Wide sheets place readings and controls side by side when text size permits.
 Setup marks the proposed reserve. While active, the marker uses the confirmed target and the
 original reserve remains visible even without charge data. The active reserve moves to the top. The toolbar info button
 opens monitoring and Live Activity details separately from the turn-off control. Turning off still requires confirmation.
 A high-usage hint compares live home power (at most five minutes old) with the quietest decile
 of completed five-minute readings from the last two hours of today. It requires at least three
 readings and a rise of 1 kW. It does not identify appliances or control the Powerwall.
-Setup uses Home’s battery charge sparkline when history and space permit. The charge reading time
+When history and space permit, the sheet draws the temporary reserve as a dashed blue line
+over charge history, scaled to include both. Home keeps its full 0–100% scale. The charge reading time
 appears after five minutes. While idle setup is visible and active, the sheet reads the member’s
 reserve from `GET /api/site/[id]/battery-hold/reserve` on entry, on pull-to-refresh and every 90 seconds.
 The last reading is marked stale after two minutes or a failed refresh and stays local to the sheet.

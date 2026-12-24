@@ -85,18 +85,27 @@ struct BatteryGaugeGeometryTests {
         #expect(gauge.nub.maxX <= size.width && gauge.nub.minX > gauge.body.maxX)
     }
 
-    @Test("Setup keeps the reserve marker visible across the full charge scale", arguments: [0, 49, 80, 100])
-    func setupMarker(_ target: Int) throws {
-        let size = CGSize(width: 68, height: 32)
-        let gauge = geometry(.setup, size: size, charge: 49, hold: target)
-        let line = try #require(gauge.holdLine)
-        let fill = try #require(gauge.fill)
-        #expect(BatteryGaugeStyle.setup.dashedHoldLine)
-        #expect(gauge.inner.contains(line))
-        #expect(line.height >= 8)
-        #expect(gauge.nub.maxX <= size.width)
-        #expect(abs(line.midX - (gauge.inner.minX + gauge.inner.width * CGFloat(target) / 100)) <= line.width / 2)
-        #expect(abs(fill.width / gauge.inner.width - 0.49) < 0.001)
+    @Test("The reserve stays aligned with flat charge history", arguments: [0, 20, 30, 49, 80, 100])
+    func matchingReserve(_ target: Int) throws {
+        let charge = Double(target) / 100
+        let plot = BatteryChargePlot(values: [charge, charge], reserve: target)
+        let level = try #require(plot.reserve)
+        #expect((0 ... 1).contains(level))
+        #expect(plot.values == [level, level])
+    }
+
+    @Test("Reserve choices straddle the current charge without changing Home")
+    func reserveChoices() throws {
+        let history = [0.87, 0.92]
+        let lower = BatteryChargePlot(values: history, reserve: 80)
+        let upper = BatteryChargePlot(values: history, reserve: 100)
+        let level = try #require(lower.reserve)
+        #expect(lower.values[1] - level > 0.5)
+        #expect(upper.reserve == 1)
+        #expect(upper.values[1] < 0.7)
+        let home = BatteryChargePlot(values: history, reserve: nil)
+        #expect(home.values == history)
+        #expect(home.reserve == nil)
     }
 
     @Test("The pwusage glyph ships as a template image")

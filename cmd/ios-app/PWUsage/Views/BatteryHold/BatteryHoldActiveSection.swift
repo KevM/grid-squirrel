@@ -2,6 +2,7 @@ import PWUsageCore
 import SwiftUI
 
 struct BatteryHoldActiveSection: View {
+    let showsDivider: Bool
     let hold: BatteryHold
     let timeZone: String
     let now: Date
@@ -15,7 +16,7 @@ struct BatteryHoldActiveSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Divider()
+            if showsDivider { Divider() }
             if let monitoring = hold.monitoring {
                 VStack(alignment: .leading, spacing: 4) {
                     if let load = BatteryHoldPresentation.loadSummary(monitoring, at: now) {

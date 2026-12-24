@@ -75,13 +75,13 @@ struct BatteryHoldReserveSummary: View {
     let now: Date
 
     private func chargeHeader(_ charge: BatteryHoldCharge) -> some View {
-        let reading = BatteryChargeReading(charge: charge.percent, powerWatts: 0, reserve: target)
+        let reading = BatteryChargeReading(charge: charge.percent, powerWatts: 0)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
                 reading.layoutPriority(1)
                 if let chargeHistory {
                     Spacer(minLength: 8)
-                    BatteryChargeSparkline(values: chargeHistory.values)
+                    BatteryChargeSparkline(values: chargeHistory.values, reserve: target)
                 }
             }
             reading
@@ -126,11 +126,11 @@ struct BatteryHoldReserveSummary: View {
             if let target {
                 HStack(spacing: 8) {
                     Path { path in
-                        path.move(to: CGPoint(x: 2, y: 0))
-                        path.addLine(to: CGPoint(x: 2, y: 18))
+                        path.move(to: CGPoint(x: 0, y: 2))
+                        path.addLine(to: CGPoint(x: 18, y: 2))
                     }
                     .stroke(style: StrokeStyle(lineWidth: 2.5, dash: [3, 2.5]))
-                    .frame(width: 4, height: 18)
+                    .frame(width: 18, height: 4)
                     .accessibilityHidden(true)
                     reading("Temporary reserve", value: "\(target)%")
                 }
