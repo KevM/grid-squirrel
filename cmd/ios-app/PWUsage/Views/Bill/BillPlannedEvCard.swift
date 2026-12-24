@@ -5,44 +5,76 @@ import SwiftUI
 /// never added on top of the historical baseline bill projection).
 struct BillPlannedEvCard: View {
     let summary: EvCalendarBillSummary
+    var vehicles: [EvVehicleChargePlan] = []
+    var onOpenSmartShift: ((String) -> Void)?
+
+    var plannedVehicles: [EvVehicleChargePlan] {
+        vehicles.filter { !$0.sessions.isEmpty }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Label("Planned EV Charging", systemImage: "ev.charger")
-                    .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 8)
-                Text(DashboardPresentation.currency(summary.totalEstimatedCost, code: summary.currencyCode))
-                    .font(.subheadline.weight(.semibold))
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Next 10 days. Your bill estimate already accounts for your usual charging.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                smartShiftLink
+                    .font(.caption.weight(.medium))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        title
+                        Spacer(minLength: 8)
+                        cost
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        title
+                            .labelStyle(.titleOnly)
+                        cost
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                Text("\(summary.totalPlannedWallKwh.formatted(.number.precision(.fractionLength(0)))) kWh")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            Text(
-                "\(summary.totalPlannedWallKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kWh "
-                    + "over the next 10 days (\(impactSummary))"
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .monospacedDigit()
-            Text("Shown separately from your baseline bill total so routine home charging is not counted twice.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .foregroundStyle(Color.primary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .contentShape(Rectangle())
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(SectionTheme.secondaryGroupedBackground, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    var impactSummary: String {
-        let cushion = summary.totalExportCushionKwh
-        let grid = summary.totalGridKwh
-        if cushion > 0, grid > 0 {
-            let cushionText = cushion.formatted(.number.precision(.fractionLength(0 ... 1)))
-            let gridText = grid.formatted(.number.precision(.fractionLength(0 ... 1)))
-            return "\(cushionText) kWh export cushion · \(gridText) kWh from grid"
+    @ViewBuilder
+    private var smartShiftLink: some View {
+        let plans = plannedVehicles
+        if let onOpenSmartShift, let first = plans.first {
+            if plans.count == 1 {
+                Button("View in Smart Shift") { onOpenSmartShift(first.vehicleJobId) }
+            } else {
+                Menu("View in Smart Shift") {
+                    ForEach(plans) { plan in
+                        Button(plan.vehicleName) { onOpenSmartShift(plan.vehicleJobId) }
+                    }
+                }
+            }
         }
-        if cushion > 0 {
-            return "covered by your export cushion"
-        }
-        return "priced at grid rates"
+    }
+
+    private var title: some View {
+        Label("Planned EV Charging", systemImage: "ev.charger")
+    }
+
+    private var cost: some View {
+        Text(DashboardPresentation.currency(summary.totalEstimatedCost, code: summary.currencyCode))
+            .monospacedDigit()
     }
 }

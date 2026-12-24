@@ -16,7 +16,7 @@ struct SavingsPresentationTests {
         )
         #expect(
             SavingsPresentation.cycleHeadline(positive, currency: "USD", locale: Self.usLocale)
-                == "Your system saved about $142 this cycle"
+                == "System saved about $142 this cycle"
         )
 
         let negative = SavingsFigures(
@@ -26,7 +26,7 @@ struct SavingsPresentationTests {
         )
         #expect(
             SavingsPresentation.cycleHeadline(negative, currency: "USD", locale: Self.usLocale)
-                == "Your system cost about $14 this cycle"
+                == "System cost about $14 this cycle"
         )
     }
 
@@ -38,6 +38,10 @@ struct SavingsPresentationTests {
             daysInPeriod: 14
         )
         #expect(
+            SavingsPresentation.billBreakdownLine(figures, currency: "USD", locale: Self.usLocale)
+                == "Solar $96 · Powerwall + rate plan $46"
+        )
+        #expect(
             SavingsPresentation.breakdownLine(figures, currency: "USD", locale: Self.usLocale)
                 == "Solar about $96 · Powerwall and your rate plan about $46"
         )
@@ -46,6 +50,10 @@ struct SavingsPresentationTests {
             costs: ScenarioCosts(recorded: 140, batteryFixed: 100, solarAlone: 100, noSolar: 200),
             daysWithData: 14,
             daysInPeriod: 14
+        )
+        #expect(
+            SavingsPresentation.billBreakdownLine(negativeRatePlan, currency: "USD", locale: Self.usLocale)
+                == "Solar $100 · Powerwall + rate plan -$40"
         )
         #expect(
             SavingsPresentation.breakdownLine(negativeRatePlan, currency: "USD", locale: Self.usLocale)
