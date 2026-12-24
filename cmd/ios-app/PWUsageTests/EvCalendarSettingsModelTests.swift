@@ -10,7 +10,7 @@ struct EvCalendarSettingsModelTests {
         var refreshes = 0
         var syncs = 0
         var isCurrent = true
-        var applied: [EvCalendarForecast] = []
+        var applied: [EvTripMutationResponse] = []
     }
 
     private let api = EvCalendarSettingsAPIStub()
@@ -25,7 +25,7 @@ struct EvCalendarSettingsModelTests {
                 counters.syncs += 1
                 return true
             },
-            applyForecast: { counters.applied.append($0) }
+            applyPlaceResult: { counters.applied.append($0) }
         )
     }
 
@@ -232,10 +232,10 @@ struct EvCalendarSettingsModelTests {
         let model = await loadedModel(with: [])
         #expect(await model.addIgnoredPlace("   ") == false)
         #expect(await model.addIgnoredPlace("  Office ") == true)
-        #expect(api.calls.last == .addPlace("Office"))
         #expect(model.ignoredLocations.map(\.label) == ["Office"])
         #expect(counters.applied.count == 1)
-        await model.removeIgnoredPlace(1)
+        for _ in 0 ..< 2 { await model.removeIgnoredPlace(1) }
+        #expect(api.calls.suffix(2) == [.addPlace("Office"), .removePlace(1)])
         #expect(model.ignoredLocations.isEmpty)
         #expect(counters.applied.count == 2)
     }
@@ -311,7 +311,7 @@ struct EvCalendarSettingsModelTests {
                 return false
             },
             isCurrent: { counters.isCurrent },
-            applyForecast: { _ in })
+            applyPlaceResult: { _ in })
         await model.syncNow()
         #expect(model.errorMessage != nil)
         #expect(!model.isSyncing)
@@ -367,7 +367,6 @@ struct EvCalendarSettingsModelTests {
         #expect(model.ignoredLocations == api.ignored)
         #expect(model.subscriptions == api.subscriptions)
     }
-
     @Test("An ignored place removal waits for the preceding addition to publish")
     func orderedPlaceChanges() async throws {
         let model = await loadedModel(with: [])
