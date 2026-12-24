@@ -94,13 +94,14 @@ extension DashboardCoordinator {
     // A committed location needs a complete sync even when its sheet disappears.
     // Subsequent edits wait, then request a fresh forecast using their own settings.
     private func syncSavedLocation(siteID: String, generation: Int) async {
+        // Record the committed move before another sync or a home switch can intervene.
+        invalidateLocationPlan()
+        let cleanup = evChargeNotificationScheduler?.beginClearingPendingNotifications(for: siteID)
         while let pending = locationCalendarSync { await pending.value }
         guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
         let sync = Task {
             defer { if generation == siteGeneration { locationCalendarSync = nil } }
-            guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
-            invalidateLocationPlan()
-            await evChargeNotificationScheduler?.clearPendingNotifications(for: siteID)
+            await cleanup?.value
             guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
             _ = await syncLinkedCalendars(afterLocationSave: true)
             if isCurrentEvSession(siteID: siteID, generation: generation), case .waiting = evForecastState {

@@ -245,6 +245,37 @@ extension EvCalendarLocationTests {
         #expect(coordinator.evCalendarForecast == nil)
     }
 
+    @Test("A queued location sync invalidates reminders before another switch")
+    func queuedLocationCleanup() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        await harness.setupAPI.pauseLocationSave()
+        let coordinator = makeCoordinator(harness)
+        let scope = try #require(coordinator.solarScope)
+        let center = SpyNotificationCenter()
+        let suite = "pwusage.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        coordinator.evChargeNotificationScheduler = EvChargeNotificationScheduler(
+            center: center, userDefaults: defaults)
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventuallyAsync { await harness.setupAPI.count("saveLocation") == 1 }
+        coordinator.selectSite("site-b")
+        coordinator.selectSite("site-a")
+        center.pendingIDs = ["ev-charge-site-a-car-1", "ev-charge-site-b-car-1"]
+        let gate = WriteGate()
+        coordinator.locationCalendarSync = Task { await gate.pass() }
+        defer { Task { await gate.open() } }
+        await harness.setupAPI.resumeLocationSave()
+        try await eventually { coordinator.awaitingLocationForecast }
+        coordinator.selectSite("site-b")
+        await gate.open()
+        #expect(await save.value == .cancelled)
+        #expect(coordinator.evPlanStore.needsLocationForecast(for: scope))
+        try await eventually { center.pendingIDs == ["ev-charge-site-b-car-1"] }
+        #expect(api.forcedSyncCount == 0)
+    }
+
     @Test("Launch clears stale reminders before scheduling a replacement", arguments: [true, false])
     func restorePendingReminder(marker: Bool) async throws {
         let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
