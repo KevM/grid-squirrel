@@ -160,6 +160,10 @@ export function SmartShiftView({
     const requestSeqRef = useRef(0);
     // Monotonic guard so a background syncPending refetch never overwrites a newer user update.
     const evForecastVersionRef = useRef(0);
+    // Each rendered card captures its generation. A retry can restore fresh distances
+    // before a write from a previous card returns, so the stale flag alone is insufficient.
+    const retryGenerationRef = useRef(0);
+    const [retryGeneration, setRetryGeneration] = useState(0);
     // An action can finish in the same render batch as the read that invalidated distances.
     const staleDistances = useRef(Boolean(initialEvForecast?.hasStaleTripEstimates));
     useEffect(() => {
@@ -456,13 +460,17 @@ export function SmartShiftView({
                     siteId={siteId}
                     selectedJobId={activeJob.id}
                     forecast={evForecast}
-                    onRetry={() => refreshEvForecast(true)}
+                    onRetry={() => {
+                        retryGenerationRef.current += 1;
+                        setRetryGeneration(retryGenerationRef.current);
+                        return refreshEvForecast(true);
+                    }}
                     onConfirmingCharge={setConfirmingCharge}
                     onForecastUpdated={(next, jobs, confirmedJobId) => {
                         evForecastVersionRef.current += 1;
                         // The mutation may predate a home move or be the sync that fixed it.
                         // Verify distances independently of the pricing request.
-                        const recheck = staleDistances.current;
+                        const recheck = staleDistances.current || retryGeneration !== retryGenerationRef.current;
                         if (recheck) {
                             if (confirmedJobId) {
                                 // Use the saved job charge until the new forecast arrives.

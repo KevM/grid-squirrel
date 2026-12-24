@@ -1089,6 +1089,8 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     ['Dismiss', false, false],
     ['Refresh Trips', true, false],
     ['Dismiss', false, true],
+    ['Dismiss', false, 'late'],
+    ['Refresh Trips', false, 'late'],
     ['Dismiss', false, 'failed'],
     ['Refresh Trips', false, 'failed'],
   ] as const)('rechecks after %s overlaps stale distances (pending %s, still stale %s)', async (action, pending, stale) => {
@@ -1105,11 +1107,12 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     const write = new Promise<Response>(resolve => { finishWrite = resolve; });
     const check = new Promise<Response>(resolve => { finishCheck = resolve; });
     let rechecks = 0;
+    let firstRead = true;
     const retries: Array<(response: Response) => void> = [];
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/trips')) return Response.json({ trips: [] });
-      if (url.endsWith('/forecast')) return rechecks ? new Promise<Response>(resolve => retries.push(resolve)) : read;
+      if (url.endsWith('/forecast')) return rechecks || stale === 'late' && !firstRead ? new Promise<Response>(resolve => retries.push(resolve)) : read;
       if (url.endsWith('/forecast?sync=0')) {
         rechecks++;
         return check;
@@ -1120,6 +1123,17 @@ describe('SmartShiftView revalidation via SiteStore', () => {
       initialEvForecast={{ ...forecast, detectedCharge }} />);
     fireEvent.click(screen.getByRole('button', { name: action }));
     await act(async () => finishRead(Response.json({ forecast: { ...forecast, syncPending: pending, hasStaleTripEstimates: true } })));
+    if (stale === 'late') {
+      firstRead = false;
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await act(async () => retries[0](Response.json({ forecast: settled })));
+      expect(screen.queryByText(/Trip estimates need an update/)).toBeNull();
+      await act(async () => finishWrite(Response.json({ forecast: { ...settled, detectedCharge } })));
+      expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+      expect(rechecks).toBe(1);
+      await act(async () => finishCheck(Response.json({ forecast: settled })));
+      return;
+    }
     await act(async () => finishWrite(Response.json({ forecast: settled })));
     expect(screen.getByText(/Trip estimates need an update/)).toBeTruthy();
     expect(rechecks).toBe(1);
