@@ -63,7 +63,7 @@ final class EvCalendarSettingsModel {
     private let api: (any EvCalendarSettingsAPI)?
     private let refreshForecast: @MainActor () async -> Void
     private let syncForecast: @MainActor (Bool) async -> Bool
-    private let applyForecast: @MainActor (EvCalendarForecast) async -> Void
+    private let applyPlaceResult: @MainActor (EvTripMutationResponse) async -> Void
     private let tripProgress: @MainActor (Bool) -> Void
     private var pendingSaves = 0
     private var savedSinceLastRefresh = false
@@ -78,7 +78,7 @@ final class EvCalendarSettingsModel {
         syncForecast: @escaping @MainActor (Bool) async -> Bool,
         isCurrent: @escaping @MainActor () -> Bool = { true },
         tripProgress: @escaping @MainActor (Bool) -> Void = { _ in },
-        applyForecast: @escaping @MainActor (EvCalendarForecast) async -> Void
+        applyPlaceResult: @escaping @MainActor (EvTripMutationResponse) async -> Void
     ) {
         self.siteID = siteID
         self.isCurrent = isCurrent
@@ -86,7 +86,7 @@ final class EvCalendarSettingsModel {
         self.refreshForecast = refreshForecast
         self.syncForecast = syncForecast
         self.tripProgress = tripProgress
-        self.applyForecast = applyForecast
+        self.applyPlaceResult = applyPlaceResult
     }
 
     func load() async {
@@ -303,7 +303,7 @@ final class EvCalendarSettingsModel {
     }
 
     private func deleteIgnoredPlace(_ id: Int) async {
-        guard isCurrent(), let api else { return }
+        guard isCurrent(), let api, ignoredLocations.contains(where: { $0.id == id }) else { return }
         do {
             let result = try await api.removeEvIgnoredLocation(siteID: siteID, ignoredID: id)
             guard isCurrent() else { return }
@@ -320,7 +320,7 @@ final class EvCalendarSettingsModel {
             placeRevision += 1
             ignoredLocations = list
         }
-        if let forecast = result.forecast { await applyForecast(forecast) }
+        await applyPlaceResult(result)
     }
 
     private static func message(_ error: Error, fallback: String) -> String {

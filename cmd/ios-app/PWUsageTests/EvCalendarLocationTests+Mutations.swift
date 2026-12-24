@@ -4,6 +4,27 @@ import PWUsageCore
 import Testing
 
 extension EvCalendarLocationTests {
+    @Test("Ignoring a place saves the returned trips with the forecast and supersedes an older read")
+    func ignoredPlaceSnapshot() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let scope = try #require(coordinator.solarScope)
+        api.trips = [EvPlanFixtures.trip("before")]
+        await coordinator.applyEvCalendarForecast(api.forecast)
+        await coordinator.refreshEvTripsIfNeeded(force: true)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips.count == 1)
+        api.holdTrips = true
+        let pending = Task { await coordinator.refreshEvTripsIfNeeded(force: true) }
+        defer { api.releaseTrips() }
+        try await eventually { api.tripsArePending }
+        let screen = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
+        let model = screen.makeModel(generation: coordinator.siteGeneration)
+        #expect(await model.addIgnoredPlace("Office"))
+        api.releaseTrips()
+        await pending.value
+        #expect(coordinator.evTrips.isEmpty)
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips.isEmpty == true)
+    }
+
     @Test("A dismissal sent before moving cannot replace the new plan or its saved copy")
     func delayedDismissal() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
