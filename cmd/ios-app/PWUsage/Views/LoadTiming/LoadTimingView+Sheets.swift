@@ -168,7 +168,8 @@ final class EvTripsPresentation: Identifiable {
                     guard coordinator.isCurrentEvSession(siteID: siteID, generation: generation) else { return }
                     if let forecast = result.forecast {
                         await coordinator.applyMutationForecast(
-                            forecast, generation: generation, revision: revision, trips: result.trips)
+                            forecast, generation: generation, revision: revision,
+                            trips: result.trips, preserveMapStops: true)
                     } else {
                         await coordinator.refreshAfterCalendarEdit()
                     }

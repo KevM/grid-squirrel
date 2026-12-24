@@ -259,6 +259,11 @@ final class EvTripsModel: Identifiable {
                 dropQueue()
                 setTripsKeepingPending(serverTrips)
                 await reload()
+                // The failed write may have committed. Never publish an earlier
+                // forecast alongside the recovered list. Ask for a fresh pair.
+                if latestResult != nil {
+                    latestResult = EvTripMutationResponse(trips: serverTrips, forecast: nil)
+                }
             }
         }
         if let latestResult, isCurrent() { onChanged(latestResult) }

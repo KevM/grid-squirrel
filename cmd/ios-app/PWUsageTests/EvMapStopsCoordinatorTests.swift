@@ -32,6 +32,31 @@ struct EvMapStopsCoordinatorTests {
         return (coordinator, api)
     }
 
+    @Test("The Trips editor keeps pins for a subset and while added stops refresh")
+    func editorMapContinuity() async throws {
+        let (coordinator, api) = await makeReady()
+        await coordinator.refreshEvMapStopsIfNeeded(force: false)
+        let model = EvTripsPresentation(coordinator: coordinator, siteID: "site-1", jobID: "car-1", api: api).model
+        await model.reload()
+        api.trips = [EvPlanFixtures.trip("b")]
+        model.ignorePlace(model.trips[0])
+        await model.waitUntilIdle()
+        try await eventually { coordinator.evTrips.map(\.stableKey) == ["b:car-1"] }
+        #expect(coordinator.evMapStops != nil)
+        #expect(api.mapStopsFetchCount == 1)
+        api.holdMapStops = true
+        defer { api.releaseMapStops() }
+        api.trips.append(EvPlanFixtures.trip("c"))
+        api.mapStops = EvTransientMapStopsResponse(home: Self.home, stops: [Self.stop("b"), Self.stop("c")])
+        model.ignorePlace(model.trips[0])
+        await model.waitUntilIdle()
+        try await eventually { api.mapStopsArePending }
+        #expect(coordinator.evMapStops?.stops.map(\.id) == ["a:car-1", "b:car-1"])
+        api.holdMapStops = false
+        api.releaseMapStops()
+        try await eventually { coordinator.evMapStops?.stops.map(\.id) == ["b:car-1", "c:car-1"] }
+    }
+
     @Test("Stops are fetched into memory, with home and the time they arrived")
     func fetches() async {
         let (coordinator, api) = await makeReady()

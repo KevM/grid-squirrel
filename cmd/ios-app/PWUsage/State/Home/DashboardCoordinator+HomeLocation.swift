@@ -162,7 +162,8 @@ extension DashboardCoordinator {
     /// The server can commit a change before or after the move's forecast read.
     /// Once the location changes, only a new read can account for both writes.
     func applyMutationForecast(
-        _ forecast: EvCalendarForecast, generation: Int, revision: Int, trips: [EvTripForecast]? = nil
+        _ forecast: EvCalendarForecast, generation: Int, revision: Int,
+        trips: [EvTripForecast]? = nil, preserveMapStops: Bool = false
     ) async {
         guard isCurrentEvSession(siteID: forecast.siteId, generation: generation) else { return }
         guard await waitForLocationSync(), generation == siteGeneration else { return }
@@ -176,7 +177,7 @@ extension DashboardCoordinator {
             if let trips, forecast.hasCalendars, forecast.hasStaleTripEstimates != true {
                 evTripsRequest.reset()
                 evTripsRequest.requestedFor = forecast.generatedAt
-                dropEvMapStops()
+                if !preserveMapStops { dropEvMapStops() }
                 evTrips = trips.map(EvSavedTrip.init)
                 evTripsLoadedFor = forecast.generatedAt
             }
