@@ -160,9 +160,14 @@ export function SmartShiftView({
     const requestSeqRef = useRef(0);
     // Monotonic guard so a background syncPending refetch never overwrites a newer user update.
     const evForecastVersionRef = useRef(0);
+    // Each rendered card captures its generation. A retry can restore fresh distances
+    // before a write from a previous card returns, so the stale flag alone is insufficient.
+    const retryGenerationRef = useRef(0);
+    const [retryGeneration, setRetryGeneration] = useState(0);
     // An action can finish in the same render batch as the read that invalidated distances.
     const staleDistances = useRef(Boolean(initialEvForecast?.hasStaleTripEstimates));
     useEffect(() => {
+        evForecastVersionRef.current += 1;
         staleDistances.current = Boolean(initialEvForecast?.hasStaleTripEstimates);
     }, [initialEvForecast, initialModel, initialPresentation]);
     // Read by async server updates, which must not act on the selection their closure captured.
@@ -202,17 +207,20 @@ export function SmartShiftView({
         onModel: applyServerUpdate,
     });
 
-    const refreshEvForecast = async () => {
-        if (evForecast === null && initialEvForecast === null) return;
+    const refreshEvForecast = async (syncIfStale = false): Promise<'idle' | 'failed' | 'stale'> => {
+        if (evForecast === null && initialEvForecast === null) return 'failed';
         const version = ++evForecastVersionRef.current;
-        const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/forecast?sync=0`, {
-            cache: 'no-store',
-        }).catch(() => null);
-        if (res && res.ok && evForecastVersionRef.current === version) {
-            const data = (await res.json()) as { forecast: EvCalendarForecastDTO };
-            if (evForecastVersionRef.current !== version || !data.forecast) return;
-            staleDistances.current = Boolean(data.forecast?.hasStaleTripEstimates);
-            setEvForecast(data.forecast);
+        const path = `/api/site/${encodeURIComponent(siteId)}/ev-calendar/forecast`;
+        try {
+            const res = await fetch(syncIfStale ? path : `${path}?sync=0`, { cache: 'no-store' });
+            if (!res.ok || evForecastVersionRef.current !== version) return 'failed';
+            const { forecast } = (await res.json()) as { forecast: EvCalendarForecastDTO };
+            if (evForecastVersionRef.current !== version || forecast?.siteId !== siteId) return 'failed';
+            staleDistances.current = Boolean(forecast.hasStaleTripEstimates);
+            setEvForecast(forecast);
+            return staleDistances.current ? 'stale' : 'idle';
+        } catch {
+            return 'failed';
         }
     };
 
@@ -452,12 +460,17 @@ export function SmartShiftView({
                     siteId={siteId}
                     selectedJobId={activeJob.id}
                     forecast={evForecast}
+                    onRetry={() => {
+                        retryGenerationRef.current += 1;
+                        setRetryGeneration(retryGenerationRef.current);
+                        return refreshEvForecast(true);
+                    }}
                     onConfirmingCharge={setConfirmingCharge}
                     onForecastUpdated={(next, jobs, confirmedJobId) => {
                         evForecastVersionRef.current += 1;
                         // The mutation may predate a home move or be the sync that fixed it.
                         // Verify distances independently of the pricing request.
-                        const recheck = staleDistances.current;
+                        const recheck = staleDistances.current || retryGeneration !== retryGenerationRef.current;
                         if (recheck) {
                             if (confirmedJobId) {
                                 // Use the saved job charge until the new forecast arrives.

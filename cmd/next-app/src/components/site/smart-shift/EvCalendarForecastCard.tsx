@@ -26,22 +26,44 @@ interface EvCalendarForecastCardProps {
     updatingCar?: boolean;
     onEditEfficiency: () => void;
     forecast: EvCalendarForecastDTO;
+    onRetry?: () => Promise<'idle' | 'failed' | 'stale'>;
     onConfirmingCharge?: (pending: boolean) => void;
     onForecastUpdated: (next: EvCalendarForecastDTO, jobs?: SiteLoadProfile[], confirmedJobId?: string) => void;
 }
 
 export function EvCalendarForecastCard(props: EvCalendarForecastCardProps) {
     if (props.forecast.hasStaleTripEstimates) {
-        return (
-            <SectionCard>
-                <p role="status">Trip estimates need an update. Charging plans will return after the calendars sync.</p>
-                <Link tabIndex={0} href={siteSettingsHref(props.siteId, 'ev-calendars')} className="text-sm underline">
-                    EV Calendars
-                </Link>
-            </SectionCard>
-        );
+        return <StaleForecast siteId={props.siteId} onRetry={props.onRetry} />;
     }
     return <CurrentEvCalendarForecastCard {...props} />;
+}
+
+function StaleForecast({ siteId, onRetry }: Pick<EvCalendarForecastCardProps, 'siteId' | 'onRetry'>) {
+    const [status, setStatus] = useState<'idle' | 'checking' | 'failed' | 'stale'>('idle');
+    const retry = async () => {
+        if (!onRetry || status === 'checking') return;
+        setStatus('checking');
+        setStatus(await onRetry());
+    };
+    return (
+        <SectionCard>
+            <p role="status">
+                Trip estimates need an update. Charging plans will return after the calendars sync.
+                {status === 'stale' && ' Updated estimates are still unavailable. Try again later.'}
+                {status === 'failed' && ' Could not check for updates. Please retry.'}
+            </p>
+            <div className="mt-2 flex items-center gap-3">
+                {onRetry && (
+                    <Button type="button" size="sm" variant="outline" disabled={status === 'checking'} onClick={retry}>
+                        {status === 'checking' ? 'Checking…' : 'Retry'}
+                    </Button>
+                )}
+                <Link tabIndex={0} href={siteSettingsHref(siteId, 'ev-calendars')} className="text-sm underline">
+                    EV Calendars
+                </Link>
+            </div>
+        </SectionCard>
+    );
 }
 
 function CurrentEvCalendarForecastCard({
