@@ -299,12 +299,21 @@ final class EvTripsModel: Identifiable {
                 guard await recoverEditor(from: error) else { return }
                 // The failed write may have committed. Never publish an earlier
                 // forecast alongside the recovered list. Ask for a fresh pair.
-                if latestResult != nil {
+                if latestResult != nil || Self.mayHaveCommitted(error) {
                     latestResult = EvTripMutationResponse(trips: serverTrips, forecast: nil)
                 }
             }
         }
         if let latestResult, isCurrent() { onChanged(latestResult) }
+    }
+
+    private static func mayHaveCommitted(_ error: any Error) -> Bool {
+        switch error {
+        case PWUsageAPIError.requestRejected, PWUsageAPIError.signInRequired, PWUsageAPIError.updateRequired:
+            false
+        default:
+            true
+        }
     }
 
     private func dropQueue() {

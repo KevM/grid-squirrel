@@ -26,6 +26,34 @@ extension EvCalendarLocationTests {
         #expect(saved.trips.map(\.stableKey) == ["remaining:car-1"])
     }
 
+    @Test("A single lost reply refreshes the editor, dashboard and saved plan without resending")
+    func singleLostTripEdit() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let scope = try #require(coordinator.solarScope)
+        api.trips = [EvPlanFixtures.trip("before")]
+        await coordinator.applyEvCalendarForecast(api.forecast)
+        await coordinator.refreshEvTripsIfNeeded(force: true)
+        let editor = TripsAPIStub()
+        editor.trips = api.trips
+        let model = EvTripsPresentation(coordinator: coordinator, siteID: "site-a", jobID: "car-1", api: editor).model
+        await model.reload()
+        editor.holdMutations = true
+        defer { editor.releaseMutations() }
+        model.ignorePlace(try #require(model.trips.first))
+        try await eventually { editor.heldCount == 1 }
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", generatedAt: "2026-12-10T05:00:00Z")
+        api.trips = [EvPlanFixtures.trip("after")]
+        editor.trips = api.trips
+        editor.mutationFailure = URLError(.networkConnectionLost)
+        editor.releaseMutations()
+        await model.waitUntilIdle()
+        try await eventually { coordinator.loadedEvForecast == self.api.forecast }
+        #expect(editor.calls.count == 1)
+        #expect(model.trips.map(\.stableKey) == ["after:car-1"])
+        #expect(coordinator.evTrips.map(\.stableKey) == ["after:car-1"])
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips.map(\.stableKey) == ["after:car-1"])
+    }
+
     @Test("The Trips editor saves matching trips even when a later read fails")
     func tripsEditorSnapshot() async throws {
         let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
