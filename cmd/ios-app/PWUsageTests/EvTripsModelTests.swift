@@ -38,7 +38,7 @@ struct EvTripsModelTests {
         api.home = Self.home
         let model = EvTripsModel(
             api: api, siteID: "site-1", jobID: jobID,
-            isCurrent: { session.isCurrent }, onChanged: { session.record($0) })
+            isCurrent: { session.isCurrent }, onChanged: { session.record($0.forecast) })
         await model.reload()
         return model
     }
@@ -236,10 +236,40 @@ struct EvTripsModelTests {
         #expect(api.calls.count == 2)
     }
 
-    @Test("A failure shows its message and loads the trips again")
+    @Test("A lost second response invalidates the first mutation forecast")
+    func lostSecondResponse() async throws {
+        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2)])
+        api.holdMutations = true
+        model.toggleExcluded(model.trips[0])
+        model.toggleExcluded(model.trips[1])
+        try await eventually { api.heldCount == 1 }
+        api.releaseMutations()
+        try await eventually { api.heldCount == 1 && api.calls.count == 2 }
+        api.trips[1] = api.trips[1].with(excluded: true)
+        api.mutationFailure = URLError(.networkConnectionLost)
+        api.releaseMutations()
+        await model.waitUntilIdle()
+        #expect(model.trips.map(\.excluded) == [true, true])
+        #expect(session.changes.count == 1)
+        #expect(session.changes.last == .some(nil))
+    }
+
+    @Test("A lost first response requests a fresh plan even if editor recovery fails", arguments: [true, false])
+    func lostFirstResponse(reloadFails: Bool) async {
+        let model = await make([Self.trip("a", id: 1)])
+        api.mutationFailure = URLError(.networkConnectionLost)
+        if reloadFails { api.fetchFailure = URLError(.timedOut) }
+        model.toggleExcluded(model.trips[0])
+        await model.waitUntilIdle()
+        #expect(session.changes.count == 1)
+        #expect(session.changes.last == .some(nil))
+        #expect(api.calls.count == 1)
+    }
+
+    @Test("A rejected change shows its message and loads the trips again")
     func failureReloads() async {
         let model = await make([Self.trip("a", id: 1)])
-        api.mutationFailure = PWUsageAPIError.invalidResponse
+        api.mutationFailure = PWUsageAPIError.requestRejected(statusCode: 400, message: nil)
         model.toggleExcluded(model.trips[0])
         #expect(model.trips[0].excluded)
         await model.waitUntilIdle()

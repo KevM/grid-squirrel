@@ -48,9 +48,15 @@ final class EvTripsModel: Identifiable {
     @ObservationIgnored private let siteID: String
     @ObservationIgnored let jobID: String?
     /// False once the sign-in or home this screen opened for has changed: nothing is then written or reported.
-    @ObservationIgnored let isCurrent: @MainActor () -> Bool
+    @ObservationIgnored private let sessionIsCurrent: @MainActor () -> Bool
+    @ObservationIgnored private let locationChanged: @MainActor () -> Bool
+    private var receivedStaleEstimates = false
+    var distancesInvalidated: Bool { receivedStaleEstimates || locationChanged() }
+
+    func isCurrent() -> Bool { sessionIsCurrent() && !distancesInvalidated }
+
     /// Told, after a batch of changes was sent, so the page behind can fetch its forecast, trips and stops.
-    @ObservationIgnored private let onChanged: @MainActor (EvCalendarForecast?) -> Void
+    @ObservationIgnored private let onChanged: @MainActor (EvTripMutationResponse) -> Void
     /// What the server last answered with, before this screen's waiting changes were laid over it, so a change it
     /// rejected can be taken back even when the reload that follows fails too.
     @ObservationIgnored private var serverTrips: [EvTripForecast] = []
@@ -61,7 +67,8 @@ final class EvTripsModel: Identifiable {
     init(
         api: (any EvCalendarAPI)?, siteID: String, jobID: String?,
         isCurrent: @escaping @MainActor () -> Bool,
-        onChanged: @escaping @MainActor (EvCalendarForecast?) -> Void
+        locationChanged: @escaping @MainActor () -> Bool = { false },
+        onChanged: @escaping @MainActor (EvTripMutationResponse) -> Void
     ) {
         self.api = api
         self.siteID = siteID
@@ -69,7 +76,8 @@ final class EvTripsModel: Identifiable {
         // Restoring access need not advance the generation. A model opened offline
         // must stay inactive so the cover starts a fresh load on verification.
         let verifiedAtOpen = isCurrent()
-        self.isCurrent = { verifiedAtOpen && isCurrent() }
+        sessionIsCurrent = { verifiedAtOpen && isCurrent() }
+        self.locationChanged = locationChanged
         self.onChanged = onChanged
         if !verifiedAtOpen { phase = .failed("Check your connection and try again.") }
     }
@@ -226,7 +234,40 @@ final class EvTripsModel: Identifiable {
     /// Returns once every change made so far has been answered.
     func waitUntilIdle() async { await mutationTask?.value }
 
+    // A move invalidates both the displayed list and any answers still in flight.
+    // Report the completed write so the dashboard can reconcile the new location.
+    private func retireEditor(after result: EvTripMutationResponse) {
+        receivedStaleEstimates = true
+        dropQueue()
+        setTripsKeepingPending([])
+        home = nil
+        onChanged(result)
+    }
+
+    private func recoverEditor(from error: any Error) async -> Bool {
+        dropQueue()
+        guard sessionIsCurrent() else { return false }
+        if !distancesInvalidated {
+            mutationError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update trip."
+            // Roll back first in case the reload fails. Keep edits queued during the read.
+            setTripsKeepingPending(serverTrips)
+            await reload()
+        }
+        guard sessionIsCurrent() else {
+            dropQueue()
+            return false
+        }
+        // A move may race either the write or the recovery read. Retire the
+        // editor but still ask the current home to verify the write.
+        if distancesInvalidated {
+            retireEditor(after: EvTripMutationResponse(trips: []))
+            return false
+        }
+        return true
+    }
+
     private func enqueue(_ trip: EvTripForecast, _ mutation: PendingTripMutation) {
+        guard isCurrent() else { return }
         let key = trip.stableKey
         mutationError = nil
         applyLocally(key: key, mutation)
@@ -239,8 +280,7 @@ final class EvTripsModel: Identifiable {
     private func drainQueue() async {
         defer { mutationTask = nil }
         guard let api else { return }
-        var latestForecast: EvCalendarForecast?
-        var sentAny = false
+        var latestResult: EvTripMutationResponse?
         while !mutationQueueOrder.isEmpty {
             guard isCurrent() else { return dropQueue() }
             let key = mutationQueueOrder.removeFirst()
@@ -248,22 +288,32 @@ final class EvTripsModel: Identifiable {
                   let current = trips.first(where: { $0.stableKey == key }) else { continue }
             do {
                 let result = try await send(api: api, tripID: current.id, mutation)
-                guard isCurrent() else { return dropQueue() }
+                guard sessionIsCurrent() else { return dropQueue() }
+                if distancesInvalidated || result.forecast?.hasStaleTripEstimates == true {
+                    retireEditor(after: result)
+                    return
+                }
                 setTripsKeepingPending(result.trips)
-                sentAny = true
-                if let forecast = result.forecast { latestForecast = forecast }
+                latestResult = result
             } catch {
-                guard isCurrent() else { return dropQueue() }
-                mutationError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update trip."
-                // What is on screen is no longer what the server holds, and neither are the changes that were
-                // waiting: back to the last answer now, in case the reload fails too. A change made while the
-                // reload runs is kept, sent next, and shown over its answer.
-                dropQueue()
-                setTripsKeepingPending(serverTrips)
-                await reload()
+                guard await recoverEditor(from: error) else { return }
+                // The failed write may have committed. Never publish an earlier
+                // forecast alongside the recovered list. Ask for a fresh pair.
+                if latestResult != nil || Self.mayHaveCommitted(error) {
+                    latestResult = EvTripMutationResponse(trips: serverTrips, forecast: nil)
+                }
             }
         }
-        if sentAny, isCurrent() { onChanged(latestForecast) }
+        if let latestResult, isCurrent() { onChanged(latestResult) }
+    }
+
+    private static func mayHaveCommitted(_ error: any Error) -> Bool {
+        switch error {
+        case PWUsageAPIError.requestRejected, PWUsageAPIError.signInRequired, PWUsageAPIError.updateRequired:
+            false
+        default:
+            true
+        }
     }
 
     private func dropQueue() {

@@ -71,6 +71,23 @@ struct BatteryHoldSetupPreviewTests {
         }
     #endif
 
+    @MainActor
+    @Test("Wide Battery Saver rows put controls beside readings unless text needs the width")
+    func readingAndControlLayout() throws {
+        func height(_ width: CGFloat, _ size: DynamicTypeSize) throws -> CGFloat {
+            let arrangement = BatterySaverArrangement(width: width, textSize: size)
+            let renderer = ImageRenderer(content: arrangement.layout {
+                Color.green.frame(height: 180)
+                Color.blue.frame(height: 220)
+            })
+            renderer.proposedSize = ProposedViewSize(width: width, height: nil)
+            return try #require(renderer.uiImage?.size.height)
+        }
+        #expect(try height(360, .large) == 412)
+        #expect(try height(708, .large) == 220)
+        #expect(try height(708, .accessibility1) == 412)
+    }
+
     @Test("Duration menu preserves each timer and the selected reserve")
     func timerChoices() {
         #expect(BatterySaverDuration.automatic.choice(reserve: nil).mode == .auto)

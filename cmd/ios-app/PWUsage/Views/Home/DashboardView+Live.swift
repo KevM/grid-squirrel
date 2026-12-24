@@ -109,7 +109,6 @@ extension DashboardView {
 struct BatteryChargeReading: View {
     let charge: Double?
     let powerWatts: Double
-    var reserve: Int?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -131,18 +130,12 @@ struct BatteryChargeReading: View {
                         ?? "Battery charge unknown"
                 )
             HStack(alignment: .center, spacing: 4) {
-                if let reserve, let charge {
-                    BatteryGaugeView(style: .setup, charge: charge, holdLevel: reserve)
-                        .frame(width: 68, height: 32)
-                        .accessibilityHidden(true)
-                } else {
-                    Image(systemName: DashboardPresentation.batterySymbol(
-                        powerWatts: powerWatts,
-                        stateOfCharge: charge))
-                        .font(.system(size: 44, weight: .bold))
-                        .foregroundStyle(charge == nil ? Color.secondary : Color.batteryCharge(in: colorScheme))
-                        .accessibilityHidden(true)
-                }
+                Image(systemName: DashboardPresentation.batterySymbol(
+                    powerWatts: powerWatts,
+                    stateOfCharge: charge))
+                    .font(.system(size: 44, weight: .bold))
+                    .foregroundStyle(charge == nil ? Color.secondary : Color.batteryCharge(in: colorScheme))
+                    .accessibilityHidden(true)
                 if DashboardPresentation.batteryDirection(powerWatts: powerWatts) == .discharging {
                     DischargeSymbol()
                         .stroke(Color.secondary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))

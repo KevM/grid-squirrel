@@ -82,7 +82,10 @@ injected dependencies:
    When starting below the comfort floor, days without driving before the recovery deadline
    do not impose earlier deadlines on a replacement schedule. With daily mileage, keep today's
    deadline if feasible. Otherwise allow recovery overnight until the earlier of 8 AM and
-   tomorrow’s first driving need. Count only priced time for recovery and split charges.
+   tomorrow’s first driving need. If Level 1 charging restores the floor by 8 AM and
+   tomorrow has only usual mileage, the same session can continue past 8 AM just long
+   enough to cover those miles within the target. Keep its original start and never
+   extend through an absence or tariff gap. Count only priced time for recovery and split charges.
    A replacement that meets each deadline may move surplus charging to a later day.
    If both options fall short, preserve the recovery energy before the first trip.
    Charging and aggregate energy calculations still use all active household trips. The planner

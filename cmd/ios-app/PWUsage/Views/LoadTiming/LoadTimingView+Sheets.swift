@@ -122,14 +122,18 @@ private struct EvTripsCover: View {
     let onClose: () -> Void
 
     var body: some View {
-        EvTripsScreen(
-            model: sheet.model, mapStops: coordinator.evMapStops, timeZoneID: timeZoneID,
-            requestStops: { await coordinator.refreshEvTripsAndMapStopsIfNeeded() },
-            onClose: onClose)
-            .id(sheet.model.id)
-            .onChange(of: coordinator.canRequestAccountData ? coordinator.siteGeneration : nil, initial: true) {
-                sheet.resumeIfVerified()
-            }
+        if sheet.model.distancesInvalidated {
+            Color.clear.onAppear(perform: onClose)
+        } else {
+            EvTripsScreen(
+                model: sheet.model, mapStops: coordinator.evMapStops, timeZoneID: timeZoneID,
+                requestStops: { await coordinator.refreshEvTripsAndMapStopsIfNeeded() },
+                onClose: onClose)
+                .id(sheet.model.id)
+                .onChange(of: coordinator.canRequestAccountData ? coordinator.siteGeneration : nil, initial: true) {
+                    sheet.resumeIfVerified()
+                }
+        }
     }
 }
 
@@ -150,7 +154,7 @@ final class EvTripsPresentation: Identifiable {
 
     func resumeIfVerified() {
         guard coordinator.canRequestAccountData, coordinator.selectedSiteID == siteID,
-              !model.isCurrent() else { return }
+              !model.distancesInvalidated, !model.isCurrent() else { return }
         model = Self.makeModel(coordinator: coordinator, siteID: siteID, jobID: model.jobID,
                                api: api, generation: coordinator.siteGeneration)
     }
@@ -163,15 +167,20 @@ final class EvTripsPresentation: Identifiable {
             isCurrent: { [coordinator] in
                 coordinator.isCurrentEvSession(siteID: siteID, generation: generation)
             },
-            onChanged: { [coordinator, revision = coordinator.evLocationRevision] forecast in
+            locationChanged: { [coordinator, revision = coordinator.evLocationRevision] in
+                coordinator.awaitingLocationForecast || coordinator.evLocationRevision != revision
+            },
+            onChanged: { [coordinator, revision = coordinator.evLocationRevision] result in
                 Task {
-                    // A new forecast makes the page fetch its trips; forcing them as well would fetch them twice.
-                    if let forecast {
-                        await coordinator.applyMutationForecast(forecast, generation: generation, revision: revision)
-                        await coordinator.refreshEvTripsIfNeeded(force: false)
+                    guard coordinator.isCurrentEvSession(siteID: siteID, generation: generation) else { return }
+                    if let forecast = result.forecast {
+                        await coordinator.applyMutationForecast(
+                            forecast, generation: generation, revision: revision,
+                            trips: result.trips, preserveMapStops: true)
                     } else {
-                        await coordinator.refreshEvTripsIfNeeded(force: true)
+                        await coordinator.refreshAfterTripEdit()
                     }
+                    guard coordinator.isCurrentEvSession(siteID: siteID, generation: generation) else { return }
                     await coordinator.refreshEvMapStopsIfNeeded(force: false)
                 }
             })

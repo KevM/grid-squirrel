@@ -161,7 +161,7 @@ after a user asks for it. Demo analysis continues to use bundled fixtures.
 - EV charging reminders use the bundled Tap sound (`PWUsage/Resources/ChargeTap.wav`) when notification sounds are enabled. In Debug on Dev or Beta, enable notifications in Settings → EV Calendars and tap Send Test Notification. Lock the device within 10 seconds, then tap the test to open Smart Shift. The test previews the next eligible reminder from the loaded plan or uses an example EV. It leaves real reminders unchanged.
 - The native dashboard shows live solar, home, battery, and grid power; today’s energy totals; the active tariff; and the current bill estimate.
 - Home, Bill, and Smart Shift share the bill response. Bill and Smart Shift can revalidate it on appearance after the five-minute floor.
-- The app restores a prior `site_auth` cookie by requesting `/api/sites` once at launch. It opens the secure pwusage sign-in flow only when that cookie is rejected or missing. Selected site is remembered on this device.
+- The app restores a prior `site_auth` cookie by requesting `/api/sites` once at launch. When the session is missing or rejected, the app offers Tesla sign-in only after the server confirms accounts are off. If the sign-in mode is unknown, Try Again repeats the launch checks. Selected site is remembered on this device.
 - While active, the app checks the Grid Squirrel home list every five minutes and before manual refreshes. A rejected home request triggers an account check. Losing a home clears saved home data and reloads the remaining homes without signing out. A rejected account session still signs out.
 - A successful sites check allows read-only offline viewing for seven days. The app restores only the same account scope and exact set of homes. The tab accessory shows the latest saved update time when available, with a footer on older systems. If verification cannot reach the server, Home shows saved readings even past its normal 15-minute refresh threshold. Missing cards offer a retry. Network loss switches the signed-in dashboard to saved readings. When connectivity returns in the foreground, the app retries verification automatically. Foregrounding or pulling to refresh also retries verification. A command requires a fresh sites check, and offline commands never queue.
 - At expiry, the app locks the shared grant and keeps saved readings hidden across launches. Retry and foreground recovery check account status and verify access to all saved homes in the same local account scope before reuse. If account status is unavailable, the saved data stays hidden. The offline retry screen also offers Sign Out to clear saved data. Sign-out, account changes, confirmed session rejection or lost home access trigger deletion. The next app execution retries incomplete cleanup before publishing another home. Widget timelines end with an empty entry at expiry. Live Activities check both the home and account scope when rendering. The OS controls when an extension renders again.
@@ -239,13 +239,15 @@ not require charge data and explicitly confirms resetting the original reserve.
 
 The Duration menu offers automatic detection, quick timers and all 1–24 hour durations without resizing the sheet.
 Setup and active Battery Saver share the charge, history, reserve marker and primary button layout.
+Wide sheets place readings and controls side by side when text size permits.
 Setup marks the proposed reserve. While active, the marker uses the confirmed target and the
 original reserve remains visible even without charge data. The active reserve moves to the top. The toolbar info button
 opens monitoring and Live Activity details separately from the turn-off control. Turning off still requires confirmation.
 A high-usage hint compares live home power (at most five minutes old) with the quietest decile
 of completed five-minute readings from the last two hours of today. It requires at least three
 readings and a rise of 1 kW. It does not identify appliances or control the Powerwall.
-Setup uses Home’s battery charge sparkline when history and space permit. The charge reading time
+When history and space permit, the sheet draws the temporary reserve as a dashed blue line
+over charge history, scaled to include both. Home keeps its full 0–100% scale. The charge reading time
 appears after five minutes. While idle setup is visible and active, the sheet reads the member’s
 reserve from `GET /api/site/[id]/battery-hold/reserve` on entry, on pull-to-refresh and every 90 seconds.
 The last reading is marked stale after two minutes or a failed refresh and stays local to the sheet.

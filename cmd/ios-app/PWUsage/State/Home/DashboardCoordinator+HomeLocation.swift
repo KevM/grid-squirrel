@@ -52,23 +52,24 @@ extension DashboardCoordinator {
         do {
             guard let solarSetup else { return .failed }
             try await solarSetup.setLocation(location, scope: scope)
-        } catch is CancellationError {
-            return .cancelled
         } catch {
+            // A lost reply does not tell us whether the server stored the move.
+            // Keep the write unconfirmed and require a fresh plan without replaying it.
+            if Self.locationMayHaveChanged(error) {
+                await invalidateUnverifiedLocation(scope)
+            }
+            guard !(error is CancellationError), !Task.isCancelled,
+                  isCurrentEvSession(siteID: confirmedSiteID, generation: generation) else { return .cancelled }
             return .failed
         }
         guard isCurrentEvSession(siteID: confirmedSiteID, generation: generation) else {
-            // A confirmed write still invalidates the original home's plan. Never start a
-            // sync on behalf of an old screen or recreate data after access was removed.
-            guard !requiresSignIn, siteStore?.snapshot.sites.contains(where: { $0.id == confirmedSiteID }) != false
-            else { return .cancelled }
-            if selectedSiteID == confirmedSiteID {
+            if selectedSiteID == confirmedSiteID, canRequestAccountData, retainsLocationAccess(scope) {
+                // The user returned to this home. Refresh for the new session only.
                 invalidateSolarLayout()
-                invalidateLocationPlan()
+                await syncSavedLocation(siteID: confirmedSiteID, generation: siteGeneration)
             } else {
-                markLocationPending(for: scope)
+                await invalidateUnverifiedLocation(scope)
             }
-            await evChargeNotificationScheduler?.clearPendingNotifications(for: confirmedSiteID)
             return .cancelled
         }
         invalidateSolarLayout()
@@ -84,19 +85,52 @@ extension DashboardCoordinator {
         return .shared
     }
 
+    private static func locationMayHaveChanged(_ error: any Error) -> Bool {
+        switch error {
+        case PWUsageAPIError.requestRejected, PWUsageAPIError.signInRequired, PWUsageAPIError.updateRequired,
+             ServerSolarLayoutRecordsError.unavailable, URLError.notConnectedToInternet,
+             URLError.cannotFindHost, URLError.cannotConnectToHost:
+            false
+        default:
+            true
+        }
+    }
+
+    private func retainsLocationAccess(_ scope: SolarForecastSiteScope) -> Bool {
+        !requiresSignIn && accountScopeID == scope.accountScopeID
+            && siteStore?.snapshot.sites.contains(where: { $0.id == scope.siteID }) != false
+    }
+
+    private func invalidateUnverifiedLocation(_ scope: SolarForecastSiteScope) async {
+        guard retainsLocationAccess(scope) else { return }
+        if selectedSiteID == scope.siteID {
+            invalidateSolarLayout()
+            invalidateLocationPlan()
+            evForecastState = .failed(saved: nil)
+            evForecastRefreshFailed = true
+        } else {
+            markLocationPending(for: scope)
+        }
+        await evChargeNotificationScheduler?.clearPendingNotifications(for: scope.siteID)
+    }
+
     // A committed location needs a complete sync even when its sheet disappears.
     // Subsequent edits wait, then request a fresh forecast using their own settings.
     private func syncSavedLocation(siteID: String, generation: Int) async {
-        while let pending = locationCalendarSync { await pending.value }
-        guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
+        // Record the committed move before another sync or a home switch can intervene.
+        invalidateLocationPlan()
+        let cleanup = evChargeNotificationScheduler?.beginClearingPendingNotifications(for: siteID)
+        // Only the latest save owns the waiting state and can release queued readers.
+        let previous = locationCalendarSync
+        previous?.cancel()
         let sync = Task {
-            defer { if generation == siteGeneration { locationCalendarSync = nil } }
-            guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
-            invalidateLocationPlan()
-            await evChargeNotificationScheduler?.clearPendingNotifications(for: siteID)
-            guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
+            defer { if !Task.isCancelled, generation == siteGeneration { locationCalendarSync = nil } }
+            await previous?.value
+            await cleanup?.value
+            guard !Task.isCancelled, isCurrentEvSession(siteID: siteID, generation: generation) else { return }
             _ = await syncLinkedCalendars(afterLocationSave: true)
-            if isCurrentEvSession(siteID: siteID, generation: generation), case .waiting = evForecastState {
+            if !Task.isCancelled, isCurrentEvSession(siteID: siteID, generation: generation),
+               case .waiting = evForecastState {
                 // A cancelled transport can return without publishing a result.
                 evForecastState = .failed(saved: nil)
                 evForecastRefreshFailed = true
@@ -162,27 +196,33 @@ extension DashboardCoordinator {
     /// The server can commit a change before or after the move's forecast read.
     /// Once the location changes, only a new read can account for both writes.
     func applyMutationForecast(
-        _ forecast: EvCalendarForecast, generation: Int, revision: Int, trips: [EvTripForecast]? = nil
+        _ forecast: EvCalendarForecast, generation: Int, revision: Int,
+        trips: [EvTripForecast]? = nil, preserveMapStops: Bool = false
     ) async {
         guard isCurrentEvSession(siteID: forecast.siteId, generation: generation) else { return }
         guard await waitForLocationSync(), generation == siteGeneration else { return }
         if revision == evLocationRevision, !awaitingLocationForecast {
-            if forecast.hasStaleTripEstimates == true {
-                // A read started before this mutation cannot verify the new location.
+            if trips != nil || forecast.hasStaleTripEstimates == true {
+                // An earlier read cannot supersede the edited trips or verify the new location.
                 evCalendarRequestToken += 1
                 evCalendarTask?.cancel()
                 evCalendarTask = nil
             }
             if let trips, forecast.hasCalendars, forecast.hasStaleTripEstimates != true {
-                evTripsRequest.reset()
-                dropEvMapStops()
-                evTrips = trips.map(EvSavedTrip.init)
-                evTripsLoadedFor = forecast.generatedAt
+                if !preserveMapStops { dropEvMapStops() }
+                installEditedTrips(trips, for: forecast)
             }
             await applyEvCalendarForecast(forecast, generation: generation)
         } else {
             await refreshAfterCalendarEdit()
         }
+    }
+
+    func installEditedTrips(_ trips: [EvTripForecast], for forecast: EvCalendarForecast) {
+        evTripsRequest.reset()
+        evTripsRequest.requestedFor = forecast.generatedAt
+        evTrips = trips.map(EvSavedTrip.init)
+        evTripsLoadedFor = forecast.generatedAt
     }
 
     func waitForLocationSync() async -> Bool {

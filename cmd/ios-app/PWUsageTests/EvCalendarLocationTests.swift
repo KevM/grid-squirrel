@@ -15,6 +15,7 @@ struct EvCalendarLocationTests {
             records: harness.solarSetup, solarSetup: harness.solarSetup)
         coordinator.evChargeNotificationScheduler = nil
         coordinator.evPlanStore = EvPlanFixtures.makeStore()
+        coordinator.restoreEvPlan()
         return coordinator
     }
 

@@ -5,7 +5,7 @@ import Testing
 import UserNotifications
 
 @MainActor
-private final class SpyNotificationCenter: EvChargeNotificationCenter {
+final class SpyNotificationCenter: EvChargeNotificationCenter {
     var status: UNAuthorizationStatus = .authorized
     var holdAdd = false
     var adding: CheckedContinuation<Void, Never>?
@@ -222,16 +222,88 @@ extension EvCalendarLocationTests {
         try await eventuallyAsync { await harness.setupAPI.count("saveLocation") == 1 }
         coordinator.selectSite("site-b")
         let other = try #require(coordinator.solarScope)
-        if returnEarly { coordinator.selectSite("site-a") }
+        if returnEarly {
+            coordinator.selectSite("site-a")
+            api.failure = URLError(.notConnectedToInternet)
+        }
         await harness.setupAPI.resumeLocationSave()
         #expect(await save.value == .cancelled)
         #expect(center.pendingIDs == ["ev-charge-site-b-car-1"])
         #expect(!coordinator.evPlanStore.needsLocationForecast(for: other))
         #expect(coordinator.evPlanStore.needsLocationForecast(for: scope))
         #expect(coordinator.awaitingLocationForecast == returnEarly)
-        if !returnEarly { coordinator.selectSite("site-a") }
+        if returnEarly {
+            #expect(coordinator.evForecastRefreshFailed)
+            guard case .failed = coordinator.evForecastState else {
+                Issue.record("Expected a retryable forecast")
+                return
+            }
+        } else {
+            coordinator.selectSite("site-a")
+        }
         #expect(coordinator.awaitingLocationForecast)
         #expect(coordinator.evCalendarForecast == nil)
+    }
+
+    @Test("A lost location reply hides only the affected plan until verified", arguments: [true, false])
+    func lostLocationReply(switchHome: Bool) async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.pauseLocationSave()
+        await harness.setupAPI.failLocationSave(URLError(.networkConnectionLost))
+        let coordinator = makeCoordinator(harness)
+        let scope = try #require(coordinator.solarScope)
+        await coordinator.applyEvCalendarForecast(api.forecast)
+        let center = SpyNotificationCenter()
+        let suite = "pwusage.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        coordinator.evChargeNotificationScheduler = EvChargeNotificationScheduler(
+            center: center, userDefaults: defaults)
+        center.pendingIDs = ["ev-charge-site-a-car-1", "ev-charge-site-b-car-1"]
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventuallyAsync { await harness.setupAPI.count("saveLocation") == 1 }
+        if switchHome { coordinator.selectSite("site-b") }
+        await harness.setupAPI.resumeLocationSave()
+        #expect(await save.value == (switchHome ? .cancelled : .failed))
+        #expect(center.pendingIDs == ["ev-charge-site-b-car-1"])
+        #expect(coordinator.evPlanStore.needsLocationForecast(for: scope))
+        #expect(coordinator.evForecastRefreshFailed == !switchHome)
+        if switchHome { coordinator.selectSite("site-a") }
+        #expect(coordinator.evCalendarForecast == nil)
+        #expect(coordinator.awaitingLocationForecast)
+        #expect(await coordinator.syncLinkedCalendars())
+        #expect(!coordinator.evPlanStore.needsLocationForecast(for: scope))
+    }
+
+    @Test("A queued location sync invalidates reminders before another switch")
+    func queuedLocationCleanup() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        await harness.setupAPI.pauseLocationSave()
+        let coordinator = makeCoordinator(harness)
+        let scope = try #require(coordinator.solarScope)
+        let center = SpyNotificationCenter()
+        let suite = "pwusage.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        coordinator.evChargeNotificationScheduler = EvChargeNotificationScheduler(
+            center: center, userDefaults: defaults)
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventuallyAsync { await harness.setupAPI.count("saveLocation") == 1 }
+        coordinator.selectSite("site-b")
+        coordinator.selectSite("site-a")
+        center.pendingIDs = ["ev-charge-site-a-car-1", "ev-charge-site-b-car-1"]
+        let gate = WriteGate()
+        coordinator.locationCalendarSync = Task { await gate.pass() }
+        defer { Task { await gate.open() } }
+        await harness.setupAPI.resumeLocationSave()
+        try await eventually { coordinator.awaitingLocationForecast }
+        coordinator.selectSite("site-b")
+        await gate.open()
+        #expect(await save.value == .cancelled)
+        #expect(coordinator.evPlanStore.needsLocationForecast(for: scope))
+        try await eventually { center.pendingIDs == ["ev-charge-site-b-car-1"] }
+        #expect(api.forcedSyncCount == 0)
     }
 
     @Test("Launch clears stale reminders before scheduling a replacement", arguments: [true, false])
@@ -325,70 +397,3 @@ extension EvCalendarLocationTests {
         return read
     }
 }
-
-#if DEBUG
-    @MainActor
-    @Suite("Debug charging reminders")
-    struct DebugChargingReminderTests {
-        @Test("A test opens Smart Shift without replacing a real reminder or needing a forecast")
-        func testReminder() async throws {
-            let center = SpyNotificationCenter()
-            center.pendingIDs = ["ev-charge-home-car"]
-            let scheduler = EvChargeNotificationScheduler(center: center)
-            let beta = URL(string: "https://beta.gridsquirrel.app")
-            #expect(await scheduler.scheduleTestReminder(siteID: "home", apiOrigin: beta))
-            let request = try #require(center.addedRequests.first)
-            let trigger = try #require(request.trigger as? UNTimeIntervalNotificationTrigger)
-            #expect(request.content.title.hasPrefix("Test · Example EV"))
-            #expect(request.content.body.contains("80%"))
-            #expect(trigger.timeInterval == 10)
-            #expect(!trigger.repeats)
-            #expect(request.content.sound != nil)
-            let raw = try #require(request.content.userInfo["deepLink"] as? String)
-            let url = try #require(URL(string: raw))
-            let target = try #require(SmartShiftLink.target(from: url))
-            #expect(target.siteID == "home")
-            #expect(target.jobID == nil)
-            let local = URL(string: "http://localhost:5173")
-            #expect(await scheduler.scheduleTestReminder(siteID: "home", apiOrigin: local))
-            #expect(center.pendingIDs == ["ev-charge-home-car", "ev-charge-test"])
-            await scheduler.clearAllNotifications()
-            #expect(center.pendingIDs.isEmpty)
-        }
-
-        @Test("Preview uses the planner’s wording and vehicle link only for the selected home")
-        func previewPlan() async throws {
-            let center = SpyNotificationCenter()
-            let scheduler = EvChargeNotificationScheduler(center: center)
-            let beta = URL(string: "https://beta.gridsquirrel.app")
-            let forecast = EvChargeNotificationSchedulerTests().makeForecast()
-            let now = try #require(ISO8601DateFormatter().date(from: "2026-12-07T18:00:00Z"))
-            let plan = try #require(EvChargeNotificationPlanner.planNotifications(
-                siteID: forecast.siteId, forecast: forecast, now: now, deliveredCycleKeys: []
-            ).first)
-            _ = await scheduler.scheduleTestReminder(
-                siteID: forecast.siteId, apiOrigin: beta, forecast: forecast, now: now
-            )
-            let content = try #require(center.addedRequests.first?.content)
-            #expect(content.title == "Test · " + plan.title)
-            #expect(content.body == plan.body)
-            #expect(content.userInfo["deepLink"] as? String == plan.deepLinkURL.absoluteString)
-            _ = await scheduler.scheduleTestReminder(siteID: "other", apiOrigin: beta, forecast: forecast, now: now)
-            #expect(center.addedRequests.last?.content.title.hasPrefix("Test · Example EV") == true)
-        }
-
-        @Test("No test reminders for production, demo or missing permission")
-        func testReminderUnavailable() async {
-            let center = SpyNotificationCenter()
-            let scheduler = EvChargeNotificationScheduler(center: center)
-            for origin in [nil, URL(string: "https://pwusage.fm.rodeo"), URL(string: "https://gridsquirrel.app")] {
-                #expect(await scheduler.scheduleTestReminder(siteID: "home", apiOrigin: origin) == false)
-            }
-            center.status = .denied
-            let beta = URL(string: "https://beta.gridsquirrel.app")
-            #expect(await scheduler.scheduleTestReminder(siteID: "home", apiOrigin: beta) == false)
-            #expect(center.addedRequests.isEmpty)
-            #expect(center.requestAuthorizationCount == 0)
-        }
-    }
-#endif

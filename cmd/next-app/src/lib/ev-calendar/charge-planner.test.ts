@@ -446,6 +446,43 @@ describe('planVehicleCharges', () => {
         }
     });
 
+    function lateRecovery(trips: TripForecast[], timing = makeTiming('2026-12-08T06:00Z'), socPct = 10) {
+        const now = new Date('2026-12-08T06:00Z'); // Monday 10 pm Pacific
+        return planVehicleCharges({
+            car: makeCar({ chargingLevel: 'level1', dailyBaselineMiles: 30 }),
+            estimatedSoc: { socPct, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips, visibleSubscriptionIds: new Set(['sub-1']), timing, context: null, intervals: null, now,
+            billingCycleEndSec: now.getTime() / 1000 + 15 * 86_400, timeZone: TZ,
+        });
+    }
+
+    it('keeps charging past the usual morning time when only baseline miles are due', () => {
+        const plan = lateRecovery([makeTrip(1, '2026-12-09', 9, 5), makeTrip(2, '2026-12-11', 9, 20)]);
+        expect(plan.needsChargingStop).toBeFalsy();
+        expect(plan.charge1).toMatchObject({
+            startAt: '2026-12-08T06:00:00.000Z', coveredThroughDate: '2026-12-08', wallKwh: 18.9,
+        });
+        // Restore the reserve overnight, then finish Tuesday's mileage allowance by 10:35 am.
+        expect(Date.parse(plan.charge1!.endAt)).toBeGreaterThan(Date.parse('2026-12-08T18:34Z'));
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(Date.parse('2026-12-08T18:35Z'));
+        expect(plan.charge1!.estimatedCost).toBeCloseTo(2.83, 2);
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(Date.parse(plan.charge1!.endAt));
+        expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(Date.parse('2026-12-09T17:00Z'));
+    });
+
+    it('still warns for a real Tuesday departure or a later drive beyond capacity', () => {
+        expect(lateRecovery([makeTrip(1, '2026-12-08', 8, 20)]).needsChargingStop).toBe(true);
+        expect(lateRecovery([makeTrip(1, '2026-12-11', 9, 100)]).needsChargingStop).toBe(true);
+    });
+
+    it('does not extend recovery across an unpriced morning or waive the overnight reserve', () => {
+        const timing = makeTiming('2026-12-08T06:00Z');
+        const morning = timing.tariffTimeline.find(segment => segment.start === Date.parse('2026-12-08T08:00Z') / 1000)!;
+        morning.end = Date.parse('2026-12-08T16:00Z') / 1000;
+        expect(lateRecovery([], timing).needsChargingStop).toBe(true);
+        expect(lateRecovery([], undefined, 1).status).toBe('insufficient_time');
+    });
+
     function levelOneWeek(scenario: 'recovery' | 'full', trips: [number, number, number, number][]) {
         const recovery = scenario === 'recovery';
         const socPct = recovery ? 10 : 65;

@@ -195,7 +195,7 @@ extension PWUsageAppModel {
             }
         }
         nextCoordinator.onTeslaReconnectRequired = { [weak self] in
-            guard let self, accountsSignIn else { return }
+            guard let self, accountsAPI != nil, authStatus?.accountsSignIn != false else { return }
             Task { @MainActor in await self.refreshGate() }
         }
         coordinator = nextCoordinator
