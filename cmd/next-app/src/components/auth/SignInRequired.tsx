@@ -58,7 +58,7 @@ export function SignInRequired({ reason, callbackPath, accountsOn = accountsSign
                 </div>
                 <div className="space-y-2">
                     {showEmail && (
-                        <a tabIndex={0} href={`/sign-in?callback=${callback}`} className="block">
+                        <a tabIndex={0} href={`/sign-in?method=email&callback=${callback}`} className="block">
                             <Button renderAs="span">Sign in with email</Button>
                         </a>
                     )}

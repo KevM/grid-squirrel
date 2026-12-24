@@ -68,6 +68,7 @@ describe('POST /api/account/passkeys/registration', () => {
     it('answers 400 passkey_failed for a body that is not an answer', async () => {
         const response = await POST(post('not json'));
 
+        expect(response.cookies.has('passkey_known')).toBe(false);
         expect(response.cookies.has('passkey_preferred')).toBe(false);
         expect(response.status).toBe(400);
         expect(await response.json()).toEqual({ error: 'passkey_failed' });
@@ -80,6 +81,9 @@ describe('POST /api/account/passkeys/registration', () => {
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ id: 'cred-1', createdAt: '2026-12-01T00:00:00.000Z' });
         expect(mocks.finishRegistration).toHaveBeenCalledWith({ userId: 'u1', sessionVersion: 4, challengeId: 'c1', response: { id: 'cred-1' } });
+        expect(response.cookies.get('passkey_known')).toMatchObject({
+            value: 'true', httpOnly: true, maxAge: 31536000, path: '/', sameSite: 'lax', secure: true,
+        });
         const hint = response.cookies.get('passkey_preferred');
         expect(hint).toMatchObject({ value: 'true', maxAge: 31536000, path: '/', sameSite: 'lax', secure: true });
         expect(hint?.domain).toBeUndefined();

@@ -75,7 +75,7 @@ describe('SignInRequired', () => {
     it.each(['signed-out', 'session-expired'] as const)('offers email sign-in for %s when accounts sign-in is on', reason => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         renderInBrowser(<SignInRequired reason={reason} callbackPath="/profile" />);
-        expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Fprofile');
+        expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?method=email&callback=%2Fprofile');
     });
 
     it('offers only Tesla when accounts sign-in is off', () => {
@@ -92,13 +92,13 @@ describe('SignInRequired', () => {
 
     it('switch on, signed-out: links to /sign-in and not /login', () => {
         renderInBrowser(<SignInRequired reason="signed-out" callbackPath="/profile" accountsOn />);
-        expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Fprofile');
+        expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?method=email&callback=%2Fprofile');
         expect(document.querySelector('a[href^="/login"]')).toBeNull();
     });
 
     it('switch on, session-expired: email link and sign-out only, no Tesla', () => {
         const { container } = renderInBrowser(<SignInRequired reason="session-expired" callbackPath="/profile" accountsOn />);
-        expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?callback=%2Fprofile');
+        expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?method=email&callback=%2Fprofile');
         expect(document.querySelector('a[href^="/login"]')).toBeNull();
         expect(container.textContent).not.toContain(TRANSITION_COPY.signInNote);
         expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();

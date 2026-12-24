@@ -52,12 +52,12 @@ beforeEach(() => {
     mocks.supports.mockReturnValue(true);
     mocks.supportsAutofill.mockResolvedValue(true);
     mocks.startAuthentication.mockResolvedValue(ASSERTION);
-    let held = false;
-    const request = vi.fn(async (_name: string, options: LockOptions, run: (lock: object | null) => Promise<void>) => {
+    const held = new Set<string>();
+    const request = vi.fn(async (name: string, options: LockOptions, run: (lock: object | null) => Promise<void>) => {
         expect(options.ifAvailable).toBe(true);
-        if (held) return run(null);
-        held = true;
-        try { await run({}); } finally { held = false; }
+        if (held.has(name)) return run(null);
+        held.add(name);
+        try { await run({}); } finally { held.delete(name); }
     });
     vi.stubGlobal('navigator', { locks: { request } });
     vi.stubGlobal('fetch', fetchMock);
@@ -136,10 +136,23 @@ describe('passkey sign-in', () => {
         expect(screen.getByLabelText('Email').hasAttribute('disabled')).toBe(false);
     });
 
-    it('allows a fresh automatic prompt while another tab awaits autofill', async () => {
+    it('prevents two autofill tabs from replacing the same challenge cookie', async () => {
+        serverOk();
+        let release!: () => void;
+        mocks.startAuthentication.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(ASSERTION); }));
+        render(<EmailSignInForm passkeysAvailable />);
+        render(<EmailSignInForm passkeysAvailable />);
+        await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalled());
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        release();
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/account'));
+        expect(mocks.startAuthentication).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([false, true])('allows a fresh automatic prompt alongside autofill (stale auto flag %s)', async stale => {
         serverOk();
         mocks.startAuthentication.mockImplementationOnce(() => new Promise(() => undefined));
-        render(<EmailSignInForm passkeysAvailable />);
+        render(<EmailSignInForm passkeysAvailable autoPrompt={stale} />);
         await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalledTimes(1));
         document.cookie = 'passkey_preferred=true; Path=/';
         render(<EmailSignInForm passkeysAvailable autoPrompt />);

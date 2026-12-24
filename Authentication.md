@@ -743,13 +743,15 @@ Signing out everywhere expires pending passkey registrations and email changes i
 that revokes sessions. Existing passkeys stay registered.
 
 **Returning devices.** Successful registration or passkey sign-in enables one automatic request
-on the next eligible sign-in. Web uses a host-only `passkey_preferred=true` cookie for up to a year.
+on the next eligible sign-in. Web sets two host-only flags for up to a year. The browser consumes
+`passkey_preferred` for the automatic prompt. The server keeps `passkey_known` (HttpOnly) to put
+the passkey button first even after cancellation. Account deletion clears both.
 iOS stores a Boolean in UserDefaults per API origin. Neither stores an account identifier or
 credential in the preference. The client consumes it before requesting the passkey, so cancellation
 or failure leaves email and manual passkey sign-in available without repeated prompts. Sign-out
 leaves the current screen quiet and preserves the preference for the next iOS cold launch or
-fresh web visit. A short-lived web sign-out marker clears on landing. Web Locks serialize
-automatic requests. The options route checks the current session again and uses a separate
+fresh web visit. A short-lived web sign-out marker clears on landing. Separate Web Locks coordinate
+automatic prompts and conditional autofill across tabs. The options route checks the current session again and uses a separate
 challenge cookie for automatic requests so an idle autofill tab cannot block them. Without Web Locks
 only manual sign-in and conditional autofill run. Session expiry preserves the preference. The signed-out web
 home page forwards returning browsers to sign-in with a home callback. The welcome card offers a direct passkey button on supported browsers.

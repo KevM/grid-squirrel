@@ -58,7 +58,7 @@ describe('/oauth/authorize sign-in', () => {
         expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Connect to Grid Squirrel');
         expect(screen.getByText('Sign in to connect Example Assistant')).toBeTruthy();
         const link = screen.getByRole('link');
-        expect(link.getAttribute('href')).toBe(`/sign-in?callback=${encodeURIComponent(authorizePath())}`);
+        expect(link.getAttribute('href')).toBe(`/sign-in?method=email&callback=${encodeURIComponent(authorizePath())}`);
         expect(document.querySelector('a[href^="/login"]')).toBeNull();
     });
 
@@ -67,7 +67,7 @@ describe('/oauth/authorize sign-in', () => {
         h.reason.mockResolvedValue('session-expired');
         await renderPage();
 
-        expect(document.querySelector('a[href^="/sign-in?callback="]')).not.toBeNull();
+        expect(document.querySelector('a[href^="/sign-in?method=email&callback="]')).not.toBeNull();
     });
 
     it('shows the email card, never Tesla, when the user vanishes after the gate check', async () => {
@@ -75,7 +75,7 @@ describe('/oauth/authorize sign-in', () => {
         h.reason.mockResolvedValue(null);
         await renderPage();
 
-        expect(document.querySelector('a[href^="/sign-in?callback="]')).not.toBeNull();
+        expect(document.querySelector('a[href^="/sign-in?method=email&callback="]')).not.toBeNull();
         expect(document.querySelector('a[href^="/login"]')).toBeNull();
     });
 

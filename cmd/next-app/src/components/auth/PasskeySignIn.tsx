@@ -49,10 +49,11 @@ export function PasskeySignIn({ callback, autoPrompt, primary, emailStarted, bus
     useEffect(() => {
         if (!supported || !emailStarted) return;
         let mounted = true;
-        const start = async (exclusive: boolean) => {
+        const start = async (automatic: boolean) => {
             const canAutofill = () => mounted && !manualStarted.current && !emailStarted.current;
             if (!canAutofill() || document.visibilityState === 'hidden') return;
-            if (exclusive && autoPrompt && hasPasskeyPreference()) {
+            if (automatic) {
+                if (!hasPasskeyPreference()) return;
                 setBusy(true);
                 const options = await requestSignInOptions(true);
                 if (!canAutofill()) return;
@@ -79,17 +80,19 @@ export function PasskeySignIn({ callback, autoPrompt, primary, emailStarted, bus
             // A cancelled or ended autofill says nothing and must not wipe an error the button showed.
             if (mounted && (result.ok || (!manualStarted.current && result.message))) handle(result);
         };
-        // Only automatic requests need this lock. Conditional autofill has a
-        // different challenge cookie and can wait indefinitely in another tab.
+        // One lock per challenge cookie. Pick the mode before taking its lock:
+        // a stale page must never wait for autofill under the automatic lock.
         const whenVisible = () => {
             if (!mounted || document.visibilityState === 'hidden') return;
             document.removeEventListener('visibilitychange', whenVisible);
-            if (!autoPrompt || !navigator.locks) {
+            if (!navigator.locks) {
                 void start(false);
                 return;
             }
-            void navigator.locks.request('passkey-sign-in', { ifAvailable: true }, async lock => {
-                if (lock) await start(true);
+            const automatic = autoPrompt && hasPasskeyPreference();
+            const name = automatic ? 'passkey-sign-in' : 'passkey-autofill';
+            void navigator.locks.request(name, { ifAvailable: true }, async lock => {
+                if (lock) await start(automatic);
             }).catch(() => { /* Storage access denied. Manual sign-in stays available. */ });
         };
         document.addEventListener('visibilitychange', whenVisible);

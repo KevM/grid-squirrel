@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Real auth-checks, SiteRepo, UserRepo and AnnouncementRepo run against a fake
 // pool, so these tests count the SQL a Home visit issues on a cold cache.
 const h = vi.hoisted(() => ({
+    known: false,
     preferred: false,
     signedOut: false,
     queries: [] as string[],
@@ -46,11 +47,16 @@ vi.mock('@/lib/db', async importOriginal => {
 vi.mock('next/headers', () => ({
     headers: async () => new Headers({ host: 'app.example.com' }),
     cookies: async () => ({ get(name: string) {
+        if (name === 'passkey_known' && h.known) return { value: 'true' };
         if (name === 'passkey_signed_out' && h.signedOut) return { value: 'true' };
         if (name === 'passkey_preferred' && h.preferred) return { value: 'true' };
         return name === 'site_auth' && h.cookie ? { value: h.cookie } : undefined;
     } }),
 }));
+vi.mock('@/components/auth/PasskeySignIn', async importOriginal => {
+    const { WelcomeSignIn } = await importOriginal<typeof import('@/components/auth/PasskeySignIn')>();
+    return { WelcomeSignIn: vi.fn(WelcomeSignIn) };
+});
 vi.mock('next/navigation', () => ({ redirect: h.redirect, useRouter: () => ({}) }));
 vi.mock('@/lib/auth-jwt', async importOriginal => ({
     ...await importOriginal<typeof import('@/lib/auth-jwt')>(),
@@ -59,6 +65,7 @@ vi.mock('@/lib/auth-jwt', async importOriginal => ({
 
 import { renderToStaticMarkup } from 'react-dom/server';
 
+import { WelcomeSignIn } from '@/components/auth/PasskeySignIn';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import Home, { metadata } from './page';
 
@@ -69,6 +76,7 @@ describe('Home', () => {
 
     beforeEach(() => {
         h.signedOut = false;
+        h.known = false;
         h.preferred = false;
         h.queries.length = 0;
         h.memos.forEach(m => m.clear());
@@ -145,6 +153,15 @@ describe('Home', () => {
         h.token = null;
         h.preferred = true;
         await expect(Home()).rejects.toThrow('REDIRECT:/sign-in?callback=%2F');
+    });
+
+    it('keeps the passkey first without redirecting once the automatic prompt was cancelled', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
+        h.cookie = undefined;
+        h.known = true;
+        expect(renderToStaticMarkup(await Home())).toContain('Welcome');
+        expect(vi.mocked(WelcomeSignIn).mock.calls.at(-1)?.[0].preferred).toBe(true);
     });
 
     it('keeps the logout landing quiet even when registration finishes in another tab', async () => {
