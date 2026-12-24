@@ -30,6 +30,8 @@ struct BatteryHoldActivityRegistration: Encodable, Equatable, Sendable {
 }
 
 protocol BatteryHoldActivityAPI: Sendable {
+    /// Local preference matching only. The server authorizes every status read.
+    @MainActor var activityAccount: String? { get }
     func fetchBatteryHold(siteID: String) async throws -> BatteryHoldResponse
     func registerBatteryHoldActivity(siteID: String, registration: BatteryHoldActivityRegistration) async throws
     func unregisterBatteryHoldActivity(siteID: String, registrationID: UUID) async throws

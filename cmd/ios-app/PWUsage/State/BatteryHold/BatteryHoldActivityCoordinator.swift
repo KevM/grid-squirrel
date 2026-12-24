@@ -81,6 +81,7 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
 
     /// Unregisters while the session cookie still works, then clears every activity.
     func signOut() async {
+        rememberShownActivities()
         beginSessionChange()
         // A registration still in flight is removed after it lands, not before.
         let live = tracked.values.map {

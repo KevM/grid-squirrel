@@ -200,6 +200,7 @@ final class FakeActivityHost: BatteryHoldActivityHost {
 
 @MainActor
 final class FakeActivityAPI: BatteryHoldActivityAPI {
+    var activityAccount: String? = "owner"
     struct Registered { let siteID: String; let registration: BatteryHoldActivityRegistration }
     struct Removed { let registrationID: UUID }
     var registrations: [Registered] = []

@@ -470,8 +470,13 @@ reads only, never Tesla), unregisters dismissals it observes or finds later,
 ends activities for sites the account can no longer access, and on sign-out
 unregisters before clearing every activity. It stores a token digest, never the token.
 
+When sign-out removes a visible activity, the app keeps a temporary digest
+for that account, home and hold. Signing back in on this device restores the
+activity only after a fresh status read confirms the same active hold within
+the original display window. Dismissed activities stay dismissed.
+
 Apple ends a standard Live Activity after eight hours. Fixed holds can run 24 hours,
-so the activity and the sheet say when the display ends; the app never restarts it.
+so the activity and the sheet say when the display ends; the app never restarts an expired activity.
 
 Setup: enable **Push Notifications** on both app IDs, let Xcode refresh
 development profiles, and run `bundle exec fastlane ios prepare_signing` so the App
