@@ -447,7 +447,9 @@ export function SmartShiftView({
                     onConfirmingCharge={setConfirmingCharge}
                     onForecastUpdated={(next, jobs) => {
                         evForecastVersionRef.current += 1;
-                        setEvForecast(next);
+                        // A background read can invalidate distances while this edit is in flight.
+                        // Keep the warning until a fresh read verifies the new home.
+                        setEvForecast(current => current?.hasStaleTripEstimates ? current : next);
                         if (!jobs) return;
                         // Confirmation already persisted the charge. Editors need those jobs
                         // immediately, even if the follow-up pricing request fails.

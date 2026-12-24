@@ -1038,6 +1038,37 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     expect(writes).toEqual(['/api/site/s1/jobs/car-1', '/api/site/s1/jobs/car-1']);
   });
 
+  it('keeps a newer stale-trip warning when an earlier charge confirmation completes', async () => {
+    const car = makeCarJob('car-1', 'EV', true, 0);
+    const model = makeReadyModel([car], car.id);
+    const confirmed = { ...car, carSettings: { ...car.carSettings!, initialStateOfCharge: 55 } };
+    const forecast = pendingForecast();
+    const candidate = { vehicleJobId: car.id, vehicleName: car.name, estimatedSocPct: 55 };
+    const detectedCharge = { ...candidate, addedWallKwh: 14, chargeEndedAt: forecast.generatedAt, candidates: [candidate] };
+    let finishRead!: (response: Response) => void;
+    let finishWrite!: (response: Response) => void;
+    const read = new Promise<Response>(resolve => { finishRead = resolve; });
+    const write = new Promise<Response>(resolve => { finishWrite = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/trips')) return Response.json({ trips: [] });
+      if (url.endsWith('/soc')) return write;
+      if (url.endsWith('/forecast')) return read;
+      return new Response(null, { status: 503 });
+    }));
+    render(<SmartShiftView siteId="s1" initialModel={model} initialPresentation={buildSmartShiftPresentation(model)}
+      initialEvForecast={{ ...forecast, detectedCharge }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update to 55%' }));
+    const settled = { ...forecast, syncPending: false };
+    await act(async () => finishRead(Response.json({ forecast: { ...settled, hasStaleTripEstimates: true } })));
+    expect(screen.getByText(/Trip estimates need an update/)).toBeTruthy();
+    await act(async () => finishWrite(Response.json({ jobs: [confirmed], forecast: settled })));
+    expect(screen.getByText(/Trip estimates need an update/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Jobs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect((screen.getByLabelText('Charge now (%)') as HTMLInputElement).value).toBe('55');
+  });
+
   it.each(['delayed', 'failed'])('preserves a confirmed charge across a %s pricing refresh', async outcome => {
     const car = makeCarJob('car-1', 'EV', true, 0);
     const model = makeReadyModel([car], car.id);
