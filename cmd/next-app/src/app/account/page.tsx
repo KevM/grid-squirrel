@@ -11,7 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { readConnectNotice } from '@/lib/accounts/connect-notice-cookie';
+import { readConnectNotice, type ConnectNotice } from '@/lib/accounts/connect-notice-cookie';
 import { connectRefusalMessage } from '@/lib/accounts/provider-connect';
 import { listPasskeySummaries } from '@/lib/accounts/passkey-repo';
 import { passkeysAvailableForHost } from '@/lib/accounts/webauthn-config';
@@ -70,13 +70,7 @@ export default observePage('/account', async function AccountPage({ searchParams
         }))
         : null;
 
-    const notice = readConnectNotice(await cookies());
-    const noticeMessage = !notice ? null
-        : notice.reason === 'identity_conflict'
-            ? "We couldn't connect this Tesla account. Contact support for help."
-        : notice.reason === 'no_energy_products'
-            ? 'Tesla sign-in succeeded, but this account has no Powerwall or other Tesla Energy site yet. We have not saved anything about this account.'
-            : connectRefusalMessage({ kind: 'refuse', reason: notice.reason, maskedEmail: notice.maskedEmail });
+    const feedback = connectionFeedback(readConnectNotice(await cookies()));
 
     return (
         <PageShell maxWidth="md">
@@ -93,7 +87,7 @@ export default observePage('/account', async function AccountPage({ searchParams
 
             <TeslaConnectionSection
                 connection={connection}
-                noticeMessage={noticeMessage}
+                {...feedback}
                 disconnected={disconnected}
                 revokeUrl={connection.state === 'connected' || disconnected ? teslaRevokeConsentUrl(app, '/account') : null}
             />
@@ -103,3 +97,17 @@ export default observePage('/account', async function AccountPage({ searchParams
         </PageShell>
     );
 });
+
+function connectionFeedback(notice: ConnectNotice | null) {
+    if (!notice) return {};
+    switch (notice.reason) {
+        case 'connected':
+        case 'connected_no_products':
+        case 'no_energy_products':
+            return { result: notice.reason };
+        case 'identity_conflict':
+            return { noticeMessage: "We couldn't connect this Tesla account. Contact support for help." };
+        default:
+            return { noticeMessage: connectRefusalMessage({ kind: 'refuse', reason: notice.reason, maskedEmail: notice.maskedEmail }) };
+    }
+}

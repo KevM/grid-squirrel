@@ -1,7 +1,7 @@
 import { accountFingerprint, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { foldEmptyAccount, getConnectAccountSummary, type FoldRefusal } from '@/lib/accounts/account-fold';
-import { clearConnectNotice, setConnectNotice, type ConnectNotice } from '@/lib/accounts/connect-notice-cookie';
+import { clearConnectNotice, setConnectNotice, type ConnectRefusalNotice } from '@/lib/accounts/connect-notice-cookie';
 import { decideProviderConnect } from '@/lib/accounts/provider-connect';
 import { getCurrentSession } from '@/lib/auth-checks';
 import { isSessionLive, type SessionIdentity } from '@/lib/session-revocation-repo';
@@ -65,6 +65,8 @@ async function handleGET(request: NextRequest) {
     // Consume this browser's attempt on every terminal path, including denial or throws.
     // Tesla's authorization code and the mobile handoff retain their server-side replay checks.
     if (scoped) clearAttempt();
+    // Even a denial or lookup failure supersedes the previous Account result.
+    if (attempt?.connectUserId && !hasMobileCookies && savedCallback === '/account') clearConnectNotice(cookieStore);
     // Ends a failed native sign-in with the app's own callback, so the sheet closes
     // instead of showing JSON. A marked state whose cookie is gone (expired, or a
     // cookieless browser context) still returns, without the unknown app state.
@@ -175,7 +177,7 @@ async function handleGET(request: NextRequest) {
         return rejectWebAttempt('not_a_connect', signInFor(safeCallbackPath(savedCallback) ?? undefined));
     }
     // A refused connect: the web shows a notice on /account; the app gets the reason (never the masked email).
-    const refuseConnect = (notice: ConnectNotice, extra: { resolved?: string } = {}): NextResponse => {
+    const refuseConnect = (notice: ConnectRefusalNotice, extra: { resolved?: string } = {}): NextResponse => {
         if (!mobileConnect) setConnectNotice(cookieStore, notice, { secure: isSecureRequest(request) });
         logEvent('info', 'accounts.provider-connect.result', {
             provider: 'tesla', outcome: 'refused', reason: notice.reason,
@@ -210,7 +212,7 @@ async function handleGET(request: NextRequest) {
                 }
                 const decision = decideProviderConnect(connectingFrom, resolved);
                 if (decision.kind === 'refuse') {
-                    const notice: ConnectNotice = {
+                    const notice: ConnectRefusalNotice = {
                         reason: decision.reason,
                         ...(decision.maskedEmail ? { maskedEmail: decision.maskedEmail } : {}),
                     };
@@ -449,6 +451,12 @@ async function handleGET(request: NextRequest) {
                 clearAttempt();
                 redirect(pausePath);
             }
+            // Session issuance clears earlier notices, including refusals.
+            if (connectingFrom && savedCallback === '/account') {
+                setConnectNotice(cookieStore, {
+                    reason: result.noEnergyProducts ? 'connected_no_products' : 'connected',
+                }, { secure: isSecureRequest(request) });
+            }
         }
     }
 
@@ -460,7 +468,7 @@ async function handleGET(request: NextRequest) {
 
 type ConnectingAccount = NonNullable<Awaited<ReturnType<typeof connectingAccount>>>;
 type ConnectDecision =
-    | { kind: 'refuse'; notice: ConnectNotice }
+    | { kind: 'refuse'; notice: ConnectRefusalNotice }
     | { kind: 'stale' }
     | { kind: 'connected'; userId: string; folded: boolean; sessionVersion: number };
 
@@ -489,7 +497,7 @@ async function decideConnect(from: ConnectingAccount, resolvedUserId: string, so
     return { kind: 'connected', userId: decision.into, folded: true, sessionVersion: folded.targetSessionVersion };
 }
 
-function foldRefusalReason(reason: FoldRefusal): ConnectNotice['reason'] {
+function foldRefusalReason(reason: FoldRefusal): ConnectRefusalNotice['reason'] {
     if (reason === 'claimed') return 'owned_by_confirmed_account';
     if (reason === 'inactive') return 'resolved_account_inactive';
     return 'signed_in_account_not_empty';

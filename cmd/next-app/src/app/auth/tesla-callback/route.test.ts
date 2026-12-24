@@ -635,6 +635,28 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
         expect(mocks.cookieDelete).toHaveBeenCalledWith('connect_notice');
     });
 
+    it.each([
+        [true, 'connected_no_products'],
+        [false, 'connected'],
+    ])('reports an empty product list only when confirmed by Tesla (%s)', async (noEnergyProducts, reason) => {
+        signedInAs('user-123');
+        withAttempt({ connectUserId: 'user-123', callback: '/account' });
+        mocks.handleTeslaCallback.mockResolvedValue({ ...success('user-123', []), noEnergyProducts });
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(mocks.redirect).toHaveBeenCalledWith('/account');
+        expect(noticeCookie()?.value).toEqual({ reason });
+        expect(mocks.cookieSet.mock.invocationCallOrder.at(-1)).toBeGreaterThan(vi.mocked(issueWebSession).mock.invocationCallOrder[0]);
+    });
+
+    it('clears prior feedback when a new Account attempt fails', async () => {
+        signedInAs('user-123');
+        withAttempt({ connectUserId: 'user-123', callback: '/account' });
+        mocks.handleTeslaCallback.mockResolvedValue({ status: 'fleet-api-failed', reason: 'upstream' });
+        expect((await GET(request())).status).toBe(502);
+        expect(mocks.cookieDelete).toHaveBeenCalledWith('connect_notice');
+        expect(noticeCookie()).toBeUndefined();
+    });
+
     it('a refusal keeps its own notice (does not clear it)', async () => {
         signedInAs('user-123', { isEmpty: false });
         mocks.handleTeslaCallback.mockResolvedValue({ status: 'no-account' });

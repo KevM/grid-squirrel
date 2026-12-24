@@ -792,11 +792,19 @@ describe('TeslaAuthService', () => {
             expect(mockTeslaClient.getProducts).toHaveBeenCalledTimes(1);
         });
 
+        it('does not report an empty list when an admin continues after a failed lookup', async () => {
+            mockUserRepo.getById.mockResolvedValue({ id: 'new-sub', roles: ['admin'] });
+            mockTeslaClient.getProducts.mockRejectedValue(new Error('Fleet down'));
+            const result = await serviceFor().handleTeslaCallback(callback);
+            expect(result.status).toBe('success');
+            expect(result).not.toHaveProperty('noEnergyProducts', true);
+        });
+
         it('keeps the row and tokens of an existing user whose product list is now empty', async () => {
             mockUserRepo.getById.mockResolvedValue({ id: 'new-sub', roles: ['user'] });
             mockTeslaClient.getProducts.mockResolvedValue([]);
             const result = await serviceFor().handleTeslaCallback(callback);
-            expect(result).toMatchObject({ status: 'success', userId: 'new-sub', siteIds: [], roles: ['user'] });
+            expect(result).toMatchObject({ status: 'success', userId: 'new-sub', siteIds: [], roles: ['user'], noEnergyProducts: true });
             expect(mockUserRepo.upsertOnTeslaAuth).toHaveBeenCalledTimes(1);
         });
 
