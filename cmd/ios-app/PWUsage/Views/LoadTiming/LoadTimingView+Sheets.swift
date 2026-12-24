@@ -122,14 +122,18 @@ private struct EvTripsCover: View {
     let onClose: () -> Void
 
     var body: some View {
-        EvTripsScreen(
-            model: sheet.model, mapStops: coordinator.evMapStops, timeZoneID: timeZoneID,
-            requestStops: { await coordinator.refreshEvTripsAndMapStopsIfNeeded() },
-            onClose: onClose)
-            .id(sheet.model.id)
-            .onChange(of: coordinator.canRequestAccountData ? coordinator.siteGeneration : nil, initial: true) {
-                sheet.resumeIfVerified()
-            }
+        if sheet.model.distancesInvalidated {
+            Color.clear.onAppear(perform: onClose)
+        } else {
+            EvTripsScreen(
+                model: sheet.model, mapStops: coordinator.evMapStops, timeZoneID: timeZoneID,
+                requestStops: { await coordinator.refreshEvTripsAndMapStopsIfNeeded() },
+                onClose: onClose)
+                .id(sheet.model.id)
+                .onChange(of: coordinator.canRequestAccountData ? coordinator.siteGeneration : nil, initial: true) {
+                    sheet.resumeIfVerified()
+                }
+        }
     }
 }
 
@@ -150,7 +154,7 @@ final class EvTripsPresentation: Identifiable {
 
     func resumeIfVerified() {
         guard coordinator.canRequestAccountData, coordinator.selectedSiteID == siteID,
-              !model.isCurrent() else { return }
+              !model.distancesInvalidated, !model.isCurrent() else { return }
         model = Self.makeModel(coordinator: coordinator, siteID: siteID, jobID: model.jobID,
                                api: api, generation: coordinator.siteGeneration)
     }
@@ -162,6 +166,9 @@ final class EvTripsPresentation: Identifiable {
             api: api, siteID: siteID, jobID: jobID,
             isCurrent: { [coordinator] in
                 coordinator.isCurrentEvSession(siteID: siteID, generation: generation)
+            },
+            locationChanged: { [coordinator, revision = coordinator.evLocationRevision] in
+                coordinator.awaitingLocationForecast || coordinator.evLocationRevision != revision
             },
             onChanged: { [coordinator, revision = coordinator.evLocationRevision] result in
                 Task {

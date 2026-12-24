@@ -126,6 +126,55 @@ extension EvCalendarLocationTests {
         #expect(coordinator.loadedEvForecast == api.forecast)
     }
 
+    @Test("A stale trip mutation retires the open editor and rejects its delayed reload")
+    func staleEditorMutation() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        await coordinator.applyEvCalendarForecast(api.forecast)
+        api.trips = [EvPlanFixtures.trip("old"), EvPlanFixtures.trip("queued")]
+        let sheet = EvTripsPresentation(coordinator: coordinator, siteID: "site-a", jobID: "car-1", api: api)
+        let model = sheet.model
+        await model.reload()
+        api.holdTrips = true
+        defer { api.releaseTrips() }
+        let delayed = Task { await model.reload() }
+        try await eventually { api.tripsArePending }
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", hasStaleTripEstimates: true)
+        model.ignorePlace(model.trips[0])
+        model.ignorePlace(model.trips[1])
+        await model.waitUntilIdle()
+        #expect(api.ignoreTripCount == 1)
+        #expect(model.trips.isEmpty)
+        api.releaseTrips()
+        await delayed.value
+        #expect(model.trips.isEmpty)
+        #expect(!model.isCurrent())
+        try await eventually { coordinator.awaitingLocationForecast }
+        sheet.resumeIfVerified()
+        #expect(sheet.model === model)
+    }
+
+    @Test("An open editor cannot reuse distances after another device moves home")
+    func editorAcrossMove() async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        api.trips = [EvPlanFixtures.trip("old")]
+        let sheet = EvTripsPresentation(coordinator: coordinator, siteID: "site-a", jobID: "car-1", api: api)
+        let model = sheet.model
+        await model.reload()
+        let trip = try #require(model.trips.first)
+        await coordinator.applyEvCalendarForecast(
+            EvPlanFixtures.forecast(siteID: "site-a", hasStaleTripEstimates: true))
+        #expect(!model.isCurrent())
+        model.ignorePlace(trip)
+        await model.waitUntilIdle()
+        #expect(api.ignoreTripCount == 0)
+        api.trips = [EvPlanFixtures.trip("new")]
+        await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
+        #expect(!model.isCurrent())
+        let fresh = EvTripsPresentation(coordinator: coordinator, siteID: "site-a", jobID: "car-1", api: api)
+        await fresh.model.reload()
+        #expect(fresh.model.trips.map(\.stableKey) == ["new:car-1"])
+    }
+
     @Test("A stale snapshot saved by an earlier version stays hidden on launch")
     func staleSavedPlan() async throws {
         let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))

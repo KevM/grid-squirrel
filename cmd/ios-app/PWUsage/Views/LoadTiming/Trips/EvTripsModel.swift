@@ -48,7 +48,13 @@ final class EvTripsModel: Identifiable {
     @ObservationIgnored private let siteID: String
     @ObservationIgnored let jobID: String?
     /// False once the sign-in or home this screen opened for has changed: nothing is then written or reported.
-    @ObservationIgnored let isCurrent: @MainActor () -> Bool
+    @ObservationIgnored private let sessionIsCurrent: @MainActor () -> Bool
+    @ObservationIgnored private let locationChanged: @MainActor () -> Bool
+    private var receivedStaleEstimates = false
+    var distancesInvalidated: Bool { receivedStaleEstimates || locationChanged() }
+
+    func isCurrent() -> Bool { sessionIsCurrent() && !distancesInvalidated }
+
     /// Told, after a batch of changes was sent, so the page behind can fetch its forecast, trips and stops.
     @ObservationIgnored private let onChanged: @MainActor (EvTripMutationResponse) -> Void
     /// What the server last answered with, before this screen's waiting changes were laid over it, so a change it
@@ -61,6 +67,7 @@ final class EvTripsModel: Identifiable {
     init(
         api: (any EvCalendarAPI)?, siteID: String, jobID: String?,
         isCurrent: @escaping @MainActor () -> Bool,
+        locationChanged: @escaping @MainActor () -> Bool = { false },
         onChanged: @escaping @MainActor (EvTripMutationResponse) -> Void
     ) {
         self.api = api
@@ -69,7 +76,8 @@ final class EvTripsModel: Identifiable {
         // Restoring access need not advance the generation. A model opened offline
         // must stay inactive so the cover starts a fresh load on verification.
         let verifiedAtOpen = isCurrent()
-        self.isCurrent = { verifiedAtOpen && isCurrent() }
+        sessionIsCurrent = { verifiedAtOpen && isCurrent() }
+        self.locationChanged = locationChanged
         self.onChanged = onChanged
         if !verifiedAtOpen { phase = .failed("Check your connection and try again.") }
     }
@@ -226,7 +234,18 @@ final class EvTripsModel: Identifiable {
     /// Returns once every change made so far has been answered.
     func waitUntilIdle() async { await mutationTask?.value }
 
+    // A move invalidates both the displayed list and any answers still in flight.
+    // Report the completed write so the dashboard can reconcile the new location.
+    private func retireEditor(after result: EvTripMutationResponse) {
+        receivedStaleEstimates = true
+        dropQueue()
+        setTripsKeepingPending([])
+        home = nil
+        onChanged(result)
+    }
+
     private func enqueue(_ trip: EvTripForecast, _ mutation: PendingTripMutation) {
+        guard isCurrent() else { return }
         let key = trip.stableKey
         mutationError = nil
         applyLocally(key: key, mutation)
@@ -247,7 +266,11 @@ final class EvTripsModel: Identifiable {
                   let current = trips.first(where: { $0.stableKey == key }) else { continue }
             do {
                 let result = try await send(api: api, tripID: current.id, mutation)
-                guard isCurrent() else { return dropQueue() }
+                guard sessionIsCurrent() else { return dropQueue() }
+                if distancesInvalidated || result.forecast?.hasStaleTripEstimates == true {
+                    retireEditor(after: result)
+                    return
+                }
                 setTripsKeepingPending(result.trips)
                 latestResult = result
             } catch {
