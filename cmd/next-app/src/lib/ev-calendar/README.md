@@ -74,6 +74,7 @@ injected dependencies:
    trips immediately. Physical cleanup runs on sync, forecast reconciliation, unsubscribe or the [scheduled sweep](#retention). Sync replaces future trips and records each fetch if
    `forecastBasis` is unchanged; otherwise re-plans (Maps results cached in memory), up to 3 times.
 7. **Plan** (`charge-planner.ts`, `ev-calendar-forecast-service.ts`, `ev-charge-detection.ts`):
+   Export cushion estimates split each half hour at solar, rate and billing boundaries. Historical grid flow fills uncovered time.
    Daily trip counts and energy include the viewer’s trips and other members’ visible future departures, grouped for other members by the home-local departure date.
    Coverage labels use the same departure dates and reserve ongoing shared demand immediately.
    When starting below the comfort floor, days without driving before the recovery deadline
