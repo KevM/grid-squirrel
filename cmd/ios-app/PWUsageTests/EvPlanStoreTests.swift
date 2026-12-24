@@ -106,6 +106,22 @@ struct EvPlanStoreTests {
         #expect(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
     }
 
+    @Test func pendingLocationIsScopedAndClearedWithThePlan() throws {
+        let store = EvPlanFixtures.makeStore()
+        let scope = SolarForecastSiteScope(accountScopeID: "first", siteID: "site-1")
+        let other = SolarForecastSiteScope(accountScopeID: "first", siteID: "site-2")
+        try store.markLocationPending(for: scope)
+        #expect(store.needsLocationForecast(for: scope))
+        #expect(!store.needsLocationForecast(for: other))
+        #expect(!store.needsLocationForecast(for: SolarForecastSiteScope(accountScopeID: "second", siteID: "site-1")))
+        try store.markLocationPending(for: other)
+        try store.remove(for: scope)
+        #expect(!store.needsLocationForecast(for: scope))
+        #expect(store.needsLocationForecast(for: other))
+        try store.removeAll()
+        #expect(!store.needsLocationForecast(for: other))
+    }
+
     @Test func removeAndRemoveAllDeleteSavedPlans() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = EvPlanStore(directory: directory)
