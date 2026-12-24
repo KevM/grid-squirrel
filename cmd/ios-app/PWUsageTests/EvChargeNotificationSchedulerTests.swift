@@ -227,18 +227,41 @@ extension EvCalendarLocationTests {
             _ = await schedule.value
             #expect(center.pendingIDs.count == 2)
         }
-        api.failure = URLError(.notConnectedToInternet)
+        let scope = try #require(coordinator.solarScope)
+        let oldRead = try await startPreMoveRead(coordinator, hold: hold)
         let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
-        if hold {
+        if let oldRead {
             try await eventually { coordinator.awaitingLocationForecast }
+            // Cleanup already owns the scheduler. Let a stale response finish
+            // without queueing another sync behind the held notification.
+            coordinator.evChargeNotificationScheduler = nil
+            api.releaseForecast()
+            #expect(await oldRead.value == false)
+            coordinator.evChargeNotificationScheduler = scheduler
+            #expect(coordinator.loadedEvForecast == nil)
+            #expect(coordinator.evPlanStore.needsLocationForecast(for: scope))
+            api.failure = URLError(.notConnectedToInternet)
             center.holdAdd = false
             center.adding?.resume()
         }
         _ = await schedule.value
         #expect(await save.value == .shared)
+        #expect(coordinator.evPlanStore.needsLocationForecast(for: scope))
         #expect(coordinator.loadedEvForecast == nil)
         #expect(center.pendingIDs == ["ev-charge-site-b-car-1"])
         _ = await scheduler.sync(siteID: "site-a", forecast: forecast, now: now)
         #expect(center.pendingIDs.count == 2)
+    }
+
+    private func startPreMoveRead(_ coordinator: DashboardCoordinator, hold: Bool) async throws -> Task<Bool, Never>? {
+        guard hold else {
+            api.failure = URLError(.notConnectedToInternet)
+            return nil
+        }
+        api.holdForecast = true
+        let read = Task { await coordinator.refreshEvCalendarForecast() }
+        try await eventually { api.forecastIsPending }
+        api.holdForecast = false
+        return read
     }
 }
