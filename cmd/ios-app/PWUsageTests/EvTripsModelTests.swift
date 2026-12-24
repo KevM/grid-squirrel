@@ -254,10 +254,22 @@ struct EvTripsModelTests {
         #expect(session.changes.last == .some(nil))
     }
 
-    @Test("A failure shows its message and loads the trips again")
+    @Test("A lost first response requests a fresh plan even if editor recovery fails", arguments: [true, false])
+    func lostFirstResponse(reloadFails: Bool) async {
+        let model = await make([Self.trip("a", id: 1)])
+        api.mutationFailure = URLError(.networkConnectionLost)
+        if reloadFails { api.fetchFailure = URLError(.timedOut) }
+        model.toggleExcluded(model.trips[0])
+        await model.waitUntilIdle()
+        #expect(session.changes.count == 1)
+        #expect(session.changes.last == .some(nil))
+        #expect(api.calls.count == 1)
+    }
+
+    @Test("A rejected change shows its message and loads the trips again")
     func failureReloads() async {
         let model = await make([Self.trip("a", id: 1)])
-        api.mutationFailure = PWUsageAPIError.invalidResponse
+        api.mutationFailure = PWUsageAPIError.requestRejected(statusCode: 400, message: nil)
         model.toggleExcluded(model.trips[0])
         #expect(model.trips[0].excluded)
         await model.waitUntilIdle()
