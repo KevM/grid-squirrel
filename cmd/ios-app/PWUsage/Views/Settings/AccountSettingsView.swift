@@ -9,6 +9,7 @@ struct AccountSettingsView: View {
     @State private var sheetTask: Task<Void, Never>?
     @State private var confirmation: AccountSettingsModel.Action?
     @State private var refresh = 0
+    @State private var showingTeslaDetails = false
 
     private var api: (any AccountSettingsAPI)? { app.accountsAPI as? any AccountSettingsAPI }
 
@@ -72,33 +73,67 @@ struct AccountSettingsView: View {
     }
 
     private func tesla(_ account: AccountDetails) -> some View {
-        Section {
-            LabeledContent {
-                Label(account.tesla.label, systemImage: account.tesla.statusSymbol)
-                    .labelStyle(.titleAndIcon)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(account.tesla == .connected ? Color.green : Color.orange)
+        Section("Connections") {
+            DisclosureGroup(isExpanded: $showingTeslaDetails) {
+                teslaDetails(account.tesla)
             } label: {
-                Label("Tesla", systemImage: "bolt.fill")
-            }
-            if account.tesla.showsReconnect {
-                Button {
-                    sheetTask = Task { await app.reconnectTesla(); refresh += 1 }
+                LabeledContent {
+                    Text(account.tesla.label)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 } label: {
-                    Label("Reconnect Tesla", systemImage: "arrow.triangle.2.circlepath")
+                    Label {
+                        Text("Tesla").foregroundStyle(.primary)
+                    } icon: {
+                        Image(systemName: "bolt.circle.fill")
+                            .font(.title2)
+                            .overlay(alignment: .bottomTrailing) {
+                                Image(systemName: account.tesla.statusSymbol)
+                                    .font(.caption2.bold())
+                                    .symbolRenderingMode(.palette)
+                                    .foregroundStyle(.white, account.tesla == .connected ? Color.green : Color.orange)
+                                    .background(.background, in: Circle())
+                                    .offset(x: 3, y: 2)
+                            }
+                            .accessibilityHidden(true)
+                    }
                 }
-                if let message = app.signInMessage { Text(message).font(.footnote) }
             }
-            if account.tesla != .disconnected {
-                Button(role: .destructive) { confirmation = .disconnect } label: {
-                    Label("Disconnect Tesla", systemImage: "bolt.slash")
-                }
+            .accessibilityIdentifier("account.tesla")
+        }
+    }
+
+    @ViewBuilder
+    private func teslaDetails(_ status: AccountDetails.TeslaStatus) -> some View {
+        if status == .connected {
+            ForEach(app.sites) { site in
+                Label(site.name, systemImage: "house")
+                    .foregroundStyle(.secondary)
             }
+        } else {
+            Text("Reconnect Tesla to resume energy updates.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        if status.showsReconnect {
+            Button {
+                sheetTask = Task { await app.reconnectTesla(); refresh += 1 }
+            } label: {
+                Label("Reconnect Tesla", systemImage: "arrow.triangle.2.circlepath")
+            }
+            if let message = app.signInMessage { Text(message).font(.footnote) }
+        }
+        if status != .disconnected {
+            Button(role: .destructive) { confirmation = .disconnect } label: {
+                Label("Disconnect Tesla", systemImage: "minus.circle")
+                    .frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("account.disconnect-tesla")
         }
     }
 
     private func passkeySection(_ keys: [AccountPasskey]) -> some View {
-        Section("Passkeys (\(keys.count))") {
+        Section("Passkeys") {
             ForEach(keys) { key in
                 HStack {
                     Image(systemName: "key.fill")
