@@ -188,14 +188,27 @@ struct PWUsageRootView: View {
         })
     }
 
+    @ViewBuilder
     private var signedOutScreen: some View {
-        SignInView(
-            isWorking: model.isSigningIn || model.isSigningOut,
-            workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
-            message: model.signInMessage,
-            onSignIn: { Task { await model.signIn() } },
-            onTryDemo: model.isDemo ? nil : demoMode?.start
-        )
+        if model.allowsTeslaSignIn {
+            SignInView(
+                isWorking: model.isSigningIn || model.isSigningOut,
+                workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
+                message: model.signInMessage,
+                onSignIn: { Task { await model.signIn() } },
+                onTryDemo: model.isDemo ? nil : demoMode?.start
+            )
+        } else if model.isSigningOut {
+            connectingScreen
+        } else {
+            EmptyStateScreen(
+                symbol: "wifi.exclamationmark",
+                title: "Can’t load sign-in options",
+                message: "Check your connection and try again.",
+                actionTitle: "Try Again",
+                action: { Task { await model.retrySignInOptions() } }
+            )
+        }
     }
 
     private func configureWindowSizeRestrictions() {

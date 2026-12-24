@@ -244,6 +244,28 @@ final class EvTripsModel: Identifiable {
         onChanged(result)
     }
 
+    private func recoverEditor(from error: any Error) async -> Bool {
+        dropQueue()
+        guard sessionIsCurrent() else { return false }
+        if !distancesInvalidated {
+            mutationError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update trip."
+            // Roll back first in case the reload fails. Keep edits queued during the read.
+            setTripsKeepingPending(serverTrips)
+            await reload()
+        }
+        guard sessionIsCurrent() else {
+            dropQueue()
+            return false
+        }
+        // A move may race either the write or the recovery read. Retire the
+        // editor but still ask the current home to verify the write.
+        if distancesInvalidated {
+            retireEditor(after: EvTripMutationResponse(trips: []))
+            return false
+        }
+        return true
+    }
+
     private func enqueue(_ trip: EvTripForecast, _ mutation: PendingTripMutation) {
         guard isCurrent() else { return }
         let key = trip.stableKey
@@ -274,14 +296,7 @@ final class EvTripsModel: Identifiable {
                 setTripsKeepingPending(result.trips)
                 latestResult = result
             } catch {
-                guard isCurrent() else { return dropQueue() }
-                mutationError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update trip."
-                // What is on screen is no longer what the server holds, and neither are the changes that were
-                // waiting: back to the last answer now, in case the reload fails too. A change made while the
-                // reload runs is kept, sent next, and shown over its answer.
-                dropQueue()
-                setTripsKeepingPending(serverTrips)
-                await reload()
+                guard await recoverEditor(from: error) else { return }
                 // The failed write may have committed. Never publish an earlier
                 // forecast alongside the recovered list. Ask for a fresh pair.
                 if latestResult != nil {

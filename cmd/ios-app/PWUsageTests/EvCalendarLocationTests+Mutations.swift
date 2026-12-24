@@ -126,6 +126,52 @@ extension EvCalendarLocationTests {
         #expect(coordinator.loadedEvForecast == api.forecast)
     }
 
+    @Test("A move retires the editor but still reconciles a lost write",
+          arguments: [true, false], [true, false])
+    func lostEditAcrossMove(previousSuccess: Bool, duringReload: Bool) async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        coordinator.restoreEvPlan()
+        let scope = try #require(coordinator.solarScope)
+        let editor = TripsAPIStub()
+        editor.trips = ["first", "second", "queued"].map { EvPlanFixtures.trip($0) }
+        let model = EvTripsPresentation(coordinator: coordinator, siteID: "site-a", jobID: "car-1", api: editor).model
+        await model.reload()
+        try #require(model.trips.count == 3)
+        editor.holdMutations = true
+        defer {
+            editor.releaseMutations()
+            editor.releaseFetches()
+        }
+        if previousSuccess { model.ignorePlace(model.trips[0]) }
+        model.ignorePlace(model.trips[1])
+        model.ignorePlace(model.trips[2])
+        try await eventually { editor.heldCount == 1 }
+        if previousSuccess {
+            editor.releaseMutations()
+            try await eventually { editor.calls.count == 2 && editor.heldCount == 1 }
+        }
+        editor.mutationFailure = URLError(.networkConnectionLost)
+        if duringReload {
+            editor.holdFetch = true
+            editor.releaseMutations()
+            try await eventually { editor.heldFetchCount == 1 }
+        }
+        await coordinator.applyEvCalendarForecast(
+            EvPlanFixtures.forecast(siteID: "site-a", hasStaleTripEstimates: true))
+        #expect(await coordinator.refreshEvCalendarForecast(bypassCooldown: true))
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", generatedAt: "2026-12-10T07:00:00Z")
+        api.trips = [EvPlanFixtures.trip("committed")]
+        editor.releaseMutations()
+        editor.releaseFetches()
+        await model.waitUntilIdle()
+        #expect(!model.isCurrent())
+        try #require(model.trips.isEmpty)
+        #expect(editor.calls.count == (previousSuccess ? 2 : 1))
+        try await eventually { coordinator.loadedEvForecast == self.api.forecast }
+        #expect(coordinator.evTrips.map(\.stableKey) == ["committed:car-1"])
+        #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips.map(\.stableKey) == ["committed:car-1"])
+    }
+
     @Test("A stale trip mutation retires the open editor and rejects its delayed reload")
     func staleEditorMutation() async throws {
         let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
