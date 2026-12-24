@@ -1,7 +1,7 @@
 import LocalAuthentication
 import SwiftUI
 
-/// The one-time offer to save a passkey right after the first email sign-in.
+/// Offer to save a passkey after an eligible email sign-in.
 struct PasskeyOfferView: View {
     let isWorking: Bool
     let message: String?

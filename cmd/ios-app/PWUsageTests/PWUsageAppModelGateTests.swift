@@ -43,6 +43,7 @@ final class AccountsAPIGateFake: AccountsAPI {
     nonisolated func verifyEmailConfirmation(challengeID: String, code: String) async throws {}
     nonisolated func passkeySignInOptions() async throws -> Data { Data() }
     nonisolated func verifyPasskeySignIn(_ response: Data) async throws {}
+    nonisolated func passkeyCount() async throws -> Int? { 0 }
     nonisolated func passkeyRegistrationOptions() async throws -> Data { Data() }
     nonisolated func registerPasskey(_ response: Data) async throws {}
     nonisolated func connectTicket() async throws -> String {

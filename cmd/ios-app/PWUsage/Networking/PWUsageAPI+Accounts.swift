@@ -44,6 +44,17 @@ extension PWUsageAPI: AccountsAPI {
         _ = try await accountsPost("/api/auth/passkey/verify", body: response)
     }
 
+    func passkeyCount() async throws -> Int? {
+        struct Summary: Decodable { let id: String }
+        struct Listing: Decodable { let passkeys: [Summary] }
+        let request = URLRequest(url: try makeURL(path: "/api/account/passkeys"),
+                                 cachePolicy: .reloadIgnoringLocalCacheData)
+        let (data, http) = try await send(request)
+        if http.statusCode == 404 { return nil }
+        guard http.statusCode == 200 else { throw Self.accountsError(http.statusCode, data: data) }
+        return try JSONDecoder().decode(Listing.self, from: data).passkeys.count
+    }
+
     func passkeyRegistrationOptions() async throws -> Data {
         try await accountsPost("/api/account/passkeys/registration-options", body: nil)
     }

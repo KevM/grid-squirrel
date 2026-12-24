@@ -95,6 +95,20 @@ extension PWUsageAPITests {
         #expect(try sentJSON(recorder)["code"] as? String == "654321")
     }
 
+    @Test("Account reads fresh passkey counts and distinguishes unavailable hosts from errors")
+    func accountPasskeys() async throws {
+        let recorder = recordRequest(body: #"{"passkeys":[{"id":"a"},{"id":"b"}]}"#)
+        #expect(try await api.passkeyCount() == 2)
+        #expect(recorder.request?.url?.path == "/api/account/passkeys")
+        #expect(recorder.request?.httpMethod == "GET")
+        _ = recordRequest(body: #"{"passkeys":[]}"#)
+        #expect(try await api.passkeyCount() == 0)
+        _ = recordRequest(status: 404)
+        #expect(try await api.passkeyCount() == nil)
+        _ = recordRequest(status: 401)
+        await #expect(throws: AccountsAPIError.rejected(statusCode: 401)) { try await api.passkeyCount() }
+    }
+
     @Test("Passkey options come back as the raw JSON and responses are posted verbatim")
     func passkeyTransport() async throws {
         var recorder = recordRequest(body: #"{"challenge":"c"}"#)

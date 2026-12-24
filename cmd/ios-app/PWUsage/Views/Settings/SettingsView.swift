@@ -33,7 +33,7 @@ struct SettingsView: View {
     /// The web account page; nil hides the Account row (accounts off, the demo).
     var accountURL: URL?
 
-    @Environment(\.openURL) private var openURL
+    var passkeys: PasskeyService?
     @State private var isConfirmingSignOut = false
     /// Loaded when Settings opens, for the row's device count, and handed to the Trmnl screen.
     @State private var trmnlModel: TrmnlSettingsModel?
@@ -116,19 +116,10 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("settings.ev-calendars")
                 }
-                if let accountURL {
-                    Button { openURL(accountURL) } label: {
-                        LabeledContent {
-                            Image(systemName: "arrow.up.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .accessibilityHidden(true)
-                        } label: {
-                            Label(AccountSettingsPresentation.title, systemImage: "person.crop.circle")
-                                .foregroundStyle(.primary)
-                        }
+                if accountURL != nil {
+                    NavigationLink(value: SettingsDestination.account) {
+                        Label(AccountSettingsPresentation.title, systemImage: "person.crop.circle")
                     }
-                    .accessibilityHint("Opens your account in Safari")
                     .accessibilityIdentifier("settings.account")
                 }
                 NavigationLink(value: SettingsDestination.about) {
@@ -184,6 +175,10 @@ struct SettingsView: View {
             case .evCalendars:
                 EvCalendarSettingsView(coordinator: coordinator, siteID: site.id)
                     .id(site.id)
+            case .account:
+                if let accountURL {
+                    AccountSettingsView(accountURL: accountURL, passkeys: passkeys)
+                }
             case .about:
                 AboutSheet(apiOrigin: apiOrigin)
             }
@@ -223,6 +218,7 @@ enum SettingsDestination: Hashable {
     case trmnl
     case connections
     case evCalendars
+    case account
     case about
 }
 

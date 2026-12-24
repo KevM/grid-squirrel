@@ -66,13 +66,12 @@ extension PWUsageAppModel {
         await refreshGate()
     }
 
-    /// The passkey service the sign-in screen and its email flow share. Built once per model, on first use.
+    /// The passkey service shared by sign-in and Account settings. Built once per model, on first use.
     func passkeyService(api: any AccountsAPI) -> PasskeyService {
         if let passkeys { return passkeys }
         let service = PasskeyService(
             api: api,
             authorizer: SystemPasskeyAuthorizer(),
-            defaults: userDefaults,
             passkeysAvailable: { [weak self] in
                 if case .signIn(true)? = self?.gate { return true }
                 return false

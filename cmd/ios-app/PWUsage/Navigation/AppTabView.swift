@@ -228,7 +228,9 @@ struct AppTabView: View {
                          trmnl: TrmnlSettingsAccess(api: model.api),
                          connections: connectionsAccess,
                          accountURL: AccountSettingsPresentation.accountURL(
-                             accountsOn: model.accountsSignIn, isDemo: model.isDemo, apiOrigin: model.apiOrigin))
+                             accountsOn: model.accountsSignIn, isDemo: model.isDemo, apiOrigin: model.apiOrigin),
+                         passkeys: model.accountsSignIn && !model.isDemo
+                             ? model.accountsAPI.map { model.passkeyService(api: $0) } : nil)
         }
     }
 
