@@ -50,6 +50,14 @@ beforeEach(() => {
     mocks.supports.mockReturnValue(true);
     mocks.supportsAutofill.mockResolvedValue(true);
     mocks.startAuthentication.mockResolvedValue(ASSERTION);
+    let held = false;
+    const request = vi.fn(async (_name: string, options: LockOptions, run: (lock: object | null) => Promise<void>) => {
+        expect(options.ifAvailable).toBe(true);
+        if (held) return run(null);
+        held = true;
+        try { await run({}); } finally { held = false; }
+    });
+    vi.stubGlobal('navigator', { locks: { request } });
     vi.stubGlobal('fetch', fetchMock);
 });
 
@@ -60,13 +68,41 @@ afterEach(() => {
 });
 
 describe('passkey sign-in', () => {
-    it('starts the full sheet once for a returning browser and remembers verified success', async () => {
+    it('only one restored tab requests a challenge while the automatic sheet is open', async () => {
+        serverOk();
+        document.cookie = 'passkey_preferred=true; Path=/';
+        let release!: () => void;
+        mocks.startAuthentication.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(ASSERTION); }));
+        render(<EmailSignInForm passkeysAvailable autoPrompt />);
+        render(<EmailSignInForm passkeysAvailable autoPrompt />);
+        await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalled());
+        expect(navigator.locks.request).toHaveBeenCalledTimes(2);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        release();
+        await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/'));
+        expect(mocks.startAuthentication).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for a visible tab before consuming the shortcut', async () => {
+        serverOk();
+        document.cookie = 'passkey_preferred=true; Path=/';
+        const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        render(<EmailSignInForm passkeysAvailable autoPrompt />);
+        await Promise.resolve();
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(document.cookie).toContain('passkey_preferred=true');
+        visibility.mockRestore();
+        document.dispatchEvent(new Event('visibilitychange'));
+        await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/'));
+    });
+
+    it('starts the full sheet once for a returning browser and honors its callback', async () => {
         serverOk();
         document.cookie = 'passkey_preferred=true; Path=/';
         render(<EmailSignInForm passkeysAvailable autoPrompt callback="/site/42" />);
         await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/site/42'));
         expect(mocks.startAuthentication).toHaveBeenCalledExactlyOnceWith({ optionsJSON: OPTIONS, useBrowserAutofill: false });
-        expect(document.cookie).toContain('passkey_preferred=true');
+        expect(document.cookie).not.toContain('passkey_preferred=true');
     });
 
     it('consumes the shortcut on cancellation and leaves email and manual retry available', async () => {
@@ -85,7 +121,7 @@ describe('passkey sign-in', () => {
         expect(mocks.startAuthentication).toHaveBeenCalledTimes(1);
         fireEvent.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
         await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/account'));
-        expect(document.cookie).toContain('passkey_preferred=true');
+        expect(mocks.startAuthentication).toHaveBeenCalledTimes(2);
     });
 
     it('does not race email or manual sign-in against a pending automatic request', async () => {
@@ -207,7 +243,9 @@ describe('passkey sign-in', () => {
     });
 
     it('ends the autofill ceremony when the email form is submitted', async () => {
-        mocks.startAuthentication.mockImplementation(() => new Promise(() => undefined));
+        mocks.startAuthentication.mockImplementation(() => new Promise((_, reject) => {
+            mocks.cancelCeremony.mockImplementation(() => reject(domError('AbortError')));
+        }));
         fetchMock.mockImplementation(async (url) => (url === '/api/auth/passkey/options' ? json(OPTIONS) : json({ challengeId: 'c1' })));
         render(<EmailSignInForm passkeysAvailable />);
         await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalled());
@@ -216,6 +254,8 @@ describe('passkey sign-in', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Email me a sign-in code' }));
         expect(mocks.cancelCeremony).toHaveBeenCalled();
         await screen.findByLabelText('Sign-in code');
+        fireEvent.click(screen.getByRole('button', { name: 'Use a different email' }));
+        await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalledTimes(2));
     });
 
     it('prefers the page the person was heading to', async () => {

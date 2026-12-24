@@ -1,4 +1,3 @@
-import { rememberPasskey } from '@/lib/accounts/passkey-preference';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { UNAVAILABLE_MESSAGE, verifyErrorMessage } from './copy';
@@ -14,9 +13,10 @@ function isCancelled(error: unknown): boolean {
     return error instanceof Error && (error.name === 'NotAllowedError' || error.name === 'AbortError');
 }
 
-async function post(url: string, body?: unknown): Promise<Response> {
+async function post(url: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
     return fetch(url, {
         method: 'POST',
+        ...(signal ? { signal } : {}),
         headers: { 'Content-Type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -26,9 +26,9 @@ async function readJson<T>(response: Response): Promise<T> {
     return (await response.json().catch(() => ({}))) as T;
 }
 
-export async function requestSignInOptions(): Promise<PasskeyResult<{ optionsJSON: PublicKeyCredentialRequestOptionsJSON }>> {
+export async function requestSignInOptions(signal?: AbortSignal): Promise<PasskeyResult<{ optionsJSON: PublicKeyCredentialRequestOptionsJSON }>> {
     try {
-        const response = await post('/api/auth/passkey/options');
+        const response = await post('/api/auth/passkey/options', undefined, signal);
         if (!response.ok) {
             const body = await readJson<{ retryAfter?: string }>(response);
             return { ok: false, message: response.status === 429 ? verifyErrorMessage('retry_later', body.retryAfter) : UNAVAILABLE_MESSAGE };
@@ -63,10 +63,7 @@ export async function signInWithPasskey(
     try {
         const response = await post('/api/auth/passkey/verify', credential);
         const body = await readJson<{ next?: string; error?: string; retryAfter?: string }>(response);
-        if (response.ok) {
-            rememberPasskey();
-            return { ok: true, next: body.next };
-        }
+        if (response.ok) return { ok: true, next: body.next };
         return { ok: false, message: response.status === 429 ? verifyErrorMessage('retry_later', body.retryAfter) : PASSKEY_FAILED_MESSAGE };
     } catch {
         return { ok: false, message: UNAVAILABLE_MESSAGE };
@@ -101,7 +98,6 @@ export async function registerPasskey(): Promise<PasskeyResult> {
 
     try {
         const response = await post('/api/account/passkeys/registration', credential);
-        if (response.ok) rememberPasskey();
         return response.ok ? { ok: true } : registrationError(response, PASSKEY_FAILED_MESSAGE);
     } catch {
         return { ok: false, message: UNAVAILABLE_MESSAGE };

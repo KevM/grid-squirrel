@@ -55,7 +55,8 @@ describe('/logout', () => {
 
     it('clears a leftover connect notice with the session', async () => {
         const response = await POST(logoutRequest('POST', { origin: ORIGIN }));
-        expect(response.cookies.get('passkey_preferred')?.value).toBe('');
+        expect(response.cookies.get('passkey_signed_out')?.value).toBe('true');
+        expect(response.cookies.has('passkey_preferred')).toBe(false);
         const header = response.headers.getSetCookie().find(cookie => cookie.startsWith('connect_notice='));
         expect(header).toMatch(/^connect_notice=;/);
         expect(header).toMatch(/Max-Age=0|Expires=/i);

@@ -48,6 +48,9 @@ extension PWUsageAppModel {
         guard !Task.isCancelled, serial == gateRequestSerial, serial > appliedGateSerial else { return .superseded }
         appliedGateSerial = serial
         authStatus = status
+        if !status.gate.endsSession(accountsSignIn: status.accountsSignIn), !isSigningOut {
+            suppressPasskeyAfterSignOut = false
+        }
         if case let .signIn(passkeysAvailable) = status.gate { passkeysAvailableHint = passkeysAvailable }
         let wasGated = isGated
         // A session the server no longer accepts ends here the way an expired one does; the sites
@@ -75,6 +78,12 @@ extension PWUsageAppModel {
         signInMessage = nil
         screenState = .accountGate(.signIn(passkeysAvailable: passkeysAvailableHint))
         await refreshGate()
+    }
+
+    // Explicit logout leaves this sign-in screen quiet, including foreground refreshes.
+    // A new app process can try the saved preference again.
+    var canAutoPromptForPasskey: Bool {
+        !suppressPasskeyAfterSignOut && gate == .signIn(passkeysAvailable: true)
     }
 
     var passkeyPreference: PasskeyPreference {

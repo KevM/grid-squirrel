@@ -38,7 +38,7 @@ extension PWUsageAppModel {
         guard !isSigningOut else { return }
         isSigningOut = true
         passkeys?.reset()
-        passkeyPreference.isPreferred = false
+        suppressPasskeyAfterSignOut = true
         defer { isSigningOut = false }
         // First, while the session cookie can still unregister this device's pushes.
         screenState = .signedOut
@@ -99,6 +99,7 @@ extension PWUsageAppModel {
         } catch {
             cleanupFailed = true
         }
+        if awaitingDeletionCheck { passkeyPreference.isPreferred = false }
         await clearSignedInState()
         screenState = .signedOut
         passkeys?.reset()

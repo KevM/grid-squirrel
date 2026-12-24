@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { observePage } from '@/lib/observability';
 import { APP_TITLE, DEFAULT_DESCRIPTION, socialMetadata } from '@/lib/social-metadata';
-import { PASSKEY_PREFERRED } from '@/lib/accounts/passkey-preference';
+import { SignOutLanding } from '@/components/auth/SignOutLanding';
+import { prefersPasskey, SIGNED_OUT } from '@/lib/accounts/passkey-preference';
 import { passkeysAvailableForHost } from '@/lib/accounts/webauthn-config';
 import { cookies, headers } from 'next/headers';
 import Image from 'next/image';
@@ -31,17 +32,18 @@ export default observePage('/', async function Home() {
   const cookieStore = await cookies();
   const siteAuthToken = cookieStore.get('site_auth')?.value;
 
-  const prefersPasskey = async () => cookieStore.get(PASSKEY_PREFERRED)?.value === 'true'
+  const shouldPrompt = async () => prefersPasskey(cookieStore)
     && passkeysAvailableForHost((await headers()).get('host'));
 
   // If no token at all, show login screen
   if (!siteAuthToken) {
-    if (await prefersPasskey()) redirect('/sign-in?callback=%2F');
+    if (await shouldPrompt()) redirect('/sign-in?callback=%2F');
     const offerEmail = accountsSignInEnabled();
     // Only the login screen shows the announcement.
     const latestAnnouncement = await new AnnouncementRepo().getLatest();
     return (
       <div data-sign-in className="flex min-h-[calc(100svh-4.5rem)] flex-col bg-linear-to-b from-[#e4f5ff] to-[#f5f2ff] dark:from-[#091433] dark:to-slate-950">
+        {cookieStore.get(SIGNED_OUT)?.value === 'true' && <SignOutLanding />}
         <RedirectBanner />
         <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center px-4 py-10">
           <section className="w-full overflow-hidden rounded-3xl bg-white text-center text-slate-950 shadow-sm ring-1 ring-black/5 dark:bg-slate-900 dark:text-white dark:ring-white/10">
@@ -84,7 +86,7 @@ export default observePage('/', async function Home() {
   // DB-backed: a revoked or Tesla-disconnected session shows the sign-in
   // screen; site membership comes from the DB, not the JWT claims.
   const reason = await resolveReauthReason();
-  if (reason === 'session-expired' && await prefersPasskey()) redirect('/sign-in?callback=%2F');
+  if (reason === 'session-expired' && await shouldPrompt()) redirect('/sign-in?callback=%2F');
   if (reason) return <SignInRequired reason={reason} callbackPath="/" />;
 
   // id + name is all the redirect needs; legacy tokens' stale IDs are dropped.

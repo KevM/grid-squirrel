@@ -746,8 +746,11 @@ that revokes sessions. Existing passkeys stay registered.
 on the next eligible sign-in. Web uses a host-only `passkey_preferred=true` cookie for up to a year.
 iOS stores a Boolean in UserDefaults per API origin. Neither stores an account identifier or
 credential in the preference. The client consumes it before requesting the passkey, so cancellation
-or failure leaves email and manual passkey sign-in available without repeated prompts. Explicit
-sign-out clears the hint on the initiating client. Session expiry preserves it. The signed-out web
+or failure leaves email and manual passkey sign-in available without repeated prompts. Sign-out
+leaves the current screen quiet and preserves the preference for the next iOS cold launch or
+fresh web visit. A short-lived web sign-out marker clears on landing. Web Locks coordinate
+automatic and conditional requests between tabs sharing a challenge cookie. Without Web Locks
+only manual sign-in and conditional autofill run. Session expiry preserves the preference. The signed-out web
 home page forwards returning browsers to sign-in with a home callback. A prefilled email skips the
 shortcut. The system still requires user verification and the server verifies the same assertion.
 

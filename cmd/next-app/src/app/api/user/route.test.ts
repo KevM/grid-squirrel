@@ -28,6 +28,8 @@ describe('DELETE /api/user', () => {
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ ok: true, primary: 'removed', archive: 'pending' });
         expect(mocks.deleteAccount).toHaveBeenCalledWith('user-1');
+        expect(response.cookies.get('passkey_signed_out')?.value).toBe('true');
+        expect(response.cookies.get('passkey_preferred')?.value).toBe('');
         const cookie = response.cookies.get('site_auth');
         expect(cookie?.value).toBe('');
         expect(cookie?.maxAge).toBe(0);

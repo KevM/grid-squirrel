@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
-import { PASSKEY_PREFERRED } from '@/lib/accounts/passkey-preference';
+import { SignOutLanding } from '@/components/auth/SignOutLanding';
+import { prefersPasskey, SIGNED_OUT } from '@/lib/accounts/passkey-preference';
 import { hasValidSession } from '@/lib/auth-checks';
 import { cookies, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
@@ -28,7 +29,8 @@ export default async function SignInPage({
     const email = first(raw.email) ?? '';
 
     const passkeysAvailable = passkeysAvailableForHost((await headers()).get('host'));
-    const autoPrompt = passkeysAvailable && !email && (await cookies()).get(PASSKEY_PREFERRED)?.value === 'true'
+    const cookieStore = await cookies();
+    const autoPrompt = passkeysAvailable && !email && prefersPasskey(cookieStore)
         && !(await hasValidSession());
 
     return (
@@ -39,6 +41,7 @@ export default async function SignInPage({
                     <p className="text-sm text-foreground">We&apos;ll email you a code. No password needed.</p>
                 </div>
                 <EmailSignInForm callback={callback} prefillEmail={email} passkeysAvailable={passkeysAvailable} autoPrompt={autoPrompt} />
+                {cookieStore.get(SIGNED_OUT)?.value === 'true' && <SignOutLanding />}
             </SectionCard>
         </PageShell>
     );

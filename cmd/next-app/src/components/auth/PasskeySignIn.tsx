@@ -45,14 +45,14 @@ export function PasskeySignIn({ callback, autoPrompt, emailStarted, busy, setBus
     useEffect(() => {
         if (!supported) return;
         let mounted = true;
-        void (async () => {
+        const start = async (exclusive: boolean) => {
             const canAutofill = () => mounted && !manualStarted.current && !emailStarted.current;
             // Defer consumption until after the development Strict Mode setup/cleanup cycle.
             await Promise.resolve();
-            if (!canAutofill()) return;
-            if (autoPrompt && consumePasskeyPreference()) {
+            if (!canAutofill() || document.visibilityState === 'hidden') return;
+            if (exclusive && autoPrompt && consumePasskeyPreference()) {
                 setBusy(true);
-                const result = await signInWithPasskey(false, requestSignInOptions(), canAutofill);
+                const result = await signInWithPasskey(false, requestSignInOptions(AbortSignal.timeout?.(15000)), canAutofill);
                 if (mounted && result.ok) router.replace(safeNextPath(callback ?? '/'));
                 else if (mounted) handle(result);
                 return;
@@ -69,9 +69,25 @@ export function PasskeySignIn({ callback, autoPrompt, emailStarted, busy, setBus
             });
             // A cancelled or ended autofill says nothing and must not wipe an error the button showed.
             if (mounted && (result.ok || (!manualStarted.current && result.message))) handle(result);
-        })();
+        };
+        // All tabs share the challenge cookie. A second mount must neither prompt nor
+        // replace another tab's challenge with one for conditional autofill.
+        const whenVisible = () => {
+            if (document.visibilityState === 'hidden') return;
+            document.removeEventListener('visibilitychange', whenVisible);
+            if (!navigator.locks) {
+                void start(false);
+                return;
+            }
+            void navigator.locks.request('passkey-sign-in', { ifAvailable: true }, async lock => {
+                if (lock) await start(true);
+            }).catch(() => { /* Storage access denied. Manual sign-in stays available. */ });
+        };
+        document.addEventListener('visibilitychange', whenVisible);
+        whenVisible();
         return () => {
             mounted = false;
+            document.removeEventListener('visibilitychange', whenVisible);
             WebAuthnAbortService.cancelCeremony();
         };
         // Start once for this sign-in screen, when browser support is known.

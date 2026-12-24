@@ -1,3 +1,4 @@
+import { forgetPasskey } from '@/lib/accounts/passkey-preference';
 import { isSafeDeletionSelection } from '@/lib/account-deletion-request';
 import { NextRequest, NextResponse } from 'next/server';
 import { deleteAccount } from '@/lib/account-deletion-service';
@@ -63,6 +64,7 @@ async function handleDELETE(request: NextRequest): Promise<NextResponse> {
     const response = NextResponse.json({
         ok: true, primary: 'removed', archive: result.sitesDeleted > 0 ? 'pending' : 'not_needed',
     }, { headers: NO_STORE });
+    forgetPasskey(response, request);
     response.cookies.set('site_auth', '', {
         httpOnly: true,
         secure: isSecureRequest(request),

@@ -1,4 +1,4 @@
-import { PASSKEY_PREFERRED } from '@/lib/accounts/passkey-preference';
+import { pausePasskeyPrompt } from '@/lib/accounts/passkey-preference';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth-checks';
 import { UserRepo } from '@/lib/user-repo';
@@ -34,7 +34,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const response = NextResponse.json({ ok: true }, {
         headers: { 'Cache-Control': 'no-store', Pragma: 'no-cache' },
     });
-    response.cookies.delete(PASSKEY_PREFERRED);
+    pausePasskeyPrompt(response, request);
     response.cookies.set('site_auth', '', {
         httpOnly: true,
         secure: isSecureRequest(request),

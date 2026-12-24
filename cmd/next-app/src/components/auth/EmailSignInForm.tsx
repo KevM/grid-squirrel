@@ -144,7 +144,7 @@ export function EmailSignInForm({ callback, onUpdated, prefillEmail = '', purpos
                 <Button type="button" variant="outline" disabled={busy} onClick={() => { void send(); }}>
                     Resend code
                 </Button>
-                <Button type="button" variant="outline" disabled={busy} onClick={() => { setStep('email'); setError(null); }}>
+                <Button type="button" variant="outline" disabled={busy} onClick={() => { emailStarted.current = false; setStep('email'); setError(null); }}>
                     Use a different email
                 </Button>
             </div>

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // pool, so these tests count the SQL a Home visit issues on a cold cache.
 const h = vi.hoisted(() => ({
     preferred: false,
+    signedOut: false,
     queries: [] as string[],
     token: null as Record<string, unknown> | null,
     cookie: 'jwt' as string | undefined,
@@ -44,7 +45,11 @@ vi.mock('@/lib/db', async importOriginal => {
 });
 vi.mock('next/headers', () => ({
     headers: async () => new Headers({ host: 'app.example.com' }),
-    cookies: async () => ({ get: (name: string) => name === 'passkey_preferred' && h.preferred ? { value: 'true' } : name === 'site_auth' && h.cookie ? { value: h.cookie } : undefined }),
+    cookies: async () => ({ get(name: string) {
+        if (name === 'passkey_signed_out' && h.signedOut) return { value: 'true' };
+        if (name === 'passkey_preferred' && h.preferred) return { value: 'true' };
+        return name === 'site_auth' && h.cookie ? { value: h.cookie } : undefined;
+    } }),
 }));
 vi.mock('next/navigation', () => ({ redirect: h.redirect }));
 vi.mock('@/lib/auth-jwt', async importOriginal => ({
@@ -63,6 +68,7 @@ describe('Home', () => {
     afterEach(() => { vi.unstubAllEnvs(); });
 
     beforeEach(() => {
+        h.signedOut = false;
         h.preferred = false;
         h.queries.length = 0;
         h.memos.forEach(m => m.clear());
@@ -138,6 +144,17 @@ describe('Home', () => {
         h.cookie = cookie;
         h.token = null;
         h.preferred = true;
+        await expect(Home()).rejects.toThrow('REDIRECT:/sign-in?callback=%2F');
+    });
+
+    it('keeps the logout landing quiet even when registration finishes in another tab', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
+        h.cookie = undefined;
+        h.signedOut = true;
+        h.preferred = true;
+        expect(renderToStaticMarkup(await Home())).toContain('Welcome');
+        h.signedOut = false;
         await expect(Home()).rejects.toThrow('REDIRECT:/sign-in?callback=%2F');
     });
 

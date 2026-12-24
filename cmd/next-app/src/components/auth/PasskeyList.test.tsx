@@ -82,7 +82,6 @@ describe('PasskeyList', () => {
         render(<PasskeyList initialPasskeys={[FIRST]} />);
         fireEvent.click(screen.getByRole('button', { name: 'Add a passkey' }));
         await waitFor(() => expect(screen.getAllByRole('button', { name: /^Remove passkey \d/ })).toHaveLength(2));
-        expect(document.cookie).toContain('passkey_preferred=true');
         expect(mocks.startRegistration).toHaveBeenCalledWith({ optionsJSON: { challenge: 'c' } });
     });
 
