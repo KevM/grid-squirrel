@@ -63,7 +63,6 @@ struct BillSavingsCard: View {
 }
 
 private struct ReadyBillSavingsCard: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let figures: SavingsFigures
     let currency: String
     let hasRatePlans: Bool?
@@ -74,37 +73,32 @@ private struct ReadyBillSavingsCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if figures.daysWithData > 0 {
-                if dynamicTypeSize.isAccessibilitySize {
+                DisclosureGroup {
                     VStack(alignment: .leading, spacing: 6) {
-                        headline
+                        calculationDetails
                         editButton
                     }
-                } else {
-                    HStack(alignment: .firstTextBaseline) {
-                        headline
-                        Spacer(minLength: 8)
-                        editButton
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(SavingsPresentation.cycleHeadline(figures, currency: currency))
+                            .font(.subheadline.weight(.semibold))
+                        Text(SavingsPresentation.breakdownLine(figures, currency: currency))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .foregroundStyle(Color.primary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentShape(Rectangle())
                 }
-                Text(SavingsPresentation.breakdownLine(figures, currency: currency))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             } else {
                 Text("See what you’ve saved")
                     .font(.subheadline.weight(.semibold))
-            }
-            if figures.daysWithData < figures.daysInPeriod {
-                Text(SavingsPresentation.coverageLine(figures))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-            if let share = SavingsPresentation.estimatedShareLine(figures) {
-                Text(share)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                calculationDetails
             }
             SavingsCaveatRows(caveats: SavingsPresentation.caveats(figures), onAction: onCaveatAction)
-            if let computedAt { SolarAnalysisFreshnessLabel(computedAt: computedAt) }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -114,9 +108,19 @@ private struct ReadyBillSavingsCard: View {
         )
     }
 
-    private var headline: some View {
-        Text(SavingsPresentation.cycleHeadline(figures, currency: currency))
-            .font(.subheadline.weight(.semibold))
+    @ViewBuilder
+    private var calculationDetails: some View {
+        if figures.daysWithData < figures.daysInPeriod {
+            Text(SavingsPresentation.coverageLine(figures))
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        if let share = SavingsPresentation.estimatedShareLine(figures) {
+            Text(share)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        if let computedAt { SolarAnalysisFreshnessLabel(computedAt: computedAt) }
     }
 
     private var editButton: some View {

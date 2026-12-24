@@ -1,28 +1,29 @@
 @testable import PWUsage
 import PWUsageCore
+import SwiftUI
 import Testing
 
 @MainActor
 struct BillPlannedEvCardTests {
-    private func funding(grid: Double, cushion: Double) -> String {
+    private func card(grid: Double, cushion: Double) -> BillPlannedEvCard {
         BillPlannedEvCard(summary: EvCalendarBillSummary(
             hasPlannedCharges: true, totalPlannedWallKwh: grid + cushion,
             totalEstimatedCost: 6.30, totalExportCushionKwh: cushion,
             totalGridKwh: grid, currencyCode: "USD"
-        )).impactSummary
+        ))
     }
 
-    @Test("The bill cannot infer a rate period from grid energy")
-    func gridPricing() {
-        #expect(funding(grid: 14, cushion: 0) == "priced at grid rates")
-    }
-
-    @Test("A tenth of a kWh still counts toward the funding split")
-    func smallContributions() {
-        #expect(funding(grid: 0, cushion: 0.1) == "covered by your export cushion")
-        for text in [funding(grid: 0.1, cushion: 14), funding(grid: 14, cushion: 0.1)] {
-            #expect(text.contains("export cushion"))
-            #expect(text.contains("from grid"))
+    @Test("Collapsed charging shows whole kWh and hides the funding split")
+    func collapsedSummary() throws {
+        func render(grid: Double, cushion: Double) throws -> Data {
+            let view = card(grid: grid, cushion: cushion).frame(width: 335)
+            return try #require(ImageRenderer(content: view).uiImage?.pngData())
         }
+
+        let whole = try render(grid: 72, cushion: 0)
+        let mixed = try render(grid: 49.5, cushion: 22.3)
+        let smaller = try render(grid: 71, cushion: 0)
+        #expect(mixed == whole)
+        #expect(smaller != whole)
     }
 }
