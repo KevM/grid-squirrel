@@ -127,7 +127,12 @@ extension DashboardCoordinator {
         let parsed = forecast.subscriptions.contains { $0.lastParsedAt != nil }
         let usable: Bool = switch forecast.syncStatus {
         case nil, "ok", "not_modified", "no_cars": true
-        case "sync_failed": false
+        case "sync_failed", "no_home_location": false
+        // A failed personal feed cannot vouch for other members’ trips. The
+        // server can still explicitly confirm their routes are current.
+        case "fetch_failed", "http_error", "network", "timeout", "not_calendar", "too_large",
+             "too_many_redirects", "invalid_url", "not_https", "credentials_in_url", "blocked_address":
+            forecast.hasStaleTripEstimates == false
         default: parsed && forecast.hasStaleTripEstimates == false
         }
         if forecast.hasCalendars, forecast.hasStaleTripEstimates == true || !usable {
