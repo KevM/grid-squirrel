@@ -112,7 +112,9 @@ struct EvCalendarSettingsView: View {
                 guard coordinator.siteGeneration == generation else { return }
                 coordinator.calendarEditsInFlight += updating ? 1 : -1
             },
-            applyForecast: { [coordinator] in await coordinator.applyEvCalendarForecast($0, generation: generation) }
+            applyForecast: { [coordinator, revision = coordinator.evLocationRevision] in
+                await coordinator.applyMutationForecast($0, generation: generation, revision: revision)
+            }
         )
     }
 }
