@@ -97,14 +97,17 @@ extension DashboardCoordinator {
         // Record the committed move before another sync or a home switch can intervene.
         invalidateLocationPlan()
         let cleanup = evChargeNotificationScheduler?.beginClearingPendingNotifications(for: siteID)
-        while let pending = locationCalendarSync { await pending.value }
-        guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
+        // Only the latest save owns the waiting state and can release queued readers.
+        let previous = locationCalendarSync
+        previous?.cancel()
         let sync = Task {
-            defer { if generation == siteGeneration { locationCalendarSync = nil } }
+            defer { if !Task.isCancelled, generation == siteGeneration { locationCalendarSync = nil } }
+            await previous?.value
             await cleanup?.value
-            guard isCurrentEvSession(siteID: siteID, generation: generation) else { return }
+            guard !Task.isCancelled, isCurrentEvSession(siteID: siteID, generation: generation) else { return }
             _ = await syncLinkedCalendars(afterLocationSave: true)
-            if isCurrentEvSession(siteID: siteID, generation: generation), case .waiting = evForecastState {
+            if !Task.isCancelled, isCurrentEvSession(siteID: siteID, generation: generation),
+               case .waiting = evForecastState {
                 // A cancelled transport can return without publishing a result.
                 evForecastState = .failed(saved: nil)
                 evForecastRefreshFailed = true

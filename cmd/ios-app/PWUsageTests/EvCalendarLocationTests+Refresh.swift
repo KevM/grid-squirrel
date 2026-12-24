@@ -4,6 +4,28 @@ import PWUsageCore
 import Testing
 
 extension EvCalendarLocationTests {
+    @Test("A superseded location refresh cannot report failure during the next save")
+    func overlappingLocationSyncs() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        api.holdForecast = true
+        defer { api.releaseForecast() }
+        let first = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventually { api.forecastIsPending }
+        let token = coordinator.evCalendarRequestToken
+        let second = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventually { coordinator.evCalendarRequestToken != token }
+        api.releaseForecast()
+        try await eventually { api.forcedSyncCount == 2 && api.forecastIsPending }
+        #expect(!coordinator.evForecastRefreshFailed)
+        if case .failed = coordinator.evForecastState { Issue.record("The newer save is still waiting") }
+        api.releaseForecast()
+        _ = await first.value
+        #expect(await second.value == .shared)
+        #expect(coordinator.loadedEvForecast == api.forecast)
+    }
+
     @Test("Returning before a location save completes refreshes the current home")
     func returnDuringLocationSave() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
