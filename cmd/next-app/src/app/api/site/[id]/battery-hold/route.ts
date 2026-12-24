@@ -38,7 +38,7 @@ async function handlePost(req: NextRequest, { params }: { params: Promise<{ id: 
   }
 
   const body = await req.json().catch(() => ({})) as {
-    action?: string; mode?: string; durationHours?: unknown; reserveChoice?: unknown;
+    action?: string; expectedHoldId?: unknown; mode?: string; durationHours?: unknown; reserveChoice?: unknown;
   };
   const action = body?.action;
   const repo = new BatteryHoldRepo();
@@ -81,7 +81,12 @@ async function handlePost(req: NextRequest, { params }: { params: Promise<{ id: 
     if (!client) return NextResponse.json({ error: 'needs_reauth' }, { status: 409 });
     result = await parkBattery({ client, repo, siteId: id, userId: user.id, mode, durationHours, reserveChoice });
   } else {
-    result = await restoreBattery({ client: await createSiteTeslaClient(id), repo, siteId: id, reason: 'manual',
+    const expectedHoldId = body.expectedHoldId;
+    if (expectedHoldId !== undefined && (typeof expectedHoldId !== 'number'
+      || !Number.isSafeInteger(expectedHoldId) || expectedHoldId < 1)) {
+      return NextResponse.json({ error: 'invalid_hold_id' }, { status: 400 });
+    }
+    result = await restoreBattery({ expectedHoldId, client: await createSiteTeslaClient(id), repo, siteId: id, reason: 'manual',
       actorUserId: siteMembershipEnabled() ? user.id : undefined });
   }
 

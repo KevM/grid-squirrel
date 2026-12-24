@@ -95,8 +95,8 @@ struct DemoAPITests {
     func restoreEndsHold() async throws {
         let api = api
         _ = try await api.sendBatteryHoldCommand(siteID: DemoFixtures.site.id, command: Self.timer(2))
-        _ = try await api.sendBatteryHoldCommand(siteID: DemoFixtures.site.id, command: .restore)
-            .validating(siteID: DemoFixtures.site.id, command: .restore)
+        _ = try await api.sendBatteryHoldCommand(siteID: DemoFixtures.site.id, command: .restore(expectedHoldID: 1))
+            .validating(siteID: DemoFixtures.site.id, command: .restore(expectedHoldID: 1))
         #expect(try await api.fetchBatteryHold(siteID: DemoFixtures.site.id).hold == nil)
     }
 

@@ -4,6 +4,27 @@ import PWUsageCore
 import Testing
 
 extension BatteryHoldCoordinatorTests {
+    @Test("A replacement hold invalidates confirmation before or during access verification", arguments: [true, false])
+    func replacedHold(beforeVerification: Bool) async throws {
+        let api = BatteryHoldAPISpy()
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
+        let hold = try Self.hold()
+        api.response = .init(hold: hold, notice: nil)
+        await coordinator.refreshBatteryHold()
+        let json = BatteryHoldTests.holdJSON.replacingOccurrences(of: #""id":1"#, with: #""id":2"#)
+        let replacement = try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(json.utf8))
+        let updated = BatteryHoldResponse(hold: replacement, notice: nil)
+        if beforeVerification {
+            coordinator.batteryHold.response = updated
+        } else {
+            coordinator.verifyCommandAccess = { _ in coordinator.batteryHold.response = updated }
+        }
+        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: hold.id))
+        #expect(api.commands.isEmpty)
+        #expect(coordinator.batteryHold.response?.hold?.id == 2)
+        #expect(!coordinator.batteryHold.isBusy)
+    }
+
     @Test("Taps during a status check give feedback without queuing a command", arguments: [true, false])
     func commandDuringRefresh(restoring: Bool) async throws {
         let api = BatteryHoldAPISpy()
@@ -13,7 +34,7 @@ extension BatteryHoldCoordinatorTests {
         api.pauseRead = true
         let pending = Task { await coordinator.refreshBatteryHold() }
         await api.waitForCommand()
-        let command: BatteryHoldCommand = restoring ? .restore : .park(.init(mode: .auto))
+        let command: BatteryHoldCommand = restoring ? .restore(expectedHoldID: 1) : .park(.init(mode: .auto))
         var notices = 0
         await coordinator.sendBatteryHoldCommand(command) { notices += 1 }
         #expect(notices == 1)
@@ -108,7 +129,7 @@ extension BatteryHoldCoordinatorTests {
         api.commandResult = .init(
             status: restored ? .succeeded : .reserveChanged, hold: nil, current: restored ? nil : 45
         )
-        let pending = Task { await coordinator.sendBatteryHoldCommand(.restore) }
+        let pending = Task { await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1)) }
         await api.waitForCommand()
         coordinator.launchSiteCheckFailed()
         if reconnectFirst { coordinator.authenticationRestored() }
@@ -119,7 +140,7 @@ extension BatteryHoldCoordinatorTests {
         try await eventually { coordinator.batteryHold.isCurrent }
         let stops = restored ? ["stopped:\(hold.id)"] : []
         #expect(observer.events == ["refreshed:\(hold.id)"] + stops + ["refreshed:nil"])
-        #expect(api.commands == [.restore])
+        #expect(api.commands == [.restore(expectedHoldID: 1)])
     }
 
     @Test("Path loss during the follow-up read refreshes status without repeating the stop")
@@ -133,7 +154,7 @@ extension BatteryHoldCoordinatorTests {
         await coordinator.refreshBatteryHold()
         api.pauseRead = true
         api.response = .init(hold: nil, notice: nil)
-        let pending = Task { await coordinator.sendBatteryHoldCommand(.restore) }
+        let pending = Task { await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1)) }
         await api.waitForCommand()
         coordinator.launchSiteCheckFailed()
         api.pauseRead = false
@@ -143,7 +164,7 @@ extension BatteryHoldCoordinatorTests {
         coordinator.authenticationRestored()
         try await eventually { coordinator.batteryHold.isCurrent }
         #expect(observer.events == ["refreshed:\(hold.id)", "stopped:\(hold.id)", "refreshed:nil"])
-        #expect(api.commands == [.restore])
+        #expect(api.commands == [.restore(expectedHoldID: 1)])
         #expect(api.readCount == 3)
     }
 }

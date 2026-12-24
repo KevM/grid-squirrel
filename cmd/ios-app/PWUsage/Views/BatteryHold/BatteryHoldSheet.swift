@@ -198,12 +198,13 @@ struct BatteryHoldSheet: View {
                     progressTitle: progressTitle,
                     restoreAvailable: BatteryHoldPresentation.controlsAvailable(
                         state: coordinator.batteryHold, at: now),
-                    onRestore: restore,
+                    onRestore: { send(.restore(expectedHoldID: hold.id)) },
                     liveActivity: liveActivities?.offer(forHoldID: hold.id),
                     // Only confirmed status is shown as current; starting a display never changes the hold.
                     canShowLiveActivity: coordinator.batteryHold.statusIsCurrent(at: now),
                     onShowLiveActivity: { showLiveActivity(hold) }
                 )
+                .id(hold.id)
             } else {
                 BatteryHoldSetupSection(
                     preview: preview,
@@ -276,7 +277,6 @@ struct BatteryHoldSheet: View {
 
     private func close() { dismiss() }
     private func start(_ choice: BatteryHoldChoice) { send(.park(choice)) }
-    private func restore() { send(.restore) }
     private func dismissNotice() { send(.dismiss) }
 
     private func showLiveActivity(_ hold: BatteryHold) {

@@ -44,13 +44,18 @@ extension DashboardCoordinator {
         }
     }
 
+    private func matchesConfirmedHold(_ command: BatteryHoldCommand) -> Bool {
+        guard case .restore(let id) = command else { return true }
+        return batteryHold.response?.hold?.id == id
+    }
+
     func sendBatteryHoldCommand(_ command: BatteryHoldCommand, onRefreshing: () -> Void = {}) async {
         if batteryHold.isRefreshing {
             onRefreshing()
             return
         }
         guard canRequestAccountData, !requiresTeslaReconnect, !Task.isCancelled, !batteryHold.isBusy,
-              batteryHold.statusIsCurrent(at: now()),
+              matchesConfirmedHold(command), batteryHold.statusIsCurrent(at: now()),
               let holdAPI = api as? any MobileBatteryHoldDataAPI else { return }
         if case .park(let choice) = command, !choice.isValid { return }
         let generation = siteGeneration
@@ -62,7 +67,8 @@ extension DashboardCoordinator {
         do {
             try await verifyCommandAccess?(siteID)
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,
-                  !requiresTeslaReconnect, batteryHold.statusIsCurrent(at: now()) else { return }
+                  !requiresTeslaReconnect, matchesConfirmedHold(command),
+                  batteryHold.statusIsCurrent(at: now()) else { return }
             batteryHold.recovery = .sending(generation: generation)
             let result = try await holdAPI.sendBatteryHoldCommand(siteID: siteID, command: command)
                 .validating(siteID: siteID, command: command)

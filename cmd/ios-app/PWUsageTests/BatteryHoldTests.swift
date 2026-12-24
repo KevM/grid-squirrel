@@ -18,7 +18,7 @@ struct BatteryHoldTests {
         #expect(BatteryHoldPresentation.canStart(state: state, stateOfCharge: 75, hasTariff: false, at: now) == false)
         #expect(BatteryHoldPresentation.canStart(state: state, stateOfCharge: 75, hasTariff: true,
                                                  at: now.addingTimeInterval(121)) == false)
-        state.pendingCommand = .restore
+        state.pendingCommand = .restore(expectedHoldID: 1)
         #expect(BatteryHoldPresentation.canStart(state: state, stateOfCharge: 75, hasTariff: true, at: now) == false)
     }
 
