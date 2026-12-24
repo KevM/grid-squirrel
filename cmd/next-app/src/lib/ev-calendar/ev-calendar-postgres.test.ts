@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { readdir, readFile } from 'node:fs/promises';
 import { Temporal } from '@js-temporal/polyfill';
@@ -172,6 +172,36 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect(excluded.returnWallKwh).toBeNull();
         expect(await repo.setTripExcluded('s1', trip.id, false)).toBe(true);
         expect((await repo.listTripForecasts('s1')).length).toBe(0);
+    });
+
+    it('includes an in-flight home move in the initial route backfill', async () => {
+        const { id } = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        await pool.query(`INSERT INTO "SiteSolarLayout" (site_id, latitude, longitude, location_set_at)
+            VALUES ('s1', 43, -88, '2026-12-06')`);
+        await replace('s1', id, [planned('before')]);
+        await pool.query(`DROP TRIGGER mark_moved_calendar_trips ON "SiteSolarLayout";
+            ALTER TABLE "SiteCalendarTripForecast" DROP COLUMN home_changed;
+            UPDATE "SiteCalendarSubscription" SET last_parsed_at = now()`);
+        const writer = await pool.connect();
+        try {
+            await writer.query('BEGIN');
+            await writer.query(`UPDATE "SiteSolarLayout" SET latitude = 44, location_set_at = clock_timestamp();
+                UPDATE "SiteCalendarSubscription" SET last_parsed_at = NULL`);
+            const migration = applyMigration(pool, '_mark_calendar_trips_after_home_move.sql');
+            try {
+                await vi.waitFor(async () => {
+                    const blocked = await writer.query(`SELECT 1 FROM pg_locks
+                        WHERE relation = '"SiteSolarLayout"'::regclass AND NOT granted`);
+                    expect(blocked.rowCount).toBeGreaterThan(0);
+                }, { timeout: 3000 });
+            } finally {
+                await writer.query('COMMIT');
+                await migration;
+            }
+        } finally {
+            writer.release(true);
+        }
+        expect((await repo.listTripForecasts('s1'))[0].homeChanged).toBe(true);
     });
 
     it('backfills only unparsed pre-move routes and preserves later replacements on replay', async () => {

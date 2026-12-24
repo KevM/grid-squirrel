@@ -1,6 +1,9 @@
 -- Keep route validity separate from the feed's reparse schedule. Replacement
 -- trips default to fresh, including when an older server performs the sync.
 BEGIN;
+-- Finish older location writes before the backfill takes its snapshot.
+-- Hold new writes until the trigger can mark their trips.
+LOCK TABLE public."SiteSolarLayout" IN SHARE ROW EXCLUSIVE MODE;
 ALTER TABLE public."SiteCalendarTripForecast"
   ADD COLUMN IF NOT EXISTS home_changed boolean;
 
