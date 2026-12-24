@@ -112,7 +112,19 @@ extension DashboardCoordinator {
         if forecast.hasCalendars, forecast.hasStaleTripEstimates == true || !usable {
             throw URLError(.cannotLoadFromNetwork)
         }
+        evLocationRevision += 1
         awaitingLocationForecast = false
+    }
+
+    /// A trip editor can outlive a move. Re-read its committed edits if its original
+    /// location is obsolete, since the returned forecast may predate the move.
+    func applyEditorForecast(_ forecast: EvCalendarForecast, generation: Int, revision: Int) async {
+        guard isCurrentEvSession(siteID: forecast.siteId, generation: generation) else { return }
+        if revision == evLocationRevision {
+            await applyEvCalendarForecast(forecast, generation: generation)
+        } else {
+            await refreshAfterCalendarEdit()
+        }
     }
 
     func waitForLocationSync() async -> Bool {

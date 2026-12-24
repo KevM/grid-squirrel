@@ -19,6 +19,8 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     private(set) var forcedSyncCount = 0
     private(set) var taggedOnlyAtSync: [Bool] = []
     var failure: (any Error)?
+    var pendingDismissal: CheckedContinuation<Void, Never>?
+    var holdDismissal = false
     var holdForecast = false
     private var pendingForecast: CheckedContinuation<Void, Never>?
     var trips: [EvTripForecast] = []
@@ -200,6 +202,8 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
 
     func dismissDetectedEvCharge(siteID _: String, chargeEndedAt _: String) async throws -> EvCalendarForecast {
         dismissCalls += 1
+        let forecast = self.forecast
+        if holdDismissal { await withCheckedContinuation { pendingDismissal = $0 } }
         if let failure { throw failure }
         return forecast
     }

@@ -163,11 +163,11 @@ final class EvTripsPresentation: Identifiable {
             isCurrent: { [coordinator] in
                 coordinator.isCurrentEvSession(siteID: siteID, generation: generation)
             },
-            onChanged: { [coordinator] forecast in
+            onChanged: { [coordinator, revision = coordinator.evLocationRevision] forecast in
                 Task {
                     // A new forecast makes the page fetch its trips; forcing them as well would fetch them twice.
                     if let forecast {
-                        await coordinator.applyEvCalendarForecast(forecast, generation: generation)
+                        await coordinator.applyEditorForecast(forecast, generation: generation, revision: revision)
                         await coordinator.refreshEvTripsIfNeeded(force: false)
                     } else {
                         await coordinator.refreshEvTripsIfNeeded(force: true)
