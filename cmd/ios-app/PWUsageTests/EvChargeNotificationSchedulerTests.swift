@@ -245,6 +245,36 @@ extension EvCalendarLocationTests {
         #expect(coordinator.evCalendarForecast == nil)
     }
 
+    @Test("A lost location reply hides only the affected plan until verified", arguments: [true, false])
+    func lostLocationReply(switchHome: Bool) async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.pauseLocationSave()
+        await harness.setupAPI.failLocationSave(URLError(.networkConnectionLost))
+        let coordinator = makeCoordinator(harness)
+        let scope = try #require(coordinator.solarScope)
+        await coordinator.applyEvCalendarForecast(api.forecast)
+        let center = SpyNotificationCenter()
+        let suite = "pwusage.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        coordinator.evChargeNotificationScheduler = EvChargeNotificationScheduler(
+            center: center, userDefaults: defaults)
+        center.pendingIDs = ["ev-charge-site-a-car-1", "ev-charge-site-b-car-1"]
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventuallyAsync { await harness.setupAPI.count("saveLocation") == 1 }
+        if switchHome { coordinator.selectSite("site-b") }
+        await harness.setupAPI.resumeLocationSave()
+        #expect(await save.value == (switchHome ? .cancelled : .failed))
+        #expect(center.pendingIDs == ["ev-charge-site-b-car-1"])
+        #expect(coordinator.evPlanStore.needsLocationForecast(for: scope))
+        #expect(coordinator.evForecastRefreshFailed == !switchHome)
+        if switchHome { coordinator.selectSite("site-a") }
+        #expect(coordinator.evCalendarForecast == nil)
+        #expect(coordinator.awaitingLocationForecast)
+        #expect(await coordinator.syncLinkedCalendars())
+        #expect(!coordinator.evPlanStore.needsLocationForecast(for: scope))
+    }
+
     @Test("A queued location sync invalidates reminders before another switch")
     func queuedLocationCleanup() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)

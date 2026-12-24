@@ -43,6 +43,8 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
         return answer
     }
 
+    private var locationError: (any Error)?
+    func failLocationSave(_ error: any Error) { locationError = error }
     private var holdLocation = false
     private var locationWaiter: CheckedContinuation<Void, Never>?
 
@@ -57,6 +59,7 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
         calls.append("saveLocation")
         lastLocation = location
         if holdLocation { await withCheckedContinuation { locationWaiter = $0 } }
+        if let locationError { throw locationError }
         return writeNext ?? next
     }
 

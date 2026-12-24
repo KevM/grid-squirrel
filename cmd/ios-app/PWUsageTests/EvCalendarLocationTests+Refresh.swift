@@ -4,6 +4,32 @@ import PWUsageCore
 import Testing
 
 extension EvCalendarLocationTests {
+    @Test("A rejected location save keeps the current plan")
+    func rejectedLocation() async {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.failLocationSave(PWUsageAPIError.requestRejected(statusCode: 400, message: nil))
+        let coordinator = makeCoordinator(harness)
+        await coordinator.applyEvCalendarForecast(api.forecast)
+        #expect(await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") == .failed)
+        #expect(!coordinator.awaitingLocationForecast)
+        #expect(coordinator.loadedEvForecast == api.forecast)
+    }
+
+    @Test("A lost reply after sign-out cannot recreate a location marker")
+    func lostLocationAfterSignOut() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.pauseLocationSave()
+        await harness.setupAPI.failLocationSave(URLError(.timedOut))
+        let coordinator = makeCoordinator(harness)
+        let scope = try #require(coordinator.solarScope)
+        let save = Task { await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") }
+        try await eventuallyAsync { await harness.setupAPI.count("saveLocation") == 1 }
+        coordinator.authenticationInvalidated()
+        await harness.setupAPI.resumeLocationSave()
+        #expect(await save.value == .cancelled)
+        #expect(!coordinator.evPlanStore.needsLocationForecast(for: scope))
+    }
+
     @Test("A superseded location refresh cannot report failure during the next save")
     func overlappingLocationSyncs() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
