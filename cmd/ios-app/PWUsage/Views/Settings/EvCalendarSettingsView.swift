@@ -142,7 +142,8 @@ private struct EvCalendarSettingsContent: View {
             calendarsContent
             ChargingNotificationsSection(
                 status: coordinator.evNotificationStatus, hasSubscriptions: !model.subscriptions.isEmpty,
-                siteID: siteID, scheduler: coordinator.evChargeNotificationScheduler
+                siteID: siteID, forecast: coordinator.evForecastRefreshFailed ? nil : coordinator.loadedEvForecast,
+                scheduler: coordinator.evChargeNotificationScheduler
             ) {
                 Task { await coordinator.enableEvChargeNotifications() }
             }

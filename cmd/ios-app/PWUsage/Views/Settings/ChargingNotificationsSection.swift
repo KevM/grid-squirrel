@@ -1,3 +1,4 @@
+import PWUsageCore
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -10,6 +11,7 @@ struct ChargingNotificationsSection: View {
     let status: UNAuthorizationStatus
     let hasSubscriptions: Bool
     let siteID: String
+    let forecast: EvCalendarForecast?
     let scheduler: EvChargeNotificationScheduler?
     let onEnable: () -> Void
 
@@ -69,7 +71,9 @@ struct ChargingNotificationsSection: View {
             Button {
                 scheduling = true
                 Task {
-                    scheduled = await scheduler.scheduleTestReminder(siteID: siteID, apiOrigin: model.apiOrigin)
+                    scheduled = await scheduler.scheduleTestReminder(
+                        siteID: siteID, apiOrigin: model.apiOrigin, forecast: forecast
+                    )
                     scheduling = false
                     failed = !scheduled
                 }

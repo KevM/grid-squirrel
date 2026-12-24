@@ -301,7 +301,9 @@ final class EvChargeNotificationScheduler {
             return !AppConfiguration.releasedAPIOriginHosts.contains(host)
         }
 
-        func scheduleTestReminder(siteID: String, apiOrigin: URL?) async -> Bool {
+        func scheduleTestReminder(
+            siteID: String, apiOrigin: URL?, forecast: EvCalendarForecast? = nil, now: Date = .now
+        ) async -> Bool {
             guard Self.canTestReminder(apiOrigin: apiOrigin),
                   let link = EvChargeNotificationPlanner.smartShiftDeepLink(siteID: siteID, vehicleJobID: "")
             else { return false }
@@ -309,8 +311,16 @@ final class EvChargeNotificationScheduler {
             return await enqueue { [self] in
                 guard Self.isAuthorized(await center.authorizationStatus()), generation == currentGeneration
                 else { return false }
+                let plan = forecast.flatMap { forecast -> EvChargeNotificationRequest? in
+                    guard forecast.siteId == siteID else { return nil }
+                    return EvChargeNotificationPlanner.planNotifications(
+                        siteID: siteID, forecast: forecast, now: now, deliveredCycleKeys: []
+                    ).min { $0.fireDate < $1.fireDate }
+                }
                 let content = Self.notificationContent(
-                    title: "Test charging reminder", body: "Tap to open Smart Shift. No need to plug in.", link: link
+                    title: plan.map { "Test · " + $0.title } ?? "Test · Example EV: good time to charge",
+                    body: plan?.body ?? "Plug in at 8:00 PM to charge to 80% (Off-Peak).",
+                    link: plan?.deepLinkURL ?? link
                 )
                 // Sign-out clears this prefix. No home or charging cycle owns the test.
                 let request = UNNotificationRequest(
