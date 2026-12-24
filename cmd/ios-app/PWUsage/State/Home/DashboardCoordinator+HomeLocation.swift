@@ -167,14 +167,15 @@ extension DashboardCoordinator {
         guard isCurrentEvSession(siteID: forecast.siteId, generation: generation) else { return }
         guard await waitForLocationSync(), generation == siteGeneration else { return }
         if revision == evLocationRevision, !awaitingLocationForecast {
-            if forecast.hasStaleTripEstimates == true {
-                // A read started before this mutation cannot verify the new location.
+            if trips != nil || forecast.hasStaleTripEstimates == true {
+                // An earlier read cannot supersede the edited trips or verify the new location.
                 evCalendarRequestToken += 1
                 evCalendarTask?.cancel()
                 evCalendarTask = nil
             }
             if let trips, forecast.hasCalendars, forecast.hasStaleTripEstimates != true {
                 evTripsRequest.reset()
+                evTripsRequest.requestedFor = forecast.generatedAt
                 dropEvMapStops()
                 evTrips = trips.map(EvSavedTrip.init)
                 evTripsLoadedFor = forecast.generatedAt

@@ -38,7 +38,7 @@ struct EvTripsModelTests {
         api.home = Self.home
         let model = EvTripsModel(
             api: api, siteID: "site-1", jobID: jobID,
-            isCurrent: { session.isCurrent }, onChanged: { session.record($0) })
+            isCurrent: { session.isCurrent }, onChanged: { session.record($0.forecast) })
         await model.reload()
         return model
     }
