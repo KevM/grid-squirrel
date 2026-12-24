@@ -39,6 +39,9 @@ extension DashboardCoordinator {
         if let scope { awaitingLocationForecast = evPlanStore.needsLocationForecast(for: scope) }
         let snapshot = awaitingLocationForecast ? nil : scope.flatMap { evPlanStore.snapshot(for: $0) }
         if snapshot?.forecast.hasStaleTripEstimates == true { requireFreshEvDistances() }
+        if let scope, awaitingLocationForecast {
+            _ = evChargeNotificationScheduler?.beginClearingPendingNotifications(for: scope.siteID)
+        }
         let saved = !awaitingLocationForecast && snapshot?.forecast.siteId == selectedSiteID ? snapshot : nil
         evForecastState = .waiting(saved: saved)
         evTrips = saved?.trips ?? []
