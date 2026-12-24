@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
+import { SignOutLanding } from '@/components/auth/SignOutLanding';
+import { prefersPasskey, SIGNED_OUT } from '@/lib/accounts/passkey-preference';
+import { hasValidSession } from '@/lib/auth-checks';
+import { cookies, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { EmailSignInForm } from '@/components/auth/EmailSignInForm';
 import { PageShell } from '@/components/ui/PageShell';
@@ -25,6 +28,11 @@ export default async function SignInPage({
     const callback = safeCallbackPath(first(raw.callback)) ?? undefined;
     const email = first(raw.email) ?? '';
 
+    const passkeysAvailable = passkeysAvailableForHost((await headers()).get('host'));
+    const cookieStore = await cookies();
+    const autoPrompt = passkeysAvailable && !email && first(raw.method) !== 'email' && prefersPasskey(cookieStore)
+        && !(await hasValidSession());
+
     return (
         <PageShell maxWidth="md">
             <SectionCard bodyClassName="space-y-6">
@@ -32,7 +40,8 @@ export default async function SignInPage({
                     <h1 className="text-xl font-semibold leading-tight tracking-tight text-foreground">Sign in</h1>
                     <p className="text-sm text-foreground">We&apos;ll email you a code. No password needed.</p>
                 </div>
-                <EmailSignInForm callback={callback} prefillEmail={email} passkeysAvailable={passkeysAvailableForHost((await headers()).get('host'))} />
+                <EmailSignInForm callback={callback} prefillEmail={email} passkeysAvailable={passkeysAvailable} autoPrompt={autoPrompt} />
+                {cookieStore.get(SIGNED_OUT)?.value === 'true' && <SignOutLanding />}
             </SectionCard>
         </PageShell>
     );

@@ -4,6 +4,7 @@ import {
     CHALLENGE_COOKIE, clearChallengeCookie, json, notFound, passkeyLimitResponse, passkeyFailed, readWebAuthnBody,
 } from '@/lib/accounts/passkey-http';
 import { finishRegistration } from '@/lib/accounts/passkey-service';
+import { rememberPasskey } from '@/lib/accounts/passkey-preference';
 import { passkeysAvailable } from '@/lib/accounts/webauthn-config';
 import { getCurrentSession } from '@/lib/auth-checks';
 import { observeRoute } from '@/lib/observability';
@@ -35,6 +36,7 @@ async function handlePOST(request: NextRequest): Promise<NextResponse> {
     if (result.status === 'passkey_limit') return json({ error: 'passkey_limit' }, 409);
     if (result.status === 'no_confirmed_email') return json({ error: 'no_confirmed_email' }, 400);
     const response = result.status === 'ok' ? json(result.passkey) : passkeyFailed();
+    if (result.status === 'ok') rememberPasskey(response, request);
     clearChallengeCookie(response, request);
     return response;
 }
