@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
     notFound: vi.fn(),
     loadTeslaConnection: vi.fn(),
     isUserAdmin: vi.fn(),
-    getAuthorizedSites: vi.fn(),
     getDefaultSiteId: vi.fn(),
     resolveReauthReason: vi.fn(),
     getCurrentUser: vi.fn(),
@@ -27,7 +26,6 @@ vi.mock('next/headers', () => ({
 vi.mock('@/lib/accounts/passkey-repo', () => ({ listPasskeySummaries: mocks.listPasskeySummaries }));
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: mocks.resolveReauthReason }));
 vi.mock('@/lib/auth-checks', () => ({
-    getAuthorizedSites: mocks.getAuthorizedSites,
     getCurrentUser: mocks.getCurrentUser, isUserAdmin: mocks.isUserAdmin, getDefaultSiteId: mocks.getDefaultSiteId,
 }));
 vi.mock('@/lib/accounts/tesla-connection-view', () => ({ loadTeslaConnection: mocks.loadTeslaConnection }));
@@ -54,7 +52,6 @@ describe('/account', () => {
         mocks.listPasskeySummaries.mockResolvedValue([]);
         mocks.getCookie.mockReturnValue(undefined);
         mocks.getAccountDetails.mockResolvedValue({ id: 'u1', created_at: 1700000000000 });
-        mocks.getAuthorizedSites.mockResolvedValue([]);
         mocks.getDefaultSiteId.mockResolvedValue(null);
         mocks.isUserAdmin.mockResolvedValue(false);
         mocks.loadTeslaConnection.mockResolvedValue({ state: 'not_connected' });
@@ -95,27 +92,45 @@ describe('/account', () => {
         expect(screen.getByRole('button', { name: 'Disconnect' })).toBeTruthy();
     });
 
-    it('confirms the return from Tesla and keeps the current home count after the notice expires', async () => {
+    it('marks a fresh reconnect, then keeps only the connected badge', async () => {
         mocks.loadTeslaConnection.mockResolvedValue({ state: 'connected' });
-        mocks.getAuthorizedSites.mockResolvedValue([{ id: 'a', name: 'Lake' }, { id: 'b', name: 'Hill' }]);
         mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'connected' }) });
         const { rerender } = render(await AccountPage({}));
-        expect(screen.getByText('Tesla connection updated').closest('[role="status"]')).toBeTruthy();
-        expect(screen.getByText('2 homes')).toBeTruthy();
+        const badge = screen.getByRole('button', { name: 'Tesla connection updated' });
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        fireEvent.mouseEnter(badge);
+        expect(screen.getByRole('tooltip').textContent).toBe('Tesla connection updated');
+        fireEvent.mouseLeave(badge);
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        fireEvent.focus(badge);
+        expect(screen.getByRole('tooltip')).toBeTruthy();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        expect(screen.queryByRole('tooltip')).toBeNull();
         mocks.getCookie.mockReturnValue(undefined);
-        mocks.getAuthorizedSites.mockResolvedValue([{ id: 'a', name: 'Lake' }]);
         rerender(await AccountPage({}));
-        expect(screen.queryByText('Tesla connection updated')).toBeNull();
-        expect(screen.getByText('1 home · Lake')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Tesla connected' })).toBeTruthy();
+        expect(screen.queryByLabelText(/no energy products/i)).toBeNull();
     });
 
-    it('distinguishes a successful reconnect without homes from a refused connection', async () => {
+    it('shows both the connected badge and optional help when Tesla shared no energy products', async () => {
         mocks.loadTeslaConnection.mockResolvedValue({ state: 'connected' });
-        mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'connected' }) });
+        mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'connected_no_products' }) });
         render(await AccountPage({}));
-        expect(screen.getByText('Tesla connected, but no homes are available')).toBeTruthy();
-        expect(screen.getByText(/ask the owner to invite you/i)).toBeTruthy();
+        const help = screen.getByRole('button', { name: /Tesla connection updated.*no energy products/i });
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        fireEvent.click(help);
+        expect(screen.getByRole('tooltip').textContent).toContain('ask the owner to invite you');
+        fireEvent.click(help);
+        expect(screen.queryByRole('tooltip')).toBeNull();
         expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('distinguishes a refused attempt from the retained connection', async () => {
+        mocks.loadTeslaConnection.mockResolvedValue({ state: 'connected' });
+        mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'identity_conflict' }) });
+        render(await AccountPage({}));
+        expect(screen.getByRole('alert').textContent).toContain('Couldn’t connect that Tesla account');
+        expect(screen.getByRole('button', { name: 'Tesla connected' })).toBeTruthy();
     });
 
     it('keeps the revoke link when the refreshed server page offers to connect again', async () => {
@@ -145,8 +160,7 @@ describe('/account', () => {
         mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'connected' }) });
         mocks.loadTeslaConnection.mockResolvedValue({ state: 'unreachable' });
         render(await AccountPage({}));
-        expect(screen.queryByText('Tesla connection updated')).toBeNull();
-        expect(screen.queryByText(/Tesla connected/)).toBeNull();
+        expect(screen.queryByLabelText('Tesla connection updated')).toBeNull();
         expect(screen.getByText("We couldn't reach Tesla.")).toBeTruthy();
         expect(screen.getByRole('link', { name: 'Reconnect' }).getAttribute('href')).toBe('/login?callback=%2Faccount');
         expect(screen.queryByText('Disconnect')).toBeNull();
@@ -168,7 +182,10 @@ describe('/account', () => {
         mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: null, email_verified_at: null, tesla_email: null });
         mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'no_energy_products' }) });
         const { unmount } = render(await AccountPage({}));
-        expect(screen.getByRole('alert').textContent).toContain('Tesla shared no energy products');
+        const help = screen.getByRole('button', { name: /Tesla not connected.*no energy products/i });
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        fireEvent.click(help);
+        expect(screen.getByRole('tooltip').textContent).toContain('Tesla shared no energy products');
         unmount();
         mocks.getCookie.mockReturnValue({ value: 'not json' });
         render(await AccountPage({}));

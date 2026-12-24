@@ -65,6 +65,8 @@ async function handleGET(request: NextRequest) {
     // Consume this browser's attempt on every terminal path, including denial or throws.
     // Tesla's authorization code and the mobile handoff retain their server-side replay checks.
     if (scoped) clearAttempt();
+    // Even a denial or lookup failure supersedes the previous Account result.
+    if (attempt?.connectUserId && !hasMobileCookies && savedCallback === '/account') clearConnectNotice(cookieStore);
     // Ends a failed native sign-in with the app's own callback, so the sheet closes
     // instead of showing JSON. A marked state whose cookie is gone (expired, or a
     // cookieless browser context) still returns, without the unknown app state.
@@ -451,7 +453,9 @@ async function handleGET(request: NextRequest) {
             }
             // Session issuance clears earlier notices, including refusals.
             if (connectingFrom && savedCallback === '/account') {
-                setConnectNotice(cookieStore, { reason: 'connected' }, { secure: isSecureRequest(request) });
+                setConnectNotice(cookieStore, {
+                    reason: result.noEnergyProducts ? 'connected_no_products' : 'connected',
+                }, { secure: isSecureRequest(request) });
             }
         }
     }

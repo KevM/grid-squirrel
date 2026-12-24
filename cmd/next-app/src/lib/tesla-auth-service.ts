@@ -486,6 +486,7 @@ export type TeslaCallbackResult =
         userId: string;
         siteIds: string[];
         archivePending?: boolean;
+        noEnergyProducts?: boolean;
         roles: string[];
       };
 
@@ -1034,6 +1035,7 @@ export class TeslaAuthService {
             status: 'success',
             userId,
             siteIds,
+            ...(productsFetched && importableProducts.length === 0 ? { noEnergyProducts: true } : {}),
             ...(archivePending ? { archivePending: true } : {}),
             roles
         };

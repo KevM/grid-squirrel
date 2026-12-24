@@ -7,8 +7,8 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
 import type { TeslaConnectionView } from '@/lib/accounts/tesla-connection-view';
-import type { SiteSummary } from '@/lib/site-repo';
 import type { User } from '@/lib/db-types';
+import { TeslaStatus } from './TeslaStatus';
 import { TeslaDisconnect } from './TeslaDisconnect';
 
 interface AccountDetailsProps {
@@ -52,19 +52,19 @@ export function SecuritySection({ passkeys }: { passkeys: PasskeyRow[] | null })
 
 interface TeslaConnectionProps {
     connection: TeslaConnectionView;
-    updated: boolean;
-    sites: SiteSummary[];
+    result?: 'connected' | 'connected_no_products' | 'no_energy_products';
     disconnected: boolean;
-    noticeMessage: string | null;
+    noticeMessage?: string;
     revokeUrl: string | null;
 }
 
-export function TeslaConnectionSection({ connection, updated, sites, disconnected, noticeMessage, revokeUrl }: TeslaConnectionProps) {
+export function TeslaConnectionSection({ connection, result, disconnected, noticeMessage, revokeUrl }: TeslaConnectionProps) {
     return (
         <SectionCard title="Connections" bodyClassName="space-y-4">
+            {result === 'no_energy_products' && <TeslaStatus result={result} />}
             {noticeMessage && (
                 <Alert variant="danger" role="alert">
-                    <AlertTitle>Tesla account not connected</AlertTitle>
+                    <AlertTitle>Couldn’t connect that Tesla account</AlertTitle>
                     <AlertDescription>{noticeMessage}</AlertDescription>
                 </Alert>
             )}
@@ -72,33 +72,19 @@ export function TeslaConnectionSection({ connection, updated, sites, disconnecte
                 status={disconnected ? 'disconnected' : connection.state}
                 revokeUrl={revokeUrl}
             >
-                {connection.state === 'connected' && (updated || !sites.length) && (
-                    <Alert variant={sites.length ? 'success' : 'warning'} className="w-full">
-                        <AlertTitle>{sites.length ? 'Tesla connection updated'
-                            : updated ? 'Tesla connected, but no homes are available' : 'No homes available'}</AlertTitle>
-                        {!sites.length && (
-                            <AlertDescription>
-                                Check that your home appears in the Tesla app. If someone else owns it, ask the owner to invite you. Then reconnect Tesla.
-                            </AlertDescription>
-                        )}
-                    </Alert>
-                )}
                 {connection.state === 'connected' && (
                     <div className="flex min-w-0 items-center gap-3">
-                        {connection.photoUrl ? (
-                            <Image src={connection.photoUrl} alt="" width={40} height={40} className="rounded-full object-cover" />
-                        ) : (
-                            <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-bg-muted dark:bg-slate-700">
-                                {connection.fullName?.[0] || connection.email?.[0] || 'T'}
-                            </span>
-                        )}
-                        <div className="min-w-0 text-sm">
-                            <h4 className="font-medium">Tesla Powerwall · Connected</h4>
-                            {sites.length > 0 && (
-                                <p className="break-words">
-                                    {sites.length === 1 ? (sites[0].name ? `1 home · ${sites[0].name}` : '1 home') : `${sites.length} homes`}
-                                </p>
+                        <TeslaStatus result={result === 'no_energy_products' ? undefined : result}>
+                            {connection.photoUrl ? (
+                                <Image src={connection.photoUrl} alt="" width={40} height={40} className="rounded-full object-cover" />
+                            ) : (
+                                <span aria-hidden="true" className="grid size-10 place-items-center rounded-full bg-bg-muted dark:bg-slate-700">
+                                    {connection.fullName?.[0] || connection.email?.[0] || 'T'}
+                                </span>
                             )}
+                        </TeslaStatus>
+                        <div className="min-w-0 text-sm">
+                            <h4 className="font-medium">Tesla Powerwall</h4>
                             <div className="break-words text-gray-600 dark:text-gray-300">
                                 {connection.fullName && <p>{connection.fullName}</p>}
                                 {connection.email && <p className="break-all">{connection.email}</p>}

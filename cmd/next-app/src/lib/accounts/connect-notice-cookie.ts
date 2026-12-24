@@ -9,11 +9,11 @@ export interface ConnectRefusalNotice {
     maskedEmail?: string;
 }
 
-export type ConnectNotice = ConnectRefusalNotice | { reason: 'connected' };
+export type ConnectNotice = ConnectRefusalNotice | { reason: 'connected' } | { reason: 'connected_no_products' };
 
 const REASONS: readonly ConnectNotice['reason'][] = [
     'owned_by_confirmed_account', 'signed_in_account_not_empty', 'resolved_account_inactive', 'no_energy_products',
-    'identity_conflict', 'connected',
+    'identity_conflict', 'connected', 'connected_no_products',
 ];
 
 /** `maskEmail` output: one character, the mask, then the domain (no spaces, at most 253 characters). */
@@ -28,7 +28,7 @@ interface CookieReader {
 
 /**
  * A message from the Tesla callback to /account, which reads it with `readConnectNotice` (reading does
- * not clear it). It lasts up to 120 seconds, or until a later success, a sign-out or a new session
+ * not clear it). It lasts up to 120 seconds, or until a new Account attempt, a sign-out or a new session
  * clears it. Pass `secure` from `isSecureRequest(request)`.
  */
 export function setConnectNotice(cookieStore: CookieWriter, notice: ConnectNotice, { secure }: { secure: boolean }): void {
@@ -37,7 +37,7 @@ export function setConnectNotice(cookieStore: CookieWriter, notice: ConnectNotic
     });
 }
 
-/** Ends a notice early: a later success, a sign-out or a new session must not show a stale one. */
+/** Ends a notice early: a new Account attempt, a sign-out or a new session must not show a stale one. */
 export function clearConnectNotice(cookieStore: { delete(name: string): unknown }): void {
     cookieStore.delete(CONNECT_NOTICE_COOKIE);
 }

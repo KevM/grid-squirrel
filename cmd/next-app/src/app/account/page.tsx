@@ -11,12 +11,12 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { readConnectNotice } from '@/lib/accounts/connect-notice-cookie';
+import { readConnectNotice, type ConnectNotice } from '@/lib/accounts/connect-notice-cookie';
 import { connectRefusalMessage } from '@/lib/accounts/provider-connect';
 import { listPasskeySummaries } from '@/lib/accounts/passkey-repo';
 import { passkeysAvailableForHost } from '@/lib/accounts/webauthn-config';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
-import { getAuthorizedSites, getCurrentUser, isUserAdmin } from '@/lib/auth-checks';
+import { getCurrentUser, isUserAdmin } from '@/lib/auth-checks';
 import { BRAND_NAME } from '@/lib/brand';
 import { logSessionRejection, observePage } from '@/lib/observability';
 import { resolveReauthReason } from '@/lib/reauth';
@@ -55,9 +55,8 @@ export default observePage('/account', async function AccountPage({ searchParams
     }
 
     const app = parseTeslaAppId(user.connection_client) ?? LEGACY_TESLA_APP;
-    const [isAdmin, sites, connection] = await Promise.all([
+    const [isAdmin, connection] = await Promise.all([
         isUserAdmin(),
-        getAuthorizedSites(),
         loadTeslaConnection(user.id, {
             connectionClient: async () => app,
         }),
@@ -71,13 +70,7 @@ export default observePage('/account', async function AccountPage({ searchParams
         }))
         : null;
 
-    const notice = readConnectNotice(await cookies());
-    const noticeMessage = !notice || notice.reason === 'connected' ? null
-        : notice.reason === 'identity_conflict'
-            ? "We couldn't connect this Tesla account. Contact support for help."
-        : notice.reason === 'no_energy_products'
-            ? 'Tesla sign-in worked, but Tesla shared no energy products. Check that your home appears in the Tesla app. If someone else owns it, ask the owner to invite you. Then try connecting again.'
-            : connectRefusalMessage({ kind: 'refuse', reason: notice.reason, maskedEmail: notice.maskedEmail });
+    const feedback = connectionFeedback(readConnectNotice(await cookies()));
 
     return (
         <PageShell maxWidth="md">
@@ -94,9 +87,7 @@ export default observePage('/account', async function AccountPage({ searchParams
 
             <TeslaConnectionSection
                 connection={connection}
-                updated={notice?.reason === 'connected'}
-                sites={sites}
-                noticeMessage={noticeMessage}
+                {...feedback}
                 disconnected={disconnected}
                 revokeUrl={connection.state === 'connected' || disconnected ? teslaRevokeConsentUrl(app, '/account') : null}
             />
@@ -106,3 +97,17 @@ export default observePage('/account', async function AccountPage({ searchParams
         </PageShell>
     );
 });
+
+function connectionFeedback(notice: ConnectNotice | null) {
+    if (!notice) return {};
+    switch (notice.reason) {
+        case 'connected':
+        case 'connected_no_products':
+        case 'no_energy_products':
+            return { result: notice.reason };
+        case 'identity_conflict':
+            return { noticeMessage: "We couldn't connect this Tesla account. Contact support for help." };
+        default:
+            return { noticeMessage: connectRefusalMessage({ kind: 'refuse', reason: notice.reason, maskedEmail: notice.maskedEmail }) };
+    }
+}
