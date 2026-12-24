@@ -276,12 +276,7 @@ final class EvChargeNotificationScheduler {
         for plan: EvChargeNotificationRequest,
         timeZone: TimeZone
     ) -> UNNotificationRequest? {
-        let content = UNMutableNotificationContent()
-        content.title = plan.title
-        content.body = plan.body
-        content.sound = UNNotificationSound(named: UNNotificationSoundName(soundFileName))
-        content.userInfo = ["deepLink": plan.deepLinkURL.absoluteString]
-
+        let content = notificationContent(title: plan.title, body: plan.body, link: plan.deepLinkURL)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: plan.fireDate)
@@ -290,4 +285,45 @@ final class EvChargeNotificationScheduler {
         let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
         return UNNotificationRequest(identifier: plan.identifier, content: content, trigger: trigger)
     }
+
+    private static func notificationContent(title: String, body: String, link: URL) -> UNNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = UNNotificationSound(named: UNNotificationSoundName(soundFileName))
+        content.userInfo = ["deepLink": link.absoluteString]
+        return content
+    }
+
+    #if DEBUG
+        static func canTestReminder(apiOrigin: URL?) -> Bool {
+            guard let host = apiOrigin?.host?.lowercased() else { return false }
+            return !AppConfiguration.releasedAPIOriginHosts.contains(host)
+        }
+
+        func scheduleTestReminder(siteID: String, apiOrigin: URL?) async -> Bool {
+            guard Self.canTestReminder(apiOrigin: apiOrigin),
+                  let link = EvChargeNotificationPlanner.smartShiftDeepLink(siteID: siteID, vehicleJobID: "")
+            else { return false }
+            let currentGeneration = generation
+            return await enqueue { [self] in
+                guard Self.isAuthorized(await center.authorizationStatus()), generation == currentGeneration
+                else { return false }
+                let content = Self.notificationContent(
+                    title: "Test charging reminder", body: "Tap to open Smart Shift. No need to plug in.", link: link
+                )
+                // Sign-out clears this prefix. No home or charging cycle owns the test.
+                let request = UNNotificationRequest(
+                    identifier: "ev-charge-test", content: content,
+                    trigger: UNTimeIntervalNotificationTrigger(timeInterval: 10, repeats: false)
+                )
+                do {
+                    try await center.addNotificationRequest(request)
+                    return true
+                } catch {
+                    return false
+                }
+            }.value
+        }
+    #endif
 }

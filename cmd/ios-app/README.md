@@ -158,7 +158,7 @@ after a user asks for it. Demo analysis continues to use bundled fixtures.
 ## First-release behavior
 
 - Smart Shift car pages show seven end-of-day battery estimates when a current charging plan supplies daily driving totals. The chart combines household driving with each planned home charge and its target. A charging stop away from home is flagged separately and contributes no assumed energy or cost. Personal trips stay on the map. EV Calendars shows only personal calendars, with sync feedback directly below them. Add Calendar explains what other members can see.
-- EV charging reminders use the bundled Tap sound (`PWUsage/Resources/ChargeTap.wav`) when notification sounds are enabled.
+- EV charging reminders use the bundled Tap sound (`PWUsage/Resources/ChargeTap.wav`) when notification sounds are enabled. In Debug on Dev or Beta, enable notifications in Settings → EV Calendars and tap Send Test Notification. Lock the device within 10 seconds, then tap the test to open Smart Shift. This skips trip timing and leaves real reminders unchanged.
 - The native dashboard shows live solar, home, battery, and grid power; today’s energy totals; the active tariff; and the current bill estimate.
 - Home, Bill, and Smart Shift share the bill response. Bill and Smart Shift can revalidate it on appearance after the five-minute floor.
 - The app restores a prior `site_auth` cookie by requesting `/api/sites` once at launch. It opens the secure pwusage sign-in flow only when that cookie is rejected or missing. Selected site is remembered on this device.

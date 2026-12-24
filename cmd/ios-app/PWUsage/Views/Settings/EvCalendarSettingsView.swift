@@ -140,10 +140,11 @@ private struct EvCalendarSettingsContent: View {
                     .foregroundStyle(.red)
             }
             calendarsContent
-            if !model.subscriptions.isEmpty {
-                ChargingNotificationsSection(status: coordinator.evNotificationStatus) {
-                    Task { await coordinator.enableEvChargeNotifications() }
-                }
+            ChargingNotificationsSection(
+                status: coordinator.evNotificationStatus, hasSubscriptions: !model.subscriptions.isEmpty,
+                siteID: siteID, scheduler: coordinator.evChargeNotificationScheduler
+            ) {
+                Task { await coordinator.enableEvChargeNotifications() }
             }
             ignoredPlacesSection
         }
