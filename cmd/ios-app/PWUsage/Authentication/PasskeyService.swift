@@ -56,10 +56,6 @@ final class PasskeyService: ObservableObject {
         if await refreshGate() { throw PasskeyError.notSignedIn }
     }
 
-    func passkeyCount() async throws -> Int? {
-        try await api.passkeyCount()
-    }
-
     func register() async throws {
         let generation = offerGeneration
         let options = try decode(WebAuthnJSON.RegistrationOptions.self, from: await api.passkeyRegistrationOptions())

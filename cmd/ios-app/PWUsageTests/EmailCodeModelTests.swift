@@ -50,7 +50,6 @@ actor AccountsAPIEmailFake: AccountsAPI {
     func authStatus() async throws -> AuthStatus? { nil }
     func passkeySignInOptions() async throws -> Data { Data() }
     func verifyPasskeySignIn(_ response: Data) async throws {}
-    func passkeyCount() async throws -> Int? { 0 }
     func passkeyRegistrationOptions() async throws -> Data { Data() }
     func registerPasskey(_ response: Data) async throws {}
     func connectTicket() async throws -> String { "" }

@@ -97,16 +97,37 @@ extension PWUsageAPITests {
 
     @Test("Account reads fresh passkey counts and distinguishes unavailable hosts from errors")
     func accountPasskeys() async throws {
-        let recorder = recordRequest(body: #"{"passkeys":[{"id":"a"},{"id":"b"}]}"#)
-        #expect(try await api.passkeyCount() == 2)
+        let body = #"{"passkeys":[{"id":"a","createdAt":"2026-12-21T00:00:00.000Z","lastUsedAt":null}]}"#
+        let recorder = recordRequest(body: body)
+        #expect(try await api.passkeySummaries()?.first?.id == "a")
         #expect(recorder.request?.url?.path == "/api/account/passkeys")
         #expect(recorder.request?.httpMethod == "GET")
         _ = recordRequest(body: #"{"passkeys":[]}"#)
-        #expect(try await api.passkeyCount() == 0)
+        #expect(try await api.passkeySummaries() == [])
         _ = recordRequest(status: 404)
-        #expect(try await api.passkeyCount() == nil)
+        #expect(try await api.passkeySummaries() == nil)
         _ = recordRequest(status: 401)
-        await #expect(throws: AccountsAPIError.rejected(statusCode: 401)) { try await api.passkeyCount() }
+        await #expect(throws: AccountsAPIError.rejected(statusCode: 401)) { try await api.passkeySummaries() }
+    }
+
+    @Test("Account actions use the signed-in account, preserve the Battery Saver refusal and reject unsafe IDs")
+    func accountManagement() async throws {
+        let body = #"{"email":"me@example.test","verified":true,"tesla":"connected"}"#
+        var recorder = recordRequest(body: body)
+        let details = try await api.accountDetails()
+        #expect(details == AccountDetails(email: "me@example.test", verified: true, tesla: .connected))
+        #expect(recorder.request?.url?.path == "/api/account")
+        recorder = recordRequest(status: 204)
+        try await api.removePasskey(id: "abcd-_123")
+        #expect(recorder.request?.httpMethod == "DELETE")
+        #expect(recorder.request?.url?.path == "/api/account/passkeys/abcd-_123")
+        await #expect(throws: PWUsageAPIError.invalidResponse) { try await api.removePasskey(id: "../oops") }
+        recorder = recordRequest(status: 423, body: #"{"error":"battery_saver_active"}"#)
+        await #expect(throws: AccountsAPIError.rejected(statusCode: 423)) { try await api.disconnectTesla() }
+        #expect(recorder.request?.httpMethod == "POST")
+        #expect(recorder.request?.url?.path == "/api/account/tesla/disconnect")
+        _ = recordRequest(status: 204)
+        try await api.disconnectTesla()
     }
 
     @Test("Passkey options come back as the raw JSON and responses are posted verbatim")

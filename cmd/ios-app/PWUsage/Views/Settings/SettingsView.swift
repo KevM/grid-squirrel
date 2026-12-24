@@ -132,11 +132,7 @@ struct SettingsView: View {
                 }
             } else {
                 signOutSection
-                Section("Danger zone") {
-                    DeleteAccountButton()
-                        .buttonStyle(.bordered)
-                        .tint(.red)
-                }
+                if accountURL == nil { AccountDangerZone() }
             }
         }
         .navigationTitle("Settings")

@@ -3,7 +3,7 @@ import Foundation
 import PWUsageCore
 import Testing
 
-private actor PasskeyAPIFake: AccountsAPI {
+private actor PasskeyAPIFake: AccountsAPI, AccountSettingsAPI {
     var calls: [String] = []
     var verifiedBodies: [Data] = []
     var registeredBodies: [Data] = []
@@ -21,7 +21,27 @@ private actor PasskeyAPIFake: AccountsAPI {
         verifiedBodies.append(response)
     }
 
-    func passkeyCount() async throws -> Int? { 0 }
+    private var keys: [AccountPasskey] = []
+    private var actionError: AccountsAPIError?
+    func setActionError(_ error: AccountsAPIError?) { actionError = error }
+    func accountDetails() async throws -> AccountDetails {
+        AccountDetails(email: "member@example.test", verified: true, tesla: .connected)
+    }
+
+    func passkeySummaries() async throws -> [AccountPasskey]? { keys }
+    func removePasskey(id: String) async throws {
+        if let actionError { throw actionError }
+        keys.removeAll { $0.id == id }
+    }
+
+    func disconnectTesla() async throws {
+        if let actionError { throw actionError }
+    }
+
+    func signOutEverywhere() async throws {
+        if let actionError { throw actionError }
+    }
+
     func passkeyRegistrationOptions() async throws -> Data {
         calls.append("registrationOptions")
         return Data(#"{"challenge":"AQID","rp":{"id":"example.test"},"user":{"id":"BAUG","name":"owner"}}"#.utf8)
@@ -31,6 +51,7 @@ private actor PasskeyAPIFake: AccountsAPI {
         calls.append("register")
         registeredBodies.append(response)
         if let registerError { throw registerError }
+        keys.append(.init(id: UUID().uuidString, createdAt: Date(), lastUsedAt: nil))
     }
 
     func authStatus() async throws -> AuthStatus? { nil }
@@ -159,16 +180,16 @@ struct PasskeyServiceTests {
     func manualRegistration() async {
         let api = PasskeyAPIFake()
         let service = makeService(api: api, available: false)
-        let model = AccountPasskeysModel()
-        await model.load(service)
-        #expect(model.state == .ready(0))
+        let model = AccountSettingsModel()
+        await model.load(api)
+        #expect(model.keys == [])
         await api.setRegisterError(AccountsAPIError.rejected(statusCode: 409))
-        await model.add(service)
-        #expect(model.state == .ready(0))
+        _ = await model.perform(.add, api: api, service: service)
+        #expect(model.keys == [])
         #expect(model.message?.contains("limit") == true)
         await api.setRegisterError(nil)
-        await model.add(service)
-        #expect(model.state == .ready(1))
+        _ = await model.perform(.add, api: api, service: service)
+        #expect(model.keys?.count == 1)
         #expect(model.message == "Passkey saved.")
         #expect(!service.isOffering)
     }
@@ -176,11 +197,12 @@ struct PasskeyServiceTests {
     @Test("Cancelling the Account sheet leaves the count unchanged and shows no warning")
     func cancelledManualRegistration() async {
         let authorizer = AuthorizerFake(registerError: PasskeyError.cancelled)
-        let service = makeService(api: PasskeyAPIFake(), authorizer: authorizer)
-        let model = AccountPasskeysModel()
-        await model.load(service)
-        await model.add(service)
-        #expect(model.state == .ready(0))
+        let api = PasskeyAPIFake()
+        let service = makeService(api: api, authorizer: authorizer)
+        let model = AccountSettingsModel()
+        await model.load(api)
+        _ = await model.perform(.add, api: api, service: service)
+        #expect(model.keys == [])
         #expect(model.message == nil)
     }
 
@@ -191,17 +213,39 @@ struct PasskeyServiceTests {
         let service = PasskeyService(
             api: api, authorizer: authorizer, passkeysAvailable: { true }, refreshGate: { false }
         )
-        let model = AccountPasskeysModel()
-        await model.load(service)
-        let saving = Task { await model.add(service) }
+        let model = AccountSettingsModel()
+        await model.load(api)
+        let saving = Task { _ = await model.perform(.add, api: api, service: service) }
         try await eventually { authorizer.isSuspended }
-        await model.add(service)
+        _ = await model.perform(.add, api: api, service: service)
         service.reset()
         authorizer.answer(.success(Data()))
         await saving.value
         #expect(await api.calls == ["registrationOptions"])
-        #expect(model.state == .ready(0))
+        #expect(model.keys == [])
         #expect(model.message == nil)
+    }
+
+    @Test("Account actions require confirmation from the server before changing local state")
+    func accountActions() async throws {
+        let api = PasskeyAPIFake()
+        let service = makeService(api: api)
+        let model = AccountSettingsModel()
+        await model.load(api)
+        #expect(await model.perform(.add, api: api, service: service))
+        let key = try #require(model.keys?.first)
+        await api.setActionError(.rejected(statusCode: 423))
+        #expect(await !model.perform(.disconnect, api: api, service: service))
+        #expect(model.message?.contains("Battery Saver") == true)
+        #expect(model.details?.tesla == .connected)
+        #expect(await !model.perform(.remove(key), api: api, service: service))
+        #expect(model.keys == [key])
+        #expect(await !model.perform(.signOut, api: api, service: service))
+        await api.setActionError(nil)
+        #expect(await model.perform(.remove(key), api: api, service: service))
+        #expect(model.keys == [])
+        #expect(await model.perform(.disconnect, api: api, service: service))
+        #expect(await model.perform(.signOut, api: api, service: service))
     }
 
     @Test func testOfferSkippedWhenPasskeysUnavailable() async {

@@ -43,7 +43,6 @@ final class AccountsAPIGateFake: AccountsAPI {
     nonisolated func verifyEmailConfirmation(challengeID: String, code: String) async throws {}
     nonisolated func passkeySignInOptions() async throws -> Data { Data() }
     nonisolated func verifyPasskeySignIn(_ response: Data) async throws {}
-    nonisolated func passkeyCount() async throws -> Int? { 0 }
     nonisolated func passkeyRegistrationOptions() async throws -> Data { Data() }
     nonisolated func registerPasskey(_ response: Data) async throws {}
     nonisolated func connectTicket() async throws -> String {
@@ -85,6 +84,19 @@ extension PWUsageAppModelTests {
         #expect(model.accountsSignIn)
         #expect(model.screenState == .accountGate(.confirmEmail))
         #expect(model.sites.isEmpty, "A gate that is not ready must not publish sites.")
+    }
+
+    @Test("A confirmed disconnect closes the current home and requires Tesla reconnection")
+    func accountDisconnect() async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        let model = try makeGateModel(api: api, accounts: AccountsAPIGateFake([Self.on(.ready)]))
+        await model.bootstrap()
+        model.teslaDisconnected(scope: "previous-account")
+        #expect(model.screenState == .signedIn)
+        model.teslaDisconnected(scope: model.accountScopeID)
+        #expect(model.screenState == .accountGate(.reconnectTesla))
+        #expect(model.coordinator == nil)
+        #expect(model.sites.isEmpty)
     }
 
     @Test("Foreground re-reads the gate and follows it")

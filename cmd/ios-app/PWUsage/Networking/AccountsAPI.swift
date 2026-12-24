@@ -28,8 +28,6 @@ protocol AccountsAPI: Sendable {
     /// The server's options JSON, decoded later with `WebAuthnJSON`.
     func passkeySignInOptions() async throws -> Data
     func verifyPasskeySignIn(_ response: Data) async throws
-    /// Nil when this host does not support passkeys.
-    func passkeyCount() async throws -> Int?
     func passkeyRegistrationOptions() async throws -> Data
     func registerPasskey(_ response: Data) async throws
     func connectTicket() async throws -> String

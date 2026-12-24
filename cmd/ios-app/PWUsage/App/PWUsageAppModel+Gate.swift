@@ -104,6 +104,17 @@ extension PWUsageAppModel {
     }
 
     /// With the switch off the gate adds no screen: today's sign-in and reconnect flows own those cases.
+    /// A successful disconnect is definitive even if the next status request fails.
+    /// Ignore an old response if the account has changed in the meantime.
+    func teslaDisconnected(scope: String?) {
+        guard accountsSignIn, !isSigningOut, screenState == .signedIn, scope == accountScopeID else { return }
+        gateRequestSerial += 1
+        appliedGateSerial = gateRequestSerial
+        let status = AuthStatus(gate: .reconnectTesla, accountsSignIn: true)
+        authStatus = status
+        routeToGate(status)
+    }
+
     private func routeToGate(_ status: AuthStatus) {
         guard status.accountsSignIn else {
             // The switch was turned off under a gate: today's flows own the screen again.
