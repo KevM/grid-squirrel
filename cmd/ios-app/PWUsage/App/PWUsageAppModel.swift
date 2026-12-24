@@ -271,7 +271,7 @@ final class PWUsageAppModel: ObservableObject {
 
     func signIn() async {
         if isDemo { return presentDemoSheet() }
-        guard !isSigningIn, !isSigningOut else { return }
+        guard allowsTeslaSignIn, !isSigningIn, !isSigningOut else { return }
         isSigningIn = true
         signInMessage = nil
         defer { isSigningIn = false }
