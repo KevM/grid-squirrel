@@ -8,7 +8,7 @@ This directory contains the SwiftUI app source and the XcodeGen specification. T
 
 ## Adaptive tabs
 
-On Mac the app uses top tabs without a sidebar toggle. iPad retains the choice of top tabs or a sidebar.
+Mac and regular-width iPad windows use top tabs without a sidebar toggle.
 Home, Bill and Settings measure the space inside the tab, after the app sidebar.
 At regular width from 700 points, Home pairs Live power with Today. From 1,200 points, Home
 adds a third column and an interactive power chart, and Bill places savings and
@@ -16,7 +16,7 @@ planned charging beside the outlook. Compact width and accessibility text sizes
 keep Home and Bill stacked.
 
 Command-comma opens Settings. With the app sidebar, the Settings toolbar has a category picker.
-On iPad the app sidebar also lists the categories under Settings. With top tabs and at least 700 points of regular width at standard text sizes,
+With top tabs and at least 700 points of regular width at standard text sizes,
 the category list and detail pane sit side by side, centered together on wide displays.
 Other layouts use a list and push navigation. The selection follows the same path throughout.
 

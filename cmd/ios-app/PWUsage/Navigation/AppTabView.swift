@@ -1,8 +1,8 @@
 import PWUsageCore
 import SwiftUI
 
-/// The signed-in root: one tab per `AppTab`, a sidebar on iPad and a
-/// tab bar on iPhone and Mac. Sheets that must show over any tab live here, not on a
+/// The signed-in root: one tab per `AppTab`, with top tabs on iPad and Mac.
+/// Sheets that must show over any tab live here, not on a
 /// tab's content, so an external launch can clear them from the model.
 struct AppTabView: View {
     @ObservedObject var model: PWUsageAppModel
@@ -26,8 +26,7 @@ struct AppTabView: View {
                 )
             } else if model.isDemo {
                 // Stacked rather than a safe-area inset: the floating tab bar ignores
-                // an inset and would sit under the bar. Below the tab bar on iPhone,
-                // across the window's foot under the sidebar on iPad.
+                // an inset and would sit under the bar.
                 // Ignoring the keyboard keeps the TabView's frame fixed when a sheet's
                 // keyboard opens or closes, avoiding a UITabBarController layout loop.
                 VStack(spacing: 0) {
@@ -148,7 +147,7 @@ struct AppTabView: View {
     }
 
     @ViewBuilder private var platformTabs: some View {
-        if ProcessInfo.processInfo.isiOSAppOnMac {
+        if ProcessInfo.processInfo.isiOSAppOnMac || UIDevice.current.userInterfaceIdiom == .pad {
             tabContent.tabViewStyle(.tabBarOnly)
         } else {
             tabContent
@@ -357,8 +356,7 @@ struct AppTabView: View {
 
 #if DEBUG
     /// The signed-in app for an account with several sites. Switching works: the
-    /// Settings site row and ⌘K open the picker, and on iPad the sidebar header is
-    /// a site menu.
+    /// Settings site row and ⌘K open the picker.
     @MainActor
     private struct MultiSitePreview: View {
         @StateObject private var model: PWUsageAppModel
@@ -390,9 +388,9 @@ struct AppTabView: View {
         MultiSitePreview(tab: .settings, opensPicker: true)
     }
 
-    #Preview("Multiple sites · iPad sidebar", traits: .landscapeLeft, .fixedLayout(width: 1180, height: 820)) {
+    #Preview("Multiple sites · iPad Settings", traits: .landscapeLeft, .fixedLayout(width: 1180, height: 820)) {
         // A fixed layout alone can report a compact size class, so pin it to regular.
-        MultiSitePreview()
+        MultiSitePreview(tab: .settings)
             .environment(\.horizontalSizeClass, .regular)
     }
 #endif
