@@ -226,4 +226,35 @@ extension EvCalendarLocationTests {
         #expect(coordinator.evPlanStore.snapshot(for: scope)?.trips.map(\.stableKey) == ["new:car-1"])
         #expect(!coordinator.evForecastRefreshFailed)
     }
+
+    @Test("Relaunch after a failed move sync still requires fresh estimates", arguments: [true, false])
+    func relaunchAfterMove(savedPlan: Bool) async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        await harness.setupAPI.setWriteNext(try SolarSetupFixture.fetch())
+        let coordinator = makeCoordinator(harness)
+        if savedPlan { await coordinator.refreshEvCalendarForecast() }
+        api.failure = URLError(.notConnectedToInternet)
+        #expect(await coordinator.saveHomeLocation(location, confirmedSiteID: "site-a") == .shared)
+
+        let reopened = makeCoordinator(harness)
+        reopened.evPlanStore = coordinator.evPlanStore
+        reopened.restoreLaunchCache(nil)
+        #expect(reopened.awaitingLocationForecast)
+        #expect(reopened.evCalendarForecast == nil)
+        await reopened.refreshEvCalendarForecast()
+        api.failure = nil
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", syncStatus: "ok", hasStaleTripEstimates: true)
+        await reopened.refreshEvCalendarForecast()
+        #expect(reopened.loadedEvForecast == nil)
+        #expect(reopened.awaitingLocationForecast)
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", hasStaleTripEstimates: false)
+        await reopened.refreshEvCalendarForecast()
+        #expect(reopened.loadedEvForecast == api.forecast)
+
+        let verified = makeCoordinator(harness)
+        verified.evPlanStore = coordinator.evPlanStore
+        verified.restoreLaunchCache(nil)
+        #expect(!verified.awaitingLocationForecast)
+        #expect(verified.evCalendarForecast == api.forecast)
+    }
 }

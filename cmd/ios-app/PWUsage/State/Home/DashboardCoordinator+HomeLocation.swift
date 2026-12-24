@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import PWUsageCore
 
 enum SolarLocationShareResult: Equatable {
@@ -83,6 +84,14 @@ extension DashboardCoordinator {
             // A location change invalidates the live forecast as well as its trips.
             // Keep the last complete offline snapshot untouched until a new forecast arrives.
             awaitingLocationForecast = true
+            if let scope = solarScope {
+                do {
+                    try evPlanStore.markLocationPending(for: scope)
+                } catch {
+                    Logger(subsystem: "fm.rodeo.pwusage", category: "ev-plan")
+                        .error("Could not persist the pending location check")
+                }
+            }
             restoreEvPlan(loadSaved: false)
             evCalendarLastLoadedAt = nil
             _ = await syncLinkedCalendars(afterLocationSave: true)

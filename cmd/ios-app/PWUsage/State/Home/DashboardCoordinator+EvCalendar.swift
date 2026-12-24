@@ -35,11 +35,10 @@ extension DashboardCoordinator {
             evForecastState = .unsupported
             return
         }
-        var saved: EvPlanSnapshot?
-        if loadSaved, let scope = solarScope,
-           let snapshot = evPlanStore.snapshot(for: scope), snapshot.forecast.siteId == selectedSiteID {
-            saved = snapshot
-        }
+        let scope = loadSaved ? solarScope : nil
+        if let scope { awaitingLocationForecast = evPlanStore.needsLocationForecast(for: scope) }
+        let snapshot = awaitingLocationForecast ? nil : scope.flatMap { evPlanStore.snapshot(for: $0) }
+        let saved = snapshot?.forecast.siteId == selectedSiteID ? snapshot : nil
         evForecastState = .waiting(saved: saved)
         evTrips = saved?.trips ?? []
     }

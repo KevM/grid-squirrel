@@ -126,6 +126,11 @@ from home. If a calendar read earlier today fails, the member’s previous forec
 the next run retries; if one not read today fails, the others are planned without it and its stale
 trips are cleared.
 
+After a home move, `hasStaleTripEstimates` warns that a household calendar still needs
+to recalculate trips. With a car configured, any non-excluded trip on an unparsed feed
+counts, even a previously unresolved or over-limit trip. The flag reveals no owner or
+event details. Clearing the feed's trips or parsing it again removes its warning.
+
 ## Retention
 
 The calendar-retention trigger checks every minute, including while calendar fetching is paused.
