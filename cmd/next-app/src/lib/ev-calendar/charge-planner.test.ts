@@ -2555,3 +2555,39 @@ describe('planVehicleCharges — urgent charge split sizing', () => {
         expect(plan.charge1!.toSocPct).toBe(80);
     });
 });
+
+describe('solar energy credited to the EV export cushion', () => {
+    const now = new Date('2026-12-08T00:00:00Z'); // 4 pm Pacific, on peak
+    const t = +now / 1000;
+    function charge(ranges: number[][], end = 3600, history = 0, rateChange = 3600) {
+        const timing = makeTiming(now.toISOString());
+        const peak = timing.tariffTimeline.find(s => s.start === t)!;
+        timing.tariffTimeline.splice(timing.tariffTimeline.indexOf(peak), 1,
+            { ...peak, end: t + rateChange },
+            { ...peak, start: t + rateChange, periodKey: 'LATER', sellRate: 0.20 });
+        return planVehicleCharges({
+            car: makeCar(), estimatedSoc: { socPct: 25, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [makeTrip(1, '2026-12-07', 20, 14)], timing,
+            context: { timeZone: TZ, asOf: t, slots: [960, 990].map(localMinute =>
+                ({ localMinute, gridNetExportKw: history, homeKw: 0, batteryNetChargeKw: 0 })) },
+            intervals: ranges.map(([start, finish]) => ({ periodStart: t + start, periodEnd: t + finish, powerKw: 4 })),
+            now, billingCycleEndSec: t + end, timeZone: TZ,
+        }).charge1!;
+    }
+
+    it('prices a whole hour exactly like two half hours', () => {
+        const hourly = charge([[0, 3600]]);
+        expect(hourly.exportCushionKwh).toBe(4);
+        expect(hourly).toEqual(charge([[0, 1800], [1800, 3600]]));
+    });
+
+    it('credits each rate period only for its share of a solar interval', () => {
+        const session = charge([[0, 3600]], 3600, 0, 900);
+        // 1 kWh at $0.08, 3 kWh at $0.20 and 10 kWh at $0.45.
+        expect(session.estimatedCost).toBe(5.18);
+    });
+
+    it('uses history only in gaps and clips a partial billing window', () => {
+        expect(charge([[-900, 900], [1800, 3600]], 2700, 2).exportCushionKwh).toBe(2.5);
+    });
+});

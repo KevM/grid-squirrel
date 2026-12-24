@@ -83,12 +83,6 @@ Do before the public App Store launch.
   flips so the old address redirects to the new one. The `gridsquirrel.app` rule (dynamic redirect phase) already passes
   `/.well-known/appspecific/` and `/.well-known/acme-challenge/` through to Vercel; at launch, delete the rule.
 
-## EV planner forecast lookup (2026-12-12, week-ahead solar)
-
-EV planner forecast lookup misses :30 slots (`charge-planner.ts:211`). It looks up forecast power by
-exact half-hour start, but intervals are hourly, so every :30 slot misses and falls back to the usual
-pattern. Fix on its own; not part of the week-ahead solar work.
-
 ## Week-ahead solar follow-ups (2026-12-12)
 
 - [ ] Profile the per-call `calendarDays` cost in the Smart Shift forecast weighting with PWUsageDevOptimized.

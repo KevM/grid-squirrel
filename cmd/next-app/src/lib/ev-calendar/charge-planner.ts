@@ -195,34 +195,40 @@ function projectPeriodBanks(params: {
     if (!params.context || params.context.slots.length === 0) return banks;
 
     const slotByMinute = new Map(params.context.slots.map(s => [s.localMinute, s]));
-    const forecastBySec = new Map<number, number>();
-    for (const iv of params.intervals ?? []) {
-        forecastBySec.set(iv.periodStart, iv.powerKw);
-    }
-
     const projectionEndSec = Math.min(
         params.billingCycleEndSec > params.nowSec ? params.billingCycleEndSec : params.nowSec + 7 * 86_400,
         params.nowSec + FORECAST_HORIZON_DAYS * 86_400,
     );
 
-    const startAligned = Math.ceil(params.nowSec / HALF_HOUR_SECONDS) * HALF_HOUR_SECONDS;
-    for (let t = startAligned; t < projectionEndSec; t += HALF_HOUR_SECONDS) {
+    // Integrate each span once. Solar, local usage slots and tariffs can change
+    // at different times, including partway through the final billing slot.
+    const intervals = params.intervals ?? [];
+    const edges = new Set([params.nowSec, projectionEndSec]);
+    for (const { periodStart, periodEnd } of intervals) {
+        edges.add(periodStart);
+        edges.add(periodEnd);
+    }
+    for (const { start, end } of params.timeline) {
+        edges.add(start);
+        edges.add(end);
+    }
+    const first = Math.ceil(params.nowSec / HALF_HOUR_SECONDS) * HALF_HOUR_SECONDS;
+    for (let t = first; t < projectionEndSec; t += HALF_HOUR_SECONDS) edges.add(t);
+    const times = [...edges].filter(t => t >= params.nowSec && t <= projectionEndSec).sort((a, b) => a - b);
+    for (let i = 0; i + 1 < times.length; i++) {
+        const t = times[i];
         const seg = params.timeline.find(s => s.start <= t && t < s.end);
         if (!seg) continue;
         const zdt = Temporal.Instant.fromEpochMilliseconds(t * 1000).toZonedDateTimeISO(params.timeZone);
-        const minute = zdt.hour * 60 + Math.floor(zdt.minute / 30) * 30;
-        const slot = slotByMinute.get(minute);
+        const slot = slotByMinute.get(zdt.hour * 60 + Math.floor(zdt.minute / 30) * 30);
         if (!slot) continue;
 
-        let netExportKw = slot.gridNetExportKw ?? 0;
-        const pvKw = forecastBySec.get(t);
-        if (pvKw !== undefined && slot.homeKw !== null && slot.homeKw !== undefined) {
-            const batteryKw = slot.batteryNetChargeKw ?? 0;
-            netExportKw = pvKw - slot.homeKw - batteryKw;
-        }
+        const solar = intervals.find(iv => iv.periodStart <= t && t < iv.periodEnd);
+        const netExportKw = solar && slot.homeKw != null
+            ? solar.powerKw - slot.homeKw - (slot.batteryNetChargeKw ?? 0)
+            : slot.gridNetExportKw ?? 0;
         const key = bankKey(seg.tariffName, seg.periodKey);
-        const current = banks.get(key) ?? 0;
-        banks.set(key, current + netExportKw * 0.5);
+        banks.set(key, (banks.get(key) ?? 0) + netExportKw * (times[i + 1] - t) / 3600);
     }
 
     return banks;
