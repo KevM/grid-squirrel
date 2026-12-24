@@ -22,7 +22,6 @@ enum TabLayout: Equatable {
 
 /// Measure inside the tab, after any app sidebar has taken its share.
 struct AdaptiveTab<Content: View>: View {
-    @Environment(\.tabBarPlacement) private var placement
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
     @ViewBuilder let content: (TabLayout) -> Content
@@ -33,9 +32,7 @@ struct AdaptiveTab<Content: View>: View {
                                    accessibility: typeSize.isAccessibilitySize)
             content(layout)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // The system animates its own sidebar. Don't crossfade the
-                // outgoing columns over the new ones during that transition.
-                .transaction(value: placement, Self.updateLayout)
+                // Avoid crossfading columns while resizing a Mac window.
                 .transaction(value: layout, Self.updateLayout)
         }
     }

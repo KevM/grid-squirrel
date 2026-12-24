@@ -8,6 +8,7 @@ This directory contains the SwiftUI app source and the XcodeGen specification. T
 
 ## Adaptive tabs
 
+On Mac the app uses top tabs without a sidebar toggle. iPad retains the choice of top tabs or a sidebar.
 Home, Bill and Settings measure the space inside the tab, after the app sidebar.
 At regular width from 700 points, Home pairs Live power with Today. From 1,200 points, Home
 adds a third column and an interactive power chart, and Bill places savings and

@@ -9,9 +9,6 @@ struct AppTabView: View {
     @ObservedObject var coordinator: DashboardCoordinator
     let site: MobileSite
     @Environment(\.demoMode) private var demoMode
-    private var defaultTabPlacement: AdaptableTabBarPlacement {
-        ProcessInfo.processInfo.isiOSAppOnMac ? .tabBar : .sidebar
-    }
     /// The banner's motion outlives its content, which the tab bar recreates as it updates.
     @State private var bannerClocks = SolarSystemBannerClocks()
     @State private var accessoryDismissals = RateEstimatesAccessoryDismissals()
@@ -136,7 +133,7 @@ struct AppTabView: View {
         }
     }
 
-    private var tabView: some View {
+    private var tabContent: some View {
         TabView(selection: Binding(get: { model.selectedTab }, set: { model.selectTab($0) })) {
             ForEach(AppTab.allCases) { tab in
                 Tab(tab.title, systemImage: tab.systemImage, value: tab) {
@@ -148,49 +145,61 @@ struct AppTabView: View {
                 }
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
-        .defaultAdaptableTabBarPlacement(defaultTabPlacement)
-        .tabViewSidebarHeader { siteHeader }
-        .tabViewSidebarFooter {
-            if !ProcessInfo.processInfo.isiOSAppOnMac, model.selectedTab == .settings {
-                settings.categories()
+    }
+
+    @ViewBuilder private var platformTabs: some View {
+        if ProcessInfo.processInfo.isiOSAppOnMac {
+            tabContent.tabViewStyle(.tabBarOnly)
+        } else {
+            tabContent
+                .tabViewStyle(.sidebarAdaptable)
+                .defaultAdaptableTabBarPlacement(.sidebar)
+                .tabViewSidebarHeader { siteHeader }
+                .tabViewSidebarFooter {
+                    if model.selectedTab == .settings {
+                        settings.categories()
+                    }
+                }
+        }
+    }
+
+    private var tabView: some View {
+        platformTabs
+            .sheet(item: $coordinator.presentedSheet) { sheet in
+                switch sheet {
+                case .batteryHold:
+                    BatteryHoldSheet(coordinator: coordinator, site: site)
+                case .confirmCountry:
+                    estimateSetupSheet(.confirmCountry)
+                case .chooseUtility:
+                    estimateSetupSheet(.pickUtility)
+                case .choosePlan:
+                    estimateSetupSheet(.pickPlan)
+                case .rateHistory:
+                    rateHistorySheet
+                }
             }
-        }
-        .sheet(item: $coordinator.presentedSheet) { sheet in
-            switch sheet {
-            case .batteryHold:
-                BatteryHoldSheet(coordinator: coordinator, site: site)
-            case .confirmCountry:
-                estimateSetupSheet(.confirmCountry)
-            case .chooseUtility:
-                estimateSetupSheet(.pickUtility)
-            case .choosePlan:
-                estimateSetupSheet(.pickPlan)
-            case .rateHistory:
-                rateHistorySheet
+            .sheet(isPresented: $model.isSitePickerPresented) {
+                SitePickerView(sites: model.sites, selectedSiteID: site.id) { selected in
+                    model.selectSite(selected)
+                    model.isSitePickerPresented = false
+                }
+                .presentationDetents(model.sites.count > 4 ? [.medium, .large] : [.medium])
             }
-        }
-        .sheet(isPresented: $model.isSitePickerPresented) {
-            SitePickerView(sites: model.sites, selectedSiteID: site.id) { selected in
-                model.selectSite(selected)
-                model.isSitePickerPresented = false
+            .sheet(item: billingDayPromptBinding) { prompted in
+                BillingDayPromptSheet(
+                    site: prompted,
+                    save: { try await model.saveBillingDay($0, siteID: prompted.id) },
+                    onNotNow: model.dismissBillingDayPrompt
+                )
+                .presentationDetents([.large])
             }
-            .presentationDetents(model.sites.count > 4 ? [.medium, .large] : [.medium])
-        }
-        .sheet(item: billingDayPromptBinding) { prompted in
-            BillingDayPromptSheet(
-                site: prompted,
-                save: { try await model.saveBillingDay($0, siteID: prompted.id) },
-                onNotNow: model.dismissBillingDayPrompt
-            )
-            .presentationDetents([.large])
-        }
-        .sheet(isPresented: $model.isDemoSheetPresented) {
-            DemoModeSheet(
-                onSignIn: { demoMode?.exitAndSignIn() },
-                onKeepExploring: { model.isDemoSheetPresented = false }
-            )
-        }
+            .sheet(isPresented: $model.isDemoSheetPresented) {
+                DemoModeSheet(
+                    onSignIn: { demoMode?.exitAndSignIn() },
+                    onKeepExploring: { model.isDemoSheetPresented = false }
+                )
+            }
     }
 
     @ViewBuilder private func stack(for tab: AppTab) -> some View {
