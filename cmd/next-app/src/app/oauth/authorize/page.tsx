@@ -131,7 +131,7 @@ export default async function OAuthAuthorizePage({
         scope: scopeParam ?? undefined,
     });
 
-    const emailCard = (
+    const signInCard = (
         <PageShell maxWidth="md">
             <PageHeader title="Connect to Grid Squirrel" titleTag="h1" />
             <Card>
@@ -141,14 +141,14 @@ export default async function OAuthAuthorizePage({
                 <CardContent className="space-y-4">
                     <ClientIdentityNotice identity={identity} />
                     <P>
-                        Sign in with your email, then choose which home to share. Grid Squirrel reads your Powerwall energy data and rate plan.
+                        Sign in, then choose which home to share. Grid Squirrel reads your Powerwall energy data and rate plan.
                     </P>
                     <Link
                         tabIndex={0}
-                        href={`/sign-in?method=email&callback=${encodeURIComponent(authorizePath)}`}
+                        href={`/sign-in?callback=${encodeURIComponent(authorizePath)}`}
                         className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
                     >
-                        Sign in with email
+                        Sign in
                     </Link>
                 </CardContent>
             </Card>
@@ -158,13 +158,13 @@ export default async function OAuthAuthorizePage({
     if (accountsSignInEnabled()) {
         const reason = await resolveReauthReason();
         if (reason === 'signed-out' || reason === 'session-expired') {
-            return emailCard;
+            return signInCard;
         }
         if (reason) return <SignInRequired reason={reason} callbackPath={authorizePath} />;
     }
 
     const user = await getCurrentUser();
-    if (!user && accountsSignInEnabled()) return emailCard;
+    if (!user && accountsSignInEnabled()) return signInCard;
     if (!user) {
         return (
             <PageShell maxWidth="md">

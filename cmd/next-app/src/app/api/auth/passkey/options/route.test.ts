@@ -67,6 +67,15 @@ describe('POST /api/auth/passkey/options', () => {
         expect(response.cookies.has('webauthn_challenge')).toBe(false);
     });
 
+    it('uses only bounded autofill cookie names, with no arbitrary cookie suffix', async () => {
+        const first = await POST(post({ 'x-passkey-autofill': '0' }));
+        const second = await POST(post({ 'x-passkey-autofill': '1' }));
+        expect(first.cookies.get('webauthn_autofill_0')?.value).toBe('c1');
+        expect(second.cookies.get('webauthn_autofill_1')?.value).toBe('c1');
+        const invalid = await POST(post({ 'x-passkey-autofill': '9999' }));
+        expect(invalid.cookies.get('webauthn_challenge')?.value).toBe('c1');
+    });
+
     it('counts the request against the per-IP limit before creating a challenge', async () => {
         await POST(post({ 'x-real-ip': '203.0.113.9' }));
 

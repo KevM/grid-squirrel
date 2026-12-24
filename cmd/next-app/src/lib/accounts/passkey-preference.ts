@@ -1,6 +1,10 @@
 import type { NextRequest, NextResponse } from 'next/server';
 import { isSecureRequest } from '@/lib/request-security';
 
+// Limit the number of challenge cookies a browser can accumulate across tabs.
+export const AUTOFILL_SLOTS = ['0', '1', '2', '3'] as const;
+export type SignInMode = 'manual' | 'automatic' | typeof AUTOFILL_SLOTS[number];
+
 /** Host-only UI hint. A successful ceremony arms one future prompt. */
 const PASSKEY_PREFERRED = 'passkey_preferred';
 export const PASSKEY_KNOWN = 'passkey_known';

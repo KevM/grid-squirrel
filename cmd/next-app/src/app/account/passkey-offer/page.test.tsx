@@ -51,7 +51,7 @@ describe('/account/passkey-offer', () => {
     it.each(['signed-out', 'session-expired'])('offers only email sign-in when %s', async reason => {
         mocks.resolveReauthReason.mockResolvedValue(reason);
         render(await PasskeyOfferPage({ searchParams: search() }));
-        expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?method=email&callback=%2Faccount');
+        expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount');
         expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
     });
 

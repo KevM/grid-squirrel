@@ -40,9 +40,9 @@ export function SignInRequired({ reason, callbackPath, accountsOn = accountsSign
     const message = messages[reason];
     const callback = encodeURIComponent(callbackPath);
     const confirmEmail = reason === 'email-unconfirmed';
-    // The two gate screens each have one action of their own; other sign-ins can use email when the switch is on.
-    const showEmail = accountsOn && (reason === 'signed-out' || reason === 'session-expired');
-    // Signed out or expired with the switch on: email is the way in, so the Tesla button is hidden.
+    // The two gate screens each have one action of their own; other sign-ins can use account sign-in when the switch is on.
+    const showAccountSignIn = accountsOn && (reason === 'signed-out' || reason === 'session-expired');
+    // Signed out or expired with the switch on: account sign-in is the way in, so the Tesla button is hidden.
     const showTesla = !confirmEmail && !(accountsOn && (reason === 'signed-out' || reason === 'session-expired'));
     // Only a stale session (expired, or Tesla disconnected) has a cookie for sign-out to clear.
     const showSignOut = reason !== 'signed-out';
@@ -53,13 +53,13 @@ export function SignInRequired({ reason, callbackPath, accountsOn = accountsSign
                 <div className="space-y-2">
                     <h1 className="text-xl font-semibold leading-tight tracking-tight text-foreground">{message.title}</h1>
                     <p className="text-sm text-foreground">
-                        {showEmail && reason === 'signed-out' ? 'Sign in to manage your account.' : message.body}
+                        {showAccountSignIn && reason === 'signed-out' ? 'Sign in to manage your account.' : message.body}
                     </p>
                 </div>
                 <div className="space-y-2">
-                    {showEmail && (
-                        <a tabIndex={0} href={`/sign-in?method=email&callback=${callback}`} className="block">
-                            <Button renderAs="span">Sign in with email</Button>
+                    {showAccountSignIn && (
+                        <a tabIndex={0} href={`/sign-in?callback=${callback}`} className="block">
+                            <Button renderAs="span">Sign in</Button>
                         </a>
                     )}
                     {confirmEmail && (

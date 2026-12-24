@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { checkAuthRateLimit, type AuthLimit } from '@/lib/auth-rate-limit';
+import { AUTOFILL_SLOTS } from './passkey-preference';
 import { isSecureRequest } from '@/lib/request-security';
 
 /** The cookie carrying the id of the ceremony's challenge between the options and the answer. */
@@ -7,7 +8,10 @@ export const CHALLENGE_COOKIE = 'webauthn_challenge';
 // Automatic prompts must not replace the challenge of a waiting autofill tab.
 // Registration and native clients always use the original cookie.
 export function signInChallengeCookie(request: NextRequest): string {
-    return request.headers.get('x-passkey-auto') === '1' ? 'webauthn_auto_challenge' : CHALLENGE_COOKIE;
+    if (request.headers.get('x-passkey-auto') === '1') return 'webauthn_auto_challenge';
+    const requested = request.headers.get('x-passkey-autofill');
+    const slot = AUTOFILL_SLOTS.find(value => value === requested);
+    return slot === undefined ? CHALLENGE_COOKIE : `webauthn_autofill_${slot}`;
 }
 
 const CHALLENGE_COOKIE_SECONDS = 5 * 60;

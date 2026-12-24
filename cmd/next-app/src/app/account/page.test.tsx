@@ -224,14 +224,14 @@ describe('/account', () => {
     it('offers only email sign-in when signed out', async () => {
         mocks.resolveReauthReason.mockResolvedValue('signed-out');
         render(await AccountPage({}));
-        expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?method=email&callback=%2Faccount');
+        expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount');
         expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
     });
 
     it('offers only email sign-in when the session expired', async () => {
         mocks.resolveReauthReason.mockResolvedValue('session-expired');
         render(await AccountPage({}));
-        expect(screen.getByRole('link', { name: 'Sign in with email' }).getAttribute('href')).toBe('/sign-in?method=email&callback=%2Faccount');
+        expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount');
         expect(screen.queryByRole('link', { name: 'Sign in with Tesla' })).toBeNull();
         expect(mocks.getAccountDetails).not.toHaveBeenCalled();
     });

@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { WebAuthnAbortService, browserSupportsWebAuthn, browserSupportsWebAuthnAutofill } from '@simplewebauthn/browser';
-import { consumePasskeyPreference, hasPasskeyPreference } from '@/lib/accounts/passkey-preference';
+import { AUTOFILL_SLOTS, type SignInMode, consumePasskeyPreference, hasPasskeyPreference } from '@/lib/accounts/passkey-preference';
 import { Button } from '@/components/ui/Button';
 import { safeNextPath } from './copy';
 import { requestSignInOptions, signInWithPasskey } from './passkey-client';
@@ -32,6 +32,7 @@ export function PasskeySignIn({ callback, autoPrompt, primary, emailStarted, bus
     const [error, setError] = useState<string | null>(null);
     const finishing = useRef(false);
     const manualStarted = useRef(false);
+    const handoff = useRef<ReturnType<typeof signInWithPasskey> | null>(null);
     const pendingOptions = useRef<ReturnType<typeof requestSignInOptions> | null>(null);
 
     const handle = (result: Awaited<ReturnType<typeof signInWithPasskey>>): void => {
@@ -49,13 +50,13 @@ export function PasskeySignIn({ callback, autoPrompt, primary, emailStarted, bus
     useEffect(() => {
         if (!supported || !emailStarted) return;
         let mounted = true;
-        const start = async (automatic: boolean) => {
+        const start = async (mode: SignInMode) => {
             const canAutofill = () => mounted && !manualStarted.current && !emailStarted.current;
             if (!canAutofill() || document.visibilityState === 'hidden') return;
-            if (automatic) {
+            if (mode === 'automatic') {
                 if (!hasPasskeyPreference()) return;
                 setBusy(true);
-                const options = await requestSignInOptions(true);
+                const options = await requestSignInOptions(mode);
                 if (!canAutofill()) return;
                 // A 204 means the page is stale. Leave any newly armed preference intact.
                 if ((!options.ok && !options.message) || document.hidden || !consumePasskeyPreference()) {
@@ -68,15 +69,17 @@ export function PasskeySignIn({ callback, autoPrompt, primary, emailStarted, bus
                 return;
             }
             if (!(await browserSupportsWebAuthnAutofill()) || !canAutofill()) return;
-            // Each response sets the same challenge cookie. Hand the button this request
+            // Hand the button this request
             // while it is in flight so a late response cannot overwrite its challenge.
-            const options = requestSignInOptions().finally(() => { pendingOptions.current = null; });
+            const options = requestSignInOptions(mode).finally(() => { pendingOptions.current = null; });
             pendingOptions.current = options;
             const result = await signInWithPasskey(true, options, canAutofill, () => {
                 // Once verification starts it can set the session cookie. Let that sign-in finish.
                 finishing.current = true;
                 setBusy(true);
             });
+            // Keep this tab's slot reserved until the button finishes using its challenge.
+            if (handoff.current) await handoff.current;
             // A cancelled or ended autofill says nothing and must not wipe an error the button showed.
             if (mounted && (result.ok || (!manualStarted.current && result.message))) handle(result);
         };
@@ -86,14 +89,23 @@ export function PasskeySignIn({ callback, autoPrompt, primary, emailStarted, bus
             if (!mounted || document.visibilityState === 'hidden') return;
             document.removeEventListener('visibilitychange', whenVisible);
             if (!navigator.locks) {
-                void start(false);
+                void start('manual');
                 return;
             }
             const automatic = autoPrompt && hasPasskeyPreference();
-            const name = automatic ? 'passkey-sign-in' : 'passkey-autofill';
-            void navigator.locks.request(name, { ifAvailable: true }, async lock => {
-                if (lock) await start(automatic);
-            }).catch(() => { /* Storage access denied. Manual sign-in stays available. */ });
+            const reserve = async () => {
+                const modes: readonly SignInMode[] = automatic ? ['automatic'] : AUTOFILL_SLOTS;
+                for (const mode of modes) {
+                    const name = automatic ? 'passkey-sign-in' : `passkey-autofill-${mode}`;
+                    const acquired = await navigator.locks.request(name, { ifAvailable: true }, async lock => {
+                        if (!lock) return false;
+                        await start(mode);
+                        return true;
+                    });
+                    if (acquired || !mounted) return;
+                }
+            };
+            void reserve().catch(() => { /* Storage access denied. Manual sign-in stays available. */ });
         };
         document.addEventListener('visibilitychange', whenVisible);
         // Avoid competing with the discarded Strict Mode mount for the same lock.
@@ -117,8 +129,10 @@ export function PasskeySignIn({ callback, autoPrompt, primary, emailStarted, bus
         WebAuthnAbortService.cancelCeremony();
         setBusy(true);
         setError(null);
-        const result = await signInWithPasskey(false, pendingOptions.current ?? requestSignInOptions());
-        handle(result);
+        const pending = pendingOptions.current;
+        const attempt = signInWithPasskey(false, pending ?? requestSignInOptions());
+        if (pending) handoff.current = attempt;
+        handle(await attempt);
     };
 
     return (

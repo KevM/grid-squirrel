@@ -77,6 +77,15 @@ describe('POST /api/auth/passkey/verify', () => {
         expect(response.cookies.has('webauthn_challenge')).toBe(false);
     });
 
+    it('verifies only the selected autofill tab and leaves its sibling intact', async () => {
+        const response = await POST(post(undefined, {
+            'x-passkey-autofill': '1', cookie: 'webauthn_autofill_0=first; webauthn_autofill_1=second',
+        }));
+        expect(mocks.finishAuthentication).toHaveBeenCalledWith(expect.objectContaining({ challengeId: 'second' }));
+        expect(response.cookies.get('webauthn_autofill_1')?.maxAge).toBe(0);
+        expect(response.cookies.has('webauthn_autofill_0')).toBe(false);
+    });
+
     it('success returns the next page and clears the challenge cookie', async () => {
         const response = await POST(post());
 

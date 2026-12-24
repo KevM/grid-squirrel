@@ -53,11 +53,11 @@ beforeEach(() => {
     mocks.supportsAutofill.mockResolvedValue(true);
     mocks.startAuthentication.mockResolvedValue(ASSERTION);
     const held = new Set<string>();
-    const request = vi.fn(async (name: string, options: LockOptions, run: (lock: object | null) => Promise<void>) => {
+    const request = vi.fn(async (name: string, options: LockOptions, run: (lock: object | null) => Promise<boolean>) => {
         expect(options.ifAvailable).toBe(true);
         if (held.has(name)) return run(null);
         held.add(name);
-        try { await run({}); } finally { held.delete(name); }
+        try { return await run({}); } finally { held.delete(name); }
     });
     vi.stubGlobal('navigator', { locks: { request } });
     vi.stubGlobal('fetch', fetchMock);
@@ -136,17 +136,29 @@ describe('passkey sign-in', () => {
         expect(screen.getByLabelText('Email').hasAttribute('disabled')).toBe(false);
     });
 
-    it('prevents two autofill tabs from replacing the same challenge cookie', async () => {
+    it('gives concurrent autofill tabs independent challenges and verifies the second tab', async () => {
         serverOk();
-        let release!: () => void;
-        mocks.startAuthentication.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve(ASSERTION); }));
+        mocks.startAuthentication.mockImplementationOnce(() => new Promise(() => undefined));
         render(<EmailSignInForm passkeysAvailable />);
-        render(<EmailSignInForm passkeysAvailable />);
-        await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalled());
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-        release();
-        await waitFor(() => expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/account'));
-        expect(mocks.startAuthentication).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalledTimes(1));
+        render(<EmailSignInForm passkeysAvailable callback="/site/2" />);
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/site/2'));
+        const headers = fetchMock.mock.calls.map(([, init]) => new Headers(init?.headers).get('x-passkey-autofill'));
+        expect(headers).toEqual(['0', '1', '1']);
+    });
+
+    it('keeps the manual button usable when all four autofill slots are occupied', async () => {
+        serverOk();
+        for (let i = 0; i < 4; i++) {
+            mocks.startAuthentication.mockImplementationOnce(() => new Promise(() => undefined));
+            render(<EmailSignInForm passkeysAvailable />);
+        }
+        await waitFor(() => expect(mocks.startAuthentication).toHaveBeenCalledTimes(4));
+        render(<EmailSignInForm passkeysAvailable callback="/site/5" />);
+        await waitFor(() => expect(navigator.locks.request).toHaveBeenCalledTimes(14));
+        expect(fetchMock).toHaveBeenCalledTimes(4);
+        fireEvent.click(screen.getAllByRole('button', { name: 'Sign in with a passkey' })[4]);
+        await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/site/5'));
     });
 
     it.each([false, true])('allows a fresh automatic prompt alongside autofill (stale auto flag %s)', async stale => {
