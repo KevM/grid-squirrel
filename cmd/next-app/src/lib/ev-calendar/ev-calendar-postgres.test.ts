@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { readdir, readFile } from 'node:fs/promises';
 import { Temporal } from '@js-temporal/polyfill';
@@ -63,7 +63,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
               PRIMARY KEY (site_id, user_id)
             );
             CREATE TABLE "SiteSolarLayout" (site_id text PRIMARY KEY REFERENCES "Site"(id) ON DELETE CASCADE,
-              latitude double precision, longitude double precision);
+              latitude double precision, longitude double precision, location_set_at timestamptz);
             INSERT INTO "User" (id, email, tesla_email) VALUES
               ('u1', 'owner@example.com', 'profile@example.com'), ('u2', 'other@example.com', NULL);
             INSERT INTO "Site" (id, user_id) VALUES ('s1', 'u1'), ('s2', 'u2');
@@ -79,6 +79,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         await applyMigration(pool, '_add_processed_calendar_trips.sql');
         await applyMigration(pool, '_vehicle_unavailable_until.sql');
         await applyMigration(pool, '_calendar_return_owners.sql');
+        await applyMigration(pool, '_mark_calendar_trips_after_home_move.sql');
         await pool.query(`
             ALTER TABLE "SiteCalendarTripForecast" ADD COLUMN prune_retry_at timestamptz;
             ALTER TABLE "SiteIgnoredLocation" ADD COLUMN created_by_user_id text;
@@ -96,7 +97,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
 
     beforeEach(async () => {
         await pool.query(`DELETE FROM "SiteMember" WHERE site_id='s1' AND user_id='u2'`);
-        await pool.query('TRUNCATE "SiteCalendarSubscription", "SiteIgnoredLocation", "VehicleSocSnapshot", "SiteProcessedCalendarTrip", "SiteLoadProfile" CASCADE');
+        await pool.query('TRUNCATE "SiteSolarLayout", "SiteCalendarSubscription", "SiteIgnoredLocation", "VehicleSocSnapshot", "SiteProcessedCalendarTrip", "SiteLoadProfile" CASCADE');
         await pool.query(`
             INSERT INTO "SiteLoadProfile" (id, site_id, name, kind, energy_kwh, duration_hours, car_settings)
             VALUES ('ioniq', 's1', 'Ioniq 5', 'car', 30, 4, '{"capacityKwh":77}'),
@@ -173,6 +174,73 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect((await repo.listTripForecasts('s1')).length).toBe(0);
     });
 
+    it('includes an in-flight home move in the initial route backfill', async () => {
+        const { id } = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        await pool.query(`INSERT INTO "SiteSolarLayout" (site_id, latitude, longitude, location_set_at)
+            VALUES ('s1', 43, -88, '2026-12-06')`);
+        await replace('s1', id, [planned('before')]);
+        await pool.query(`DROP TRIGGER mark_moved_calendar_trips ON "SiteSolarLayout";
+            ALTER TABLE "SiteCalendarTripForecast" DROP COLUMN home_changed;
+            UPDATE "SiteCalendarSubscription" SET last_parsed_at = now()`);
+        const writer = await pool.connect();
+        try {
+            await writer.query('BEGIN');
+            await writer.query(`UPDATE "SiteSolarLayout" SET latitude = 44, location_set_at = clock_timestamp();
+                UPDATE "SiteCalendarSubscription" SET last_parsed_at = NULL`);
+            const migration = applyMigration(pool, '_mark_calendar_trips_after_home_move.sql');
+            try {
+                await vi.waitFor(async () => {
+                    const blocked = await writer.query(`SELECT 1 FROM pg_locks
+                        WHERE relation = '"SiteSolarLayout"'::regclass AND NOT granted`);
+                    expect(blocked.rowCount).toBeGreaterThan(0);
+                }, { timeout: 3000 });
+            } finally {
+                await writer.query('COMMIT');
+                await migration;
+            }
+        } finally {
+            writer.release(true);
+        }
+        expect((await repo.listTripForecasts('s1'))[0].homeChanged).toBe(true);
+    });
+
+    it('backfills only unparsed pre-move routes and preserves later replacements on replay', async () => {
+        const { id } = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        await pool.query(`INSERT INTO "SiteSolarLayout" (site_id, latitude, longitude, location_set_at)
+            VALUES ('s1', 43, -88, '2026-12-06')`);
+        await replace('s1', id, [planned('before'), planned('after')]);
+        await pool.query(`ALTER TABLE "SiteCalendarTripForecast" DROP COLUMN home_changed;
+            UPDATE "SiteCalendarTripForecast" SET created_at =
+                CASE WHEN event_uid_hash = 'before' THEN '2026-12-05' ELSE '2026-12-07' END::timestamptz`);
+        await applyMigration(pool, '_mark_calendar_trips_after_home_move.sql');
+        const marked = async () => (await repo.listTripForecasts('s1')).filter(t => t.homeChanged).map(t => t.eventUidHash);
+        expect(await marked()).toEqual(['before']);
+        await replace('s1', id, [planned('fresh')]);
+        await pool.query(`UPDATE "SiteSolarLayout" SET location_set_at = clock_timestamp()`);
+        await applyMigration(pool, '_mark_calendar_trips_after_home_move.sql');
+        expect(await marked()).toEqual([]);
+    });
+
+    it('keeps routes through edits but marks them until replaced after a move', async () => {
+        const { id } = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        await pool.query(`INSERT INTO "SiteSolarLayout" (site_id, latitude, longitude) VALUES ('s1', 43, -88)`);
+        const trips = await replace('s1', id, [planned('one'), planned('two')]);
+        await pool.query('UPDATE "SiteCalendarSubscription" SET last_parsed_at = now()');
+        await repo.setTripExcluded('s1', trips[0].id, true);
+        expect((await repo.listSubscriptions('s1'))[0].lastParsedAt).toBeNull();
+        await pool.query(`UPDATE "SiteSolarLayout" SET latitude = 43 WHERE site_id = 's1'`);
+        const read = () => repo.listTripForecasts('s1');
+        expect((await read()).some(t => t.homeChanged)).toBe(false);
+        await pool.query(`UPDATE "SiteSolarLayout" SET latitude = 44 WHERE site_id = 's1'`);
+        expect((await read()).map(t => t.homeChanged)).toEqual([true, true]);
+        await repo.invalidateCarForecasts('s1', new Date('2026-12-06'));
+        expect((await read()).find(t => !t.excluded)?.homeChanged).toBe(true);
+        await replace('s1', id, [planned('two')]);
+        expect((await read())[0].homeChanged).toBeFalsy();
+        await pool.query(`UPDATE "SiteSolarLayout" SET latitude = NULL, longitude = NULL WHERE site_id = 's1'`);
+        expect((await read())[0].homeChanged).toBe(true);
+    });
+
     it('recalculates saved routes for both owners and rejects in-flight stale plans', async () => {
         const other = new EvCalendarRepo(pool, undefined, 'u2');
         const first = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
@@ -195,9 +263,38 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
             const trips = await owner.listTripForecasts('s1', undefined, now);
             expect(trips.length).toBe(1);
             expect(trips[0].estimatedWallKwh).toBe(6.25);
+            expect(trips[0].homeChanged).toBeFalsy();
         }
         expect((await other.forecastBasis('s1')).chainOverrides?.size).toBe(1);
         expect((await repo.forecastBasis('s1')).calendars === prior.calendars).toBe(false);
+    });
+
+    it.each([false, true])('ignores pre-move energy and return time on expiry (fresh route: %s)', async fresh => {
+        const { id } = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        await soc.record('s1', 'ioniq', {
+            socPct: 80, source: 'manual', confidence: 'anchored', recordedAt: new Date('2026-12-07T08:00:00Z'),
+        });
+        const trip = planned('drive', { estimatedWallKwh: 10 });
+        trip.returnAt = trip.end.add({ minutes: 45 });
+        await replace('s1', id, [trip]);
+        await pool.query(`INSERT INTO "SiteSolarLayout" (site_id, latitude, longitude) VALUES ('s1', 43, -88)`);
+        const now = new Date(trip.end.epochMilliseconds + 1000);
+        const cars = [{
+            jobId: 'ioniq', capacityKwh: 77, initialStateOfCharge: 80,
+            driving: { efficiencyMiPerKwh: null, chargingEfficiency: 0.9, calendarTags: [],
+                isDefaultCalendarCar: true, comfortFloorPct: 20, dailyBaselineMiles: 0 },
+        }];
+        expect.soft((await repo.vehicleUnavailability('s1', now)).has('ioniq')).toBe(false);
+        if (fresh) {
+            await repo.replaceSiteTripForecasts('s1', await repo.forecastBasis('s1'), [
+                { subscriptionId: id, trips: [planned('drive', { estimatedWallKwh: 4 })] },
+            ], { now, cars });
+        } else {
+            await repo.pruneFinishedTrips('s1', now, cars);
+        }
+        expect.soft((await repo.vehicleUnavailability('s1', now)).has('ioniq')).toBe(false);
+        expect((await soc.latest('s1', 'ioniq'))?.socPct).toBeCloseTo(fresh ? 80 - 4 * 0.9 / 77 * 100 : 80);
+        expect(await repo.listTripForecasts('s1')).toHaveLength(0);
     });
 
     it('deducts another member’s saved drive and preserves their return after a car edit', async () => {

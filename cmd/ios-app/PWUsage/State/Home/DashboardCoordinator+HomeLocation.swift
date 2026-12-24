@@ -87,15 +87,7 @@ extension DashboardCoordinator {
             evCalendarRequestToken += 1
             // A location change invalidates the live forecast as well as its trips.
             // Keep the last complete offline snapshot untouched until a new forecast arrives.
-            awaitingLocationForecast = true
-            if let scope = solarScope {
-                do {
-                    try evPlanStore.markLocationPending(for: scope)
-                } catch {
-                    Logger(subsystem: "fm.rodeo.pwusage", category: "ev-plan")
-                        .error("Could not persist the pending location check")
-                }
-            }
+            requireFreshEvDistances()
             restoreEvPlan(loadSaved: false)
             evCalendarLastLoadedAt = nil
             await evChargeNotificationScheduler?.clearPendingNotifications(for: siteID)
@@ -111,6 +103,20 @@ extension DashboardCoordinator {
         await sync.value
     }
 
+    /// Another device can move this home. Persist the same validation requirement
+    /// whether we saved the location here or received stale household estimates.
+    func requireFreshEvDistances() {
+        awaitingLocationForecast = true
+        if let scope = solarScope {
+            do {
+                try evPlanStore.markLocationPending(for: scope)
+            } catch {
+                Logger(subsystem: "fm.rodeo.pwusage", category: "ev-plan")
+                    .error("Could not persist the pending location check")
+            }
+        }
+    }
+
     /// Only a current forecast request can finish a move. A mutation response may
     /// predate it, and a failed calendar sync can return the previous cached plan.
     func validateRequestedForecast(_ forecast: EvCalendarForecast, siteID: String) throws {
@@ -121,7 +127,12 @@ extension DashboardCoordinator {
         let parsed = forecast.subscriptions.contains { $0.lastParsedAt != nil }
         let usable: Bool = switch forecast.syncStatus {
         case nil, "ok", "not_modified", "no_cars": true
-        case "sync_failed": false
+        case "sync_failed", "no_home_location": false
+        // A failed personal feed cannot vouch for other members’ trips. The
+        // server can still explicitly confirm their routes are current.
+        case "fetch_failed", "http_error", "network", "timeout", "not_calendar", "too_large",
+             "too_many_redirects", "invalid_url", "not_https", "credentials_in_url", "blocked_address":
+            forecast.hasStaleTripEstimates == false
         default: parsed && forecast.hasStaleTripEstimates == false
         }
         if forecast.hasCalendars, forecast.hasStaleTripEstimates == true || !usable {
@@ -136,7 +147,13 @@ extension DashboardCoordinator {
     func applyMutationForecast(_ forecast: EvCalendarForecast, generation: Int, revision: Int) async {
         guard isCurrentEvSession(siteID: forecast.siteId, generation: generation) else { return }
         guard await waitForLocationSync(), generation == siteGeneration else { return }
-        if revision == evLocationRevision {
+        if revision == evLocationRevision, !awaitingLocationForecast {
+            if forecast.hasStaleTripEstimates == true {
+                // A read started before this mutation cannot verify the new location.
+                evCalendarRequestToken += 1
+                evCalendarTask?.cancel()
+                evCalendarTask = nil
+            }
             await applyEvCalendarForecast(forecast, generation: generation)
         } else {
             await refreshAfterCalendarEdit()

@@ -206,6 +206,21 @@ extension EvCalendarLocationTests {
         try await checkPartialRecovery(coordinator)
     }
 
+    @Test("A broken personal feed allows a verified household plan", arguments: ["http_error", "fetch_failed"])
+    func recoverSharedPlan(status: String) async throws {
+        let coordinator = makeCoordinator(await AutomaticForecastHarness(seedDetected: false))
+        let scope = try #require(coordinator.solarScope)
+        coordinator.requireFreshEvDistances()
+        let failed = EvCalendarSubscription(
+            id: "failed", siteId: "site-a", label: "Work", urlHost: "example.org",
+            taggedOnly: false, maxRoundTripMiles: 300, lastStatus: "http_error")
+        api.forecast = EvPlanFixtures.forecast(
+            siteID: "site-a", syncStatus: status, hasStaleTripEstimates: false, subscriptions: [failed])
+        await coordinator.refreshEvCalendarForecast()
+        #expect(coordinator.loadedEvForecast != nil)
+        #expect(!coordinator.evPlanStore.needsLocationForecast(for: scope))
+    }
+
     private func checkPartialRecovery(_ coordinator: DashboardCoordinator) async throws {
         let scope = try #require(coordinator.solarScope)
         let healthy = EvCalendarSubscription(
@@ -214,8 +229,13 @@ extension EvCalendarLocationTests {
         let failed = EvCalendarSubscription(
             id: "failed", siteId: "site-a", label: "Work", urlHost: "example.org",
             taggedOnly: false, maxRoundTripMiles: 300, lastStatus: "http_error")
-        api.forecast = EvPlanFixtures.forecast(
-            siteID: "site-a", syncStatus: "http_error", hasStaleTripEstimates: false, subscriptions: [failed])
+        for status in ["sync_failed", "no_home_location"] {
+            api.forecast = EvPlanFixtures.forecast(
+                siteID: "site-a", syncStatus: status, hasStaleTripEstimates: false, subscriptions: [failed])
+            await coordinator.refreshEvCalendarForecast()
+            #expect(coordinator.loadedEvForecast == nil)
+        }
+        api.forecast = EvPlanFixtures.forecast(siteID: "site-a", syncStatus: "http_error", subscriptions: [failed])
         await coordinator.refreshEvCalendarForecast()
         #expect(coordinator.loadedEvForecast == nil)
         api.forecast = EvPlanFixtures.forecast(

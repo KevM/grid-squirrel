@@ -106,9 +106,9 @@ test('check-pr rejects edits and renames even with identical version numbers', t
 });
 
 test('a newer web push or dispatch inherits every pending version and blocks rollback to an older inventory', async () => {
-    const older = [...local, '20261222000001'];
-    const newer = [...older, '20261222000002'];
-    let ledger = local;
+    const older = local.slice(0, -1);
+    const newer = local;
+    let ledger = local.slice(0, -2);
     const read = () => ledger;
     const forbidden = () => { throw new Error('unexpected write'); };
     ok(await reconcile('inspect', newer, read, forbidden) === true);
@@ -147,9 +147,9 @@ test('a passing stack becomes out of order after another branch squash merges fi
 });
 
 test('overlapping verification fails during a write and a successor resumes from the committed ledger', async () => {
-    const first = [...local, '20261222000001'];
-    const next = [...first, '20261222000002'];
-    let ledger = local;
+    const first = local.slice(0, -1);
+    const next = local;
+    let ledger = local.slice(0, -2);
     const read = () => ledger;
     const started = Promise.withResolvers();
     const finish = Promise.withResolvers();

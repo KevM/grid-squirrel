@@ -392,7 +392,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                             <DateNavigatorButton
                                 onClick={() => changeDate(1)}
                                 direction="next"
-                                disabled={loading || isToday}
+                                disabled={loading || date >= today}
                             />
                         </DateNavigator>
                     </div>

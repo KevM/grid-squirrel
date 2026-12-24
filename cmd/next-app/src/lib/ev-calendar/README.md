@@ -62,7 +62,9 @@ injected dependencies:
 6. **Store & prune** (`ev-calendar-repo.ts`): in one transaction, folds finished trips' wall kWh (and
    prorated `dailyBaselineMiles`) into `VehicleSocSnapshot` (`estimated`, only when newer than the
    latest anchor), deletes finished trip rows (`end_at <= now`) so `SiteCalendarTripForecast` holds only
-   the rolling 10-day forecast. Only previously stored trips contribute to the estimate. This avoids
+   the rolling 10-day forecast. Only previously stored trips contribute to the estimate.
+   After a home move, a finished trip cannot contribute its old energy or return time.
+   A fresh route from the same sync can still supply its energy. This avoids
    retaining processed identifiers. Replanning uses completed stops from the current feed transiently
    to route remaining legs for that car and day. An in-progress trip that started before the car's
    last drift estimate must still be in the live forecast. This prevents double counting an extended
@@ -127,10 +129,12 @@ from home. If a calendar read earlier today fails, the member’s previous forec
 the next run retries; if one not read today fails, the others are planned without it and its stale
 trips are cleared.
 
-After a home move, `hasStaleTripEstimates` warns that a household calendar still needs
-to recalculate trips. With a car configured, any non-excluded trip on an unparsed feed
-counts, even a previously unresolved or over-limit trip. The flag reveals no owner or
-event details. Clearing the feed's trips or parsing it again removes its warning.
+Changing or clearing the home coordinates marks existing trips with `home_changed`
+in the same transaction. With a car configured, `hasStaleTripEstimates` hides guidance
+while any active, non-excluded trip still has that mark, even if its destination was
+unresolved or over the driving limit. Each feed clears its own warning by replacing or
+removing those trips. Skipping a trip or editing a car can force a reparse without
+invalidating distances. The household flag reveals no owner or event details.
 
 ## Retention
 

@@ -157,6 +157,26 @@ extension PWUsageAppModelTests {
         #expect(api.cookieClearCount == 0)
     }
 
+    @Test("A failed manual check interrupts the idle schedule and backs off until verified")
+    func manualMembershipRetry() async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("home")])
+        let model = try makeModel(api: api)
+        await model.bootstrap()
+        model.sceneIsActive = true
+        api.sitesError = PWUsageAPIError.recoverableServerError(statusCode: 503)
+        #expect(!model.needsMembershipRetry)
+        #expect(await !model.verifyRefreshAccess())
+        #expect(model.needsMembershipRetry)
+        var delays: [Duration] = []
+        await model.watchMembership { delay in
+            delays.append(delay)
+            if delays.count == 2 { api.sitesError = nil }
+            if delays.count == 3 { throw CancellationError() }
+        }
+        #expect(delays == [.seconds(20), .seconds(40), .seconds(300)])
+        #expect(model.coordinator?.canRequestAccountData == true)
+    }
+
     @Test("An idle server error retries soon and recovers without another path change")
     func idleMembershipRetry() async throws {
         let api = ApplicationAPISpy(sites: [Self.site("home")])

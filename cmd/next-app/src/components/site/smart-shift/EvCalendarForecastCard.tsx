@@ -30,7 +30,21 @@ interface EvCalendarForecastCardProps {
     onForecastUpdated: (next: EvCalendarForecastDTO, jobs?: SiteLoadProfile[]) => void;
 }
 
-export function EvCalendarForecastCard({
+export function EvCalendarForecastCard(props: EvCalendarForecastCardProps) {
+    if (props.forecast.hasStaleTripEstimates) {
+        return (
+            <SectionCard>
+                <p role="status">Trip estimates need an update. Charging plans will return after the calendars sync.</p>
+                <Link tabIndex={0} href={siteSettingsHref(props.siteId, 'ev-calendars')} className="text-sm underline">
+                    EV Calendars
+                </Link>
+            </SectionCard>
+        );
+    }
+    return <CurrentEvCalendarForecastCard {...props} />;
+}
+
+function CurrentEvCalendarForecastCard({
     siteId,
     selectedJobId,
     efficiencyMiPerKwh,

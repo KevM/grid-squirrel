@@ -98,6 +98,8 @@ export interface UpdateCalendarSubscriptionInput {
 }
 
 export interface TripForecast {
+    /** The home changed after this route was planned. */
+    homeChanged?: boolean;
     id: number;
     subscriptionId: string;
     vehicleJobId: string;
@@ -163,6 +165,7 @@ interface RawSubscriptionRow {
 }
 
 interface RawTripRow {
+    home_changed: boolean;
     driving_settings?: Parameters<typeof resolveCarDrivingSettings>[0] | null;
     id: string | number;
     subscription_id: string;
@@ -228,6 +231,7 @@ function mapTrip(row: RawTripRow): TripForecast {
         chainOverride: row.chain_override ?? null,
         excluded: row.excluded,
         skipReason: row.skip_reason,
+        ...(row.home_changed ? { homeChanged: true } : {}),
     };
 }
 
@@ -249,7 +253,7 @@ function validateMaxRoundTrip(value: unknown): number {
 
 const SUBSCRIPTION_COLUMNS = `id, site_id, label, url_host, encrypted_url, tagged_only, max_round_trip_miles,
     etag, last_modified, last_fetched_at, last_parsed_at, last_status, created_at, updated_at`;
-const TRIP_COLUMNS = `id, subscription_id, vehicle_job_id, event_uid_hash, to_char(trip_date, 'YYYY-MM-DD') AS trip_date,
+const TRIP_COLUMNS = `id, home_changed, subscription_id, vehicle_job_id, event_uid_hash, to_char(trip_date, 'YYYY-MM-DD') AS trip_date,
     start_at, end_at, depart_at, return_at, display_title, distance_miles, estimated_wall_kwh, return_wall_kwh, chained_from_previous, chain_override, excluded, skip_reason,
     CASE WHEN estimated_wall_kwh IS NULL THEN (
         SELECT j.car_settings FROM "SiteLoadProfile" j
@@ -872,7 +876,11 @@ export class EvCalendarRepo {
             `SELECT event_uid_hash, vehicle_job_id,
                     start_at,
                     end_at,
-                    distance_miles, estimated_wall_kwh, return_wall_kwh, excluded, skip_reason
+                    -- Keep the event key so a newly routed leg can replace it during this sync.
+                    CASE WHEN NOT home_changed THEN distance_miles END AS distance_miles,
+                    CASE WHEN NOT home_changed THEN estimated_wall_kwh END AS estimated_wall_kwh,
+                    CASE WHEN NOT home_changed THEN return_wall_kwh END AS return_wall_kwh,
+                    excluded, skip_reason
              FROM "SiteCalendarTripForecast"
              WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND (estimated_wall_kwh IS NOT NULL OR distance_miles IS NOT NULL)`,
             [siteId, now],
@@ -885,7 +893,7 @@ export class EvCalendarRepo {
                 INSERT INTO "SiteCalendarReturn" AS r (site_id, vehicle_job_id, subscription_id, available_at)
                 SELECT site_id, vehicle_job_id, subscription_id, max(return_at)
                 FROM "SiteCalendarTripForecast"
-                WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND return_at > $2 AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
+                WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND return_at > $2 AND NOT home_changed AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
                 GROUP BY site_id, vehicle_job_id, subscription_id
                 ON CONFLICT (site_id, vehicle_job_id, subscription_id) DO UPDATE
                 SET available_at = GREATEST(r.available_at, excluded.available_at)
@@ -1012,7 +1020,7 @@ export class EvCalendarRepo {
                 WHERE site_id = $1 AND available_at > $2 AND subscription_id IN (${ACTIVE_FEEDS})
                 UNION ALL
                 SELECT vehicle_job_id, return_at FROM "SiteCalendarTripForecast"
-                WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND return_at > $2 AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
+                WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND return_at > $2 AND NOT home_changed AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
             ) AS returns GROUP BY job_id`,
             [siteId, now],
         );
