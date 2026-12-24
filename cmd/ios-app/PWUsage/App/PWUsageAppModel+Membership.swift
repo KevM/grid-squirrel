@@ -2,17 +2,21 @@ import Foundation
 import PWUsageCore
 
 extension PWUsageAppModel {
+    var needsMembershipRetry: Bool {
+        screenState == .signedIn && !sessionVerified && networkPathAvailable != false
+    }
+
     /// Independent of dashboard polling and the offline grant's expiry.
     func watchMembership(sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
         guard !isDemo else { return }
-        var delay = 300
         var retryDelay = 20
         while !Task.isCancelled {
-            do { try await sleep(.seconds(delay)) } catch { return }
-            await checkForegroundMembership()
-            let retry = screenState == .signedIn && !sessionVerified && networkPathAvailable != false
-            delay = retry ? retryDelay : 300
+            let retry = needsMembershipRetry
+            let delay = retry ? retryDelay : 300
             retryDelay = retry ? min(300, retryDelay * 2) : 20
+            do { try await sleep(.seconds(delay)) } catch { return }
+            guard !Task.isCancelled else { return }
+            await checkForegroundMembership()
         }
     }
 

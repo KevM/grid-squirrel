@@ -37,7 +37,7 @@ struct PWUsageRootView: View {
                 model.networkPathChanged(available: path.status == .satisfied)
             }
         }
-        .task(id: scenePhase) {
+        .task(id: scenePhase == .active ? model.needsMembershipRetry : nil) {
             if scenePhase == .active { await model.watchMembership() }
         }
         .task(id: model.offlineAccess?.id) { await model.watchAccess() }
