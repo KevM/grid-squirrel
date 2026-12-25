@@ -21,7 +21,7 @@ settings:
     # (https://beta.gridsquirrel.app, the Dev database) when testing unmerged server changes.
     PWUSAGE_DEBUG_API_ORIGIN: https://beta.gridsquirrel.app
     # Change only at production cutover. Both Release targets inherit this origin.
-    PWUSAGE_RELEASE_API_ORIGIN: https://pwusage.fm.rodeo
+    PWUSAGE_RELEASE_API_ORIGIN: https://gridsquirrel.app
   configs:
     Debug:
       NAVIGATION_SCHEME: pwusage-debug

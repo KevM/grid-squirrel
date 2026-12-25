@@ -2,7 +2,7 @@ import Foundation
 import OSLog
 
 struct AppConfiguration: Equatable {
-    static let defaultAPIOrigin = URL(string: "https://pwusage.fm.rodeo")!
+    static let defaultAPIOrigin = URL(string: "https://gridsquirrel.app")!
 
     /// Where a Debug build points when the configured origin is unusable. Never
     /// production: a Debug build that quietly talks to production is the failure

@@ -169,22 +169,36 @@ describe.skipIf(!safeActivityTestSocket)('Live Activity delivery against a mock 
       expect((await rows()).every(r => r.delivery_state === 'pending' && r.attempt_count === 1 && r.claim_owner === null)).toBe(true);
     });
 
-    it('a hung Apple endpoint is bounded by the run budget, and the battery monitor is unaffected', async () => {
+    it('the battery monitor finishes while Apple responses are still blocked', async () => {
+      const started = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const accept = apnsReply(200);
+      await useApple((...args) => {
+        started.resolve();
+        void release.promise.then(() => accept(...args));
+      });
+
+      // Hold replies until monitoring finishes. A monitor waiting on delivery would
+      // force the requests to time out instead of getting all thirty accepted.
+      const delivery = deliver({ requestTimeoutMs: 3000 });
+      try {
+        const first = await Promise.race([started.promise.then(() => 'request'), delivery.then(() => 'done')]);
+        expect(first).toBe('request');
+        const monitor = await monitorBatteryHolds(await holdRepo.getAllActiveHolds());
+        expect(monitor.results).toHaveLength(10);
+        expect(monitor.results.every(r => r.status === 'holding')).toBe(true);
+        expect(monitor.activitiesSynced).not.toBeNull();
+      } finally {
+        release.resolve();
+        await delivery;
+      }
+      expect(await delivery).toMatchObject({ claimed: 30, accepted: 30 });
+    });
+
+    it('a hung Apple endpoint is bounded by the run budget', async () => {
       await useApple(() => undefined);
-      const holds = await holdRepo.getAllActiveHolds();
-      expect(holds).toHaveLength(10);
-      const baseline = await monitorBatteryHolds(holds);
-      expect(baseline.results.every(r => r.status === 'holding')).toBe(true);
-
-      const delivery = deliver({ requestTimeoutMs: 300, sendBudgetMs: 1000 });
-      await new Promise(resolve => setTimeout(resolve, 50));
-      const monitor = await monitorBatteryHolds(await holdRepo.getAllActiveHolds());
-      const summary = await delivery;
-
-      expect(monitor.results.every(r => r.status === 'holding')).toBe(true);
-      expect(monitor.activitiesSynced).not.toBeNull();
-      expect(monitor.runtimeMs).toBeLessThan(baseline.runtimeMs + 500);
-      expect(monitor.runtimeMs).toBeLessThan(summary.runtimeMs);
+      const summary = await deliver({ requestTimeoutMs: 300, sendBudgetMs: 1000 });
+      expect(summary.deferred).toBeGreaterThan(0);
       expect(summary.runtimeMs).toBeLessThan(2000);
       expect(summary.claimed).toBe(30);
       expect(summary.deferred + summary.released).toBe(30);

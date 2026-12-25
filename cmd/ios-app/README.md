@@ -81,7 +81,7 @@ bundle exec fastlane lanes
 3. Provide `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_CONTENT` (base64-encoded `.p8`), `MATCH_GIT_URL`, and `MATCH_PASSWORD`. Git authentication uses either `MATCH_GIT_BASIC_AUTHORIZATION` (base64-encoded Git credentials, for HTTPS) or `MATCH_GIT_PRIVATE_KEY` (SSH key path/content, for an SSH URL), never both. Keep credentials in a private environment or ignored `fastlane/.env` file. Do not commit credentials. The team ID is intentionally checked in; no team secret is required. Televista's existing credentials were verified for this app; SleepDaddy's local API-key copy was not valid.
 4. From an authorized local machine, run `bundle exec fastlane ios prepare_signing` once to add pwusage's App Store profile to the shared signing repository. This lane can create signing assets; the release lane uses `match` in readonly mode.
 5. CI is configured with `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_CONTENT`, `MATCH_PASSWORD`, `MATCH_GIT_URL=git@github.com:KevM/20four7-certs.git`, and `MATCH_GIT_PRIVATE_KEY`. The deploy key on `KevM/20four7-certs` is read-only and dedicated to pwusage. Signing assets live on its `master` branch. Local signing preparation needs write access; the CI deploy key cannot create or update profiles.
-6. Deploy the website's public pages and use `https://pwusage.fm.rodeo/privacy` for the App Store privacy-policy URL and `https://pwusage.fm.rodeo/support` for its support URL. The policy describes server account/energy data; review it when data handling changes.
+6. Deploy the website's public pages and use `https://gridsquirrel.app/privacy` for the App Store privacy-policy URL and `https://gridsquirrel.app/support` for its support URL. The policy describes server account/energy data; review it when data handling changes.
 
 Privacy and support links are also available on the native sign-in screen and the About sheet, opened from the dashboard’s More menu.
 
@@ -126,15 +126,15 @@ Replaces the screenshots on the App Store version being prepared with those file
 
 ## API origin
 
-Release defaults to `https://pwusage.fm.rodeo`. Both app and widget inherit
+Release defaults to `https://gridsquirrel.app`. Both app and widget inherit
 `PWUSAGE_RELEASE_API_ORIGIN` from the project settings in `project.yml`. Run
 `ruby release-origin.rb` to check the specification and `ruby release-origin-test.rb`
 for offline regression tests. The archive lane checks the specification before signing
 and both archived Info.plists before upload.
 
-Only after the release owner verifies both production hosts, legacy API and callback
-routing, Apple association, sign-in and rollback, change that single setting to
-`https://gridsquirrel.app` in a reviewed release change. Regenerate the project.
+Before shipping this change, verify both production hosts, legacy API and callback
+routing, Apple association, sign-in and rollback. Release still accepts
+`https://pwusage.fm.rodeo` for builds that explicitly select the legacy origin.
 Verify a clean install, an upgrade, widget refresh and physical-device passkeys.
 Keep both hosts serving installed clients through rollback. Reverting the setting
 only changes future builds. Keep the minimum version unchanged until a tested
