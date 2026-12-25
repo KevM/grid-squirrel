@@ -1,29 +1,16 @@
-import Image, { type StaticImageData } from 'next/image';
-import gridMidday from '../../../public/about/grid-midday.webp';
-import gridEvening from '../../../public/about/grid-evening.webp';
-import batteryMidday from '../../../public/about/battery-midday.webp';
-import batteryEvening from '../../../public/about/battery-evening.webp';
-
+import { EnergyFlow, type EnergyFrame } from '@/components/brand/energy-flow';
 import { Card, CardBody } from '@/components/ui/Card';
-
-interface Frame {
-    src: StaticImageData;
-    alt: string;
-}
 
 interface Scenario {
     title: string;
-    frames: [Frame, Frame];
+    frames: [EnergyFrame, EnergyFrame];
     body: React.ReactNode;
 }
 
 const SCENARIOS: Scenario[] = [
     {
         title: 'Without a battery',
-        frames: [
-            { src: gridMidday, alt: 'Midday: extra solar flows from the house out to the grid.' },
-            { src: gridEvening, alt: 'Evening: the house draws power back from the grid.' },
-        ],
+        frames: ['grid-midday', 'grid-evening'],
         body: (
             <>
                 At midday your solar covers the house and the extra goes to the grid for a small credit. In the evening
@@ -33,10 +20,7 @@ const SCENARIOS: Scenario[] = [
     },
     {
         title: 'With a Powerwall',
-        frames: [
-            { src: batteryMidday, alt: 'Midday: extra solar fills a battery on the wall of the house.' },
-            { src: batteryEvening, alt: 'Evening: the battery powers the house while the grid sits idle.' },
-        ],
+        frames: ['battery-midday', 'battery-evening'],
         body: (
             <>
                 The extra solar fills your Powerwall instead. In the evening the battery runs the house, and you skip
@@ -55,15 +39,7 @@ export function ArbitrageScenarios() {
                     <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{scenario.title}</h3>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         {scenario.frames.map((frame) => (
-                            <Image
-                                key={frame.alt}
-                                src={frame.src}
-                                alt={frame.alt}
-                                width={1280}
-                                height={960}
-                                sizes="(max-width: 640px) 100vw, 400px"
-                                className="h-auto w-full rounded-xl border border-gray-200 dark:border-gray-700"
-                            />
+                            <EnergyFlow key={frame} frame={frame} />
                         ))}
                     </div>
                     <p>{scenario.body}</p>

@@ -1,8 +1,7 @@
-import Image from 'next/image';
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
-import batteryEvening from '../../public/about/battery-evening.webp';
+import { EnergyFlow } from '@/components/brand/energy-flow';
 
 export function NoPowerwallYet() {
     return (
@@ -15,15 +14,8 @@ export function NoPowerwallYet() {
                 You’re signed in, but this account has no Powerwall or other Tesla Energy site yet.
             </p>
 
-            <div className="mx-auto w-full max-w-md overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
-                <Image
-                    src={batteryEvening}
-                    alt="Evening: a Powerwall on the wall of the house powers the home while the grid sits idle."
-                    width={1280}
-                    height={960}
-                    sizes="(max-width: 448px) 100vw, 448px"
-                    className="h-auto w-full"
-                />
+            <div className="mx-auto w-full max-w-md">
+                <EnergyFlow frame="battery-evening" />
             </div>
 
             <p className="text-center text-sm text-blue-900/90 dark:text-blue-100/90">

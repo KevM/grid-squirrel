@@ -35,9 +35,7 @@ describe('About page', () => {
     });
 
     it('shows the battery section after the hero', () => {
-        expect(html).toContain('Save your battery for peak rates.');
-        expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="[^"]*hero-evening[^"]*"/);
-        expect(html).toMatch(/<img[^>]*hero-midday/);
+        expect(html).toMatch(/<\/h1>[\s\S]*Save your battery for peak rates\./);
     });
 
     const featureGrid = () => html.match(/<section aria-label="Features"[\s\S]*?<\/section>/)?.[0] ?? '';
@@ -83,11 +81,18 @@ describe('About page', () => {
         expect(html).not.toContain('estimated-bill-v2');
     });
 
-    it('shows the four scenario frames instead of the old infographic', () => {
-        for (const frame of ['grid-midday', 'grid-evening', 'battery-midday', 'battery-evening']) {
-            expect(html).toContain(`%2Fabout%2F${frame}.webp`);
-        }
-        expect(html).not.toContain('energy-arbitrage');
+    it('pairs each energy flow with its dark version and description', () => {
+        const pictures = html.match(/<picture[^>]*>[\s\S]*?<\/picture>/g) ?? [];
+        const flows = pictures.filter((picture) => picture.includes('energy-flow'));
+        const frames = ['grid-midday', 'grid-evening', 'battery-midday', 'battery-evening'];
+        expect(flows).toHaveLength(frames.length);
+        frames.forEach((frame, index) => {
+            const picture = flows[index];
+            expect(picture).toContain('media="(prefers-color-scheme: dark)"');
+            expect(picture).toContain(`.svg#${frame}-dark"`);
+            expect(picture).toContain(`.svg#${frame}"`);
+            expect(picture).toMatch(/alt="(Midday|Evening): [^"]+"/);
+        });
     });
 
     it('prices the example as a midday export bought back at Peak', () => {

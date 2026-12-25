@@ -8,7 +8,7 @@ Grid Squirrel helps you see what drives your electricity bill, find cheaper time
 
 ## Review the proposal
 
-Open [index.html](index.html) locally in a checkout of the repository. The presentation uses the web app’s existing fonts, photos and screenshots. No server or build is needed.
+Open [index.html](index.html) locally in a checkout of the repository. The presentation uses the web app’s existing fonts, artwork and screenshots. No server or build is needed.
 
 - Switch between **Horizon** and **Voltage** to see the daytime and nighttime versions of the town.
 - In **Website**, compare the dishwasher and EV charging examples. The rates and savings are illustrative.
