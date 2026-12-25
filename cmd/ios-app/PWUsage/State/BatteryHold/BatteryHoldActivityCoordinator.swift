@@ -68,6 +68,7 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
     /// other site, then reconciles the rest.
     func sitesAuthorized(_ sites: [MobileSite]) {
         sessionActive = true
+        rememberAccount()
         siteNames = Dictionary(sites.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         reconcileInBackground()
     }
@@ -131,6 +132,7 @@ final class BatteryHoldActivityCoordinator: BatteryHoldActivityObserving {
 
     /// The session is already gone, so nothing can be unregistered; clear locally.
     func sessionInvalidated() async {
+        rememberShownActivities()
         beginSessionChange()
         await endEverything()
     }

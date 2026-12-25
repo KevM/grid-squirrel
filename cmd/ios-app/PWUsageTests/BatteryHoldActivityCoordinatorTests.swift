@@ -12,13 +12,15 @@ struct BatteryHoldActivityCoordinatorTests {
     let start = Date(timeIntervalSinceReferenceDate: 813751200)
 
     func makeCoordinator(environment: ApnsEnvironment? = .sandbox,
-                         signOutTimeout: Duration = .seconds(3)) -> BatteryHoldActivityCoordinator {
+                         signOutTimeout: Duration = .seconds(3),
+                         authorized: Bool = true) -> BatteryHoldActivityCoordinator {
         let coordinator = BatteryHoldActivityCoordinator(
             host: host, api: api, apnsEnvironment: environment,
             store: BatteryHoldActivityRegistrationStore(defaults: defaults),
             now: { [start] in start.addingTimeInterval(600) }, sleep: { _ in },
             signOutTimeout: signOutTimeout
         )
+        guard authorized else { return coordinator }
         coordinator.sitesAuthorized([MobileSite(id: "site-1", name: "Home", utility: "PGE"),
                                      MobileSite(id: "site-2", name: "Cabin", utility: "PGE")])
         return coordinator

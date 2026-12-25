@@ -11,6 +11,7 @@ extension BatteryHoldActivityCoordinator {
     }
 
     private static let returnKey = "pwusage.batteryHoldActivityReturn"
+    private static let accountKey = "pwusage.batteryHoldActivityAccount"
 
     private var pendingReturns: [String: ReturnMarker] {
         get {
@@ -31,25 +32,38 @@ extension BatteryHoldActivityCoordinator {
     }
 
     private func siteKey(_ siteID: String) -> String? {
-        api.activityAccount.map { digest("\($0.utf8.count):\($0)\(siteID)") }
+        api.activityAccount.map { siteKey(siteID, account: digest($0)) }
     }
 
-    // Only remember activities this sign-out is about to remove. No token,
-    // home name, raw identifier or reserve reading survives in the marker.
+    private func siteKey(_ siteID: String, account: String) -> String {
+        digest("\(account):\(siteID)")
+    }
+
+    /// Kept while signed in, because an expired session's cookie can be gone before its activities are cleared.
+    func rememberAccount() {
+        store.defaults.set(api.activityAccount.map(digest), forKey: Self.accountKey)
+    }
+
+    // Only remember activities that signing out or losing the session is about to
+    // remove. No token, home name, raw identifier or reserve reading survives in the marker.
     func rememberShownActivities() {
+        guard let account = store.defaults.string(forKey: Self.accountKey) else { return }
         var markers: [String: ReturnMarker] = [:]
         for handle in host.activities() where handle.lifecycle == .active || handle.lifecycle == .stale {
             let attributes = handle.attributes
             let limit = attributes.activityStartedAt.addingTimeInterval(BatteryHoldActivityAttributes.displayLimit)
             let expires = min(handle.state.safetyExpiresAt, limit)
-            guard expires > now(), handle.state.status == .active, siteNames[attributes.siteID] != nil,
-                  let key = siteKey(attributes.siteID) else { continue }
+            // No homes are known yet when a relaunch finds the session expired. Returning checks the home again.
+            guard expires > now(), handle.state.status == .active,
+                  siteNames.isEmpty || siteNames[attributes.siteID] != nil else { continue }
+            let key = siteKey(attributes.siteID, account: account)
             markers[key] = ReturnMarker(
                 hold: digest("\(key):\(attributes.holdID)"), expires: expires,
                 timeZone: attributes.timeZoneIdentifier
             )
         }
-        pendingReturns = markers
+        // Cleanup can run again once the activities are gone; that must not forget them.
+        if !markers.isEmpty { pendingReturns = markers }
     }
 
     func sitesToResume() -> Set<String> {

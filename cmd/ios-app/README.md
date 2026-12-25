@@ -470,7 +470,7 @@ reads only, never Tesla), unregisters dismissals it observes or finds later,
 ends activities for sites the account can no longer access, and on sign-out
 unregisters before clearing every activity. It stores a token digest, never the token.
 
-When sign-out removes a visible activity, the app keeps a temporary digest
+When sign-out or an expired session removes a visible activity, the app keeps a temporary digest
 for that account, home and hold, plus the home's time zone. Signing back in on this device restores the
 activity only after a fresh status read confirms the same active hold within
 the original display window. Dismissed activities stay dismissed.
