@@ -53,13 +53,14 @@ jobs:
         working-directory: .
         run: python3 cmd/ios-app/restore-git-mtimes.py cmd/ios-app/Packages/PWUsageCore
 
+      # Module caches record absolute paths, which include the repository name.
       - name: Cache PWUsageCore build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: cmd/ios-app/Packages/PWUsageCore/.build
-          key: ios-core-build-${{ runner.os }}-${{ hashFiles('cmd/ios-app/Packages/PWUsageCore/Package.swift') }}-${{ github.sha }}
+          key: ios-core-build-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('cmd/ios-app/Packages/PWUsageCore/Package.swift') }}-${{ github.sha }}
           restore-keys: |
-            ios-core-build-${{ runner.os }}-${{ hashFiles('cmd/ios-app/Packages/PWUsageCore/Package.swift') }}-
+            ios-core-build-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('cmd/ios-app/Packages/PWUsageCore/Package.swift') }}-
 
       - name: Run PWUsageCore Tests
         env:
@@ -144,9 +145,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/pwusage-derived-data
-          key: ios-derived-data-${{ runner.os }}-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-${{ github.sha }}
+          key: ios-derived-data-${{ github.event.repository.name }}-${{ runner.os }}-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-${{ github.sha }}
           restore-keys: |
-            ios-derived-data-${{ runner.os }}-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-
+            ios-derived-data-${{ github.event.repository.name }}-${{ runner.os }}-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-
 
       - name: Run iOS Tests
         env:
