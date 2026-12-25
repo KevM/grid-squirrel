@@ -114,7 +114,7 @@ export default async function IosPage() {
                         <div className="flex flex-col items-start gap-3">
                             <JoinButton />
                             <span className="text-sm text-gray-500 dark:text-gray-400">
-                                Free during the beta
+                                Free now and after the beta
                             </span>
                         </div>
                     </div>
@@ -203,6 +203,10 @@ export default async function IosPage() {
                 </SectionCard>
 
                 <SectionCard title="About the beta" bodyClassName="space-y-3 text-gray-700 dark:text-gray-300">
+                    <p>
+                        Grid Squirrel will stay free after the beta. We plan to keep it free for as long as we can
+                        cover the server costs.
+                    </p>
                     <p>
                         This is a test version, so expect rough edges. TestFlight lets you know when a new build is
                         ready.

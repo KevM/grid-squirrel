@@ -109,6 +109,7 @@ describe('About page', () => {
         const callout = html.match(/<aside aria-label="iPhone and iPad app"[\s\S]*?<\/aside>/)?.[0] ?? '';
         expect(callout).toContain('href="/ios"');
         expect(callout).toContain('TestFlight');
+        expect(callout).toContain('stay free after the beta');
         expect(callout).not.toContain('/trmnl');
     });
 

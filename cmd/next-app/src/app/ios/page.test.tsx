@@ -12,6 +12,12 @@ describe('/ios', () => {
         expect(html).not.toContain('Sign in with your Tesla account');
     });
 
+    it('explains pricing beyond the beta', async () => {
+        const html = renderToStaticMarkup(await IosPage());
+        expect(html).toContain('Free now and after the beta');
+        expect(html).toContain('server costs');
+    });
+
     it('directs feedback to the support email address', async () => {
         const html = renderToStaticMarkup(await IosPage());
         expect(html).toContain(`mailto:${SUPPORT_EMAIL}`);
