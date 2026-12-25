@@ -68,7 +68,7 @@ export function PowerwallSample() {
                 ))}
             </div>
             <p aria-live="polite">{explanations[scenario]}</p>
-            <EnergyFlow scenario={scenario} minute={minute} />
+            <EnergyFlow scenario={scenario} minute={minute} playing={playing} />
             <div className="flex flex-wrap items-center justify-between gap-1 font-semibold text-gray-900 tabular-nums dark:text-gray-100">
                 <h3>{clock(minute)} · {peak ? 'Peak' : 'Off-Peak'}</h3>
                 <span className="text-sm">{charge === null ? 'No battery' : `Powerwall ${charge}%`}</span>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { powerwallDay, type Scenario } from './powerwall-day';
+import { energyDirections, powerwallDay, type Scenario } from './powerwall-day';
 
 describe('sample day', () => {
     it.each<Scenario>(['sunny', 'winter', 'grid'])('closes the %s loop at night and wakes after first light', scenario => {
@@ -24,5 +24,23 @@ describe('sample day', () => {
         expect(powerwallDay('sunny', 1080)).toMatchObject({ charge: 92, peak: true });
         expect(powerwallDay('sunny', 1110)).toMatchObject({ charge: 85, porch: 1, lamp: 0 });
         expect(powerwallDay('grid', 1110).charge).toBeNull();
+    });
+});
+
+describe('energy flow at the meter', () => {
+    it('reverses the service line as exports give way to evening imports', () => {
+        expect(energyDirections('grid', 12 * 60)).toEqual({ grid: -1, battery: 0 });
+        expect(energyDirections('grid', 18 * 60)).toEqual({ grid: 1, battery: 0 });
+    });
+
+    it('charges from solar and supplies the house without exporting', () => {
+        expect(energyDirections('sunny', 12 * 60)).toEqual({ grid: 0, battery: 1 });
+        expect(energyDirections('sunny', 18 * 60)).toEqual({ grid: 0, battery: -1 });
+    });
+
+    it('connects both legs for winter charging and stops imports at Peak', () => {
+        expect(energyDirections('winter', 3 * 60)).toEqual({ grid: 1, battery: 1 });
+        expect(energyDirections('winter', 7 * 60)).toEqual({ grid: 0, battery: -1 });
+        expect(energyDirections('winter', 20 * 60)).toEqual({ grid: 1, battery: 0 });
     });
 });

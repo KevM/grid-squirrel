@@ -10,6 +10,21 @@ function ramp(hour: number, start: number, end: number) {
     return Math.max(0, Math.min(1, (hour - start) / (end - start)));
 }
 
+// Positive flow follows the wiring from the pole to the meter, then to the battery.
+// The two legs are independent: discharging into the home is not a grid export.
+export function energyDirections(scenario: Scenario, minute: number) {
+    const hour = minute / 60;
+    if (scenario === 'winter') {
+        if (hour >= 7 && hour < 20) return { grid: 0, battery: -1 };
+        return { grid: 1, battery: hour >= 3 && hour < 7 ? 1 : 0 };
+    }
+    if (hour >= 9 && hour < 16) {
+        return scenario === 'grid' ? { grid: -1, battery: 0 } : { grid: 0, battery: 1 };
+    }
+    if (scenario === 'sunny' && hour >= 18 && hour < 23) return { grid: 0, battery: -1 };
+    return { grid: hour >= 7 && hour < 9 ? 0 : 1, battery: 0 };
+}
+
 // Illustrative days. Each ends at the next day's starting charge.
 export function powerwallDay(scenario: Scenario, minute: number) {
     const hour = minute / 60;
