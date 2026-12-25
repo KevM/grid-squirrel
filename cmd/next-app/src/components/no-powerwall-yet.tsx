@@ -15,7 +15,7 @@ export function NoPowerwallYet() {
             </p>
 
             <div className="mx-auto w-full max-w-md">
-                <EnergyFlow frame="battery-evening" />
+                <EnergyFlow scenario="sunny" minute={20 * 60} />
             </div>
 
             <p className="text-center text-sm text-blue-900/90 dark:text-blue-100/90">

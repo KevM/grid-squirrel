@@ -81,18 +81,14 @@ describe('About page', () => {
         expect(html).not.toContain('estimated-bill-v2');
     });
 
-    it('pairs each energy flow with its dark version and description', () => {
-        const pictures = html.match(/<picture[^>]*>[\s\S]*?<\/picture>/g) ?? [];
-        const flows = pictures.filter((picture) => picture.includes('energy-flow'));
-        const frames = ['grid-midday', 'grid-evening', 'battery-midday', 'battery-evening'];
-        expect(flows).toHaveLength(frames.length);
-        frames.forEach((frame, index) => {
-            const picture = flows[index];
-            expect(picture).toContain('media="(prefers-color-scheme: dark)"');
-            expect(picture).toContain(`.svg#${frame}-dark"`);
-            expect(picture).toContain(`.svg#${frame}"`);
-            expect(picture).toMatch(/alt="(Midday|Evening): [^"]+"/);
-        });
+    it('offers three sample days with playback and a time slider', () => {
+        for (const label of ['Sunny day', 'Cloudy winter day', 'Without a battery']) {
+            expect(html).toContain(label);
+        }
+        expect(html).toContain('aria-label="Time of day"');
+        expect(html).toContain('aria-valuetext="12:00 PM"');
+        expect(html).toContain('>Play</button>');
+        expect(html).toContain('/about/sunny.webp');
     });
 
     it('prices the example as a midday export bought back at Peak', () => {

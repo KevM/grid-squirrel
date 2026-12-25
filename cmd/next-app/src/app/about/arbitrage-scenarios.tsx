@@ -1,50 +1,10 @@
-import { EnergyFlow, type EnergyFrame } from '@/components/brand/energy-flow';
 import { Card, CardBody } from '@/components/ui/Card';
+import { PowerwallSample } from './powerwall-sample';
 
-interface Scenario {
-    title: string;
-    frames: [EnergyFrame, EnergyFrame];
-    body: React.ReactNode;
-}
-
-const SCENARIOS: Scenario[] = [
-    {
-        title: 'Without a battery',
-        frames: ['grid-midday', 'grid-evening'],
-        body: (
-            <>
-                At midday your solar covers the house and the extra goes to the grid for a small credit. In the evening
-                you buy power back at the Peak rate.
-            </>
-        ),
-    },
-    {
-        title: 'With a Powerwall',
-        frames: ['battery-midday', 'battery-evening'],
-        body: (
-            <>
-                The extra solar fills your Powerwall instead. In the evening the battery runs the house, and you skip
-                the Peak rate.
-            </>
-        ),
-    },
-];
-
-/** Two side-by-side scenarios (selling solar vs storing it) and the worked example. */
 export function ArbitrageScenarios() {
     return (
         <div className="space-y-8">
-            {SCENARIOS.map((scenario) => (
-                <section key={scenario.title} className="space-y-3">
-                    <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{scenario.title}</h3>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        {scenario.frames.map((frame) => (
-                            <EnergyFlow key={frame} frame={frame} />
-                        ))}
-                    </div>
-                    <p>{scenario.body}</p>
-                </section>
-            ))}
+            <PowerwallSample />
 
             <Card className="bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700">
                 <CardBody>
