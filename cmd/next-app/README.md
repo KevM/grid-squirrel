@@ -1,10 +1,8 @@
-# Powerwall Usage 
-
-Grid Squirrel (code name PWUsage).
+# Grid Squirrel web app
 
 The support page lists the support email address and what to include when reporting a problem.
 
-This application helps you track your Powerwall usage and monitor your energy production and consumption. The main goal is for users who have time of use (TOU) rates and want to optimize their energy usage. 
+Grid Squirrel helps Powerwall owners track energy use and solar production, estimate bills and plan around time-of-use rates.
 
 For authentication alerts and independent uptime checks see the [observability runbook](../../docs/operations/observability.md#auth-abuse-and-production-health).
 

@@ -7,7 +7,8 @@ permissions: {}
 
 jobs:
   uptime:
-    if: github.repository == 'KevM/pwusage' && github.event.repository.private == false
+    # Only the public Grid Squirrel repository, even if renamed or forked.
+    if: github.event.repository.id == 787020935 && github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
