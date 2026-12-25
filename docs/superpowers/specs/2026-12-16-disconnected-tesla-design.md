@@ -6,7 +6,7 @@ Proposed December 16, 2026 · [Implementation plan](../plans/2026-12-16-disconne
 
 A homeowner disconnects in December, corrects last summer’s rates in February and returns in April to compare bills. They can sign in, see exactly when readings stopped, edit the rate plan and recalculate estimates for days with data. Their February visit extends retention. If they return after the readings expire, their rate plan still opens with all its dates and edits.
 
-[PR #640](https://github.com/KevM/pwusage/pull/640) preserves sessions, membership and data but still directs site visitors to reconnect. This proposal replaces that gate for authorized saved data. It also supersedes the earlier suggestion to delete whole inactive accounts.
+[PR #640](https://github.com/KevM/grid-squirrel/pull/640) preserves sessions, membership and data but still directs site visitors to reconnect. This proposal replaces that gate for authorized saved data. It also supersedes the earlier suggestion to delete whole inactive accounts.
 
 ## Home, Membership and Connection
 

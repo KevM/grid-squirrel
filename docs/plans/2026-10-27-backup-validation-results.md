@@ -7,7 +7,7 @@ external networking disconnected. No app, Tesla client or restored cron job ran.
 
 ## Source and size
 
-- [Successful production backup](https://github.com/KevM/pwusage/actions/runs/40530899097), taken at 15:26 UTC.
+- [Successful production backup](https://github.com/KevM/grid-squirrel/actions/runs/40530899097), taken at 15:26 UTC.
 - Path: `db-backup/daily/backup-daily-2026-10-27_15-27-28.zip`.
 - ZIP: **17,337,053 bytes**, SHA-256 `c4e261003a5b48e53dcb850a1f715faf490187568ff9368f7df85fd538cfa23b`.
 - `data.sql`: **37,951,149 bytes**; `schema.sql`: **37,907**; `roles.sql`: **297**; `backup-info`: **41**.
