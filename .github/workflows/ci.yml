@@ -132,7 +132,7 @@ jobs:
       - name: Run repository script tests
         working-directory: .
         run: |
-          node --test scripts/recovery-rehearsal.test.mjs .github/workflows/beta-aliases.test.mjs .github/workflows/dev-concurrency.test.mjs docs/operations/domain-cutover.test.mjs docs/operations/operations-tabletop.test.mjs
+          node --test scripts/recovery-rehearsal.test.mjs .github/workflows/beta-aliases.test.mjs .github/workflows/dev-concurrency.test.mjs .github/workflows/discord-notify.test.mjs docs/operations/domain-cutover.test.mjs docs/operations/operations-tabletop.test.mjs
           node --experimental-vm-modules --test docs/operations/email-rehearsal.test.mjs
 
   test-suite:
@@ -527,7 +527,7 @@ jobs:
                 fields: [
                   { name: "Branch", value: $branch, inline: true },
                   { name: "Author", value: $actor, inline: true },
-                  { name: "Commit", value: ($commit | if . == "" then "N/A" else . end), inline: false },
+                  { name: "Commit", value: ($commit | if . == "" then "N/A" else .[:1000] end), inline: false },
                   { name: "Description", value: (if $body == "" then "No description provided." else $body[:1000] end), inline: false }
                 ],
                 image: (if $img != "" then { url: $img } else null end),
