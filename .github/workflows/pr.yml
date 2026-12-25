@@ -1,0 +1,28 @@
+name: PR checks
+run-name: 👀 ${{ github.event.pull_request.title }}
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled]
+    paths:
+      - '**'
+      - '!cmd/ios-app/**'
+      - 'cmd/ios-app/Packages/PWUsageCore/Sources/**'
+      - '!.github/workflows/ios.yml'
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
+jobs:
+  # Skip only the caller on unrelated edits and labels. This keeps skipped
+  # jobs from shadowing failed checks or cancelling an active CI run.
+  ci:
+    name: CI
+    if: (github.event.action != 'labeled' || github.event.label.name == 'preview') && (github.event.action != 'edited' || github.event.changes.base)
+    uses: ./.github/workflows/ci.yml
+    secrets:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}

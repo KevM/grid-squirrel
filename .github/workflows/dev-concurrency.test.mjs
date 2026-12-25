@@ -25,7 +25,7 @@ test('the required PR check rejects cancelled, failed or unexpectedly skipped re
     const gate = job('verify-db-result');
     ok(gate.includes('name: Verify Migrations (Prod -> Dev)'));
     ok(gate.includes('needs: [check-db-changes, verify-db]'));
-    ok(gate.includes("if: always() && github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview')"));
+    ok(gate.includes("if: always() && github.event_name == 'pull_request'"));
     ok(job('check-db-changes').includes(
         "db_unchanged: ${{ steps.filter.outputs.migrations == 'false' && steps.filter.outputs.dev_copy == 'false' }}"));
     ok(gate.includes('FILTER: ${{ needs.check-db-changes.result }}'));
@@ -205,40 +205,36 @@ test('the backup runbook distinguishes pending production migrations from isolat
     ok(/disposable PostgreSQL/i.test(guide) && /without copying production data/i.test(guide));
 });
 
-test('metadata edits leave active checks and shared beta alone', () => {
-    ok(ci.includes("github.event.action == 'edited' && !github.event.changes.base"));
-    for (const name of ['scope', 'check-db-changes', 'verify-db-result']) {
-        ok(job(name).includes("github.event.action != 'edited' || github.event.changes.base"));
+test('ignored events skip the PR caller before it can publish or cancel checks', () => {
+    const pr = workflow('pr.yml');
+    ok(!ci.includes('\n  pull_request:'));
+    ok(ci.includes('\n  workflow_call:'));
+    ok(pr.includes('types: [opened, synchronize, reopened, edited, labeled]'));
+    ok(pr.includes('uses: ./.github/workflows/ci.yml'));
+    ok(!pr.includes('concurrency:'));
+    ok(!/DATABASE_URL|BACKUP_BLOB_READ_WRITE_TOKEN|DISCORD_WEBHOOK|secrets: inherit/.test(pr));
+    ok(pr.split('    paths:\n')[1].split('\n\n')[0] === ci.split('    paths:\n')[1].split('\n  workflow_call:')[0]);
+    ok(ci.includes('group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}'));
+    ok(ci.includes("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"));
+    const condition = pr.match(/^    if: (.+)$/m)?.[1];
+    ok(condition);
+    const run = new Function('github', 'return ' + condition);
+    for (const [action, label, retarget, expected] of [
+        ['edited', '', false, false], ['labeled', 'other', false, false],
+        ['edited', '', true, true], ['labeled', 'preview', false, true],
+        ['opened', '', false, true], ['reopened', '', false, true],
+        ['synchronize', '', false, true],
+    ]) {
+        const event = { action, label: { name: label }, changes: { base: retarget } };
+        ok(run({ event }) === expected, action);
     }
 });
 
-test('ignored PR events never publish skips under the names of failed checks', () => {
-    const checks = {
-        scope: 'Classify Changes and Prepare Wasm',
-        lint: 'Lint Web App',
-        'test-suite': 'Run Web Test Suite (${{ matrix.suite }})',
-        'postgres-tests': 'Run PostgreSQL Safeguard Tests',
-        test: 'Run Tests',
-        build: 'Build App',
-        'check-db-changes': 'check-db-changes',
-        'verify-db': 'Rehearse migrations on disposable PostgreSQL',
-        'verify-db-result': 'Verify Migrations (Prod -> Dev)',
-        'deploy-preview': 'Deploy to Vercel (Preview)',
-    };
-    for (const [id, requiredName] of Object.entries(checks)) {
-        const name = job(id).match(/^    name: (.+)$/m)?.[1] ?? id;
-        ok(name.startsWith(requiredName), id);
-        const suffix = name.slice(requiredName.length);
-        ok(suffix.startsWith('${{ ') && suffix.endsWith(' }}'), id);
-        const evaluate = new Function('github', 'return ' + suffix.slice(4, -3));
-        for (const [action, label, retarget, ignored] of [
-            ['edited', '', false, true], ['labeled', 'other', false, true],
-            ['edited', '', true, false], ['labeled', 'preview', false, false],
-            ['opened', '', false, false], ['reopened', '', false, false],
-            ['synchronize', '', false, false], ['', '', false, false],
-        ]) {
-            const event = { action, label: { name: label }, changes: { base: retarget } };
-            ok(evaluate({ event }) === (ignored ? ' (metadata only)' : ''), id);
-        }
+test('skipped jobs never expose unevaluated expressions in their titles', () => {
+    for (const file of ['ci.yml', 'pr.yml']) {
+        ok(!/^    name: .*\$\{\{/m.test(workflow(file)), file);
     }
+    ok(job('test').includes('name: Run Tests\n'));
+    ok(job('build').includes('name: Build App\n'));
+    ok(job('test-suite').includes("suite: [solar, '1/2', '2/2']"));
 });
