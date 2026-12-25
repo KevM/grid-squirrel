@@ -91,11 +91,23 @@ describe('About page', () => {
     });
 
     it('prices the example as a midday export bought back at Peak', () => {
-        for (const amount of ['$0.055', '$0.31', '$27.50', '$155.00', '$127.50']) {
+        for (const amount of ['5.5¢', '31¢', '$27.50', '$155.00', '$127.50']) {
             expect(html).toContain(amount);
         }
         expect(html).toContain('before battery losses');
+        // One unit throughout, and the scenario captions leave the prices to the example.
+        expect(html).not.toMatch(/\$0\.055|\$0\.31/);
+        expect(html.match(/5\.5¢/g)).toHaveLength(2);
         expect(html).not.toContain('$53.00');
+    });
+
+    it('asks only one question in its headings and descriptions', () => {
+        const text = html.replace(/<[^>]+>/g, '\n');
+        expect(text.match(/[^\n]*\?/g)).toEqual(['Now or later?']);
+    });
+
+    it('explains a Time of Use plan in terms of rate periods', () => {
+        expect(html).toContain('A Time of Use plan splits the day into rate periods');
     });
 
     it('lists the current features', () => {

@@ -180,7 +180,7 @@ export function FeatureGrid({ bill }: { bill: BillOutlookViewModel }) {
                 title="Savings and payback"
                 headline="Paid back about $9,050 of $26,250"
                 visual={<Bar fraction={9050 / 26250} className="bg-emerald-500 dark:bg-emerald-400" />}
-                detail="How much have your solar panels and Powerwall saved you?"
+                detail="Shows how much your solar panels and Powerwall have saved you so far."
             />
             <FeatureCard
                 title="Solar health and forecasts"

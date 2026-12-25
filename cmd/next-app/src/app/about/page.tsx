@@ -30,7 +30,7 @@ export default function AboutPage() {
         <RedirectBanner />
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
             <div className="space-y-8">
-                <BrandHero subline="Should I charge the car now or wait until tonight?" />
+                <BrandHero subline="See whether to charge the car now or wait until tonight." />
 
                 <p className="text-xl text-gray-700 dark:text-gray-200">
                     Smart Shift estimates what you’d pay at each start time using your electricity rates.
@@ -39,7 +39,7 @@ export default function AboutPage() {
 
                 <BatterySection />
 
-                <SectionCard title="What’s an extra kWh of solar worth?">
+                <SectionCard title="Sell extra solar or store it">
                     <div className="space-y-6 text-gray-700 dark:text-gray-300">
                         <p>
                             Say your utility pays 5.5¢ for each kWh you send to the grid at noon and charges
@@ -50,15 +50,15 @@ export default function AboutPage() {
                         <ArbitrageScenarios />
 
                         <p>
-                            On a Time of Use plan, the price changes throughout the day. Smart Shift compares
-                            periods like Peak and Off-Peak to find the cheapest time to run a job.
+                            A Time of Use plan splits the day into rate periods, like Peak and Off-Peak, each with
+                            its own rate. The bigger the gap between them, the more a stored kWh is worth.
                         </p>
                     </div>
                 </SectionCard>
 
                 <SmartShiftSample />
 
-                <SectionCard title="How it works">
+                <SectionCard title="What it does">
                     <FeatureGrid bill={sampleBill} />
                 </SectionCard>
 

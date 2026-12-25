@@ -26,8 +26,8 @@ const SCENARIOS: Scenario[] = [
         ],
         body: (
             <>
-                At midday your solar covers the house and the extra goes to the grid, credited at about $0.055/kWh. In
-                the evening you buy power back at the Peak rate, $0.31/kWh.
+                At midday your solar covers the house and the extra goes to the grid for a small credit. In the evening
+                you buy power back at the Peak rate.
             </>
         ),
     },
@@ -77,11 +77,11 @@ export function ArbitrageScenarios() {
                     </h3>
                     <ul className="list-disc space-y-2 pl-6">
                         <li>
-                            Sell it at midday for $0.055/kWh:{' '}
+                            Sell it at midday for 5.5¢ per kWh:{' '}
                             <strong className="text-green-800 dark:text-green-400">$27.50</strong>
                         </li>
                         <li>
-                            Buy it back in the evening at Peak, $0.31/kWh:{' '}
+                            Buy it back in the evening at Peak, 31¢ per kWh:{' '}
                             <strong className="text-red-700 dark:text-red-400">$155.00</strong>
                         </li>
                     </ul>

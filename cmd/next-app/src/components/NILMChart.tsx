@@ -235,7 +235,7 @@ export default function NILMChart({
     isDarkMode = true,
     siteTimezone,
     displayMode,
-    emptyMessage = 'No graph data available to display.',
+    emptyMessage = 'Nothing to chart for this day.',
 }: NILMChartProps) {
     const [isCompactSocView, setIsCompactSocView] = React.useState(false);
     const [visibleSeries, setVisibleSeries] = React.useState({

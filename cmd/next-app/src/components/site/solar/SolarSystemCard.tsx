@@ -281,14 +281,14 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
                   days={presentation.days}
                   countsText={
                     presentation.producingDays > 0
-                      ? `${presentation.clearDays.toLocaleString('en-US')} clear · ${presentation.producingDays.toLocaleString('en-US')} producing days classified`
+                      ? `${formatDaysCount(presentation.producingDays)} of solar checked · ${presentation.clearDays.toLocaleString('en-US')} clear`
                       : ''
                   }
                 />
 
                 {solarLayout?.result ? (
                   <p className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">
-                    Detection analyzed {formatDaysCount(solarLayout.result.historyDays)} of solar production (
+                    Based on {formatDaysCount(solarLayout.result.historyDays)} of solar production (
                     {solarLayout.result.clearDays.toLocaleString('en-US')} clear)
                     {solarLayout.result.firstDay && solarLayout.result.lastDay
                       ? ` · ${solarLayout.result.firstDay} to ${solarLayout.result.lastDay}`
@@ -297,7 +297,7 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
                   </p>
                 ) : !presentation.isOnboardingActive ? (
                   <p className="text-xs text-gray-500 dark:text-gray-400">
-                    Detection runs automatically once 60 days are checked (42 producing days minimum).
+                    We look for your panels once 60 days are checked and at least 42 of them have solar production.
                   </p>
                 ) : null}
               </div>

@@ -44,7 +44,7 @@ export function RunLoadNowWidget({ periods }: RunLoadNowWidgetProps) {
 
             <label className="mt-3 block">
                 <span className="text-xs text-gray-500 dark:text-gray-400">
-                    Load size: {loadKwh} kWh
+                    Job size: {loadKwh} kWh
                 </span>
                 <input
                     tabIndex={0}

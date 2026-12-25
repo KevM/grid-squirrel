@@ -25,7 +25,7 @@ export function BatterySection() {
                     Save your battery for peak rates.
                 </h2>
                 <p className="text-gray-700 dark:text-gray-300">
-                    See how much power your home is using and what comes from solar, your battery and the grid.
+                    Fill your Powerwall with extra solar during the day, then run the house from it when rates are high.
                 </p>
             </div>
             <picture className="block w-full">

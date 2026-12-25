@@ -103,7 +103,7 @@ export default async function NoSitesPage({
             <PageShell maxWidth="lg">
                 <PageHeader title="No Powerwall yet" titleTag="h1" />
                 <P>Tesla sign-in succeeded, but this account has no Powerwall or other Tesla Energy site yet. We have not saved anything about this account.</P>
-                <P>When you add a Powerwall, sign in again and your energy site will appear automatically.</P>
+                <P>When you add a Powerwall, sign in again to see it here.</P>
                 {oauthActions && connectsDifferentAccount ? (
                     <>
                         {signedInNotice(signInCallback)}

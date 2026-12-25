@@ -371,7 +371,7 @@ function ManageContent() {
             <PageShell maxWidth="7xl" className="px-4 py-6 md:px-8 lg:px-16">
                 <LoadingPanel
                     title="Loading TRMNL connection"
-                    description="Fetching your linked site and saved screen configuration."
+                    description="Loading your screens."
                 />
             </PageShell>
         );

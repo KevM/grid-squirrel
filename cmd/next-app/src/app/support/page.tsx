@@ -30,8 +30,8 @@ export default function SupportPage() {
                     <p>If a feature asks you to reconnect Tesla, review and grant the requested permission. Battery Saver needs the Energy Product Commands permission to change your Powerwall backup reserve.</p>
                 </SectionCard>
                 <SectionCard title="Stale readings or connection problems" bodyClassName="space-y-4">
-                    <p>Check your connection, then pull down on the dashboard to refresh. The app can display saved data while offline; check its timestamps and saved-data notice. Missing or old battery charge appears as unknown rather than a fresh reading.</p>
-                    <p>Bill estimates depend on your saved rate plan and energy data and may differ from your utility bill. If the app says it is newer than the server, report the message and app build number so we can check the deployment.</p>
+                    <p>Check your connection, then pull down on the dashboard to refresh. When you’re offline, the app shows saved readings and when they were taken. If the last battery reading is missing or too old, the charge shows as unknown.</p>
+                    <p>Bill estimates depend on your saved rate plan and energy data and may differ from your utility bill. If the app says it is newer than the server, email us the message and the app’s version.</p>
                 </SectionCard>
                 <SectionCard title="What can be recovered after an outage?" bodyClassName="space-y-4">
                     <p>We schedule daily backups of Grid Squirrel. If we need to restore from a backup, changes you made after the last successful backup may be lost. We can’t guarantee an exact recovery time or restore your account to a specific moment.</p>
@@ -51,7 +51,7 @@ export default function SupportPage() {
                     <p>If a trip is missing, check that the event has a location and falls within the next 10 days. In EV Calendars, check the calendar’s driving limit and sync status. In Smart Shift, you can confirm your car’s current battery level to improve the estimate.</p>
                 </SectionCard>
                 <SectionCard title="Account and privacy requests" bodyClassName="space-y-4">
-                    <p>To delete your account, go to <Link tabIndex={0} href="/account-delete" prefetch={false} className="text-primary underline">Delete Account</Link>. For other account-data requests, or if you cannot sign in, email <a tabIndex={0} href={`mailto:${SUPPORT_EMAIL}`} className="text-primary underline">{SUPPORT_EMAIL}</a>. We may ask you to confirm that the account is yours before making changes. Signing out or uninstalling does not delete your server account. Revoking access in Tesla stops future authorized requests.</p>
+                    <p>To delete your account, go to <Link tabIndex={0} href="/account-delete" prefetch={false} className="text-primary underline">Delete Account</Link>. For other account-data requests, or if you cannot sign in, email <a tabIndex={0} href={`mailto:${SUPPORT_EMAIL}`} className="text-primary underline">{SUPPORT_EMAIL}</a>. We may ask you to confirm that the account is yours before making changes. Signing out or uninstalling does not delete your Grid Squirrel account. Revoking access in Tesla stops future authorized requests.</p>
                     <p>Read our <Link tabIndex={0} href="/privacy" className="text-primary underline">privacy policy</Link> for details about account information, energy history, and local app data.</p>
                 </SectionCard>
                 <SectionCard title={TRANSITION_COPY.supportQuestion} bodyClassName="space-y-4">
