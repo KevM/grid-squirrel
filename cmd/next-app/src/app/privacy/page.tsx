@@ -27,7 +27,7 @@ const COMPANIES = [
     { name: 'Zippopotam.us', receives: 'May get a 5-digit US ZIP code you search for on our website, if Open-Meteo finds no match.' },
     { name: 'Your calendar provider', receives: 'Gets our requests for events, if you add a calendar.' },
     { name: 'TRMNL', receives: 'Gets the dashboard information shown on your display, if you connect one.' },
-    { name: 'Support email provider', receives: 'Holds the messages you send to our support address and our replies.' },
+    { name: 'Fastmail', receives: 'Hosts our support mailbox, so it holds the messages you send to our support address and our replies.' },
 ];
 
 function SupportEmail() {
@@ -114,6 +114,14 @@ export default function PrivacyPage() {
                 </SectionCard>
                 <SectionCard title="How long we keep it" bodyClassName="space-y-4">
                     <p>We keep your account until you delete it. We keep a home’s energy history, rate plans and settings until its last member leaves, so you can compare one year with another. We don’t currently delete accounts or homes for being inactive.</p>
+                    <p>We also keep some records for a limited time. These are our targets, and some still depend on manual cleanup:</p>
+                    <ul className="list-disc space-y-2 pl-5">
+                        <li>Hosting logs: one day.</li>
+                        <li>Logs we use to fix problems: 30 days.</li>
+                        <li>Records of emails we send: 30 days after sending.</li>
+                        <li>Support messages: 90 days after we close your request.</li>
+                        <li>Database backups: 90 days. This limit isn’t automatic yet, so some backups are older.</li>
+                    </ul>
                     <p>Signing out or removing the app doesn’t delete anything from our servers.</p>
                     <p>Disconnecting Tesla deletes the Tesla access tokens we saved but keeps your homes’ history and settings. Other members may still have their own Tesla connections.</p>
                     <p>You can also remove Grid Squirrel in your Tesla account’s third-party app settings. That stops future access but doesn’t delete data we already have. {TRANSITION_COPY.teslaAppListing}</p>

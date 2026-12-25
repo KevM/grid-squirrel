@@ -13,7 +13,7 @@ describe('/privacy', () => {
         expect(summary).toContain('under review');
     });
 
-    it.each(['Tesla', 'Vercel', 'Supabase', 'Cloudflare', 'Axiom', 'Resend', 'Apple', 'Open-Meteo', 'Zippopotam.us', 'Your calendar provider', 'TRMNL', 'Support email provider'])(
+    it.each(['Tesla', 'Vercel', 'Supabase', 'Cloudflare', 'Axiom', 'Resend', 'Apple', 'Open-Meteo', 'Zippopotam.us', 'Your calendar provider', 'TRMNL', 'Fastmail'])(
         'says what %s receives',
         name => {
             const html = renderToStaticMarkup(<PrivacyPage />);
@@ -37,10 +37,13 @@ describe('/privacy', () => {
         expect(html).toContain('names of the apps and services you’ve connected');
     });
 
-    it('does not promise retention limits that are not in effect', () => {
+    it('presents retention limits as targets, not guarantees', () => {
         const html = renderToStaticMarkup(<PrivacyPage />);
         expect(html).toContain('We aim to finish within seven days');
-        expect(html).not.toMatch(/\b(12 months|six months|90 days|30 days)\b/);
+        expect(html).toContain('These are our targets, and some still depend on manual cleanup');
+        expect(html).toContain('Database backups: 90 days. This limit isn’t automatic yet');
+        // Inactivity expiry is not built, so the policy must not mention its periods.
+        expect(html).not.toMatch(/\b(12|six) months\b/);
         expect(html).toContain('We don’t currently delete accounts or homes for being inactive');
     });
 
