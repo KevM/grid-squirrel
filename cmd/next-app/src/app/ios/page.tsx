@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import QRCode from 'qrcode';
 
 import { PhoneFrame } from '@/components/phone-frame';
@@ -13,6 +14,8 @@ import { BRAND_NAME, SUPPORT_EMAIL } from '@/lib/brand';
 
 const DESCRIPTION =
     'Join the Grid Squirrel beta for iPhone and iPad on TestFlight. See live power, track your bill and find the cheapest time to start a job.';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
     title: `iPhone App Beta | ${BRAND_NAME}`,
@@ -182,8 +185,14 @@ export default async function IosPage() {
                                 </a>{' '}
                                 on that device, then tap Accept and Install.
                             </li>
-                            <li>Open Grid Squirrel and sign in with an email code or a passkey. If you already use the website, use the same email address.</li>
-                            <li>If you haven’t connected your Powerwall yet, sign in to Tesla when prompted to share your home’s energy data.</li>
+                            {accountsSignInEnabled() ? (
+                                <>
+                                    <li>Open Grid Squirrel and sign in with an email code or a passkey if available. If you already use the website, use the same email address.</li>
+                                    <li>If you haven’t connected your Powerwall yet, sign in to Tesla when prompted to share your home’s energy data.</li>
+                                </>
+                            ) : (
+                                <li>Open Grid Squirrel and tap Sign in with Tesla. Use the Tesla account that has access to your Powerwall.</li>
+                            )}
                         </ol>
                         <div className="hidden flex-col items-center gap-2 md:flex">
                             <div

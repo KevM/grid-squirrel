@@ -1,10 +1,22 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SUPPORT_EMAIL } from '@/lib/brand';
 import IosPage from './page';
 
 describe('/ios', () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
+
+    it.each(['off', undefined])('shows Tesla sign-in when ACCOUNTS_SIGN_IN is %s', async (flag) => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', flag);
+        const html = renderToStaticMarkup(await IosPage());
+        expect(html).toContain('Sign in with Tesla');
+        expect(html).not.toMatch(/email code|passkey|haven’t connected your Powerwall|connect a Tesla account/i);
+    });
+
     it('uses the same Grid Squirrel sign-in as the web', async () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         const html = renderToStaticMarkup(await IosPage());
         expect(html).toContain('email code or a passkey');
         expect(html).toContain('If you haven’t connected your Powerwall yet');

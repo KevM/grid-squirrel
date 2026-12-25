@@ -1,10 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { RedirectBanner } from '@/components/brand/RedirectBanner';
 import { BRAND_NAME, SUPPORT_EMAIL, TRANSITION_COPY } from '@/lib/brand';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
     title: `Support | ${BRAND_NAME}`,
@@ -25,8 +28,14 @@ export default function SupportPage() {
                     <p>Leave passwords, authorization tokens, home addresses, and private account details out of your email. Hide sensitive information in screenshots.</p>
                 </SectionCard>
                 <SectionCard title="Sign-in and connected homes" bodyClassName="space-y-4">
-                    <p>Sign in to Grid Squirrel with an email code or a passkey. Use the email address you confirmed with Grid Squirrel, even if it differs from your Tesla email. If you’ve only ever signed in through Tesla, use the email address you used with Tesla.</p>
-                    <p>To see your Powerwall, connect a Tesla account that has access to your home. An account with only vehicles won’t show a Powerwall dashboard.</p>
+                    {accountsSignInEnabled() ? (
+                        <>
+                            <p>Sign in to Grid Squirrel with an email code or a passkey if available. Use the email address you confirmed with Grid Squirrel, even if it differs from your Tesla email. If you’ve only ever signed in through Tesla, use the email address you used with Tesla.</p>
+                            <p>To see your Powerwall, connect a Tesla account that has access to your home. An account with only vehicles won’t show a Powerwall dashboard.</p>
+                        </>
+                    ) : (
+                        <p>Sign in with Tesla using the account that has access to your Powerwall. An account with only vehicles won’t show a Powerwall dashboard.</p>
+                    )}
                     <p>If a feature asks you to reconnect Tesla, review and grant the requested permission. Battery Saver needs the Energy Product Commands permission to change your Powerwall backup reserve.</p>
                 </SectionCard>
                 <SectionCard title="Stale readings or connection problems" bodyClassName="space-y-4">

@@ -1,15 +1,27 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SUPPORT_EMAIL, TRANSITION_COPY } from '@/lib/brand';
 import SupportPage from './page';
 
 describe('/support', () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
+
     it('uses the page name alone in the heading', () => {
         const html = renderToStaticMarkup(<SupportPage />);
         expect(html).toMatch(/<h1[^>]*>Support<\/h1>/);
     });
 
+    it.each(['off', undefined])('shows Tesla sign-in when ACCOUNTS_SIGN_IN is %s', (flag) => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', flag);
+        const html = renderToStaticMarkup(<SupportPage />);
+        expect(html).toContain('Sign in with Tesla');
+        expect(html).not.toMatch(/email code|passkey|haven’t connected your Powerwall|connect a Tesla account/i);
+    });
+
     it('explains the former name in Tesla and separates sign-in from connecting a home', () => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         const html = renderToStaticMarkup(<SupportPage />);
         expect(html).toContain('email code or a passkey');
         expect(html).toContain('email address you confirmed with Grid Squirrel');
