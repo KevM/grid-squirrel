@@ -15,6 +15,8 @@ describe('/privacy', () => {
 
     it('describes passkey records without implying we receive biometrics', () => {
         const html = renderToStaticMarkup(<PrivacyPage />);
+        expect(html).toContain('sign in to Grid Squirrel with an emailed link or code');
+        expect(html).toContain('sign in to Tesla on Tesla’s website');
         expect(html).toContain('identifier and public key');
         expect(html).toContain('use counter, creation and last-use dates');
         expect(html).toContain('supported ways to connect and whether it’s backed up');

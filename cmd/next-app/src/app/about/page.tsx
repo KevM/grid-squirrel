@@ -33,8 +33,8 @@ export default function AboutPage() {
                 <BrandHero subline="Should I charge the car now or wait until tonight?" />
 
                 <p className="text-xl text-gray-700 dark:text-gray-200">
-                    That depends on what your utility pays for solar and what it charges after sunset.
-                    Grid Squirrel uses your own rates to compare the two.
+                    Smart Shift estimates what you’d pay at each start time using your electricity rates.
+                    If you have solar, it also accounts for the credit you’d give up by using that power at home.
                 </p>
 
                 <BatterySection />

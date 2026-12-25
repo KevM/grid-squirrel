@@ -183,6 +183,7 @@ export default async function IosPage() {
                                 on that device, then tap Accept and Install.
                             </li>
                             <li>Open Grid Squirrel and sign in with an email code or a passkey. If you already use the website, use the same email address.</li>
+                            <li>If you haven’t connected your Powerwall yet, sign in to Tesla when prompted to share your home’s energy data.</li>
                         </ol>
                         <div className="hidden flex-col items-center gap-2 md:flex">
                             <div
@@ -197,7 +198,7 @@ export default async function IosPage() {
                         </div>
                     </div>
                     <p className="mt-6 text-sm text-gray-600 dark:text-gray-400">
-                        Want to try it first? Tap Try the Demo on the sign-in screen to explore a sample home.
+                        Want to try it first? Tap Try the demo on the sign-in screen to explore a sample home.
                     </p>
                 </SectionCard>
 
