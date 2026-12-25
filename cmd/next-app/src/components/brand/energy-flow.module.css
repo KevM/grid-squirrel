@@ -1,5 +1,4 @@
 .pulses {
-    stroke-dasharray: 16 84;
     animation: travel 1.1s linear infinite;
 }
 

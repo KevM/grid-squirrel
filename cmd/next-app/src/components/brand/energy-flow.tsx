@@ -8,21 +8,30 @@ interface SceneProps {
     playing?: boolean;
 }
 
-// Follow the service drop and mast in service.svg. Both paths stop at the meter rim.
-const service = 'M1583 301Q1548 335 1508 331Q1496 330 1496 342V541';
-const conduit = 'M1496 587V630Q1496 650 1476 650H1379';
+// Coordinates in the artwork's 1672 × 941 frame, including the rounded stroke caps.
+const paths = {
+    grid: { d: 'M1583 301Q1548 335 1508 331Q1496 330 1496 342V541', center: '1496 399', angle: 90 },
+    battery: { d: 'M1496 587V630Q1496 650 1476 650H1379', center: '1428 650', angle: 180 },
+    solar: { d: 'M1318 458V538', center: '1318 495', angle: 90 },
+};
 
-function FlowPath({ battery, direction, playing }: { battery: boolean; direction: number; playing: boolean }) {
+interface FlowPathProps {
+    route: keyof typeof paths;
+    direction: number;
+    playing: boolean;
+}
+
+function FlowPath({ route, direction, playing }: FlowPathProps) {
     if (!direction) return null;
-    const path = battery ? conduit : service;
-    const color = battery ? '#56efa9' : direction < 0 ? '#ffc455' : '#94deff';
-    const angle = (battery ? 180 : 90) + (direction < 0 ? 180 : 0);
+    const { d: path, center, angle } = paths[route];
+    const color = route === 'battery' ? '#56efa9' : route === 'solar' || direction < 0 ? '#ffc455' : '#94deff';
     return (
-        <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <g fill="none" strokeLinecap={route === 'solar' ? 'butt' : 'round'} strokeLinejoin="round">
             <path d={path} stroke="#162746" strokeWidth="14" />
             <path d={path} stroke={color} strokeWidth="7" />
             <path
                 className={styles.pulses}
+                strokeDasharray={route === 'solar' ? '10 40' : '16 84'}
                 d={path}
                 stroke="white"
                 strokeWidth="9"
@@ -31,7 +40,7 @@ function FlowPath({ battery, direction, playing }: { battery: boolean; direction
                     animationPlayState: playing ? 'running' : 'paused',
                 }}
             />
-            <g transform={`translate(${battery ? '1428 650' : '1496 399'}) rotate(${angle})`}>
+            <g strokeLinecap="round" transform={`translate(${center}) rotate(${angle + (direction < 0 ? 180 : 0)})`}>
                 <path d="M-7 -12L6 0L-7 12" stroke="#162746" strokeWidth="15" />
                 <path d="M-7 -12L6 0L-7 12" stroke={color} strokeWidth="8" />
             </g>
@@ -77,12 +86,15 @@ export function EnergyFlow({ scenario, minute, playing = false }: SceneProps) {
             <svg className="absolute inset-0 w-full" viewBox="0 0 1672 941" aria-hidden="true">
                 {charge !== null && (
                     <g fill="none" strokeLinecap="round">
-                        <path d={conduit} stroke="#303048" strokeWidth="11" />
-                        <path d={conduit} stroke="#a4a5b4" strokeWidth="7" />
+                        <path d={paths.solar.d} strokeLinecap="butt" stroke="#303048" strokeWidth="11" />
+                        <path d={paths.solar.d} strokeLinecap="butt" stroke="#a4a5b4" strokeWidth="7" />
+                        <path d={paths.battery.d} stroke="#303048" strokeWidth="11" />
+                        <path d={paths.battery.d} stroke="#a4a5b4" strokeWidth="7" />
                     </g>
                 )}
-                <FlowPath battery={false} direction={flow.grid} playing={playing} />
-                <FlowPath battery direction={flow.battery} playing={playing} />
+                <FlowPath route="solar" direction={flow.solar} playing={playing} />
+                <FlowPath route="grid" direction={flow.grid} playing={playing} />
+                <FlowPath route="battery" direction={flow.battery} playing={playing} />
             </svg>
             {charge !== null && (
                 <span
