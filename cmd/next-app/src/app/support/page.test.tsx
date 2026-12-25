@@ -33,6 +33,6 @@ describe('/support', () => {
         expect(html).not.toContain('@fm.rodeo');
         expect(html).not.toContain('Preview diagnostics');
         expect(html).not.toContain('discord.gg');
-        expect(html).not.toContain('github.com/KevM/pwusage/issues');
+        expect(html).not.toMatch(/github\.com\/[^/]+\/[^/]+\/issues/i);
     });
 });

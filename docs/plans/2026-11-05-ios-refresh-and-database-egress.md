@@ -8,7 +8,7 @@
 
 ## What the current code does
 
-[PR #302](https://github.com/KevM/pwusage/pull/302) shipped `refresh=1` for explicit iOS pulls, repaired the failed-import timestamp and lease cleanup, and changed the stale mobile import interval from 30 minutes to five. GitHub records a successful [production deploy](https://github.com/KevM/pwusage/actions/runs/41959148324) and [iOS CI run](https://github.com/KevM/pwusage/actions/runs/41959148261) for `cce85e4d`.
+[PR #302](https://github.com/KevM/grid-squirrel/pull/302) shipped `refresh=1` for explicit iOS pulls, repaired the failed-import timestamp and lease cleanup, and changed the stale mobile import interval from 30 minutes to five. GitHub records a successful [production deploy](https://github.com/KevM/grid-squirrel/actions/runs/41959148324) and [iOS CI run](https://github.com/KevM/grid-squirrel/actions/runs/41959148261) for `cce85e4d`.
 
 On November 5 the user reproduced the warning on launch after building and deploying `main`. At 6:30 a.m. Central, Vercel logged a successful Tesla live-power fetch followed by a Oakridge summary request returning HTTP 200 in about 2.5 seconds on the beta host. Beta reported commit `6f6ad2f3`, the PR head with a source tree identical to `cce85e4d`. The checked-in Debug configuration defaults to beta, which uses a separate database. The summary log for request `wnjmw-1793881851070-e2e594caed3e` omits the query flags, source timestamps, and history import result. Correlate the exact launch with an app trace to verify the response that drove the warning. [Debug and Release origins](../../cmd/ios-app/project.yml#L20), [beta database](../dev-database-copy.md)
 

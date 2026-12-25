@@ -13,7 +13,7 @@ The server stores no layout and no home location, so there is no schema change a
 
 The detector already has a clear-sky model, clear-day selection, clip detection and a learned shade mask. The new work is a manual layout record, keeping all history on the phone, and a health pass that recomputes fitted capacity and shading for every year from that history.
 
-Checked against `KevM/pwusage` at commit `c0e55ba`.
+Checked against `KevM/grid-squirrel` at commit `c0e55ba`.
 
 ## What the repo already provides
 

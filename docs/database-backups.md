@@ -175,7 +175,7 @@ Postgres `bin` directory if `pg_config` is not on `PATH`).
 ### Rehearsal record
 
 **2026-10-27, production after the compact-store cutover.** The actual private
-daily ZIP from the successful [backup run](https://github.com/KevM/pwusage/actions/runs/40530899097)
+daily ZIP from the successful [backup run](https://github.com/KevM/grid-squirrel/actions/runs/40530899097)
 restored using the unchanged restore script into a network-isolated local
 Supabase Postgres 17.11.0.004 container in 0.919 seconds (warm image, excluding
 download/startup). All 13 tables matched the dump's row counts and order-independent

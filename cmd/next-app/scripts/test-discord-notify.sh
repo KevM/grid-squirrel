@@ -5,17 +5,17 @@ if [[ $# != 1 || ! "$1" =~ ^[0-9a-fA-F]{7,40}$ || -z "${DISCORD_TEST_WEBHOOK:-}"
   exit 1
 fi
 COMMIT_SHA=$1
-REPO="kevm/pwusage" # Hardcoded for this script or could be dynamic
+REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 echo "Fetching details for commit $COMMIT_SHA in $REPO..."
 
 # Fetch commit info
-COMMIT_MSG=$(gh api repos/$REPO/commits/$COMMIT_SHA --jq '.commit.message')
-COMMIT_AUTHOR=$(gh api repos/$REPO/commits/$COMMIT_SHA --jq '.commit.author.name')
-COMMIT_URL=$(gh api repos/$REPO/commits/$COMMIT_SHA --jq '.html_url')
+COMMIT_MSG=$(gh api "repos/$REPO/commits/$COMMIT_SHA" --jq '.commit.message')
+COMMIT_AUTHOR=$(gh api "repos/$REPO/commits/$COMMIT_SHA" --jq '.commit.author.name')
+COMMIT_URL=$(gh api "repos/$REPO/commits/$COMMIT_SHA" --jq '.html_url')
 
 # Fetch PR Body (using fallback logic from CI)
 echo "Fetching PR description..."
-PR_BODY=$(gh api repos/$REPO/commits/$COMMIT_SHA/pulls --jq '.[0].body' || echo "No associated PR found.")
+PR_BODY=$(gh api "repos/$REPO/commits/$COMMIT_SHA/pulls" --jq '.[0].body' || echo "No associated PR found.")
 
 # Construct JSON payload
 echo "Constructing payload..."
