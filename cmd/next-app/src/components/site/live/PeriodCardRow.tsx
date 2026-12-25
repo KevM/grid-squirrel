@@ -33,7 +33,7 @@ function NextCheaperBanner({
             <div className="rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-900 dark:border-green-900/60 dark:bg-green-950/40 dark:text-green-200">
                 <span className="font-medium">Cheaper period starts {nextCheaperPhrase}</span>
                 <span className="text-gray-700 dark:text-gray-300">
-                    {' '}— {formatTouName(nextCheaper.name)} ({formatCentsPerKwh(nextCheaper.marginalCost)} marginal)
+                    {' '}· {formatTouName(nextCheaper.name)} ({formatCentsPerKwh(nextCheaper.marginalCost)})
                 </span>
             </div>
         );

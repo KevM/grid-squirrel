@@ -198,7 +198,7 @@ export function emptyMessageForDay(status: DayRecordJson['status'] | null, date:
         case 'open':
             return 'Waiting for today’s first energy readings.';
         default:
-            return 'No graph data available to display.';
+            return 'Nothing to chart for this day.';
     }
 }
 

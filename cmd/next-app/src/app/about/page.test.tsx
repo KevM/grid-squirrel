@@ -35,9 +35,7 @@ describe('About page', () => {
     });
 
     it('shows the battery section after the hero', () => {
-        expect(html).toContain('Save your battery for peak rates.');
-        expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="[^"]*hero-evening[^"]*"/);
-        expect(html).toMatch(/<img[^>]*hero-midday/);
+        expect(html).toMatch(/<\/h1>[\s\S]*Save your battery for peak rates\./);
     });
 
     const featureGrid = () => html.match(/<section aria-label="Features"[\s\S]*?<\/section>/)?.[0] ?? '';
@@ -61,7 +59,7 @@ describe('About page', () => {
     it('shows Battery Saver as its Lock Screen Live Activity', () => {
         const grid = featureGrid();
         expect(grid).toContain('Saving your Powerwall at 80%');
-        expect(grid).toContain('Cedar House');
+        expect(grid).toContain('Home');
         expect(grid).toContain('stroke-dasharray');
     });
 
@@ -83,18 +81,36 @@ describe('About page', () => {
         expect(html).not.toContain('estimated-bill-v2');
     });
 
-    it('shows the four scenario frames instead of the old infographic', () => {
-        for (const frame of ['grid-midday', 'grid-evening', 'battery-midday', 'battery-evening']) {
-            expect(html).toContain(`%2Fabout%2F${frame}.webp`);
+    it('offers three sample days with playback and a time slider', () => {
+        for (const label of ['Sunny day', 'Cloudy winter day', 'Without a battery']) {
+            expect(html).toContain(label);
         }
-        expect(html).not.toContain('energy-arbitrage');
+        expect(html).toContain('aria-label="Time of day"');
+        expect(html).toContain('aria-valuetext="12:00 PM"');
+        expect(html).toContain('>Play</button>');
+        expect(html).toContain('/about/sunny.webp');
+        expect(html).toContain('5.5¢ per kWh for extra solar at noon');
+        expect(html).toContain('grid power costs 31¢ per kWh');
     });
 
     it('prices the example as a midday export bought back at Peak', () => {
-        for (const amount of ['$0.055', '$0.31', '$27.50', '$155.00', '$127.50']) {
+        for (const amount of ['5.5¢', '31¢', '$27.50', '$155.00', '$127.50']) {
             expect(html).toContain(amount);
         }
+        expect(html).toContain('before battery losses');
+        // One unit throughout, and the scenario captions leave the prices to the example.
+        expect(html).not.toMatch(/\$0\.055|\$0\.31/);
+        expect(html.match(/5\.5¢/g)).toHaveLength(2);
         expect(html).not.toContain('$53.00');
+    });
+
+    it('asks only one question in its headings and descriptions', () => {
+        const text = html.replace(/<[^>]+>/g, '\n');
+        expect(text.match(/[^\n]*\?/g)).toEqual(['Now or later?']);
+    });
+
+    it('explains a Time of Use plan in terms of rate periods', () => {
+        expect(html).toContain('A Time of Use plan splits the day into rate periods');
     });
 
     it('lists the current features', () => {
@@ -108,6 +124,7 @@ describe('About page', () => {
         const callout = html.match(/<aside aria-label="iPhone and iPad app"[\s\S]*?<\/aside>/)?.[0] ?? '';
         expect(callout).toContain('href="/ios"');
         expect(callout).toContain('TestFlight');
+        expect(callout).toContain('stay free after the beta');
         expect(callout).not.toContain('/trmnl');
     });
 

@@ -88,9 +88,9 @@ export function TrmnlSettings({ siteId, installations }: {
                     </div>
                 }
             >
-                <CardTitle>Trmnl E-Ink Display</CardTitle>
+                <CardTitle>TRMNL E-Ink Display</CardTitle>
                 <CardDescription>
-                    Display your daily energy usage on a dedicated, always-on e-ink screen.
+                    Show today&apos;s energy use on a TRMNL e-ink display.
                     Uninstall the plugin in TRMNL to stop updates. Contact TRMNL to delete copies it may have kept.
                 </CardDescription>
             </CardHeader>
@@ -109,7 +109,7 @@ export function TrmnlSettings({ siteId, installations }: {
                 </div>
 
                 {devices.length > 0 ? (
-                    <ul className="mb-4 divide-y divide-gray-200 dark:divide-slate-800 rounded-lg border border-gray-200 dark:border-slate-800" aria-label="Connected Trmnl devices">
+                    <ul className="mb-4 divide-y divide-gray-200 dark:divide-slate-800 rounded-lg border border-gray-200 dark:border-slate-800" aria-label="Connected TRMNL devices">
                         {devices.map(device => (
                             <li key={device.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                                 <div>
@@ -126,7 +126,7 @@ export function TrmnlSettings({ siteId, installations }: {
                                         target="_blank"
                                         rel="noreferrer"
                                     >
-                                        <Button renderAs="span" size="sm">Open in Trmnl</Button>
+                                        <Button renderAs="span" size="sm">Open in TRMNL</Button>
                                     </a>
                                 </div>
                             </li>
@@ -143,7 +143,7 @@ export function TrmnlSettings({ siteId, installations }: {
                         className="flex-1"
                     >
                         <Button renderAs="span" className="w-full" size="lg">
-                            {devices.length > 0 ? 'Add another device' : 'Add Trmnl Plugin'}
+                            {devices.length > 0 ? 'Add another device' : 'Add TRMNL Plugin'}
                         </Button>
                     </a>
                     <a

@@ -405,7 +405,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         <PageShell maxWidth="7xl" padding="compact">
             <PageHeader
                 title={site.name}
-                description="Monitor history, billing, and settings for this site."
+                description="Estimated bill, energy history, Smart Shift, and settings."
                 className="mb-4"
             />
             {reconnectRequired ? <Alert className="mb-4">

@@ -1,93 +1,29 @@
-import Image, { type StaticImageData } from 'next/image';
-import gridMidday from '../../../public/about/grid-midday.webp';
-import gridEvening from '../../../public/about/grid-evening.webp';
-import batteryMidday from '../../../public/about/battery-midday.webp';
-import batteryEvening from '../../../public/about/battery-evening.webp';
-
 import { Card, CardBody } from '@/components/ui/Card';
+import { PowerwallSample } from './powerwall-sample';
 
-interface Frame {
-    src: StaticImageData;
-    alt: string;
-}
-
-interface Scenario {
-    title: string;
-    frames: [Frame, Frame];
-    body: React.ReactNode;
-}
-
-const SCENARIOS: Scenario[] = [
-    {
-        title: 'Without a battery',
-        frames: [
-            { src: gridMidday, alt: 'Midday: extra solar flows from the house out to the grid.' },
-            { src: gridEvening, alt: 'Evening: the house draws power back from the grid.' },
-        ],
-        body: (
-            <>
-                At midday your solar covers the house and the extra goes to the grid, credited at about $0.055/kWh. In
-                the evening you buy power back at the Peak rate, $0.31/kWh.
-            </>
-        ),
-    },
-    {
-        title: 'With a Powerwall',
-        frames: [
-            { src: batteryMidday, alt: 'Midday: extra solar fills a battery on the wall of the house.' },
-            { src: batteryEvening, alt: 'Evening: the battery powers the house while the grid sits idle.' },
-        ],
-        body: (
-            <>
-                The extra solar fills your Powerwall instead. In the evening the battery runs the house, and you skip
-                the Peak rate.
-            </>
-        ),
-    },
-];
-
-/** Two side-by-side scenarios (selling solar vs storing it) and the worked example. */
 export function ArbitrageScenarios() {
     return (
         <div className="space-y-8">
-            {SCENARIOS.map((scenario) => (
-                <section key={scenario.title} className="space-y-3">
-                    <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{scenario.title}</h3>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        {scenario.frames.map((frame) => (
-                            <Image
-                                key={frame.alt}
-                                src={frame.src}
-                                alt={frame.alt}
-                                width={1280}
-                                height={960}
-                                sizes="(max-width: 640px) 100vw, 400px"
-                                className="h-auto w-full rounded-xl border border-gray-200 dark:border-gray-700"
-                            />
-                        ))}
-                    </div>
-                    <p>{scenario.body}</p>
-                </section>
-            ))}
+            <PowerwallSample />
 
             <Card className="bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700">
                 <CardBody>
                     <h3 className="mb-2 text-lg font-semibold text-gray-900 dark:text-gray-100">
-                        Example: 500 kWh of extra solar a month
+                        Selling and buying back 500 kWh in a month
                     </h3>
                     <ul className="list-disc space-y-2 pl-6">
                         <li>
-                            Sell it at midday for $0.055/kWh:{' '}
+                            Selling at noon for 5.5¢ per kWh earns you{' '}
                             <strong className="text-green-800 dark:text-green-400">$27.50</strong>
                         </li>
                         <li>
-                            Buy it back in the evening at Peak, $0.31/kWh:{' '}
+                            Buying the same amount at dinner for 31¢ per kWh costs you{' '}
                             <strong className="text-red-700 dark:text-red-400">$155.00</strong>
                         </li>
                     </ul>
                     <p className="mt-4 font-semibold text-gray-900 dark:text-gray-100">
-                        You pay <span className="text-red-700 dark:text-red-400">$127.50</span> more each month than if
-                        your Powerwall had stored that energy for the evening.
+                        That’s a <span className="text-red-700 dark:text-red-400">$127.50</span> difference
+                        before battery losses. Your savings depend on your rates and how much energy you can store and use.
                     </p>
                 </CardBody>
             </Card>

@@ -98,7 +98,7 @@ function BatterySaverActivity() {
                 <div className="relative space-y-0.5">
                     <div className="flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-gray-700 dark:text-gray-300">
                         <Glyph className="h-4 w-4 text-[#0077B6] dark:text-[#4CC2F1]" />
-                        Cedar House
+                        Home
                     </div>
                     <p className="truncate text-[0.8125rem] font-semibold text-gray-900 @2xs:text-base dark:text-gray-100">
                         Saving your Powerwall at {hold}%
@@ -180,14 +180,14 @@ export function FeatureGrid({ bill }: { bill: BillOutlookViewModel }) {
                 title="Savings and payback"
                 headline="Paid back about $9,050 of $26,250"
                 visual={<Bar fraction={9050 / 26250} className="bg-emerald-500 dark:bg-emerald-400" />}
-                detail="How much have your solar panels and Powerwall saved you?"
+                detail="Shows how much your solar panels and Powerwall have saved you so far."
             />
             <FeatureCard
                 title="Solar health and forecasts"
                 wide
                 headline="Making about 94% of what it could"
                 visual={<SolarCurve />}
-                detail="Checks out your solar panel health, and forecasts your solar production for the days ahead."
+                detail="Compare today’s solar production with what your panels could produce and check the forecast for tomorrow."
             />
         </section>
     );

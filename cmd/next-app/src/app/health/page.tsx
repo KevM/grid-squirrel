@@ -69,7 +69,7 @@ export default function HealthPage() {
     if (loading) {
         return (
             <PageShell maxWidth="lg">
-                <LoadingPanel title="Running diagnostics..." />
+                <LoadingPanel title="Checking status…" />
             </PageShell>
         );
     }
@@ -103,7 +103,7 @@ export default function HealthPage() {
                     action={<StatusPill status={publicStatus} />}
                 >
                     <p className="text-sm text-gray-600 dark:text-gray-400">
-                        System status is currently <span className="font-semibold">{publicStatus}</span>. Detailed system diagnostics require administrator authentication.
+                        Status: <span className="font-semibold">{publicStatus}</span>. Sign in as an administrator to see full details.
                     </p>
                 </SectionCard>
             ) : (

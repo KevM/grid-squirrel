@@ -594,7 +594,7 @@ export function ManageJobsDialog({
                                         </div>
                                         <div>
                                             <label htmlFor={`${fieldId}-baseline-miles`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                                                Daily mi/day
+                                                Miles per day
                                             </label>
                                             <input
                                                 id={`${fieldId}-baseline-miles`}

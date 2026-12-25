@@ -15,7 +15,7 @@ import { BRAND_NAME } from '@/lib/brand';
 
 export const dynamic = 'force-dynamic';
 
-const DEFAULT_NEWS_DESCRIPTION = 'Latest updates and announcements from the developers.';
+const DEFAULT_NEWS_DESCRIPTION = 'Release notes and service announcements from Grid Squirrel.';
 const NEWS_TITLE = `News & Announcements | ${BRAND_NAME}`;
 
 function getFirstParagraph(markdown: string): string {
@@ -128,7 +128,7 @@ export default async function NewsPage() {
                 ]} />
                 <PageHeader
                     title="News & Changelog"
-                    description="New updates and product improvements"
+                    description={DEFAULT_NEWS_DESCRIPTION}
                     className="mb-12 mt-4"
                 />
 

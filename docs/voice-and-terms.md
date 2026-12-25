@@ -116,6 +116,16 @@ and simplify the sentence.
   the period's name. Never use the abbreviation "TOU".
 - **No dashes as separators in sentences.** Use a middle dot (·) for compact
   metadata ("Off-Peak · $0.12/kWh") or a new sentence.
+- **Skip marketing filler and canned triplets.** Say what a screen or feature
+  does in one plain sentence instead of SaaS clichés ("at a glance", "dedicated,
+  always-on", "built in and automatic") or rule-of-three taglines ("Monitor
+  usage, track costs, maximize savings").
+- **Skip error clichés and engineer-speak.** Write plain homeowner copy for
+  errors, empty states and 404s: no canned quips ("Well, this is awkward.") and
+  no internal wording ("energy observations", "running diagnostics", "caches
+  aggressively").
+- **Use plain labels in examples.** Call a sample site "Home" or "Sample home",
+  not an invented street or house name like "Cedar House".
 
 ## Examples
 

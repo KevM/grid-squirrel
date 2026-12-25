@@ -20,8 +20,7 @@ export function Footer() {
                         <div className="max-w-sm">
                             <h2 className="text-2xl font-bold tracking-tight text-white">{BRAND_NAME}</h2>
                             <p className="mt-2 text-sm leading-relaxed">
-                                Run the dishwasher when rates are low. Tuck away a little sunshine
-                                in your battery for the evening rush.
+                                Save your solar for sundown.
                             </p>
                         </div>
                     </div>

@@ -13,7 +13,7 @@ export default function NotFound() {
                 <h1 className="font-extrabold uppercase tracking-[0.2em] text-[#89faff]">
                     <span className="sr-only">404 · </span>Page not found
                 </h1>
-                <p className="mt-3 text-balance font-extrabold tracking-tight">Well, this is awkward.</p>
+                <p className="mt-3 text-balance font-extrabold tracking-tight">We couldn’t find that page.</p>
                 <Link href="/" tabIndex={0} className="mt-8 inline-block">
                     <Button renderAs="span" size="lg" className={styles.home}>
                         Back to {BRAND_NAME}

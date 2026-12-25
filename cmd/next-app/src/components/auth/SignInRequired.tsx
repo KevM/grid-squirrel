@@ -20,7 +20,7 @@ const messages: Record<ReauthReason, { title: string; body: string }> = {
     },
     'session-expired': {
         title: 'Your session expired',
-        body: 'Your session expired. Sign in to continue.',
+        body: 'Sign in to continue.',
     },
     'tesla-reconnect': {
         title: 'Reconnect Tesla',

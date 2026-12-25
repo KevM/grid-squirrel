@@ -1,0 +1,11 @@
+.pulses {
+    animation: travel 1.1s linear infinite;
+}
+
+@keyframes travel {
+    to { stroke-dashoffset: -100; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pulses { animation: none; }
+}

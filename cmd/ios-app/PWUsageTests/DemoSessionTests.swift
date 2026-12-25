@@ -60,7 +60,7 @@ struct DemoSessionTests {
         coordinator.authenticationRestored()
         await coordinator.refreshAll(trigger: .userGesture)
         await coordinator.loadTimingDetailAppeared()
-        #expect(coordinator.bill.response?.site.name == "Cedar House")
+        #expect(coordinator.bill.response?.site.name == "Sample home")
         #expect(coordinator.today.response?.day != nil)
         #expect(coordinator.bill.response?.loadTiming?.nextCheaper?.name == "Off-peak")
         #expect(coordinator.forecastConnectionForConsumers == .ready)

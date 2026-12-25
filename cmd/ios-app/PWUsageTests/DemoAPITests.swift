@@ -26,7 +26,7 @@ struct DemoAPITests {
     func servesDemoSite() async throws {
         let api = api
         #expect(try await api.fetchSites() == [DemoFixtures.site])
-        #expect(try await api.fetchBill(siteID: DemoFixtures.site.id).site.name == "Cedar House")
+        #expect(try await api.fetchBill(siteID: DemoFixtures.site.id).site.name == "Sample home")
         _ = try await api.fetchTariffTimeline(siteID: DemoFixtures.site.id).validating(siteID: DemoFixtures.site.id)
         let context = try await api.fetchLoadPlanningContext(siteID: DemoFixtures.site.id)
         _ = try context.validating(siteID: DemoFixtures.site.id, now: clock.now)

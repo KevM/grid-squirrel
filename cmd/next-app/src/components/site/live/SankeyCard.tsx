@@ -14,8 +14,8 @@ export function SankeyCard({ snapshotSvg, cumulativeSvg }: SankeyCardProps) {
 
     return (
         <SectionCard
-            title="Energy Value Flow"
-            description="Where your power comes from and where extra solar goes, colored by how much it saves you."
+            title="Where your power goes"
+            description="Follow power from solar, your battery and the grid. Colors show how much it saves you."
         >
             <div className="mb-3 inline-flex rounded-md border border-gray-300 overflow-hidden text-sm">
                 <button

@@ -37,19 +37,19 @@ const SCREENSHOTS: Screenshot[] = [
         src: '/ios/home.png',
         alt: 'The Grid Squirrel Home screen showing live solar, Home, grid and Powerwall power, and today’s energy totals',
         title: 'Live power',
-        caption: 'See what your solar, Home, grid and Powerwall are doing right now, and how today adds up.',
+        caption: 'Check how much power your home is using and where it’s coming from.',
     },
     {
         src: '/ios/bill.png',
         alt: 'The Grid Squirrel Current Bill screen showing the bill so far, an estimate for the end of the billing cycle and an outlook by rate period',
         title: 'Your bill, so far',
-        caption: 'Follow your bill through the billing cycle, with an estimate for the end of it by rate period.',
+        caption: 'Track spending by rate period and see your estimated bill for this cycle.',
     },
     {
         src: '/ios/smart-shift.png',
-        alt: 'The Smart Shift screen for Family SUV showing a 45% battery charging to 80%, recommending plugging in at 2:52 PM to save about $6.12, and a map of upcoming trips',
+        alt: 'The Smart Shift screen for Family SUV showing a 45% battery charging to 80%, recommending plugging in at 4:22 PM to save about $6.12, with a chart of the battery through the week and a map of upcoming trips',
         title: 'Smart Shift',
-        caption: 'Find the cheapest time to start a job, like charging the car, and about how much you save.',
+        caption: 'Compare the cost of charging your car now with waiting until the cheapest time.',
     },
 ];
 
@@ -108,13 +108,13 @@ export default async function IosPage() {
                             App for iPhone and iPad
                         </h1>
                         <p className="max-w-xl text-lg text-gray-700 dark:text-gray-300">
-                            Time your heavy energy use for when grid power is cheapest, and save your battery for when
-                            rates spike. Everything you use on this site, in your pocket.
+                            Check today’s solar production on your Home Screen. Start Battery Saver from Control Center
+                            and follow it on your Lock Screen.
                         </p>
                         <div className="flex flex-col items-start gap-3">
                             <JoinButton />
                             <span className="text-sm text-gray-500 dark:text-gray-400">
-                                Free · Sign in with your Tesla account
+                                Free now and after the beta
                             </span>
                         </div>
                     </div>
@@ -182,7 +182,8 @@ export default async function IosPage() {
                                 </a>{' '}
                                 on that device, then tap Accept and Install.
                             </li>
-                            <li>Open Grid Squirrel and sign in with the same Tesla account you use on this site.</li>
+                            <li>Open Grid Squirrel and sign in with an email code or a passkey. If you already use the website, use the same email address.</li>
+                            <li>If you haven’t connected your Powerwall yet, sign in to Tesla when prompted to share your home’s energy data.</li>
                         </ol>
                         <div className="hidden flex-col items-center gap-2 md:flex">
                             <div
@@ -197,11 +198,15 @@ export default async function IosPage() {
                         </div>
                     </div>
                     <p className="mt-6 text-sm text-gray-600 dark:text-gray-400">
-                        No Tesla account yet? Tap Try the Demo on the sign-in screen to explore a sample home.
+                        Want to try it first? Tap Try the demo on the sign-in screen to explore a sample home.
                     </p>
                 </SectionCard>
 
                 <SectionCard title="About the beta" bodyClassName="space-y-3 text-gray-700 dark:text-gray-300">
+                    <p>
+                        Grid Squirrel will stay free after the beta. We plan to keep it free for as long as we can
+                        cover the server costs.
+                    </p>
                     <p>
                         This is a test version, so expect rough edges. TestFlight lets you know when a new build is
                         ready.

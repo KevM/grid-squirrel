@@ -9,8 +9,12 @@ describe('/support', () => {
         expect(html).toMatch(/<h1[^>]*>Support<\/h1>/);
     });
 
-    it('answers why the address says pwusage', () => {
+    it('explains the former name in Tesla and separates sign-in from connecting a home', () => {
         const html = renderToStaticMarkup(<SupportPage />);
+        expect(html).toContain('email code or a passkey');
+        expect(html).toContain('email address you confirmed with Grid Squirrel');
+        expect(html).toContain('only ever signed in through Tesla');
+        expect(html).toContain('connect a Tesla account');
         expect(html).toContain(TRANSITION_COPY.supportQuestion);
         expect(html).toContain(TRANSITION_COPY.supportAnswer);
     });

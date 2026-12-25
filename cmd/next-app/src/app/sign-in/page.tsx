@@ -1,3 +1,4 @@
+import { socialMetadata } from '@/lib/social-metadata';
 import type { Metadata } from 'next';
 import { SignOutLanding } from '@/components/auth/SignOutLanding';
 import { prefersPasskey, SIGNED_OUT } from '@/lib/accounts/passkey-preference';
@@ -14,7 +15,10 @@ import { safeCallbackPath } from '@/lib/web-session';
 
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = { title: `Sign in | ${BRAND_NAME}` };
+const title = `Sign in | ${BRAND_NAME}`;
+const description = 'Sign in to Grid Squirrel with an email code or a passkey to view your home’s energy use and bill.';
+
+export const metadata: Metadata = { title, description, ...socialMetadata({ title, description }) };
 
 export default async function SignInPage({
     searchParams,

@@ -39,7 +39,7 @@ export function SankeyRendererForm({ siteId, initialRenderer, options }: SankeyR
 
     return (
         <form className="space-y-2">
-            <Label htmlFor={id} className="block">Energy Flow Diagram Style</Label>
+            <Label htmlFor={id} className="block">Power Diagram Style</Label>
             <Select
                 id={id}
                 aria-busy={isPending}
@@ -51,7 +51,7 @@ export function SankeyRendererForm({ siteId, initialRenderer, options }: SankeyR
                 ))}
             </Select>
             <p className="text-xs text-gray-500 dark:text-gray-400">
-                Controls the Sankey value-flow diagram on the Live page.
+                Changes the “Where your power goes” diagram on the Live page.
             </p>
         </form>
     );

@@ -105,7 +105,7 @@ export const SMART_SHIFT_COPY = {
         "Solar forecasts aren't available for this home, so banks follow your last four weeks.",
     unobservedBalanceNote: "Some rate periods have no bank yet, so they're priced at the full rate.",
     staleMessage:
-        'Energy observations are older than one hour or have no valid source time, so no recommendation is offered.',
+        'Recent energy readings are more than an hour old, so Smart Shift cannot recommend a start time yet.',
     missingRatePlanMessage: 'Add a Rate Plan so Smart Shift can compare costs.',
     incompleteBalanceMessage: "Some rate periods or bank data are missing, so costs can't be compared.",
     billingCycleMessage:

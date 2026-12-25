@@ -10,7 +10,7 @@ import PWUsageCore
 /// The rates are a winter Time-of-Use plan; the clock times shown follow the
 /// real clock, so Off-peak may read "starts at 2:15 AM".
 enum DemoFixtures {
-    static let site = MobileSite(id: "demo-home", name: "Cedar House", utility: "Hill Country Electric")
+    static let site = MobileSite(id: "demo-home", name: "Sample home", utility: "Hill Country Electric")
     static let timeZone = TimeZone(identifier: "America/Chicago") ?? .gmt
     static let tariffName = "Residential · Time of use"
     /// The battery's live charge, which the simulated hold keeps.

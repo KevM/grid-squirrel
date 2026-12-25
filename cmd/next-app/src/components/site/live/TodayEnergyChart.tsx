@@ -41,7 +41,7 @@ export function TodayEnergyChart({ rows, todayStart, now, timezone, currentPower
     if (rows.length < 2) {
         return (
             <div className="flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400">
-                Not enough data yet today to plot — check back after the next sync.
+                Not enough data yet today to plot. Check back after the next sync.
             </div>
         );
     }

@@ -85,7 +85,7 @@ export default function TrmnlPage() {
             <div className="mb-12 grid gap-6 md:grid-cols-3">
                 <FeatureCard
                     title="Today’s Energy"
-                    description="See how much solar you’ve made, how much energy your home has used, and what you’ve imported from or exported to the grid."
+                    description="Solar production, home use and energy sent to and from the grid."
                     iconToneClassName="bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400"
                     icon={(
                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -95,7 +95,7 @@ export default function TrmnlPage() {
                 />
                 <FeatureCard
                     title="Time of Use Rates"
-                    description="See your energy use in each rate period of your Time of Use rate plan, like Peak and Off-Peak, so you know when power costs the most."
+                    description="How much energy you’ve used in each rate period, such as Peak and Off-Peak."
                     iconToneClassName="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
                     icon={(
                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -105,7 +105,7 @@ export default function TrmnlPage() {
                 />
                 <FeatureCard
                     title="Powerwall Charge"
-                    description="See the latest available Powerwall charge when your display refreshes."
+                    description="Your Powerwall’s last reported charge when the display refreshed."
                     iconToneClassName="bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400"
                     icon={(
                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
