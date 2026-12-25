@@ -411,17 +411,26 @@ Treat these as pseudonymous hints. Shared networks and retries can resemble atta
 Keep fingerprints out of public issues. No additional per-request events or database writes.
 Export volume still scales with requests. Check usage before increasing frequency or retention.
 
-**Independent uptime checks.** UptimeRobot Free checks two public URLs every five minutes.
-The website check expects `<title>Grid Squirrel` at `https://pwusage.fm.rodeo/`.
-The database health check expects `"status":"ok"` at `https://pwusage.fm.rodeo/api/health`.
-Both send outage and recovery alerts to the account email and the Grid Squirrel uptime Discord integration. Check the incident details
-and compare with Axiom failures by route and deployment. Keep UptimeRobot credentials
-out of the repository and workflow. Update both URLs and the workflow origin at the domain move.
+**Independent uptime checks.** [UptimeRobot](https://dashboard.uptimerobot.com/monitors)
+checks production every five minutes. The homepage has a separate HTTP availability
+check in addition to these keyword checks.
 
-Run **Production uptime** manually in GitHub Actions for a second check with one retry.
-It also verifies the signed-out 401 and checks the sign-in heading when the status
-header advertises accounts. Once sign-in is enabled, add a UptimeRobot keyword check
-for the sign-in page and verify a controlled sign-in reaches the dashboard.
+| Production URL | Expected text |
+| --- | --- |
+| `https://gridsquirrel.app/` | `<title>Grid Squirrel` |
+| `https://gridsquirrel.app/api/health` | `"status":"ok"` |
+| `https://gridsquirrel.app/sign-in` | `>Sign in</h1>` |
+
+Keep the legacy homepage and database health checks on `pwusage.fm.rodeo`.
+For an outage or recovery email, check which host triggered it and compare the incident with Axiom failures by route and deployment. Verify
+Discord delivery separately through the Grid Squirrel uptime integration.
+Keep UptimeRobot credentials out of the repository and workflow.
+
+Run [**Production uptime**](../../.github/workflows/uptime.yml) manually in GitHub
+Actions to check `https://gridsquirrel.app` directly with one retry. It checks the
+homepage, database health and signed-out 401 from `/api/auth/status`. When that
+response includes `X-Accounts-Sign-In: on`, it also checks the sign-in heading.
+Verify email and passkey sign-in separately by reaching the dashboard with a test account.
 Never generate production abuse to test thresholds.
 
 For a dry run, copy the monitor query into Explore and override fields before aggregation

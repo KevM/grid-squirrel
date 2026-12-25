@@ -13,7 +13,7 @@ jobs:
     steps:
       - name: Check public pages, database and signed-out auth contract
         env:
-          ORIGIN: https://pwusage.fm.rodeo
+          ORIGIN: https://gridsquirrel.app
         run: |
           set -euo pipefail
           check_endpoint() {
