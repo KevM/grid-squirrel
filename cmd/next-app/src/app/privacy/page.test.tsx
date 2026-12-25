@@ -10,7 +10,8 @@ describe('/privacy', () => {
         expect(summary).toContain('The short version');
         expect(summary).toContain('We don’t sell your personal data');
         expect(summary).toContain('href="/account-delete"');
-        expect(summary).toContain('under review');
+        expect(summary).toContain('Effective December 25, 2026');
+        expect(html).not.toContain('under review');
     });
 
     it.each(['Tesla', 'Vercel', 'Supabase', 'Cloudflare', 'Axiom', 'Resend', 'Apple', 'Open-Meteo', 'Zippopotam.us', 'Your calendar provider', 'TRMNL', 'Fastmail'])(
@@ -29,6 +30,17 @@ describe('/privacy', () => {
         expect(html).toContain('We don’t use advertising or analytics cookies');
         expect(html).toContain('what you paid for solar and Powerwall');
         expect(html).toContain('We encrypt the Tesla access tokens');
+    });
+
+    it('covers rights, storage location and regulators for each launch region', () => {
+        const html = renderToStaticMarkup(<PrivacyPage />);
+        expect(html).toContain('ask us for a copy of your personal data');
+        expect(html).toContain('We aim to answer within 30 days');
+        expect(html).toContain('Our server and main database are in the United States');
+        expect(html).toContain('state’s attorney general');
+        expect(html).toContain('href="https://www.priv.gc.ca/"');
+        expect(html).toContain('href="https://www.oaic.gov.au/"');
+        expect(html).toContain('anyone under 13');
     });
 
     it('tells members what the rest of the home can see', () => {
@@ -118,7 +130,7 @@ describe('/privacy', () => {
         expect(html).toContain('Archived energy history takes longer to remove');
         expect(html).toContain('older backups have to be removed by hand');
         expect(html).not.toContain('until their normal expiration');
-        expect(html).toContain('Copies we use for development can include account email addresses and energy history');
+        expect(html).toContain('Copies we use for development can include energy history and home settings, such as location, but not names or email addresses');
         expect(html).toContain('Axiom');
         expect(html).toContain('can’t erase copies another app already received');
         expect(html).toContain('doesn’t remove Grid Squirrel from your Tesla account');

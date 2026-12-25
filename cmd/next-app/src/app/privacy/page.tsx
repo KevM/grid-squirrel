@@ -19,7 +19,7 @@ const COMPANIES = [
     { name: 'Tesla', receives: 'Handles your Tesla sign-in, our requests for your Powerwall data, and the backup reserve or rate plan changes you ask us to make. Tesla’s own privacy policy applies.' },
     { name: 'Vercel', receives: 'Runs our website and server, so everything you send us passes through it. It also keeps our request logs and private backups of our database.' },
     { name: 'Supabase', receives: 'Hosts our main database, including your account, homes, energy readings and settings.' },
-    { name: 'Cloudflare', receives: 'Stores older energy history in its R2 storage service.' },
+    { name: 'Cloudflare', receives: 'Carries traffic between you and our website, and stores older energy history in its R2 storage service.' },
     { name: 'Axiom', receives: 'Stores logs we use to find and fix problems. They can include home identifiers, response times and errors.' },
     { name: 'Resend', receives: 'Sends our email. It gets your address, the message and whether you’ve unsubscribed, and it tells us whether the message was delivered.' },
     { name: 'Apple', receives: 'Apple Maps gets the places you search for in the iOS app, plus trip destinations and your home’s saved location if you use EV Calendars. Apple also delivers Live Activity updates.' },
@@ -41,7 +41,7 @@ function DeleteAccountLink() {
 export default function PrivacyPage() {
     return (
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
-            <PageHeader title="Privacy Policy" description="This policy is under review. We haven’t set an effective date yet." className="mb-8" />
+            <PageHeader title="Privacy Policy" description="Effective December 25, 2026" className="mb-8" />
             <div className="space-y-6 text-gray-700 dark:text-gray-300">
                 <p>This policy covers the Grid Squirrel website, the iOS app and the connections you can add to them.</p>
                 <SectionCard title="The short version">
@@ -131,12 +131,22 @@ export default function PrivacyPage() {
                     <p>If Battery Saver still needs to restore your backup reserve, you may need to reconnect Tesla or wait for confirmation before we can delete your account.</p>
                     <p><strong>What we delete.</strong> We delete your account, your TRMNL connections, and the calendars you added and their upcoming trips, even if other members keep the home. If you’re a home’s only member, we also delete the home with its energy history, rate plans and settings.</p>
                     <p><strong>What stays with a shared home.</strong> You leave each shared home. Other members keep the home and its history until the last member leaves.</p>
-                    <p><strong>What takes longer.</strong> Archived energy history takes longer to remove. We aim to finish within seven days, but it can take longer if a step fails. Backups and logs can still contain your information after deletion, and some older backups have to be removed by hand. Copies we use for development can include account email addresses and energy history.</p>
+                    <p><strong>What takes longer.</strong> Archived energy history takes longer to remove. We aim to finish within seven days, but it can take longer if a step fails. Backups and logs can still contain your information after deletion, and some older backups have to be removed by hand. Copies we use for development can include energy history and home settings, such as location, but not names or email addresses.</p>
                     <p><strong>What we can’t delete.</strong> Even after account deletion, an offline device may still show saved readings until its seven days run out. Deleting your account doesn’t remove Grid Squirrel from your Tesla account’s approved apps. We’ll give you a link to do that. If an older version of the iOS app saved a solar layout in your private iCloud, you can remove it in your iPhone’s iCloud settings.</p>
                 </SectionCard>
-                <SectionCard title="Questions and requests" bodyClassName="space-y-4">
+                <SectionCard title="Your rights where you live" bodyClassName="space-y-4">
+                    <p>Wherever you live, you can ask us for a copy of your personal data, ask us to correct it or ask us to delete it. It’s free, and we won’t treat you differently for asking. Someone you authorize can ask for you.</p>
+                    <p>Email <SupportEmail />. We aim to answer within 30 days. If we can’t do what you ask, we’ll tell you why, and you can reply to ask us to look again.</p>
+                    <p><strong>Where your data is handled.</strong> Our server and main database are in the United States. Some of the companies listed above may handle data in other countries. If you live outside the United States, your data is handled under the laws of those places, and courts or authorities there may be able to require access to it.</p>
+                    <p><strong>United States.</strong> Your state may give you more privacy rights. We don’t sell personal data or share it for targeted advertising. You can also contact your state’s attorney general.</p>
+                    <p><strong>Canada.</strong> You can withdraw your consent by disconnecting Tesla, removing a feature’s data or deleting your account. If we don’t resolve a concern, you can contact the <a tabIndex={0} href="https://www.priv.gc.ca/" className={LINK_CLASS}>Office of the Privacy Commissioner of Canada</a> or your provincial privacy regulator.</p>
+                    <p><strong>Australia.</strong> If you think we’ve mishandled your personal information, email us first so we can look into it and reply. If we don’t resolve it, you can contact the <a tabIndex={0} href="https://www.oaic.gov.au/" className={LINK_CLASS}>Office of the Australian Information Commissioner</a>.</p>
+                    <p><strong>Children.</strong> Grid Squirrel is for people who manage a home’s energy. It isn’t meant for children, and we don’t knowingly collect personal data from anyone under 13. If you think a child has given us their data, email us and we’ll delete it.</p>
+                </SectionCard>
+                <SectionCard title="Questions and changes" bodyClassName="space-y-4">
                     <p>Email <SupportEmail /> to ask a privacy question, get a copy of your data or correct it, or if you can’t sign in to delete your account. We may ask you to confirm that the account is yours.</p>
                     <p>You can also visit our <Link tabIndex={0} href="/support" className={LINK_CLASS}>support page</Link>.</p>
+                    <p>If we change this policy, we’ll update it here and change the date at the top.</p>
                 </SectionCard>
             </div>
         </PageShell>
