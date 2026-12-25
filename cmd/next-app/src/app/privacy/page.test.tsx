@@ -130,7 +130,7 @@ describe('/privacy', () => {
         expect(html).toContain('Archived energy history takes longer to remove');
         expect(html).toContain('older backups have to be removed by hand');
         expect(html).not.toContain('until their normal expiration');
-        expect(html).toContain('Copies we use for development can include energy history and home settings, such as location, but not names or email addresses');
+        expect(html).not.toContain('development');
         expect(html).toContain('Axiom');
         expect(html).toContain('can’t erase copies another app already received');
         expect(html).toContain('doesn’t remove Grid Squirrel from your Tesla account');
