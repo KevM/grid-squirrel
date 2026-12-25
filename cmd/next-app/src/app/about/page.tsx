@@ -39,12 +39,11 @@ export default function AboutPage() {
 
                 <BatterySection />
 
-                <SectionCard title="Sell extra solar or store it">
+                <SectionCard title="How a Powerwall can lower your bill">
                     <div className="space-y-6 text-gray-700 dark:text-gray-300">
                         <p>
-                            Say your utility pays 5.5¢ for each kWh you send to the grid at noon and charges
-                            31¢ for each kWh you use at dinner. Storing that solar for dinner can save you
-                            money. Taking advantage of that price difference is called <strong>energy arbitrage</strong>.
+                            A Powerwall can store extra solar or charge from the grid when rates are low.
+                            Using that power when rates are high can save you money. That’s called <strong>energy arbitrage</strong>.
                         </p>
 
                         <ArbitrageScenarios />

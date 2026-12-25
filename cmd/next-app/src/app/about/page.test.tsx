@@ -89,6 +89,8 @@ describe('About page', () => {
         expect(html).toContain('aria-valuetext="12:00 PM"');
         expect(html).toContain('>Play</button>');
         expect(html).toContain('/about/sunny.webp');
+        expect(html).toContain('5.5¢ per kWh for extra solar at noon');
+        expect(html).toContain('grid power costs 31¢ per kWh');
     });
 
     it('prices the example as a midday export bought back at Peak', () => {

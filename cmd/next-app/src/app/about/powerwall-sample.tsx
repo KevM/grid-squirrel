@@ -5,6 +5,12 @@ import { EnergyFlow } from '@/components/brand/energy-flow';
 import { describeDay, powerwallDay, scenarios, type Scenario } from '@/components/brand/powerwall-day';
 import { Button } from '@/components/ui/Button';
 
+const explanations: Record<Scenario, string> = {
+    sunny: 'Your utility offers 5.5¢ per kWh for extra solar at noon. Store it in your Powerwall and you can use it at dinner, when grid power costs 31¢ per kWh.',
+    winter: 'On a cloudy day, solar alone may fall short. Charging from the grid at the cheaper Off-Peak rate before dawn lets you use that power when Peak rates start at 7 AM.',
+    grid: 'Without storage, extra solar goes to the grid. You earn 5.5¢ for 1 kWh at noon. Buying that much power at dinner costs 31¢, leaving you 25.5¢ to pay.',
+};
+
 function clock(minute: number) {
     const hour = Math.floor(minute / 60);
     return `${hour % 12 || 12}:${String(minute % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
@@ -61,6 +67,7 @@ export function PowerwallSample() {
                     </Button>
                 ))}
             </div>
+            <p aria-live="polite">{explanations[scenario]}</p>
             <EnergyFlow scenario={scenario} minute={minute} />
             <div className="flex flex-wrap items-center justify-between gap-1 font-semibold text-gray-900 tabular-nums dark:text-gray-100">
                 <h3>{clock(minute)} · {peak ? 'Peak' : 'Off-Peak'}</h3>
