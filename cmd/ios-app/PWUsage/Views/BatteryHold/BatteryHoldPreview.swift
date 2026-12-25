@@ -4,7 +4,7 @@
 
     struct BatteryHoldPreview: View {
         @StateObject private var coordinator: DashboardCoordinator
-        private let site = MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility")
+        private let site = MobileSite(id: "preview-home", name: "Sample home", utility: "Demo utility")
 
         init(mode: BatteryHoldPreviewAPI.Mode) {
             _coordinator = StateObject(wrappedValue: DashboardCoordinator(

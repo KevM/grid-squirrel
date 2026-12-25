@@ -29,7 +29,7 @@ struct BatteryHoldSetupPreviewTests {
             await coordinator.refreshBatteryHold()
             #expect(coordinator.batteryHold.response != nil)
             #expect((coordinator.batteryHold.response?.hold != nil) == (mode != .idle))
-            let site = MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility")
+            let site = MobileSite(id: "preview-home", name: "Sample home", utility: "Demo utility")
             let host = UIHostingController(rootView: Color.clear.sheet(isPresented: .constant(true)) {
                 BatteryHoldSheet(coordinator: coordinator, site: site)
                     .environment(\.dynamicTypeSize, .xxLarge)

@@ -159,7 +159,7 @@ struct TrmnlSettingsView: View {
             """
             <!doctype html><html><head><meta name="viewport" content="width=800">
             <style>body{margin:0;width:800px;height:480px;font:48px sans-serif;display:flex;
-            align-items:center;justify-content:center}</style></head><body>Cedar House 4.2 kW</body></html>
+            align-items:center;justify-content:center}</style></head><body>Sample home 4.2 kW</body></html>
             """
         }
 

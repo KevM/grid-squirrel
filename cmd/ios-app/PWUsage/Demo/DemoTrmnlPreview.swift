@@ -1,7 +1,7 @@
 import Foundation
 import PWUsageCore
 
-/// Builds a TRMNL preview document for Cedar House using the real TRMNL framework
+/// Builds a TRMNL preview document for Sample home using the real TRMNL framework
 /// stylesheet (`plugins.css`) and the same `TrmnlRenderer` markup structure used on
 /// `/help/trmnl`, so Demo Mode's Settings > Trmnl preview matches a real device screen.
 enum DemoTrmnlPreview {

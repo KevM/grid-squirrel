@@ -322,7 +322,7 @@ enum SettingsDestination: Hashable {
 #if DEBUG
     #Preview("Settings") {
         SettingsView(
-            path: .constant([]), site: MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility"),
+            path: .constant([]), site: MobileSite(id: "preview-home", name: "Sample home", utility: "Demo utility"),
             apiOrigin: AppConfiguration.debugFallbackAPIOrigin,
             coordinator: DashboardCoordinator(siteID: "preview-home",
                                               api: DashboardPreviewAPI(mode: .normal),

@@ -17,7 +17,7 @@ import PWUsageCore
     }
 
     extension MobileSite {
-        static let preview = MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility")
+        static let preview = MobileSite(id: "preview-home", name: "Sample home", utility: "Demo utility")
     }
 
     /// An account with several sites, for previewing the site picker and the
@@ -129,7 +129,7 @@ import PWUsageCore
     private struct DashboardPreview: View {
         @StateObject private var coordinator: DashboardCoordinator
         private let mode: DashboardPreviewMode
-        private let site = MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility")
+        private let site = MobileSite(id: "preview-home", name: "Sample home", utility: "Demo utility")
 
         init(mode: DashboardPreviewMode) {
             self.mode = mode
@@ -158,7 +158,7 @@ import PWUsageCore
     @MainActor
     private struct BillPreview: View {
         @StateObject private var coordinator: DashboardCoordinator
-        private let site = MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility")
+        private let site = MobileSite(id: "preview-home", name: "Sample home", utility: "Demo utility")
 
         init() {
             let api = DashboardPreviewAPI(mode: .normal)
@@ -181,7 +181,7 @@ import PWUsageCore
     private struct LoadTimingPreview: View {
         @StateObject private var coordinator: DashboardCoordinator
         private let profileStore: LoadProfileStore
-        private let site = MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility")
+        private let site = MobileSite(id: "preview-home", name: "Sample home", utility: "Demo utility")
 
         init(mode: DashboardPreviewMode, selectedJobID: String? = nil) {
             let api = DashboardPreviewAPI(mode: mode)
