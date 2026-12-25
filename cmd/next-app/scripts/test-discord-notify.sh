@@ -33,8 +33,8 @@ jq -n \
       fields: [
         { name: "Branch", value: $branch, inline: true },
         { name: "Author", value: $actor, inline: true },
-        { name: "Commit", value: $commit, inline: false },
-        { name: "Description", value: $body, inline: false }
+        { name: "Commit", value: $commit[:1000], inline: false },
+        { name: "Description", value: $body[:1000], inline: false }
       ],
       footer: { text: "Powered by GitHub Actions" }
     }]
