@@ -1,3 +1,6 @@
+import { socialMetadata } from '@/lib/social-metadata';
+import type { Metadata } from 'next';
+import { BRAND_NAME } from '@/lib/brand';
 import Link from 'next/link';
 
 import { SmartShiftSample } from '@/components/brand/smart-shift-sample';
@@ -12,6 +15,11 @@ import { FeatureGrid } from './feature-grid';
 import { MobileAppCallout } from './mobile-app-callout';
 import { buildSampleBillModel } from './sample-bill-model';
 
+const title = `About | ${BRAND_NAME}`;
+const description = 'Compare the cost of using solar now, storing it in a Powerwall or selling it to the grid. Explore a sample day with Smart Shift.';
+
+export const metadata: Metadata = { title, description, ...socialMetadata({ title, description }) };
+
 /** Rebuild hourly so the sample bill follows the calendar. */
 export const revalidate = 3600;
 
@@ -22,33 +30,28 @@ export default function AboutPage() {
         <RedirectBanner />
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
             <div className="space-y-8">
-                <BrandHero subline="Time your heavy energy use for when grid power is cheapest, and save your battery for when rates spike." />
+                <BrandHero subline="Should I charge the car now or wait until tonight?" />
 
                 <p className="text-xl text-gray-700 dark:text-gray-200">
-                    On a Time of Use plan, your battery can store cheaper power for peak hours.
-                    If you have solar, you can also save midday sunshine for the evening.
+                    That depends on what your utility pays for solar and what it charges after sunset.
+                    Grid Squirrel uses your own rates to compare the two.
                 </p>
 
                 <BatterySection />
 
-                <SectionCard title="Time of Use rate plans">
+                <SectionCard title="What’s an extra kWh of solar worth?">
                     <div className="space-y-6 text-gray-700 dark:text-gray-300">
                         <p>
-                            Most people are used to paying one flat rate for electricity. On a <strong>Time of Use</strong>{' '}
-                            rate plan, the price depends on when you use it. Your utility splits the day into{' '}
-                            <em>rate periods</em>, like Peak and Off-Peak, and each rate period has its own rate. Peak is
-                            often two or three times the Off-Peak rate.
-                        </p>
-                        <p>
-                            A Powerwall turns that difference into savings. It stores energy when grid power is cheap, or
-                            from your solar panels, and powers your home during Peak instead of the grid. That is{' '}
-                            <strong>energy arbitrage</strong>.
+                            Say your utility pays 5.5¢ for each kWh you send to the grid at noon and charges
+                            31¢ for each kWh you use at dinner. Storing that solar for dinner can save you
+                            money. Taking advantage of that price difference is called <strong>energy arbitrage</strong>.
                         </p>
 
                         <ArbitrageScenarios />
 
                         <p>
-                            Smart Shift uses your rates to find a cheaper time to run the dishwasher or charge your car.
+                            On a Time of Use plan, the price changes throughout the day. Smart Shift compares
+                            periods like Peak and Off-Peak to find the cheapest time to run a job.
                         </p>
                     </div>
                 </SectionCard>

@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
     return (
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
-            <PageHeader title="Privacy Policy" description="Draft for the Grid Squirrel website and iOS app." className="mb-8" />
+            <PageHeader title="Privacy Policy" description="This policy is under review. We haven’t set an effective date yet." className="mb-8" />
             <div className="space-y-6 text-gray-700 dark:text-gray-300">
                 <p>This policy explains how Grid Squirrel handles your information when you use the website, iOS app, or optional integrations.</p>
                 <SectionCard title="Tesla account and energy information" bodyClassName="space-y-4">

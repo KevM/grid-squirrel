@@ -86,8 +86,8 @@ export function ArbitrageScenarios() {
                         </li>
                     </ul>
                     <p className="mt-4 font-semibold text-gray-900 dark:text-gray-100">
-                        You pay <span className="text-red-700 dark:text-red-400">$127.50</span> more each month than if
-                        your Powerwall had stored that energy for the evening.
+                        That’s a <span className="text-red-700 dark:text-red-400">$127.50</span> difference
+                        before battery losses. Your savings depend on your rates and how much energy you can store and use.
                     </p>
                 </CardBody>
             </Card>

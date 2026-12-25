@@ -77,7 +77,7 @@ export default function McpPage() {
                         <ConfigSnippet>{antigravityConfig}</ConfigSnippet>
                         <p>In the <code>agy</code> CLI, run <code>/mcp</code> to sign in. In the Mac app, quit and reopen it, select Customizations, then Installed, and under MCP Servers select Authenticate. If Antigravity asks for a code, copy it from your browser.</p>
                     </div>
-                    <p>Your AI app opens Grid Squirrel. Sign in with Tesla and choose which homes to share.</p>
+                    <p>Your AI app opens Grid Squirrel. Sign in to Grid Squirrel and choose which homes to share.</p>
                 </SectionCard>
                 <SectionCard title="Disconnect" bodyClassName="space-y-4">
                     <p>Go to your home’s settings, then Connections, to disconnect an app. Sign out everywhere disconnects every app at once.</p>

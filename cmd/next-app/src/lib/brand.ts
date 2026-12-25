@@ -10,14 +10,14 @@ export const SUPPORT_EMAIL = 'support@gridsquirrel.app';
 export const VIA_PARAM = 'via';
 export const VIA_VALUE = 'gridsquirrel';
 
-/** Transition copy, deleted in one change once the domain moves (step 2). */
+/** The former name still appears in Tesla’s list of connected apps. */
 export const TRANSITION_COPY = {
   signInNote: 'Tesla will ask you to allow “pwusage”, our earlier name.',
-  footer: 'Grid Squirrel was called PWUsage. Same app, same account, and the same address for now.',
-  supportQuestion: 'Why does the address say pwusage?',
+  footer: 'PWUsage is now Grid Squirrel. Your account stays the same.',
+  supportQuestion: 'Why does Tesla call the app “pwusage”?',
   supportAnswer:
-    'Grid Squirrel used to be called PWUsage. We’re keeping pwusage.fm.rodeo for now so your sign-in, TRMNL display and connected apps keep working. When we move to gridsquirrel.app, the old links will still work.',
+    'PWUsage was our original name. You may still see it when you connect your Tesla account or review your connected apps.',
   redirectBanner:
-    'You’re in the right place. Grid Squirrel lives at pwusage.fm.rodeo while we finish the move.',
+    'PWUsage has moved to gridsquirrel.app.',
   teslaAppListing: 'Tesla lists us as “pwusage”.',
 } as const;

@@ -8,7 +8,7 @@ import { BRAND_NAME, SUPPORT_EMAIL, TRANSITION_COPY } from '@/lib/brand';
 
 export const metadata: Metadata = {
     title: `Support | ${BRAND_NAME}`,
-    description: 'Get help with the Grid Squirrel iOS app, Tesla sign-in, energy readings, and account or privacy requests.',
+    description: 'Get help with the Grid Squirrel iOS app, sign-in, energy readings, and account or privacy requests.',
     alternates: { canonical: '/support' },
 };
 
@@ -24,8 +24,9 @@ export default function SupportPage() {
                     <p>Include what happened, what you expected, and how to reproduce it. On iPhone or iPad, open Settings, then About, and include the Version shown there along with your iOS or iPadOS version. For the website, include your browser and the page where it happened.</p>
                     <p>Leave passwords, authorization tokens, home addresses, and private account details out of your email. Hide sensitive information in screenshots.</p>
                 </SectionCard>
-                <SectionCard title="Sign-in and connected sites" bodyClassName="space-y-4">
-                    <p>Grid Squirrel requires a Tesla account with access to a supported energy site. Sign-in opens Tesla&apos;s secure login flow. If your session has expired, sign in again. A Tesla account that only has vehicles will not provide a Powerwall dashboard.</p>
+                <SectionCard title="Sign-in and connected homes" bodyClassName="space-y-4">
+                    <p>Sign in to Grid Squirrel with an email code or a passkey. If you previously signed in through Tesla, use the email address on your Tesla account.</p>
+                    <p>To see your Powerwall, connect a Tesla account that has access to your home. An account with only vehicles won’t show a Powerwall dashboard.</p>
                     <p>If a feature asks you to reconnect Tesla, review and grant the requested permission. Battery Saver needs the Energy Product Commands permission to change your Powerwall backup reserve.</p>
                 </SectionCard>
                 <SectionCard title="Stale readings or connection problems" bodyClassName="space-y-4">
@@ -37,7 +38,7 @@ export default function SupportPage() {
                     <p>We may be able to fill gaps in your energy history using readings still available from Tesla. If readings are missing after service returns, email us the dates and times you’re missing. Please leave out your home address and account details.</p>
                 </SectionCard>
                 <SectionCard title="Rate plans and Time of Use" bodyClassName="space-y-4">
-                    <p>Grid Squirrel works best with a Time of Use rate plan. A Time of Use rate plan splits the day into rate periods, like Peak and Off-Peak, each with its own rate. Your Powerwall can store energy when it is cheap and use it when rates are high, and Smart Shift finds the cheapest time to start a job like charging the car.</p>
+                    <p>On a Time of Use plan, electricity prices change throughout the day. Smart Shift compares rates across periods like Peak and Off-Peak to find the cheapest time to charge your car or run another job.</p>
                     <p>If your bill estimate or rate periods look wrong, open Site Settings, then Billing and Rate Plans on the web, or Settings, then Rate Plans on iPhone or iPad. Choose Check Tesla to look for the plan saved on your Powerwall. You can also choose or edit the plan Grid Squirrel uses. Sync to Tesla sends the plan in effect today to your Powerwall after you confirm.</p>
                 </SectionCard>
                 <SectionCard title="Battery Saver and solar forecasts" bodyClassName="space-y-4">

@@ -94,6 +94,7 @@ describe('About page', () => {
         for (const amount of ['$0.055', '$0.31', '$27.50', '$155.00', '$127.50']) {
             expect(html).toContain(amount);
         }
+        expect(html).toContain('before battery losses');
         expect(html).not.toContain('$53.00');
     });
 

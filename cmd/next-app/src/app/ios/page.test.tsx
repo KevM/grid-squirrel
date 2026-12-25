@@ -4,6 +4,12 @@ import { SUPPORT_EMAIL } from '@/lib/brand';
 import IosPage from './page';
 
 describe('/ios', () => {
+    it('uses the same Grid Squirrel sign-in as the web', async () => {
+        const html = renderToStaticMarkup(await IosPage());
+        expect(html).toContain('email code or a passkey');
+        expect(html).not.toContain('Sign in with your Tesla account');
+    });
+
     it('directs feedback to the support email address', async () => {
         const html = renderToStaticMarkup(await IosPage());
         expect(html).toContain(`mailto:${SUPPORT_EMAIL}`);

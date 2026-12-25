@@ -15,8 +15,7 @@ function isDismissed(): boolean {
 }
 
 /**
- * Reassures people who arrive from the Grid Squirrel domains (`?via=gridsquirrel`) that the
- * pwusage address is right. Removes `via` from the address once seen. Marketing pages only.
+ * Explains the move to visitors following older links with `?via=gridsquirrel`. Removes `via` from the address once seen. Marketing pages only.
  */
 export function RedirectBanner() {
     const [visible, setVisible] = useState(false);

@@ -57,6 +57,6 @@ describe('findLegacyBrandStrings', () => {
 describe('brand constants', () => {
   it('exposes the brand name and transition copy', () => {
     expect(BRAND_NAME).toBe('Grid Squirrel');
-    expect(TRANSITION_COPY.supportQuestion).toBe('Why does the address say pwusage?');
+    expect(TRANSITION_COPY.supportQuestion).toBe('Why does Tesla call the app “pwusage”?');
   });
 });
