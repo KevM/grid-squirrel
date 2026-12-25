@@ -6,6 +6,8 @@ extension BatteryHoldActivityCoordinator {
     private struct ReturnMarker: Codable {
         let hold: String
         let expires: Date
+        /// The home's zone. An activity's zone can't change after it starts.
+        let timeZone: String
     }
 
     private static let returnKey = "pwusage.batteryHoldActivityReturn"
@@ -42,7 +44,10 @@ extension BatteryHoldActivityCoordinator {
             let expires = min(handle.state.safetyExpiresAt, limit)
             guard expires > now(), handle.state.status == .active, siteNames[attributes.siteID] != nil,
                   let key = siteKey(attributes.siteID) else { continue }
-            markers[key] = ReturnMarker(hold: digest("\(key):\(attributes.holdID)"), expires: expires)
+            markers[key] = ReturnMarker(
+                hold: digest("\(key):\(attributes.holdID)"), expires: expires,
+                timeZone: attributes.timeZoneIdentifier
+            )
         }
         pendingReturns = markers
     }
@@ -66,7 +71,7 @@ extension BatteryHoldActivityCoordinator {
         pendingReturns[key] = nil
     }
 
-    func resumeIfNeeded(_ response: BatteryHoldResponse, siteID: String, timeZone: String?) {
+    func resumeIfNeeded(_ response: BatteryHoldResponse, siteID: String) {
         let markers = pendingReturns
         guard !markers.isEmpty, sessionActive, siteNames[siteID] != nil,
               let key = siteKey(siteID), let marker = markers[key] else { return }
@@ -74,6 +79,6 @@ extension BatteryHoldActivityCoordinator {
         guard marker.expires > now(), let hold = response.hold, hold.siteID == siteID,
               hold.status == .active, hold.safetyExpiresAt > now(),
               digest("\(key):\(hold.id)") == marker.hold else { return }
-        start(hold, siteID: siteID, timeZone: timeZone)
+        start(hold, siteID: siteID, timeZone: marker.timeZone)
     }
 }

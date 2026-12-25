@@ -19,6 +19,7 @@ extension BatteryHoldActivityCoordinatorTests {
         let restored = try #require(host.handles.last)
         #expect(host.handles.count == 3)
         #expect(restored.attributes.holdID == 7)
+        #expect(restored.attributes.timeZoneIdentifier == original.attributes.timeZoneIdentifier)
         #expect(restored.attributes.registrationID != original.attributes.registrationID)
         #expect(restored.lifecycle == .active)
         restored.dismiss()

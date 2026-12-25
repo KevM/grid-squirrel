@@ -184,7 +184,7 @@ extension BatteryHoldActivityCoordinator {
         let current = activityIDs(siteID: siteID)
         guard let response = try? await api.fetchBatteryHold(siteID: siteID).validating(siteID: siteID),
               generation == self.generation, sessionActive, siteNames[siteID] != nil else { return }
-        resumeIfNeeded(response, siteID: siteID, timeZone: nil)
+        resumeIfNeeded(response, siteID: siteID)
         await apply(response, siteID: siteID, to: current)
     }
 

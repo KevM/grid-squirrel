@@ -9,7 +9,7 @@ extension BatteryHoldActivityCoordinator {
             forgetResume(siteID)
             start(hold, siteID: siteID, timeZone: timeZone)
         case .refreshed(let response):
-            resumeIfNeeded(response, siteID: siteID, timeZone: timeZone)
+            resumeIfNeeded(response, siteID: siteID)
             let current = activityIDs(siteID: siteID)
             Task { await apply(response, siteID: siteID, to: current) }
         case .stopped(let holdID):
