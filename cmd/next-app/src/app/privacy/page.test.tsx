@@ -9,7 +9,7 @@ describe('/privacy', () => {
         const summary = html.slice(0, html.indexOf('What we collect<'));
         expect(summary).toContain('The short version');
         expect(summary).toContain('We don’t sell your personal data');
-        expect(summary).toContain('href="/account-delete"');
+        expect(summary).toMatch(/You can <a[^>]*href="\/account-delete"[^>]*>delete your account<\/a> at any time/);
         expect(summary).toContain('Effective December 25, 2026');
         expect(html).not.toContain('under review');
     });

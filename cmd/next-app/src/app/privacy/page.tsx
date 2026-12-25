@@ -34,8 +34,8 @@ function SupportEmail() {
     return <a tabIndex={0} href={`mailto:${SUPPORT_EMAIL}`} className={LINK_CLASS}>{SUPPORT_EMAIL}</a>;
 }
 
-function DeleteAccountLink() {
-    return <Link tabIndex={0} href="/account-delete" prefetch={false} className={LINK_CLASS}>Delete Account</Link>;
+function DeleteAccountLink({ children }: { children: string }) {
+    return <Link tabIndex={0} href="/account-delete" prefetch={false} className={LINK_CLASS}>{children}</Link>;
 }
 
 export default function PrivacyPage() {
@@ -51,7 +51,7 @@ export default function PrivacyPage() {
                         <li>We don’t sell your personal data or use it for advertising.</li>
                         <li>Other members of your home can see its energy data, location and settings.</li>
                         <li>Other companies host our service, send our email and provide maps and weather. We list them below.</li>
-                        <li>You can <DeleteAccountLink /> at any time. Some copies take longer to remove.</li>
+                        <li>You can <DeleteAccountLink>delete your account</DeleteAccountLink> at any time. Some copies take longer to remove.</li>
                     </ul>
                 </SectionCard>
                 <SectionCard title="What we collect" bodyClassName="space-y-4">
@@ -127,7 +127,7 @@ export default function PrivacyPage() {
                     <p>You can also remove Grid Squirrel in your Tesla account’s third-party app settings. That stops future access but doesn’t delete data we already have. {TRANSITION_COPY.teslaAppListing}</p>
                 </SectionCard>
                 <SectionCard title="Deleting your account" bodyClassName="space-y-4">
-                    <p>Open <DeleteAccountLink /> on the website, or choose Delete account in the iOS app. Either way, you’ll review the details in your browser. Check which account is signed in there before you confirm.</p>
+                    <p>You can <DeleteAccountLink>delete your account on our website</DeleteAccountLink>, or choose Delete account in the iOS app. Either way, you’ll review the details in your browser. Check which account is signed in there before you confirm.</p>
                     <p>If Battery Saver still needs to restore your backup reserve, you may need to reconnect Tesla or wait for confirmation before we can delete your account.</p>
                     <p><strong>What we delete.</strong> We delete your account, your TRMNL connections, and the calendars you added and their upcoming trips, even if other members keep the home. If you’re a home’s only member, we also delete the home with its energy history, rate plans and settings.</p>
                     <p><strong>What stays with a shared home.</strong> You leave each shared home. Other members keep the home and its history until the last member leaves.</p>
