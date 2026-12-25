@@ -26,7 +26,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = socialMetadata({
   title: APP_TITLE,
   description: DEFAULT_DESCRIPTION,
-  hero: { url: '/og/home', alt: 'Monitor usage, track costs, maximize savings' },
+  hero: { url: '/og/home', alt: 'Grid Squirrel: see your home’s energy use and what it costs' },
 });
 
 export default observePage('/', async function Home() {

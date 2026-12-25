@@ -262,7 +262,7 @@ export default async function OAuthAuthorizePage({
                                 ))}
                             </ul>
                             <p className="text-sm text-muted-foreground">
-                                Read-only — {client.clientName} cannot change your Powerwall settings.
+                                Read-only. {client.clientName} cannot change your Powerwall settings.
                             </p>
                         </div>
 

@@ -61,7 +61,7 @@ describe('About page', () => {
     it('shows Battery Saver as its Lock Screen Live Activity', () => {
         const grid = featureGrid();
         expect(grid).toContain('Saving your Powerwall at 80%');
-        expect(grid).toContain('Cedar House');
+        expect(grid).toContain('Home');
         expect(grid).toContain('stroke-dasharray');
     });
 

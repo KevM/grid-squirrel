@@ -351,7 +351,7 @@ function ManageContent() {
             });
 
             if (res.ok) {
-                setSuccess('Settings saved!');
+                setSuccess('Settings saved.');
             } else if (res.status === 401) {
                 setSaveError('Sign in to Grid Squirrel in another tab with the account that installed the plugin. Then try saving again.');
             } else if (res.status === 403 || res.status === 404) {
@@ -370,7 +370,7 @@ function ManageContent() {
         return (
             <PageShell maxWidth="7xl" className="px-4 py-6 md:px-8 lg:px-16">
                 <LoadingPanel
-                    title="Loading Trmnl connection"
+                    title="Loading TRMNL connection"
                     description="Fetching your linked site and saved screen configuration."
                 />
             </PageShell>
@@ -410,20 +410,20 @@ function ManageContent() {
                         { label: 'Manage' },
                         { label: currentSite.name, href: `/site/${currentSite.id}` },
                         { label: 'Connections', href: siteSettingsHref(currentSite.id, 'connections') },
-                        { label: 'Trmnl Connect' }
+                        { label: 'TRMNL' }
                     ]} />
                 )}
                 {!currentSite && (
                     <PageBreadcrumbs items={[
                         { label: 'Manage' },
-                        { label: 'Trmnl Connect' }
+                        { label: 'TRMNL' }
                     ]} />
                 )}
 
                 <PageHeader
                     className="mt-6"
-                    title="Manage Trmnl Connection"
-                    description="Configure rotating TRMNL screens, preview each layout, and save changes without interrupting the current link."
+                    title="TRMNL Screens"
+                    description="Choose and preview the screens that rotate on your TRMNL display."
                     density="compact"
                 />
 
@@ -458,7 +458,7 @@ function ManageContent() {
                         {currentSite && (
                             <Alert variant="info">
                                 <AlertDescription className="text-sm">
-                                    Your site <span className="font-semibold">{currentSite.name}</span> serviced by the utility <span className="font-semibold">{currentSite.utility}</span> is being linked to your Trmnl device.
+                                    Showing <span className="font-semibold">{currentSite.name}</span> ({currentSite.utility}) on this TRMNL display.
                                 </AlertDescription>
                             </Alert>
                         )}
@@ -727,7 +727,7 @@ function ManageContent() {
                             rel="noreferrer"
                             className="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
                         >
-                            Back to Trmnl
+                            Back to TRMNL
                         </a>
                     )}
                 </div>
@@ -737,7 +737,7 @@ function ManageContent() {
 
 export default function Page() {
     return (
-        <Suspense fallback={<PageShell maxWidth="7xl"><LoadingPanel title="Loading Trmnl manager" /></PageShell>}>
+        <Suspense fallback={<PageShell maxWidth="7xl"><LoadingPanel title="Loading TRMNL settings" /></PageShell>}>
             <ManageContent />
         </Suspense>
     );

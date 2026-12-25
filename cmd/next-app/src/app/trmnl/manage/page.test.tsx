@@ -39,7 +39,7 @@ it.each([
     expect(alert.textContent).not.toContain('internal-detail');
     expect(select.value).toBe('b');
     fireEvent.click(button);
-    await screen.findByText('Settings saved!');
+    await screen.findByText('Settings saved.');
     expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
     expect(screen.queryByRole('alert')).toBeNull();
 });

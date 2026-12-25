@@ -98,7 +98,7 @@ function BatterySaverActivity() {
                 <div className="relative space-y-0.5">
                     <div className="flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-gray-700 dark:text-gray-300">
                         <Glyph className="h-4 w-4 text-[#0077B6] dark:text-[#4CC2F1]" />
-                        Cedar House
+                        Home
                     </div>
                     <p className="truncate text-[0.8125rem] font-semibold text-gray-900 @2xs:text-base dark:text-gray-100">
                         Saving your Powerwall at {hold}%

@@ -189,7 +189,7 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
       {body}
       {error && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{error}</p>}
       <p className="mt-3 text-[11px] text-gray-500 dark:text-gray-400 leading-normal italic">
-        Note: The official Tesla app caches settings aggressively. You may need to force-restart it to see updated reserve levels.
+        The Tesla app can take a moment to show the new backup reserve. Reopen it if the level looks old.
       </p>
 
       {showHoldModal && soc !== null && (
