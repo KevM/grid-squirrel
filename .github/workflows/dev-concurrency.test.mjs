@@ -212,6 +212,13 @@ test('metadata edits leave active checks and shared beta alone', () => {
     }
 });
 
+test('skipped database checks have a plain title distinct from the expanded runner job', () => {
+    const filter = job('check-db-changes');
+    ok(!/^    name:/m.test(filter));
+    ok(filter.includes('strategy:\n      matrix:\n        runner: [ubuntu-latest]'));
+    ok(filter.includes('runs-on: ${{ matrix.runner }}'));
+});
+
 test('ignored PR events never publish skips under the names of failed checks', () => {
     const checks = {
         scope: 'Classify Changes and Prepare Wasm',
@@ -220,7 +227,6 @@ test('ignored PR events never publish skips under the names of failed checks', (
         'postgres-tests': 'Run PostgreSQL Safeguard Tests',
         test: 'Run Tests',
         build: 'Build App',
-        'check-db-changes': 'check-db-changes',
         'verify-db': 'Rehearse migrations on disposable PostgreSQL',
         'verify-db-result': 'Verify Migrations (Prod -> Dev)',
         'deploy-preview': 'Deploy to Vercel (Preview)',

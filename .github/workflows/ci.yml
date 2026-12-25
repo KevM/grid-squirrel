@@ -27,7 +27,7 @@ permissions:
 # Non-PR runs have independent groups, so queued production runs also survive.
 concurrency:
   # Ignored edits and labels must neither cancel active checks nor publish
-  # skips under their names. Keep the job suffixes aligned with this group.
+  # skips under their names. Keep conditional job suffixes aligned with this group.
   group: ${{ github.workflow }}-${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && github.run_id || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -283,8 +283,13 @@ jobs:
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
 
   check-db-changes:
-    name: check-db-changes${{ ((github.event.action == 'labeled' && github.event.label.name != 'preview') || (github.event.action == 'edited' && !github.event.changes.base)) && ' (metadata only)' || '' }}
-    runs-on: ubuntu-latest
+    # GitHub can show the raw name expression on skipped jobs. With the
+    # default name, skips show just the job ID and runs append the runner
+    # after matrix expansion, keeping metadata skips separate from failures.
+    strategy:
+      matrix:
+        runner: [ubuntu-latest]
+    runs-on: ${{ matrix.runner }}
     if: |
       (github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'preview') && (github.event.action != 'edited' || github.event.changes.base)) ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main')
