@@ -3,7 +3,7 @@
 - **Date:** 2026-11-08, revised the same day after Phase 0 testing
 - **Status:** Draft for owner review. Tesla command behaviour and the remaining questions are open (sections 3 and 13).
 - **Area:** `cmd/next-app` (schema, auth, Tesla calls), small changes in `cmd/ios-app`
-- **Related:** [account deletion PR KevM/pwusage#319](https://github.com/KevM/pwusage/pull/319), [`Authentication.md`](../../../Authentication.md), [`DesignDecisions.md`](../../../DesignDecisions.md), `codex/no-sites-login-loop` (`5fcfaa6e`)
+- **Related:** [account deletion PR KevM/grid-squirrel#319](https://github.com/KevM/grid-squirrel/pull/319), [`Authentication.md`](../../../Authentication.md), [`DesignDecisions.md`](../../../DesignDecisions.md), `codex/no-sites-login-loop` (`5fcfaa6e`)
 
 ## 1. Summary
 

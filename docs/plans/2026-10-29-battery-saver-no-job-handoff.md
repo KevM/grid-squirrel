@@ -6,7 +6,7 @@
 
 **Tech stack:** TypeScript, Vitest, Next.js, Swift, Swift Testing, PostgreSQL.
 
-**Current state:** Draft PR [#255](https://github.com/KevM/pwusage/pull/255), branch `fix/battery-saver-no-job`. The web suite passed (1,741 passed, 161 skipped), as did `npm run lint` and `npm run build` in `cmd/next-app`. The duplicate Swift variable was renamed and the two targeted iOS suites passed (26 tests). The original implementation commit is unsigned because the configured 1Password signing agent failed.
+**Current state:** Draft PR [#255](https://github.com/KevM/grid-squirrel/pull/255), branch `fix/battery-saver-no-job`. The web suite passed (1,741 passed, 161 skipped), as did `npm run lint` and `npm run build` in `cmd/next-app`. The duplicate Swift variable was renamed and the two targeted iOS suites passed (26 tests). The original implementation commit is unsigned because the configured 1Password signing agent failed.
 
 ## 1. Review the behavior
 

@@ -482,7 +482,7 @@ Proposed alert, pending setup: notify operations on the first blocked start in a
 
 ## Battery Saver restoration watchdog
 
-**Active since 2026-12-18.** After [PR #660](https://github.com/KevM/pwusage/pull/660) deployed, production emitted clean samples five minutes apart. The watchdog branch in [service-failures.apl](service-failures.apl) runs inside **Service failures**. All three monitor slots remain in use. If rolling back to a build without these events, remove just this branch and arrange manual coverage.
+**Active since 2026-12-18.** After [PR #660](https://github.com/KevM/grid-squirrel/pull/660) deployed, production emitted clean samples five minutes apart. The watchdog branch in [service-failures.apl](service-failures.apl) runs inside **Service failures**. All three monitor slots remain in use. If rolling back to a build without these events, remove just this branch and arrange manual coverage.
 
 Every GET to `/api/health` checks active holds using database time, independently of pg_cron, the restore queue gate and Tesla. The existing external uptime probe normally calls it every five minutes. No commands or database mutations occur. An individual hold issue leaves the public availability response unchanged. The alert comes from Axiom, not the uptime keyword check.
 

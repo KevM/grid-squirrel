@@ -1,8 +1,8 @@
-# PWUsage
+# Grid Squirrel
 
-PWUsage helps you time heavy energy use for when grid power is cheapest and save your Tesla Powerwall charge for when rates spike. Rooftop solar is optional.
+Grid Squirrel helps you time heavy energy use for when grid power is cheapest and save your Tesla Powerwall charge for when rates spike. Rooftop solar is optional.
 
-A Time of Use rate plan splits the day into periods such as Peak and Off-Peak. Your utility may pay a different rate for exported solar than it charges for grid power. PWUsage shows your imports, exports and estimated costs by rate period so you can see when it makes sense to run a job or use stored energy.
+A Time of Use rate plan splits the day into periods such as Peak and Off-Peak. Your utility may pay a different rate for exported solar than it charges for grid power. Grid Squirrel shows your imports, exports and estimated costs by rate period so you can see when it makes sense to run a job or use stored energy.
 
 - **Live and History** show how your home, Powerwall, grid and solar exchange energy.
 - **Bill estimates** show your bill so far and what you might pay at the end of the billing cycle.
@@ -10,14 +10,14 @@ A Time of Use rate plan splits the day into periods such as Peak and Off-Peak. Y
 - **Battery Saver** spares your Powerwall during a big job by raising its backup reserve, then restores your previous reserve.
 - **Solar System** shows how your panels are performing and estimates savings and payback.
 
-[Open the web app](https://pwusage.fm.rodeo/) · [Join the iPhone and iPad beta](https://pwusage.fm.rodeo/ios) · [Set up a TRMNL display](https://pwusage.fm.rodeo/trmnl) · [Get support](https://pwusage.fm.rodeo/support)
+[Open the web app](https://gridsquirrel.app/) · [Join the iPhone and iPad beta](https://gridsquirrel.app/ios) · [Set up a TRMNL display](https://gridsquirrel.app/trmnl) · [Get support](https://gridsquirrel.app/support)
 
 ## Developers
 
 See [`AGENTS.md`](./AGENTS.md) for repo-wide guidance, [`cmd/next-app/AGENTS.md`](./cmd/next-app/AGENTS.md)
 for the web app, and [`cmd/ios-app/AGENTS.md`](./cmd/ios-app/AGENTS.md) for the native app.
 
-### Running PWUsage Locally
+### Running Grid Squirrel locally
 
 - **Web app**. Follow the [local database and device setup](./cmd/next-app/README.md#testing-on-a-device). The sandbox uses PostgreSQL with the Supabase extensions required by this project.
 - **iPhone and iPad app**. Follow the [iOS setup instructions](./cmd/ios-app/README.md).
@@ -48,10 +48,10 @@ To configure CI/CD, set the following secrets in your GitHub repository (**Setti
 
 ## License
 
-pwusage is source-available under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE.md)
+Grid Squirrel is source-available under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE.md)
 (FSL-1.1-ALv2), copyright Kevin Miller. You may use, modify and self-host it for any purpose except a
 Competing Use, such as offering it, or a substitute for it, as a commercial product or service. Each
 version becomes available under the Apache License 2.0 two years after it is released.
 
-The license grants no rights to the pwusage name, logo or app icon. Tesla and Powerwall are
-trademarks of Tesla, Inc.; pwusage is not affiliated with Tesla.
+The license grants no rights to the Grid Squirrel name, logo or app icon. Tesla and Powerwall are
+trademarks of Tesla, Inc. Grid Squirrel is not affiliated with Tesla.
