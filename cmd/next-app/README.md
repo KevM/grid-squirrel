@@ -247,9 +247,8 @@ substituting the desired value.
 
 The [parent migration](db-migrations/20261226101704_provisional_home_utility_service.sql)
 assigns each Energy System (`Site`) its own Utility Service and Home. Both receive
-independent UUIDs. These records provide stable links only. They make no claim about
-the actual number of properties, meters or bills. Membership, tariff ownership, history,
-client IDs and equipment controls stay on their existing paths.
+independent UUIDs. These provisional links make no claim about the actual number
+of properties, meters or bills. Client IDs and equipment controls stay system-specific.
 
 Legacy writers omit `utility_service_id`. A default allocates the service ID, then an
 after-insert trigger creates both parents for a successful insert. An upsert that
@@ -260,6 +259,26 @@ seed preserves the target database’s service ID.
 Before sharing either parent, replace this cleanup behavior, the reassignment guard
 and both one-to-one constraints. Verify permissions and metering independently before
 enabling grouping. Application rollback can leave these tables and triggers installed.
+
+## Utility Service billing
+
+The [billing migration](db-migrations/20261226112556_utility_service_billing.sql)
+attaches existing tariff versions, actual and reference periods, selections and utility
+metadata to each system’s provisional Utility Service. It preserves IDs and historical
+bill references. Legacy writers supply the system ID and triggers derive the local
+service. Billing day and confirmation changes still go through `Site` and update
+`UtilityService` in the same transaction. Sandbox seeds omit source service IDs.
+
+Leave `UTILITY_SERVICE_BILLING_READS` unset for deployment. On a migrated, scrubbed
+copy, compare the same closed billing cycles with the default reader and with
+`UTILITY_SERVICE_BILLING_READS=service`. Include a rate change and a manual override.
+Check cycle boundaries, tariff IDs, reference periods and totals before enabling
+service reads. Roll back by unsetting the variable and redeploying. Keep the schema
+and triggers in place.
+
+Readers derive the service from the authorized Energy System. Tesla rate sync still
+requires the caller’s mapping to that system. Sharing a service between systems
+requires replacing the single-system write path and agreeing on meter coverage first.
 
 ## Home authorization
 

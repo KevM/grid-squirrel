@@ -1,3 +1,4 @@
+import { billingOwnerSql } from './utility-service-billing';
 import type { PoolClient } from 'pg';
 import { pool, Tariff, TariffSchedule } from './db';
 import { ParsedTariff, tariffContentHash } from './importer/tariff-parser';
@@ -31,7 +32,7 @@ export class TariffRepo {
   // name-resolution map so historical EnergyData rows (which keep an older
   // version's tariff_id) still resolve to a tariff name.
   async getTariffsForSite(siteId: string): Promise<Tariff[]> {
-    const res = await pool.query('SELECT id, site_id, name, updated FROM "Tariff" WHERE site_id = $1', [siteId]);
+    const res = await pool.query(`SELECT id, site_id, name, updated FROM "Tariff" WHERE ${billingOwnerSql()}`, [siteId]);
     return res.rows;
   }
 
@@ -43,7 +44,7 @@ export class TariffRepo {
        FROM "TariffSchedule" ts
        JOIN "TariffSeason" s ON ts.season_id = s.id
        JOIN "Tariff" t ON s.tariff_id = t.id
-       WHERE t.site_id = $1`,
+       WHERE ${billingOwnerSql('t')}`,
       [siteId]
     );
     return res.rows.map(row => ({

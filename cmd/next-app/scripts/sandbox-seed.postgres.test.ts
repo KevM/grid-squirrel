@@ -80,7 +80,10 @@ describe.skipIf(!safeSocket)('sandbox seed', () => {
     it('copies only the sandbox sites, keeping the sandbox sign-in', async () => {
         await source.query(`ALTER TABLE "Site" ADD COLUMN utility_service_id text DEFAULT 'dev-service'`);
         await target.query(`ALTER TABLE "Site" ADD COLUMN utility_service_id text DEFAULT 'local-service'`);
+        await source.query(`ALTER TABLE "Tariff" ADD COLUMN utility_service_id text DEFAULT 'dev-service'`);
+        await target.query(`ALTER TABLE "Tariff" ADD COLUMN utility_service_id text DEFAULT 'local-service'`);
         await run();
+        expect(await rows('SELECT utility_service_id FROM "Tariff"')).toEqual([{ utility_service_id: 'local-service' }]);
 
         expect(await rows('SELECT utility_service_id FROM "Site"')).toEqual([{ utility_service_id: 'local-service' }]);
         expect(await rows('SELECT id, user_id, created_by_user_id, name, timezone, live_status_cache FROM "Site"')).toEqual(

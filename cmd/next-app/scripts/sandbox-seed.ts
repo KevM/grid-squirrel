@@ -157,7 +157,8 @@ async function write(source: PoolClient, target: PoolClient, options: SeedOption
 
     const plan: Array<{ table: string; where: string; columns: string[] }> = [];
     for (const entry of COPIED) {
-        const columns = await sharedColumns(source, target, entry.table);
+        // Billing triggers resolve the sandbox system's own service on insert.
+        const columns = (await sharedColumns(source, target, entry.table)).filter(column => column !== 'utility_service_id');
         if (columns.length) plan.push({ ...entry, columns });
     }
     // Children first, so each filter can still reach its parents.

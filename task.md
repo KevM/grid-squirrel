@@ -69,9 +69,10 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
 - [ ] **PR 6 rollout.** Verify older clients, live invite acceptance, removal, and
   reconnect on web and iOS before enabling unmapped membership or invite-first connection.
   Continue with steps 1a–2 for invitations, notices, management and enforcement.
-- [ ] **PR 7 — move billing to Utility Services.** Preserve tariff versions and billing
-  references. Compare historical bills before switching reads. Keep Tesla rate sync
-  targeted to an authorized Energy System.
+- [x] **PR 7 — move billing to Utility Services.** Preserve tariff versions and billing
+  references. Keep Tesla rate sync targeted to an authorized Energy System.
+- [ ] **PR 7 rollout.** [Compare closed bills on a scrubbed copy](cmd/next-app/README.md#utility-service-billing)
+  across rate changes and manual overrides before enabling service reads.
 - [ ] **Later — enable explicit grouping.** First resolve membership scope, conflicting
   timelines and meter coverage. Test two systems on one bill and two independent bills
   in one Home. Keep grouping and reading expiry independently disabled pending review.

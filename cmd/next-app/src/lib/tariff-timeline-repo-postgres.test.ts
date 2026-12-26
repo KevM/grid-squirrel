@@ -1,3 +1,6 @@
+import { priceBillUsage } from './bill-pricing';
+import { readMobileBillConfiguration } from './mobile-bill-revision';
+import { SiteRepo } from './site-repo';
 import { effectiveTariffIdSql } from './effective-tariff-sql';
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { Pool } from 'pg';
@@ -47,6 +50,71 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     if (local.database) await local.database.end();
   });
 
+  it('keeps versions, historical costs and cycle confirmation across service reads and rollback', async () => {
+    const db = local.database = await createTariffTestDatabase('utility_service_billing', false);
+    vi.stubEnv('UTILITY_SERVICE_BILLING_READS', 'legacy');
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    onTestFinished(async () => { await db.end(); });
+    await db.query(`UPDATE "Site" SET billing_start_day=17, billing_start_day_confirmed_at='2025-12-01';
+      CREATE TABLE bill_line (tariff_id int REFERENCES "Tariff"(id), wh int);
+      INSERT INTO "Tariff" (site_id,name,version,is_current) VALUES ('s1','Plan',1,false),('s1','Plan',2,true);
+      INSERT INTO "TariffSeason" (tariff_id,name,from_month,from_day,to_month,to_day,buy_rate,sell_rate)
+        SELECT id,'Year',1,1,12,31,version*0.1,0.03 FROM "Tariff";
+      INSERT INTO "TariffEffectivePeriod" (site_id,tariff_id,effective_from,effective_to,source)
+        SELECT site_id,id,CASE version WHEN 1 THEN date '2025-01-01' ELSE date '2026-01-01' END,
+          CASE WHEN version=1 THEN date '2025-12-31' END,'tesla' FROM "Tariff";
+      INSERT INTO "TariffReferencePeriod" (site_id,tariff_id,effective_from)
+        SELECT site_id,id,'2025-01-01' FROM "Tariff" WHERE version=1;
+      INSERT INTO bill_line SELECT id,version*1000 FROM "Tariff"`);
+    const repo = new TariffTimelineRepo();
+    const bill = async () => {
+      const dates = ['2025-12-31','2026-01-01'];
+      const plans = await repo.resolveTariffsForDates(db, 's1', dates);
+      const lines = (await db.query('SELECT * FROM bill_line ORDER BY tariff_id')).rows;
+      const usage = dates.map((date, i) => {
+        const tariff = plans.get(date)![0];
+        expect(tariff.id).toBe(lines[i].tariff_id);
+        return { tariff, gridUsage: lines[i].wh, buyRate: tariff.seasons![0].buy_rate, cost: 0 };
+      });
+      priceBillUsage(usage);
+      return usage.map(row => row.cost);
+    };
+    const before = await bill();
+    expect(before).toEqual([0.1, 0.4]);
+    const timeline = await repo.getTimeline('s1', 'u1');
+    const legacyConfig = await readMobileBillConfiguration('s1');
+    const migration = await readFile('db-migrations/20261226112556_utility_service_billing.sql', 'utf8');
+    await db.query(migration);
+    await db.query(migration);
+    await db.query(`INSERT INTO "Site" (id, timezone, billing_start_day) VALUES ('s2','UTC',9)`);
+    expect((await db.query(`SELECT u.billing_start_day AS day, u.billing_start_day_confirmed_at IS NOT NULL AS confirmed
+      FROM "UtilityService" u JOIN "Site" s ON s.utility_service_id=u.id ORDER BY s.id`)).rows)
+      .toEqual([{ day: 17, confirmed: true }, { day: 9, confirmed: false }]);
+    vi.stubEnv('UTILITY_SERVICE_BILLING_READS', 'service');
+    expect(await bill()).toEqual(before);
+    expect(await readMobileBillConfiguration('s1')).toEqual(legacyConfig);
+    expect(await repo.getTimeline('s1', 'u1')).toEqual(timeline);
+    expect(await repo.resolveTariffsForDates(db, 's2', ['2026-01-01'])).toEqual(new Map([['2026-01-01', []]]));
+    await expect(db.query(`INSERT INTO "Tariff" (site_id,name,utility_service_id)
+      SELECT 's2','Wrong owner',utility_service_id FROM "Site" WHERE id='s1'`)).rejects.toMatchObject({ code: '23503' });
+    await db.query(`UPDATE "UtilityService" SET billing_start_day=21
+      WHERE id=(SELECT utility_service_id FROM "Site" WHERE id='s1')`);
+    expect(await readMobileBillConfiguration('s1')).toMatchObject({ billing_start_day: 21 });
+    vi.stubEnv('UTILITY_SERVICE_BILLING_READS', 'legacy');
+    expect(await readMobileBillConfiguration('s1')).toEqual(legacyConfig);
+    vi.stubEnv('UTILITY_SERVICE_BILLING_READS', 'service');
+    await new SiteRepo().updateSiteBillingDay('s1', 1);
+    expect(await readMobileBillConfiguration('s1')).toMatchObject({ billing_start_day: 1, tariff_ids: legacyConfig!.tariff_ids });
+    await expect(db.query(`INSERT INTO "TariffEffectivePeriod" (site_id,tariff_id,effective_from,source)
+      VALUES ('s2',1,'2026-01-01','manual')`)).rejects.toMatchObject({ code: '23503' });
+    await db.query(`INSERT INTO "Tariff" (site_id,name) VALUES ('s2','Other')`);
+    expect((await db.query(`SELECT t.id FROM "Tariff" t JOIN "Site" s ON t.utility_service_id=s.utility_service_id
+      WHERE s.id='s2'`)).rowCount).toBe(1);
+    await db.query(`DELETE FROM "Site" WHERE id='s2'`);
+    vi.stubEnv('UTILITY_SERVICE_BILLING_READS', 'legacy');
+    expect(await bill()).toEqual(before);
+  });
+
   it('splits existing tesla span, protects active manual plan from tesla overwrite, and preserves immutable rows on delete', async () => {
     local.database = await createTariffTestDatabase('tariff_timeline_repo_test');
 
@@ -86,6 +154,9 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
     expect(active?.updatedBy).toEqual({ email: 'member@example.com', isCurrentUser: false });
     expect(timeline.teslaSync.differsFromActiveManual).toBe(true);
 
+    vi.stubEnv('UTILITY_SERVICE_BILLING_READS', 'service');
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    expect(await repo.getTimeline('s1', 'u1')).toEqual(timeline);
     const manualPeriodId = active!.periodId;
     await repo.deleteManualPeriod('s1', manualPeriodId, 'u1');
     const afterDelete = await repo.getTimeline('s1', 'u1');

@@ -1,3 +1,4 @@
+import { billingColumnSql } from './utility-service-billing';
 import { createHash } from 'node:crypto';
 import { pool } from './db';
 import { addDaysInSiteTimezone, formatSiteDate, getSiteMidnight, parseSiteLocalDateToMidnight } from './date-utils';
@@ -278,7 +279,7 @@ async function evaluateSolarHealthIncremental(params: {
 async function readInputs(siteId: string, now: Date) {
     const [{ rows }, layout, timeline] = await Promise.all([
         pool.query<{ billing_start_day: number | null; first: Date | null; last: Date | null; revision: string; days: number; backfill_outcome: string | null }>(`
-            SELECT s.billing_start_day, b.last_outcome AS backfill_outcome, min(a.day_start) FILTER (WHERE ${HAS_SAMPLES_SQL('a.')}) AS first,
+            SELECT ${billingColumnSql('billing_start_day', 's')}, b.last_outcome AS backfill_outcome, min(a.day_start) FILTER (WHERE ${HAS_SAMPLES_SQL('a.')}) AS first,
                 max(a.day_start) FILTER (WHERE ${HAS_SAMPLES_SQL('a.')}) AS last,
                 count(a.day_start)::int AS days,
                 md5(coalesce(string_agg(a.day_start::text || ':' || a.revision || ':' || a.status,

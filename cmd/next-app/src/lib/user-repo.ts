@@ -1,3 +1,4 @@
+import { billingColumnSql } from './utility-service-billing';
 import { mappedHomeGuard, readableMembersSql } from './home-membership-access';
 import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { memberLabel, type MemberIdentity } from './member-identity';
@@ -301,9 +302,9 @@ export class UserRepo {
         // Fetch all sites (optimization: fetch all and map in memory instead of N+1 queries)
         // We also strip tokens from Site results here
         const siteRes = await pool.query(siteMembershipEnabled()
-            ? `SELECT s.id, m.user_id, s.name, s.utility, s.updated, s.installed, s.timezone, s.billing_start_day, s.timezone_display_mode
+            ? `SELECT s.id, m.user_id, s.name, s.utility, s.updated, s.installed, s.timezone, ${billingColumnSql('billing_start_day', 's')}, s.timezone_display_mode
                FROM "Site" s JOIN "SiteMember" m ON m.site_id = s.id`
-            : 'SELECT id, user_id, name, utility, updated, installed, timezone, billing_start_day, timezone_display_mode FROM "Site"');
+            : `SELECT id, user_id, name, utility, updated, installed, timezone, ${billingColumnSql('billing_start_day')}, timezone_display_mode FROM "Site"`);
         const sites = siteRes.rows as Site[];
 
         // Map sites to users
