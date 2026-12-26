@@ -896,10 +896,24 @@ sign-in handoffs keep refusing zero sites.
 
 **Connect, fold, refuse.** A signed-in active web account H that completes the Tesla callback
 (`tesla-callback/route.ts`, `provider-connect.ts`, `account-fold.ts`) is "connecting". H is **empty** when it
-has no Tesla subject or refresh token, is not an admin, and owns or created no rows in `SiteMember`, `Site.user_id`,
+has no Tesla subject or refresh token, is not an admin, and owns or created no rows in `HomeMembership.account_id`,
+`HomeMembershipRemoval.account_id`, `SiteMember`, `Site.user_id`,
 `OAuthGrant` (integration tokens included), `TrmnlInstallation.installed_by_user_id`,
 `SiteCalendarSubscription.created_by_user_id` or `BatteryHoldActivity` (`getConnectAccountSummary`).
-`handleTeslaCallback` gets `createAccount: H.isEmpty`, then resolves the login to account L:
+These checks apply even when invite-first connection is disabled. The locked fold checks again
+after waiting for concurrent membership writes.
+
+**Invite-first connection (off by default).** With `HOME_MEMBER_TESLA_CONNECT=on` and
+`SITE_MEMBERSHIP_ENABLED=true`, a signed-in web or iOS connect can bind a previously unclaimed,
+trusted Tesla subject directly to a verified account with an active explicit membership and a
+recorded confirming account. This requires an account with no prior Tesla identity or credentials.
+The callback rechecks the account, membership, session version and session revocation under lock.
+A competing claim aborts the write. The account ID, confirmed address, passkeys and memberships
+stay in place. Product import still uses the existing shared-site reconciliation path.
+Keep this disabled until the membership readers and invitation rollout are ready. Turning the
+switch off stops new attachments and preserves existing subject bindings for ordinary reconnects.
+
+For all other cases, `handleTeslaCallback` gets `createAccount: H.isEmpty` and resolves the login to L:
 - L is H: connected (`same`). The session is continued at H's own session version (`issueWebSession`'s
   `continuingSessionVersion`), so a sign out everywhere during the Tesla exchange issues nothing and sends the
   person to `/account`; a revoked session is never upgraded. It also keeps the current cookie's `sid` and original

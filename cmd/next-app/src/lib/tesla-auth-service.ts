@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import jwksClient from 'jwks-rsa';
 import { TeslaTokenRepo } from './tesla-token-repo';
 import { SiteRepo } from './site-repo';
-import { UserRepo } from './user-repo';
+import { UserRepo, type MemberConnectSession } from './user-repo';
 import {
     TeslaClient,
     TeslaClientConfig,
@@ -385,6 +385,8 @@ export interface TeslaCallbackParams {
     teslaApp?: TeslaAppId;
     /** Defaults to true. When false, a login with no existing account returns `no-account` and writes nothing. */
     createAccount?: boolean;
+    /** Only for a verified connect session, never a plain Tesla sign-in. */
+    attachToMember?: MemberConnectSession;
     /** Optional gate called after resolving `userId` and before writing tokens or syncing sites. Return false to abort with `refused`. */
     beforePersist?: (resolved: { userId: string; accountExists: boolean }) => Promise<boolean>;
 }
@@ -829,7 +831,7 @@ export class TeslaAuthService {
         let archivePending = false;
         let roles: string[] = [];
 
-        const persistCredentials = (targetUserId: string) => userRepo.upsertOnTeslaAuth({
+        const credentials = (targetUserId: string) => ({
             userId: targetUserId,
             teslaEmail: userEmail ?? null,
             accessToken: authData.access_token,
@@ -872,7 +874,9 @@ export class TeslaAuthService {
         // existing row with this id (one the email lookup did not reach) is
         // never written on its authority; the upsert enforces the same rule.
         if (accountExists && !trustedSubject) return identityConflict(userId, userId, 'lookup');
-        if (!accountExists && params.createAccount === false) return { status: 'no-account' };
+        const attachment = !accountExists && params.createAccount === false && trustedSubject
+            && params.beforePersist && siteMembershipEnabled() ? params.attachToMember : undefined;
+        if (!accountExists && params.createAccount === false && !attachment) return { status: 'no-account' };
         if (!accountExists) {
             await fetchProducts();
             if (productsFetched && !products.some(product => Boolean(product.energy_site_id))) {
@@ -885,21 +889,28 @@ export class TeslaAuthService {
 
         // Check caller refusal rules before writing tokens or syncing sites so a
         // refused callback cannot reconnect a disconnected Tesla account.
-        if (params.beforePersist && !await params.beforePersist({ userId, accountExists })) {
+        if (attachment) userId = attachment.userId;
+        if (params.beforePersist && !await params.beforePersist({ userId, accountExists: accountExists || !!attachment })) {
             return { status: 'refused', userId };
         }
 
         // Persist before any product import: a Fleet failure must not discard a
         // rotated refresh token, and it must not be reported as a successful login.
         try {
-            let persisted: 'saved' | 'subject-conflict' | void;
+            let persisted: 'saved' | 'subject-conflict' | void = undefined;
             try {
-                persisted = await persistCredentials(userId);
+                if (attachment) {
+                    if (!await userRepo.attachFirstTeslaLogin(credentials(userId), attachment)) return { status: 'no-account' };
+                } else {
+                    persisted = await userRepo.upsertOnTeslaAuth(credentials(userId));
+                }
             } catch (err) {
                 // idx_user_tesla_email_lower or idx_user_tesla_subject rejected the
                 // insert: a concurrent login created or bound a row after our
                 // lookup. Reconcile again under the same rules and retry once.
                 if (!isUniqueViolation(err)) throw err;
+                // A concurrent owner won. Never redirect the invited member's credentials to that account.
+                if (attachment) return identityConflict(trustedSubject ?? userId, userId, 'bind');
                 const reconciled = await reconcileAccount(trustedSubject ?? userEmail ?? userId, 'unique-retry');
                 if ('conflict' in reconciled) return reconciled.conflict;
                 if (reconciled.userId === userId) throw err;
@@ -910,7 +921,7 @@ export class TeslaAuthService {
                 if (params.beforePersist && !await params.beforePersist({ userId, accountExists: true })) {
                     return { status: 'refused', userId };
                 }
-                persisted = await persistCredentials(userId);
+                persisted = await userRepo.upsertOnTeslaAuth(credentials(userId));
             }
             // The row was bound to another subject (or to one this login
             // cannot prove) between the lookup and the write; nothing changed.

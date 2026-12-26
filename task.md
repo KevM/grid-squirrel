@@ -60,9 +60,13 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
 - [ ] **Membership rollout.** Review [access differences](cmd/next-app/README.md#home-membership-comparison),
   resolve Homes without an Admin and approve the verification window. Keep legacy authorization
   until removal, revalidation, archive holds and rollback work across all readers.
-- [ ] **PR 6 — allow membership without Tesla.** Verify invite-first account linking,
-  older clients and all readers before relaxing mapping requirements. Retain compatible
-  rollback readers. Gate new joins independently of sign-in. Continue with steps 1a–2.
+- [x] **PR 6a — protect invite-first accounts.** Prevent folding accounts with Home
+  membership or removal decisions. Allow a new trusted Tesla login to attach in place
+  behind a disabled switch. Cover the web callback, iOS ticket and concurrent acceptance.
+- [ ] **PR 6b — allow membership without Tesla.** Verify older clients and all readers
+  before relaxing mapping requirements. Retain compatible rollback readers. Gate new
+  joins independently of sign-in. Exercise real invite acceptance and reconnect on web
+  and iOS before enabling invite-first connection. Continue with steps 1a–2.
 - [ ] **PR 7 — move billing to Utility Services.** Preserve tariff versions and billing
   references. Compare historical bills before switching reads. Keep Tesla rate sync
   targeted to an authorized Energy System.

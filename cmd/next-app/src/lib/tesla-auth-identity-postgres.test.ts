@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 
 const { query } = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock('./db', async importOriginal => ({ ...await importOriginal<typeof import('./db')>(), pool: { query } }));
+vi.mock('./db', async importOriginal => ({ ...await importOriginal<typeof import('./db')>(), pool: { query, connect: async () => ({ query, release: vi.fn() }) } }));
 const syncLogin = vi.hoisted(() => vi.fn());
 vi.mock('./site-membership-service', () => ({ SiteMembershipService: class { syncLogin = syncLogin; } }));
 
@@ -32,7 +32,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         getProducts: vi.fn(async () => [{ energy_site_id: 98765, resource_type: 'battery' }]),
     };
 
-    const login = (repo: UserRepo, sub: string) => new TeslaAuthService({
+    const login = (repo: UserRepo, sub: string, options: Partial<TeslaCallbackParams> = {}) => new TeslaAuthService({
         userRepo: repo,
         siteRepo: siteRepo as unknown as SiteRepo,
         teslaClientCreator: () => teslaClient as unknown as TeslaClient,
@@ -41,7 +41,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
             id_token: 'id', access_token: `access-${sub}`, refresh_token: `refresh-${sub}`, expires_in: 3600,
         }),
         verifyIdToken: async () => ({ nonce: 'nonce', sub, email: 'shared@example.com' }),
-    }).handleTeslaCallback(params);
+    }).handleTeslaCallback({ ...params, ...options });
 
     const storedRows = async () => (await pool.query(
         'SELECT id, tesla_email AS email, roles, session_version, access_token, refresh_token FROM "User" ORDER BY id',
@@ -71,13 +71,16 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         await pool.query(readFileSync('db-migrations/20261214081054_user_connection_client.sql', 'utf8'));
         await pool.query(readFileSync('db-migrations/20261216081054_user_tesla_disconnected_at.sql', 'utf8'));
         await pool.query('CREATE TEMP TABLE "SiteMember" (site_id text, user_id text, role text, PRIMARY KEY (site_id, user_id))');
+        await pool.query(`CREATE TEMP TABLE "HomeMembership" (home_id text, account_id text, basis text, suspended_at timestamptz, confirmed_by_account_id text);
+            CREATE TEMP TABLE "HomeMembershipRemoval" (home_id text, account_id text);
+            CREATE TEMP TABLE "RevokedWebSession" (id text, expires_at timestamptz)`);
         query.mockImplementation((sql: string, values?: unknown[]) => pool.query(sql, values));
     });
     afterAll(async () => { await pool?.end(); });
     beforeEach(async () => {
         vi.clearAllMocks();
         await pool.query('TRUNCATE "User"');
-        await pool.query('TRUNCATE "SiteMember"');
+        await pool.query('TRUNCATE "SiteMember", "HomeMembership", "HomeMembershipRemoval", "RevokedWebSession"');
         await pool.query(
             `INSERT INTO "User" (id, tesla_subject, tesla_email, roles, access_token, refresh_token, refresh_token_fp)
              VALUES ('admin-sub', 'admin-sub', 'shared@example.com', ARRAY['admin'], $1, $2, $3)`,
@@ -100,6 +103,72 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         expect(importer.ensureSite).not.toHaveBeenCalled();
         expect(syncLogin).not.toHaveBeenCalled();
     };
+
+    describe('invite-first connect', () => {
+        const connect = () => login(new UserRepo(), 'fresh', {
+            createAccount: false,
+            attachToMember: { userId: 'invitee', sessionVersion: 0, sessionId: 'sid', originalIat: Math.floor(Date.now() / 1000) },
+            beforePersist: async target => target.userId === 'invitee' && target.accountExists,
+        });
+        beforeEach(async () => {
+            vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+            syncLogin.mockResolvedValue(['98765']);
+            teslaClient.getUserInfo.mockResolvedValue({ email: 'new@example.com' });
+            await pool.query(`INSERT INTO "User" (id,email,email_verified_at) VALUES ('invitee','verified@example.com',now());
+                INSERT INTO "HomeMembership" VALUES ('home','invitee','explicit',NULL,'admin-sub')`);
+        });
+        afterEach(() => {
+            vi.unstubAllEnvs();
+            teslaClient.getUserInfo.mockResolvedValue({ email: 'Shared@Example.com' });
+        });
+        it('never redirects credentials to a concurrent owner after the initial lookup', async () => {
+            await pool.query(`UPDATE "User" SET tesla_subject='fresh' WHERE id='admin-sub'`);
+            const repo = new UserRepo();
+            vi.spyOn(repo, 'getByTeslaSubject').mockResolvedValueOnce(null);
+            const before = await storedRows();
+            expect(await login(repo, 'fresh', {
+                createAccount: false, beforePersist: async () => true,
+                attachToMember: { userId: 'invitee', sessionVersion: 0, sessionId: 'sid', originalIat: Math.floor(Date.now() / 1000) },
+            })).toEqual({ status: 'identity-conflict' });
+            expect(await storedRows()).toEqual(before);
+            expect(syncLogin).not.toHaveBeenCalled();
+        });
+        it('preserves the refusal when another account owns the subject', async () => {
+            await pool.query(`UPDATE "User" SET tesla_subject='fresh' WHERE id='admin-sub'`);
+            const before = await storedRows();
+            expect(await connect()).toEqual({ status: 'refused', userId: 'admin-sub' });
+            expect(await storedRows()).toEqual(before);
+            expect(syncLogin).not.toHaveBeenCalled();
+        });
+        it('keeps the legacy single-owner importer out of invite-first connects', async () => {
+            vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'false');
+            expect(await connect()).toEqual({ status: 'no-account' });
+            expect(siteRepo.assignSiteToUser).not.toHaveBeenCalled();
+        });
+        it('binds a new subject in place and preserves confirmed email and membership', async () => {
+            expect(await connect()).toMatchObject({ status: 'success', userId: 'invitee' });
+            expect((await pool.query(`SELECT id,email,tesla_subject FROM "User" WHERE id <> 'admin-sub'`)).rows)
+                .toEqual([{ id: 'invitee', email: 'verified@example.com', tesla_subject: 'fresh' }]);
+            expect((await pool.query('SELECT account_id FROM "HomeMembership"')).rows).toEqual([{ account_id: 'invitee' }]);
+            expect(syncLogin.mock.calls[0][0]).toBe('invitee');
+        });
+        it.each([
+            'UPDATE "User" SET session_version=1',
+            'UPDATE "User" SET is_active=false',
+            'UPDATE "User" SET email_verified_at=NULL',
+            `UPDATE "User" SET tesla_subject='previous' WHERE id='invitee'`,
+            `UPDATE "HomeMembership" SET basis='tesla'`,
+            'UPDATE "HomeMembership" SET suspended_at=now()',
+            `INSERT INTO "HomeMembershipRemoval" VALUES ('home','invitee')`,
+            `INSERT INTO "RevokedWebSession" VALUES (encode(sha256('sid'::bytea),'hex'),now()+interval '1 hour')`,
+        ])('refuses without side effects after %s', async change => {
+            await pool.query(change);
+            const before = await storedRows();
+            expect(await connect()).toEqual({ status: 'no-account' });
+            expect(await storedRows()).toEqual(before);
+            expect(syncLogin).not.toHaveBeenCalled();
+        });
+    });
 
     it('rejects another subject found by the ordinary email lookup', async () => {
         expect(await login(new UserRepo(), 'other-sub')).toEqual({ status: 'identity-conflict' });

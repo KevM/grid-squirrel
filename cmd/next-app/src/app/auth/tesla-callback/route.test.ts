@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     getCookie: vi.fn(),
     getAuthState: vi.fn(async () => ({ isActive: true, sessionVersion: 0, roles: ['user'] })),
     getSitesForUser: vi.fn(async () => [{ id: 'site-1' }]),
+    getContinuingSession: vi.fn(),
     getCurrentSession: vi.fn(async () => null as { id: string; sessionVersion: number } | null),
     getConnectAccountSummary: vi.fn(),
     foldEmptyAccount: vi.fn(),
@@ -55,7 +56,7 @@ vi.mock('@/lib/web-session', async (importOriginal) => {
 
 vi.mock('@/lib/auth-checks', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/lib/auth-checks')>();
-    return { ...actual, getCurrentSession: mocks.getCurrentSession };
+    return { ...actual, getCurrentSession: mocks.getCurrentSession, getContinuingSession: mocks.getContinuingSession };
 });
 vi.mock('@/lib/accounts/account-fold', () => ({
     getConnectAccountSummary: mocks.getConnectAccountSummary,
@@ -614,6 +615,17 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
         mocks.getCookie.mockReset();
     });
 
+    it.each(['on', 'off'])('only offers the continuing web session for invite-first connect when enabled (%s)', async flag => {
+        signedInAs('member', { isEmpty: false, confirmedEmail: 'member@example.com' });
+        vi.stubEnv('HOME_MEMBER_TESLA_CONNECT', flag);
+        const session = { userId: 'member', sessionVersion: 4, sessionId: 'web', originalIat: 123 };
+        mocks.getContinuingSession.mockResolvedValue(session);
+        mocks.handleTeslaCallback.mockResolvedValue(success('member'));
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
+        expect(mocks.handleTeslaCallback.mock.calls[0][0].attachToMember).toEqual(flag === 'on' ? session : undefined);
+        expect(mocks.foldEmptyAccount).not.toHaveBeenCalled();
+    });
+
     it('switch on, signed in empty, new Tesla login: folds into the new account and issues a session for it', async () => {
         signedInAs('empty-h');
         mocks.getConnectAccountSummary.mockImplementation(async (id: string) => summary(id));
@@ -1158,6 +1170,18 @@ describe('GET /auth/tesla-callback connecting from the signed-in app', () => {
     afterEach(() => {
         vi.unstubAllEnvs();
         mocks.getCookie.mockReset();
+    });
+
+    it('uses the claimed iOS ticket for invite-first connect and continues its account', async () => {
+        vi.stubEnv('HOME_MEMBER_TESLA_CONNECT', 'on');
+        withMobileAttempt('member');
+        accountIs('member', { isEmpty: false, confirmedEmail: 'member@example.com' });
+        mocks.handleTeslaCallback.mockResolvedValue(success('member'));
+        await GET(request());
+        expect(mocks.handleTeslaCallback.mock.calls[0][0].attachToMember)
+            .toEqual({ userId: 'member', sessionVersion: 4, sessionId: 'sid', originalIat: 123 });
+        expect(mocks.foldEmptyAccount).not.toHaveBeenCalled();
+        expect(mocks.createMobileLoginHandoff).toHaveBeenCalledWith(expect.objectContaining({ userId: 'member' }));
     });
 
     it("connects the ticket's account and hands off its session", async () => {

@@ -3,7 +3,7 @@ import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { foldEmptyAccount, getConnectAccountSummary, type FoldRefusal } from '@/lib/accounts/account-fold';
 import { clearConnectNotice, setConnectNotice, type ConnectRefusalNotice } from '@/lib/accounts/connect-notice-cookie';
 import { decideProviderConnect } from '@/lib/accounts/provider-connect';
-import { getCurrentSession } from '@/lib/auth-checks';
+import { getContinuingSession, getCurrentSession } from '@/lib/auth-checks';
 import { isSessionLive, type SessionIdentity } from '@/lib/session-revocation-repo';
 import { claimMobileConnectTicket, type TicketSession } from '@/lib/accounts/mobile-connect-ticket-repo';
 import { UserRepo } from '@/lib/user-repo';
@@ -246,6 +246,9 @@ async function handleGET(request: NextRequest) {
         return true;
     };
 
+    const memberSession = connectingFrom?.confirmedEmail && !connectingFrom.isEmpty
+        && process.env.HOME_MEMBER_TESLA_CONNECT === 'on'
+        ? mobileConnect ?? await getContinuingSession() : null;
     const authService = new TeslaAuthService();
     let result: Awaited<ReturnType<TeslaAuthService['handleTeslaCallback']>>;
     try {
@@ -257,6 +260,12 @@ async function handleGET(request: NextRequest) {
             callbackUrl,
             teslaApp,
             beforePersist,
+            ...(memberSession && memberSession.userId === connectingFrom?.id
+                && memberSession.sessionVersion === connectingFrom.sessionVersion
+                ? { attachToMember: {
+                    userId: memberSession.userId, sessionVersion: memberSession.sessionVersion,
+                    sessionId: memberSession.sessionId, originalIat: memberSession.originalIat,
+                } } : {}),
             // A connect creates an account only for an empty signed-in one; deleting never creates one.
             ...(connectingFrom ? { createAccount: connectingFrom.isEmpty } : deletingSignedOut ? { createAccount: false } : {}),
         });

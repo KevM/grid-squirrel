@@ -14,6 +14,33 @@ import { latestStoredSampleSql } from './latest-stored-sample-sql';
 import { normalizeFleetBaseUrl } from './tesla-region';
 import { decryptToken, encryptToken, tokenFingerprint } from './token-crypto';
 
+import type { PoolClient } from 'pg';
+import { beginTransaction, tryRollback } from './pg-transaction';
+import { isSessionLive, type SessionIdentity } from './session-revocation-repo';
+
+export interface MemberConnectSession extends SessionIdentity {
+    userId: string;
+    sessionVersion: number;
+}
+
+interface TeslaCredentials {
+    userId: string;
+    /** The address Tesla supplied; stored as `tesla_email`, never as the confirmed `email`. */
+    teslaEmail: string | null;
+    accessToken: string;
+    refreshToken: string;
+    tokenExpiresAt: number;
+    /** The account's regional Fleet host; unknown keeps the stored one. */
+    fleetApiBaseUrl?: string | null;
+    /**
+     * The login's trusted Tesla subject (verified signature, or confirmed by
+     * Fleet user info), or null when it has none.
+     */
+    teslaSubject?: string | null;
+    /** The Tesla developer app this login went through; the row moves to it. */
+    connectionClient: TeslaAppId;
+}
+
 /** Decrypt the token columns of a `User` row in place of the stored envelope. */
 function decryptUserTokens<T extends { access_token?: string | null; refresh_token?: string | null }>(row: T, userId: string): T {
     if ('access_token' in row) row = { ...row, access_token: decryptToken(row.access_token, 'access_token', userId) };
@@ -400,29 +427,51 @@ export class UserRepo {
         );
     }
 
-    async upsertOnTeslaAuth(params: {
-        userId: string;
-        /** The address Tesla supplied; stored as `tesla_email`, never as the confirmed `email`. */
-        teslaEmail: string | null;
-        accessToken: string;
-        refreshToken: string;
-        tokenExpiresAt: number;
-        /** The account's regional Fleet host; unknown keeps the stored one. */
-        fleetApiBaseUrl?: string | null;
-        /**
-         * The login's trusted Tesla subject (verified signature, or confirmed by
-         * Fleet user info), or null when it has none.
-         */
-        teslaSubject?: string | null;
-        /** The Tesla developer app this login went through; the row moves to it. */
-        connectionClient: TeslaAppId;
-    }): Promise<'saved' | 'subject-conflict'> {
+    /** A first login for an invited account must never create a replacement account.
+     * Lock it before the membership check so a concurrent fold or sign-out wins cleanly. */
+    async attachFirstTeslaLogin(params: TeslaCredentials, session: MemberConnectSession): Promise<boolean> {
+        if (!params.teslaSubject || params.userId !== session.userId) return false;
+        const client = await pool.connect();
+        let discard = false;
+        try {
+            await beginTransaction(client);
+            const account = await client.query(`SELECT id FROM "User"
+                WHERE id=$1 AND session_version=$2 AND is_active IS TRUE
+                  AND email_verified_at IS NOT NULL AND email IS NOT NULL
+                  AND tesla_subject IS NULL AND tesla_email IS NULL AND tesla_disconnected_at IS NULL
+                  AND NULLIF(refresh_token,'') IS NULL AND NULLIF(access_token,'') IS NULL
+                FOR UPDATE`, [params.userId, session.sessionVersion]);
+            const invited = account.rowCount && await client.query(`SELECT 1 FROM "HomeMembership" h
+                WHERE h.account_id=$1 AND h.basis='explicit' AND h.confirmed_by_account_id IS NOT NULL
+                  AND h.suspended_at IS NULL AND NOT EXISTS (
+                      SELECT FROM "HomeMembershipRemoval" r WHERE r.home_id=h.home_id AND r.account_id=h.account_id
+                  ) LIMIT 1 FOR UPDATE OF h`, [params.userId]);
+            if (!invited || !invited.rowCount || !await isSessionLive(session, client)
+                || await this.saveTeslaCredentials(params, client) !== 'saved') {
+                await client.query('ROLLBACK');
+                return false;
+            }
+            await client.query('COMMIT');
+            return true;
+        } catch (error) {
+            discard = !(await tryRollback(client));
+            throw error;
+        } finally {
+            client.release(discard);
+        }
+    }
+
+    async upsertOnTeslaAuth(params: TeslaCredentials) {
+        return this.saveTeslaCredentials(params, pool);
+    }
+
+    private async saveTeslaCredentials(params: TeslaCredentials, db: Pick<PoolClient, 'query'>): Promise<'saved' | 'subject-conflict'> {
         // The subject binding is checked and written in this one statement: an
         // unbound row takes the login's subject, a bound row accepts only that
         // subject, and a login without a trusted subject can only insert a new
         // row, never update an existing one (bound or not). A refused update
         // returns no row and changes nothing.
-        const saved = await pool.query<{ tesla_credential_generation: number; is_active: boolean }>(`
+        const saved = await db.query<{ tesla_credential_generation: number; is_active: boolean }>(`
             INSERT INTO "User" (id, tesla_email, access_token, refresh_token, token_expires_at, auth_status, is_active, fleet_api_base_url, refresh_token_fp, tesla_subject, connection_client)
             VALUES ($1, $2, $3, $4, $5, 'active', true, $6, $7, $8, $9)
             ON CONFLICT (id) DO UPDATE SET
