@@ -54,9 +54,12 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
 - [ ] **PR 4 rollout.** Verify the [monitor](docs/operations/observability.md#system-connection-reads)
   and [shadow comparisons](cmd/next-app/README.md#collection-read-rollout) before switching production.
   Keep legacy reads until the observation window has no unexplained discrepancies.
-- [ ] **PR 5 — establish Home Membership.** Resolve legacy Admin evidence, preserve
-  suspension and removal protections and test revocation across every surface. Keep
-  command authorization specific to the system and caller.
+- [x] **PR 5 — establish Home Membership in shadow.** Backfill proven creators only,
+  preserve suspension and removal decisions and test revocation across calendars, ignored
+  places, TRMNL and OAuth. Keep commands specific to the system and caller.
+- [ ] **Membership rollout.** Review [access differences](cmd/next-app/README.md#home-membership-comparison),
+  resolve Homes without an Admin and approve the verification window. Keep legacy authorization
+  until removal, revalidation, archive holds and rollback work across all readers.
 - [ ] **PR 6 — allow membership without Tesla.** Verify invite-first account linking,
   older clients and all readers before relaxing mapping requirements. Retain compatible
   rollback readers. Gate new joins independently of sign-in. Continue with steps 1a–2.

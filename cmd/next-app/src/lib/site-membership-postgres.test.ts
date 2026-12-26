@@ -125,6 +125,22 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     expect(first).toEqual([{ id: 's1', service: expect.any(String), home: expect.any(String) }]);
     await local.database.query(parents);
     expect(await parentLinks()).toEqual(first);
+    const membership = await readFile('db-migrations/20261226104451_home_membership.sql', 'utf8');
+    await local.database.query(`INSERT INTO "User" (id,roles) VALUES ('operator','{admin}');
+      INSERT INTO "Site" (id,user_id,created_by_user_id) VALUES ('known','operator','u1'),('departed','operator','u1');
+      INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id)
+      VALUES ('known','u1','creator'),('known','operator','alternate'),('departed','operator','sole')`);
+    await local.database.query(membership);
+    await local.database.query(membership);
+    expect((await local.database.query(`SELECT site_id,account_id,role,basis FROM home_membership_comparison
+      WHERE site_id IN ('known','departed') ORDER BY site_id,account_id`)).rows).toEqual([
+      { site_id: 'departed', account_id: 'operator', role: 'member', basis: 'tesla' },
+      { site_id: 'known', account_id: 'operator', role: 'member', basis: 'tesla' },
+      { site_id: 'known', account_id: 'u1', role: 'admin', basis: 'explicit' },
+    ]);
+    await local.database.query(`DELETE FROM "Site" WHERE id IN ('known','departed')`);
+    expect((await local.database.query('SELECT role, basis FROM "HomeMembership"')).rows)
+      .toEqual([{ role: 'member', basis: 'tesla' }]);
     backfill = (await local.database.query(`SELECT s.tesla_hardware_id, s.tesla_connection_user_id,
       m.tesla_energy_site_id FROM "Site" s JOIN "SiteMember" m ON m.site_id=s.id WHERE s.id='s1'`)).rows[0];
   });
@@ -155,6 +171,65 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       FROM "Site" s FULL JOIN "UtilityService" u ON u.id=s.utility_service_id
       FULL JOIN "Home" h ON h.id=u.home_id ORDER BY s.id`)).rows;
   }
+
+  it('preserves the explicit creator across provider loss without granting command access', async () => {
+    await new SiteRepo().upsertSite({ id: 'third', createdByUserId: 'u1' });
+    await local.database.query(`INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id)
+      VALUES ('third','u1','1001'), ('third','u2','2002');
+      UPDATE "Site" SET tesla_connection_user_id='u2' WHERE id='third';
+      UPDATE "User" SET refresh_token=NULL WHERE id='u1'`);
+    expect((await local.database.query(`SELECT account_id, role, basis, candidate_access
+      FROM home_membership_comparison WHERE site_id='third' ORDER BY account_id`)).rows).toEqual([
+      { account_id: 'u1', role: 'admin', basis: 'explicit', candidate_access: true },
+      { account_id: 'u2', role: 'member', basis: 'tesla', candidate_access: true },
+    ]);
+    await local.database.query(`DELETE FROM "SiteMember" WHERE site_id='third' AND user_id='u1'`);
+    expect(await new UserRepo().getTokensForSiteMember('third', 'u1', true)).toBeNull();
+    expect(await new UserRepo().getTokensForSiteMember('third', 'u2', true)).toBeTruthy();
+    expect((await local.database.query(`SELECT legacy_access, candidate_access FROM home_membership_comparison
+      WHERE site_id='third' AND account_id='u1'`)).rows).toEqual([{ legacy_access: false, candidate_access: true }]);
+  });
+
+  it('requires new system evidence after disconnect but tolerates a temporary provider error', async () => {
+    const db = local.database;
+    const eligible = async () => (await db.query(`SELECT candidate_access FROM home_membership_comparison
+      WHERE site_id='s1' AND account_id='u1'`)).rows[0].candidate_access;
+    await db.query(`UPDATE "User" SET auth_status='error' WHERE id='u1'`);
+    expect(await eligible()).toBe(true);
+    await db.query(`UPDATE "User" SET auth_status='revoked', refresh_token=NULL WHERE id='u1'`);
+    expect(await eligible()).toBe(false);
+    await db.query(`UPDATE "User" SET auth_status='active', refresh_token='new' WHERE id='u1'`);
+    expect(await eligible()).toBe(false);
+    await db.query(`UPDATE "SiteMember" SET last_seen_in_tesla_at=now() WHERE site_id='s1'`);
+    expect(await eligible()).toBe(true);
+  });
+
+  it('compares conditional proof, archive suspension and Home removal independently', async () => {
+    const db = local.database;
+    const access = async () => (await db.query(`SELECT legacy_access, candidate_access
+      FROM home_membership_comparison WHERE site_id='s1'`)).rows[0];
+    expect(await access()).toEqual({ legacy_access: true, candidate_access: true });
+    await db.query(`UPDATE "SiteMember" SET last_seen_in_tesla_at=now()-interval '3 days' WHERE site_id='s1'`);
+    expect(await access()).toEqual({ legacy_access: true, candidate_access: false });
+    await db.query(`UPDATE "SiteMember" SET last_seen_in_tesla_at=now(), access_suspended_at=now() WHERE site_id='s1'`);
+    expect(await access()).toEqual({ legacy_access: false, candidate_access: false });
+    await db.query(`UPDATE "SiteMember" SET access_suspended_at=NULL WHERE site_id='s1'`);
+    expect(await access()).toEqual({ legacy_access: true, candidate_access: true });
+    await db.query(`UPDATE "HomeMembership" SET suspended_at=now() WHERE account_id='u1';
+      UPDATE "SiteMember" SET last_seen_in_tesla_at=now() WHERE site_id='s1'`);
+    expect(await access()).toEqual({ legacy_access: true, candidate_access: false });
+    await db.query(`UPDATE "Site" SET tesla_connection_user_id=NULL WHERE id='s1';
+      DELETE FROM "SiteMember" WHERE site_id='s1';
+      INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id) VALUES ('s1','u1','replacement')`);
+    expect(await access()).toEqual({ legacy_access: true, candidate_access: false });
+    await db.query(`INSERT INTO "HomeMembershipRemoval" (home_id,account_id,removed_by_account_id)
+      SELECT home_id,account_id,'u2' FROM "HomeMembership" WHERE account_id='u1';
+      UPDATE "Site" SET tesla_connection_user_id=NULL WHERE id='s1';
+      DELETE FROM "SiteMember" WHERE site_id='s1';
+      INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id) VALUES ('s1','u1','new-resource')`);
+    expect(await access()).toEqual({ legacy_access: true, candidate_access: false });
+    expect((await db.query(`SELECT * FROM "HomeMembership" WHERE account_id='u1'`)).rows).toEqual([]);
+  });
 
   it('keeps provisional parents separate across concurrent legacy imports and retries', async () => {
     const sites = new SiteRepo();

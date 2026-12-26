@@ -120,6 +120,39 @@ BEGIN
   END IF;
 END $$;
 SQL
+# Exercise real membership FKs and grant triggers, leaving the scrub fixture intact.
+stage=home-departure
+query <<'SQL'
+BEGIN;
+INSERT INTO "SiteCalendarSubscription" (id, site_id, created_by_user_id, label, encrypted_url, url_host)
+VALUES ('cal', 'retired-site', 'retired-member', 'Fixture', 'fixture', 'example.test');
+INSERT INTO "SiteIgnoredLocation" (site_id, created_by_user_id, normalized_location_hash, label)
+VALUES ('retired-site', 'retired-member', 'fixture', 'Fixture');
+INSERT INTO "TrmnlInstallation" (site_id, installed_by_user_id) VALUES ('retired-site','retired-member');
+WITH grant_row AS (
+  INSERT INTO "OAuthGrant" (id, user_id, client_id, client_name, resource, scopes, max_expires_at, session_version)
+  VALUES (gen_random_uuid(), 'retired-member', 'app', 'App', 'fixture', ARRAY['read'], now()+interval '1 day', 1)
+  RETURNING id
+) INSERT INTO "OAuthGrantSite" (grant_id, site_id) SELECT id, 'retired-site' FROM grant_row;
+CREATE TEMP VIEW member_assets AS
+  SELECT site_id FROM "SiteCalendarSubscription" UNION ALL SELECT site_id FROM "SiteIgnoredLocation"
+  UNION ALL SELECT site_id FROM "TrmnlInstallation" UNION ALL SELECT site_id FROM "OAuthGrantSite";
+UPDATE "SiteMember" SET access_suspended_at=now() WHERE site_id='retired-site';
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM member_assets WHERE site_id='retired-site') <> 4
+     OR NOT EXISTS (SELECT FROM home_membership_comparison WHERE site_id='retired-site'
+                    AND role='member' AND NOT legacy_access AND NOT candidate_access) THEN
+    RAISE EXCEPTION 'Suspension must block access while preserving member assets';
+  END IF;
+  DELETE FROM "SiteMember" WHERE site_id='retired-site';
+  IF EXISTS (SELECT FROM member_assets WHERE site_id='retired-site')
+     OR EXISTS (SELECT FROM home_membership_comparison WHERE site_id='retired-site') THEN
+    RAISE EXCEPTION 'Departure left assets or conditional membership behind';
+  END IF;
+END $$;
+ROLLBACK;
+SQL
 # The scrub must fail closed if a restore skipped the membership trigger.
 stage=stale-mirror
 if psql -Xqw -h "$work" -U postgres -d postgres -v ON_ERROR_STOP=1 --single-transaction \

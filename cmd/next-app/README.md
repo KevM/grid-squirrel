@@ -109,6 +109,43 @@ evidence only and grants no permissions. Connection failover, refreshes and rejo
 A null value means the creator is unknown or the account was deleted. Never infer the creator from
 `user_id`, `tesla_connection_user_id` or the oldest remaining membership.
 
+### Home Membership comparison
+
+`HomeMembership` is a shadow model. Existing access checks, archive holds, system
+selection and caller-specific commands remain authoritative. No invitations, removal
+endpoint or historical notifications ship with this migration. Older builds can keep
+writing `SiteMember`. Leave the additive schema in place on rollback.
+
+A new Home records its creator as an explicit Admin. The initial backfill requires
+both recorded creator evidence and current membership. Leave other Homes without an
+Admin until verified recovery. Later Tesla discovery only supplies conditional Members.
+An explicit membership can outlive a mapping. A Home suspension survives rediscovery.
+A `HomeMembershipRemoval` prevents the shadow membership from returning even after a
+resource change. It does **not** revoke legacy access. Before accepting removal requests,
+revoke legacy access and connection selection in the same transaction, authorize the
+acting Admin and preserve pending Battery Saver restoration.
+
+The comparison uses a provisional 48-hour lifetime for Tesla evidence to allow one
+missed daily check. A revoked grant invalidates previous evidence even on token replacement.
+A transient error alone does not. Revisit this window before enforcement. The view compares
+membership only, excluding global archive pauses, session checks and equipment permissions.
+Scrubbing removes credentials, so a copy cannot measure live grant eligibility.
+
+For a read-only aggregate on an approved database, count disagreements in both directions
+and Homes without an Admin. Resolve these before enabling new joins or changing readers.
+
+```sql
+SELECT legacy_access, candidate_access, count(*) AS system_accounts
+FROM home_membership_comparison GROUP BY 1, 2 ORDER BY 1, 2;
+
+SELECT count(*) AS homes_without_active_admin FROM "Home" h
+WHERE NOT EXISTS (SELECT FROM home_membership_comparison c
+                  WHERE c.home_id=h.id AND c.role='admin' AND c.candidate_access);
+```
+
+Run `bash scripts/test-site-membership.sh` for backfill and lifecycle tests and
+`bash scripts/test-dev-migrations.sh` for calendar, ignored place, TRMNL and OAuth revocation.
+
 ### Inventory before changing Home ownership
 
 Use [the read-only report](scripts/home-dev-ownership-inventory.sql) only on an
