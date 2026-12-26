@@ -246,9 +246,10 @@ async function handleGET(request: NextRequest) {
         return true;
     };
 
-    const memberSession = connectingFrom?.confirmedEmail && !connectingFrom.isEmpty
+    const eligibleMember = connectingFrom?.confirmedEmail && !connectingFrom.isEmpty
         && process.env.HOME_MEMBER_TESLA_CONNECT === 'on'
-        ? mobileConnect ?? await getContinuingSession() : null;
+        && await new UserRepo().canAttachFirstTeslaLogin(connectingFrom.id);
+    const memberSession = eligibleMember ? mobileConnect ?? await getContinuingSession() : null;
     const authService = new TeslaAuthService();
     let result: Awaited<ReturnType<TeslaAuthService['handleTeslaCallback']>>;
     try {
@@ -321,6 +322,13 @@ async function handleGET(request: NextRequest) {
         cookieStore.delete('site_auth');
         return mobileFailure('account_conflict')
             ?? NextResponse.json({ error: 'This Tesla account cannot sign in to the existing Grid Squirrel account for its email' }, { status: 409 });
+    }
+    if (result.status === 'stale-session' && connectingFrom) {
+        return connectSessionEnded();
+    }
+    if (result.status === 'stale-session') {
+        clearAttempt();
+        return mobileFailure('connect_unavailable') ?? NextResponse.json({ error: 'Could not finish Tesla sign-in' }, { status: 401 });
     }
     if (result.status === 'no-account' && connectingFrom) {
         return refuseConnect({ reason: 'signed_in_account_not_empty' });
