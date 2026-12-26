@@ -193,6 +193,16 @@ describe('TeslaAuthService', () => {
             const refreshed = await service.handleTeslaCallback({ code: 'code', state: 'state', savedState: 'state',
                 savedNonce: 'nonce', callbackUrl: 'http://localhost/callback' });
             expect(refreshed).toMatchObject({ status: 'success', siteIds: ['invited'] });
+            // A removed or suspended member may still have a working Tesla mapping.
+            mockSiteRepo.getSiteSummariesForUser.mockResolvedValue([]);
+            const reconnect = () => service.handleTeslaCallback({ code: 'code', state: 'state', savedState: 'state',
+                savedNonce: 'nonce', callbackUrl: 'http://localhost/callback' });
+            for (const mode of ['home', 'compat']) {
+                vi.stubEnv('HOME_MEMBERSHIP_READS', mode);
+                await expect(reconnect()).resolves.toMatchObject({ status: 'success', siteIds: [] });
+                mockSharedSyncLogin.mockResolvedValueOnce([]);
+                await expect(reconnect()).resolves.toMatchObject({ status: 'fleet-api-failed', reason: 'sites' });
+            }
             expect(mockSiteRepo.assignSiteToUser).not.toHaveBeenCalled();
             expect(mockSiteRepo.removeSitesMissingFromTesla).not.toHaveBeenCalled();
         } finally {

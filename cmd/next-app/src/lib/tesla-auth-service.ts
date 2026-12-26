@@ -834,6 +834,7 @@ export class TeslaAuthService {
         const siteIds: string[] = [];
         let archivePending = false;
         let joinBlocked = false;
+        let resolvedBeforeFiltering = false;
         let roles: string[] = [];
 
         const credentials = (targetUserId: string) => ({
@@ -1002,6 +1003,8 @@ export class TeslaAuthService {
                 if (homeReadMode()) {
                     // Tesla discovery can omit explicit members' systems or include
                     // revoked mappings. Both web and mobile get the current readable set.
+                    // A successful reconciliation can leave zero visible systems after revocation.
+                    resolvedBeforeFiltering = siteIds.length > 0;
                     const readable = await siteRepo.getSiteSummariesForUser(userId);
                     siteIds.splice(0, siteIds.length, ...readable.map(site => site.id));
                 }
@@ -1055,7 +1058,8 @@ export class TeslaAuthService {
             importableCount: importableProducts.length, resolvedCount: siteIds.length,
             membershipEnabled: siteMembershipEnabled(),
         };
-        if (!archivePending && !joinBlocked && importableProducts.length > 0 && siteIds.length === 0 && !roles.includes('admin')) {
+        if (!archivePending && !joinBlocked && !resolvedBeforeFiltering
+            && importableProducts.length > 0 && siteIds.length === 0 && !roles.includes('admin')) {
             logEvent('warn', 'tesla.sign-in.no-sites', siteSummary);
             await storeLearnedBaseUrl();
             return { status: 'fleet-api-failed', reason: 'sites' };

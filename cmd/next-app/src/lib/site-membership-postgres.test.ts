@@ -439,6 +439,38 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
+  it.each(['home', 'compat'])('rechecks %s access before Live Activity registration and delivery', async mode => {
+    const db = local.database;
+    const activities = new BatteryHoldActivityRepo();
+    const hold = await repo.createHold({ siteId: 's1', originalReserve: 20, targetReserve: 100,
+      parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
+    await db.query(`INSERT INTO "BatteryHoldActivity"
+      (hold_id,user_id,registration_id,push_token,apns_environment,expires_at,desired_version,desired_snapshot)
+      VALUES ($1,'u1',$2,'push-token','sandbox',now()+interval '1 hour',1,'{"status":"active"}')`, [hold.id, randomUUID()]);
+    const check = async (allowed: boolean) => {
+      const access = await activities.userCanAccessSite('u1', 's1');
+      const claims = await activities.claimForDelivery({ owner: randomUUID(), environments: ['sandbox'], limit: 1 });
+      expect([access, claims.length]).toEqual([allowed, allowed ? 1 : 0]);
+      await db.query('UPDATE "BatteryHoldActivity" SET claim_owner=NULL, claim_expires_at=NULL');
+    };
+    try {
+      vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+      vi.stubEnv('HOME_MEMBERSHIP_READS', mode);
+      await check(true);
+      await db.query(`UPDATE "HomeMembership" SET suspended_at=now() WHERE account_id='u1'`);
+      await check(false);
+      await db.query(`UPDATE "HomeMembership" SET suspended_at=NULL, verified_until=now() WHERE account_id='u1'`);
+      await check(mode === 'compat');
+      await db.query(`UPDATE "HomeMembership" SET verified_until=now()+interval '1 day' WHERE account_id='u1';
+        UPDATE "User" SET membership_proof_invalidated_at=now() WHERE id='u1'`);
+      await check(mode === 'compat');
+      await db.query(`UPDATE "User" SET membership_proof_invalidated_at=NULL WHERE id='u1';
+        INSERT INTO "HomeMembershipRemoval" (home_id,account_id)
+        SELECT home_id,account_id FROM "HomeMembership" WHERE account_id='u1'`);
+      await check(false);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('keeps the creator through failover and clears it on account deletion', async ({ onTestFinished }) => {
     vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
     onTestFinished(() => { vi.unstubAllEnvs(); });
