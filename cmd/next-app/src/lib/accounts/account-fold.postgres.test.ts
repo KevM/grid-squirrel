@@ -27,7 +27,8 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account fold against 
             is_active boolean DEFAULT true, tesla_subject text, refresh_token text, session_version integer NOT NULL DEFAULT 0, roles text[])`);
         await pool.query('CREATE UNIQUE INDEX idx_user_email_lower ON "User" (LOWER(email)) WHERE email IS NOT NULL');
         await pool.query(`CREATE TABLE "Site" (id text PRIMARY KEY, user_id text REFERENCES "User"(id))`);
-        for (const [table, column] of [['SiteMember', 'user_id'], ['OAuthGrant', 'user_id'],
+        for (const [table, column] of [['HomeMembership', 'account_id'], ['HomeMembershipRemoval', 'account_id'],
+            ['SiteMember', 'user_id'], ['OAuthGrant', 'user_id'],
             ['TrmnlInstallation', 'installed_by_user_id'], ['SiteCalendarSubscription', 'created_by_user_id'],
             ['BatteryHoldActivity', 'user_id']]) {
             await pool.query(`CREATE TABLE "${table}" (id serial PRIMARY KEY, ${column} text REFERENCES "User"(id))`);
@@ -51,6 +52,37 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account fold against 
     const snapshot = async () => ({
         users: (await pool.query('SELECT * FROM "User" ORDER BY id')).rows,
         passkeys: (await pool.query('SELECT id, user_id FROM "Passkey" ORDER BY id')).rows,
+    });
+
+    it.each(['HomeMembership', 'HomeMembershipRemoval'])('keeps an account with %s even without a mapping', async table => {
+        expect((await getConnectAccountSummary('h'))?.isEmpty).toBe(true);
+        await pool.query(`INSERT INTO "${table}" (account_id) VALUES ('h')`);
+        const before = await snapshot();
+        expect((await getConnectAccountSummary('h'))?.isEmpty).toBe(false);
+        expect(await foldEmptyAccount({ from: 'h', into: 'l' })).toEqual({ ok: false, reason: 'not_empty' });
+        expect(await snapshot()).toEqual(before);
+    });
+
+    it('rechecks membership after waiting for a concurrent invitation acceptance', async () => {
+        const invite = await pool.connect();
+        try {
+            await invite.query('BEGIN');
+            await invite.query(`INSERT INTO "HomeMembership" (account_id) VALUES ('h')`);
+            expect((await getConnectAccountSummary('h'))?.isEmpty).toBe(true);
+            const fold = foldEmptyAccount({ from: 'h', into: 'l' });
+            // Wait until the fold is blocked by the membership FK's key-share lock.
+            await vi.waitFor(async () => {
+                const blocked = await invite.query(`SELECT FROM pg_stat_activity
+                    WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))`);
+                expect(blocked.rowCount).toBeGreaterThan(0);
+            });
+            await invite.query('COMMIT');
+            expect(await fold).toEqual({ ok: false, reason: 'not_empty' });
+            expect((await getConnectAccountSummary('h'))?.isEmpty).toBe(false);
+        } finally {
+            await invite.query('ROLLBACK');
+            invite.release();
+        }
     });
 
     it('summary reports empty for an email-only account and not empty once it has a SiteMember row', async () => {

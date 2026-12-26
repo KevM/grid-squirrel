@@ -27,6 +27,8 @@ export interface FoldInput {
  * check each one against the migrations (the PostgreSQL tests build their own tables).
  */
 export const ACCOUNT_OWNERSHIP_COLUMNS: readonly (readonly [table: string, column: string])[] = [
+    ['HomeMembership', 'account_id'],
+    ['HomeMembershipRemoval', 'account_id'],
     ['SiteMember', 'user_id'],
     ['Site', 'user_id'],
     ['OAuthGrant', 'user_id'],
