@@ -146,6 +146,39 @@ WHERE NOT EXISTS (SELECT FROM home_membership_comparison c
 Run `bash scripts/test-site-membership.sh` for backfill and lifecycle tests and
 `bash scripts/test-dev-migrations.sh` for calendar, ignored place, TRMNL and OAuth revocation.
 
+### Unmapped Home reads
+
+Keep these server settings unset during shadow evaluation. Both readers require
+`SITE_MEMBERSHIP_ENABLED=true` and the Home migration. Apply the same settings to
+web and background workers. The older owner-only importer cannot preserve sharing.
+
+| HOME_MEMBERSHIP_READS | Systems visible to a signed-in account |
+| --- | --- |
+| Unset | Current legacy behavior |
+| `compat` | Existing mappings plus explicit Home members, including those without Tesla |
+| `home` | Explicit members plus mapped conditional members with current verification |
+
+Both new readers honor account status, suspension, removal and archive pauses. They
+preserve explicit membership during account deletion and orphan cleanup. Even a
+suspended explicit member counts for retention. The legacy duplicate merge tool
+cannot combine Home decisions and refuses to run in these modes.
+
+`HOME_AUTOMATIC_JOINS=off` pauses new joins to existing systems in shared reconciliation
+independently of sign-in. Existing mappings still refresh and new systems can be created.
+Both Home readers require explicit membership to attach a mapping to an existing Home,
+even if the join pause is unset. No automatic conditional admission or invitations ship here.
+
+Before enabling either reader, resolve the comparison above, verify removal also retires
+the associated mapping, and check access with older clients and a real invited account.
+Rehearse `compat` first. For rollback from `home`, return to `compat` and leave shared
+reconciliation on. This restores legacy eligibility for mapped members whose Tesla proof
+expired. Once unmapped members exist, turning both readers off or reverting to an older
+build could hide their Homes and make their data eligible for cleanup.
+
+Run `bash scripts/test-site-membership.sh` and `npm run test:hold:postgres` for
+disposable database checks. See [session authorization](../../Authentication.md#home-read-permissions)
+for the access boundary.
+
 ### Inventory before changing Home ownership
 
 Use [the read-only report](scripts/home-dev-ownership-inventory.sql) only on an

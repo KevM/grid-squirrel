@@ -28,6 +28,7 @@ describe('TeslaAuthService', () => {
     };
 
     const mockSiteRepo = {
+        getSiteSummariesForUser: vi.fn(),
         pausedSiteIds: vi.fn<(ids: string[]) => Promise<string[]>>(async () => []), assignSiteToUser: vi.fn(),
         removeSitesMissingFromTesla: vi.fn().mockResolvedValue([]),
     };
@@ -183,10 +184,25 @@ describe('TeslaAuthService', () => {
             const result = await service.handleTeslaCallback({ code: 'code', state: 'state', savedState: 'state',
                 savedNonce: 'nonce', callbackUrl: 'http://localhost/callback' });
             expect(result).toMatchObject({ status: 'success', siteIds: ['shared-home'] });
-            expect(mockSharedSyncLogin.mock.calls[0]?.length).toBe(4);
+            expect(mockSharedSyncLogin.mock.calls[0]?.length).toBe(5);
             expect(mockSharedSyncLogin.mock.calls[0]?.[0] === 'member').toBe(true);
             expect(mockSharedSyncLogin.mock.calls[0]?.[1] === products).toBe(true);
             expect(mockSharedSyncLogin.mock.calls[0]?.[2] instanceof Date).toBe(true);
+            vi.stubEnv('HOME_MEMBERSHIP_READS', 'home');
+            mockSiteRepo.getSiteSummariesForUser.mockResolvedValue([{ id: 'invited', readOnly: true }]);
+            const refreshed = await service.handleTeslaCallback({ code: 'code', state: 'state', savedState: 'state',
+                savedNonce: 'nonce', callbackUrl: 'http://localhost/callback' });
+            expect(refreshed).toMatchObject({ status: 'success', siteIds: ['invited'] });
+            // A removed or suspended member may still have a working Tesla mapping.
+            mockSiteRepo.getSiteSummariesForUser.mockResolvedValue([]);
+            const reconnect = () => service.handleTeslaCallback({ code: 'code', state: 'state', savedState: 'state',
+                savedNonce: 'nonce', callbackUrl: 'http://localhost/callback' });
+            for (const mode of ['home', 'compat']) {
+                vi.stubEnv('HOME_MEMBERSHIP_READS', mode);
+                await expect(reconnect()).resolves.toMatchObject({ status: 'success', siteIds: [] });
+                mockSharedSyncLogin.mockResolvedValueOnce([]);
+                await expect(reconnect()).resolves.toMatchObject({ status: 'fleet-api-failed', reason: 'sites' });
+            }
             expect(mockSiteRepo.assignSiteToUser).not.toHaveBeenCalled();
             expect(mockSiteRepo.removeSitesMissingFromTesla).not.toHaveBeenCalled();
         } finally {

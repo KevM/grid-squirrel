@@ -103,7 +103,7 @@ async function readDays(request: Request, params: Promise<{ id: string }>): Prom
         try {
             const { id: siteId } = await params;
             setLogContext({ siteId });
-            if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+            if (!(await verifySiteAccess(siteId, 'read'))) return json({ error: 'Unauthorized' }, 401);
             const repo = new SiteRepo();
             const site = await repo.getSite(siteId);
             if (!site) return json({ error: 'Site not found' }, 404);
@@ -223,7 +223,7 @@ async function fillDays(request: Request, params: Promise<{ id: string }>): Prom
         try {
             const { id: siteId } = await params;
             setLogContext({ siteId });
-            if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+            if (!(await verifySiteAccess(siteId, 'read'))) return json({ error: 'Unauthorized' }, 401);
             let body: unknown;
             try { body = await request.json(); } catch { return json({ error: 'Invalid JSON' }, 400); }
             const fill = parseFill(body);

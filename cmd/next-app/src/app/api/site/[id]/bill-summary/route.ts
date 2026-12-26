@@ -17,7 +17,7 @@ async function handleGET(request: Request, { params }: { params: Promise<{ id: s
             const knownRevision = includeOutlook ? searchParams.get('knownRevision') : null;
             if (!siteId) return NextResponse.json({ error: 'Missing siteId' }, { status: 400 });
             setLogContext({ siteId });
-            if (!(await verifySiteAccess(siteId))) {
+            if (!(await verifySiteAccess(siteId, 'read'))) {
                 return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
             }
             const result = await readCurrentBilling(siteId, {

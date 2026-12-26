@@ -27,7 +27,7 @@ describe('GET /api/auth/status', () => {
   it('asks for the reason without logging it', async () => {
     mocks.resolveReauthReason.mockResolvedValue(null);
     await GET(new Request('https://pwusage.test/api/auth/status'));
-    expect(mocks.resolveReauthReason).toHaveBeenCalledWith({ log: false });
+    expect(mocks.resolveReauthReason).toHaveBeenCalledWith({ log: false, allowHomeRead: true });
   });
 
   it.each([

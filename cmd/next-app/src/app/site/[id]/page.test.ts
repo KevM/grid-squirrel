@@ -455,6 +455,7 @@ describe('site page sign-in', () => {
         async (reason) => {
             reauthMock.mockResolvedValue(reason);
             const tree = await SitePage(pageProps({ view: 'bill', date: '2026-11-01' }));
+            expect(reauthMock).toHaveBeenCalledWith({ allowHomeRead: true });
             expect(tree).toMatchObject({
                 type: SignInRequired,
                 props: { reason, callbackPath: '/site/abc?view=bill&date=2026-11-01' },

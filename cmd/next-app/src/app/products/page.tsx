@@ -36,7 +36,7 @@ export default observePage('/products', async function ProductsPage({ searchPara
 
     // DB-backed: a session revoked by sign-out-everywhere must not reach the
     // user's Tesla account even though its JWT signature is still valid.
-    const reason = await resolveReauthReason();
+    const reason = await resolveReauthReason({ allowHomeRead: true });
     if (reason) {
         if (reason === 'signed-out') logSessionRejection('missing-cookie');
         return <SignInRequired reason={reason} callbackPath={callbackPathWithQuery('/products', query)} />;
@@ -49,7 +49,7 @@ export default observePage('/products', async function ProductsPage({ searchPara
     // Cards start from id + name and the site's current tariffs (Data Cache),
     // so the rate period is shown at once and kept current locally;
     // DashboardCards fetches live power itself.
-    const sites = shouldHideEnergyForDebug ? [] : await getAuthorizedSites();
+    const sites = shouldHideEnergyForDebug ? [] : await getAuthorizedSites('read');
     const siteConfigs = await Promise.all(sites.map(s => loadSiteConfig(s.id)));
     const now = new Date();
     const energyProducts: ProductWithLiveData[] = sites.map((s, index) => {

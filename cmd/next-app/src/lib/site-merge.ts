@@ -1,3 +1,4 @@
+import { homeReadMode } from './home-membership-access';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool } from './db';
@@ -59,6 +60,8 @@ async function evaluate(db: Queryable, primaryId: string, secondaryId: string, l
     if (!primary || !secondary) return { applied: false, blockers: missing, movedMembers: [], droppedDays: 0 };
 
     const blockers: string[] = [];
+    // The legacy tool moves mappings only and cannot reconcile Home roles or removals.
+    if (homeReadMode()) blockers.push('home-membership-requires-review');
     // A missing hardware ID can't prove the rows are one home, so it refuses too.
     if (!primary.hardware || primary.hardware !== secondary.hardware) blockers.push('hardware-differs');
     if (primary.timezone !== secondary.timezone) blockers.push('timezones-differ');

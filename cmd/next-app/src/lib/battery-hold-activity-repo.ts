@@ -1,3 +1,4 @@
+import { mappedHomeGuard } from './home-membership-access';
 import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { pool } from './db';
 import { withIoDeadline } from './io-deadline';
@@ -5,7 +6,8 @@ import { siteMembershipEnabled } from './site-membership-flag';
 
 function siteAccessPredicate(): string {
   const access = siteMembershipEnabled()
-    ? 'EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id = u.id AND m.access_suspended_at IS NULL)'
+    ? `EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id = u.id
+        AND m.access_suspended_at IS NULL ${mappedHomeGuard('m')})`
     : 's.user_id = u.id AND NOT EXISTS (SELECT 1 FROM "SiteMember" blocked WHERE blocked.site_id = s.id AND blocked.user_id = u.id AND blocked.access_suspended_at IS NOT NULL)';
   return `(${access}) AND s.id NOT IN (${PAUSED_SITE_IDS})`;
 }

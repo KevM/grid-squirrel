@@ -9,7 +9,7 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
     return observeRoute('/api/site/[id]/solar-analysis', async () => {
         const { id } = await context.params;
         const headers = { 'Cache-Control': 'private, no-store' };
-        if (!(await getCurrentUser()) || !(await verifySiteAccess(id))) {
+        if (!(await getCurrentUser()) || !(await verifySiteAccess(id, 'read'))) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers });
         }
         const [snapshot] = await Promise.all([readSolarAnalysis(id), recordSolarAnalysisDemand(id)]);

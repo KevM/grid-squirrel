@@ -1,3 +1,4 @@
+import { mappedHomeGuard } from '../home-membership-access';
 import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -383,9 +384,9 @@ type Queryable = Pick<Pool, 'query'> | PoolClient;
 
 // Suspension keeps the feed and its normal expiry clock. Use the same membership
 // test for fetching, the in-flight revision check, planning and completed drives.
-const ACTIVE_FEEDS = `SELECT feed.id FROM "SiteCalendarSubscription" feed
+const activeFeeds = () => `SELECT feed.id FROM "SiteCalendarSubscription" feed
     JOIN "SiteMember" owner ON owner.site_id = feed.site_id AND owner.user_id = feed.created_by_user_id
-    WHERE feed.site_id = $1 AND owner.access_suspended_at IS NULL`;
+    WHERE feed.site_id = $1 AND owner.access_suspended_at IS NULL ${mappedHomeGuard('owner')}`;
 
 async function readForecastBasis(db: Queryable, siteId: string, memberId?: string): Promise<SiteForecastBasis> {
     // Sequential on purpose: lockForecastBasis passes a transaction client.
@@ -410,7 +411,7 @@ async function readForecastBasis(db: Queryable, siteId: string, memberId?: strin
     }
     const calendars = await db.query<{ revision: string }>(
         `SELECT id || ':' || to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS revision
-         FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id IN (${ACTIVE_FEEDS}) AND ($2::text IS NULL OR created_by_user_id = $2) ORDER BY id`,
+         FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id IN (${activeFeeds()}) AND ($2::text IS NULL OR created_by_user_id = $2) ORDER BY id`,
         [siteId, memberId ?? null],
     );
     const excludedKeys = new Set<string>();
@@ -522,7 +523,7 @@ export class EvCalendarRepo {
 
     async listSubscriptions(siteId: string): Promise<CalendarSubscription[]> {
         const res = await this.db.query<RawSubscriptionRow>(
-            `SELECT ${SUBSCRIPTION_COLUMNS} FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id IN (${ACTIVE_FEEDS}) AND ($2::text IS NULL OR created_by_user_id = $2) ORDER BY created_at, id`,
+            `SELECT ${SUBSCRIPTION_COLUMNS} FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id IN (${activeFeeds()}) AND ($2::text IS NULL OR created_by_user_id = $2) ORDER BY created_at, id`,
             [siteId, this.memberId ?? null],
         );
         return res.rows.map(mapSubscription);
@@ -561,7 +562,7 @@ export class EvCalendarRepo {
 
     async hasSubscriptions(siteId: string): Promise<boolean> {
         const res = await this.db.query<{ exists: boolean }>(
-            `SELECT EXISTS (${ACTIVE_FEEDS}) AS exists`,
+            `SELECT EXISTS (${activeFeeds()}) AS exists`,
             [siteId],
         );
         return Boolean(res.rows[0]?.exists);
@@ -578,7 +579,7 @@ export class EvCalendarRepo {
                     NULLIF(LOWER(TRIM(COALESCE(u.email, u.tesla_email))), '') AS created_by_email
              FROM "SiteCalendarSubscription" s
              LEFT JOIN "User" u ON u.id = s.created_by_user_id
-             WHERE s.site_id = $1 AND s.id IN (${ACTIVE_FEEDS}) AND ($2::text IS NULL OR s.created_by_user_id = $2) ORDER BY s.created_at, s.id`,
+             WHERE s.site_id = $1 AND s.id IN (${activeFeeds()}) AND ($2::text IS NULL OR s.created_by_user_id = $2) ORDER BY s.created_at, s.id`,
             [siteId, this.memberId ?? null],
         );
         return res.rows.map(row => ({
@@ -668,7 +669,7 @@ export class EvCalendarRepo {
                      FROM "User" u
                      WHERE NULLIF(TRIM(COALESCE(u.email, u.tesla_email)), '') IS NOT NULL
                        AND EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = $1
-                           AND m.user_id = u.id AND m.access_suspended_at IS NULL)
+                           AND m.user_id = u.id AND m.access_suspended_at IS NULL ${mappedHomeGuard('m')})
                      ORDER BY email`,
                     [siteId],
                 )
@@ -712,7 +713,7 @@ export class EvCalendarRepo {
             // Plan edits hold these rows too (withSiteEditLock), so the basis read below cannot
             // change before commit.
             const owned = await client.query<{ id: string; created_at: Date }>(
-                `SELECT id, created_at FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id IN (${ACTIVE_FEEDS}) ORDER BY id FOR UPDATE`,
+                `SELECT id, created_at FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id IN (${activeFeeds()}) ORDER BY id FOR UPDATE`,
                 [siteId],
             );
             const ownedIds = new Set(owned.rows.map(row => row.id));
@@ -882,7 +883,7 @@ export class EvCalendarRepo {
                     CASE WHEN NOT home_changed THEN return_wall_kwh END AS return_wall_kwh,
                     excluded, skip_reason
              FROM "SiteCalendarTripForecast"
-             WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND (estimated_wall_kwh IS NOT NULL OR distance_miles IS NOT NULL)`,
+             WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${activeFeeds()}) AND (estimated_wall_kwh IS NOT NULL OR distance_miles IS NOT NULL)`,
             [siteId, now],
         );
 
@@ -893,7 +894,7 @@ export class EvCalendarRepo {
                 INSERT INTO "SiteCalendarReturn" AS r (site_id, vehicle_job_id, subscription_id, available_at)
                 SELECT site_id, vehicle_job_id, subscription_id, max(return_at)
                 FROM "SiteCalendarTripForecast"
-                WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND return_at > $2 AND NOT home_changed AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
+                WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${activeFeeds()}) AND return_at > $2 AND NOT home_changed AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
                 GROUP BY site_id, vehicle_job_id, subscription_id
                 ON CONFLICT (site_id, vehicle_job_id, subscription_id) DO UPDATE
                 SET available_at = GREATEST(r.available_at, excluded.available_at)
@@ -1017,10 +1018,10 @@ export class EvCalendarRepo {
         const result = await this.db.query<{ job_id: string; available_at: Date }>(
             `SELECT job_id, max(available_at) AS available_at FROM (
                 SELECT vehicle_job_id AS job_id, available_at FROM "SiteCalendarReturn"
-                WHERE site_id = $1 AND available_at > $2 AND subscription_id IN (${ACTIVE_FEEDS})
+                WHERE site_id = $1 AND available_at > $2 AND subscription_id IN (${activeFeeds()})
                 UNION ALL
                 SELECT vehicle_job_id, return_at FROM "SiteCalendarTripForecast"
-                WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${ACTIVE_FEEDS}) AND return_at > $2 AND NOT home_changed AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
+                WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${activeFeeds()}) AND return_at > $2 AND NOT home_changed AND distance_miles IS NOT NULL AND NOT excluded AND skip_reason IS NULL
             ) AS returns GROUP BY job_id`,
             [siteId, now],
         );
@@ -1031,7 +1032,7 @@ export class EvCalendarRepo {
     async listTripForecasts(siteId: string, fromDate?: string, now = this.clock()): Promise<TripForecast[]> {
         const res = await this.db.query<RawTripRow>(
             `SELECT ${TRIP_COLUMNS} FROM "SiteCalendarTripForecast"
-             WHERE site_id = $1 AND subscription_id IN (${ACTIVE_FEEDS}) AND ($4::text IS NULL OR subscription_id IN (SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 AND created_by_user_id = $4)) AND end_at > $3 AND (excluded OR skip_reason IS NOT NULL OR distance_miles IS NOT NULL) AND ($2::date IS NULL OR trip_date >= $2::date)
+             WHERE site_id = $1 AND subscription_id IN (${activeFeeds()}) AND ($4::text IS NULL OR subscription_id IN (SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 AND created_by_user_id = $4)) AND end_at > $3 AND (excluded OR skip_reason IS NOT NULL OR distance_miles IS NOT NULL) AND ($2::date IS NULL OR trip_date >= $2::date)
              ORDER BY start_at, vehicle_job_id`,
             [siteId, fromDate ?? null, now, this.memberId ?? null],
         );

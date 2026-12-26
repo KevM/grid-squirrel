@@ -94,7 +94,7 @@ async function handlePOST(request: Request, context: { params: Promise<{ id: str
                 return json({ error: 'Missing siteId' }, 400);
             }
             setLogContext({ siteId });
-            if (!(await verifySiteAccess(siteId))) {
+            if (!(await verifySiteAccess(siteId, 'read'))) {
                 return json({ error: 'Unauthorized' }, 401);
             }
 

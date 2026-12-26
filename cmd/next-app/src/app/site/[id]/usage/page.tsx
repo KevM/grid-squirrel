@@ -30,14 +30,14 @@ export default async function UsagePage({ params, searchParams }: {
 }) {
     const { id } = await params;
     const query = await searchParams;
-    const reason = await resolveReauthReason();
+    const reason = await resolveReauthReason({ allowHomeRead: true });
     if (reason) {
         return <SignInRequired reason={reason} callbackPath={callbackPathWithQuery(`/site/${id}/usage`, query)} />;
     }
 
     const { date: queryDate, start: queryStart, end: queryEnd } = query;
 
-    const hasAccess = await verifySiteAccess(id);
+    const hasAccess = await verifySiteAccess(id, 'read');
     if (!hasAccess) {
         return (
             <PageShell maxWidth="2xl" className="space-y-6">

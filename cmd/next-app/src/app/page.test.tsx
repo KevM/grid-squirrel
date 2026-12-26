@@ -11,7 +11,7 @@ const h = vi.hoisted(() => ({
     cookie: 'jwt' as string | undefined,
     authState: { is_active: true, session_version: 0, roles: ['user'], created_at_seconds: null } as Record<string, unknown> | null,
     teslaState: { is_active: true, auth_status: 'active', tesla_refresh_state: 'ok', refresh_lock_expires: null, tesla_refresh_retry_after: null, has_refresh_token: true } as Record<string, unknown>,
-    siteRows: [] as { id: string; name: string }[],
+    siteRows: [] as { id: string; name: string; readOnly?: boolean }[],
     memos: [] as Map<string, unknown>[],
     redirect: vi.fn((url: string) => { throw new Error(`REDIRECT:${url}`); }),
 }));
@@ -34,6 +34,7 @@ vi.mock('@/lib/db', async importOriginal => {
     const query = vi.fn(async (sql: string, params?: unknown[]) => {
         h.queries.push(sql);
         if (sql.includes('has_refresh_token')) return { rows: [h.teslaState] };
+        if (sql.includes('allowed.read_only')) return { rows: h.siteRows };
         if (sql.includes('FROM "User"')) return { rows: h.authState ? [h.authState] : [] };
         if (sql.includes('SELECT id, name FROM "Site"')) {
             const ids = Array.isArray(params?.[0]) ? (params as [string[]])[0] : null;
@@ -67,6 +68,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { WelcomeSignIn } from '@/components/auth/PasskeySignIn';
 import { SignInRequired } from '@/components/auth/SignInRequired';
+import { GET as status } from './api/auth/status/route';
+import { resolveReauthReason } from '@/lib/reauth';
 import Home, { metadata } from './page';
 
 const siteQueries = () => h.queries.filter(q => q.includes('"Site"'));
@@ -86,6 +89,35 @@ describe('Home', () => {
         h.siteRows = [];
         h.teslaState = { is_active: true, auth_status: 'active', tesla_refresh_state: 'ok', refresh_lock_expires: null, tesla_refresh_retry_after: null, has_refresh_token: true };
         h.redirect.mockClear();
+    });
+
+    it.each(['home', 'compat'])('allows a verified unmapped reader through Home and status in %s', async mode => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+        vi.stubEnv('HOME_MEMBERSHIP_READS', mode);
+        h.teslaState = { ...h.teslaState, email_verified: true, has_refresh_token: false, has_tesla_subject: false };
+        h.siteRows = [{ id: 'shared', name: 'Shared', readOnly: true }];
+        await expect(Home()).rejects.toThrow('REDIRECT:/site/shared');
+        expect((await status(new Request('https://example.com/api/auth/status'))).status).toBe(204);
+        expect(await resolveReauthReason()).toBe('tesla-connect'); // OAuth and admin stay strict.
+        h.teslaState.has_tesla_subject = true;
+        await expect(Home()).rejects.toThrow('REDIRECT:/site/shared');
+        h.teslaState.email_verified = false;
+        expect(await Home()).toMatchObject({ props: { reason: 'email-unconfirmed' } });
+        h.teslaState.email_verified = true;
+        h.siteRows = []; // New request after removal.
+        h.memos.forEach(m => m.clear());
+        expect(await Home()).toMatchObject({ props: { reason: 'tesla-reconnect' } });
+        expect((await status(new Request('https://example.com/api/auth/status'))).status).toBe(409);
+    });
+
+    it.each([['false', 'home'], ['true', '']])('requires both Home switches (%s, %s)', async (shared, reader) => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+        vi.stubEnv('SITE_MEMBERSHIP_ENABLED', shared);
+        vi.stubEnv('HOME_MEMBERSHIP_READS', reader);
+        h.teslaState = { ...h.teslaState, email_verified: true, has_refresh_token: false, has_tesla_subject: false };
+        h.siteRows = [{ id: 'legacy', name: 'Legacy' }];
+        expect(await Home()).toMatchObject({ props: { reason: 'tesla-connect' } });
     });
 
     it('reads the announcement only for the login screen', async () => {

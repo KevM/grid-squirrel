@@ -136,12 +136,12 @@ export default async function SiteLivePage({
 }) {
     const { id } = await params;
     const query = await searchParams;
-    const reason = await resolveReauthReason();
+    const reason = await resolveReauthReason({ allowHomeRead: true });
     if (reason) {
         return <SignInRequired reason={reason} callbackPath={callbackPathWithQuery(`/site/${id}/live`, query)} />;
     }
 
-    const hasAccess = await verifySiteAccess(id);
+    const hasAccess = await verifySiteAccess(id, 'read');
     if (!hasAccess) {
         return (
             <PageShell maxWidth="xl" className="flex items-center justify-center">

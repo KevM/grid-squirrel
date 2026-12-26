@@ -87,14 +87,13 @@ export default observePage('/', async function Home() {
     );
   }
 
-  // DB-backed: a revoked or Tesla-disconnected session shows the sign-in
-  // screen; site membership comes from the DB, not the JWT claims.
-  const reason = await resolveReauthReason();
+  // A current Home membership can satisfy the Tesla gate after session validation.
+  const reason = await resolveReauthReason({ allowHomeRead: true });
   if (reason === 'session-expired' && await shouldPrompt()) redirect('/sign-in?callback=%2F');
   if (reason) return <SignInRequired reason={reason} callbackPath="/" />;
 
   // id + name is all the redirect needs; legacy tokens' stale IDs are dropped.
   // One site opens its dashboard; none (car-only) or several go to Products.
-  const sites = await getAuthorizedSites();
+  const sites = await getAuthorizedSites('read');
   redirect(sites.length === 1 ? `/site/${sites[0].id}` : '/products');
 });

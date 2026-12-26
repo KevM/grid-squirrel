@@ -78,7 +78,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     const { id } = await params;
     const query = await searchParams;
     const callbackPath = callbackPathWithQuery(`/site/${id}`, query);
-    const reason = await resolveReauthReason();
+    const reason = await resolveReauthReason({ allowHomeRead: true });
     if (reason) return <SignInRequired reason={reason} callbackPath={callbackPath} />;
 
     setLogContext({ siteId: id });
@@ -104,7 +104,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     const siteService = new SiteService({
         siteRepo,
         siteAuthToken,
-        verifyAccess: verifySiteAccess,
+        verifyAccess: siteId => verifySiteAccess(siteId, 'read'),
     });
 
     const result = await siteService.loadSitePageData(id, queryDate, activeTab === 'settings'
@@ -139,7 +139,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         // The site's selected connection can fail while the viewer's own grant
         // is healthy (admin or shared member). Only a viewer who needs to sign
         // in gets the sign-in screen; anyone else sees the site-specific error.
-        const lateReason = await resolveReauthReason();
+        const lateReason = await resolveReauthReason({ allowHomeRead: true });
         if (lateReason) return <SignInRequired reason={lateReason} callbackPath={callbackPath} />;
         return (
             <PageShell>

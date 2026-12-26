@@ -439,6 +439,38 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
+  it.each(['home', 'compat'])('rechecks %s access before Live Activity registration and delivery', async mode => {
+    const db = local.database;
+    const activities = new BatteryHoldActivityRepo();
+    const hold = await repo.createHold({ siteId: 's1', originalReserve: 20, targetReserve: 100,
+      parkedSoc: 80, baselineLoadW: 500, safetyExpiresAt: new Date(Date.now() + 60_000) });
+    await db.query(`INSERT INTO "BatteryHoldActivity"
+      (hold_id,user_id,registration_id,push_token,apns_environment,expires_at,desired_version,desired_snapshot)
+      VALUES ($1,'u1',$2,'push-token','sandbox',now()+interval '1 hour',1,'{"status":"active"}')`, [hold.id, randomUUID()]);
+    const check = async (allowed: boolean) => {
+      const access = await activities.userCanAccessSite('u1', 's1');
+      const claims = await activities.claimForDelivery({ owner: randomUUID(), environments: ['sandbox'], limit: 1 });
+      expect([access, claims.length]).toEqual([allowed, allowed ? 1 : 0]);
+      await db.query('UPDATE "BatteryHoldActivity" SET claim_owner=NULL, claim_expires_at=NULL');
+    };
+    try {
+      vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+      vi.stubEnv('HOME_MEMBERSHIP_READS', mode);
+      await check(true);
+      await db.query(`UPDATE "HomeMembership" SET suspended_at=now() WHERE account_id='u1'`);
+      await check(false);
+      await db.query(`UPDATE "HomeMembership" SET suspended_at=NULL, verified_until=now() WHERE account_id='u1'`);
+      await check(mode === 'compat');
+      await db.query(`UPDATE "HomeMembership" SET verified_until=now()+interval '1 day' WHERE account_id='u1';
+        UPDATE "User" SET membership_proof_invalidated_at=now() WHERE id='u1'`);
+      await check(mode === 'compat');
+      await db.query(`UPDATE "User" SET membership_proof_invalidated_at=NULL WHERE id='u1';
+        INSERT INTO "HomeMembershipRemoval" (home_id,account_id)
+        SELECT home_id,account_id FROM "HomeMembership" WHERE account_id='u1'`);
+      await check(false);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('keeps the creator through failover and clears it on account deletion', async ({ onTestFinished }) => {
     vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
     onTestFinished(() => { vi.unstubAllEnvs(); });
@@ -1227,6 +1259,87 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       await local.database.query('TRUNCATE "ArchiveErasure"');
       vi.unstubAllEnvs();
     }
+  });
+
+  it('keeps explicit unmapped reads across rollback and honors suspension, erasure and removal', async () => {
+    const db = local.database;
+    const sites = new SiteRepo();
+    const visible = async () => (await sites.getSiteSummariesForUser('u2')).find(s => s.id === 's1');
+    try {
+      vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+      await db.query(`INSERT INTO "HomeMembership" (home_id, account_id, role, basis, confirmed_by_account_id)
+        SELECT home_id, 'u2', 'member', 'explicit', 'u1' FROM "HomeMembership" WHERE account_id='u1'`);
+      expect(await visible()).toBeUndefined();
+      for (const mode of ['home', 'compat']) {
+        vi.stubEnv('HOME_MEMBERSHIP_READS', mode);
+        expect(await visible()).toMatchObject({ id: 's1', readOnly: true });
+        expect(await new UserRepo().getTokensForSiteMember('s1', 'u2', true)).toBeNull();
+        await db.query(`UPDATE "HomeMembership" SET suspended_at=now() WHERE basis='explicit'`);
+        expect(await visible()).toBeUndefined();
+        await db.query(`UPDATE "HomeMembership" SET suspended_at=NULL WHERE basis='explicit'`);
+        await db.query(`INSERT INTO "ArchiveErasure" (site_id,key_prefix,objects) VALUES ('s1','','[]')`);
+        expect(await visible()).toBeUndefined();
+        await db.query('TRUNCATE "ArchiveErasure"');
+      }
+      await db.query(`DELETE FROM "SiteMember" WHERE site_id='s1';
+        UPDATE "Site" SET orphaned_at=now()-interval '31 days' WHERE id='s1'`);
+      expect(await sites.purgeOrphanedSites()).toEqual([]);
+      expect(await visible()).toBeDefined();
+      await db.query(`INSERT INTO "HomeMembershipRemoval" (home_id,account_id)
+        SELECT home_id,account_id FROM "HomeMembership" WHERE basis='explicit'`);
+      expect(await visible()).toBeUndefined();
+    } finally {
+      await db.query('TRUNCATE "ArchiveErasure"');
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('rechecks a mapped member on each read, including after removal with a stale mapping', async () => {
+    const db = local.database;
+    const sites = new SiteRepo();
+    try {
+      vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+      vi.stubEnv('HOME_MEMBERSHIP_READS', 'home');
+      expect(await sites.getSiteSummariesForUser('u1')).toMatchObject([{ id: 's1', readOnly: false }]);
+      await db.query(`UPDATE "HomeMembership" SET verified_until=now() WHERE account_id='u1'`);
+      expect(await sites.getSiteSummariesForUser('u1')).toEqual([]);
+      expect(await new UserRepo().getTokensForSiteMember('s1', 'u1', true)).toBeNull();
+      expect(await new UserRepo().getTokensForSiteMember('s1', 'u1')).toBeTruthy();
+      vi.stubEnv('HOME_MEMBERSHIP_READS', 'compat');
+      expect(await sites.getSiteSummariesForUser('u1')).toHaveLength(1);
+      await db.query(`INSERT INTO "HomeMembershipRemoval" (home_id,account_id)
+        SELECT home_id,account_id FROM "HomeMembership" WHERE account_id='u1'`);
+      expect(await sites.getSiteSummariesForUser('u1')).toEqual([]);
+      vi.stubEnv('HOME_MEMBERSHIP_READS', 'home');
+      expect(await sites.getSiteSummariesForUser('u1')).toEqual([]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('blocks automatic joins independently of mapping refresh', async () => {
+    const joins = new SiteMembershipJoinRepo();
+    try {
+      vi.stubEnv('HOME_AUTOMATIC_JOINS', 'off');
+      await local.database.query(`INSERT INTO "User" (id, refresh_token) VALUES ('u3', 'r3')`);
+      const decision = { userId: 'u3', teslaId: 'invited', hardwareId: 'hardware-1', fetchedAt: new Date(),
+        info: { id: 'hardware-1' } as EnergySiteInfo, verifiedSiteId: 's1',
+        observedMembers: await joins.membersForHardware('hardware-1') };
+      expect(await joins.commitDecision(decision)).toEqual({ kind: 'blocked' });
+      expect(await joins.membersForUser('u3')).toEqual([]);
+      vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+      vi.stubEnv('HOME_MEMBERSHIP_READS', 'home');
+      await local.database.query(`INSERT INTO "HomeMembership" (home_id,account_id,role,basis,confirmed_by_account_id)
+        SELECT home_id,'u3','member','explicit','u1' FROM "HomeMembership" WHERE account_id='u1'`);
+      const sites = new SiteRepo();
+      expect(await sites.getSiteSummariesForUser('u3')).toMatchObject([{ id: 's1', readOnly: true }]);
+      expect(await joins.commitDecision(decision)).toEqual({ kind: 'joined', siteId: 's1' });
+      expect(await sites.getSiteSummariesForUser('u3')).toMatchObject([{ id: 's1', readOnly: false }]);
+      await local.database.query(`DELETE FROM "SiteMember" WHERE user_id='u3'`);
+      expect(await sites.getSiteSummariesForUser('u3')).toMatchObject([{ id: 's1', readOnly: true }]);
+      await local.database.query(`INSERT INTO "HomeMembershipRemoval" (home_id,account_id)
+        SELECT home_id,account_id FROM "HomeMembership" WHERE account_id='u3'`);
+      expect(await joins.commitDecision({ ...decision, teslaId: 'replacement' })).toEqual({ kind: 'blocked' });
+      expect(await joins.commitDecision({ ...decision, userId: 'u1', teslaId: 's1' })).toEqual({ kind: 'mapped', siteId: 's1' });
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it('joins a verified home, updates a re-invite, and retries when the checked set changes', async () => {

@@ -18,6 +18,7 @@ import {
 } from './tesla-token-endpoint';
 import { parseRefreshedTokens } from './tesla-auth';
 import { DEFAULT_FLEET_BASE_URL } from './tesla-region';
+import { homeReadMode } from './home-membership-access';
 import { siteMembershipEnabled } from './site-membership-flag';
 import { isArchiveErasurePending } from './history-archive/paused-alias';
 import { SiteMembershipService } from './site-membership-service';
@@ -832,6 +833,8 @@ export class TeslaAuthService {
 
         const siteIds: string[] = [];
         let archivePending = false;
+        let joinBlocked = false;
+        let resolvedBeforeFiltering = false;
         let roles: string[] = [];
 
         const credentials = (targetUserId: string) => ({
@@ -996,7 +999,15 @@ export class TeslaAuthService {
                 : new Importer(client);
             try {
                 siteIds.push(...await new SiteMembershipService(client, importer).syncLogin(
-                    userId, products, productsFetchedAt, () => { archivePending = true; }));
+                    userId, products, productsFetchedAt, () => { archivePending = true; }, () => { joinBlocked = true; }));
+                if (homeReadMode()) {
+                    // Tesla discovery can omit explicit members' systems or include
+                    // revoked mappings. Both web and mobile get the current readable set.
+                    // A successful reconciliation can leave zero visible systems after revocation.
+                    resolvedBeforeFiltering = siteIds.length > 0;
+                    const readable = await siteRepo.getSiteSummariesForUser(userId);
+                    siteIds.splice(0, siteIds.length, ...readable.map(site => site.id));
+                }
             } catch (err) {
                 console.error('[TeslaAuthService] Failed to reconcile shared site memberships:', err);
                 logEvent('warn', 'tesla.sign-in.membership-sync-failed', {
@@ -1047,7 +1058,8 @@ export class TeslaAuthService {
             importableCount: importableProducts.length, resolvedCount: siteIds.length,
             membershipEnabled: siteMembershipEnabled(),
         };
-        if (!archivePending && importableProducts.length > 0 && siteIds.length === 0 && !roles.includes('admin')) {
+        if (!archivePending && !joinBlocked && !resolvedBeforeFiltering
+            && importableProducts.length > 0 && siteIds.length === 0 && !roles.includes('admin')) {
             logEvent('warn', 'tesla.sign-in.no-sites', siteSummary);
             await storeLearnedBaseUrl();
             return { status: 'fleet-api-failed', reason: 'sites' };

@@ -23,7 +23,7 @@ export async function GET(
         try {
             const { id: siteId } = await params;
             if (!siteId) return json({ error: 'Missing siteId' }, 400);
-            if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+            if (!(await verifySiteAccess(siteId, 'read'))) return json({ error: 'Unauthorized' }, 401);
 
             const site = await new SiteRepo().getSite(siteId);
             if (!site) return json({ error: 'Site not found' }, 404);

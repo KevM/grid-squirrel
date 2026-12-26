@@ -55,6 +55,17 @@ describe('getAuthorizedSites', () => {
         expect(mocks.getSiteSummariesByIds).not.toHaveBeenCalled();
     });
 
+    it('allows unmapped reads without admitting writes or integration grants', async () => {
+        mocks.verifySiteToken.mockReturnValue({ sub: 'invited', sites: ['other'] });
+        mocks.getSiteSummariesForUser.mockResolvedValue([{ id: 'home', name: 'Home', readOnly: true }]);
+        expect(await verifySiteAccess('home', 'read')).toBe(true);
+        expect(await verifySiteAccess('other', 'read')).toBe(false);
+        expect(await verifySiteAccess('home')).toBe(false);
+        expect(await getAuthorizedSiteIds()).toEqual([]);
+        expect(await getAuthorizedSites('read')).toEqual([{ id: 'home', name: 'Home' }]);
+        expect(await getAuthorizedSites()).toEqual([]);
+    });
+
     it('keeps platform administration separate from home membership', async () => {
         mocks.verifySiteToken.mockReturnValue({ sub: 'operator' });
         mocks.getAuthState.mockResolvedValue({ isActive: true, sessionVersion: 0, roles: ['admin'] });

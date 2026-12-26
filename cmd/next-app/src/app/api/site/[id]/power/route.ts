@@ -17,7 +17,7 @@ async function handleGET(request: Request, { params }: { params: Promise<{ id: s
                 return NextResponse.json({ error: 'Missing siteId' }, { status: 400, headers: NO_STORE_HEADERS });
             }
 
-            if (!(await verifySiteAccess(siteId))) {
+            if (!(await verifySiteAccess(siteId, 'read'))) {
                 return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: NO_STORE_HEADERS });
             }
 

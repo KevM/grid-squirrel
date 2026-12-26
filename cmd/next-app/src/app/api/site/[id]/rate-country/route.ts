@@ -22,7 +22,7 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
     const { id: siteId } = await context.params;
     setLogContext({ siteId });
     const user = await getCurrentUser();
-    if (!user || !(await verifySiteAccess(siteId))) {
+    if (!user || !(await verifySiteAccess(siteId, 'read'))) {
       return json({ error: 'Unauthorized' }, 401);
     }
     try {

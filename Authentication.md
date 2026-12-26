@@ -403,6 +403,21 @@ Protected surfaces include:
 - Server actions for settings updates
 - API routes like `/api/hourly-data`, `/api/site/[id]/power`, `/api/site/[id]/analysis`
 
+#### Home read permissions
+
+The [Home readers](cmd/next-app/README.md#unmapped-home-reads) are off by default.
+Web navigation and mobile discovery use current database membership. The session token
+cannot add a Home. Tesla callbacks refresh the readable set after reconciliation and
+mobile exchange intersects the handoff with current access.
+
+Use `verifySiteAccess(siteId, 'read')` for Home data. This includes dashboard reads,
+activity and history fills using the selected connection. A member without a Tesla
+mapping cannot edit settings, start equipment commands, opt into history or authorize
+integrations. `verifySiteAccess(siteId)`, `getAuthorizedSiteIds()` and the OAuth consent
+list retain the existing mapped access requirement. Calendar feeds, TRMNL displays
+and OAuth grants remain tied to their original mappings. Pending Battery Saver
+restoration keeps its pinned connection independently of new command authorization.
+
 #### Sign-in screen for failed session or Tesla checks
 
 `resolveReauthReason()` (`cmd/next-app/src/lib/reauth.ts`) returns why a signed-in
@@ -825,12 +840,16 @@ browser signs in on its own, with an email code or a passkey.
 
 ## Accounts gate (`ACCOUNTS_SIGN_IN=on`)
 
-With the switch on, a signed-in page needs a confirmed email and a working Tesla connection.
+With the switch on, a signed-in page normally needs a confirmed email and a working Tesla connection.
+When either [Home reader](cmd/next-app/README.md#unmapped-home-reads) is enabled, a current
+readable Home satisfies the Tesla check for the landing page, Products, system read pages and
+auth status. Session and email checks still run first. Each system checks access separately.
+Admin and OAuth keep the personal Tesla check.
 `resolveReauthReason()` (`cmd/next-app/src/lib/reauth.ts`) answers in this order: `signed-out` (no cookie),
 `session-expired` (cookie, no user), `email-unconfirmed`, `tesla-connect` (no token and no Tesla subject),
 `tesla-reconnect` (token missing or needing re-auth, from the database only, never a live Tesla call).
 Pages render `SignInRequired` for the reason. `resolveReauthReason()` itself logs `auth.gate.shown { reason }`
-when the switch is on, never for `signed-out`; `/api/auth/status` passes `{ log: false }`, so its probes do not
+when the switch is on, never for `signed-out`; `/api/auth/status` passes `log: false`, so its probes do not
 count. Off, only `tesla-reconnect` (and signed-out/expired) exist.
 
 **Email-first `/login`.** Signed-out web visitors go to `/sign-in`, except mobile handoffs and `/account-delete`.
