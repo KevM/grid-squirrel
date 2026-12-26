@@ -70,9 +70,9 @@ async function columnsOf(db: Pick<PoolClient, 'query'>, table: string): Promise<
 }
 
 /** Columns both databases have, so Dev may carry another branch's unmerged migrations. */
-async function sharedColumns(source: PoolClient, target: PoolClient, table: string): Promise<string[]> {
+async function sharedColumns(source: PoolClient, targetColumns: string[], table: string): Promise<string[]> {
     const onSource = new Set(await columnsOf(source, table));
-    return (await columnsOf(target, table)).filter(column => onSource.has(column));
+    return targetColumns.filter(column => onSource.has(column));
 }
 
 /** Rows as one JSON string, passed through unparsed so numbers and bytes stay exact. */
@@ -148,18 +148,25 @@ async function write(source: PoolClient, target: PoolClient, options: SeedOption
     // Triggers and foreign-key checks off: the rows arrive already consistent, from one snapshot.
     await target.query('SET LOCAL session_replication_role = replica');
 
-    const siteColumns = (await sharedColumns(source, target, 'Site')).filter(column => !KEPT_SITE_COLUMNS.has(column));
+    const siteColumns = (await sharedColumns(source, await columnsOf(target, 'Site'), 'Site')).filter(column => !KEPT_SITE_COLUMNS.has(column));
     if (siteColumns.length) {
         const { json } = await readRows(source, 'Site', ['id', ...siteColumns], 'id::text = ANY($1)', sites);
         await target.query(`UPDATE "Site" t SET ${siteColumns.map(c => `${quote(c)} = s.${quote(c)}`).join(', ')}
             FROM json_populate_recordset(NULL::"Site", $1::json) s WHERE t.id = s.id`, [json]);
     }
 
-    const plan: Array<{ table: string; where: string; columns: string[] }> = [];
+    // Replica mode skips both billing triggers. Mirror the local Site after the
+    // update and derive each copied row's service even when Dev predates billing.
+    if ((await columnsOf(target, 'UtilityService')).includes('billing_start_day')) {
+        await target.query(`UPDATE "UtilityService" u SET billing_start_day=s.billing_start_day,
+            billing_start_day_confirmed_at=s.billing_start_day_confirmed_at
+            FROM "Site" s WHERE s.utility_service_id=u.id AND s.id::text = ANY($1)`, [sites]);
+    }
+    const plan: Array<{ table: string; where: string; columns: string[]; localService: boolean }> = [];
     for (const entry of COPIED) {
-        // Billing triggers resolve the sandbox system's own service on insert.
-        const columns = (await sharedColumns(source, target, entry.table)).filter(column => column !== 'utility_service_id');
-        if (columns.length) plan.push({ ...entry, columns });
+        const targetColumns = await columnsOf(target, entry.table);
+        const columns = (await sharedColumns(source, targetColumns, entry.table)).filter(column => column !== 'utility_service_id');
+        if (columns.length) plan.push({ ...entry, columns, localService: targetColumns.includes('utility_service_id') });
     }
     // Children first, so each filter can still reach its parents.
     for (const { table, where } of [...plan].reverse()) {
@@ -167,14 +174,19 @@ async function write(source: PoolClient, target: PoolClient, options: SeedOption
     }
 
     const result: SeedResult = { sites, rows: {}, archivedDays: 0, unknownTables: [] };
-    for (const { table, where, columns } of plan) {
+    for (const { table, where, columns, localService } of plan) {
         const { json, count } = await readRows(source, table, columns, where, sites);
         const users = await userColumns(target, table);
         // Other people's ids become the sandbox owner's.
         const values = columns.map(c => users.has(c) ? `CASE WHEN ${quote(c)} IS NOT NULL THEN $2 END` : quote(c));
+        const insertColumns = [...columns];
+        if (localService) {
+            insertColumns.push('utility_service_id');
+            values.push('(SELECT s.utility_service_id FROM "Site" s WHERE s.id = incoming.site_id)');
+        }
         await target.query(
-            `INSERT INTO ${quote(table)} (${columns.map(quote).join(', ')})
-             SELECT ${values.join(', ')} FROM json_populate_recordset(NULL::${quote(table)}, $1::json)
+            `INSERT INTO ${quote(table)} (${insertColumns.map(quote).join(', ')})
+             SELECT ${values.join(', ')} FROM json_populate_recordset(NULL::${quote(table)}, $1::json) incoming
              ${table === 'DayAttribution' ? 'ON CONFLICT (id) DO NOTHING' : ''}`,
             values.some(value => value.includes('$2')) ? [json, owner] : [json]);
         await advanceSequences(target, table);

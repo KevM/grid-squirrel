@@ -267,7 +267,8 @@ attaches existing tariff versions, actual and reference periods, selections and 
 metadata to each system’s provisional Utility Service. It preserves IDs and historical
 bill references. Legacy writers supply the system ID and triggers derive the local
 service. Billing day and confirmation changes still go through `Site` and update
-`UtilityService` in the same transaction. Sandbox seeds omit source service IDs.
+`UtilityService` in the same transaction. Sandbox seeds run with triggers disabled, so they
+resolve each row’s service from the local system and mirror its billing cycle explicitly.
 
 Leave `UTILITY_SERVICE_BILLING_READS` unset for deployment. On a migrated, scrubbed
 copy, compare the same closed billing cycles with the default reader and with
