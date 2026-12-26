@@ -1,5 +1,10 @@
 union
 (['pwusage']
+| where _time >= ago(10m) and environment == 'production'
+| where event in ('site.connection.mismatch', 'site.connection.unavailable')
+| summarize failures = count()
+| project rule = 'System connection read fallback', hit = iff(failures > 0, 1, 0)),
+(['pwusage']
 | where _time >= ago(10m) and environment == 'production' and event in ('history-archive.erasure.blocked', 'history-archive.erasure.overdue', 'history-archive.erasure.check-failed', 'history-archive.erasure.verified-late')
 | summarize blocked = count()
 | project rule = 'Archive erasure blocked', hit = iff(blocked > 0, 1, 0)),

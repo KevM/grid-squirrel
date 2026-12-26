@@ -128,6 +128,28 @@ describe('UserRepo email synchronization', () => {
     });
 });
 
+describe('Tesla system connection rollout', () => {
+    beforeEach(() => { queryMock.mockReset(); });
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it.each([undefined, 'legacy', 'unexpected'])('does not query the mirror when configured as %s', async mode => {
+        vi.stubEnv('SYSTEM_CONNECTION_READS', mode);
+        queryMock.mockResolvedValue({ rows: [] });
+        const repo = new UserRepo();
+        await repo.getTokensForSite('s1');
+        await repo.getTokensForSiteMember('s1', 'u1', true);
+        for (const [sql] of queryMock.mock.calls) expect(sql).not.toContain('SystemConnection');
+    });
+
+    it('does not retry a cancelled comparison query', async () => {
+        vi.stubEnv('SYSTEM_CONNECTION_READS', 'system');
+        const cancelled = Object.assign(new Error('cancelled'), { code: '57014' });
+        queryMock.mockRejectedValue(cancelled);
+        await expect(new UserRepo().getTokensForSite('s1')).rejects.toBe(cancelled);
+        expect(queryMock).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe('UserRepo class methods (folded from module functions)', () => {
     beforeEach(() => {
         queryMock.mockReset();

@@ -21,6 +21,8 @@ import { BatteryHoldRepo } from './battery-hold-repo';
 import { BatteryHoldActivityRepo } from './battery-hold-activity-repo';
 import { SiteRepo } from './site-repo';
 import { reconcileDueMemberships } from './site-membership-daily';
+import { createTeslaClientForSite } from './tesla-client-factory';
+import * as observability from './observability';
 import { UserRepo } from './user-repo';
 import { SiteMembershipJoinRepo } from './site-membership-join-repo';
 import { mergeEmptyDuplicateSite } from './site-merge';
@@ -246,6 +248,88 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     expect((await users.getTokensForSite('s1'))?.tesla_energy_site_id).toBe('reinvite-1');
     expect(await sites.getSiteIdsForTeslaIds(['reinvite-1'])).toEqual(['s1']);
     expect(await sites.getSiteIdsForTeslaIds(['s1'])).toEqual([]);
+  });
+
+  it.each(['shadow', 'system'])('compares selected and pinned mappings without trusting drift in %s mode', async mode => {
+    const users = new UserRepo();
+    const db = local.database;
+    const events = vi.spyOn(observability, 'logEvent').mockImplementation(() => {});
+    vi.stubEnv('SYSTEM_CONNECTION_READS', mode);
+    try {
+      await db.query(`INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id) VALUES ('s1','u2','alternate')`);
+      const selected = await users.getTokensForSite('s1');
+      expect(selected).toMatchObject({ user_id: 'u1', tesla_energy_site_id: 's1', refresh_token: 'r1' });
+      if (mode === 'shadow') {
+        expect(events).toHaveBeenCalledWith('info', 'site.connection.compared', { mode, lookup: 'selected' });
+      } else {
+        expect(events).not.toHaveBeenCalled();
+      }
+      events.mockClear();
+      await db.query(`UPDATE "SystemConnection" SET resource_id='wrong' WHERE energy_system_id='s1' AND account_id='u1';
+        DELETE FROM "SystemConnection" WHERE energy_system_id='s1' AND account_id='u2'`);
+      expect(await users.getTokensForSite('s1')).toEqual(selected);
+      expect(await users.getTokensForSiteMember('s1', 'u1', true)).toMatchObject({ tesla_energy_site_id: 's1' });
+      expect(await users.getTokensForSiteMember('s1', 'u2')).toMatchObject({ tesla_energy_site_id: 'alternate', refresh_token: 'r2' });
+      expect(await users.getTokensForSiteMember('s1', 'unknown')).toBeNull();
+      expect(events.mock.calls).toEqual(['selected', 'command', 'pinned'].map(lookup =>
+        ['warn', 'site.connection.mismatch', { mode, lookup }]));
+      await db.query(`UPDATE "SystemConnection" SET resource_id='s1', access_suspended_at=now()
+        WHERE energy_system_id='s1' AND account_id='u1'`);
+      expect(await users.getTokensForSite('s1')).toEqual(selected);
+      expect(events).toHaveBeenCalledTimes(4);
+      vi.stubEnv('SYSTEM_CONNECTION_READS', 'legacy');
+      expect(await users.getTokensForSite('s1')).toEqual(selected);
+      expect(events).toHaveBeenCalledTimes(4);
+    } finally {
+      events.mockRestore();
+      vi.unstubAllEnvs();
+      await db.query(`DELETE FROM "SiteMember" WHERE site_id='s1' AND user_id='u2';
+        UPDATE "SiteMember" SET access_suspended_at=NULL WHERE site_id='s1'`);
+    }
+  });
+
+  it('uses the pinned grant and current resource for live and history after selection moves', async () => {
+    const db = local.database;
+    const send = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({ response: { time_series: [] } }));
+    vi.stubEnv('SYSTEM_CONNECTION_READS', 'system');
+    try {
+      await db.query(`UPDATE "User" SET access_token=id;
+        INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id) VALUES ('s1','u2','second');
+        UPDATE "SiteMember" SET tesla_energy_site_id='first' WHERE user_id='u1'`);
+      const client = await createTeslaClientForSite('s1');
+      expect(client).not.toBeNull();
+      await client!.getLiveStatus('s1');
+      await db.query(`UPDATE "Site" SET tesla_connection_user_id='u2' WHERE id='s1';
+        UPDATE "SiteMember" SET tesla_energy_site_id='remapped' WHERE user_id='u1'`);
+      await client!.getEnergyHistory('s1', new Date(0), new Date(86400000), 'day', 'UTC');
+      const next = await createTeslaClientForSite('s1');
+      await next!.getLiveStatus('s1');
+      expect(send.mock.calls.map(([url, options]) =>
+        [new URL(String(url)).pathname, new Headers(options?.headers).get('Authorization')])).toEqual([
+        ['/api/1/energy_sites/first/live_status', 'Bearer u1'],
+        ['/api/1/energy_sites/remapped/calendar_history', 'Bearer u1'],
+        ['/api/1/energy_sites/second/live_status', 'Bearer u2'],
+      ]);
+    } finally {
+      send.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('falls back to a legacy read when the mirror migration is absent', async () => {
+    const db = local.database;
+    const events = vi.spyOn(observability, 'logEvent').mockImplementation(() => {});
+    vi.stubEnv('SYSTEM_CONNECTION_READS', 'system');
+    await db.query('ALTER TABLE "SystemConnection" RENAME TO unavailable');
+    try {
+      expect(await new UserRepo().getTokensForSiteMember('s1', 'u1')).toMatchObject({ tesla_energy_site_id: 's1' });
+      expect(events.mock.calls).toEqual([['warn', 'site.connection.unavailable', { mode: 'system', lookup: 'pinned' }]]);
+    } finally {
+      await db.query('ALTER TABLE unavailable RENAME TO "SystemConnection"');
+      events.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 
   it('blocks new commands but preserves restoration for suspended and paused homes', async () => {
