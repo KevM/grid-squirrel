@@ -43,9 +43,10 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
   selection to the same system and keep legacy reads authoritative. Test independent failover.
   [Mirror and rollback notes](cmd/next-app/README.md#system-connection-migration).
   Verified on synthetic databases, including a scrubbed double backfill.
-- [ ] **PR 3 — add Homes and Utility Services.** Give each legacy Energy System its own
+- [x] **PR 3 — add Homes and Utility Services.** Give each legacy Energy System its own
   provisional Home and service. Cover concurrent creation, retry and older writers.
   Preserve system IDs, archives, tariffs and client contracts. Keep grouping disabled.
+  See [parent lifecycle and rollback](cmd/next-app/README.md#provisional-homes-and-utility-services).
 - [ ] **PR 4 — switch collection reads.** Compare selected account, resource and eligibility
   per system in the same snapshot. Exercise live, history, cron, outage detection and
   Battery Saver restoration. Keep dual writes and a rollback switch. Preserve refresh

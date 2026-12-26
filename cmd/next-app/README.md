@@ -149,6 +149,24 @@ Run `bash scripts/test-site-membership.sh` to compare both tables on disposable 
 `bash scripts/test-dev-migrations.sh` also checks that a migration copy fails scrubbing
 if the trigger missed a resource update. Application rollback can keep the mirror installed.
 
+## Provisional Homes and Utility Services
+
+The [parent migration](db-migrations/20261226101704_provisional_home_utility_service.sql)
+assigns each Energy System (`Site`) its own Utility Service and Home. Both receive
+independent UUIDs. These records provide stable links only. They make no claim about
+the actual number of properties, meters or bills. Membership, tariff ownership, history,
+client IDs and equipment controls stay on their existing paths.
+
+Legacy writers omit `utility_service_id`. A default allocates the service ID, then an
+after-insert trigger creates both parents for a successful insert. An upsert that
+refreshes an existing system leaves its parents alone. The foreign key is deferred
+until commit. Removing a system also removes its two provisional parents. The sandbox
+seed preserves the target database’s service ID.
+
+Before sharing either parent, replace this cleanup behavior, the reassignment guard
+and both one-to-one constraints. Verify permissions and metering independently before
+enabling grouping. Application rollback can leave these tables and triggers installed.
+
 ## Home authorization
 
 Administrator roles grant platform operations only. Battery Saver starts and rate plan sync use the
