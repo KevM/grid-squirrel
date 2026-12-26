@@ -26,7 +26,7 @@ For each numbered task, add the listed regression first. From cmd/next-app run `
 
 ### 1. Separate system identity, household access and billing
 
-- [ ] **System Connections.** Extend the PR 1 regression in lib/site-membership-postgres.test.ts.
+- [x] **System Connections.** Extend the PR 1 regression in lib/site-membership-postgres.test.ts.
   Model A/1001 and B/2002 as alternate connections for system X and A/1002 for Y.
   Backfill SystemConnection from SiteMember without copying secrets. Preserve resource
   uniqueness, last-seen timestamps, suspension and command denial. Constrain each selected
@@ -47,7 +47,8 @@ For each numbered task, add the listed regression first. From cmd/next-app run `
   connection or sole membership. Backfill only proven roles. Resolve ambiguity before
   automatic joins. Send no historical notices. Assign new creators explicit Admin access.
 - [ ] **Compatibility.** Compare Home authorization with SiteMember for each system before
-  switching. Test calendar, ignored place, display and integration revocation on departure
+  switching. Replace the mirror trigger and its temporary SiteMember foreign key before
+  retiring legacy mappings or permitting unmapped membership. Test calendar, ignored place, display and integration revocation on departure
   versus temporary suspension. Permit Membership without a System Connection only after
   step 0 compatibility checks. Preserve readers that support this state during rollback.
 - [ ] **Billing.** Move timeline ownership and billing-cycle settings to UtilityService.

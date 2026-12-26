@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
@@ -35,6 +35,19 @@ const migration = 'db-migrations/20261109135834_add_site_member.sql';
 describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () => {
   const repo = new BatteryHoldRepo();
   let backfill: { tesla_hardware_id: string; tesla_connection_user_id: string; tesla_energy_site_id: string };
+
+  // Compare both directions, including null timestamps and any unexpected extra rows.
+  async function expectConnectionParity() {
+    const { rows } = await local.database.query(`
+      SELECT count(*)::int AS differences
+      FROM "SiteMember" m FULL JOIN "SystemConnection" c
+        ON (c.energy_system_id, c.account_id) = (m.site_id, m.user_id)
+      WHERE (c.provider, c.resource_id, c.last_seen_at, c.commands_denied_at, c.access_suspended_at)
+        IS DISTINCT FROM ('tesla', m.tesla_energy_site_id, m.last_seen_in_tesla_at,
+                          m.commands_denied_at, m.access_suspended_at)
+         OR m.site_id IS NULL OR c.energy_system_id IS NULL`);
+    expect(rows).toEqual([{ differences: 0 }]);
+  }
 
   beforeAll(async () => {
     local.database = new Pool({ host: socket, port: 55453, user: process.env.USER, database: 'postgres', max: 5 });
@@ -99,9 +112,15 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       '20261220202550_guard_learned_archive_aliases.sql',
       '20261220224234_protect_battery_start_identity.sql',
     ]) await local.database.query(await readFile(`db-migrations/${file}`, 'utf8'));
+    const mirror = await readFile('db-migrations/20261225224517_mirror_system_connections.sql', 'utf8');
+    await local.database.query(mirror);
+    await expectConnectionParity();
+    await local.database.query(mirror);
+    await expectConnectionParity();
     backfill = (await local.database.query(`SELECT s.tesla_hardware_id, s.tesla_connection_user_id,
       m.tesla_energy_site_id FROM "Site" s JOIN "SiteMember" m ON m.site_id=s.id WHERE s.id='s1'`)).rows[0];
   });
+  afterEach(expectConnectionParity);
   afterAll(async () => { await local.database?.end(); });
   beforeEach(async () => {
     await local.database.query(`TRUNCATE "BatteryHoldStartClaim", "BatteryHoldActivity", "BatteryHold", "TrmnlInstallation", "SiteMember", "Site", "User" CASCADE`);
@@ -116,6 +135,43 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
 
   it('backfills hardware and the original Tesla ID and reruns safely', () => {
     expect(backfill).toEqual({ tesla_hardware_id: 'hardware-1', tesla_connection_user_id: 'u1', tesla_energy_site_id: 's1' });
+  });
+
+  it('restricts system connections to server access', async () => {
+    const { rows } = await local.database.query(`
+      SELECT relrowsecurity AS rls,
+        has_table_privilege('anon', oid, 'SELECT,INSERT,UPDATE,DELETE') AS anonymous,
+        has_table_privilege('authenticated', oid, 'SELECT,INSERT,UPDATE,DELETE') AS signed_in,
+        has_table_privilege('service_role', oid, 'SELECT') AS server
+      FROM pg_class WHERE oid='public."SystemConnection"'::regclass`);
+    expect(rows).toEqual([{ rls: true, anonymous: false, signed_in: false, server: true }]);
+  });
+
+  it('requires a mirror for the selected system even when another system uses the same account', async () => {
+    await local.database.query(`INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id)
+      VALUES ('s2', 'u1', 'other')`);
+    await expect(local.database.query(`DELETE FROM "SystemConnection" WHERE energy_system_id='s1'`))
+      .rejects.toMatchObject({ code: '23503', constraint: 'site_selected_system_connection' });
+  });
+
+  it('mirrors command denial and suspension, rolls back both writes and cascades account removal', async () => {
+    const client = await local.database.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`UPDATE "SiteMember" SET commands_denied_at=now(), access_suspended_at=now()
+        WHERE site_id='s1'`);
+      expect((await client.query(`SELECT commands_denied_at IS NOT NULL AND access_suspended_at IS NOT NULL AS held
+        FROM "SystemConnection" WHERE energy_system_id='s1'`)).rows).toEqual([{ held: true }]);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+    expect((await local.database.query(`SELECT commands_denied_at, access_suspended_at
+      FROM "SystemConnection" WHERE energy_system_id='s1'`)).rows)
+      .toEqual([{ commands_denied_at: null, access_suspended_at: null }]);
+    await local.database.query(`DELETE FROM "User" WHERE id='u1'`);
+    expect((await local.database.query(`SELECT account_id FROM "SystemConnection"`)).rows)
+      .toEqual([{ account_id: 'u2' }]);
   });
 
   it('requires the connection to be a member and clears it on removal', async () => {
@@ -255,6 +311,13 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
         INSERT INTO "EnergyDayArchive" (site_id, sample_count) VALUES ('s1', 288);
         INSERT INTO "Tariff" VALUES ('version-1', 's1')`);
       const checkConnections = async (user: string, resource: string) => {
+        await expectConnectionParity();
+        expect((await db.query(`SELECT s.id, c.account_id, c.resource_id FROM "Site" s
+          JOIN "SystemConnection" c ON c.energy_system_id=s.id AND c.account_id=s.tesla_connection_user_id
+          ORDER BY s.id`)).rows).toEqual([
+          { id: 's1', account_id: user, resource_id: resource },
+          { id: 's2', account_id: 'u1', resource_id: '1002' },
+        ]);
         expect(await users.getTokensForSite('s1')).toMatchObject({ user_id: user, tesla_energy_site_id: resource });
         expect(await users.getTokensForSite('s2')).toMatchObject({ user_id: 'u1', tesla_energy_site_id: '1002' });
       };
