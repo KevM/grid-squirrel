@@ -37,7 +37,7 @@ export default async function UsagePage({ params, searchParams }: {
 
     const { date: queryDate, start: queryStart, end: queryEnd } = query;
 
-    const hasAccess = await verifySiteAccess(id);
+    const hasAccess = await verifySiteAccess(id, 'read');
     if (!hasAccess) {
         return (
             <PageShell maxWidth="2xl" className="space-y-6">

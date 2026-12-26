@@ -193,6 +193,31 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     }
   });
 
+  it('preserves history for an explicit member without Tesla until their own account is deleted', async () => {
+    await local.database?.end();
+    const db = local.database = await createActivityTestDatabase('account_deletion_unmapped');
+    await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
+    await applyMigrationsTwice();
+    for (const migration of ['20261216115012_site_creator_provenance',
+      '20261226101704_provisional_home_utility_service', '20261226104451_home_membership']) {
+      await db.query(await readFile(`db-migrations/${migration}.sql`, 'utf8'));
+    }
+    await seedAccount('provider', 'shared');
+    await db.query(`INSERT INTO "User" (id) VALUES ('invited');
+      INSERT INTO "HomeMembership" (home_id, account_id, role, basis, confirmed_by_account_id)
+        SELECT home_id,'invited','member','explicit','provider' FROM "HomeMembership" WHERE account_id='provider'`);
+    const repo = new AccountDeletionRepo();
+    vi.stubEnv('HOME_MEMBERSHIP_READS', 'home');
+    try {
+      expect(await repo.getSitesForDeletion('provider', 'customer')).toMatchObject([{ shared: true, hasOtherUsableMember: false }]);
+      expect(await repo.deleteAccount('provider')).toEqual({ deletedSiteIds: [], survivingSiteIds: ['shared'] });
+      expect(await countFor('EnergyDayArchive', 'site_id', 'shared')).toBe(1);
+      vi.stubEnv('HOME_MEMBERSHIP_READS', 'compat');
+      expect(await repo.getSitesForDeletion('invited', 'customer')).toMatchObject([{ id: 'shared', shared: false }]);
+      expect(await repo.deleteAccount('invited')).toEqual({ deletedSiteIds: ['shared'], survivingSiteIds: [] });
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('removes only departing OAuth grants after the household migrations', async () => {
     await local.database?.end();
     const db = local.database = await createActivityTestDatabase('account_deletion_household');

@@ -7,6 +7,7 @@ import { getRequestContext } from './request-context';
 import { latestStoredSampleSql } from './latest-stored-sample-sql';
 import { UPSERT_SITE_SQL } from './site-upsert-sql';
 import { decryptToken } from './token-crypto';
+import { homeReadMode, readableMembersSql, retainedMembersSql } from './home-membership-access';
 import { siteMembershipEnabled } from './site-membership-flag';
 import { logEvent } from './observability';
 import { sweepAfterDeletion } from './history-archive/post-delete-sweep';
@@ -80,6 +81,8 @@ export type SiteSummary = Pick<Site, 'id' | 'name'>;
 
 /** Which sites user `$1` may read; the membership flag picks the source. */
 export function userSitesPredicate(): string {
+    if (homeReadMode()) return `id IN (SELECT site_id FROM ${readableMembersSql()} allowed WHERE user_id = $1)
+        AND id NOT IN (${PAUSED_SITE_IDS})`;
     const membership = siteMembershipEnabled()
         ? 'id IN (SELECT site_id FROM "SiteMember" WHERE user_id = $1)'
         : 'user_id = $1';
@@ -131,8 +134,13 @@ export class SiteRepo {
     }
 
     /** The user's sites as id and name only, in getSitesForUser's order. */
-    async getSiteSummariesForUser(userId: string): Promise<SiteSummary[]> {
-        const { rows } = await pool.query<SiteSummary>(`SELECT ${SITE_SUMMARY_COLUMNS} FROM "Site" WHERE ${userSitesPredicate()} ORDER BY id`, [userId]);
+    async getSiteSummariesForUser(userId: string): Promise<(SiteSummary & { readOnly?: boolean })[]> {
+        const sql = homeReadMode()
+            ? `SELECT s.id, s.name, allowed.read_only AS "readOnly"
+               FROM "Site" s JOIN ${readableMembersSql()} allowed ON allowed.site_id=s.id
+               WHERE allowed.user_id=$1 AND s.id NOT IN (${PAUSED_SITE_IDS}) ORDER BY s.id`
+            : `SELECT ${SITE_SUMMARY_COLUMNS} FROM "Site" WHERE ${userSitesPredicate()} ORDER BY id`;
+        const { rows } = await pool.query<SiteSummary & { readOnly?: boolean }>(sql, [userId]);
         return rows;
     }
 
@@ -792,7 +800,7 @@ export class SiteRepo {
                 SELECT s.id
                 FROM "Site" s
                 WHERE s.orphaned_at < now() - interval '30 days'
-                  AND NOT EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id)
+                  AND NOT EXISTS (SELECT 1 FROM ${retainedMembersSql()} m WHERE m.site_id = s.id)
                   AND NOT EXISTS (
                       SELECT 1 FROM "BatteryHoldStartClaim" c
                       WHERE c.claim_key = COALESCE(s.tesla_hardware_id, 'site:' || s.id)

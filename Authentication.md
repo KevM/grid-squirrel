@@ -403,6 +403,21 @@ Protected surfaces include:
 - Server actions for settings updates
 - API routes like `/api/hourly-data`, `/api/site/[id]/power`, `/api/site/[id]/analysis`
 
+#### Home read permissions
+
+The [Home readers](cmd/next-app/README.md#unmapped-home-reads) are off by default.
+Web navigation and mobile discovery use current database membership. The session token
+cannot add a Home. Tesla callbacks refresh the readable set after reconciliation and
+mobile exchange intersects the handoff with current access.
+
+Use `verifySiteAccess(siteId, 'read')` for Home data. This includes dashboard reads,
+activity and history fills using the selected connection. A member without a Tesla
+mapping cannot edit settings, start equipment commands, opt into history or authorize
+integrations. `verifySiteAccess(siteId)`, `getAuthorizedSiteIds()` and the OAuth consent
+list retain the existing mapped access requirement. Calendar feeds, TRMNL displays
+and OAuth grants remain tied to their original mappings. Pending Battery Saver
+restoration keeps its pinned connection independently of new command authorization.
+
 #### Sign-in screen for failed session or Tesla checks
 
 `resolveReauthReason()` (`cmd/next-app/src/lib/reauth.ts`) returns why a signed-in

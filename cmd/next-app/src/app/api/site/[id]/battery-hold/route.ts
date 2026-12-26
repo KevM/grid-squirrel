@@ -11,7 +11,7 @@ import { isCrossOriginRequest } from '@/lib/request-security';
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!(await verifySiteAccess(id))) {
+  if (!(await verifySiteAccess(id, 'read'))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   }
   const repo = new BatteryHoldRepo();

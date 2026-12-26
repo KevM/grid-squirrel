@@ -1,3 +1,4 @@
+import { mappedHomeGuard, readableMembersSql } from './home-membership-access';
 import { PAUSED_SITE_IDS } from './history-archive/paused-alias';
 import { memberLabel, type MemberIdentity } from './member-identity';
 import { ActiveBatterySaverError, lockBatterySaverSites } from './battery-saver-guard';
@@ -149,7 +150,7 @@ export class UserRepo {
         const grant = await readSiteGrant<SiteGrant>(forCommand ? 'command' : 'pinned',
             'FROM "SiteMember" m JOIN "User" u ON u.id = m.user_id',
             `m.site_id = $1 AND m.user_id = $2
-              ${forCommand ? `AND m.access_suspended_at IS NULL AND m.site_id NOT IN (${PAUSED_SITE_IDS})` : ''}`,
+              ${forCommand ? `AND m.access_suspended_at IS NULL ${mappedHomeGuard('m')} AND m.site_id NOT IN (${PAUSED_SITE_IDS})` : ''}`,
             [siteId, userId]);
         return grant && decryptUserTokens(grant, userId);
     }
@@ -316,7 +317,7 @@ export class UserRepo {
         const { rows } = await pool.query<MemberIdentity>(`
             SELECT u.display_name AS name, COALESCE(u.email, u.tesla_email) AS email
             FROM "User" u
-            JOIN "SiteMember" m ON m.user_id = u.id
+            JOIN ${readableMembersSql()} m ON m.user_id = u.id
             WHERE m.site_id = $1 AND m.access_suspended_at IS NULL AND u.is_active
             ORDER BY lower(COALESCE(u.email, u.tesla_email)), u.id
         `, [siteId]);

@@ -141,7 +141,7 @@ export default async function SiteLivePage({
         return <SignInRequired reason={reason} callbackPath={callbackPathWithQuery(`/site/${id}/live`, query)} />;
     }
 
-    const hasAccess = await verifySiteAccess(id);
+    const hasAccess = await verifySiteAccess(id, 'read');
     if (!hasAccess) {
         return (
             <PageShell maxWidth="xl" className="flex items-center justify-center">

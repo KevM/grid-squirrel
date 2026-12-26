@@ -40,7 +40,7 @@ describe('GET /api/site/[id]/days/years', () => {
         expect(res.status).toBe(401);
         expect(res.headers.get('Cache-Control')).toBe(NO_STORE);
         expect(filesMock).not.toHaveBeenCalled();
-        expect(verifyAccessMock).toHaveBeenCalledWith('site-1');
+        expect(verifyAccessMock).toHaveBeenCalledWith('site-1', 'read');
     });
 
     it('404s for an unknown site', async () => {

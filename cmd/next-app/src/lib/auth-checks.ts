@@ -14,6 +14,7 @@ interface ResolvedAuth {
     userId: string;
     roles: string[];
     siteIds: string[];
+    mappedIds: string[];
     /**
      * id + name rows from the same membership read that produced `siteIds`.
      */
@@ -59,7 +60,8 @@ async function resolveAuthUncached(): Promise<ResolvedAuth | null> {
         userId: decoded.sub,
         roles: authState.roles,
         siteIds: sites.map(s => s.id),
-        sites,
+        mappedIds: sites.filter(s => !s.readOnly).map(s => s.id),
+        sites: sites.map(({ id, name }) => ({ id, name })),
         sessionVersion: decoded.sv ?? 0,
         sessionId: decoded.sid,
         originalIat: decoded.orig_iat,
@@ -127,23 +129,27 @@ export async function getContinuingSession() {
     return { userId: auth.userId, sessionVersion: auth.sessionVersion, sessionId: auth.sessionId, originalIat: auth.originalIat };
 }
 
-export const verifySiteAccess = cache(async (siteId: string): Promise<boolean> => {
+// Only reviewed read paths opt in. Mutations and integration grants keep
+// their existing mapping requirement, including callers on older clients.
+export const verifySiteAccess = cache(async (siteId: string, access?: 'read'): Promise<boolean> => {
     const auth = await resolveAuth();
     if (!auth) return false;
-    return auth.siteIds.includes(siteId);
+    return (access === 'read' ? auth.siteIds : auth.mappedIds).includes(siteId);
 });
 
 export const getAuthorizedSiteIds = cache(async (): Promise<string[]> => {
     const auth = await resolveAuth();
-    return auth ? auth.siteIds : [];
+    return auth ? auth.mappedIds : [];
 });
 
 // Reuse the current membership read from resolveAuth.
-export const getAuthorizedSites = cache(async (): Promise<SiteSummary[]> => {
-    return (await resolveAuth())?.sites ?? [];
+export const getAuthorizedSites = cache(async (access?: 'read'): Promise<SiteSummary[]> => {
+    const auth = await resolveAuth();
+    if (!auth) return [];
+    return access === 'read' ? auth.sites : auth.sites.filter(site => auth.mappedIds.includes(site.id));
 });
 
 export async function getDefaultSiteId(): Promise<string | null> {
-    const siteIds = await getAuthorizedSiteIds();
+    const siteIds = (await resolveAuth())?.siteIds ?? [];
     return siteIds.length > 0 ? siteIds[0] : null;
 }

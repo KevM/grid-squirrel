@@ -95,6 +95,6 @@ export default observePage('/', async function Home() {
 
   // id + name is all the redirect needs; legacy tokens' stale IDs are dropped.
   // One site opens its dashboard; none (car-only) or several go to Products.
-  const sites = await getAuthorizedSites();
+  const sites = await getAuthorizedSites('read');
   redirect(sites.length === 1 ? `/site/${sites[0].id}` : '/products');
 });

@@ -1,3 +1,4 @@
+import { mappedHomeGuard } from '../home-membership-access';
 import { PAUSED_SITE_IDS } from '../history-archive/paused-alias';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -402,7 +403,7 @@ export async function rotateRefreshToken(input: {
              WHERE id = $1 AND EXISTS (
                  SELECT 1 FROM "OAuthGrantSite" gs
                  JOIN "SiteMember" m ON m.site_id = gs.site_id AND m.user_id = "OAuthGrant".user_id
-                 WHERE gs.grant_id = $1
+                 WHERE gs.grant_id = $1 ${mappedHomeGuard('m')}
              )`,
             [rotated.grant_id],
         );
@@ -532,7 +533,7 @@ export async function authenticateGrantToken(
     const siteSql = siteMembershipEnabled()
         ? `SELECT gs.site_id
            FROM "OAuthGrantSite" gs
-           INNER JOIN "SiteMember" sm ON sm.site_id = gs.site_id AND sm.user_id = $2 AND sm.access_suspended_at IS NULL
+           INNER JOIN "SiteMember" sm ON sm.site_id = gs.site_id AND sm.user_id = $2 AND sm.access_suspended_at IS NULL ${mappedHomeGuard('sm')}
            WHERE gs.grant_id = $1 AND gs.site_id NOT IN (${PAUSED_SITE_IDS})`
         : `SELECT gs.site_id
            FROM "OAuthGrantSite" gs

@@ -104,7 +104,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     const siteService = new SiteService({
         siteRepo,
         siteAuthToken,
-        verifyAccess: verifySiteAccess,
+        verifyAccess: siteId => verifySiteAccess(siteId, 'read'),
     });
 
     const result = await siteService.loadSitePageData(id, queryDate, activeTab === 'settings'

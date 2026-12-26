@@ -1,3 +1,4 @@
+import { retainedMembersSql } from './home-membership-access';
 import type { PoolClient } from 'pg';
 
 export class ActiveBatterySaverError extends Error {
@@ -32,7 +33,7 @@ export async function lockBatterySaverSites(
     await client.query(`
         SELECT s.id FROM "Site" s
         WHERE s.id IN (
-            SELECT site_id FROM "SiteMember" WHERE user_id = $1
+            SELECT site_id FROM ${retainedMembersSql()} owned WHERE user_id = $1
             UNION
             SELECT id FROM "Site" WHERE user_id = $1
         )
@@ -50,7 +51,7 @@ export async function lockBatterySaverSites(
             ${OTHER_USABLE_MEMBER_EXISTS} AS has_other_usable_member
         FROM "Site" s
         WHERE s.id IN (
-            SELECT site_id FROM "SiteMember" WHERE user_id = $1
+            SELECT site_id FROM ${retainedMembersSql()} owned WHERE user_id = $1
             UNION
             SELECT id FROM "Site" WHERE user_id = $1
         )

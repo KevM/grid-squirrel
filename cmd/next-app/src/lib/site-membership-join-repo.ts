@@ -2,6 +2,7 @@ import { learnPausedIdentity, LISTED_HOLD_REPLACEMENT, LISTED_PAUSED_HARDWARE, P
 import { createHash } from 'node:crypto';
 import { pool } from './db';
 import { logEvent } from './observability';
+import { homeReadMode } from './home-membership-access';
 import { SiteRepo } from './site-repo';
 import type { EnergySiteInfo } from './tesla-client';
 
@@ -27,7 +28,8 @@ interface LoginMembership {
 
 export type MembershipDecision =
     | { kind: 'mapped' | 'reinvite' | 'joined' | 'fresh'; siteId: string }
-    | { kind: 'retry' };
+    | { kind: 'retry' }
+    | { kind: 'blocked' };
 
 const memberKey = (member: HardwareMember) => `${member.site_id}\0${member.user_id}\0${member.tesla_energy_site_id}`;
 
@@ -137,7 +139,24 @@ export class SiteMembershipJoinRepo {
                 }
             }
 
+            // Never use the retained-id path to bypass a disabled shared join.
+            // Existing mappings and hardware remaps have already returned above.
+            const canJoin = async (siteId: string) => {
+                if (!homeReadMode()) return process.env.HOME_AUTOMATIC_JOINS !== 'off';
+                const explicit = await client.query(`SELECT FROM "Site" s
+                    JOIN "UtilityService" us ON us.id=s.utility_service_id
+                    JOIN "HomeMembership" h ON h.home_id=us.home_id AND h.account_id=$2
+                    WHERE s.id=$1 AND h.basis='explicit' AND h.suspended_at IS NULL
+                      AND NOT EXISTS (SELECT FROM "HomeMembershipRemoval" r
+                          WHERE r.home_id=h.home_id AND r.account_id=$2)
+                    FOR UPDATE OF h`, [siteId, userId]);
+                return !!explicit.rowCount;
+            };
             if (verifiedSiteId) {
+                if (!await canJoin(verifiedSiteId)) {
+                    await client.query('ROLLBACK');
+                    return { kind: 'blocked' };
+                }
                 const present = observedMembers.some(member => member.site_id === verifiedSiteId);
                 if (!present) throw new Error('Verified member disappeared before join');
                 await client.query(`INSERT INTO "SiteMember"
@@ -156,6 +175,10 @@ export class SiteMembershipJoinRepo {
             const retained = await client.query<{ tesla_hardware_id: string | null }>(
                 'SELECT tesla_hardware_id FROM "Site" WHERE id = $1 FOR UPDATE', [teslaId]);
             if (retained.rows[0]) {
+                if (!await canJoin(teslaId)) {
+                    await client.query('ROLLBACK');
+                    return { kind: 'blocked' };
+                }
                 const known = retained.rows[0].tesla_hardware_id;
                 if (known && hardwareId && known !== hardwareId) {
                     throw new Error('Retained site belongs to a different Powerwall');

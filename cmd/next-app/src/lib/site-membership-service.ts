@@ -26,7 +26,7 @@ export class SiteMembershipService {
         private clientForUser = createTeslaClientForUser,
     ) {}
 
-    async syncLogin(userId: string, products: FleetProduct[], fetchedAt: Date, onPaused?: () => void): Promise<string[]> {
+    async syncLogin(userId: string, products: FleetProduct[], fetchedAt: Date, onPaused?: () => void, onBlocked?: () => void): Promise<string[]> {
         const listedIds = new Set(products.flatMap(product => product.energy_site_id ? [String(product.energy_site_id)] : []));
         const initial = await this.members.membersForUser(userId, [...listedIds]);
         // A successful list is evidence even if a subsequent hardware lookup fails.
@@ -83,6 +83,10 @@ export class SiteMembershipService {
                     if (!hardwareId) uncertainReplacement = true;
                     if (!hardwareId) logEvent('warn', 'site.member.hardware-missing', { teslaId });
                     const result = await this.resolveProduct(userId, teslaId, info, hardwareId, fetchedAt);
+                    if (result.kind === 'blocked') {
+                        onBlocked?.();
+                        continue;
+                    }
                     siteId = result.siteId;
                     fresh = result.kind === 'fresh';
                 }

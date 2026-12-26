@@ -44,6 +44,16 @@ describe('POST /api/mobile/session', () => {
     expect(response.headers.get('set-cookie')).toBeNull();
   });
 
+  it('intersects an older handoff with current Home reads without adding new grants', async () => {
+    mocks.consume.mockResolvedValue({ userId: 'user-1', siteIds: ['explicit', 'removed'], sessionVersion: 0 });
+    mocks.getSitesForUser.mockResolvedValue([{ id: 'explicit' }, { id: 'new' }]);
+    const response = await POST(new NextRequest('https://pwusage.test/api/mobile/session', {
+      method: 'POST', body: JSON.stringify(payload), headers: { 'content-type': 'application/json' },
+    }));
+    expect(response.status).toBe(200);
+    expect(mocks.signSiteToken).toHaveBeenCalledWith(['explicit'], ['user'], 'user-1', undefined, 0);
+  });
+
   it('refuses a zero-site handoff that was not issued for a connect', async () => {
     mocks.consume.mockResolvedValue({ userId: 'user-1', siteIds: [], roles: ['user'], sessionVersion: 0, allowNoSites: false });
     mocks.getSitesForUser.mockResolvedValue([]);

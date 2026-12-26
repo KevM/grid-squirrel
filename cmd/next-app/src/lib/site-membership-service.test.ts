@@ -28,6 +28,13 @@ describe('SiteMembershipService login reconciliation', () => {
         sites.removeMemberIfMissing.mockResolvedValue(true);
     });
 
+    it('skips a blocked join and still returns a mapped sibling', async () => {
+        members.commitDecision.mockResolvedValueOnce({ kind: 'blocked' }).mockResolvedValueOnce({ kind: 'mapped', siteId: 'mine' });
+        expect(await service().syncLogin('user', [product(1), product(2)], fetchedAt)).toEqual(['mine']);
+        expect(importer.ensureSite).not.toHaveBeenCalled();
+        expect(sites.repairConnection).toHaveBeenCalledExactlyOnceWith('mine');
+    });
+
     it('keeps the original membership suspended on repeated incomplete replacement lists', async () => {
         members.membersForUser.mockResolvedValue([
             { site_id: 'old', tesla_energy_site_id: '10', suspended: true },

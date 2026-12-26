@@ -116,7 +116,7 @@ export async function loadSiteStoreInitialData(siteId: string, now = new Date())
 export const loadAuthorizedSiteStoreData = cache(async (siteId: string): Promise<SiteStoreInitialData | null> => {
     try {
         // Request-memoized: the page's own access check reuses this answer.
-        if (!(await verifySiteAccess(siteId))) return null;
+        if (!(await verifySiteAccess(siteId, 'read'))) return null;
         return await loadSiteStoreInitialData(siteId);
     } catch (error) {
         console.warn('[site-store] initial data unavailable:', error);

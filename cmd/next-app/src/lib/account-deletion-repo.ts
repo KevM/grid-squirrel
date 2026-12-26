@@ -1,3 +1,4 @@
+import { retainedMembersSql, readableMembersSql } from './home-membership-access';
 import { userSitesPredicate } from './site-repo';
 import { recordErasure, transferTombstones } from './history-archive/erasure';
 import { memberLabel, type MemberIdentity } from './member-identity';
@@ -39,11 +40,11 @@ export class AccountDeletionRepo {
             original_reserve: number | null;
         }>(`
             SELECT s.id, s.name,
-                EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id <> $1) AS shared,
+                EXISTS (SELECT 1 FROM ${retainedMembersSql()} m WHERE m.site_id = s.id AND m.user_id <> $1) AS shared,
                 ${OTHER_USABLE_MEMBER_EXISTS} AS has_other_usable_member,
                 ARRAY(
                     SELECT jsonb_build_object('name', u.display_name, 'email', COALESCE(u.email, u.tesla_email))
-                    FROM "SiteMember" m JOIN "User" u ON u.id = m.user_id
+                    FROM ${readableMembersSql()} m JOIN "User" u ON u.id = m.user_id
                     WHERE m.site_id = s.id AND m.user_id <> $1 AND m.access_suspended_at IS NULL AND u.is_active
                     ORDER BY m.joined_at, u.id
                 ) AS other_members,
@@ -55,7 +56,7 @@ export class AccountDeletionRepo {
                 ORDER BY created_at DESC LIMIT 1
             ) h ON true
             WHERE s.id IN (
-                SELECT site_id FROM "SiteMember" WHERE user_id = $1
+                SELECT site_id FROM ${retainedMembersSql()} owned WHERE user_id = $1
                 UNION
                 SELECT id FROM "Site" WHERE user_id = $1
             )
@@ -158,7 +159,7 @@ export class AccountDeletionRepo {
             const goneRes = await client.query<{ id: string }>(`
                 SELECT s.id FROM "Site" s
                 WHERE s.id = ANY($1::text[])
-                  AND NOT EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id AND m.user_id <> $2)
+                  AND NOT EXISTS (SELECT 1 FROM ${retainedMembersSql()} m WHERE m.site_id = s.id AND m.user_id <> $2)
                 ORDER BY s.id
             `, [allSiteIds, userId]);
             const deletedSiteIds = goneRes.rows.map(row => row.id);

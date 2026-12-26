@@ -37,7 +37,7 @@ async function listYearFiles(params: Promise<{ id: string }>): Promise<NextRespo
         try {
             const { id: siteId } = await params;
             setLogContext({ siteId });
-            if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+            if (!(await verifySiteAccess(siteId, 'read'))) return json({ error: 'Unauthorized' }, 401);
             const repo = new SiteRepo();
             const site = await repo.getSite(siteId);
             if (!site) return json({ error: 'Site not found' }, 404);

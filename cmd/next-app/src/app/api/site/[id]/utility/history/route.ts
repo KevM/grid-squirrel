@@ -27,7 +27,7 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
     const { id: siteId } = await context.params;
     setLogContext({ siteId });
     const user = await getCurrentUser();
-    if (!user || !(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+    if (!user || !(await verifySiteAccess(siteId, 'read'))) return json({ error: 'Unauthorized' }, 401);
     try {
       const repo = new TariffTimelineRepo();
       const site = await repo.getSiteUtilityContext(siteId);

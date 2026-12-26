@@ -34,7 +34,7 @@ it('returns the stored timestamp and records demand for an authorized member', a
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe('private, no-store');
     expect(await response.json()).toEqual({ snapshot });
-    expect(mocks.access).toHaveBeenCalledWith('site-1');
+    expect(mocks.access).toHaveBeenCalledWith('site-1', 'read');
     expect(mocks.demand).toHaveBeenCalledWith('site-1');
 });
 
