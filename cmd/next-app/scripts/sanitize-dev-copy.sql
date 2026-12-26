@@ -46,6 +46,19 @@ BEGIN
             commands_denied_at = coalesce(commands_denied_at, now())
         FROM numbered WHERE m.site_id = numbered.site_id AND m.user_id = numbered.user_id;
     END IF;
+    -- A restored copy can have disabled triggers. Never retain a provider ID
+    -- or allow commands in a mirror that missed the update above.
+    IF to_regclass('public."SystemConnection"') IS NOT NULL THEN
+        IF EXISTS (
+            SELECT FROM public."SystemConnection" c FULL JOIN public."SiteMember" m
+                ON (c.energy_system_id, c.account_id) = (m.site_id, m.user_id)
+            WHERE c.resource_id IS DISTINCT FROM m.tesla_energy_site_id
+               OR c.commands_denied_at IS NULL
+               OR c.commands_denied_at IS DISTINCT FROM m.commands_denied_at
+        ) THEN
+            RAISE EXCEPTION 'System connection scrub mismatch';
+        END IF;
+    END IF;
     -- Older backups can predate the removal of diagnostic grants.
     IF to_regclass('public."SupportAccessGrant"') IS NOT NULL THEN
         EXECUTE 'DELETE FROM public."SupportAccessGrant"';

@@ -120,6 +120,15 @@ BEGIN
   END IF;
 END $$;
 SQL
+# The scrub must fail closed if a restore skipped the membership trigger.
+stage=stale-mirror
+if psql -Xqw -h "$work" -U postgres -d postgres -v ON_ERROR_STOP=1 --single-transaction \
+    -c 'ALTER TABLE public."SiteMember" DISABLE TRIGGER mirror_tesla_system_connection' \
+    -f scripts/sanitize-dev-copy.sql > /dev/null 2>"$work/errors"; then
+  echo 'Scrub accepted an unsanitized SystemConnection' >&2
+  exit 1
+fi
+grep -q 'System connection scrub mismatch' "$work/errors"
 stage=scrub
 query --single-transaction -f scripts/sanitize-dev-copy.sql
 echo "Replayed ${#files[@]} migrations and verified isolated scrub"

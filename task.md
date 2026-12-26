@@ -38,9 +38,11 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
 
 ## Migration sequence
 
-- [ ] **PR 2 — mirror System Connections.** Keep the existing Account-held Tesla grant
+- [x] **PR 2 — mirror System Connections.** Keep the existing Account-held Tesla grant
   as the Provider Connection initially. Backfill and dual-write system mappings, constrain
   selection to the same system and keep legacy reads authoritative. Test independent failover.
+  [Mirror and rollback notes](cmd/next-app/README.md#system-connection-migration).
+  Verified on synthetic databases, including a scrubbed double backfill.
 - [ ] **PR 3 — add Homes and Utility Services.** Give each legacy Energy System its own
   provisional Home and service. Cover concurrent creation, retry and older writers.
   Preserve system IDs, archives, tariffs and client contracts. Keep grouping disabled.
