@@ -5,20 +5,17 @@ and [implementation plan](docs/superpowers/plans/2026-12-16-disconnected-tesla.m
 This breaks steps 0–1 into reviewable changes against main at `0d494a7d4`.
 The account launch has merged. Verify the rollout checks in step 0 before enabling new behavior.
 
-## What must survive a connection change
+## Target model
 
-| Record | Responsibility | Example |
-| --- | --- | --- |
-| User | Grid Squirrel identity and sessions | A signs in without Tesla |
-| Site | Stable Home ID, history and tariff timeline | H survives a switch from A to B |
-| SiteMember | Who can access H, their role and why they have access | A is an explicit Admin, B has conditional Member access |
-| Tesla grant | One account's authorization, issuing client and refresh state | A can supply H and a second Home with one grant |
-| SiteConnection | A grant's current Tesla resource for one Home | A sees H as 1001, B sees H as 2002 |
-
-H selects one eligible connection for collection. Failover changes that selection alone.
-Equipment commands still require separate authorization. A hardware match alone grants no access.
+[Home → Utility Service → Energy System](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md#home-utility-service-and-energy-system)
+separates access, billing and equipment. An Account joins a Home through Membership.
+Its Provider Connection can supply several Energy Systems through independent System Connections.
+Keep the physical `Site` table and existing IDs for Energy Systems.
 
 ## First PR — characterize current behavior
+
+PR 1’s fixtures and inventory use “Home” for a legacy `Site` row. Read those counts as
+Energy Systems. They cannot establish the number of properties or utility meters.
 
 - [x] Extend [the PostgreSQL membership suite](cmd/next-app/src/lib/site-membership-postgres.test.ts)
   with one combined scenario. Seed H, A/1001, B/2002, a second Home supplied by A,
@@ -35,33 +32,34 @@ Equipment commands still require separate authorization. A hardware match alone 
   and repeated runs leave the database unchanged. No production writes, schema changes
   or permission changes in this PR.
 
-Verified on disposable PostgreSQL with synthetic Homes. Actual legacy counts remain unknown
-until an approved [migration copy rehearsal](cmd/next-app/README.md#inventory-before-changing-home-ownership).
+Verified on disposable PostgreSQL with synthetic data. A separate read-only production
+inventory confirmed accounts can supply multiple systems. Rehearse the backfill on an
+[isolated copy](cmd/next-app/README.md#inventory-before-changing-home-ownership).
 
 ## Migration sequence
 
-- [ ] **PR 2 — mirror connections.** Add SiteConnection and a same-Home selection
-  constraint. Initially reference the existing account-held Tesla grant without copying
-  secrets. Preserve resource uniqueness, command denial and last-seen state. Cover
-  join, remap, reconciliation, failover, merge and account deletion in transactional
-  writes. Backfill twice on a scrubbed copy and compare both directions, including
-  writes from older deployments. Keep legacy reads authoritative.
-- [ ] **PR 3 — switch collection reads.** Compare owner, resource, eligibility and
-  selected Home in the same snapshot before switching. Exercise live, history, cron,
-  outage detection and Battery Saver restoration. Require zero unexplained differences.
-  Keep dual writes and a read rollback switch. Preserve refresh claims and both Tesla
-  clients. Defer moving token storage to a separate migration.
-- [ ] **PR 4 — separate membership policy.** Add role, basis, verification deadline,
-  confirmation and durable removal decisions. Reuse creator evidence and preserve
-  existing archive suspension independently. Resolve ambiguous legacy Admins before
-  rollout. Test explicit access surviving lost Tesla access, conditional suspension,
-  blocked rediscovery and actual departure. Deleting SiteMember currently cascades to
-  calendars, ignored places, displays and grant access. Test each for suspension and removal.
-- [ ] **PR 5 — allow members without Tesla.** First verify all readers, account linking,
-  older clients and the invite-first sign-in case in step 0. Then relax the mapping
-  requirement. Once unmapped memberships exist, rollback must retain compatible readers.
-  Gate new joins independently of account sign-in. Continue with steps 1a–2 for sharing
-  and saved-data access. Keep reading expiry disabled pending policy review.
+- [ ] **PR 2 — mirror System Connections.** Keep the existing Account-held Tesla grant
+  as the Provider Connection initially. Backfill and dual-write system mappings, constrain
+  selection to the same system and keep legacy reads authoritative. Test independent failover.
+- [ ] **PR 3 — add Homes and Utility Services.** Give each legacy Energy System its own
+  provisional Home and service. Cover concurrent creation, retry and older writers.
+  Preserve system IDs, archives, tariffs and client contracts. Keep grouping disabled.
+- [ ] **PR 4 — switch collection reads.** Compare selected account, resource and eligibility
+  per system in the same snapshot. Exercise live, history, cron, outage detection and
+  Battery Saver restoration. Keep dual writes and a rollback switch. Preserve refresh
+  claims and both Tesla clients. Move token storage separately.
+- [ ] **PR 5 — establish Home Membership.** Resolve legacy Admin evidence, preserve
+  suspension and removal protections and test revocation across every surface. Keep
+  command authorization specific to the system and caller.
+- [ ] **PR 6 — allow membership without Tesla.** Verify invite-first account linking,
+  older clients and all readers before relaxing mapping requirements. Retain compatible
+  rollback readers. Gate new joins independently of sign-in. Continue with steps 1a–2.
+- [ ] **PR 7 — move billing to Utility Services.** Preserve tariff versions and billing
+  references. Compare historical bills before switching reads. Keep Tesla rate sync
+  targeted to an authorized Energy System.
+- [ ] **Later — enable explicit grouping.** First resolve membership scope, conflicting
+  timelines and meter coverage. Test two systems on one bill and two independent bills
+  in one Home. Keep grouping and reading expiry independently disabled pending review.
 
 # Production readiness
 
