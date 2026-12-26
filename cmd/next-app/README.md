@@ -130,6 +130,25 @@ selected by multiple Homes with matching memberships. These measure stored relat
 regardless of grant health. The report never reads credentials. Run
 `bash scripts/dev-copy-policy/check-scrub.sh` to exercise both modes with synthetic data.
 
+## System Connection migration
+
+During the [mirror phase](db-migrations/20261225224517_mirror_system_connections.sql),
+continue to read and write Tesla mappings through `SiteMember`. Its row trigger mirrors
+inserts and updates into `SystemConnection` in the same transaction. A foreign key
+cascades deletions. This covers older deployments, including remaps and system merges.
+The selected account stays in `Site.tesla_connection_user_id`. At commit, any selection
+must have a matching connection for that Energy System.
+
+`energy_system_id` is the existing `Site.id`. For Tesla, `account_id` identifies the
+`User` holding the grant. Credentials stay there. The mirror contains the provider
+resource ID, last observation, command denial and suspension. It grants no access.
+Before separating Membership from the mapping, replace the temporary dependency
+on `SiteMember` and move writes to the new model.
+
+Run `bash scripts/test-site-membership.sh` to compare both tables on disposable PostgreSQL.
+`bash scripts/test-dev-migrations.sh` also checks that a migration copy fails scrubbing
+if the trigger missed a resource update. Application rollback can keep the mirror installed.
+
 ## Home authorization
 
 Administrator roles grant platform operations only. Battery Saver starts and rate plan sync use the
