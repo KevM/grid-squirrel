@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { ensureRoles } from '../src/lib/battery-hold-activity-test-db';
 import { createHash } from 'node:crypto';
 import { Client, Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -78,11 +80,8 @@ describe.skipIf(!safeSocket)('sandbox seed', () => {
     const rows = async (sql: string) => (await target.query(sql)).rows;
 
     it('copies only the sandbox sites, keeping the sandbox sign-in', async () => {
-        await source.query(`ALTER TABLE "Site" ADD COLUMN utility_service_id text DEFAULT 'dev-service'`);
-        await target.query(`ALTER TABLE "Site" ADD COLUMN utility_service_id text DEFAULT 'local-service'`);
         await run();
 
-        expect(await rows('SELECT utility_service_id FROM "Site"')).toEqual([{ utility_service_id: 'local-service' }]);
         expect(await rows('SELECT id, user_id, created_by_user_id, name, timezone, live_status_cache FROM "Site"')).toEqual(
             [{ id: 's1', user_id: 'me', created_by_user_id: 'me', name: 'Home', timezone: 'America/Chicago', live_status_cache: 'sandbox-cache' }]);
         expect(await rows('SELECT * FROM "User"')).toEqual([{ id: 'me', refresh_token: 'sandbox-grant' }]);
@@ -92,6 +91,38 @@ describe.skipIf(!safeSocket)('sandbox seed', () => {
         expect(await rows('SELECT id FROM "DayAttribution"')).toEqual([{ id: '7' }]);
         // Serial ids continue after the copied ones.
         expect(await rows(`INSERT INTO "Tariff" (site_id) VALUES ('s1') RETURNING id`)).toEqual([{ id: 41 }]);
+    });
+
+    it.each([true, false])('uses local service IDs and mirrors cycles for initial and replacement seeds (Dev billing migration=%s)', async migrated => {
+        await ensureRoles(target, ['anon', 'authenticated', 'service_role']);
+        for (const db of [source, target]) {
+            await db.query(`ALTER TABLE "Site" ADD COLUMN billing_start_day integer DEFAULT 1,
+                ADD COLUMN billing_start_day_confirmed_at timestamptz;
+                CREATE TABLE "TariffSelection" (id int PRIMARY KEY, site_id text, tariff_id int, restored_from_selection_id int);
+                CREATE TABLE "TariffSelectionOriginal" (site_id text, selection_id int, original_selection_id int, original_tariff_id int);
+                CREATE TABLE "TariffSelectionVerification" (site_id text, selection_id int, tariff_id int);
+                CREATE TABLE "TariffEffectivePeriod" (site_id text, selection_id int, tariff_id int, effective_from date, effective_to date);
+                CREATE TABLE "TariffReferencePeriod" (LIKE "TariffEffectivePeriod");
+                CREATE TABLE "TariffUrdbSource" (site_id text, tariff_id int);
+                CREATE TABLE "SiteUtility" (site_id text)`);
+            await db.query(await readFile('db-migrations/20261226101704_provisional_home_utility_service.sql', 'utf8'));
+            if (db === source && !migrated) continue;
+            await db.query(await readFile('db-migrations/20261226112556_utility_service_billing.sql', 'utf8'));
+        }
+        const service = `SELECT utility_service_id FROM "Site" WHERE id='s1'`;
+        const local = (await rows(service))[0].utility_service_id;
+        expect((await source.query(service)).rows[0].utility_service_id).not.toBe(local);
+        await source.query(`INSERT INTO "TariffEffectivePeriod" (site_id, tariff_id) VALUES ('s1',40)`);
+        for (const day of [17, 22]) {
+            await source.query(`UPDATE "Site" SET billing_start_day=$1, billing_start_day_confirmed_at='2026-01-01' WHERE id='s1'`, [day]);
+            await run({ replace: day === 22 });
+            expect(await rows(`SELECT s.utility_service_id, u.billing_start_day,
+                u.billing_start_day_confirmed_at = s.billing_start_day_confirmed_at AS confirmed
+                FROM "Site" s JOIN "UtilityService" u ON u.id=s.utility_service_id
+                JOIN "Tariff" t USING (utility_service_id)
+                JOIN "TariffEffectivePeriod" p ON p.utility_service_id=u.id AND p.tariff_id=t.id`))
+                .toEqual([{ utility_service_id: local, billing_start_day: day, confirmed: true }]);
+        }
     });
 
     it('stores archived history in the sandbox database', async () => {

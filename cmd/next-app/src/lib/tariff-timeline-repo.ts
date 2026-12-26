@@ -1,3 +1,4 @@
+import { billingOwnerSql } from './utility-service-billing';
 import { layoutTimeline } from './tariff-estimates';
 import {
   buildBatchAiHandoffPreviewWithDetails,
@@ -897,7 +898,7 @@ export async function loadExistingSpans(client: Pick<PoolClient, 'query'>, siteI
             p.selection_id,
             (SELECT s.choice_kind FROM "TariffSelection" s WHERE s.id = p.selection_id) AS choice_kind
      FROM "TariffEffectivePeriod" p
-     WHERE p.site_id = $1
+     WHERE ${billingOwnerSql('p')}
      ORDER BY effective_from ASC, id ASC`,
     [siteId]
   );
@@ -1405,7 +1406,7 @@ async function loadScopePeriodRows(
       AND ver.effective_to IS NOT DISTINCT FROM p.effective_to
      LEFT JOIN "User" vu ON vu.id = ver.verified_by_user_id
      LEFT JOIN "User" u ON u.id = COALESCE(sel.selected_by_user_id, p.updated_by_user_id)
-     WHERE p.site_id = $1
+     WHERE ${billingOwnerSql('p')}
      ORDER BY p.effective_from ${order}, p.id ${order}`,
     [siteId]
   );
@@ -4030,7 +4031,7 @@ export class TariffTimelineRepo {
   ): Promise<Map<string, number | undefined>> {
     const periodRes = await client.query<{ id: number; tariff_id: number; effective_from: string; effective_to: string | null }>(
       `SELECT id, tariff_id, effective_from::text AS effective_from, effective_to::text AS effective_to
-       FROM "TariffEffectivePeriod" WHERE site_id = $1`,
+       FROM "TariffEffectivePeriod" WHERE ${billingOwnerSql()}`,
       [siteId]
     );
     const periods: EffectivePeriodPick[] = periodRes.rows.map(r => ({
@@ -4046,7 +4047,7 @@ export class TariffTimelineRepo {
       fallbackTariffId = fallback.tariffId;
     } else if (periods.length === 0) {
       const current = await client.query<{ id: number }>(
-        'SELECT id FROM "Tariff" WHERE site_id = $1 AND is_current = TRUE LIMIT 1',
+        `SELECT id FROM "Tariff" WHERE ${billingOwnerSql()} AND is_current = TRUE LIMIT 1`,
         [siteId]
       );
       const id = current.rows[0]?.id;
@@ -4924,7 +4925,7 @@ async function loadReferenceSpans(client: Pick<PoolClient, 'query'>, siteId: str
             p.selection_id,
             (SELECT s.choice_kind FROM "TariffSelection" s WHERE s.id = p.selection_id) AS choice_kind
      FROM "TariffReferencePeriod" p
-     WHERE p.site_id = $1
+     WHERE ${billingOwnerSql('p')}
      ORDER BY effective_from ASC, id ASC`,
     [siteId]
   );

@@ -1,3 +1,4 @@
+import { billingColumnSql } from './utility-service-billing';
 import { createHash } from 'node:crypto';
 import { Temporal } from '@js-temporal/polyfill';
 import { effectiveTariffIdSql } from './effective-tariff-sql';
@@ -23,7 +24,7 @@ export interface MobileBillConfiguration {
 /** Read the current configuration independently of the per-instance site cache. */
 export async function readMobileBillConfiguration(siteId: string): Promise<MobileBillConfiguration | undefined> {
     const result = await pool.query<MobileBillConfiguration>(`
-        SELECT name, timezone, billing_start_day, json -> 'tariff_content_v2' ->> 'currency' AS currency,
+        SELECT name, timezone, ${billingColumnSql('billing_start_day', 's')}, json -> 'tariff_content_v2' ->> 'currency' AS currency,
             ARRAY(SELECT t.id FROM "Tariff" t WHERE t.site_id = s.id AND t.id = ${effectiveTariffIdSql('s.id')} ORDER BY t.id) AS tariff_ids
         FROM "Site" s WHERE id = $1
     `, [siteId]);

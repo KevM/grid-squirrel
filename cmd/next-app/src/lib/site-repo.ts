@@ -1,3 +1,4 @@
+import { billingColumnSql, serviceBillingReads } from './utility-service-billing';
 import { LISTED_HOLD_REPLACEMENT, LISTED_PAUSED_HARDWARE, PAUSED_LOCAL_IDS, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
 import { unstable_cache } from 'next/cache';
 import { formatSiteDate } from './date-utils';
@@ -19,6 +20,7 @@ import { siteAuthLostSql, siteAuthRestoredSql, siteConnectionUserSql } from './s
 // Use global cache to persist across reloads in dev
 interface SiteCacheEntry {
     data: SiteWithTariffs;
+    serviceBilling: boolean;
     expires: number;
     effectiveDate: string;
 }
@@ -72,8 +74,9 @@ export interface SiteHistoryOverview {
     last_energy_at: Date | null;
 }
 
-const SITE_BASE_COLUMNS = 'id, user_id, name, utility, updated, installed, timezone, billing_start_day, billing_start_day_confirmed_at, timezone_display_mode, sankey_renderer, last_live_refresh_at, last_live_claim_at, live_status_cache';
-const SITE_COLUMNS_WITH_JSON = `${SITE_BASE_COLUMNS}, json`;
+function siteColumns(includeJson = false): string {
+    return `id, user_id, name, utility, updated, installed, timezone, ${billingColumnSql('billing_start_day')}, ${billingColumnSql('billing_start_day_confirmed_at')}, timezone_display_mode, sankey_renderer, last_live_refresh_at, last_live_claim_at, live_status_cache${includeJson ? ', json' : ''}`;
+}
 const SITE_SUMMARY_COLUMNS = 'id, name';
 
 /** A site as a list or redirect needs it: no tariff tree, live cache or JSON. */
@@ -113,7 +116,7 @@ export class SiteRepo {
     }
 
     async getSitesForUser(userId: string, options?: SiteQueryOptions): Promise<Site[]> {
-        const columns = options?.includeJson ? SITE_COLUMNS_WITH_JSON : SITE_BASE_COLUMNS;
+        const columns = siteColumns(options?.includeJson);
         const { rows } = await pool.query(`SELECT ${columns} FROM "Site" WHERE ${userSitesPredicate()} ORDER BY id`, [userId]);
         return rows as Site[];
     }
@@ -147,7 +150,7 @@ export class SiteRepo {
     /** Rows for an already-authorized ID set; IDs with no row are dropped. Empty set = no query. */
     async getSitesByIds(siteIds: string[], options?: SiteQueryOptions): Promise<Site[]> {
         if (siteIds.length === 0) return [];
-        const columns = options?.includeJson ? SITE_COLUMNS_WITH_JSON : SITE_BASE_COLUMNS;
+        const columns = siteColumns(options?.includeJson);
         const { rows } = await pool.query(`SELECT ${columns} FROM "Site" WHERE id = ANY($1::text[]) ORDER BY id`, [siteIds]);
         return rows as Site[];
     }
@@ -416,6 +419,7 @@ export class SiteRepo {
             const cached = siteCache.get(id);
             if (
                 cached
+                && cached.serviceBilling === serviceBillingReads()
                 && cached.expires > now
                 && cached.effectiveDate === formatSiteDate(new Date(now), cached.data.timezone)
                 && (!options?.includeJson || cached.data.json !== undefined)
@@ -438,6 +442,7 @@ export class SiteRepo {
                 if (!options?.includeTokens) {
                     siteCache.set(site.id, {
                         data: site,
+                        serviceBilling: serviceBillingReads(),
                         expires: now + CACHE_TTL_MS,
                         effectiveDate: formatSiteDate(new Date(now), site.timezone),
                     });
@@ -466,7 +471,7 @@ export class SiteRepo {
         };
         const baseLoader = unstable_cache(
             loadEntry,
-            ['site-config', siteId],
+            [serviceBillingReads() ? 'service-site-config' : 'site-config', siteId],
             {
                 tags: [siteConfigTag(siteId)],
                 revalidate: SITE_CONFIG_REVALIDATE_SECONDS,
@@ -483,7 +488,7 @@ export class SiteRepo {
                 if (loaded.effectiveDate !== currentLocalDate) {
                     const dayLoader = unstable_cache(
                         loadEntry,
-                        ['site-config-day', siteId, currentLocalDate],
+                        [serviceBillingReads() ? 'service-site-config-day' : 'site-config-day', siteId, currentLocalDate],
                         {
                             tags: [siteConfigTag(siteId)],
                             revalidate: SITE_CONFIG_REVALIDATE_SECONDS,
@@ -515,7 +520,7 @@ export class SiteRepo {
         const siteSql = `
             SELECT
                 s.id, s.user_id, s.name, s.utility, s.updated, s.installed,
-                s.timezone, s.billing_start_day, s.billing_start_day_confirmed_at, s.timezone_display_mode, s.sankey_renderer${liveCols}${jsonCol}${tokenCols}
+                s.timezone, ${billingColumnSql('billing_start_day', 's')}, ${billingColumnSql('billing_start_day_confirmed_at', 's')}, s.timezone_display_mode, s.sankey_renderer${liveCols}${jsonCol}${tokenCols}
             FROM "Site" s
             ${userJoin}
             WHERE s.id = ANY($1::text[])
@@ -685,7 +690,7 @@ export class SiteRepo {
     }
 
     async getSites(options?: SiteQueryOptions): Promise<Site[]> {
-        const columns = options?.includeJson ? SITE_COLUMNS_WITH_JSON : SITE_BASE_COLUMNS;
+        const columns = siteColumns(options?.includeJson);
         const { rows } = await pool.query(`SELECT ${columns} FROM "Site"`);
         return rows as Site[];
     }
@@ -1001,7 +1006,7 @@ export class SiteRepo {
     /**
      * First site-local day worth backfilling from Tesla. `installed` is the
      * hardware install; the days before utility provisioning never have data.
-     * Kept out of SITE_BASE_COLUMNS: only history backfill reads it.
+     * Kept out of siteColumns: only history backfill reads it.
      */
     async getHistoryBackfillFrom(siteId: string): Promise<Date | null> {
         const { rows } = await pool.query<{ history_backfill_from: Date | null }>(

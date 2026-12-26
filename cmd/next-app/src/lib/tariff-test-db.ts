@@ -6,7 +6,7 @@ import { activityTestSocket, ensureRoles } from './battery-hold-activity-test-db
  * A fresh throwaway Postgres database with the tariff schema and migrations, for the tariff
  * Postgres suites. Runs only against the local test socket; never a real database.
  */
-export async function createTariffTestDatabase(dbName: string): Promise<Pool> {
+export async function createTariffTestDatabase(dbName: string, migrateBilling = true): Promise<Pool> {
   const admin = new Pool({
     host: activityTestSocket,
     port: 55440,
@@ -89,5 +89,9 @@ export async function createTariffTestDatabase(dbName: string): Promise<Pool> {
   if (!followedReferenceSource) throw new Error('Missing followed reference source migration');
   await database.query(await readFile(`db-migrations/${followedReferenceSource}`, 'utf8'));
 
+  await database.query(`ALTER TABLE "Site" ADD COLUMN billing_start_day integer DEFAULT 1,
+    ADD COLUMN billing_start_day_confirmed_at timestamptz, ADD COLUMN name text DEFAULT 'Home'`);
+  await database.query(await readFile('db-migrations/20261226101704_provisional_home_utility_service.sql', 'utf8'));
+  if (migrateBilling) await database.query(await readFile('db-migrations/20261226112556_utility_service_billing.sql', 'utf8'));
   return database;
 }

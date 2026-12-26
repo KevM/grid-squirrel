@@ -1,3 +1,4 @@
+import { billingOwnerSql } from './utility-service-billing';
 /**
  * SQL expression for the id of the tariff in effect today for a site, in the site's timezone.
  * Same policy as resolveTariffForDate, so a date rollover takes effect without a mutation:
@@ -8,16 +9,16 @@ export function effectiveTariffIdSql(siteIdRef: string): string {
   return `COALESCE(
     (SELECT p.tariff_id FROM "TariffEffectivePeriod" p
         JOIN "Site" st ON st.id = p.site_id
-        WHERE p.site_id = ${siteIdRef}
+        WHERE ${billingOwnerSql('p', siteIdRef)}
           AND p.effective_from <= (now() AT TIME ZONE st.timezone)::date
           AND (p.effective_to IS NULL OR p.effective_to >= (now() AT TIME ZONE st.timezone)::date)
         ORDER BY p.effective_from DESC LIMIT 1),
     (SELECT p.tariff_id FROM "TariffEffectivePeriod" p
         JOIN "Site" st ON st.id = p.site_id
-        WHERE p.site_id = ${siteIdRef} AND p.effective_to IS NOT NULL
+        WHERE ${billingOwnerSql('p', siteIdRef)} AND p.effective_to IS NOT NULL
           AND p.effective_to < (now() AT TIME ZONE st.timezone)::date
         ORDER BY p.effective_to DESC LIMIT 1),
     (SELECT p.tariff_id FROM "TariffEffectivePeriod" p
-        WHERE p.site_id = ${siteIdRef} ORDER BY p.effective_from ASC LIMIT 1),
-    (SELECT t2.id FROM "Tariff" t2 WHERE t2.site_id = ${siteIdRef} AND t2.is_current LIMIT 1))`;
+        WHERE ${billingOwnerSql('p', siteIdRef)} ORDER BY p.effective_from ASC LIMIT 1),
+    (SELECT t2.id FROM "Tariff" t2 WHERE ${billingOwnerSql('t2', siteIdRef)} AND t2.is_current LIMIT 1))`;
 }
