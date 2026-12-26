@@ -1,3 +1,66 @@
+# Home membership and Tesla ownership (2026-12-25)
+
+Follow the [Home design](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md)
+and [implementation plan](docs/superpowers/plans/2026-12-16-disconnected-tesla.md).
+This breaks steps 0–1 into reviewable changes against main at `0d494a7d4`.
+The account launch has merged. Verify the rollout checks in step 0 before enabling new behavior.
+
+## Target model
+
+[Home → Utility Service → Energy System](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md#home-utility-service-and-energy-system)
+separates access, billing and equipment. An Account joins a Home through Membership.
+Its Provider Connection can supply several Energy Systems through independent System Connections.
+Keep the physical `Site` table and existing IDs for Energy Systems.
+
+## First PR — characterize current behavior
+
+PR 1’s fixtures and inventory use “Home” for a legacy `Site` row. Read those counts as
+Energy Systems. They cannot establish the number of properties or utility meters.
+
+- [x] Extend [the PostgreSQL membership suite](cmd/next-app/src/lib/site-membership-postgres.test.ts)
+  with one combined scenario. Seed H, A/1001, B/2002, a second Home supplied by A,
+  a saved reading and a tariff version. Fail A's grant, select B for H, then remap B
+  to 2003 and replay the stale 2002 result. Assert the selected account and resource
+  stay paired, H and its data survive, and the second Home never uses B's grant.
+  Reuse existing creator, suspension, failover and restoration tests.
+- [x] Add a read-only inventory for a scrubbed copy. Count shared Homes, unknown or
+  departed creators, missing or mismatched selections, suspended mappings and accounts
+  supplying multiple Homes. Test each bucket with fixtures. Report counts only.
+  Record any facts the scrubber removes as unknown. Never infer Admin from either
+  `Site.user_id` or `Site.tesla_connection_user_id`.
+- [x] Verify the PostgreSQL suite actually executes, inventory counts match fixtures,
+  and repeated runs leave the database unchanged. No production writes, schema changes
+  or permission changes in this PR.
+
+Verified on disposable PostgreSQL with synthetic data. A separate read-only production
+inventory confirmed accounts can supply multiple systems. Rehearse the backfill on an
+[isolated copy](cmd/next-app/README.md#inventory-before-changing-home-ownership).
+
+## Migration sequence
+
+- [ ] **PR 2 — mirror System Connections.** Keep the existing Account-held Tesla grant
+  as the Provider Connection initially. Backfill and dual-write system mappings, constrain
+  selection to the same system and keep legacy reads authoritative. Test independent failover.
+- [ ] **PR 3 — add Homes and Utility Services.** Give each legacy Energy System its own
+  provisional Home and service. Cover concurrent creation, retry and older writers.
+  Preserve system IDs, archives, tariffs and client contracts. Keep grouping disabled.
+- [ ] **PR 4 — switch collection reads.** Compare selected account, resource and eligibility
+  per system in the same snapshot. Exercise live, history, cron, outage detection and
+  Battery Saver restoration. Keep dual writes and a rollback switch. Preserve refresh
+  claims and both Tesla clients. Move token storage separately.
+- [ ] **PR 5 — establish Home Membership.** Resolve legacy Admin evidence, preserve
+  suspension and removal protections and test revocation across every surface. Keep
+  command authorization specific to the system and caller.
+- [ ] **PR 6 — allow membership without Tesla.** Verify invite-first account linking,
+  older clients and all readers before relaxing mapping requirements. Retain compatible
+  rollback readers. Gate new joins independently of sign-in. Continue with steps 1a–2.
+- [ ] **PR 7 — move billing to Utility Services.** Preserve tariff versions and billing
+  references. Compare historical bills before switching reads. Keep Tesla rate sync
+  targeted to an authorized Energy System.
+- [ ] **Later — enable explicit grouping.** First resolve membership scope, conflicting
+  timelines and meter coverage. Test two systems on one bill and two independent bills
+  in one Home. Keep grouping and reading expiry independently disabled pending review.
+
 # Production readiness
 
 Follow the [launch checklist](docs/plans/production-readiness.md). Battery Saver controls, the watchdog and reserve verification are deployed with alerts in Service failures. Verify a real readback and run the staging drills. All seven [emergency controls](docs/operations/incident-response.md#emergency-controls) are deployed and passed the [beta gate checks](docs/plans/production-readiness.md#beta-emergency-control-drill). Signed-in client, in-flight and rollback checks remain open.

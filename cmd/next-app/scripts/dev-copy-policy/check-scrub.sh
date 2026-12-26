@@ -32,7 +32,19 @@ CREATE TABLE "SiteIgnoredLocation" AS SELECT 1;
 CREATE TABLE "SiteProcessedCalendarTrip" AS SELECT 1;
 CREATE TABLE "EnergyDayArchive" AS SELECT 's' AS site_id, 42 AS load_power;
 SQL
+# One shared Home, one missing selection and one pointing to a nonmember.
+fixture <<'SQL'
+ALTER TABLE "Site" ADD COLUMN created_by_user_id text;
+ALTER TABLE "SiteMember" ADD COLUMN access_suspended_at timestamptz;
+UPDATE "Site" SET created_by_user_id='2';
+UPDATE "SiteMember" SET access_suspended_at=now() WHERE user_id='2';
+INSERT INTO "Site" (id,created_by_user_id,tesla_connection_user_id)
+ VALUES ('missing',NULL,NULL), ('mismatch','2','2');
+INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id)
+ VALUES ('missing','1','102'), ('mismatch','1','103');
+SQL
 refuse() {
+    if fixture -f home-dev-ownership-inventory.sql; then echo 'Unsafe inventory scope accepted'; exit 1; fi
     if fixture -f sanitize-dev-copy.sql; then echo 'Unsafe scope accepted'; exit 1; fi
 }
 refuse
@@ -50,7 +62,24 @@ fixture -c "DELETE FROM pwusage_env.environment WHERE name='other'"
 fixture -c "INSERT INTO pwusage_env.copy_scope VALUES ('migration', now())"
 refuse
 fixture -c "DELETE FROM pwusage_env.copy_scope WHERE created_at = (SELECT max(created_at) FROM pwusage_env.copy_scope)"
+inventory() {
+    psql -X -h "$root" -d postgres -qAt "$@" -f home-dev-ownership-inventory.sql
+}
+# homes, shared, unknown creator, departed creator, suspended mappings,
+# missing selection, mismatched selection, accounts selected by multiple Homes.
+test "$(inventory -v before_scrub=true)" = '3|1|1|1|1|1|1|0'
+fixture -c "UPDATE \"Site\" SET tesla_connection_user_id='1' WHERE id='mismatch'"
+test "$(inventory -v before_scrub=true)" = '3|1|1|1|1|1|0|1'
 fixture -f sanitize-dev-copy.sql -f sanitize-dev-copy.sql
+snapshot() {
+    psql -X -h "$root" -d postgres -qAt -v ON_ERROR_STOP=1 \
+        -c 'SELECT * FROM "Site" ORDER BY id' -c 'SELECT * FROM "SiteMember" ORDER BY site_id,user_id'
+}
+before=$(snapshot)
+for run in 1 2; do
+    test "$(inventory)" = '3|1|1|1|1|unknown|unknown|unknown'
+done
+test "$(snapshot)" = "$before"
 fixture <<'SQL'
 DO $$ BEGIN
  IF (SELECT count(DISTINCT email) FROM "User" WHERE email LIKE '%@example.invalid'
@@ -60,7 +89,7 @@ DO $$ BEGIN
  OR NOT EXISTS (SELECT FROM "SiteUtility" WHERE status='ready' AND next_check_at='infinity')
  OR EXISTS (SELECT FROM "SiteIgnoredLocation") OR EXISTS (SELECT FROM "SiteProcessedCalendarTrip")
  OR EXISTS (SELECT FROM "Site" WHERE name='fixture' OR json IS NOT NULL OR tesla_connection_user_id IS NOT NULL)
- OR (SELECT count(*) FROM "SiteMember" WHERE commands_denied_at IS NOT NULL AND tesla_energy_site_id LIKE 'copy-%') <> 2
+ OR (SELECT count(*) FROM "SiteMember" WHERE commands_denied_at IS NOT NULL AND tesla_energy_site_id LIKE 'copy-%') <> 4
  OR (SELECT count(*) FROM "EnergyDayArchive" WHERE site_id='s' AND load_power=42) <> 1
  THEN RAISE EXCEPTION 'scrub failed'; END IF;
 END $$;
