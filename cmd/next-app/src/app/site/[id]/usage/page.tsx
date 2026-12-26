@@ -30,7 +30,7 @@ export default async function UsagePage({ params, searchParams }: {
 }) {
     const { id } = await params;
     const query = await searchParams;
-    const reason = await resolveReauthReason();
+    const reason = await resolveReauthReason({ allowHomeRead: true });
     if (reason) {
         return <SignInRequired reason={reason} callbackPath={callbackPathWithQuery(`/site/${id}/usage`, query)} />;
     }

@@ -36,7 +36,7 @@ export default observePage('/products', async function ProductsPage({ searchPara
 
     // DB-backed: a session revoked by sign-out-everywhere must not reach the
     // user's Tesla account even though its JWT signature is still valid.
-    const reason = await resolveReauthReason();
+    const reason = await resolveReauthReason({ allowHomeRead: true });
     if (reason) {
         if (reason === 'signed-out') logSessionRejection('missing-cookie');
         return <SignInRequired reason={reason} callbackPath={callbackPathWithQuery('/products', query)} />;

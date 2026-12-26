@@ -8,7 +8,7 @@ import { observeRoute } from '@/lib/observability';
 export const dynamic = 'force-dynamic';
 
 async function handler(request: Request): Promise<NextResponse> {
-    const reason = await resolveReauthReason({ log: false });
+    const reason = await resolveReauthReason({ log: false, allowHomeRead: true });
     const accounts = accountsSignInEnabled();
     // The iOS app reads this header on every status answer; off, no response carries it.
     const headers: Record<string, string> = { 'Cache-Control': 'private, no-store' };

@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
-import { getCurrentUser } from './auth-checks';
+import { homeReadMode } from './home-membership-access';
+import { getAuthorizedSites, getCurrentUser } from './auth-checks';
 import { accountsSignInEnabled } from './accounts/accounts-flag';
 import { logEvent } from './observability';
 import { UserRepo } from './user-repo';
@@ -10,6 +11,8 @@ export type { ReauthReason } from './reauth-reason';
 
 export interface ReauthOptions {
     requireTesla?: boolean;
+    /** Only Home read surfaces. Each system still requires its own access check. */
+    allowHomeRead?: boolean;
     requireEmail?: boolean;
     /** Log `auth.gate.shown` for a gate screen (default true). Pollers such as `/api/auth/status` pass false. */
     log?: boolean;
@@ -30,11 +33,14 @@ async function resolveReason(options: ReauthOptions): Promise<ReauthReason | nul
     const user = await getCurrentUser();
     if (!user) return 'session-expired';
 
+    const canReadHome = async () => options.allowHomeRead && homeReadMode()
+        && (await getAuthorizedSites('read')).length > 0;
     const repo = new UserRepo();
     if (!accountsSignInEnabled()) {
         if (options.requireTesla === false) return null;
         const state = await repo.getTeslaConnectionState(user.id);
-        if (!state || !state.has_refresh_token || requiresTeslaReconnect(state)) return 'tesla-reconnect';
+        if (!state) return 'tesla-reconnect';
+        if (!state.has_refresh_token || requiresTeslaReconnect(state)) return await canReadHome() ? null : 'tesla-reconnect';
         return null;
     }
 
@@ -42,7 +48,7 @@ async function resolveReason(options: ReauthOptions): Promise<ReauthReason | nul
     if (options.requireEmail !== false && !state?.email_verified) return 'email-unconfirmed';
     if (options.requireTesla === false) return null;
     if (!state) return 'tesla-reconnect';
-    if (!state.has_refresh_token && !state.has_tesla_subject) return 'tesla-connect';
-    if (!state.has_refresh_token || requiresTeslaReconnect(state)) return 'tesla-reconnect';
-    return null;
+    if (state.has_refresh_token && !requiresTeslaReconnect(state)) return null;
+    if (await canReadHome()) return null;
+    return !state.has_refresh_token && !state.has_tesla_subject ? 'tesla-connect' : 'tesla-reconnect';
 }
