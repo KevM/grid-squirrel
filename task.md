@@ -1,3 +1,65 @@
+# Home membership and Tesla ownership (2026-12-25)
+
+Follow the [Home design](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md)
+and [implementation plan](docs/superpowers/plans/2026-12-16-disconnected-tesla.md).
+This breaks steps 0–1 into reviewable changes against main at `0d494a7d4`.
+The account launch has merged. Verify the rollout checks in step 0 before enabling new behavior.
+
+## What must survive a connection change
+
+| Record | Responsibility | Example |
+| --- | --- | --- |
+| User | Grid Squirrel identity and sessions | A signs in without Tesla |
+| Site | Stable Home ID, history and tariff timeline | H survives a switch from A to B |
+| SiteMember | Who can access H, their role and why they have access | A is an explicit Admin, B has conditional Member access |
+| Tesla grant | One account's authorization, issuing client and refresh state | A can supply H and a second Home with one grant |
+| SiteConnection | A grant's current Tesla resource for one Home | A sees H as 1001, B sees H as 2002 |
+
+H selects one eligible connection for collection. Failover changes that selection alone.
+Equipment commands still require separate authorization. A hardware match alone grants no access.
+
+## First PR — characterize current behavior
+
+- [ ] Extend [the PostgreSQL membership suite](cmd/next-app/src/lib/site-membership-postgres.test.ts)
+  with one combined scenario. Seed H, A/1001, B/2002, a second Home supplied by A,
+  a saved reading and a tariff version. Fail A's grant, select B for H, then remap B
+  to 2003 and replay the stale 2002 result. Assert the selected account and resource
+  stay paired, H and its data survive, and the second Home never uses B's grant.
+  Reuse existing creator, suspension, failover and restoration tests.
+- [ ] Add a read-only inventory for a scrubbed copy. Count shared Homes, unknown or
+  departed creators, missing or mismatched selections, suspended mappings and accounts
+  supplying multiple Homes. Test each bucket with fixtures. Report counts only.
+  Record any facts the scrubber removes as unknown. Never infer Admin from either
+  `Site.user_id` or `Site.tesla_connection_user_id`.
+- [ ] Verify the PostgreSQL suite actually executes, inventory counts match fixtures,
+  and repeated runs leave the database unchanged. No production writes, schema changes
+  or permission changes in this PR.
+
+## Migration sequence
+
+- [ ] **PR 2 — mirror connections.** Add SiteConnection and a same-Home selection
+  constraint. Initially reference the existing account-held Tesla grant without copying
+  secrets. Preserve resource uniqueness, command denial and last-seen state. Cover
+  join, remap, reconciliation, failover, merge and account deletion in transactional
+  writes. Backfill twice on a scrubbed copy and compare both directions, including
+  writes from older deployments. Keep legacy reads authoritative.
+- [ ] **PR 3 — switch collection reads.** Compare owner, resource, eligibility and
+  selected Home in the same snapshot before switching. Exercise live, history, cron,
+  outage detection and Battery Saver restoration. Require zero unexplained differences.
+  Keep dual writes and a read rollback switch. Preserve refresh claims and both Tesla
+  clients. Defer moving token storage to a separate migration.
+- [ ] **PR 4 — separate membership policy.** Add role, basis, verification deadline,
+  confirmation and durable removal decisions. Reuse creator evidence and preserve
+  existing archive suspension independently. Resolve ambiguous legacy Admins before
+  rollout. Test explicit access surviving lost Tesla access, conditional suspension,
+  blocked rediscovery and actual departure. Deleting SiteMember currently cascades to
+  calendars, ignored places, displays and grant access. Test each for suspension and removal.
+- [ ] **PR 5 — allow members without Tesla.** First verify all readers, account linking,
+  older clients and the invite-first sign-in case in step 0. Then relax the mapping
+  requirement. Once unmapped memberships exist, rollback must retain compatible readers.
+  Gate new joins independently of account sign-in. Continue with steps 1a–2 for sharing
+  and saved-data access. Keep reading expiry disabled pending policy review.
+
 # Production readiness
 
 Follow the [launch checklist](docs/plans/production-readiness.md). Battery Saver controls, the watchdog and reserve verification are deployed with alerts in Service failures. Verify a real readback and run the staging drills. All seven [emergency controls](docs/operations/incident-response.md#emergency-controls) are deployed and passed the [beta gate checks](docs/plans/production-readiness.md#beta-emergency-control-drill). Signed-in client, in-flight and rollback checks remain open.
