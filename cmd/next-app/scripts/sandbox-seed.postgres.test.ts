@@ -78,8 +78,11 @@ describe.skipIf(!safeSocket)('sandbox seed', () => {
     const rows = async (sql: string) => (await target.query(sql)).rows;
 
     it('copies only the sandbox sites, keeping the sandbox sign-in', async () => {
+        await source.query(`ALTER TABLE "Site" ADD COLUMN utility_service_id text DEFAULT 'dev-service'`);
+        await target.query(`ALTER TABLE "Site" ADD COLUMN utility_service_id text DEFAULT 'local-service'`);
         await run();
 
+        expect(await rows('SELECT utility_service_id FROM "Site"')).toEqual([{ utility_service_id: 'local-service' }]);
         expect(await rows('SELECT id, user_id, created_by_user_id, name, timezone, live_status_cache FROM "Site"')).toEqual(
             [{ id: 's1', user_id: 'me', created_by_user_id: 'me', name: 'Home', timezone: 'America/Chicago', live_status_cache: 'sandbox-cache' }]);
         expect(await rows('SELECT * FROM "User"')).toEqual([{ id: 'me', refresh_token: 'sandbox-grant' }]);

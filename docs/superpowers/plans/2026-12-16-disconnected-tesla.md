@@ -32,7 +32,7 @@ For each numbered task, add the listed regression first. From cmd/next-app run `
   uniqueness, last-seen timestamps, suspension and command denial. Constrain each selected
   connection to its system. Dual-write join, remap, reconciliation, failover, merge and
   deletion transactionally. Test stale results and reject selecting Y’s connection for X.
-- [ ] **Parents.** Add Home and UtilityService with independent IDs. Each service references
+- [x] **Parents.** Add Home and UtilityService with independent IDs. Each service references
   one Home and each Energy System references one service. Backfill one pair per existing
   system. Rerun twice on an isolated copy and exercise concurrent imports from old and new
   deployments. Require no duplicate parents, missing links, changed system IDs or lost
@@ -71,7 +71,8 @@ For each numbered task, add the listed regression first. From cmd/next-app run `
 
 ### 1c. Grouping release gate (after membership and billing cutover)
 
-- [ ] Start with grouping off. Require explicit verification of the property, service,
+- [ ] Replace provisional parent cleanup, reassignment guard and one-to-one constraints before grouping.
+  Start with grouping off. Require explicit verification of the property, service,
   member access and meter coverage. Resolve conflicting rate timelines before grouping.
   Test that Tesla access to X alone cannot expose Y through Home membership, aggregated
   bills, caches or delegated grants. Recheck existing conditional members before grouping.

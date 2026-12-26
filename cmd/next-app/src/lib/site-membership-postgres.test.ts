@@ -117,13 +117,24 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     await expectConnectionParity();
     await local.database.query(mirror);
     await expectConnectionParity();
+    const parents = await readFile('db-migrations/20261226101704_provisional_home_utility_service.sql', 'utf8');
+    await local.database.query(parents);
+    const first = await parentLinks();
+    expect(first).toEqual([{ id: 's1', service: expect.any(String), home: expect.any(String) }]);
+    await local.database.query(parents);
+    expect(await parentLinks()).toEqual(first);
     backfill = (await local.database.query(`SELECT s.tesla_hardware_id, s.tesla_connection_user_id,
       m.tesla_energy_site_id FROM "Site" s JOIN "SiteMember" m ON m.site_id=s.id WHERE s.id='s1'`)).rows[0];
   });
-  afterEach(expectConnectionParity);
+  afterEach(async () => {
+    await expectConnectionParity();
+    for (const link of await parentLinks()) {
+      expect(link).toEqual({ id: expect.any(String), service: expect.any(String), home: expect.any(String) });
+    }
+  });
   afterAll(async () => { await local.database?.end(); });
   beforeEach(async () => {
-    await local.database.query(`TRUNCATE "BatteryHoldStartClaim", "BatteryHoldActivity", "BatteryHold", "TrmnlInstallation", "SiteMember", "Site", "User" CASCADE`);
+    await local.database.query(`TRUNCATE "BatteryHoldStartClaim", "BatteryHoldActivity", "BatteryHold", "TrmnlInstallation", "SiteMember", "Site", "UtilityService", "Home", "User" CASCADE`);
     await local.database.query(`INSERT INTO "User" (id, refresh_token) VALUES ('u1', 'r1'), ('u2', 'r2')`);
     await local.database.query(`INSERT INTO "Site" (id, user_id, json, tesla_hardware_id) VALUES
       ('s1', 'u1', '{"id":"hardware-1"}', 'hardware-1'),
@@ -137,13 +148,42 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     expect(backfill).toEqual({ tesla_hardware_id: 'hardware-1', tesla_connection_user_id: 'u1', tesla_energy_site_id: 's1' });
   });
 
-  it('restricts system connections to server access', async () => {
+  async function parentLinks() {
+    return (await local.database.query(`SELECT s.id, u.id AS service, h.id AS home
+      FROM "Site" s FULL JOIN "UtilityService" u ON u.id=s.utility_service_id
+      FULL JOIN "Home" h ON h.id=u.home_id ORDER BY s.id`)).rows;
+  }
+
+  it('keeps provisional parents separate across concurrent legacy imports and retries', async () => {
+    const sites = new SiteRepo();
+    const original = await parentLinks();
+    expect(original).toHaveLength(2);
+    expect(original[0].home).not.toEqual(original[1].home);
+    expect(original[0].service).not.toEqual(original[1].service);
+    const refresh = () => sites.upsertSite({ id: 'third', createdByUserId: 'u1' });
+    await Promise.all([refresh(), refresh()]);
+    const imported = await parentLinks();
+    expect(imported).toEqual([...original, { id: 'third', service: expect.any(String), home: expect.any(String) }]);
+    await refresh();
+    expect(await parentLinks()).toEqual(imported);
+    await local.database.query(`DELETE FROM "Site" WHERE id='third'`);
+    expect(await parentLinks()).toEqual(original);
+  });
+
+  it('rejects reparenting while grouping is disabled', async () => {
+    const before = await parentLinks();
+    await expect(local.database.query(`UPDATE "Site" SET utility_service_id=gen_random_uuid() WHERE id='s1'`))
+      .rejects.toThrow('Reassigning a provisional Utility Service is disabled');
+    expect(await parentLinks()).toEqual(before);
+  });
+
+  it.each(['SystemConnection', 'Home', 'UtilityService'])('restricts %s to server access', async table => {
     const { rows } = await local.database.query(`
       SELECT relrowsecurity AS rls,
         has_table_privilege('anon', oid, 'SELECT,INSERT,UPDATE,DELETE') AS anonymous,
         has_table_privilege('authenticated', oid, 'SELECT,INSERT,UPDATE,DELETE') AS signed_in,
         has_table_privilege('service_role', oid, 'SELECT') AS server
-      FROM pg_class WHERE oid='public."SystemConnection"'::regclass`);
+      FROM pg_class WHERE relnamespace='public'::regnamespace AND relname=$1`, [table]);
     expect(rows).toEqual([{ rls: true, anonymous: false, signed_in: false, server: true }]);
   });
 
@@ -310,7 +350,9 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
           json='{"id":"hardware-2"}' WHERE id='s2';
         INSERT INTO "EnergyDayArchive" (site_id, sample_count) VALUES ('s1', 288);
         INSERT INTO "Tariff" VALUES ('version-1', 's1')`);
+      const parents = await parentLinks();
       const checkConnections = async (user: string, resource: string) => {
+        expect(await parentLinks()).toEqual(parents);
         await expectConnectionParity();
         expect((await db.query(`SELECT s.id, c.account_id, c.resource_id FROM "Site" s
           JOIN "SystemConnection" c ON c.energy_system_id=s.id AND c.account_id=s.tesla_connection_user_id
