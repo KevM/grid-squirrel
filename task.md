@@ -20,20 +20,23 @@ Equipment commands still require separate authorization. A hardware match alone 
 
 ## First PR — characterize current behavior
 
-- [ ] Extend [the PostgreSQL membership suite](cmd/next-app/src/lib/site-membership-postgres.test.ts)
+- [x] Extend [the PostgreSQL membership suite](cmd/next-app/src/lib/site-membership-postgres.test.ts)
   with one combined scenario. Seed H, A/1001, B/2002, a second Home supplied by A,
   a saved reading and a tariff version. Fail A's grant, select B for H, then remap B
   to 2003 and replay the stale 2002 result. Assert the selected account and resource
   stay paired, H and its data survive, and the second Home never uses B's grant.
   Reuse existing creator, suspension, failover and restoration tests.
-- [ ] Add a read-only inventory for a scrubbed copy. Count shared Homes, unknown or
+- [x] Add a read-only inventory for a scrubbed copy. Count shared Homes, unknown or
   departed creators, missing or mismatched selections, suspended mappings and accounts
   supplying multiple Homes. Test each bucket with fixtures. Report counts only.
   Record any facts the scrubber removes as unknown. Never infer Admin from either
   `Site.user_id` or `Site.tesla_connection_user_id`.
-- [ ] Verify the PostgreSQL suite actually executes, inventory counts match fixtures,
+- [x] Verify the PostgreSQL suite actually executes, inventory counts match fixtures,
   and repeated runs leave the database unchanged. No production writes, schema changes
   or permission changes in this PR.
+
+Verified on disposable PostgreSQL with synthetic Homes. Actual legacy counts remain unknown
+until an approved [migration copy rehearsal](cmd/next-app/README.md#inventory-before-changing-home-ownership).
 
 ## Migration sequence
 

@@ -218,6 +218,10 @@ jobs:
         env:
           BATTERY_HOLD_PG_BIN: ${{ env.TEST_PG_BIN }}
         run: npm run test:hold:postgres
+      - name: Test Home membership against isolated PostgreSQL
+        env:
+          SITE_MEMBERSHIP_PG_BIN: ${{ env.TEST_PG_BIN }}
+        run: bash scripts/test-site-membership.sh
       - name: Test backup restore against isolated PostgreSQL
         env:
           DB_BACKUP_PG_BIN: ${{ env.TEST_PG_BIN }}
