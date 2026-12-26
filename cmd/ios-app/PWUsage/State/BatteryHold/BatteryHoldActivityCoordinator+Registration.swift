@@ -154,7 +154,8 @@ extension BatteryHoldActivityCoordinator {
             guard generation == self.generation else { return }
         }
         // Reads the database-backed status only; never a Tesla request.
-        for siteID in Set(tracked.values.map(\.handle.attributes.siteID)) {
+        let activeSites = Set(tracked.values.map(\.handle.attributes.siteID))
+        for siteID in activeSites.union(sitesToResume()) {
             await refreshSite(siteID)
             guard generation == self.generation else { return }
         }
@@ -182,7 +183,8 @@ extension BatteryHoldActivityCoordinator {
         let generation = generation
         let current = activityIDs(siteID: siteID)
         guard let response = try? await api.fetchBatteryHold(siteID: siteID).validating(siteID: siteID),
-              generation == self.generation, sessionActive else { return }
+              generation == self.generation, sessionActive, siteNames[siteID] != nil else { return }
+        resumeIfNeeded(response, siteID: siteID)
         await apply(response, siteID: siteID, to: current)
     }
 

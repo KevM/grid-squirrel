@@ -4,6 +4,24 @@ import PWUsageCore
 import Testing
 
 extension PWUsageAPITests {
+    @Test("Activity preference follows the account across sign-ins, never a missing or malformed cookie")
+    func activityAccountScope() throws {
+        func install(_ value: String) throws {
+            cookieStorage.setCookie(try #require(HTTPCookie(properties: [
+                .domain: "pwusage.test", .path: "/", .name: "site_auth", .value: value
+            ])))
+        }
+        #expect(api.activityAccount == nil)
+        try install("invalid")
+        #expect(api.activityAccount == nil)
+        try install("header.eyJzdWIiOiJhIn0.signature")
+        let first = try #require(api.activityAccount)
+        try install("header.eyJzdWIiOiJhIiwic2lkIjoiMiJ9.signature")
+        #expect(api.activityAccount == first)
+        try install("header.eyJzdWIiOiJiIn0.signature")
+        #expect(try #require(api.activityAccount) != first)
+    }
+
     private func recordRequest(
         status: Int = 200, body: String = "{}", headers: [String: String] = [:]
     ) -> RequestRecorder {

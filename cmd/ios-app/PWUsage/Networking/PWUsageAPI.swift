@@ -248,6 +248,22 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
         _ = try await perform(request)
     }
 
+    /// Match a display preference across session rotation. This untrusted claim
+    /// never grants access. Only a fresh, authorized hold response can do that.
+    var activityAccount: String? {
+        struct Subject: Decodable { let sub: String }
+        let cookies = (cookieStorage.cookies(for: origin) ?? []).filter { $0.name == "site_auth" }
+        guard cookies.count == 1, let cookie = cookies.first else { return nil }
+        let parts = cookie.value.split(separator: ".")
+        guard parts.count == 3 else { return nil }
+        var payload = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
+        guard let data = Data(base64Encoded: payload),
+              let subject = try? JSONDecoder().decode(Subject.self, from: data),
+              !subject.sub.isEmpty else { return nil }
+        return origin.absoluteString + "|" + subject.sub
+    }
+
     func takeSiteAuthCookie() -> MobileSessionCredential? {
         let cookies = (cookieStorage.cookies(for: origin) ?? []).filter { $0.name == "site_auth" }
         for cookie in cookies { cookieStorage.deleteCookie(cookie) }
