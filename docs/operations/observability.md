@@ -510,3 +510,19 @@ The two reserve rules in [service-failures.apl](service-failures.apl) are active
 - `battery-hold.reserve-confirmed` records a matching Tesla reading. `battery-hold.reserve-retry` marks a transient mismatch, invalid reading or unavailable connection. Inspect operation, attempt and result under data. See [reserve verification](../battery-hold-monitor-operations.md#verify-the-reported-reserve).
 - A single `battery-hold.reserve-unconfirmed` or `battery-hold.verification-failed` in 15 minutes alerts. Check the hold and owner intent first. An uncertain start or failed tracking write can leave no hold. Check command timing privately and escalate immediately. A cleared time window alone does not establish recovery.
 - The existing independent watchdog includes verificationLate for reads overdue by at least ten minutes, even when the last active hold has ended. Check the cron gate, remaining runtime budget and backlog.
+
+## System Connection reads
+
+The [collection read switch](../../cmd/next-app/README.md#collection-read-rollout) defaults to
+legacy. During shadow verification, `site.connection.compared` records a matching mapping.
+Both comparison modes emit `site.connection.mismatch` when a mapping is missing or differs,
+and `site.connection.unavailable` on a schema or permission failure before retrying the legacy
+query. Each event adds only `data.mode` and `data.lookup` (selected, pinned or command).
+A legacy denial returns no grant. No comparison event is expected for an absent grant.
+
+The [Service failures rule](service-failures.apl) is pending activation. Query-only Axiom
+tests on December 26 returned one hit for each simulated production warning and zero for
+a successful comparison. Verify shadow traffic before treating a quiet monitor as evidence.
+On warnings, return to legacy reads, confirm the migration and database grants, then compare
+SystemConnection and SiteMember by both system and account in a read-only snapshot.
+Check the mirror trigger and missing rows before retrying. Never log resource IDs or credentials.

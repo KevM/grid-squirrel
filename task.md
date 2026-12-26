@@ -47,10 +47,13 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
   provisional Home and service. Cover concurrent creation, retry and older writers.
   Preserve system IDs, archives, tariffs and client contracts. Keep grouping disabled.
   See [parent lifecycle and rollback](cmd/next-app/README.md#provisional-homes-and-utility-services).
-- [ ] **PR 4 — switch collection reads.** Compare selected account, resource and eligibility
+- [x] **PR 4 — implement switchable collection reads.** Compare selected account, resource and eligibility
   per system in the same snapshot. Exercise live, history, cron, outage detection and
   Battery Saver restoration. Keep dual writes and a rollback switch. Preserve refresh
   claims and both Tesla clients. Move token storage separately.
+- [ ] **PR 4 rollout.** Verify the [monitor](docs/operations/observability.md#system-connection-reads)
+  and [shadow comparisons](cmd/next-app/README.md#collection-read-rollout) before switching production.
+  Keep legacy reads until the observation window has no unexplained discrepancies.
 - [ ] **PR 5 — establish Home Membership.** Resolve legacy Admin evidence, preserve
   suspension and removal protections and test revocation across every surface. Keep
   command authorization specific to the system and caller.

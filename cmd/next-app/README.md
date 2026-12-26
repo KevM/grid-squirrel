@@ -133,7 +133,7 @@ regardless of grant health. The report never reads credentials. Run
 ## System Connection migration
 
 During the [mirror phase](db-migrations/20261225224517_mirror_system_connections.sql),
-continue to read and write Tesla mappings through `SiteMember`. Its row trigger mirrors
+write Tesla mappings through `SiteMember`. Its row trigger mirrors
 inserts and updates into `SystemConnection` in the same transaction. A foreign key
 cascades deletions. This covers older deployments, including remaps and system merges.
 The selected account stays in `Site.tesla_connection_user_id`. At commit, any selection
@@ -148,6 +148,30 @@ on `SiteMember` and move writes to the new model.
 Run `bash scripts/test-site-membership.sh` to compare both tables on disposable PostgreSQL.
 `bash scripts/test-dev-migrations.sh` also checks that a migration copy fails scrubbing
 if the trigger missed a resource update. Application rollback can keep the mirror installed.
+
+### Collection read rollout
+
+`SYSTEM_CONNECTION_READS` is server-only and independent of `SITE_MEMBERSHIP_ENABLED`.
+It controls the resource ID returned by `UserRepo` for selected accounts and pinned
+requests, including the final mapping check before a Fleet request.
+
+| Value | Behavior |
+| --- | --- |
+| `legacy` (default, also used for unknown values) | Query only the existing mapping. |
+| `shadow` | Compare both mappings in one SQL statement and return the legacy resource. |
+| `system` | Use the System Connection resource when both agree. Fall back to the legacy resource on a missing or inconsistent mapping. |
+
+Both paths use the same system and account keys, account credentials and membership
+checks. Compare resource, suspension and command denial in PostgreSQL. If the mirror
+schema or privilege is missing, retry the legacy SELECT once. Do not retry timeouts.
+No comparison sends a second Fleet request. Failover, outage timestamps, refresh
+claims, command permissions and eligibility for restoring an existing hold stay unchanged.
+
+Before enabling `system`, verify the database backfill and [comparison events](../../docs/operations/observability.md#system-connection-reads)
+for selected and pinned lookups over a daily reconciliation cycle. Investigate every
+mismatch. Set `legacy` and redeploy to roll back without stopping the mirror.
+Exercise each mode locally with `SYSTEM_CONNECTION_READS=system bash scripts/test-site-membership.sh`,
+substituting the desired value.
 
 ## Provisional Homes and Utility Services
 
