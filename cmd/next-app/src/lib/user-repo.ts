@@ -24,6 +24,22 @@ export interface MemberConnectSession extends SessionIdentity {
     sessionVersion: number;
 }
 
+export type AttachFirstTeslaLoginResult = 'saved' | 'stale_session' | 'ineligible' | 'subject-conflict';
+
+const INVITE_FIRST_ATTACH_USER_PREDICATE = `
+    u.is_active IS TRUE
+    AND u.email_verified_at IS NOT NULL AND u.email IS NOT NULL
+    AND u.tesla_subject IS NULL AND u.tesla_email IS NULL AND u.tesla_disconnected_at IS NULL
+    AND NULLIF(u.refresh_token, '') IS NULL AND NULLIF(u.access_token, '') IS NULL
+`;
+
+const INVITE_FIRST_ATTACH_MEMBERSHIP_WHERE = `
+    h.account_id = $1 AND h.basis = 'explicit'
+    AND h.suspended_at IS NULL AND NOT EXISTS (
+        SELECT FROM "HomeMembershipRemoval" r WHERE r.home_id = h.home_id AND r.account_id = h.account_id
+    )
+`;
+
 interface TeslaCredentials {
     userId: string;
     /** The address Tesla supplied; stored as `tesla_email`, never as the confirmed `email`. */
@@ -428,45 +444,91 @@ export class UserRepo {
         );
     }
 
+    /** Pre-check before calling Tesla Fleet so ineligible non-empty accounts refuse without a product lookup.
+     * `attachFirstTeslaLogin` rechecks every predicate and the live session under row locks. */
+    async canAttachFirstTeslaLogin(userId: string): Promise<boolean> {
+        const { rows } = await pool.query<{ eligible: boolean }>(`
+            SELECT EXISTS (
+                SELECT 1 FROM "User" u
+                WHERE u.id = $1 AND ${INVITE_FIRST_ATTACH_USER_PREDICATE}
+                  AND EXISTS (SELECT 1 FROM "HomeMembership" h WHERE ${INVITE_FIRST_ATTACH_MEMBERSHIP_WHERE})
+            ) AS eligible
+        `, [userId]);
+        return rows[0]?.eligible === true;
+    }
+
     /** A first login for an invited account must never create a replacement account.
      * Lock it before the membership check so a concurrent fold or sign-out wins cleanly. */
-    async attachFirstTeslaLogin(params: TeslaCredentials, session: MemberConnectSession): Promise<boolean> {
-        if (!params.teslaSubject || params.userId !== session.userId) return false;
+    async attachFirstTeslaLogin(params: TeslaCredentials, session: MemberConnectSession): Promise<AttachFirstTeslaLoginResult> {
+        if (!params.teslaSubject || params.userId !== session.userId) return 'ineligible';
         const client = await pool.connect();
         let discard = false;
+        let restored: { generation: number; isActive: boolean } | null = null;
         try {
             await beginTransaction(client);
-            const account = await client.query(`SELECT id FROM "User"
-                WHERE id=$1 AND session_version=$2 AND is_active IS TRUE
-                  AND email_verified_at IS NOT NULL AND email IS NOT NULL
-                  AND tesla_subject IS NULL AND tesla_email IS NULL AND tesla_disconnected_at IS NULL
-                  AND NULLIF(refresh_token,'') IS NULL AND NULLIF(access_token,'') IS NULL
-                FOR UPDATE`, [params.userId, session.sessionVersion]);
-            const invited = account.rowCount && await client.query(`SELECT 1 FROM "HomeMembership" h
-                WHERE h.account_id=$1 AND h.basis='explicit' AND h.confirmed_by_account_id IS NOT NULL
-                  AND h.suspended_at IS NULL AND NOT EXISTS (
-                      SELECT FROM "HomeMembershipRemoval" r WHERE r.home_id=h.home_id AND r.account_id=h.account_id
-                  ) LIMIT 1 FOR UPDATE OF h`, [params.userId]);
-            if (!invited || !invited.rowCount || !await isSessionLive(session, client)
-                || await this.saveTeslaCredentials(params, client) !== 'saved') {
+            const account = await client.query<{ session_version: number; eligible: boolean }>(`
+                SELECT u.session_version, (${INVITE_FIRST_ATTACH_USER_PREDICATE}) AS eligible
+                FROM "User" u WHERE u.id = $1 FOR UPDATE
+            `, [params.userId]);
+            const row = account.rows[0];
+            if (!row) {
                 await client.query('ROLLBACK');
-                return false;
+                return 'ineligible';
+            }
+            if (row.session_version !== session.sessionVersion || !await isSessionLive(session, client)) {
+                await client.query('ROLLBACK');
+                return 'stale_session';
+            }
+            if (!row.eligible) {
+                await client.query('ROLLBACK');
+                return 'ineligible';
+            }
+            const invited = await client.query(`
+                SELECT 1 FROM "HomeMembership" h
+                WHERE ${INVITE_FIRST_ATTACH_MEMBERSHIP_WHERE}
+                LIMIT 1 FOR UPDATE OF h
+            `, [params.userId]);
+            if (!invited.rowCount) {
+                await client.query('ROLLBACK');
+                return 'ineligible';
+            }
+            const saved = await this.saveTeslaCredentials(params, client);
+            if (saved.status !== 'saved') {
+                await client.query('ROLLBACK');
+                return saved.status;
             }
             await client.query('COMMIT');
-            return true;
+            restored = { generation: saved.generation, isActive: saved.isActive };
         } catch (error) {
             discard = !(await tryRollback(client));
             throw error;
         } finally {
             client.release(discard);
         }
+        if (restored) this.logCredentialsRestored(params.userId, restored.generation, restored.isActive);
+        return 'saved';
     }
 
-    async upsertOnTeslaAuth(params: TeslaCredentials) {
-        return this.saveTeslaCredentials(params, pool);
+    async upsertOnTeslaAuth(params: TeslaCredentials): Promise<'saved' | 'subject-conflict'> {
+        const saved = await this.saveTeslaCredentials(params, pool);
+        if (saved.status !== 'saved') return saved.status;
+        this.logCredentialsRestored(params.userId, saved.generation, saved.isActive);
+        return 'saved';
     }
 
-    private async saveTeslaCredentials(params: TeslaCredentials, db: Pick<PoolClient, 'query'>): Promise<'saved' | 'subject-conflict'> {
+    private logCredentialsRestored(userId: string, generation: number, isActive: boolean): void {
+        logEvent('info', 'tesla.connection.credentials-restored', {
+            accountId: createHash('sha256').update(userId).digest('hex').slice(0, 16),
+            generationId: createHash('sha256').update(`${userId}:${generation}`).digest('hex').slice(0, 16),
+            toState: 'ready', persisted: true, source: 'oauth-login', accountEligible: isActive,
+        });
+        flushLogEvents();
+    }
+
+    private async saveTeslaCredentials(
+        params: TeslaCredentials,
+        db: Pick<PoolClient, 'query'>,
+    ): Promise<{ status: 'saved'; generation: number; isActive: boolean } | { status: 'subject-conflict' }> {
         // The subject binding is checked and written in this one statement: an
         // unbound row takes the login's subject, a bound row accepts only that
         // subject, and a login without a trusted subject can only insert a new
@@ -499,14 +561,8 @@ export class UserRepo {
             params.tokenExpiresAt, normalizeFleetBaseUrl(params.fleetApiBaseUrl),
             tokenFingerprint(params.refreshToken), params.teslaSubject ?? null, params.connectionClient]);
         const row = saved?.rows[0];
-        if (!row) return 'subject-conflict';
-        logEvent('info', 'tesla.connection.credentials-restored', {
-            accountId: createHash('sha256').update(params.userId).digest('hex').slice(0, 16),
-            generationId: createHash('sha256').update(`${params.userId}:${row.tesla_credential_generation}`).digest('hex').slice(0, 16),
-            toState: 'ready', persisted: true, source: 'oauth-login', accountEligible: row.is_active,
-        });
-        flushLogEvents();
-        return 'saved';
+        if (!row) return { status: 'subject-conflict' };
+        return { status: 'saved', generation: row.tesla_credential_generation, isActive: row.is_active };
     }
 
     /** Record the account's regional Fleet host. Only allowlisted Tesla hosts are stored. */

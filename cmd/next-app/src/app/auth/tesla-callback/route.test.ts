@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     cookieSet: vi.fn(),
     getCookie: vi.fn(),
     getAuthState: vi.fn(async () => ({ isActive: true, sessionVersion: 0, roles: ['user'] })),
+    canAttachFirstTeslaLogin: vi.fn(async () => false),
     getSitesForUser: vi.fn(async () => [{ id: 'site-1' }]),
     getContinuingSession: vi.fn(),
     getCurrentSession: vi.fn(async () => null as { id: string; sessionVersion: number } | null),
@@ -46,6 +47,7 @@ vi.mock('@/lib/mobile-login-handoff', () => ({
 vi.mock('@/lib/user-repo', () => ({
     UserRepo: class {
         getAuthState = mocks.getAuthState;
+        canAttachFirstTeslaLogin = mocks.canAttachFirstTeslaLogin;
     }
 }));
 
@@ -618,12 +620,34 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
     it.each(['on', 'off'])('only offers the continuing web session for invite-first connect when enabled (%s)', async flag => {
         signedInAs('member', { isEmpty: false, confirmedEmail: 'member@example.com' });
         vi.stubEnv('HOME_MEMBER_TESLA_CONNECT', flag);
+        mocks.canAttachFirstTeslaLogin.mockResolvedValue(true);
         const session = { userId: 'member', sessionVersion: 4, sessionId: 'web', originalIat: 123 };
         mocks.getContinuingSession.mockResolvedValue(session);
         mocks.handleTeslaCallback.mockResolvedValue(success('member'));
         await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
         expect(mocks.handleTeslaCallback.mock.calls[0][0].attachToMember).toEqual(flag === 'on' ? session : undefined);
         expect(mocks.foldEmptyAccount).not.toHaveBeenCalled();
+    });
+
+    it('does not offer invite-first attach on web for an ineligible non-empty account', async () => {
+        signedInAs('existing-tesla', { isEmpty: false, confirmedEmail: 'owner@example.com' });
+        vi.stubEnv('HOME_MEMBER_TESLA_CONNECT', 'on');
+        mocks.canAttachFirstTeslaLogin.mockResolvedValue(false);
+        mocks.getContinuingSession.mockResolvedValue({ userId: 'existing-tesla', sessionVersion: 4, sessionId: 'web', originalIat: 123 });
+        mocks.handleTeslaCallback.mockResolvedValue({ status: 'no-account' });
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;replace;/account;') });
+        expect(mocks.handleTeslaCallback.mock.calls[0][0].attachToMember).toBeUndefined();
+        expect(noticeCookie()?.value).toEqual({ reason: 'signed_in_account_not_empty' });
+    });
+
+    it('ends a web invite-first connect as session_changed without a refusal notice when stale-session returns', async () => {
+        signedInAs('member', { isEmpty: false, confirmedEmail: 'member@example.com' });
+        vi.stubEnv('HOME_MEMBER_TESLA_CONNECT', 'on');
+        mocks.canAttachFirstTeslaLogin.mockResolvedValue(true);
+        mocks.getContinuingSession.mockResolvedValue({ userId: 'member', sessionVersion: 4, sessionId: 'web', originalIat: 123 });
+        mocks.handleTeslaCallback.mockResolvedValue({ status: 'stale-session' });
+        await expect(GET(request())).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;replace;/account;') });
+        expect(noticeCookie()).toBeUndefined();
     });
 
     it('switch on, signed in empty, new Tesla login: folds into the new account and issues a session for it', async () => {
@@ -1174,6 +1198,7 @@ describe('GET /auth/tesla-callback connecting from the signed-in app', () => {
 
     it('uses the claimed iOS ticket for invite-first connect and continues its account', async () => {
         vi.stubEnv('HOME_MEMBER_TESLA_CONNECT', 'on');
+        mocks.canAttachFirstTeslaLogin.mockResolvedValue(true);
         withMobileAttempt('member');
         accountIs('member', { isEmpty: false, confirmedEmail: 'member@example.com' });
         mocks.handleTeslaCallback.mockResolvedValue(success('member'));
@@ -1182,6 +1207,30 @@ describe('GET /auth/tesla-callback connecting from the signed-in app', () => {
             .toEqual({ userId: 'member', sessionVersion: 4, sessionId: 'sid', originalIat: 123 });
         expect(mocks.foldEmptyAccount).not.toHaveBeenCalled();
         expect(mocks.createMobileLoginHandoff).toHaveBeenCalledWith(expect.objectContaining({ userId: 'member' }));
+    });
+
+    it('does not offer invite-first attach on iOS for an ineligible non-empty account', async () => {
+        vi.stubEnv('HOME_MEMBER_TESLA_CONNECT', 'on');
+        mocks.canAttachFirstTeslaLogin.mockResolvedValue(false);
+        withMobileAttempt('existing-tesla');
+        accountIs('existing-tesla', { isEmpty: false, confirmedEmail: 'owner@example.com' });
+        mocks.handleTeslaCallback.mockResolvedValue({ status: 'no-account' });
+        const response = await GET(request());
+        expect(mocks.handleTeslaCallback.mock.calls[0][0].attachToMember).toBeUndefined();
+        expect(location(response).searchParams.get('error')).toBe('connect_refused');
+        expect(location(response).searchParams.get('reason')).toBe('signed_in_account_not_empty');
+    });
+
+    it('ends an iOS invite-first connect with connect_unavailable when stale-session returns', async () => {
+        vi.stubEnv('HOME_MEMBER_TESLA_CONNECT', 'on');
+        mocks.canAttachFirstTeslaLogin.mockResolvedValue(true);
+        withMobileAttempt('member');
+        accountIs('member', { isEmpty: false, confirmedEmail: 'member@example.com' });
+        mocks.handleTeslaCallback.mockResolvedValue({ status: 'stale-session' });
+        const response = await GET(request());
+        expect(location(response).searchParams.get('error')).toBe('connect_unavailable');
+        expect(location(response).searchParams.get('reason')).toBeNull();
+        expect(mocks.createMobileLoginHandoff).not.toHaveBeenCalled();
     });
 
     it("connects the ticket's account and hands off its session", async () => {

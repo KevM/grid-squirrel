@@ -329,6 +329,20 @@ export class SiteRepo {
             deadGrant ? [siteId, userId, teslaId] : [siteId, userId, teslaId, fetchedAt]);
             if (result.rowCount === 1) {
                 removed = true;
+                if (reason === 'paused') {
+                    // Undo the provisional explicit Admin seeded by seed_home_creator for an
+                    // un-imported placeholder so it cannot outlive the pause or block account folding.
+                    await client.query(`DELETE FROM "HomeMembership" h
+                        USING "Site" s, "UtilityService" u
+                        WHERE s.id = $1 AND s.utility_service_id = u.id
+                          AND h.home_id = u.home_id AND h.account_id = $2
+                          AND s.created_by_user_id = $2
+                          AND h.role = 'admin' AND h.basis = 'explicit' AND h.confirmed_by_account_id IS NULL
+                          AND NOT EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id)`, [siteId, userId]);
+                    await client.query(`UPDATE "Site" SET created_by_user_id = NULL
+                        WHERE id = $1 AND created_by_user_id = $2
+                          AND NOT EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = $1)`, [siteId, userId]);
+                }
                 await client.query(`UPDATE "Site" SET user_id = NULL
                     WHERE id = $1 AND user_id = $2`, [siteId, userId]);
                 await client.query(`UPDATE "BatteryHoldActivity" a

@@ -1004,6 +1004,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       for (let n = 0; n < 2; n++) {
         expect(await login()).toEqual(['s1']);
         expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='10'`)).rowCount).toBe(0);
+        expect((await db.query(`SELECT 1 FROM home_membership_comparison WHERE site_id='10'`)).rowCount).toBe(0);
       }
       expect(paused).toHaveBeenCalledTimes(2);
       expect(imports).toBe(stage === 'import' ? 1 : 0);
@@ -1031,6 +1032,43 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
         AND tesla_connection_user_id IS NULL AND orphaned_at IS NOT NULL`)).rowCount).toBe(1);
     } finally {
       await local.database.query('DROP TABLE "Tariff"');
+    }
+  });
+
+  it('removes the provisional creator HomeMembership when rolling back a paused placeholder', async () => {
+    const db = local.database;
+    const sites = new SiteRepo();
+    const joins = new SiteMembershipJoinRepo();
+    const observed = new Date(Date.now() + 60_000);
+    await db.query('CREATE TABLE "Tariff" (site_id text, is_current boolean)');
+    try {
+      await joins.commitDecision({
+        userId: 'u1', teslaId: 'paused-fresh', info: { site_name: 'Paused' } as EnergySiteInfo,
+        hardwareId: null, observedMembers: [], verifiedSiteId: null, fetchedAt: observed,
+      });
+      // seed_home_creator created an explicit Admin HomeMembership for the fresh placeholder.
+      expect((await db.query(`SELECT role, basis, legacy_access, candidate_access
+        FROM home_membership_comparison WHERE site_id='paused-fresh' AND account_id='u1'`)).rows)
+        .toEqual([{ role: 'admin', basis: 'explicit', legacy_access: true, candidate_access: true }]);
+
+      // Completed imports keep their HomeMembership; removePausedPlaceholder refuses.
+      await db.query(`INSERT INTO "Tariff" VALUES ('paused-fresh', true)`);
+      expect(await sites.removePausedPlaceholder('paused-fresh', 'u1', observed)).toBe(false);
+      expect((await db.query(`SELECT 1 FROM home_membership_comparison WHERE site_id='paused-fresh'`)).rowCount).toBe(1);
+      await db.query('DELETE FROM "Tariff"');
+
+      // Rolling back an unfinished paused placeholder removes the provisional explicit Admin too,
+      // while leaving u1's unrelated Home membership on s1 untouched.
+      expect(await sites.removePausedPlaceholder('paused-fresh', 'u1', observed)).toBe(true);
+      expect((await db.query(`SELECT 1 FROM "SiteMember" WHERE site_id='paused-fresh'`)).rowCount).toBe(0);
+      expect((await db.query(`SELECT 1 FROM home_membership_comparison WHERE site_id='paused-fresh'`)).rowCount).toBe(0);
+      expect((await db.query(`SELECT created_by_user_id FROM "Site" WHERE id='paused-fresh'`)).rows)
+        .toEqual([{ created_by_user_id: null }]);
+      expect((await db.query(`SELECT legacy_access, candidate_access FROM home_membership_comparison
+        WHERE site_id='s1' AND account_id='u1'`)).rows)
+        .toEqual([{ legacy_access: true, candidate_access: true }]);
+    } finally {
+      await db.query('DROP TABLE "Tariff"');
     }
   });
 
