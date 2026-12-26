@@ -13,6 +13,7 @@ import { UserRepo } from './user-repo';
 import type { SiteRepo } from './site-repo';
 import type { TeslaClient } from './tesla-client';
 import { decryptToken, encryptToken, tokenFingerprint } from './token-crypto';
+import * as observability from './observability';
 
 // Run with npm run test:compact -- src/lib/tesla-auth-identity-postgres.test.ts.
 // The runner creates a private local cluster; no .env or production DB is used.
@@ -71,7 +72,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         await pool.query(readFileSync('db-migrations/20261214081054_user_connection_client.sql', 'utf8'));
         await pool.query(readFileSync('db-migrations/20261216081054_user_tesla_disconnected_at.sql', 'utf8'));
         await pool.query('CREATE TEMP TABLE "SiteMember" (site_id text, user_id text, role text, PRIMARY KEY (site_id, user_id))');
-        await pool.query(`CREATE TEMP TABLE "HomeMembership" (home_id text, account_id text, basis text, suspended_at timestamptz, confirmed_by_account_id text);
+        await pool.query(`CREATE TEMP TABLE "HomeMembership" (home_id text, account_id text, basis text, suspended_at timestamptz, confirmed_by_account_id text REFERENCES "User"(id) ON DELETE SET NULL);
             CREATE TEMP TABLE "HomeMembershipRemoval" (home_id text, account_id text);
             CREATE TEMP TABLE "RevokedWebSession" (id text, expires_at timestamptz)`);
         query.mockImplementation((sql: string, values?: unknown[]) => pool.query(sql, values));
@@ -79,8 +80,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
     afterAll(async () => { await pool?.end(); });
     beforeEach(async () => {
         vi.clearAllMocks();
-        await pool.query('TRUNCATE "User"');
-        await pool.query('TRUNCATE "SiteMember", "HomeMembership", "HomeMembershipRemoval", "RevokedWebSession"');
+        await pool.query('TRUNCATE "SiteMember", "HomeMembership", "HomeMembershipRemoval", "RevokedWebSession", "User"');
         await pool.query(
             `INSERT INTO "User" (id, tesla_subject, tesla_email, roles, access_token, refresh_token, refresh_token_fp)
              VALUES ('admin-sub', 'admin-sub', 'shared@example.com', ARRAY['admin'], $1, $2, $3)`,
@@ -120,6 +120,8 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         afterEach(() => {
             vi.unstubAllEnvs();
             teslaClient.getUserInfo.mockResolvedValue({ email: 'Shared@Example.com' });
+            teslaClient.getProducts.mockReset();
+            teslaClient.getProducts.mockResolvedValue([{ energy_site_id: 98765, resource_type: 'battery' }]);
         });
         it('never redirects credentials to a concurrent owner after the initial lookup', async () => {
             await pool.query(`UPDATE "User" SET tesla_subject='fresh' WHERE id='admin-sub'`);
@@ -152,21 +154,102 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
             expect((await pool.query('SELECT account_id FROM "HomeMembership"')).rows).toEqual([{ account_id: 'invitee' }]);
             expect(syncLogin.mock.calls[0][0]).toBe('invitee');
         });
+        it('still binds in place after the confirming Admin account is deleted', async () => {
+            await pool.query(`DELETE FROM "User" WHERE id='admin-sub'`);
+            expect((await pool.query(`SELECT confirmed_by_account_id FROM "HomeMembership" WHERE account_id='invitee'`)).rows)
+                .toEqual([{ confirmed_by_account_id: null }]);
+            expect(await connect()).toMatchObject({ status: 'success', userId: 'invitee' });
+            expect((await pool.query(`SELECT id,email,tesla_subject FROM "User" WHERE id='invitee'`)).rows)
+                .toEqual([{ id: 'invitee', email: 'verified@example.com', tesla_subject: 'fresh' }]);
+            expect(syncLogin.mock.calls[0][0]).toBe('invitee');
+        });
+        it('logs the invited account fingerprint when Tesla returns no energy products', async () => {
+            const logSpy = vi.spyOn(observability, 'logEvent').mockImplementation(() => {});
+            teslaClient.getProducts.mockResolvedValueOnce([]);
+            try {
+                expect(await connect()).toEqual({ status: 'no-energy-products' });
+                expect(logSpy).toHaveBeenCalledWith('info', 'tesla.sign-in.no-energy-products-not-stored', {
+                    accountId: observability.accountFingerprint('invitee'), productCount: 0,
+                });
+            } finally {
+                logSpy.mockRestore();
+            }
+        });
         it.each([
-            'UPDATE "User" SET session_version=1',
             'UPDATE "User" SET is_active=false',
             'UPDATE "User" SET email_verified_at=NULL',
             `UPDATE "User" SET tesla_subject='previous' WHERE id='invitee'`,
             `UPDATE "HomeMembership" SET basis='tesla'`,
             'UPDATE "HomeMembership" SET suspended_at=now()',
             `INSERT INTO "HomeMembershipRemoval" VALUES ('home','invitee')`,
-            `INSERT INTO "RevokedWebSession" VALUES (encode(sha256('sid'::bytea),'hex'),now()+interval '1 hour')`,
-        ])('refuses without side effects after %s', async change => {
+        ])('refuses without calling Fleet products or side effects after %s', async change => {
             await pool.query(change);
+            teslaClient.getProducts.mockResolvedValueOnce([]);
             const before = await storedRows();
             expect(await connect()).toEqual({ status: 'no-account' });
+            expect(teslaClient.getProducts).not.toHaveBeenCalled();
             expect(await storedRows()).toEqual(before);
             expect(syncLogin).not.toHaveBeenCalled();
+        });
+        it('still refuses under lock when membership is revoked after the Fleet product check', async () => {
+            const before = await storedRows();
+            const result = await login(new UserRepo(), 'fresh', {
+                createAccount: false,
+                attachToMember: { userId: 'invitee', sessionVersion: 0, sessionId: 'sid', originalIat: Math.floor(Date.now() / 1000) },
+                beforePersist: async () => {
+                    await pool.query(`INSERT INTO "HomeMembershipRemoval" VALUES ('home','invitee')`);
+                    return true;
+                },
+            });
+            expect(result).toEqual({ status: 'no-account' });
+            expect(await storedRows()).toEqual(before);
+            expect(syncLogin).not.toHaveBeenCalled();
+        });
+        it.each([
+            'UPDATE "User" SET session_version=1',
+            `INSERT INTO "RevokedWebSession" VALUES (encode(sha256('sid'::bytea),'hex'),now()+interval '1 hour')`,
+        ])('returns stale-session without side effects after %s', async change => {
+            await pool.query(change);
+            const before = await storedRows();
+            expect(await connect()).toEqual({ status: 'stale-session' });
+            expect(await storedRows()).toEqual(before);
+            expect(syncLogin).not.toHaveBeenCalled();
+        });
+        it('logs credentials-restored only after COMMIT succeeds', async () => {
+            const events: string[] = [];
+            const logSpy = vi.spyOn(observability, 'logEvent').mockImplementation((_level, event) => {
+                if (event === 'tesla.connection.credentials-restored') events.push(event);
+            });
+            const origImpl = query.getMockImplementation()!;
+            query.mockImplementation(async (sql: string, values?: unknown[]) => {
+                if (sql === 'COMMIT') {
+                    expect(events).toEqual([]);
+                    events.push('COMMIT');
+                }
+                return origImpl(sql, values);
+            });
+            try {
+                expect(await connect()).toMatchObject({ status: 'success', userId: 'invitee' });
+                expect(events).toEqual(['COMMIT', 'tesla.connection.credentials-restored']);
+            } finally {
+                query.mockImplementation(origImpl);
+                logSpy.mockRestore();
+            }
+        });
+        it('does not log credentials-restored if COMMIT fails', async () => {
+            const logSpy = vi.spyOn(observability, 'logEvent').mockImplementation(() => {});
+            const origImpl = query.getMockImplementation()!;
+            query.mockImplementation(async (sql: string, values?: unknown[]) => {
+                if (sql === 'COMMIT') throw new Error('commit failed');
+                return origImpl(sql, values);
+            });
+            try {
+                expect(await connect()).toEqual({ status: 'db-error' });
+                expect(logSpy).not.toHaveBeenCalledWith('info', 'tesla.connection.credentials-restored', expect.anything());
+            } finally {
+                query.mockImplementation(origImpl);
+                logSpy.mockRestore();
+            }
         });
     });
 
@@ -185,7 +268,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
     });
 
     it('still migrates a legacy email-keyed account to a verified login', async () => {
-        await pool.query('TRUNCATE "User"');
+        await pool.query('TRUNCATE "User" CASCADE');
         await pool.query(`INSERT INTO "User" (id, tesla_email) VALUES ('shared@example.com', 'shared@example.com')`);
         const result = await login(new UserRepo(), 'new-sub');
         expect(result).toMatchObject({ status: 'success', userId: 'shared@example.com' });
@@ -196,7 +279,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
     describe('after subject A migrates a legacy email-keyed account', () => {
         const legacyId = 'shared@example.com';
         beforeEach(async () => {
-            await pool.query('TRUNCATE "User"');
+            await pool.query('TRUNCATE "User" CASCADE');
             await pool.query('TRUNCATE "SiteMember"');
             await pool.query(`INSERT INTO "User" (id, tesla_email, roles) VALUES ($1, $1, ARRAY['admin'])`, [legacyId]);
             await pool.query(`INSERT INTO "SiteMember" (site_id, user_id, role) VALUES ('98765', $1, 'owner')`, [legacyId]);
@@ -259,7 +342,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('Tesla login identity 
         };
 
         beforeEach(async () => {
-            await pool.query('TRUNCATE "User"');
+            await pool.query('TRUNCATE "User" CASCADE');
             await pool.query('TRUNCATE "SiteMember"');
             await pool.query(
                 `INSERT INTO "User" (id, tesla_email, roles, access_token, refresh_token, refresh_token_fp)

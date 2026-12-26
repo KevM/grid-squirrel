@@ -476,6 +476,9 @@ export type TeslaCallbackResult =
     // `createAccount: false` and no account exists for this login. Nothing was
     // written and no session may be issued.
     | { status: 'no-account' }
+    // The invite-first connect session expired or was revoked before credentials
+    // were attached. Nothing was written and no session may be issued.
+    | { status: 'stale-session' }
     // Caller's `beforePersist` gate refused the resolved account. Nothing was
     // written and no session may be issued.
     | { status: 'refused'; userId: string }
@@ -874,14 +877,22 @@ export class TeslaAuthService {
         // existing row with this id (one the email lookup did not reach) is
         // never written on its authority; the upsert enforces the same rule.
         if (accountExists && !trustedSubject) return identityConflict(userId, userId, 'lookup');
-        const attachment = !accountExists && params.createAccount === false && trustedSubject
+        let attachment = !accountExists && params.createAccount === false && trustedSubject
             && params.beforePersist && siteMembershipEnabled() ? params.attachToMember : undefined;
+        if (attachment) {
+            try {
+                if (!await userRepo.canAttachFirstTeslaLogin(attachment.userId)) attachment = undefined;
+            } catch (dbError) {
+                console.error('[TeslaAuthService] Failed to check invite-first connect eligibility:', dbError);
+                return { status: 'db-error' };
+            }
+        }
         if (!accountExists && params.createAccount === false && !attachment) return { status: 'no-account' };
         if (!accountExists) {
             await fetchProducts();
             if (productsFetched && !products.some(product => Boolean(product.energy_site_id))) {
                 logEvent('info', 'tesla.sign-in.no-energy-products-not-stored', {
-                    accountId: accountFingerprint(userId), productCount: products.length,
+                    accountId: accountFingerprint(attachment?.userId ?? userId), productCount: products.length,
                 });
                 return { status: 'no-energy-products' };
             }
@@ -900,7 +911,10 @@ export class TeslaAuthService {
             let persisted: 'saved' | 'subject-conflict' | void = undefined;
             try {
                 if (attachment) {
-                    if (!await userRepo.attachFirstTeslaLogin(credentials(userId), attachment)) return { status: 'no-account' };
+                    const attached = await userRepo.attachFirstTeslaLogin(credentials(userId), attachment);
+                    if (attached === 'stale_session') return { status: 'stale-session' };
+                    if (attached === 'subject-conflict') return identityConflict(trustedSubject ?? userId, userId, 'bind');
+                    if (attached !== 'saved') return { status: 'no-account' };
                 } else {
                     persisted = await userRepo.upsertOnTeslaAuth(credentials(userId));
                 }

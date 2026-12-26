@@ -905,9 +905,12 @@ after waiting for concurrent membership writes.
 
 **Invite-first connection (off by default).** With `HOME_MEMBER_TESLA_CONNECT=on` and
 `SITE_MEMBERSHIP_ENABLED=true`, a signed-in web or iOS connect can bind a previously unclaimed,
-trusted Tesla subject directly to a verified account with an active explicit membership and a
-recorded confirming account. This requires an account with no prior Tesla identity or credentials.
+trusted Tesla subject directly to a verified account with an active explicit membership (whether
+or not the confirming Admin's account still exists). This requires an account with no prior Tesla
+identity or credentials; ineligible non-empty accounts refuse without calling Tesla Fleet.
 The callback rechecks the account, membership, session version and session revocation under lock.
+A stale or revoked session ends the connect attempt (`session_changed` on web, `connect_unavailable`
+on iOS) instead of reporting a non-empty account refusal.
 A competing claim aborts the write. The account ID, confirmed address, passkeys and memberships
 stay in place. Product import still uses the existing shared-site reconciliation path.
 Keep this disabled until the membership readers and invitation rollout are ready. Turning the
