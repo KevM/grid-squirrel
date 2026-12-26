@@ -153,6 +153,64 @@ BEGIN
 END $$;
 ROLLBACK;
 SQL
+# Exercise the report on a separate synthetic copy without disturbing the scrub fixture.
+stage=home-readiness
+query -c 'CREATE DATABASE readiness TEMPLATE postgres'
+query -d readiness <<'SQL'
+UPDATE "Site" SET tesla_connection_user_id='retired-member', billing_start_day=12 WHERE id='retired-site';
+INSERT INTO "Tariff" (site_id,name) VALUES ('retired-site','fixture-rate');
+INSERT INTO "TariffEffectivePeriod" (site_id, tariff_id, effective_from, source)
+  SELECT site_id,id,'2026-01-01','tesla' FROM "Tariff" WHERE site_id='retired-site';
+SQL
+report() {
+  PGOPTIONS="-c default_transaction_read_only=on" query -d readiness -At -o "$work/report" "$@" -f scripts/home-rollout-readiness.sql
+}
+report -v before_scrub=true
+cat > "$work/expected" <<'ROWS'
+1|0|0|0|0|0
+1|1|0|0|0
+1|0|0|1|0|1
+1|0
+actual|1|0|0
+originals|0|0|0
+reference|0|0|0
+selections|0|0|0
+sources|0|0|0
+utilities|0|0|0
+verification|0|0|0
+versions|1|0|0
+ROWS
+cmp "$work/expected" "$work/report"
+report -v before_scrub=true
+cmp "$work/expected" "$work/report"
+report
+grep -Fxq '1|0|0|0|unknown|unknown' "$work/report"
+grep -Fxq 'unknown|unknown|unknown|unknown|unknown|unknown' "$work/report"
+stage=home-readiness-drift
+query -d readiness <<'SQL'
+UPDATE "HomeMembership" SET suspended_at=now();
+INSERT INTO "HomeMembership" (home_id,account_id,role,basis,confirmed_by_account_id)
+  SELECT id,'retired-admin','admin','explicit','retired-member' FROM "Home";
+UPDATE "UtilityService" SET billing_start_day=19;
+UPDATE "SystemConnection" SET commands_denied_at=now();
+-- Simulate an inconsistent restore on the disposable clone only.
+SET session_replication_role=replica;
+UPDATE "TariffEffectivePeriod" SET utility_service_id=gen_random_uuid();
+SQL
+report -v before_scrub=true
+grep -Fxq '1|1|0|0|1' "$work/report"
+grep -Fxq '2|1|1|1|1|0' "$work/report"
+grep -Fxq '1|1' "$work/report"
+grep -Fxq 'actual|1|1|1' "$work/report"
+stage=home-readiness-expired
+query -d readiness -c "UPDATE pwusage_env.copy_scope SET created_at=now()-interval '8 days'"
+if psql -Xqw -h "$work" -U postgres -d readiness -f scripts/home-rollout-readiness.sql >"$work/report" 2>"$work/errors"; then
+  echo 'Readiness report accepted expired scratch' >&2
+  exit 1
+fi
+grep -q 'expired isolated migration scope' "$work/errors"
+test ! -s "$work/report"
+
 # The scrub must fail closed if a restore skipped the membership trigger.
 stage=stale-mirror
 if psql -Xqw -h "$work" -U postgres -d postgres -v ON_ERROR_STOP=1 --single-transaction \
@@ -164,4 +222,7 @@ fi
 grep -q 'System connection scrub mismatch' "$work/errors"
 stage=scrub
 query --single-transaction -f scripts/sanitize-dev-copy.sql
+stage=home-readiness-scrubbed
+query -At -o "$work/report" -f scripts/home-rollout-readiness.sql
+grep -Fxq 'unknown|unknown|unknown|unknown|unknown|unknown' "$work/report"
 echo "Replayed ${#files[@]} migrations and verified isolated scrub"

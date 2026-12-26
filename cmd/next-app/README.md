@@ -200,6 +200,34 @@ selected by multiple Homes with matching memberships. These measure stored relat
 regardless of grant health. The report never reads credentials. Run
 `bash scripts/dev-copy-policy/check-scrub.sh` to exercise both modes with synthetic data.
 
+## Home rollout readiness
+
+Run the [aggregate report](scripts/home-rollout-readiness.sql) after the billing
+migration on an [approved isolated migration copy](../../docs/dev-database-copy.md#required-ci-and-operations-hooks).
+Use a fresh psql session with the scratch connection already configured. The scope
+guard rejects shared Dev and expired copies. The report uses one read-only snapshot,
+fails if row security would filter results and prints counts only.
+
+```sh
+psql -X -q -f scripts/home-rollout-readiness.sql
+```
+
+During the approved pre-scrub step only, add `-v before_scrub=true`. The operator
+must identify this stage. Scrubbing clears selections and changes account eligibility,
+so the default reports those measures as `unknown`. Treat errors, missing coverage
+and unknown counts as incomplete evidence. A successful exit means the report ran.
+Review each result before changing its corresponding reader.
+
+| Result | Decision |
+| --- | --- |
+| Parents | Investigate broken links and unlinked Homes or Utility Services. The provisional model still requires one of each per system. |
+| Connections | Expect zero missing, extra or changed mirrors and broken selections. Review unselected systems individually. Verify [live shadow comparisons](#collection-read-rollout) separately. |
+| Membership | Gains and losses count system/account pairs relative to legacy access for each mode. Explain each difference and resolve Homes without an active Admin. Test session, archive and command gates separately. |
+| Billing | Expect one checked cycle per system, zero cycle and owner differences and zero invalid tariff links. Zero rows for a category give no coverage. Check [closed bill totals](#utility-service-billing) separately because matching inputs alone cannot verify pricing. |
+
+Run `bash scripts/test-dev-migrations.sh` for synthetic checks of both modes,
+deliberate drift, redaction after scrubbing and rejection of expired scratch.
+
 ## System Connection migration
 
 During the [mirror phase](db-migrations/20261225224517_mirror_system_connections.sql),

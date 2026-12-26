@@ -73,6 +73,11 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
   references. Keep Tesla rate sync targeted to an authorized Energy System.
 - [ ] **PR 7 rollout.** [Compare closed bills on a scrubbed copy](cmd/next-app/README.md#utility-service-billing)
   across rate changes and manual overrides before enabling service reads.
+- [x] **PR 8 — report rollout readiness.** Check parent links, connection mirrors,
+  access changes and billing inputs in one read-only snapshot on isolated scratch.
+- [ ] **PR 8 rehearsal.** Run the [readiness report](cmd/next-app/README.md#home-rollout-readiness)
+  on an approved migration copy before and after scrub. Resolve discrepancies and
+  complete the separate rollout checks above before switching readers.
 - [ ] **Later — enable explicit grouping.** First resolve membership scope, conflicting
   timelines and meter coverage. Test two systems on one bill and two independent bills
   in one Home. Keep grouping and reading expiry independently disabled pending review.
