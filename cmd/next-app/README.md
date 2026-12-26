@@ -109,6 +109,27 @@ evidence only and grants no permissions. Connection failover, refreshes and rejo
 A null value means the creator is unknown or the account was deleted. Never infer the creator from
 `user_id`, `tesla_connection_user_id` or the oldest remaining membership.
 
+### Inventory before changing Home ownership
+
+Use [the read-only report](scripts/home-dev-ownership-inventory.sql) only on an
+[approved isolated migration copy](../../docs/dev-database-copy.md#required-ci-and-operations-hooks).
+With the scratch connection already configured for psql, run from `cmd/next-app` in a fresh session.
+
+```sh
+psql -X -q -f scripts/home-dev-ownership-inventory.sql
+```
+
+The report counts Homes and membership rows, including suspended members. A departed creator
+has a recorded account but no membership in that Home. Deleted creator accounts leave a null
+reference and count as unknown. These counts cannot establish Admin rights.
+
+The migration scrub clears connection selections, so the last three counts default to
+`unknown`. Only during the approved **before-scrub** rehearsal, add `-v before_scrub=true`
+to count missing selections, selections without a matching membership, and accounts
+selected by multiple Homes with matching memberships. These measure stored relationships
+regardless of grant health. The report never reads credentials. Run
+`bash scripts/dev-copy-policy/check-scrub.sh` to exercise both modes with synthetic data.
+
 ## Home authorization
 
 Administrator roles grant platform operations only. Battery Saver starts and rate plan sync use the

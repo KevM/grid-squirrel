@@ -236,6 +236,53 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
   });
 
+  it('keeps Home data and account-specific resource IDs through failover and a stale re-invite', async () => {
+    const db = local.database;
+    const sites = new SiteRepo();
+    const users = new UserRepo();
+    const joins = new SiteMembershipJoinRepo();
+    vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+    try {
+      await db.query(`CREATE TABLE "Tariff" (id text PRIMARY KEY, site_id text REFERENCES "Site"(id) ON DELETE CASCADE);
+        UPDATE "Site" SET created_by_user_id='u1' WHERE id='s1';
+        UPDATE "SiteMember" SET tesla_energy_site_id='1001' WHERE site_id='s1';
+        INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id, last_seen_in_tesla_at)
+          VALUES ('s1', 'u2', '2002', now() - interval '1 hour');
+        UPDATE "Site" SET tesla_connection_user_id=NULL WHERE id='s2';
+        UPDATE "SiteMember" SET user_id='u1', tesla_energy_site_id='1002' WHERE site_id='s2';
+        UPDATE "Site" SET user_id='u1', tesla_connection_user_id='u1', tesla_hardware_id='hardware-2',
+          json='{"id":"hardware-2"}' WHERE id='s2';
+        INSERT INTO "EnergyDayArchive" (site_id, sample_count) VALUES ('s1', 288);
+        INSERT INTO "Tariff" VALUES ('version-1', 's1')`);
+      const checkConnections = async (user: string, resource: string) => {
+        expect(await users.getTokensForSite('s1')).toMatchObject({ user_id: user, tesla_energy_site_id: resource });
+        expect(await users.getTokensForSite('s2')).toMatchObject({ user_id: 'u1', tesla_energy_site_id: '1002' });
+      };
+      await checkConnections('u1', '1001');
+      await db.query(`UPDATE "User" SET auth_status='revoked' WHERE id='u1'`);
+      expect(await sites.repairAllConnections()).toBe(1);
+      await checkConnections('u2', '2002');
+
+      const hardwareId = 'hardware-1';
+      const decision = {
+        userId: 'u2', hardwareId, info: { id: hardwareId, site_name: 'Home' } as EnergySiteInfo,
+        observedMembers: await joins.membersForHardware(hardwareId), verifiedSiteId: null,
+      };
+      const now = Date.now();
+      await joins.commitDecision({ ...decision, teslaId: '2003', fetchedAt: new Date(now) });
+      await checkConnections('u2', '2003');
+      await joins.commitDecision({ ...decision, teslaId: '2002', fetchedAt: new Date(now - 60_000) });
+      await checkConnections('u2', '2003');
+      expect(await users.getTokensForSiteMember('s1', 'u1')).toMatchObject({ tesla_energy_site_id: '1001' });
+      expect((await db.query(`SELECT s.created_by_user_id, a.sample_count, t.id AS version
+        FROM "Site" s JOIN "EnergyDayArchive" a ON a.site_id=s.id JOIN "Tariff" t ON t.site_id=s.id
+        WHERE s.id='s1'`)).rows).toEqual([{ created_by_user_id: 'u1', sample_count: 288, version: 'version-1' }]);
+    } finally {
+      vi.unstubAllEnvs();
+      await db.query('DROP TABLE IF EXISTS "Tariff"');
+    }
+  });
+
   it('repairs all broken sites independently and converts a millisecond live stamp', async () => {
     const sites = new SiteRepo();
     const liveAt = Date.now() - 60_000;

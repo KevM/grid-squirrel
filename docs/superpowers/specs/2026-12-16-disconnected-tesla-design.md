@@ -8,18 +8,68 @@ A homeowner disconnects in December, corrects last summer’s rates in February 
 
 [PR #640](https://github.com/KevM/grid-squirrel/pull/640) preserves sessions, membership and data but still directs site visitors to reconnect. This proposal replaces that gate for authorized saved data. It also supersedes the earlier suggestion to delete whole inactive accounts.
 
-## Home, Membership and Connection
+## Home, Utility Service and Energy System
 
-- **Home** is the existing Site. Keep its internal ID stable across changes of provider, equipment mapping and credentials. Give new homes independent IDs. Never use hardware identity alone to grant access to history.
-- **Membership** is a SiteMember relationship. Its role (Admin or Member) determines permissions. Its basis (explicit or verified through Tesla) determines how long access lasts. The creator of a new Home is an explicit Admin. Only explicit members can be promoted to Admin.
-- **Connection** links a Home to a provider resource through one account’s grant. Only that account can authorize, reconnect or disconnect its grant. Members can add their own verified connection. Admins manage which connections the Home uses. Sharing conveys no credentials or automatic equipment control.
-- **Rate plans belong to the Home.** Members can view the timeline. Admins can edit it even without readings or a Tesla connection. Keep one [append-only history](../../../DesignDecisions.md#2-append-only-tariff-versioning), including imports, effective dates, manual edits, verification, comparisons and stable billing references. Reconnect offers differing rates for review. Backfill uses the rates effective on each date. Member departure, account deletion with a surviving Home and reading expiry leave this timeline intact. Home deletion removes it. No separate personal library.
+Revised December 25, 2026. A Home can have several independent systems. For example,
+[Tesla’s installation guidance](https://www.tesla.com/support/energy/powerwall/learn/system-design)
+describes splitting a 400 A service into two 200 A systems. Tesla’s
+[registration instructions](https://energylibrary.tesla.com/docs/Public/EnergyStorage/Powerwall/2/TroubleshootingManual/SetupAndInstall/en-us/GUID-4E06E00E-FB85-4AD9-B966-9A39E389AC4A.html)
+call for separate Tesla sites for those systems. The household might still receive a single bill.
+
+```text
+Home
+├── Memberships → Accounts
+├── Utility Service A → rate plan history A
+│   ├── Energy System 1 → System Connections
+│   └── Energy System 2 → System Connections
+└── Utility Service B → rate plan history B
+    └── Energy System 3 → System Connections
+
+Account → Provider Connection → one or more System Connections
+```
+
+| Concept | Responsibility |
+| --- | --- |
+| Account (existing `User`) | Sign-in, sessions and ownership of provider grants. |
+| Home | A physical property with its own stable ID, shared settings and one or more Utility Services. |
+| Membership | One Account’s access to a Home. Role (Admin or Member) determines permissions. Basis (explicit or Tesla-verified) determines how access persists. New creators are explicit Admins. Only explicit members can become Admins. |
+| Utility Service | A billing and metering boundary within one Home. Owns the billing cycle and rate timeline for one or more Energy Systems. |
+| Energy System (existing `Site`) | An independently monitored installation, such as solar only, battery only or both. Owns telemetry, archives, equipment settings and control targets. Multiple batteries can form one system. |
+| Provider Connection | One Account’s authorization with a provider. Only its owner can authorize, reconnect or disconnect it. One grant can serve several systems across Homes. |
+| System Connection | Maps a Provider Connection to a specific Energy System using the account’s provider resource ID, such as `tesla_energy_site_id`. Several members can supply alternate mappings for the same system. |
+
+Reserve “site” for provider terminology and legacy identifiers. Keep existing `Site.id` values,
+API routes, archive keys and client references stable. Give each legacy system a separate Home
+and Utility Service initially. These are provisional groupings. Shared accounts, addresses,
+hardware matches and provider IDs alone prove neither common billing nor permission to share.
+
+**Collection and controls.** Select an eligible connection independently for each Energy System.
+Failover for one system cannot switch another. Members can offer verified connections and Admins
+can manage selection. Commands require the caller’s own authorization for the target system.
+A solar-only system has no battery controls.
+
+**Billing.** Keep one [append-only timeline](../../../DesignDecisions.md#2-append-only-tariff-versioning)
+per Utility Service, including imports, effective dates, manual edits, verification, comparisons
+and stable billing references. Members can view it and Admins can edit it offline. Reconnect
+offers differing rates for review. Backfill uses the rates effective on each date. Member departure,
+account deletion with a surviving Home and reading expiry preserve the timeline. Home deletion
+removes its services and timelines. No separate personal library.
+
+For systems behind one meter, establish coverage and overlap before combining readings.
+Use an authoritative meter or verified non-overlapping flows aligned by interval. Apply tariff
+netting and fixed charges once per service. Keep separately billed meters independent. When
+coverage is unknown or incomplete, label the gap and show system data separately.
 
 ## Joining a Home
 
-**Verified Tesla access grants immediate conditional Membership.** When B connects independently, match the hardware and verify that B and an existing connected member currently have access to that resource. Reuse the Home, record B’s own Tesla mapping and add B as a Member. Keep a healthy existing connection selected. No approval queue. Show B “You joined Maple House through Tesla. Your access depends on your Tesla connection unless a home admin confirms it.”
+**For a single-system Home, verified overlap grants conditional Membership.** When B connects independently, match the hardware and verify that B and an existing connected member currently have access to that resource. Reuse the Energy System, record B’s own System Connection and add B as a Member. Keep a healthy existing connection selected. No approval queue. Show B “You joined Maple House through Tesla. Your access depends on your Tesla connection unless a home admin confirms it.”
 
 A match without verified overlap cannot expose the existing Home. Preserve the ownership-change safeguards. Retry inconclusive checks without disclosing a match. If A has already disconnected, A can invite B explicitly and B can attach a verified connection to that Home. Never merge histories automatically. Repeated discovery preserves existing explicit access and roles.
+
+**Before grouping systems**, review the resulting audience and resolve conditional memberships.
+Until a broader policy is approved, require explicit Home access for a multi-system Home.
+A verified connection to one system must never expose another system’s readings or bill.
+Block grouping while it would silently expand access or strand an existing member.
 
 **Notify each Home admin once per new conditional join.** The person whose connection currently fetches data can change. Only an Admin can decide who stays. Send a transactional email to verified Admin addresses and show the same event in Home Settings → Members.
 
@@ -44,7 +94,7 @@ The link opens the signed-in Members page. Opening an email never changes member
 ## When access changes
 
 - If conditional B disconnects or Tesla confirms lost access, suspend all B’s access to this Home, including history. Explain that B can reconnect or ask an Admin for an invitation. Revalidate before resuming. A temporary provider error gives no evidence of removal. Respect a bounded verification lifetime and withhold access when proof expires. Admin removal overrides every automatic path.
-- If explicit Admin A disconnects, B’s eligible connection can keep updating the same Home. A continues to see current data. Switching from A’s Tesla ID 1001 to B’s 2002 changes only the mapping used for requests. B’s conditional access still depends on B’s own verification.
+- If explicit Admin A disconnects, B’s eligible connection can keep updating that Energy System. A continues to see current data. Switching from A’s Tesla ID 1001 to B’s 2002 changes only the mapping used for requests. B’s conditional access still depends on B’s own verification.
 - If A deletes their account, remove A’s grants and memberships. B supplies their own connection if needed. Offer transfer to an accepting explicit member before the last Admin leaves. Never promote a conditional member automatically. If account deletion leaves no Admin, preserve the shared Home, restrict administration and require verified recovery. Allow account deletion to proceed. Last-member deletion follows the existing deletion flow.
 - On sale, a new owner gets a separate Home without the former household’s history. Explain to Admins that explicit members retain access until removed even if removed in Tesla.
 
@@ -60,7 +110,7 @@ Resolve identity, home access and availability separately on the server. Preserv
 | Shared home with another working connection | Continue collection. Show personal status on Account. Show current data only to independently authorized viewers. |
 | Readings expired | “Your saved energy readings have expired. Your rate plans are still here.” Offer Rate plans and Reconnect Tesla. |
 
-Check current Membership on every surface, including cached responses, exports, integrations and devices. Attempt shared connection repair before declaring collection stopped. Show the saved-data experience below only to authorized members. Before a conditional member disconnects, name the Homes they will lose access to and explain how to request explicit access.
+Check current Membership on every surface, including cached responses, exports, integrations and devices. Attempt connection repair per Energy System. A healthy system cannot mask a stopped sibling. Show the saved-data experience below only to authorized members. Before a conditional member disconnects, name the Homes they will lose access to and explain how to request explicit access.
 
 ## What appears and when
 
@@ -104,7 +154,7 @@ The same availability rules apply to preview and device polls. This work adds no
 
 Ninety days can erase data between seasons. Six calendar months gives occasional users more time while limiting abandoned storage. Twelve months better accommodates annual visitors but doubles that window. Backfill can recover some Tesla history subject to availability, opt-in and processing limits. Never promise full restoration.
 
-**Evaluate each Home independently.** Require six months without any active measurement connection and without intentional activity by any current member. Keep shared expiry disabled until every affected member can be notified. Forecast demand alone does not count. Preserve layout and invalidate corrections based on expired readings. Keep zero-member cleanup separate.
+**Evaluate each Home independently across all its Energy Systems.** Require six months without any active measurement connection and without intentional activity by any current member. Keep shared expiry disabled until every affected member can be notified. Forecast demand alone does not count. Preserve layout and invalidate corrections based on expired readings. Keep zero-member cleanup separate.
 
 1. Start at the latest of policy activation, confirmed continuous loss of the last usable connection, last membership change and most recent intentional activity across members. Use the recorded disconnect or confirmed revocation time. Hold uncertain cases for review. Add six calendar months in UTC, clamping to month end.
 2. Count interactive sign-in, intentional authenticated navigation, edits and confirmed Keep my readings. Exclude prefetch, polling, silent session renewal, widgets, email scanners and integrations. A visit restarts the six months for all the account’s affected homes. Reconnection cancels expiry.
@@ -114,4 +164,4 @@ Ninety days can erase data between seasons. Six calendar months gives occasional
 
 ## Release boundaries
 
-Ship membership enforcement, saved access and Home rate plan preservation before any expiry. Align Account, confirmation, email and privacy copy with the behavior actually enabled. The current privacy page promises history until account deletion. Review applicable Tesla terms and privacy commitments, notify affected users prospectively and give existing accounts a full new window before enabling expiry. No retroactive purge. Track dry-run counts, notice failures, holds and cleanup failures without logging readings or addresses.
+Ship membership enforcement, saved access and Utility Service rate plan preservation before any expiry. Align Account, confirmation, email and privacy copy with the behavior actually enabled. The current privacy page promises history until account deletion. Review applicable Tesla terms and privacy commitments, notify affected users prospectively and give existing accounts a full new window before enabling expiry. No retroactive purge. Track dry-run counts, notice failures, holds and cleanup failures without logging readings or addresses.
