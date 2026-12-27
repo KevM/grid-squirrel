@@ -75,9 +75,12 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
   across rate changes and manual overrides before enabling service reads.
 - [x] **PR 8 — report rollout readiness.** Check parent links, connection mirrors,
   access changes and billing inputs in one read-only snapshot on isolated scratch.
-- [ ] **PR 8 rehearsal.** Run the [readiness report](cmd/next-app/README.md#home-rollout-readiness)
-  on an approved migration copy before and after scrub. Resolve discrepancies and
-  complete the separate rollout checks above before switching readers.
+- [x] **PR 8 rehearsal.** Ran the [readiness report](cmd/next-app/README.md#home-rollout-readiness)
+  before and after scrub. The snapshot already contained all migrations. Strict reads
+  exposed expired Tesla-based access and Homes without an active Admin.
+- [ ] **Legacy onboarding.** Rehearse the [one-time cutoff](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md#one-time-legacy-account-cutoff)
+  and implement fresh history for returning legacy users. Resolve remaining Admin gaps
+  and complete the separate rollout checks before switching readers.
 - [ ] **Later — enable explicit grouping.** First resolve membership scope, conflicting
   timelines and meter coverage. Test two systems on one bill and two independent bills
   in one Home. Keep grouping and reading expiry independently disabled pending review.

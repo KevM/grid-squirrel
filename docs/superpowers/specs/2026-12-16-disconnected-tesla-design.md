@@ -43,6 +43,24 @@ API routes, archive keys and client references stable. Give each legacy system a
 and Utility Service initially. These are provisional groupings. Shared accounts, addresses,
 hardware matches and provider IDs alone prove neither common billing nor permission to share.
 
+### One-time legacy account cutoff
+
+At migration cutover, identify existing accounts with confirmed lost Tesla authorization
+and only expired Tesla-based access. Freeze that list once. A temporary provider failure,
+expired proof alone or lack of a personal Tesla connection does not qualify an account.
+Preserve explicit memberships, invitations and other members’ access. Later disconnects
+follow the normal reconnect rules.
+
+Returning legacy users start fresh after successful Tesla authorization and equipment
+discovery. Even the same Tesla identity, resource ID or Powerwall cannot restore the old
+Home, Admin role, settings or readings. Give the new setup separate records and archive
+keys. Start history at successful onboarding, including on the first partial day. Exclude
+earlier samples from Tesla backfills, historical imports, summaries, bills and caches.
+Keep prior data isolated under existing retention and deletion rules. This decision does
+not authorize bulk deletion or bypass account identity checks.
+
+### System behavior
+
 **Collection and controls.** Select an eligible connection independently for each Energy System.
 Failover for one system cannot switch another. Members can offer verified connections and Admins
 can manage selection. Commands require the caller’s own authorization for the target system.
