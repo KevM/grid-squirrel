@@ -41,6 +41,7 @@ function rehydrateSiteWithTariffs(site: SiteWithTariffs): SiteWithTariffs {
         ...site,
         updated: new Date(site.updated),
         installed: new Date(site.installed),
+        fresh_history_start: site.fresh_history_start ? new Date(site.fresh_history_start) : null,
         billing_start_day_confirmed_at: site.billing_start_day_confirmed_at
             ? new Date(site.billing_start_day_confirmed_at)
             : null,
@@ -93,7 +94,7 @@ export function userSitesPredicate(): string {
 }
 
 /** A site gap-heal checks, with its owner's last auth outage window. */
-export type GapHealSite = { id: string; timezone: string; installed: Date; auth_lost_at: Date | null; auth_restored_at: Date | null };
+export type GapHealSite = { fresh_history_start?: Date | null; id: string; timezone: string; installed: Date; auth_lost_at: Date | null; auth_restored_at: Date | null };
 
 interface ImportLockClaim {
     siteId: string;
@@ -471,7 +472,7 @@ export class SiteRepo {
         };
         const baseLoader = unstable_cache(
             loadEntry,
-            [serviceBillingReads() ? 'service-site-config' : 'site-config', siteId],
+            [serviceBillingReads() ? 'service-site-config' : 'site-config', 'history-v2', siteId],
             {
                 tags: [siteConfigTag(siteId)],
                 revalidate: SITE_CONFIG_REVALIDATE_SECONDS,
@@ -488,7 +489,7 @@ export class SiteRepo {
                 if (loaded.effectiveDate !== currentLocalDate) {
                     const dayLoader = unstable_cache(
                         loadEntry,
-                        [serviceBillingReads() ? 'service-site-config-day' : 'site-config-day', siteId, currentLocalDate],
+                        [serviceBillingReads() ? 'service-site-config-day' : 'site-config-day', 'history-v2', siteId, currentLocalDate],
                         {
                             tags: [siteConfigTag(siteId)],
                             revalidate: SITE_CONFIG_REVALIDATE_SECONDS,
@@ -519,7 +520,7 @@ export class SiteRepo {
         // schedule count on hot paths like the TRMNL markup poll.
         const siteSql = `
             SELECT
-                s.id, s.user_id, s.name, s.utility, s.updated, s.installed,
+                s.id, s.user_id, s.name, s.utility, s.updated, s.installed, s.fresh_history_start,
                 s.timezone, ${billingColumnSql('billing_start_day', 's')}, ${billingColumnSql('billing_start_day_confirmed_at', 's')}, s.timezone_display_mode, s.sankey_renderer${liveCols}${jsonCol}${tokenCols}
             FROM "Site" s
             ${userJoin}
@@ -574,6 +575,7 @@ export class SiteRepo {
                 utility: (row.utility as string | null) ?? null,
                 updated: new Date(row.updated as string | Date),
                 installed: new Date(row.installed as string | Date),
+                fresh_history_start: (row.fresh_history_start as Date | null) ?? null,
                 timezone: row.timezone as string,
                 billing_start_day: row.billing_start_day as number,
                 billing_start_day_confirmed_at: (row.billing_start_day_confirmed_at as Date | null | undefined) ?? null,
@@ -669,7 +671,7 @@ export class SiteRepo {
         const lost = siteAuthLostSql();
         const restored = siteAuthRestoredSql();
         const { rows } = await pool.query<GapHealSite>(`
-            SELECT s.id, s.timezone, s.installed, ${lost} AS auth_lost_at, ${restored} AS auth_restored_at
+            SELECT s.id, s.timezone, s.installed, s.fresh_history_start, ${lost} AS auth_lost_at, ${restored} AS auth_restored_at
             FROM "Site" s
             LEFT JOIN "User" u ON u.id = ${siteConnectionUserSql()}
             WHERE u.is_active = true

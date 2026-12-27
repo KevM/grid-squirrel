@@ -45,6 +45,8 @@ export interface Site {
   rate_country_updated_at?: Date | string | null;
   updated: Date;
   installed: Date;
+  /** Earliest eligible interval start for a fresh setup, independent of installation. */
+  fresh_history_start?: Date | null;
   timezone: string;
   json: unknown | null; // pg jsonb returns object
   billing_start_day: number;

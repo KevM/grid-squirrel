@@ -86,7 +86,7 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
 - [x] **PR 10b — fresh setup.** Separate returning accounts from old mappings, roles,
   settings and archive keys, including when Tesla returns the same hardware or ID.
   Keep [activation](cmd/next-app/README.md#legacy-cutoff-inventory) off until cutover.
-- [ ] **PR 10c — fresh history.** Enforce onboarding time through first-day samples,
+- [x] **PR 10c — fresh history.** Enforce onboarding time through first-day samples,
   backfills, summaries, bills, imports and caches.
 - [ ] **Legacy cutover.** Recheck exceptions, invitations and reconnects before
   approving any production freeze. Rehearse the [one-time cutoff](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md#one-time-legacy-account-cutoff)

@@ -99,6 +99,10 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
         const bridge = migrations.find(file => file.endsWith('_day_checksums_binary_writers.sql'));
         if (!bridge) throw new Error('Missing migration _day_checksums_binary_writers.sql');
         await pool.query(readFileSync(new URL(bridge, migrationDir), 'utf8'));
+        await pool.query('ALTER TABLE "Site" ADD COLUMN fresh_history_start timestamptz, ADD COLUMN history_backfill_from timestamptz');
+        const boundary = readFileSync(new URL('20261227093439_fresh_history_boundary.sql', migrationDir), 'utf8');
+        await pool.query(boundary);
+        await pool.query(boundary);
         store = new CompactHistoryStore(pool,15000,async client=>{await client.query('SELECT 1');});
     });
     beforeEach(async () => {
@@ -114,6 +118,29 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
     const daySamples=(solar=3)=>Array.from({length:288},(_,n)=>({site_id:'site',timestamp:new Date(+start+n*300000),tariff_id:1,tariff_schedule_id:2,
         load_power:20,solar_power:solar,grid_power:10,battery_power:-2,battery_soc:n%12===0?50:null}));
     const fetched=new Date('2026-01-09T12:00:00Z');
+    it('protects the first partial day, including direct writes, billing and repairs', async () => {
+        const id = 'setup-test';
+        const floor = new Date(+start + 300001);
+        await pool.query(`INSERT INTO "Site"(id,timezone,fresh_history_start)
+            VALUES ($1,'America/Chicago',$2::timestamptz + interval '1 microsecond')`, [id, new Date(+floor - 1)]);
+        await pool.query(`INSERT INTO "Tariff"(id,site_id,name,updated) VALUES (81,'setup-test','Fresh',now());
+            INSERT INTO "TariffSeason"(id,tariff_id,name,from_month,from_day,to_month,to_day,buy_rate,sell_rate)
+                VALUES (82,81,'All',1,1,12,31,.3,.04);
+            INSERT INTO "TariffSchedule" VALUES (83,82,'Standard',.3,.04,0,6,0,24,0,0)`);
+        const samples = daySamples().map(row => ({ ...row, site_id: id, tariff_id: 81, tariff_schedule_id: 83 }));
+        const bound = await pool.query('UPDATE "Site" SET history_backfill_from=NULL WHERE id=$1 RETURNING history_backfill_from', [id]);
+        expect(bound.rows[0].history_backfill_from).toEqual(floor);
+        await expect(pool.query('UPDATE "Site" SET fresh_history_start=NULL WHERE id=$1', [id])).rejects.toMatchObject({ code: 'GS014' });
+        await expect(store.writeDay(id, new Date(+start - 86400000), [], fetched, jobOptions.now)).rejects.toMatchObject({ code: 'GS014' });
+        await store.writeDay(id, start, samples.slice(2), fetched, jobOptions.now);
+        await expect(store.writeDay(id, start, samples, new Date(+fetched + 1), jobOptions.now)).rejects.toMatchObject({ code: 'GS014' });
+        const reader = new CompactHistoryReader(store, 'America/Chicago');
+        expect(await reader.getRawEnergyData(id, start, end)).toEqual(samples.slice(2));
+        const bill = await store.readScalarSnapshot(id, start, end, { billing: true, coverage: true });
+        expect(bill.coverage).toMatchObject([{ count: 286, first: samples[2].timestamp }]);
+        expect(bill.aggregates).toMatchObject([{ grid_power: 2860 }]);
+    });
+
     it('projects the open day only when its samples and tariff match the bill window', async () => {
         const cutoff = new Date(+start + 600000);
         const currentDay = {

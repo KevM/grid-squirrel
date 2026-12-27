@@ -75,6 +75,19 @@ function coveredDay(overrides: Partial<DailyCoverageStat> = {}): DailyCoverageSt
 }
 
 describe('planImport', () => {
+    it('only retries missing eligible intervals on a fresh first day', () => {
+        const freshHistoryStart = new Date('2026-01-10T18:04:59Z');
+        const request = {
+            requestedRange: { start: DAY1_START, end: DAY1_END },
+            timezone: TZ, now: FUTURE, freshHistoryStart, refetchOpenDays: true,
+        };
+        const ticks = fiveMinTicks(new Date('2026-01-10T18:05Z'), DAY1_END);
+        const coverage = (times: number[]) => [{ ...coverageFromTicks(times, TZ)[0], open: true }];
+        expect(planImport({ ...request, existingCoverage: coverage(ticks) })).toEqual([]);
+        expect(planImport({ ...request, existingCoverage: coverage(ticks.slice(1)) })).toHaveLength(1);
+        expect(planImport({ ...request, existingCoverage: coverage(ticks), forceRefetch: true })).toHaveLength(1);
+    });
+
     it('returns a window for a day with no existing data', () => {
         const result = planImport({
             requestedRange: { start: DAY1_START, end: DAY1_END },

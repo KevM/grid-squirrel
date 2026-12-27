@@ -100,7 +100,7 @@ export async function healTrailingGaps(options: HealTrailingGapsOptions = {}): P
 
 const SLOT_MS = 5 * 60 * 1000;
 
-type HealSite = { id: string; timezone: string; installed: Date; auth_lost_at?: Date | null; auth_restored_at?: Date | null };
+type HealSite = { fresh_history_start?: Date | null; id: string; timezone: string; installed: Date; auth_lost_at?: Date | null; auth_restored_at?: Date | null };
 
 interface TrailingWindow {
     site: HealSite;
@@ -130,7 +130,8 @@ function trailingWindow(site: HealSite, days: number, at: Date): TrailingWindow 
     const end = getSiteMidnight(at, site.timezone);
     const trailingStart = addDaysInSiteTimezone(end, -days, site.timezone);
     const start = outageStart(site, trailingStart) ?? trailingStart;
-    const installMidnight = getSiteMidnight(new Date(site.installed), site.timezone);
+    const first = site.fresh_history_start && site.fresh_history_start > site.installed ? site.fresh_history_start : site.installed;
+    const installMidnight = getSiteMidnight(new Date(first), site.timezone);
     const countStart = installMidnight > start ? (installMidnight < end ? installMidnight : end) : start;
     return { site, start, end, countStart };
 }

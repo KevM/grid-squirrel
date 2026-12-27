@@ -1,3 +1,4 @@
+import { SAMPLE_INTERVAL_MS } from '../tesla-sample-timing';
 import { formatSiteDate, getSiteMidnight } from '../date-utils';
 import type { DailyCoverageStat } from '../energy-repo';
 import { DAY_GAP_HEAL_DAYS, type EmptyDayState } from '../prototypes/day-attribution';
@@ -12,6 +13,7 @@ export interface PlanOptions {
     existingCoverage: DailyCoverageStat[];
     timezone: string;
     installationDate?: Date;
+    freshHistoryStart?: Date | null;
     forceRefetch?: boolean;
     /**
      * Day writes on: refetch every `open` day record but today's (the today
@@ -124,7 +126,10 @@ export function auditDays(options: PlanOptions): DayAuditResult[] {
 
     const results: DayAuditResult[] = [];
 
-    for (const day of generateDayWindows({ requestedRange, timezone, installationDate, now })) {
+    const floor = options.freshHistoryStart;
+    if (floor && requestedRange.end <= floor) return [];
+    const range = floor && floor > requestedRange.start ? { ...requestedRange, start: floor } : requestedRange;
+    for (const day of generateDayWindows({ requestedRange: range, timezone, installationDate, now })) {
         // `generateDayWindows` emits exactly one window per site-local day, so
         // the window start's local date identifies the day the SQL aggregate
         // grouped by. A day with no stored samples has no entry at all.
@@ -152,7 +157,7 @@ export function auditDays(options: PlanOptions): DayAuditResult[] {
             count: stat.count,
             firstInWindow,
             lastInWindow,
-            missingStart: firstInWindow !== null && (firstInWindow - day.windowStart.getTime() > gapThresholdMs),
+            missingStart: firstInWindow !== null && (firstInWindow - Math.max(+day.windowStart, floor?.getTime() ?? -Infinity) > gapThresholdMs),
             missingEnd: lastInWindow !== null && (day.effectiveWindowEnd.getTime() - lastInWindow > gapThresholdMs),
             hasInteriorGap: stat.maxInteriorGapMs > gapThresholdMs,
             archived: stat.archived === true || aged,
@@ -181,6 +186,15 @@ export function planImport(options: PlanOptions): PlannedWindow[] {
     return auditDays(options).flatMap(d => {
         const window = { start: d.windowStart, end: d.effectiveWindowEnd };
         if (forceRefetch) return [window];
+        // The archive retains the full local-day grid. A complete suffix of
+        // that grid needs no open-day retry for the time before discovery.
+        const floor = options.freshHistoryStart;
+        if (floor && floor > d.windowStart && floor < d.windowEnd && !d.isToday) {
+            const eligibleSlots = Math.floor((+d.windowEnd - +floor) / SAMPLE_INTERVAL_MS);
+            if (d.count === eligibleSlots && (!eligibleSlots ||
+                (d.firstInWindow === +d.windowEnd - eligibleSlots * SAMPLE_INTERVAL_MS &&
+                 d.lastInWindow === +d.windowEnd - SAMPLE_INTERVAL_MS && !d.hasInteriorGap))) return [];
+        }
         const empty = emptyDays.get(+d.windowStart);
         // Re-fetching a settled archive day rewrites its raw rows, which drops the
         // archive (and restores a trimmed day): a churn loop for days Tesla can't fill.

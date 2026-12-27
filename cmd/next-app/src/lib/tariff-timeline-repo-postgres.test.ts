@@ -1,3 +1,4 @@
+import { loadHistoryWindowInput } from './urdb/history-window';
 import { priceBillUsage } from './bill-pricing';
 import { readMobileBillConfiguration } from './mobile-bill-revision';
 import { SiteRepo } from './site-repo';
@@ -1177,6 +1178,14 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
 
     expect(after.periods.find(period => period.name === 'From History')?.startSource).toBe('urdb');
     expect(after.periods.find(period => period.name === 'Plain')?.startSource).toBeNull();
+  });
+
+  it('starts the tariff history guide on the fresh local day before any readings arrive', async () => {
+    const db = await createTariffTestDatabase('fresh_history_guide');
+    onTestFinished(async () => { await db.end(); });
+    await db.query(`INSERT INTO "Site"(id,user_id,timezone,installed,fresh_history_start)
+        VALUES ('fresh-guide','u1','America/Chicago','2023-01-01','2026-10-21T03:10:00Z')`);
+    expect(await loadHistoryWindowInput(db, 'fresh-guide', '2026-10-21')).toMatchObject({ historyStart: '2026-10-20' });
   });
 
   it('timelineCarriesHistoryGuide', async () => {

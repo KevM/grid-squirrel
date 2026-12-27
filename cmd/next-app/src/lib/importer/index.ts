@@ -46,14 +46,16 @@ export type { EnergyDataRow } from './energy-transformer';
  * cap rotates through them (`selectWindows`).
  */
 export async function planMissingWindows(
-    site: { id: string; timezone: string; installed: Date | string; auth_restored_at?: Date | null },
+    site: { id: string; timezone: string; installed: Date | string; fresh_history_start?: Date | null; auth_restored_at?: Date | null },
     start: Date,
     end: Date,
     force = false,
     emptyDays: Pick<CompactHistoryStore, 'getEmptyDays'> = new CompactHistoryStore(pool),
     now = new Date()
 ): Promise<PlannedWindow[]> {
-    const auditStartTime = getSiteMidnight(start, site.timezone);
+    const floor = site.fresh_history_start;
+    if (floor && end <= floor) return [];
+    const auditStartTime = getSiteMidnight(floor && floor > start ? floor : start, site.timezone);
     const existingCoverage = await createEnergyRepo(site.timezone).getDailyCoverage(
         site.id,
         auditStartTime,
@@ -65,6 +67,7 @@ export async function planMissingWindows(
         existingCoverage,
         timezone: site.timezone,
         installationDate: new Date(site.installed),
+        freshHistoryStart: floor,
         forceRefetch: force,
         refetchOpenDays: true,
         reachableSince: await reachableSince(site, existingCoverage, auditStartTime, now),
@@ -165,7 +168,7 @@ export class Importer {
         const fetchYesterday = state
             ? state.status !== 'complete' && !isDayFetchFinal(state.fetchedAt, today)
             : this.previousDayTailStart(latestTimestamp, today, site.timezone) !== null;
-        const days = fetchYesterday ? [yesterday, today] : [today];
+        const days = fetchYesterday && (!site.fresh_history_start || site.fresh_history_start < today) ? [yesterday, today] : [today];
         // Fetch together; a failed day (SOE included) writes nothing, so every stored day stays as it was.
         const fetched = await Promise.all(days.map(start => this.fetchDay(site, start)));
         const rows: EnergyDataRow[] = [];
@@ -216,10 +219,12 @@ export class Importer {
         days: DateWindow[],
         options: { maxTimeMs?: number; maxWindows?: number }
     ): Promise<EnsureDataResult> {
-        const toImport = options.maxWindows === undefined ? days : days.slice(0, options.maxWindows);
-        return this.withSiteSync(siteId, false, async () => {
+        return this.withSiteSync(siteId, false, async site => {
+            const floor = site.fresh_history_start;
+            const eligible = floor ? days.filter(day => day.end > floor) : days;
+            const toImport = options.maxWindows === undefined ? eligible : eligible.slice(0, options.maxWindows);
             logSync(`Refetch Start: ${siteId}, ${toImport.length}/${days.length} days`);
-            return this.importWindows(siteId, toImport, days.length, options.maxTimeMs);
+            return this.importWindows(siteId, toImport, eligible.length, options.maxTimeMs);
         });
     }
 
@@ -395,6 +400,9 @@ export class Importer {
     async fetchRange(site: SiteWithTariffs, start: Date, end: Date, period: string = "day", options: { requireSoe?: boolean } = {}): Promise<EnergyDataRow[]> {
         const allRows: EnergyDataRow[] = [];
 
+        const floor = site.fresh_history_start;
+        if (floor && start < floor) start = floor;
+        if (start >= end) return [];
         // One request per site-local day: Tesla returns the whole calendar day for
         // any request inside it, so fixed 24h chunks fetched the 25-hour DST
         // fall-back day twice and produced duplicate timestamps in one batch.
@@ -410,7 +418,11 @@ export class Importer {
             ]);
 
             if (history && history.length > 0) {
-                const rows = await this.processHistory(site, history, soeHistory);
+                // Tesla can return the entire day. Filter both streams before
+                // nearest-SOC matching so even the first reading has no old input.
+                const eligible = (point: { timestamp: string }) => !floor || new Date(point.timestamp) >= floor;
+                const rows = await this.processHistory(site, floor ? history.filter(eligible) : history,
+                    floor ? soeHistory.filter(eligible) : soeHistory);
                 allRows.push(...rows);
             }
         }
@@ -613,6 +625,7 @@ export class Importer {
 
         const days = auditDays({
             requestedRange: { start, end },
+            freshHistoryStart: site.fresh_history_start,
             existingCoverage,
             timezone: site.timezone,
             now,

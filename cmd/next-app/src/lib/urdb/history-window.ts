@@ -110,7 +110,7 @@ export async function loadHistoryWindowInput(client: Queryable, siteId: string, 
   // Sequential on purpose: estimate jobs pass a transaction client, which must not run two queries at once.
   const start = (await client.query<{ history_start: string | null }>(
     `SELECT COALESCE((SELECT min(day_start AT TIME ZONE tz)::date FROM "EnergyDayArchive" WHERE site_id = s.id), (s.installed AT TIME ZONE tz)::date)::text AS history_start
-     FROM (SELECT id, installed, COALESCE(timezone, 'UTC') AS tz FROM "Site" WHERE id = $1) s`, [siteId])).rows[0];
+     FROM (SELECT id, greatest(installed, fresh_history_start) AS installed, COALESCE(timezone, 'UTC') AS tz FROM "Site" WHERE id = $1) s`, [siteId])).rows[0];
   if (!start?.history_start) return null;
   const tesla = (await client.query<{ first_seen: string; anchor_start: string | null; anchor_source: TariffStartSource | null }>(
     `SELECT (((t.updated AT TIME ZONE 'UTC') AT TIME ZONE COALESCE(s.timezone, 'UTC'))::date)::text AS first_seen, u.start_date::text AS anchor_start, u.start_source AS anchor_source
