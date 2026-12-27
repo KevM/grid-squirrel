@@ -107,6 +107,14 @@ async function exercise() {
         await db.query(`INSERT INTO public."Site"(id, name, installed, timezone) VALUES ('home', 'Fixture', now(), 'UTC');
             INSERT INTO public."BatteryHold"(site_id, original_reserve, target_reserve, parked_soc, baseline_load_w, safety_expires_at)
             VALUES ('home', 10, 80, 80, 100, now())`);
+        await db.query(`INSERT INTO public."LegacyCutoff" DEFAULT VALUES;
+            INSERT INTO public."LegacyCutoffAccount"(account_id, credential_generation) VALUES ('fixture', 0);
+            INSERT INTO public."LegacyCutoffSystem"(energy_system_id, account_id, utility_service_id)
+                SELECT id, 'fixture', utility_service_id FROM public."Site" WHERE id='home'`);
+        const cutoffCounts = async () => (await db.query(`
+            SELECT 1 FROM public."LegacyCutoff"
+            UNION ALL SELECT 1 FROM public."LegacyCutoffAccount"
+            UNION ALL SELECT 1 FROM public."LegacyCutoffSystem"`)).rowCount;
         const blocked = () => refuses(() => maintain(db, reset), 'Resolve reserve');
         await db.query('UPDATE public."BatteryHold" SET verify_due_at=NULL');
         await blocked();
@@ -118,8 +126,10 @@ async function exercise() {
         await db.query('UPDATE public."BatteryHold" SET verify_due_at=NULL, restore_reason=NULL');
         await blocked();
         await db.query(`UPDATE public."BatteryHold" SET restore_reason='reserve_changed'`);
+        check(await cutoffCounts() === 3);
         stage = 'acknowledged cancellation reset';
         await maintain(db, reset);
+        check(await cutoffCounts() === 0);
         check(await users() === 0 && (await maintain(db, ['local'])).versions.length === 0);
         check((await db.query('SELECT 1 FROM public."BatterySaverControl"')).rowCount === 1);
         console.log('Dev maintenance checks passed, migrations applied:', pending.length);
