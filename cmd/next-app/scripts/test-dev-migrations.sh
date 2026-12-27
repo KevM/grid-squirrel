@@ -186,6 +186,8 @@ cmp "$work/expected" "$work/report"
 report
 grep -Fxq '1|0|0|0|unknown|unknown' "$work/report"
 grep -Fxq 'unknown|unknown|unknown|unknown|unknown|unknown' "$work/report"
+stage=home-admin-recovery
+query -d readiness -f scripts/test-home-admin-recovery.sql
 stage=legacy-cutoff
 query -c 'CREATE DATABASE cutoff TEMPLATE postgres'
 query -d cutoff <<'SQL'
@@ -209,6 +211,10 @@ query -d cutoff <<'SQL'
 UPDATE "Site" SET tesla_hardware_id='hw-' || id;
 SQL
 cutoff_check candidate
+stage=admin-cutoff-inventory
+PGOPTIONS="-c default_transaction_read_only=on" query -d cutoff -At -o "$work/admin" -f scripts/home-admin-inventory.sql
+printf '%s\n' 'cutoff_candidate|2|0' > "$work/expected-admin"
+cmp "$work/expected-admin" "$work/admin"
 stage=legacy-freeze
 query -d cutoff -f scripts/test-legacy-cutoff.sql
 cutoff_check candidate

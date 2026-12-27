@@ -132,7 +132,8 @@ BEGIN;
 SELECT activate_legacy_setup(:'reviewed');
 DO $$
 BEGIN
-    IF EXISTS (SELECT FROM "SiteMember") OR EXISTS (SELECT FROM "HomeMembership")
+    IF (SELECT count(*) FROM home_admin_review WHERE disposition='retired' AND fingerprint IS NULL) <> 2
+       OR EXISTS (SELECT FROM "SiteMember") OR EXISTS (SELECT FROM "HomeMembership")
        OR EXISTS (SELECT FROM "SystemConnection")
        OR (SELECT count(*) FROM "Site" WHERE legacy_retired_at IS NOT NULL
             AND user_id IS NULL AND tesla_connection_user_id IS NULL) <> 2
