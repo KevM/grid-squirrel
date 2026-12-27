@@ -549,7 +549,6 @@ export class TeslaClient {
         const result = await this.fetch<unknown>(this.sitePath(siteId, `calendar_history?${query.toString()}`));
         console.log(`[TeslaClient] History fetch duration: ${Date.now() - teslaStart}ms`);
 
-        console.log(`[TeslaClient] History Response for ${start.toISOString()}-${end.toISOString()} (${period}):`, JSON.stringify(result).substring(0, 200));
         return calendarTimeSeries<EnergyHistoryEntry>(result, 'energy');
     }
 

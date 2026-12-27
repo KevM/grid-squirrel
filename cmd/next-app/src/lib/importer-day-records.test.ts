@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
     updateUserStatus: vi.fn(),
 }));
 const TZ = 'America/Chicago';
-const site = { id: 'site', timezone: TZ, installed: new Date('2025-01-01'), user_id: 'owner', tariffs: [{ id: 1, seasons: [] }] };
+const site = { fresh_history_start: null as Date | null, id: 'site', timezone: TZ, installed: new Date('2025-01-01'), user_id: 'owner', tariffs: [{ id: 1, seasons: [] }] };
 vi.mock('./site-repo', () => ({ SiteRepo: class { async getSite() { return site; } invalidateCache() {} } }));
 vi.mock('./user-repo', () => ({ UserRepo: class { updateLastChecked = mocks.updateLastChecked; updateUserStatus = mocks.updateUserStatus; getAuthRestoredAtForSite = async () => null; } }));
 vi.mock('./energy-repo', () => ({ EnergyRepo: class {
@@ -62,6 +62,27 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('range imports', () => {
+    it('skips earlier days even for forced imports, capped refetches and yesterday repair', async () => {
+        const earlier = new Date(+day - 86400000);
+        const boundary = new Date(+day + 300001);
+        site.fresh_history_start = boundary;
+        const store = dayStore();
+        const client = teslaClient();
+        const importer = new Importer(client as unknown as TeslaClient, store);
+        try {
+            await importer.ensureDataForRange(site.id, earlier, nextDay, undefined, { force: true });
+            await importer.refetchDays(site.id, [{ start: earlier, end: day }, { start: day, end: nextDay }], { maxWindows: 1 });
+            vi.setSystemTime(new Date(+day + 3600000));
+            await importer.refreshTodayRecords(site.id, new Date(+earlier + 300000));
+            expect(store.writeDay).toHaveBeenCalledTimes(3);
+            for (const call of store.writeDay.mock.calls) {
+                const [, start, rows] = call as unknown as [string, Date, { timestamp: Date }[]];
+                expect(start).toEqual(day);
+                expect(rows[0].timestamp).toEqual(new Date(+day + 600000));
+            }
+        } finally { site.fresh_history_start = null; }
+    });
+
     it('writes one v2 day record per fetched day', async () => {
         const store = dayStore();
         const client = teslaClient();

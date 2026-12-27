@@ -263,9 +263,8 @@ access. To review a proposed cohort privately, the database owner can run
 read-only session. Treat the fingerprint as private. A change of account, credential
 generation, outage, equipment mapping or Home requires a new review.
 
-**Do not activate in production.** The history boundary is recorded but readers
-and backfills do not enforce it yet. Before cutover, finish that work, review
-invitations, confirm shared-site reconciliation is enabled on every instance
+**Do not activate in production.** First rehearse the full cutover on an isolated
+copy, review invitations and retention, confirm shared-site reconciliation on every instance
 (`SITE_MEMBERSHIP_ENABLED=true`), drain old writers and get explicit approval.
 Apply the schema before deploying the new login code. Keep the new code and
 membership mode in place after activation.
@@ -288,7 +287,17 @@ After renewed authorization and discovery, each new setup uses a `setup-<uuid>`
 internal ID for the system, rates and archive keys. Keep the Tesla alias on the
 membership for API calls. The new Home gets its own creator role and Utility
 Service. An existing explicit invitation remains independent of hardware identity.
-The database records discovery time in `Site.fresh_history_start`.
+The database records discovery time in `Site.fresh_history_start`. This immutable
+instant is also the earliest permitted backfill boundary. Keep the original
+hardware installation date for equipment information.
+
+The first local day is partial. Only five-minute intervals starting at or after
+discovery count. Tesla can return the whole day, so the importer filters energy
+and state of charge before matching them. The archive rejects earlier samples
+and prior days, including forced replacements. Summaries, bills and cached day
+files use the new system ID and those same records. If the migration reports
+existing out-of-bounds history, stop and inspect the affected setup privately.
+It does not trim or delete data.
 
 Run `bash scripts/test-dev-migrations.sh` for isolated cutover and rollback tests
 and `bash scripts/test-site-membership.sh` for login and equipment matching.

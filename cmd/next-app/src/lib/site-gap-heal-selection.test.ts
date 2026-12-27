@@ -24,7 +24,7 @@ describe.skipIf(!socket)('gap-heal eligibility after auth recovery (PostgreSQL)'
             tesla_refresh_state text NOT NULL DEFAULT 'ready', refresh_lock_expires bigint NOT NULL DEFAULT 0
         ); CREATE TABLE "Site" (
             id text PRIMARY KEY, user_id text, timezone text DEFAULT 'America/Chicago',
-            installed timestamptz DEFAULT '2025-01-01Z', last_live_refresh_at bigint, last_import_at bigint,
+            installed timestamptz DEFAULT '2025-01-01Z', fresh_history_start timestamptz, last_live_refresh_at bigint, last_import_at bigint,
             tesla_connection_user_id text, connection_lost_at timestamptz, connection_restored_at timestamptz
         )`);
         const fixtures = [

@@ -73,6 +73,9 @@ async function run():Promise<void> {
                 while(next<days.length) {
                     const start=days[next++];
                     const day=start.toISOString();
+                    if(site.fresh_history_start && addDaysInSiteTimezone(start,1,site.timezone)<=site.fresh_history_start) {
+                        results.push({day,samples:0,status:'before-onboarding',fetchMs:0,writeMs:0});continue;
+                    }
                     if(settledEmpty.has(+start)) {results.push({day,samples:0,status:'settled-empty',fetchMs:0,writeMs:0});continue;}
                     const t0=performance.now();
                     // A failed energy or SOE request skips the day for a re-run (see fetchDayForWrite).

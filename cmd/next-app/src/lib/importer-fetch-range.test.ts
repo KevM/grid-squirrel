@@ -31,6 +31,26 @@ describe('Importer.fetchRange', () => {
         tariffs: [{ id: 1, site_id: 'site-1', updated: new Date('2025-01-01T00:00:00Z'), name: 'Default', seasons: [] }],
     } as unknown as SiteWithTariffs;
 
+    it('excludes earlier energy and SOE before interpolation on the repeated DST hour', async () => {
+        const boundary = new Date('2026-11-01T07:00:00Z');
+        const client = {
+            getEnergyHistory: vi.fn().mockResolvedValue([
+                entry('2026-11-01T01:55:00-05:00'), entry('2026-11-01T01:00:00-06:00'),
+            ]),
+            getSoeHistory: vi.fn().mockResolvedValue([
+                { timestamp: '2026-11-01T06:59:59Z', percentage_charged: 91 },
+            ]),
+        };
+        const importer = new Importer(client as unknown as TeslaClient);
+        const fresh = { ...site, fresh_history_start: boundary };
+        expect(await importer.fetchRange(fresh, new Date('2026-10-31T05:00Z'), new Date('2026-11-01T05:00Z'))).toEqual([]);
+        expect(client.getEnergyHistory).not.toHaveBeenCalled();
+        const rows = await importer.fetchRange(fresh, new Date('2026-10-31T05:00Z'), new Date('2026-11-02T05:59Z'));
+        expect(client.getEnergyHistory).toHaveBeenCalledTimes(1);
+        expect(client.getSoeHistory.mock.calls[0][1]).toEqual(boundary);
+        expect(rows).toMatchObject([{ timestamp: boundary, battery_soc: null }]);
+    });
+
     it('fetches the 25-hour DST fall-back day once, without duplicate rows', async () => {
         // 2026-11-01 in Chicago runs 05:00Z (CDT midnight) to 06:00Z next day (CST midnight).
         // Tesla returns the whole calendar day for any request inside it.

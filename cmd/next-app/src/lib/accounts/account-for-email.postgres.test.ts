@@ -53,7 +53,7 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account for a confirm
         await pool.query(`CREATE TEMP TABLE "Site" (
             id text PRIMARY KEY, user_id text, tesla_connection_user_id text, name text, utility text,
             updated timestamptz, billing_start_day integer, timezone_display_mode text,
-            timezone text, installed timestamptz,
+            timezone text, installed timestamptz, fresh_history_start timestamptz,
             last_live_refresh_at bigint DEFAULT 0, last_import_at bigint DEFAULT 0, tesla_hardware_id text,
             connection_lost_at timestamptz, connection_restored_at timestamptz
         )`);

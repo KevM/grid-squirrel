@@ -52,6 +52,7 @@ function makeSiteRow() {
         name: 'Home',
         utility: 'PG&E',
         updated: new Date('2026-01-01T00:00:00Z'),
+        fresh_history_start: new Date('2026-01-02T14:32:05.123Z'),
         installed: new Date('2025-01-01T00:00:00Z'),
         timezone: 'America/Chicago',
         billing_start_day: 1,
@@ -116,7 +117,7 @@ describe('SiteRepo Vercel Data Cache backing', () => {
         expect(queryMock).toHaveBeenCalledTimes(2);
         expect(unstableCacheImpl).toHaveBeenCalledWith(
             expect.any(Function),
-            ['site-config', 'site-1'],
+            ['site-config', 'history-v2', 'site-1'],
             expect.objectContaining({ tags: ['site-config:site-1'] }),
         );
 
@@ -130,6 +131,7 @@ describe('SiteRepo Vercel Data Cache backing', () => {
         expect(queryMock).not.toHaveBeenCalled();
         expect(second?.updated).toBeInstanceOf(Date);
         expect(second?.installed).toBeInstanceOf(Date);
+        expect(second?.fresh_history_start).toEqual(makeSiteRow().fresh_history_start);
         expect(second?.billing_start_day_confirmed_at).toBeInstanceOf(Date);
         expect(second?.tariffs[0].updated).toBeInstanceOf(Date);
     });
