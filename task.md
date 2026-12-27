@@ -78,6 +78,10 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
 - [x] **PR 8 rehearsal.** Ran the [readiness report](cmd/next-app/README.md#home-rollout-readiness)
   before and after scrub. The snapshot already contained all migrations. Strict reads
   exposed expired Tesla-based access and Homes without an active Admin.
+- [x] **PR 9 — inventory legacy cutoff eligibility.** Add a [read-only account report](cmd/next-app/README.md#legacy-cutoff-inventory)
+  with synthetic multi-system, reconnect, sharing and safety checks.
+- [ ] **Legacy cutoff.** Review the aggregate inventory on approved current data.
+  Recheck exceptions, invitations and reconnects before freezing the cohort once.
 - [ ] **Legacy onboarding.** Rehearse the [one-time cutoff](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md#one-time-legacy-account-cutoff)
   and implement fresh history for returning legacy users. Resolve remaining Admin gaps
   and complete the separate rollout checks before switching readers.

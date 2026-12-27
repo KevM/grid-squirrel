@@ -186,6 +186,92 @@ cmp "$work/expected" "$work/report"
 report
 grep -Fxq '1|0|0|0|unknown|unknown' "$work/report"
 grep -Fxq 'unknown|unknown|unknown|unknown|unknown|unknown' "$work/report"
+stage=legacy-cutoff
+query -c 'CREATE DATABASE cutoff TEMPLATE postgres'
+query -d cutoff <<'SQL'
+UPDATE "User" SET auth_status='revoked', tesla_refresh_state='reconnect_required';
+UPDATE "Site" SET tesla_connection_user_id='retired-member';
+UPDATE "SiteMember" SET last_seen_in_tesla_at=now()-interval '3 days';
+INSERT INTO "Site" (id,user_id,name,installed,timezone,json)
+  VALUES ('second','retired-member','Second','2024-01-01','UTC','{}');
+INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id,last_seen_in_tesla_at)
+  VALUES ('second','retired-member','second',now()-interval '3 days');
+UPDATE "Site" SET tesla_connection_user_id='retired-member' WHERE id='second';
+SQL
+cutoff_check() {
+  stage="legacy-cutoff-$1"
+  PGOPTIONS="-c default_transaction_read_only=on" query -d cutoff -At -o "$work/cutoff" -f scripts/legacy-cutoff-inventory.sql
+  printf '%s\n' "$1|1|2" 'exclude_no_links|1|0' | LC_ALL=C sort > "$work/expected-cutoff"
+  cmp "$work/expected-cutoff" "$work/cutoff"
+}
+cutoff_check review_hardware
+query -d cutoff <<'SQL'
+UPDATE "Site" SET tesla_hardware_id='hw-' || id;
+SQL
+cutoff_check candidate
+cutoff_check candidate
+query -d cutoff <<'SQL'
+UPDATE "User" SET tesla_disconnected_at=now() WHERE id='retired-member';
+SQL
+cutoff_check exclude_intentional_disconnect
+query -d cutoff <<'SQL'
+UPDATE "User" SET tesla_disconnected_at=NULL, auth_status='active', tesla_refresh_state='ready'
+  WHERE id='retired-member';
+SQL
+cutoff_check exclude_no_confirmed_loss
+query -d cutoff <<'SQL'
+UPDATE "User" SET auth_status='revoked', tesla_refresh_state='reconnect_required' WHERE id='retired-member';
+UPDATE "HomeMembership" SET suspended_at=now();
+SQL
+cutoff_check review_access_decision
+query -d cutoff <<'SQL'
+UPDATE "HomeMembership" SET suspended_at=NULL;
+SQL
+query -d cutoff <<'SQL'
+UPDATE "SiteMember" SET last_seen_in_tesla_at=now() WHERE site_id='second';
+SQL
+cutoff_check exclude_current_proof
+query -d cutoff <<'SQL'
+UPDATE "SiteMember" SET last_seen_in_tesla_at=now()-interval '3 days' WHERE site_id='second';
+UPDATE "User" SET tesla_refresh_state='uncertain' WHERE id='retired-member';
+SQL
+cutoff_check exclude_no_confirmed_loss
+query -d cutoff <<'SQL'
+UPDATE "User" SET tesla_refresh_state='reconnect_required' WHERE id='retired-member';
+INSERT INTO "BatteryHoldStartClaim" VALUES ('hw-second',gen_random_uuid(),now()+interval '1 hour');
+SQL
+cutoff_check review_battery
+query -d cutoff <<'SQL'
+DELETE FROM "BatteryHoldStartClaim";
+INSERT INTO "BatteryHold" (site_id,original_reserve,target_reserve,parked_soc,baseline_load_w,safety_expires_at)
+  VALUES ('second',20,100,80,500,now()+interval '1 hour');
+SQL
+cutoff_check review_battery
+query -d cutoff <<'SQL'
+DELETE FROM "BatteryHold";
+INSERT INTO "ArchiveErasure" (site_id,key_prefix,objects) VALUES ('second','','[]');
+SQL
+cutoff_check review_erasure
+query -d cutoff <<'SQL'
+DELETE FROM "ArchiveErasure";
+UPDATE "Site" SET tesla_hardware_id='shared-fixture';
+SQL
+cutoff_check review_shared
+query -d cutoff <<'SQL'
+UPDATE "Site" SET tesla_hardware_id=NULL;
+UPDATE "HomeMembership" SET basis='explicit', verified_until=NULL WHERE home_id IN
+  (SELECT u.home_id FROM "Site" s JOIN "UtilityService" u ON s.utility_service_id=u.id WHERE s.id='second');
+SQL
+cutoff_check exclude_explicit
+query -d cutoff <<'SQL'
+INSERT INTO "HomeMembershipRemoval" (home_id,account_id)
+  SELECT home_id,account_id FROM "HomeMembership" WHERE basis='explicit';
+SQL
+cutoff_check review_access_decision
+query -d cutoff <<'SQL'
+DELETE FROM "HomeMembershipRemoval";
+SQL
+cutoff_check review_links
 stage=home-readiness-drift
 query -d readiness <<'SQL'
 UPDATE "HomeMembership" SET suspended_at=now();
