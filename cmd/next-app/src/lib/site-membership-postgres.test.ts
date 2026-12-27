@@ -1383,7 +1383,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       tesla_hardware_id: 'new-hardware', json: {}, tesla_energy_site_id: 'new-tesla-id' });
   });
 
-  it.each(['s1', 'replacement'])('isolates a returning legacy customer with Tesla alias %s', async teslaId => {
+  it.each([['u1', 's1'], ['u1', 'replacement'], ['u2', 's1']])('isolates fresh setup for %s with Tesla alias %s', async (userId, teslaId) => {
     const db = local.database;
     const joins = new SiteMembershipJoinRepo();
     await db.query(`DELETE FROM "SiteMember" WHERE site_id='s1';
@@ -1391,23 +1391,25 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       UPDATE "Site" SET tesla_hardware_id='unrelated' WHERE id='s2';
       INSERT INTO "LegacyCutoff" DEFAULT VALUES;
       INSERT INTO "LegacyCutoffAccount"(account_id,credential_generation,activated_at) VALUES ('u1',0,now()-interval '1 minute')`);
-    const decision = { userId: 'u1', teslaId, info: { id: 'hardware-1' } as EnergySiteInfo,
+    const decision = { userId, teslaId, info: { id: 'hardware-1' } as EnergySiteInfo,
       hardwareId: 'hardware-1', observedMembers: [], verifiedSiteId: null, fetchedAt: new Date() };
-    expect(await joins.commitDecision(decision)).toEqual({ kind: 'blocked' });
-    await db.query(`UPDATE "User" SET auth_status='active', tesla_credential_generation=1 WHERE id='u1'`);
-    expect(await joins.commitDecision({ ...decision, fetchedAt: new Date(0) })).toEqual({ kind: 'blocked' });
+    if (userId === 'u1') expect(await joins.commitDecision(decision)).toEqual({ kind: 'blocked' });
+    await db.query(`UPDATE "User" SET auth_status='active', tesla_credential_generation=1 WHERE id=$1`, [userId]);
+    if (userId === 'u1') expect(await joins.commitDecision({ ...decision, fetchedAt: new Date(0) })).toEqual({ kind: 'blocked' });
     const fresh = await joins.commitDecision(decision);
     if (fresh.kind !== 'fresh') throw new Error('Expected fresh setup');
     expect(fresh.siteId).toMatch(/^setup-/);
     expect(await joins.commitDecision(decision)).toEqual({ kind: 'mapped', siteId: fresh.siteId });
     const state = await db.query(`SELECT c.resource_id, h.role, h.basis, s.fresh_history_start IS NOT NULL AS bounded,
+        s.id <> old.id AS distinct_archive, u.home_id <> previous.home_id AS distinct_home,
         s.utility_service_id <> old.utility_service_id AS separate, old.json AS retained
       FROM "Site" s JOIN "SystemConnection" c ON c.energy_system_id=s.id
       JOIN "UtilityService" u ON u.id=s.utility_service_id
       JOIN "HomeMembership" h ON h.home_id=u.home_id CROSS JOIN "Site" old
+      JOIN "UtilityService" previous ON previous.id=old.utility_service_id
       WHERE old.id='s1' AND s.id=$1`, [fresh.siteId]);
     expect(state.rows).toEqual([{ resource_id: teslaId, role: 'admin', basis: 'explicit',
-      bounded: true, separate: true, retained: { id: 'hardware-1' } }]);
+      bounded: true, distinct_archive: true, distinct_home: true, separate: true, retained: { id: 'hardware-1' } }]);
   });
 
   it('rejoins a retained site row whose last member was removed, instead of colliding on its id', async () => {

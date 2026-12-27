@@ -45,8 +45,9 @@ export const EXPLICIT_SYSTEM_MEMBERS = `SELECT system.id AS site_id, h.account_i
     FROM "Site" system JOIN "UtilityService" us ON us.id = system.utility_service_id
     JOIN "HomeMembership" h ON h.home_id = us.home_id WHERE h.basis = 'explicit'`;
 
-export function retainedMembersSql(): string {
-    return homeReadMode()
+export function retainedMembersSql(purpose?: 'account-deletion'): string {
+    // A read-mode rollback must never discard an explicit member's history.
+    return purpose === 'account-deletion' || homeReadMode()
         ? `(SELECT site_id, user_id FROM "SiteMember" UNION ${EXPLICIT_SYSTEM_MEMBERS})`
         : '"SiteMember"';
 }

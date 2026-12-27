@@ -195,8 +195,8 @@ export class SiteMembershipJoinRepo {
             // no membership to match, so reattach the retained row instead of colliding on its key.
             const retained = returning ? null : await client.query<{ tesla_hardware_id: string | null; retired: boolean }>(
                 'SELECT tesla_hardware_id, legacy_retired_at IS NOT NULL AS retired FROM "Site" WHERE id = $1 FOR UPDATE', [teslaId]);
-            if (retained?.rows[0]) {
-                if (retained.rows[0].retired || !await canJoin(teslaId)) {
+            if (retained?.rows[0] && !retained.rows[0].retired) {
+                if (!await canJoin(teslaId)) {
                     await client.query('ROLLBACK');
                     return { kind: 'blocked' };
                 }
@@ -222,12 +222,15 @@ export class SiteMembershipJoinRepo {
                 return { kind: 'joined', siteId: teslaId };
             }
 
-            const siteId = returning ? `setup-${randomUUID()}` : teslaId;
+            // A retired alias can also be rediscovered by a different account.
+            // Keep its archive namespace and history boundary independent.
+            const freshSetup = !!returning || !!retained?.rows[0]?.retired;
+            const siteId = freshSetup ? `setup-${randomUUID()}` : teslaId;
             const inserted = await client.query(`INSERT INTO "Site"
                 (id, name, installed, timezone, json, tesla_hardware_id, created_by_user_id, fresh_history_start)
                 VALUES ($1, $2, $3, $4, '{}'::jsonb, $5, $6, CASE WHEN $7 THEN clock_timestamp() END) ON CONFLICT (id) DO NOTHING`,
             [siteId, info.site_name || 'Unnamed Site', info.installation_date || new Date(),
-                info.installation_time_zone || 'UTC', hardwareId, userId, !!returning]);
+                info.installation_time_zone || 'UTC', hardwareId, userId, freshSetup]);
             if (inserted.rowCount !== 1) {
                 await client.query('ROLLBACK');
                 return { kind: 'retry' };

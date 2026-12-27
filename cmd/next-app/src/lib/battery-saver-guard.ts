@@ -26,16 +26,23 @@ export const OTHER_USABLE_MEMBER_EXISTS = `
  */
 export async function lockBatterySaverSites(
     client: PoolClient, userId: string, deleteSiteIds: string[], allowFailover = true,
+    purpose?: 'account-deletion',
 ) {
+    // Only account erasure uses the cutoff association. It grants no read or command access.
+    const targets = `
+        SELECT site_id FROM ${retainedMembersSql(purpose)} owned WHERE user_id = $1
+        UNION SELECT id FROM "Site" WHERE user_id = $1
+        ${purpose === 'account-deletion' ? `
+        UNION SELECT c.energy_system_id FROM "LegacyCutoffSystem" c
+            JOIN "Site" retired ON retired.id = c.energy_system_id
+            WHERE c.account_id = $1 AND retired.legacy_retired_at IS NOT NULL` : ''}`;
     // Lock the sites in their own statement. Membership predicates are computed
     // afterwards, in a fresh snapshot, so a concurrent member's committed disconnect or deletion
     // is visible and cannot leave has_other_usable_member stale.
     await client.query(`
         SELECT s.id FROM "Site" s
         WHERE s.id IN (
-            SELECT site_id FROM ${retainedMembersSql()} owned WHERE user_id = $1
-            UNION
-            SELECT id FROM "Site" WHERE user_id = $1
+            ${targets}
         )
         ORDER BY s.id
         FOR UPDATE
@@ -51,9 +58,7 @@ export async function lockBatterySaverSites(
             ${OTHER_USABLE_MEMBER_EXISTS} AS has_other_usable_member
         FROM "Site" s
         WHERE s.id IN (
-            SELECT site_id FROM ${retainedMembersSql()} owned WHERE user_id = $1
-            UNION
-            SELECT id FROM "Site" WHERE user_id = $1
+            ${targets}
         )
         ORDER BY s.id
     `, [userId]);

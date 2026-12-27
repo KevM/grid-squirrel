@@ -94,7 +94,7 @@ export class AccountDeletionRepo {
                 return { deletedSiteIds: [], survivingSiteIds: [] };
             }
 
-            const { allSiteIds, sitesNeedingRestore } = await lockBatterySaverSites(client, userId, []);
+            const { allSiteIds, sitesNeedingRestore } = await lockBatterySaverSites(client, userId, [], true, 'account-deletion');
 
             // The status transition schedules readback in the same transaction. A prior
             // start confirmation cannot stand in for the restore. Historical holds
@@ -159,7 +159,7 @@ export class AccountDeletionRepo {
             const goneRes = await client.query<{ id: string }>(`
                 SELECT s.id FROM "Site" s
                 WHERE s.id = ANY($1::text[])
-                  AND NOT EXISTS (SELECT 1 FROM ${retainedMembersSql()} m WHERE m.site_id = s.id AND m.user_id <> $2)
+                  AND NOT EXISTS (SELECT 1 FROM ${retainedMembersSql('account-deletion')} m WHERE m.site_id = s.id AND m.user_id <> $2)
                 ORDER BY s.id
             `, [allSiteIds, userId]);
             const deletedSiteIds = goneRes.rows.map(row => row.id);
