@@ -417,9 +417,9 @@ export class Importer {
         return allRows;
     }
 
-    async ensureSite(siteId: string, createdByUserId?: string): Promise<SiteWithTariffs | undefined> {
+    async ensureSite(siteId: string, createdByUserId?: string, teslaId = siteId): Promise<SiteWithTariffs | undefined> {
         try {
-            const info = await this.client.getEnergySiteInfo(siteId);
+            const info = await this.client.getEnergySiteInfo(teslaId);
 
             // Update last_checked_at since we successfully called the API
             const siteForUser = await this.siteRepo.getSite(siteId);

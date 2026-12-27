@@ -85,6 +85,15 @@ async function applyMigrationsTwice(): Promise<void> {
     await local.database.query(sql);
     await local.database.query(sql);
   }
+  await local.database.query(`ALTER TABLE "User" ADD COLUMN IF NOT EXISTS auth_lost_at timestamptz,
+    ADD COLUMN IF NOT EXISTS auth_restored_at timestamptz, ADD COLUMN IF NOT EXISTS tesla_disconnected_at timestamptz,
+    ADD COLUMN IF NOT EXISTS tesla_credential_generation integer DEFAULT 0, ADD COLUMN IF NOT EXISTS session_version integer DEFAULT 0;
+    ALTER TABLE "Site" ADD COLUMN IF NOT EXISTS orphaned_at timestamptz`);
+  for (const migration of ['20261216115012_site_creator_provenance', '20261225224517_mirror_system_connections',
+    '20261226101704_provisional_home_utility_service', '20261226104451_home_membership',
+    '20261226235509_legacy_onboarding_cutoff', '20261227092156_legacy_fresh_setup']) {
+    await local.database.query(await readFile(`db-migrations/${migration}.sql`, 'utf8'));
+  }
   // Model pre-constraint rows too, including places without a current membership.
   await local.database.query('ALTER TABLE "SiteIgnoredLocation" ADD COLUMN created_by_user_id text');
 }
@@ -193,15 +202,38 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     }
   });
 
+  it.each(['before reconnect', 'after setup', 'explicit survivor'])('handles retired history on deletion %s', async scenario => {
+    await local.database?.end();
+    const db = local.database = await createActivityTestDatabase('account_deletion_retired');
+    await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
+    await applyMigrationsTwice();
+    await seedAccount('leaving', 'retired');
+    await db.query(`DELETE FROM "TrmnlInstallation";
+      UPDATE "User" SET auth_status='revoked', tesla_refresh_state='reconnect_required', auth_lost_at=now()-interval '3 days';
+      UPDATE "SiteMember" SET last_seen_in_tesla_at=now()-interval '3 days';
+      SELECT activate_legacy_setup((SELECT fingerprint FROM legacy_cutoff_review))`);
+    const repo = new AccountDeletionRepo();
+    expect(await repo.getSitesForDeletion('leaving', 'customer')).toEqual([]);
+    const shared = scenario === 'explicit survivor';
+    if (shared) await db.query(`INSERT INTO "User" (id) VALUES ('keeper');
+      INSERT INTO "HomeMembership" (home_id, account_id, role, basis, confirmed_by_account_id)
+      SELECT home_id,'keeper','member','explicit','keeper' FROM "UtilityService"`);
+    if (scenario === 'after setup') await db.query(`UPDATE "Site" SET tesla_hardware_id=NULL;
+      INSERT INTO "Site" (id,created_by_user_id,fresh_history_start,tesla_hardware_id) VALUES ('setup-new','leaving',now(),'hw-retired');
+      INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id) VALUES ('setup-new','leaving','retired');
+      UPDATE "Site" SET user_id='leaving',tesla_connection_user_id='leaving' WHERE id='setup-new'`);
+    const deletedSiteIds = shared ? [] : scenario === 'after setup' ? ['retired', 'setup-new'] : ['retired'];
+    expect(await repo.deleteAccount('leaving')).toEqual({ deletedSiteIds, survivingSiteIds: shared ? ['retired'] : [] });
+    expect(await countFor('EnergyDayArchive', 'site_id', 'retired')).toBe(shared ? 1 : 0);
+    for (const id of deletedSiteIds) expect(await countFor('ArchiveErasure', 'site_id', id)).toBe(1);
+    if (shared) expect(await countFor('ArchiveErasure', 'site_id', 'retired')).toBe(0);
+  });
+
   it('preserves history for an explicit member without Tesla until their own account is deleted', async () => {
     await local.database?.end();
     const db = local.database = await createActivityTestDatabase('account_deletion_unmapped');
     await db.query(TARIFF_TABLES + ARCHIVE_TABLE + OTHER_TABLES);
     await applyMigrationsTwice();
-    for (const migration of ['20261216115012_site_creator_provenance',
-      '20261226101704_provisional_home_utility_service', '20261226104451_home_membership']) {
-      await db.query(await readFile(`db-migrations/${migration}.sql`, 'utf8'));
-    }
     await seedAccount('provider', 'shared');
     await db.query(`INSERT INTO "User" (id) VALUES ('invited');
       INSERT INTO "HomeMembership" (home_id, account_id, role, basis, confirmed_by_account_id)

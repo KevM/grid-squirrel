@@ -1,5 +1,5 @@
 import { learnPausedIdentity, LISTED_HOLD_REPLACEMENT, LISTED_PAUSED_HARDWARE, PAUSED_LOCAL_IDS, PAUSED_SITE_IDS, rememberPausedAlias } from './history-archive/paused-alias';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { pool } from './db';
 import { logEvent } from './observability';
 import { homeReadMode } from './home-membership-access';
@@ -100,6 +100,21 @@ export class SiteMembershipJoinRepo {
         try {
             await client.query('BEGIN');
             await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [hardwareId ?? `site:${teslaId}`]);
+            // Take the eventual write lock before reading the cohort. It conflicts
+            // with the freeze's SHARE lock even when a candidate row is not yet visible.
+            await client.query('LOCK TABLE "SiteMember" IN ROW EXCLUSIVE MODE');
+            const cutoff = await client.query<{ authorized: boolean }>(`
+                SELECT a.is_active AND a.auth_status='active' AND a.tesla_refresh_state='ready'
+                    AND nullif(a.refresh_token,'') IS NOT NULL
+                    AND a.tesla_credential_generation > c.credential_generation
+                    AND $2::timestamptz >= c.activated_at AS authorized
+                FROM "LegacyCutoffAccount" c JOIN "User" a ON a.id=c.account_id
+                WHERE c.account_id=$1 AND c.activated_at IS NOT NULL FOR UPDATE OF a`, [userId, fetchedAt]);
+            const returning = cutoff.rows[0];
+            if (returning && !returning.authorized) {
+                await client.query('ROLLBACK');
+                return { kind: 'blocked' };
+            }
             const mapped = await client.query<{ site_id: string }>(`
                 SELECT site_id FROM "SiteMember" WHERE user_id = $1 AND tesla_energy_site_id = $2`, [userId, teslaId]);
             if (mapped.rows[0]) {
@@ -139,10 +154,16 @@ export class SiteMembershipJoinRepo {
                 }
             }
 
+            // Never automatically join another customer's history on a fresh start.
+            if (returning && !verifiedSiteId && observedMembers.length) {
+                await client.query('ROLLBACK');
+                return { kind: 'blocked' };
+            }
+
             // Never use the retained-id path to bypass a disabled shared join.
             // Existing mappings and hardware remaps have already returned above.
             const canJoin = async (siteId: string) => {
-                if (!homeReadMode()) return process.env.HOME_AUTOMATIC_JOINS !== 'off';
+                if (!homeReadMode()) return !returning && process.env.HOME_AUTOMATIC_JOINS !== 'off';
                 const explicit = await client.query(`SELECT FROM "Site" s
                     JOIN "UtilityService" us ON us.id=s.utility_service_id
                     JOIN "HomeMembership" h ON h.home_id=us.home_id AND h.account_id=$2
@@ -172,9 +193,9 @@ export class SiteMembershipJoinRepo {
 
             // Removing a site's last member keeps the Site row. When that Tesla ID comes back there is
             // no membership to match, so reattach the retained row instead of colliding on its key.
-            const retained = await client.query<{ tesla_hardware_id: string | null }>(
-                'SELECT tesla_hardware_id FROM "Site" WHERE id = $1 FOR UPDATE', [teslaId]);
-            if (retained.rows[0]) {
+            const retained = returning ? null : await client.query<{ tesla_hardware_id: string | null; retired: boolean }>(
+                'SELECT tesla_hardware_id, legacy_retired_at IS NOT NULL AS retired FROM "Site" WHERE id = $1 FOR UPDATE', [teslaId]);
+            if (retained?.rows[0] && !retained.rows[0].retired) {
                 if (!await canJoin(teslaId)) {
                     await client.query('ROLLBACK');
                     return { kind: 'blocked' };
@@ -201,20 +222,24 @@ export class SiteMembershipJoinRepo {
                 return { kind: 'joined', siteId: teslaId };
             }
 
+            // A retired alias can also be rediscovered by a different account.
+            // Keep its archive namespace and history boundary independent.
+            const freshSetup = !!returning || !!retained?.rows[0]?.retired;
+            const siteId = freshSetup ? `setup-${randomUUID()}` : teslaId;
             const inserted = await client.query(`INSERT INTO "Site"
-                (id, name, installed, timezone, json, tesla_hardware_id, created_by_user_id)
-                VALUES ($1, $2, $3, $4, '{}'::jsonb, $5, $6) ON CONFLICT (id) DO NOTHING`,
-            [teslaId, info.site_name || 'Unnamed Site', info.installation_date || new Date(),
-                info.installation_time_zone || 'UTC', hardwareId, userId]);
+                (id, name, installed, timezone, json, tesla_hardware_id, created_by_user_id, fresh_history_start)
+                VALUES ($1, $2, $3, $4, '{}'::jsonb, $5, $6, CASE WHEN $7 THEN clock_timestamp() END) ON CONFLICT (id) DO NOTHING`,
+            [siteId, info.site_name || 'Unnamed Site', info.installation_date || new Date(),
+                info.installation_time_zone || 'UTC', hardwareId, userId, freshSetup]);
             if (inserted.rowCount !== 1) {
                 await client.query('ROLLBACK');
                 return { kind: 'retry' };
             }
             await client.query(`INSERT INTO "SiteMember"
                 (site_id, user_id, tesla_energy_site_id, last_seen_in_tesla_at)
-                VALUES ($1, $2, $1, $3)`, [teslaId, userId, fetchedAt]);
+                VALUES ($1, $2, $4, $3)`, [siteId, userId, fetchedAt, teslaId]);
             await client.query(`UPDATE "Site" SET user_id = $2, tesla_connection_user_id = $2 WHERE id = $1`,
-                [teslaId, userId]);
+                [siteId, userId]);
             if (hardwareId) {
                 // A transferred Powerwall must never reattach to the previous owner's memberless row.
                 await client.query(`UPDATE "Site" s
@@ -223,11 +248,11 @@ export class SiteMembershipJoinRepo {
                     WHERE s.tesla_hardware_id = $1
                       AND s.id <> $2
                       AND NOT EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = s.id)`,
-                [hardwareId, teslaId]);
+                [hardwareId, siteId]);
             }
             await client.query('COMMIT');
-            new SiteRepo().invalidateCache(teslaId);
-            return { kind: 'fresh', siteId: teslaId };
+            new SiteRepo().invalidateCache(siteId);
+            return { kind: 'fresh', siteId };
         } catch (error) {
             await client.query('ROLLBACK');
             await rememberPausedAlias(client, error, teslaId, hardwareId);

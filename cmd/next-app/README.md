@@ -263,16 +263,35 @@ access. To review a proposed cohort privately, the database owner can run
 read-only session. Treat the fingerprint as private. A change of account, credential
 generation, outage, equipment mapping or Home requires a new review.
 
-**Do not freeze in production yet.** First verify invitation handling, fresh setup
-and history isolation, then obtain cutover approval. At cutover the owner must
-supply the previously reviewed fingerprint to `freeze_legacy_cutoff(text)` in a
-short read-committed transaction. Never substitute a fresh inline query. The function
-briefly blocks writes to eligibility inputs and rejects empty or changed cohorts.
-A lock timeout leaves the cutoff unapplied. The global record prevents a second
-freeze even after account cleanup. Later disconnects cannot join the cohort.
+**Do not activate in production.** The history boundary is recorded but readers
+and backfills do not enforce it yet. Before cutover, finish that work, review
+invitations, confirm shared-site reconciliation is enabled on every instance
+(`SITE_MEMBERSHIP_ENABLED=true`), drain old writers and get explicit approval.
+Apply the schema before deploying the new login code. Keep the new code and
+membership mode in place after activation.
 
+In a disposable rehearsal, the owner supplies the previously reviewed fingerprint
+to `activate_legacy_setup(text)` in a short read-committed transaction. Never use
+a fresh inline query. The function calls `freeze_legacy_cutoff(text)` itself.
+Calling the snapshot function separately consumes the one-time freeze without
+activating fresh setup. The transaction briefly blocks writes, rechecks eligibility
+and aborts on a lock timeout, changed or empty cohort, or dependent calendar
+subscriptions, ignored locations or TRMNL installations. Resolve those dependencies
+before trying again. A committed freeze survives account cleanup.
 
-Run `bash scripts/test-dev-migrations.sh` to exercise these decisions on synthetic data.
+Activation invalidates old sessions and removes the selected Tesla memberships,
+connection selectors and dependent grants. Memberless systems retain their data
+under the existing 30-day orphan retention policy. A retired system cannot be
+reclaimed. Later disconnects do not expand the cohort.
+
+After renewed authorization and discovery, each new setup uses a `setup-<uuid>`
+internal ID for the system, rates and archive keys. Keep the Tesla alias on the
+membership for API calls. The new Home gets its own creator role and Utility
+Service. An existing explicit invitation remains independent of hardware identity.
+The database records discovery time in `Site.fresh_history_start`.
+
+Run `bash scripts/test-dev-migrations.sh` for isolated cutover and rollback tests
+and `bash scripts/test-site-membership.sh` for login and equipment matching.
 
 ## System Connection migration
 

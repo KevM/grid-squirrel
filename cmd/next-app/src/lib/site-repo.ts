@@ -283,8 +283,8 @@ export class SiteRepo {
     }
 
     /** Undo access committed before an initial import identified a paused home. */
-    async removePausedPlaceholder(siteId: string, userId: string, fetchedAt: Date): Promise<boolean> {
-        return this.removeMember(siteId, userId, siteId, fetchedAt, 'paused');
+    async removePausedPlaceholder(siteId: string, userId: string, fetchedAt: Date, teslaId = siteId): Promise<boolean> {
+        return this.removeMember(siteId, userId, teslaId, fetchedAt, 'paused');
     }
 
     /** An old dead grant can leave only when another member was recently seen on Tesla. */
