@@ -324,6 +324,7 @@ jobs:
             # Every dev-copy script is named *-dev-* (a glob, so no other job names them).
             dev_copy:
               - 'cmd/next-app/scripts/*-dev-*'
+              - 'cmd/next-app/scripts/*legacy-cutoff*.sql'
               - 'cmd/next-app/scripts/production-migrations.checks.mjs'
               - 'cmd/next-app/scripts/dev-copy-policy/**'
               - 'cmd/next-app/scripts/assert-migration-copy.sql'

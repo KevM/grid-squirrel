@@ -80,10 +80,16 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
   exposed expired Tesla-based access and Homes without an active Admin.
 - [x] **PR 9 — inventory legacy cutoff eligibility.** Add a [read-only account report](cmd/next-app/README.md#legacy-cutoff-inventory)
   with synthetic multi-system, reconnect, sharing and safety checks.
-- [ ] **Legacy cutoff.** Review the aggregate inventory on approved current data.
-  Recheck exceptions, invitations and reconnects before freezing the cohort once.
-- [ ] **Legacy onboarding.** Rehearse the [one-time cutoff](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md#one-time-legacy-account-cutoff)
-  and implement fresh history for returning legacy users. Resolve remaining Admin gaps
+- [x] **PR 10a — prepare the one-time snapshot.** Reviewed the aggregate inventory.
+  Share eligibility between the report and an operator-only freeze. Rehearse stale
+  reviews and repeat attempts on disposable data. Leave production unfrozen.
+- [ ] **PR 10b — fresh setup.** Separate returning accounts from old mappings, roles,
+  settings and archive keys, including when Tesla returns the same hardware or ID.
+- [ ] **PR 10c — fresh history.** Enforce onboarding time through first-day samples,
+  backfills, summaries, bills, imports and caches.
+- [ ] **Legacy cutover.** Recheck exceptions, invitations and reconnects before
+  approving any production freeze. Rehearse the [one-time cutoff](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md#one-time-legacy-account-cutoff)
+  with fresh history for returning legacy users. Resolve remaining Admin gaps
   and complete the separate rollout checks before switching readers.
 - [ ] **Later — enable explicit grouping.** First resolve membership scope, conflicting
   timelines and meter coverage. Test two systems on one bill and two independent bills

@@ -59,6 +59,7 @@ const keep = ['BatterySaverControl', 'EmergencyControlAudit', 'ArchiveHistorySch
 const clear = `
 ArchiveErasure ArchiveHealAttempt ArchiveObjectTombstone AuthRateLimit BatteryHold BatteryHoldActivity
 BatteryHoldStartClaim DayAttribution EmailChallenge EnergyDayArchive EnergyDaySummary GrantRateLimit
+LegacyCutoff LegacyCutoffAccount LegacyCutoffSystem
 Home HomeMembership HomeMembershipRemoval UtilityService MobileConnectTicket MobileLoginHandoff OAuthAuthCode OAuthClient OAuthGrant OAuthGrantSite OAuthToken
 OpenMeteoRequestLedger Passkey RevokedWebSession SessionCarryover Site SiteCalendarReturn
 SiteCalendarSubscription SiteCalendarTripForecast SiteDayYearFile SiteDetectedChargeDismissal
