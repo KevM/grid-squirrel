@@ -228,6 +228,37 @@ Review each result before changing its corresponding reader.
 Run `bash scripts/test-dev-migrations.sh` for synthetic checks of both modes,
 deliberate drift, redaction after scrubbing and rejection of expired scratch.
 
+### Legacy cutoff inventory
+
+Use the [account report](scripts/legacy-cutoff-inventory.sql) to rehearse the
+[one-time cutoff](../../docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md#one-time-legacy-account-cutoff).
+Run from a fresh psql session with an approved read-only connection to an unscrubbed
+snapshot. Scrubbing disables users and changes authorization evidence. Keep results
+private. The report uses one read-only transaction and emits only counts.
+
+```sh
+psql -X -q -f scripts/legacy-cutoff-inventory.sql
+```
+
+Each account appears in one disposition, using the first matching reason. The
+second count measures distinct system/account pairs and can include multiple
+systems per account. An absent disposition has zero accounts. Check the totals
+against the inventory before drawing conclusions.
+
+- **Candidate** requires an active account, a recorded unresolved outage, revoked
+  authorization, reconnect required and only expired Tesla memberships. An old
+  login date or expired proof alone is insufficient.
+- **Exclude** preserves accounts with explicit membership, intentional disconnect,
+  current verification, no confirmed loss, inactive status or no links.
+- **Review** holds back the entire account for suspension or removal, Battery Saver
+  work, pending archive erasure, shared systems or hardware, inconsistent ownership
+  or missing hardware identity. Resolve the cause and rerun to expose other issues.
+
+The report never freezes a list or changes access. At cutover, recheck current
+evidence and any invitations transactionally before recording the cohort once.
+Ordinary reconnects after cutover cannot add accounts to that cohort.
+Run `bash scripts/test-dev-migrations.sh` to exercise these decisions on synthetic data.
+
 ## System Connection migration
 
 During the [mirror phase](db-migrations/20261225224517_mirror_system_connections.sql),
