@@ -233,7 +233,9 @@ deliberate drift, redaction after scrubbing and rejection of expired scratch.
 Use the [account report](scripts/legacy-cutoff-inventory.sql) to rehearse the
 [one-time cutoff](../../docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md#one-time-legacy-account-cutoff).
 Run from a fresh psql session with an approved read-only connection to an unscrubbed
-snapshot. Scrubbing disables users and changes authorization evidence. Keep results
+snapshot with the legacy onboarding cutoff migration installed and permission
+to read its eligibility view and underlying tables. Scrubbing disables users and
+changes authorization evidence. Keep results
 private. The report uses one read-only transaction and emits only counts.
 
 ```sh
@@ -254,9 +256,22 @@ against the inventory before drawing conclusions.
   work, pending archive erasure, shared systems or hardware, inconsistent ownership
   or missing hardware identity. Resolve the cause and rerun to expose other issues.
 
-The report never freezes a list or changes access. At cutover, recheck current
-evidence and any invitations transactionally before recording the cohort once.
-Ordinary reconnects after cutover cannot add accounts to that cohort.
+The report and the operator’s review share one eligibility view. The migration
+creates empty tables. Neither deployment nor reporting freezes accounts or changes
+access. To review a proposed cohort privately, the database owner can run
+`SELECT accounts, systems, fingerprint FROM public.legacy_cutoff_review` in a
+read-only session. Treat the fingerprint as private. A change of account, credential
+generation, outage, equipment mapping or Home requires a new review.
+
+**Do not freeze in production yet.** First verify invitation handling, fresh setup
+and history isolation, then obtain cutover approval. At cutover the owner must
+supply the previously reviewed fingerprint to `freeze_legacy_cutoff(text)` in a
+short read-committed transaction. Never substitute a fresh inline query. The function
+briefly blocks writes to eligibility inputs and rejects empty or changed cohorts.
+A lock timeout leaves the cutoff unapplied. The global record prevents a second
+freeze even after account cleanup. Later disconnects cannot join the cohort.
+
+
 Run `bash scripts/test-dev-migrations.sh` to exercise these decisions on synthetic data.
 
 ## System Connection migration

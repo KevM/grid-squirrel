@@ -209,6 +209,8 @@ query -d cutoff <<'SQL'
 UPDATE "Site" SET tesla_hardware_id='hw-' || id;
 SQL
 cutoff_check candidate
+stage=legacy-freeze
+query -d cutoff -f scripts/test-legacy-cutoff.sql
 cutoff_check candidate
 query -d cutoff <<'SQL'
 UPDATE "User" SET tesla_disconnected_at=now() WHERE id='retired-member';
