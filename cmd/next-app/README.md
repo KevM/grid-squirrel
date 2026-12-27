@@ -259,9 +259,25 @@ against the inventory before drawing conclusions.
 The report and the operator’s review share one eligibility view. The migration
 creates empty tables. Neither deployment nor reporting freezes accounts or changes
 access. To review a proposed cohort privately, the database owner can run
-`SELECT accounts, systems, fingerprint FROM public.legacy_cutoff_review` in a
-read-only session. Treat the fingerprint as private. A change of account, credential
-generation, outage, equipment mapping or Home requires a new review.
+the following query in a read-only session. Review the number of paired and pending
+TRMNL installations before approval. Keep the fingerprint private. Changes to the
+cohort, equipment, Home or display identities require a new review, including any
+approval obtained before the TRMNL retirement migration.
+
+```sql
+WITH displays AS (
+  SELECT t.uuid, t.installed_by_user_id IS DISTINCT FROM e.account_id AS blocked
+  FROM public.legacy_cutoff_eligibility e
+  JOIN public."SiteMember" m ON m.user_id=e.account_id
+  JOIN public."TrmnlInstallation" t ON t.site_id=m.site_id
+  WHERE e.disposition='candidate'
+)
+SELECT accounts, systems, fingerprint,
+  (SELECT count(*) FROM displays WHERE NOT blocked AND uuid IS NOT NULL) AS paired,
+  (SELECT count(*) FROM displays WHERE NOT blocked AND uuid IS NULL) AS pending,
+  (SELECT count(*) FROM displays WHERE blocked) AS unresolved
+FROM public.legacy_cutoff_review;
+```
 
 **Do not activate in production.** First rehearse the full cutover on an isolated
 copy, review invitations and retention, confirm shared-site reconciliation on every instance
@@ -275,8 +291,13 @@ a fresh inline query. The function calls `freeze_legacy_cutoff(text)` itself.
 Calling the snapshot function separately consumes the one-time freeze without
 activating fresh setup. The transaction briefly blocks writes, rechecks eligibility
 and aborts on a lock timeout, changed or empty cohort, or dependent calendar
-subscriptions, ignored locations or TRMNL installations. Resolve those dependencies
-before trying again. A committed freeze survives account cleanup.
+subscriptions, ignored locations or TRMNL installations with a missing or mismatched
+installer. Resolve those dependencies before trying again. A committed freeze survives account cleanup.
+
+Activation deletes paired and pending TRMNL installations only for the exact retiring
+account and system together, including stored tokens and display preferences. This
+ends local access without contacting TRMNL. Returning users must set up their
+displays again after reconnecting. Deployment alone leaves every installation intact.
 
 Activation invalidates old sessions and removes the selected Tesla memberships,
 connection selectors and dependent grants. Memberless systems retain their data

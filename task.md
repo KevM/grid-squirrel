@@ -88,6 +88,10 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
   Keep [activation](cmd/next-app/README.md#legacy-cutoff-inventory) off until cutover.
 - [x] **PR 10c — fresh history.** Enforce onboarding time through first-day samples,
   backfills, summaries, bills, imports and caches.
+- [x] **PR 11 — retire legacy TRMNL installations.** Bind display identities to
+  cutoff review and retire only installations owned by the departing membership.
+- [ ] **PR 12 — reconcile Home Admins.** Review remaining Homes without an Admin
+  before enabling household management.
 - [ ] **Legacy cutover.** Recheck exceptions, invitations and reconnects before
   approving any production freeze. Rehearse the [one-time cutoff](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md#one-time-legacy-account-cutoff)
   with fresh history for returning legacy users. Resolve remaining Admin gaps
