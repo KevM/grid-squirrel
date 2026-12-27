@@ -43,6 +43,45 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- Never let departure cascades erase personal configuration implicitly.
+BEGIN;
+INSERT INTO "SiteIgnoredLocation"(site_id,created_by_user_id,normalized_location_hash,label)
+    VALUES ('second','retired-member','synthetic','Fixture');
+SELECT set_config('test.reviewed', :'reviewed', true) AS saved \gset
+DO $$
+BEGIN
+    BEGIN
+        PERFORM activate_legacy_setup(current_setting('test.reviewed'));
+        RAISE EXCEPTION 'Dependent settings lost';
+    EXCEPTION WHEN SQLSTATE 'GS013' THEN NULL;
+    END;
+    IF EXISTS (SELECT FROM "LegacyCutoff") OR NOT EXISTS (SELECT FROM "SiteIgnoredLocation") THEN
+        RAISE EXCEPTION 'Partial retirement';
+    END IF;
+END $$;
+ROLLBACK;
+
+-- Exercise the separate, operator-only cutover and roll it back.
+BEGIN;
+SELECT activate_legacy_setup(:'reviewed');
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM "SiteMember") OR EXISTS (SELECT FROM "HomeMembership")
+       OR EXISTS (SELECT FROM "SystemConnection")
+       OR (SELECT count(*) FROM "Site" WHERE legacy_retired_at IS NOT NULL
+            AND user_id IS NULL AND tesla_connection_user_id IS NULL) <> 2
+       OR has_function_privilege('service_role','activate_legacy_setup(text)','execute') THEN
+        RAISE EXCEPTION 'Incorrect legacy retirement';
+    END IF;
+    BEGIN
+        INSERT INTO "SiteMember"(site_id,user_id,tesla_energy_site_id)
+            VALUES ('second','retired-member','second');
+        RAISE EXCEPTION 'Retired system could be reclaimed';
+    EXCEPTION WHEN SQLSTATE 'GS012' THEN NULL;
+    END;
+END $$;
+ROLLBACK;
+
 -- Only the disposable cutoff database keeps the snapshot for the replay.
 SELECT freeze_legacy_cutoff(:'reviewed');
 \ir ../db-migrations/20261226235509_legacy_onboarding_cutoff.sql

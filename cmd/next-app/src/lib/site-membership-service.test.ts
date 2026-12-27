@@ -28,6 +28,24 @@ describe('SiteMembershipService login reconciliation', () => {
         sites.removeMemberIfMissing.mockResolvedValue(true);
     });
 
+    it('imports a fresh setup and retries an incomplete import using the current Tesla alias', async () => {
+        members.commitDecision.mockResolvedValue({ kind: 'fresh', siteId: 'setup-new' });
+        expect(await service().syncLogin('user', [product(10)], fetchedAt)).toEqual(['setup-new']);
+        members.membersForUser.mockResolvedValue([{ site_id: 'setup-new', tesla_energy_site_id: '10' }]);
+        sites.needsInitialImport.mockResolvedValue(true);
+        await service().syncLogin('user', [product(10)], fetchedAt);
+        expect(importer.ensureSite).toHaveBeenCalledTimes(2);
+        expect(importer.ensureSite).toHaveBeenNthCalledWith(1, 'setup-new', undefined, '10');
+        expect(importer.ensureSite).toHaveBeenNthCalledWith(2, 'setup-new', undefined, '10');
+    });
+
+    it('cleans up a paused fresh placeholder by internal ID and Tesla alias', async () => {
+        members.commitDecision.mockResolvedValue({ kind: 'fresh', siteId: 'setup-new' });
+        importer.ensureSite.mockRejectedValue({ code: 'GS001' });
+        expect(await service().syncLogin('user', [product(10)], fetchedAt)).toEqual([]);
+        expect(sites.removePausedPlaceholder).toHaveBeenCalledWith('setup-new', 'user', fetchedAt, '10');
+    });
+
     it('skips a blocked join and still returns a mapped sibling', async () => {
         members.commitDecision.mockResolvedValueOnce({ kind: 'blocked' }).mockResolvedValueOnce({ kind: 'mapped', siteId: 'mine' });
         expect(await service().syncLogin('user', [product(1), product(2)], fetchedAt)).toEqual(['mine']);

@@ -45,7 +45,7 @@ export class SiteMembershipService {
         let uncertainReplacement = false;
         let pausedReplacement = false;
         for (const teslaId of listedIds) {
-            let importing = false;
+            let importing: string | undefined;
             try {
                 const mapping = mapped.get(teslaId);
                 if (mapping?.paused) {
@@ -90,10 +90,12 @@ export class SiteMembershipService {
                     siteId = result.siteId;
                     fresh = result.kind === 'fresh';
                 }
-                if (fresh || (siteId === teslaId && await this.sites.needsInitialImport(siteId))) {
+                const separate = siteId.startsWith('setup-');
+                if (fresh || ((separate || siteId === teslaId) && await this.sites.needsInitialImport(siteId))) {
                     // The import can be the first Tesla response containing a hardware ID.
-                    importing = true;
-                    await this.importer.ensureSite(teslaId);
+                    importing = siteId;
+                    if (separate) await this.importer.ensureSite(siteId, undefined, teslaId);
+                    else await this.importer.ensureSite(teslaId);
                 }
                 siteIds.add(siteId);
             } catch (error) {
@@ -108,7 +110,8 @@ export class SiteMembershipService {
                     throw error;
                 }
                 uncertainReplacement = true;
-                if (importing) await this.sites.removePausedPlaceholder(teslaId, userId, fetchedAt);
+                if (importing && importing !== teslaId) await this.sites.removePausedPlaceholder(importing, userId, fetchedAt, teslaId);
+                else if (importing) await this.sites.removePausedPlaceholder(importing, userId, fetchedAt);
                 onPaused?.();
             }
         }

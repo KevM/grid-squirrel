@@ -83,8 +83,9 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
 - [x] **PR 10a — prepare the one-time snapshot.** Reviewed the aggregate inventory.
   Share eligibility between the report and an operator-only freeze. Rehearse stale
   reviews and repeat attempts on disposable data. Leave production unfrozen.
-- [ ] **PR 10b — fresh setup.** Separate returning accounts from old mappings, roles,
+- [x] **PR 10b — fresh setup.** Separate returning accounts from old mappings, roles,
   settings and archive keys, including when Tesla returns the same hardware or ID.
+  Keep [activation](cmd/next-app/README.md#legacy-cutoff-inventory) off until cutover.
 - [ ] **PR 10c — fresh history.** Enforce onboarding time through first-day samples,
   backfills, summaries, bills, imports and caches.
 - [ ] **Legacy cutover.** Recheck exceptions, invitations and reconnects before

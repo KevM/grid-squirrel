@@ -29,6 +29,15 @@ describe('Importer.ensureSite initial tariff', () => {
 
     const ensure = () => new Importer({ getEnergySiteInfo: vi.fn().mockResolvedValue(info) } as unknown as TeslaClient).ensureSite('s1');
 
+    it('reads the Tesla alias but stores metadata and rates only under the new internal ID', async () => {
+        getSiteJson.mockResolvedValue(null);
+        const getEnergySiteInfo = vi.fn().mockResolvedValue(info);
+        await new Importer({ getEnergySiteInfo } as unknown as TeslaClient).ensureSite('setup-new', undefined, '123');
+        expect(getEnergySiteInfo).toHaveBeenCalledWith('123');
+        expect(SiteRepo.prototype.upsertSite).toHaveBeenCalledWith(expect.objectContaining({ id: 'setup-new' }));
+        expect(addTariffVersion.mock.calls[0][0]).toBe('setup-new');
+    });
+
     it('gives a fresh placeholder (json = {}) its default tariff when Tesla sends none', async () => {
         getSiteJson.mockResolvedValue({});
         needsInitialImport.mockResolvedValue(true);
