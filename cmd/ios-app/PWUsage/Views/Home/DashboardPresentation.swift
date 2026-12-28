@@ -338,6 +338,13 @@ enum DashboardPresentation {
         return freshness(date, now: now)
     }
 
+    static func savedEnergyHeading(day: String, through: Date, now: Date, timeZone: TimeZone) -> String {
+        let zone = SiteTimeZone(timeZone)
+        let time = date(through, timeZoneIdentifier: timeZone.identifier, dateStyle: .none, timeStyle: .short)
+        let label = zone.localDayString(for: now) == day ? "Today" : day
+        return "\(label) through \(time)"
+    }
+
     static func date(_ date: Date, timeZoneIdentifier: String,
                      dateStyle: DateFormatter.Style = .medium,
                      timeStyle: DateFormatter.Style = .none) -> String {

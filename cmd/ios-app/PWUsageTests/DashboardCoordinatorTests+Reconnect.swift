@@ -4,6 +4,35 @@ import PWUsageCore
 import Testing
 
 extension DashboardCoordinatorTests {
+    @Test("Saved history cannot dismiss the connection card, but a working live feed can")
+    func liveConnectionRecovery() async {
+        let clock = DashboardTestClock()
+        let api = FastDashboardAPISpy(now: { clock.now })
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
+        await coordinator.refreshAll(trigger: .userGesture)
+        api.powerError = PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED")
+        await coordinator.refreshAll(trigger: .userGesture)
+        #expect(coordinator.power.response != nil)
+        #expect(coordinator.today.response != nil)
+        #expect(coordinator.livePowerNeedsConnection)
+        #expect(coordinator.requiresTeslaReconnect)
+
+        api.powerError = nil
+        await coordinator.refreshPower(force: true)
+        #expect(!coordinator.livePowerNeedsConnection)
+        #expect(!coordinator.requiresTeslaReconnect)
+    }
+
+    @Test("A new Home does not inherit another Home’s connection card")
+    func liveConnectionIsSiteScoped() {
+        let coordinator = DashboardCoordinator(siteID: "one", api: DashboardAPISpy(), timerInterval: nil)
+        coordinator.handle(PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED"),
+                           generation: coordinator.siteGeneration, endpoint: .power)
+        #expect(coordinator.livePowerNeedsConnection)
+        coordinator.selectSite("two")
+        #expect(!coordinator.livePowerNeedsConnection)
+    }
+
     @Test("Tesla reconnect keeps stored readings and app access while disabling live controls")
     func teslaReconnectPreservesStoredData() async {
         let clock = DashboardTestClock()
@@ -100,6 +129,7 @@ extension DashboardCoordinatorTests {
         coordinator.handleBatteryHoldError(PWUsageAPIError.requestRejected(statusCode: 409, message: "needs_reauth"))
         await coordinator.refreshAll(trigger: .userGesture)
         #expect(coordinator.requiresTeslaReconnect)
+        #expect(!coordinator.livePowerNeedsConnection)
     }
     @Test("Site verification does not clear missing Tesla command permission")
     func siteVerificationPreservesCommandReauthorization() async {

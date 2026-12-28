@@ -42,6 +42,8 @@ final class DashboardCoordinator: ObservableObject {
     /// over cached readings that are about to be replaced.
     @Published var refreshSettled = false
     @Published var requiresSignIn = false
+    /// History can still load while the live feed needs a connection.
+    @Published var livePowerNeedsConnection = false
     @Published var requiresTeslaReconnect = false {
         didSet { if requiresTeslaReconnect, !oldValue { onTeslaReconnectRequired?() } }
     }
@@ -357,6 +359,7 @@ final class DashboardCoordinator: ObservableObject {
         }
         today.response = nil
         today.isRestored = false
+        livePowerNeedsConnection = false
         power.reset()
         bill.response = nil
         bill.isRestored = false

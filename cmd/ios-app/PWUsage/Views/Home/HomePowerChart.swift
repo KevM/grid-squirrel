@@ -4,10 +4,12 @@ import SwiftUI
 extension DashboardView {
     func wideTotals(_ tiles: [MetricTile], through: Date) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            let time = DashboardPresentation.date(through, timeZoneIdentifier: siteTimeZone,
-                                                  dateStyle: .none, timeStyle: .short)
-            Label("Energy through \(time)", systemImage: "clock")
-                .font(.subheadline).foregroundStyle(.secondary)
+            if !showsConnectionCard {
+                let time = DashboardPresentation.date(through, timeZoneIdentifier: siteTimeZone,
+                                                      dateStyle: .none, timeStyle: .short)
+                Label("Energy through \(time)", systemImage: "clock")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
             ForEach(Array(stride(from: 0, to: tiles.count, by: 2)), id: \.self) { start in
                 HStack(spacing: 10) {
                     ForEach(start ..< min(start + 2, tiles.count), id: \.self) { index in
@@ -40,7 +42,7 @@ extension DashboardView {
                         VStack(alignment: .leading, spacing: 8) {
                             Divider()
                             HStack {
-                                Text("Today's chart")
+                                Text(showsConnectionCard ? "Saved energy chart" : "Today's chart")
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(.secondary)
                                 Spacer()
@@ -60,7 +62,7 @@ extension DashboardView {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Opens today's chart")
+                    .accessibilityHint("Opens the energy chart")
                     .accessibilityIdentifier("home.today.chart")
                 }
             }
@@ -77,7 +79,8 @@ private struct HomePowerChart: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Today’s power").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                Text(coordinator.livePowerNeedsConnection ? "Saved power" : "Today’s power")
+                    .font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
                 NavigationLink {
                     DayEnergyView(coordinator: coordinator)

@@ -34,11 +34,7 @@ struct AppTabView: View {
                 }
                 .ignoresSafeArea(.keyboard)
             } else {
-                tabs.safeAreaInset(edge: .top, spacing: 0) {
-                    if coordinator.requiresTeslaReconnect, model.sessionVerified {
-                        TeslaReconnectNotice(model: model)
-                    }
-                }
+                tabs
             }
         }
     }

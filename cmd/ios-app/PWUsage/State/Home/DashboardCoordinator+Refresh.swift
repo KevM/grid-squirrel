@@ -256,6 +256,7 @@ extension DashboardCoordinator {
                 power.freshReadingWait = nil
                 let persistPower = siteStore?.power(siteID: siteID) == nil || !isForeground
                 siteStore?.storePower(response, at: successTime, persistToDisk: persistPower)
+                livePowerNeedsConnection = false
                 teslaConnectionRestored()
             } catch {
                 guard !isAbandonedRequest() else { return }
@@ -288,6 +289,7 @@ extension DashboardCoordinator {
             return
         }
         if error as? PWUsageAPIError == .requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED") {
+            if endpoint == .power { livePowerNeedsConnection = true }
             requiresTeslaReconnect = true
             batteryHold.failure = .needsReauthentication
         }
@@ -305,7 +307,7 @@ extension DashboardCoordinator {
     }
 
     func teslaConnectionRestored() {
-        guard !requiresTeslaCommandReauthorization else { return }
+        guard !livePowerNeedsConnection, !requiresTeslaCommandReauthorization else { return }
         if requiresTeslaReconnect, batteryHold.failure == .needsReauthentication {
             batteryHold.failure = nil
         }

@@ -5,6 +5,20 @@ import Testing
 
 @Suite("Dashboard Presentation Tests")
 struct DashboardPresentationTests {
+    @Test("A saved day stops being Today at midnight in the Home’s time zone")
+    func savedEnergyCutoff() throws {
+        let zone = try #require(TimeZone(identifier: "America/Chicago"))
+        let through = try #require(ISO8601DateFormatter().date(from: "2026-12-29T05:45:00Z"))
+        let time = DashboardPresentation.date(through, timeZoneIdentifier: zone.identifier,
+                                              dateStyle: .none, timeStyle: .short)
+        #expect(DashboardPresentation.savedEnergyHeading(
+            day: "2026-12-28", through: through, now: through, timeZone: zone
+        ) == "Today through \(time)")
+        #expect(DashboardPresentation.savedEnergyHeading(
+            day: "2026-12-28", through: through, now: through.addingTimeInterval(900), timeZone: zone
+        ) == "2026-12-28 through \(time)")
+    }
+
     @Test("Awaiting a first energy sample allows missing energy dates while still checking power")
     func awaitingEnergyIsNotARefreshFailure() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
