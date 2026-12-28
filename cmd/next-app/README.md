@@ -448,6 +448,13 @@ connection selectors and dependent grants. Memberless systems retain their data
 under the existing 30-day orphan retention policy. A retired system cannot be
 reclaimed. Later disconnects do not expand the cohort.
 
+On the web, the setup dialog and a dismissible dashboard notice explain the
+new history boundary to the returning account that created the new system.
+The dashboard covers accounts with readings already present. Dismissal is local
+to this browser and system. The notice links to billing and TRMNL settings.
+A retired Tesla alias alone never identifies a returning account. If the lookup
+fails, check `site.returning-setup.failed`. The dashboard stays accessible.
+
 After renewed authorization and discovery, each new setup uses a `setup-<uuid>`
 internal ID for the system, rates and archive keys. Keep the Tesla alias on the
 membership for API calls. The new Home gets its own creator role and Utility
