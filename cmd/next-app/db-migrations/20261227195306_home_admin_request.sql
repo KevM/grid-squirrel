@@ -21,13 +21,20 @@ SELECT v.home_id,v.site_id,v.account_id,v.fingerprint,a.session_version,
     CASE WHEN m.role='admin' THEN 'approved'
          WHEN m.admin_declined_at IS NOT NULL THEN 'declined'
          WHEN m.admin_requested_at IS NULL THEN 'available'
+         WHEN v.fingerprint IS NULL THEN 'held'
          WHEN m.admin_request_review=v.fingerprint THEN 'pending'
-         ELSE 'stale' END AS status
+         ELSE 'stale' END AS status,
+    -- Withdrawing the same request stays valid across roster changes. A new
+    -- submission rotates the ID and invalidates previously opened forms.
+    encode(sha256(convert_to(jsonb_build_array('withdraw',v.home_id,v.site_id,
+        v.account_id,m.admin_request_id,a.session_version)::text,'UTF8')),'hex') AS withdraw_key
 FROM public.home_admin_review v
 JOIN public."HomeMembership" m USING(home_id,account_id)
 JOIN public."User" a ON a.id=v.account_id
 WHERE a.is_active AND a.email_verified_at IS NOT NULL AND nullif(a.email,'') IS NOT NULL
     AND (v.fingerprint IS NOT NULL OR
+         (m.role='member' AND m.admin_requested_at IS NOT NULL AND m.admin_declined_at IS NULL
+          AND m.suspended_at IS NULL) OR
          (v.disposition='admin' AND m.admin_declined_at IS NOT NULL AND m.suspended_at IS NULL) OR
          (v.disposition='admin' AND m.role='admin' AND m.recovery_case_id IS NOT NULL
           AND m.suspended_at IS NULL));
@@ -43,12 +50,12 @@ BEGIN
         admin_request_review=CASE WHEN action='accept' THEN r.fingerprint END
     FROM home_admin_request_status r
     WHERE r.site_id=system_id AND r.account_id=actor AND r.session_version=version
-      AND r.form_key=expected_key AND r.fingerprint IS NOT NULL
       AND m.home_id=r.home_id AND m.account_id=r.account_id AND m.role='member'
       AND m.admin_declined_at IS NULL
       AND m.admin_request_id IS NOT DISTINCT FROM r.request_id
-      AND ((action='accept' AND r.status IN ('available','stale'))
-        OR (action='withdraw' AND r.status IN ('pending','stale')));
+      AND ((action='accept' AND r.form_key=expected_key AND r.fingerprint IS NOT NULL
+            AND r.status IN ('available','stale'))
+        OR (action='withdraw' AND r.withdraw_key=expected_key AND r.status IN ('pending','stale','held')));
     RETURN FOUND;
 END $$;
 

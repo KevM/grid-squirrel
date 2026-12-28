@@ -40,7 +40,8 @@ BEGIN
     END IF;
     SELECT * INTO STRICT r FROM request WHERE status='pending';
     previous:=r.request_id;
-    IF NOT change_home_admin_request(r.site_id,r.account_id,r.session_version,r.form_key,'withdraw') THEN
+    old_key:=r.withdraw_key;
+    IF NOT change_home_admin_request(r.site_id,r.account_id,r.session_version,r.withdraw_key,'withdraw') THEN
         RAISE EXCEPTION 'Cannot withdraw';
     END IF;
     BEGIN
@@ -50,6 +51,9 @@ BEGIN
     END;
     SELECT * INTO STRICT r FROM request WHERE status='available';
     PERFORM change_home_admin_request(r.site_id,r.account_id,r.session_version,r.form_key,'accept');
+    IF change_home_admin_request(r.site_id,r.account_id,r.session_version,old_key,'withdraw') THEN
+        RAISE EXCEPTION 'Old withdrawal cancelled a new request';
+    END IF;
     UPDATE "User" SET session_version=session_version+1 WHERE id=r.account_id;
     SELECT * INTO STRICT r FROM request WHERE status='stale';
     BEGIN
@@ -64,6 +68,21 @@ BEGIN
         VALUES ('retired-site','retired-admin','second',clock_timestamp());
     PERFORM change_home_admin_request(site_id,account_id,session_version,form_key,'accept')
         FROM home_admin_request_status WHERE site_id=r.site_id;
+    SELECT * INTO STRICT r FROM request WHERE status='pending';
+    -- A different member's suspension pauses approval, not withdrawal.
+    UPDATE "HomeMembership" SET suspended_at=now() WHERE account_id='retired-admin';
+    IF NOT EXISTS (SELECT FROM request WHERE status='held' AND fingerprint IS NULL) THEN
+        RAISE EXCEPTION 'Hidden held request';
+    END IF;
+    IF change_home_admin_request(r.site_id,r.account_id,r.session_version,r.form_key,'accept') THEN
+        RAISE EXCEPTION 'Accepted on hold';
+    END IF;
+    IF NOT change_home_admin_request(r.site_id,r.account_id,r.session_version,r.withdraw_key,'withdraw') THEN
+        RAISE EXCEPTION 'Pre-hold withdrawal rejected';
+    END IF;
+    UPDATE "HomeMembership" SET suspended_at=NULL WHERE account_id='retired-admin';
+    SELECT * INTO STRICT r FROM request WHERE status='available';
+    PERFORM change_home_admin_request(r.site_id,r.account_id,r.session_version,r.form_key,'accept');
     SELECT * INTO STRICT r FROM request WHERE status='pending';
     BEGIN
         PERFORM recover_home_admin(r.home_id,r.account_id,r.fingerprint,r.request_id);

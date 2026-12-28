@@ -176,7 +176,8 @@ decisions and handle any outstanding withdrawal requests through support first.
 After email confirmation, eligible members see **Confirm your home** on the
 web dashboard. **Not now** dismisses the prompt for the tab session. Settings
 keeps it available. Both attestations are required. The member can check status,
-withdraw a pending request or review changed details again. A submission grants
+withdraw a pending or held request or review changed details again. A hold
+blocks approval and new consent. Members who retain read access can still withdraw. A submission grants
 no permissions. A decision appears on the next page load. No automatic mail is sent.
 
 In an owner-only session, check the queue regularly. Include held and stale

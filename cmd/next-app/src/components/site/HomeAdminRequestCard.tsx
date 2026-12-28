@@ -29,6 +29,7 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
     const [error, setError] = useState('');
     const [saved, setSaved] = useState<'accept' | 'withdraw'>();
     const pending = request.status === 'pending' || saved === 'accept';
+    const held = request.status === 'held';
     const stale = request.status === 'stale';
     if (!settings && (hidden || dismissed)) return null;
     if (request.status === 'declined') return (
@@ -51,7 +52,7 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
         try {
             const response = await fetch(`/api/site/${encodeURIComponent(siteId)}/home-admin-request`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action, key: request.key, authorized: form?.has('authorized'), accepted: form?.has('accepted') }),
+                body: JSON.stringify({ action, key: action === 'withdraw' ? request.withdrawKey : request.key, authorized: form?.has('authorized'), accepted: form?.has('accepted') }),
             });
             if (response.status === 204) {
                 setSaved(action);
@@ -71,12 +72,13 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
 
     return (
         <SectionCard className="mb-4" density="compact"
-            title={saved === 'withdraw' ? 'Request withdrawn' : pending ? 'Home admin review requested' : stale ? 'Review your request again' : 'Confirm your home'}
-            description={saved === 'withdraw' ? 'Your access hasn’t changed.' : pending
+            title={saved === 'withdraw' ? 'Request withdrawn' : held ? 'Home admin review on hold' : pending ? 'Home admin review requested' : stale ? 'Review your request again' : 'Confirm your home'}
+            description={saved === 'withdraw' ? 'Your access hasn’t changed.'
+                : held ? 'Review is paused. You can leave your request in place or withdraw it.' : pending
                 ? `Your request for ${name} is waiting for review. Your access stays the same until approval.`
                 : stale ? 'Your account or home details changed. Confirm them again before we review your request.'
                     : `Do you manage ${name}? You can ask to become its home admin. You can keep using Grid Squirrel either way.`}>
-            {open && !pending && <form className="space-y-4 text-sm" onSubmit={event => {
+            {open && !pending && !held && <form className="space-y-4 text-sm" onSubmit={event => {
                 event.preventDefault();
                 void submit('accept', new FormData(event.currentTarget));
             }}>
@@ -96,11 +98,11 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
                 </div>
             </form>}
             {!open && !saved && <div className="flex flex-wrap gap-2">
-                {!pending && <Button type="button" size="sm" onClick={() => setOpen(true)}>Review responsibilities</Button>}
-                {(pending || stale) && <Button type="button" size="sm" variant="outline" disabled={busy}
+                {!pending && !held && <Button type="button" size="sm" onClick={() => setOpen(true)}>Review responsibilities</Button>}
+                {(pending || stale || held) && <Button type="button" size="sm" variant="outline" disabled={busy}
                     onClick={() => void submit('withdraw')}>{busy ? 'Withdrawing…' : 'Withdraw request'}</Button>}
                 {!settings && <Button type="button" size="sm" variant="secondary" disabled={busy}
-                    onClick={dismiss}>{pending ? 'Dismiss' : 'Not now'}</Button>}
+                    onClick={dismiss}>{pending || held ? 'Dismiss' : 'Not now'}</Button>}
             </div>}
             {error && <p role="alert" className="mt-2 text-sm">{error}</p>}
         </SectionCard>
