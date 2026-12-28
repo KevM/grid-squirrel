@@ -154,3 +154,63 @@ BEGIN
     END IF;
 END $$;
 ROLLBACK;
+
+-- Reapply after the historical migrations exercised above.
+\ir ../db-migrations/20261227220634_self_service_home_admin.sql
+BEGIN;
+UPDATE "User" SET auth_status='active',tesla_refresh_state='ready',refresh_token='fixture';
+UPDATE "SiteMember" SET last_seen_in_tesla_at=clock_timestamp();
+DO $$
+DECLARE
+    r record;
+    ordinary text;
+BEGIN
+    UPDATE "HomeMembership" SET legacy_claim_candidate=true WHERE account_id='retired-member';
+    IF EXISTS (SELECT FROM self_service_home_admin) THEN RAISE EXCEPTION 'Missing email'; END IF;
+    UPDATE "User" SET email='self@example.invalid',email_verified_at=now() WHERE id='retired-member';
+    SELECT * INTO STRICT r FROM self_service_home_admin;
+    SELECT form_key INTO STRICT ordinary FROM home_admin_request_status;
+    IF has_function_privilege('service_role','accept_home_admin(text,text,integer,text)','execute')
+       OR has_table_privilege('authenticated','self_service_home_admin','select')
+       OR accept_home_admin(r.site_id,r.account_id,r.session_version,ordinary)
+       OR accept_home_admin(r.site_id,r.account_id,r.session_version+1,r.claim_key)
+       OR accept_home_admin(r.site_id,'retired-admin',r.session_version,r.claim_key)
+       OR accept_home_admin('other',r.account_id,r.session_version,r.claim_key) THEN
+        RAISE EXCEPTION 'Invalid self-service scope';
+    END IF;
+    BEGIN
+        UPDATE "SiteMember" SET last_seen_in_tesla_at=now()-interval '3 days';
+        IF accept_home_admin(r.site_id,r.account_id,r.session_version,r.claim_key) THEN RAISE EXCEPTION 'Expired proof'; END IF;
+        RAISE SQLSTATE 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
+    BEGIN
+        UPDATE "User" SET tesla_refresh_state='uncertain' WHERE id=r.account_id;
+        IF EXISTS (SELECT FROM self_service_home_admin) THEN RAISE EXCEPTION 'Uncertain connection'; END IF;
+        RAISE SQLSTATE 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO "SiteMember"(site_id,user_id,tesla_energy_site_id,last_seen_in_tesla_at)
+            VALUES ('retired-site','retired-admin','second',clock_timestamp());
+        IF accept_home_admin(r.site_id,r.account_id,r.session_version,r.claim_key) THEN RAISE EXCEPTION 'Shared'; END IF;
+        DELETE FROM "SiteMember" WHERE user_id='retired-admin';
+        IF EXISTS (SELECT FROM self_service_home_admin) THEN RAISE EXCEPTION 'Formerly shared'; END IF;
+        RAISE SQLSTATE 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO "HomeMembershipRemoval"(home_id,account_id) VALUES (r.home_id,'retired-admin');
+        IF EXISTS (SELECT FROM self_service_home_admin) THEN RAISE EXCEPTION 'Removal'; END IF;
+        RAISE SQLSTATE 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
+    IF NOT accept_home_admin(r.site_id,r.account_id,r.session_version,r.claim_key) THEN RAISE EXCEPTION 'Self-service failed'; END IF;
+    IF accept_home_admin(r.site_id,r.account_id,r.session_version,r.claim_key)
+        OR NOT EXISTS(SELECT FROM "HomeMembership" WHERE role='admin' AND basis='explicit'
+          AND recovery_case_id=admin_request_id AND admin_requested_at IS NOT NULL AND NOT legacy_claim_candidate)
+        OR NOT EXISTS(SELECT FROM home_admin_request_status WHERE status='approved') THEN
+        RAISE EXCEPTION 'Invalid self-service result';
+    END IF;
+END $$;
+ROLLBACK;

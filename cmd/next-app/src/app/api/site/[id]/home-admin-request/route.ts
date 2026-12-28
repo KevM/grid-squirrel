@@ -20,7 +20,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
             || (body.action !== 'withdraw' && ((body.action !== 'accept' && body.action !== 'claim')
                 || !('authorized' in body) || body.authorized !== true
                 || !('accepted' in body) || body.accepted !== true))) return reply(400);
-        if (body.action === 'claim' && process.env.HOME_ADMIN_CLAIMS !== 'on') return reply(404);
+        if (!homeAdminRequestsEnabled(body.action)) return reply(404);
         try {
             const changed = await changeHomeAdminRequest(id, session, body.key, body.action);
             logEvent('info', 'home.admin.request', { action: body.action, outcome: changed ? 'saved' : 'conflict' });

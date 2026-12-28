@@ -159,7 +159,8 @@ Homes without Admins. Use the inventory to separate those from recovery work.
 - `hold_*` requires investigation. Check parent links, grouping, archive erasure,
   previous access decisions, dormant Admins and current access. Never clear a
   suspension or removal to make recovery pass.
-- `review_single` and `review_shared` need independent verification. The member
+- `review_shared` always requires manual review. For `review_single`, check the
+  [one-time claim rules](#one-time-single-member-claims) first. The member
   count includes dormant mappings. Only currently eligible members have a review
   fingerprint. Neither a Tesla grant, sole membership, a verified email nor the
   account selected for collection establishes authority over a Home.
@@ -170,7 +171,7 @@ Deploy the request migration first. Only enable `HOME_ADMIN_REQUESTS=on` with
 `SITE_MEMBERSHIP_ENABLED=true` and `ACCOUNTS_SIGN_IN=on` during a staffed review
 window. Test that the server database role can read the private status view and
 execute the request function. Keep these objects inaccessible to browser-facing
-database roles. Switching the prompt off also stops web withdrawals, so pause
+database roles. Switching both modes off also stops web withdrawals, so pause
 decisions and handle any outstanding withdrawal requests through support first.
 
 After email confirmation, eligible members see **Confirm your home** on the
@@ -195,11 +196,35 @@ ORDER BY m.admin_requested_at;
 
 #### One-time single-member claims
 
-The claim migration marks only current Tesla memberships on single-member Homes
-with unknown creators and no prior request. Replaying it cannot widen the cohort.
-No one receives an offer or a role during migration. Keep `HOME_ADMIN_CLAIMS`
-unset by default. Enable it alongside the web request switches only after checking
-the server role can read `home_admin_offer` and execute `claim_home_admin`.
+The original claim migration marked single-member Tesla memberships with current
+proof, unknown creators and no prior request. Only those original rows can qualify.
+Deployment grants no roles. Keep both recovery switches unset until rollout.
+
+For self-service, deploy the self-service migration first. Check the server role
+can read `self_service_home_admin` and execute `accept_home_admin`. Browser roles
+must have neither privilege. With `ACCOUNTS_SIGN_IN=on` and `SITE_MEMBERSHIP_ENABLED=true`,
+set `HOME_ADMIN_CLAIMS=self-service`. Leave `HOME_ADMIN_REQUESTS` off to keep the
+manual queue closed to new requests. Existing requests remain withdrawable.
+Compare eligibility before rollout in a read-only owner session.
+
+```sql
+SELECT count(*) AS eligible_now FROM public.self_service_home_admin;
+```
+
+Members confirm their sign-in email in Account. The sole member must still have
+current Tesla membership proof and an active, ready connection. The member must
+attest to authority and accept continued access after disconnecting Tesla.
+Acceptance grants explicit Home admin access immediately and records the decision
+UUID and time. No operator offer is required. Equipment access stays separate.
+A new member, Home suspension or removal decision retires eligibility. Shared
+Homes, prior requests, staged offers and exceptions stay on the manual path.
+To pause, unset `HOME_ADMIN_CLAIMS` and redeploy. Accepted roles persist.
+
+##### Previous preapproval mode
+
+`HOME_ADMIN_CLAIMS=on` retains the original operator offer flow only with
+`HOME_ADMIN_REQUESTS=on`. Verify the server role can read `home_admin_offer`
+and execute `claim_home_admin` before using it.
 
 Members without an email must first add and confirm one in Account. After the
 independent authority and account checks below, an owner can approve a specific
@@ -230,8 +255,8 @@ outstanding offers before re-enabling. Disabling claims preserves accepted roles
 
 **Recovery changes durable access.** Deployment and the report make no assignments.
 Keep household management off while active Homes remain unresolved. Rehearse with
-synthetic cases first. Production recovery requires a separately approved case for
-each Home. Only a preapproved single-member offer can complete on the web.
+synthetic cases first. For manual recovery, require a separately approved case for each Home.
+The one-time self-service path above records acceptance directly.
 
 1. Verify control of the exact signed-in account and independent evidence of
    authority over the Home. Review all members and any competing claims. Stop on
