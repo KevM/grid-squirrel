@@ -115,11 +115,14 @@ export async function getStoredTokens(kv: KVNamespace): Promise<StoredOAuthToken
 export async function saveStoredTokens(
   kv: KVNamespace,
   tokens: StoredOAuthTokens,
-  expectedGeneration?: string,
+  expectedGeneration?: string | null,
 ): Promise<StoredOAuthTokens> {
   const existingConn = await getStoredConnection(kv);
   if (existingConn) {
-    if (expectedGeneration !== undefined && existingConn.generation !== expectedGeneration) {
+    if (
+      expectedGeneration !== undefined &&
+      (existingConn.generation ?? null) !== expectedGeneration
+    ) {
       return existingConn.tokens;
     }
     await kv.put(
@@ -406,7 +409,7 @@ async function performCoordinatedRefresh(
   try {
     // Double-check KV after acquiring lock in case another isolate or new OAuth commit just updated tokens.
     const latestConn = await getStoredConnection(kv);
-    const expectedGeneration = latestConn?.generation;
+    const expectedGeneration: string | null = latestConn?.generation ?? null;
     const latest = latestConn?.tokens ?? (await getStoredTokens(kv)) ?? initialTokens;
     if (!forceRefresh && !needsTokenRefresh(latest, nowFn())) {
       return latest;
@@ -419,13 +422,10 @@ async function performCoordinatedRefresh(
 
     const refreshed = await requestEnphaseToken(env, body, deps);
 
-    // Guard against a new OAuth connection committed while this refresh was in flight.
+    // Guard against a new OAuth connection committed while this refresh was in flight
+    // (including when the initial refresh started from legacy/generationless credentials).
     const currentConn = await getStoredConnection(kv);
-    if (
-      currentConn &&
-      expectedGeneration !== undefined &&
-      currentConn.generation !== expectedGeneration
-    ) {
+    if (currentConn && (currentConn.generation ?? null) !== expectedGeneration) {
       console.log(
         JSON.stringify({
           event: "oauth_token_refresh",
@@ -490,9 +490,14 @@ export async function getValidAccessToken(
 
   // Coalesce concurrent refreshes inside the same Worker isolate.
   if (!inFlightRefresh) {
-    inFlightRefresh = performCoordinatedRefresh(env, stored, forceRefresh, deps).finally(() => {
-      inFlightRefresh = null;
-    });
+    const refreshPromise = performCoordinatedRefresh(env, stored, forceRefresh, deps).finally(
+      () => {
+        if (inFlightRefresh === refreshPromise) {
+          inFlightRefresh = null;
+        }
+      },
+    );
+    inFlightRefresh = refreshPromise;
   }
 
   const refreshed = await inFlightRefresh;

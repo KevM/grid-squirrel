@@ -911,6 +911,60 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     expect(await getConfiguredSystemId(env)).toBe("222222");
   });
 
+  it("discards a delayed refresh started from legacy/generationless credentials if a new connection is committed", async () => {
+    const env = makeEnv(kv);
+    // Seed legacy credentials (no enphase:oauth:connection record, no generation)
+    await saveStoredTokens(env.ENPHASE_KV, {
+      access_token: "legacy-A-expiring",
+      refresh_token: "legacy-A-refresh",
+      expires_at: nowMs + 60_000,
+      updated_at: new Date(nowMs - 3_600_000).toISOString(),
+    });
+    await saveSystemId(env.ENPHASE_KV, "111111");
+
+    let releaseLegacyRefresh!: () => void;
+    const legacyGate = new Promise<void>((resolve) => {
+      releaseLegacyRefresh = resolve;
+    });
+
+    const fetchMock = vi.fn(async () => {
+      await legacyGate;
+      return new Response(
+        JSON.stringify({
+          access_token: "legacy-A2-rotated",
+          refresh_token: "legacy-A2-refresh",
+          expires_in: 86400,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const legacyPromise = getValidAccessToken(env, {
+      fetchFn: fetchMock as unknown as typeof fetch,
+      nowFn: () => nowMs,
+      sleepFn: async () => {},
+    });
+    await new Promise((r) => setTimeout(r, 10));
+
+    // Commit Account B with a real generation ID while legacy refresh is in flight
+    await commitOAuthConnection(
+      env.ENPHASE_KV,
+      {
+        access_token: "acct-B-fresh",
+        refresh_token: "acct-B-refresh",
+        expires_at: nowMs + 86_400_000,
+        updated_at: new Date(nowMs).toISOString(),
+      },
+      { systemId: "222222", name: "Account B Home" },
+    );
+
+    releaseLegacyRefresh();
+    const returned = await legacyPromise;
+    expect(returned).toBe("acct-B-fresh");
+    expect((await getStoredTokens(env.ENPHASE_KV))?.access_token).toBe("acct-B-fresh");
+    expect(await getConfiguredSystemId(env)).toBe("222222");
+  });
+
   it("supports MONTHLY_HIT_CAP=0, reactive 429 cooldown without burning ?force=true quota, and safe header logging", async () => {
     const env = makeEnv(kv, { MONTHLY_HIT_CAP: "0", RATE_LIMIT_COOLDOWN_SECONDS: "3600" });
     await saveStoredTokens(env.ENPHASE_KV, {
