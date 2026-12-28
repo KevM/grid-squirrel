@@ -495,28 +495,23 @@ connection selectors and dependent grants. Memberless systems retain their data
 under the existing 30-day orphan retention policy. A retired system cannot be
 reclaimed. Later disconnects do not expand the cohort.
 
-On the web, the setup dialog and a dismissible dashboard notice explain the
-new history boundary to the returning account that created the new system.
-The dashboard covers accounts with readings already present. Dismissal is local
-to this browser and system. The notice links to billing and TRMNL settings.
-A retired Tesla alias alone never identifies a returning account. If the lookup
-fails, check `site.returning-setup.failed`. The dashboard stays accessible.
-
 After renewed authorization and discovery, each new setup uses a `setup-<uuid>`
 internal ID for the system, rates and archive keys. Keep the Tesla alias on the
 membership for API calls. The new Home gets its own creator role and Utility
 Service. An existing explicit invitation remains independent of hardware identity.
-The database records discovery time in `Site.fresh_history_start`. This immutable
-instant is also the earliest permitted backfill boundary. Keep the original
-hardware installation date for equipment information.
 
-The first local day is partial. Only five-minute intervals starting at or after
-discovery count. Tesla can return the whole day, so the importer filters energy
-and state of charge before matching them. The archive rejects earlier samples
-and prior days, including forced replacements. Summaries, bills and cached day
-files use the new system ID and those same records. If the migration reports
-existing out-of-bounds history, stop and inspect the affected setup privately.
-It does not trim or delete data.
+Returning accounts use normal onboarding and the usual full-history eligibility
+and opt-in rules. Tesla can supply readings from before setup. No stored readings,
+bills, rate plans or settings move from the retired Home. The explicit creator
+membership on the new Home satisfies the membership guard.
+
+If a Tesla ID matches a retained retired system and the cutoff records do not
+attribute it to this account, keep the discovery-time limit even when both
+accounts are returning. The immutable `Site.fresh_history_start` still protects
+these and previously bounded systems. The importer filters samples before that
+instant and the archive rejects earlier writes. Only a returning creator with
+this limit gets the web setup notice. Check `site.returning-setup.failed` for
+lookup failures. No existing boundaries change on deploy.
 
 Run `bash scripts/test-dev-migrations.sh` for isolated cutover and rollback tests
 and `bash scripts/test-site-membership.sh` for login and equipment matching.

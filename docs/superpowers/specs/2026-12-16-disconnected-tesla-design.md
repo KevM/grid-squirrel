@@ -54,8 +54,9 @@ follow the normal reconnect rules.
 Returning legacy users start fresh after successful Tesla authorization and equipment
 discovery. Even the same Tesla identity, resource ID or Powerwall cannot restore the old
 Home, Admin role, settings or readings. Give the new setup separate records and archive
-keys. Start history at successful onboarding, including on the first partial day. Exclude
-earlier samples from Tesla backfills, historical imports, summaries, bills and caches.
+keys. Download available readings directly from Tesla under normal onboarding and
+full-history opt-in rules. If a retired system ID belongs to another account or its
+ownership record is missing, keep the discovery-time cutoff for that ID.
 Keep prior data isolated under existing retention and deletion rules. This decision does
 not authorize bulk deletion or bypass account identity checks.
 

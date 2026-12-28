@@ -70,7 +70,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     await local.database.query(`CREATE TABLE "Site" (
       id text PRIMARY KEY, user_id text REFERENCES "User"(id), json jsonb,
       last_live_refresh_at bigint, name text NOT NULL DEFAULT 'Home',
-      utility text, updated timestamptz, installed timestamptz NOT NULL DEFAULT now(), timezone text NOT NULL DEFAULT 'UTC'
+      history_backfill_from timestamptz, utility text, updated timestamptz, installed timestamptz NOT NULL DEFAULT now(), timezone text NOT NULL DEFAULT 'UTC'
     )`);
     await local.database.query(`CREATE TABLE "TrmnlInstallation" (
       id bigserial PRIMARY KEY, site_id text REFERENCES "Site"(id)
@@ -78,6 +78,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     // Minimal stand-ins: the merge only counts rows, and a bare delete of a site with summaries must fail.
     await local.database.query(`CREATE TABLE "EnergyDayArchive" (id bigserial PRIMARY KEY,
       site_id text NOT NULL REFERENCES "Site"(id) ON DELETE CASCADE,
+      day_end timestamptz, first_timestamp timestamptz, payload bytea,
       day_start timestamptz NOT NULL DEFAULT now(), sample_count integer NOT NULL DEFAULT 1, status text)`);
     // Real summaries cascade from their archive row, and a bare delete of a site that has them must fail.
     await local.database.query(`CREATE TABLE "EnergyDaySummary" (id bigserial PRIMARY KEY,
@@ -138,6 +139,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     await local.database.query(await readFile('db-migrations/20261226235509_legacy_onboarding_cutoff.sql', 'utf8'));
     await local.database.query(await readFile('db-migrations/20261227092156_legacy_fresh_setup.sql', 'utf8'));
     for (const file of [
+      '20261227093439_fresh_history_boundary.sql',
       '20261227173314_home_admin_recovery.sql',
       '20261227195306_home_admin_request.sql',
       '20261227210726_single_home_admin_claim.sql',
@@ -1419,7 +1421,9 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       tesla_hardware_id: 'new-hardware', json: {}, tesla_energy_site_id: 'new-tesla-id' });
   });
 
-  it.each([['u1', 's1'], ['u1', 'replacement'], ['u2', 's1']])('isolates fresh setup for %s with Tesla alias %s', async (userId, teslaId) => {
+  it.each([
+    ['u1', 's1', false], ['u1', 'replacement', false], ['u2', 's1', false], ['u2', 's1', true],
+  ] as const)('isolates fresh setup for %s with Tesla alias %s (second returning account: %s)', async (userId, teslaId, alsoReturning) => {
     const db = local.database;
     const joins = new SiteMembershipJoinRepo();
     await db.query(`DELETE FROM "SiteMember" WHERE site_id='s1';
@@ -1427,7 +1431,11 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       UPDATE "Site" SET tesla_hardware_id='unrelated' WHERE id='s2';
       INSERT INTO "LegacyCutoff" DEFAULT VALUES;
       INSERT INTO "LegacyCutoffAccount"(account_id,credential_generation,activated_at) VALUES ('u1',0,now()-interval '1 minute')`);
-    const decision = { userId, teslaId, info: { id: 'hardware-1' } as EnergySiteInfo,
+    await db.query(`INSERT INTO "LegacyCutoffSystem"(energy_system_id,account_id,utility_service_id)
+      SELECT id,'u1',utility_service_id FROM "Site" WHERE id='s1'`);
+    if (alsoReturning) await db.query(`INSERT INTO "LegacyCutoffAccount"(account_id,credential_generation,activated_at)
+      VALUES ('u2',0,now()-interval '1 minute')`);
+    const decision = { userId, teslaId, info: { id: 'hardware-1', installation_date: '2025-01-01' } as EnergySiteInfo,
       hardwareId: 'hardware-1', observedMembers: [], verifiedSiteId: null, fetchedAt: new Date() };
     if (userId === 'u1') expect(await joins.commitDecision(decision)).toEqual({ kind: 'blocked' });
     await db.query(`UPDATE "User" SET auth_status='active', tesla_credential_generation=1 WHERE id=$1`, [userId]);
@@ -1436,8 +1444,8 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     if (fresh.kind !== 'fresh') throw new Error('Expected fresh setup');
     expect(fresh.siteId).toMatch(/^setup-/);
     const notices = new SiteRepo();
-    expect(await notices.isReturningSetup(fresh.siteId, 'u1')).toBe(userId === 'u1');
-    expect(await notices.isReturningSetup(fresh.siteId, 'u2')).toBe(false);
+    expect(await notices.isReturningSetup(fresh.siteId, 'u1')).toBe(false);
+    expect(await notices.isReturningSetup(fresh.siteId, 'u2')).toBe(alsoReturning);
     expect(await notices.isReturningSetup('s1', 'u1')).toBe(false);
     expect(await joins.commitDecision(decision)).toEqual({ kind: 'mapped', siteId: fresh.siteId });
     const state = await db.query(`SELECT c.resource_id, h.role, h.basis, s.fresh_history_start IS NOT NULL AS bounded,
@@ -1449,7 +1457,18 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       JOIN "UtilityService" previous ON previous.id=old.utility_service_id
       WHERE old.id='s1' AND s.id=$1`, [fresh.siteId]);
     expect(state.rows).toEqual([{ resource_id: teslaId, role: 'admin', basis: 'explicit',
-      bounded: true, distinct_archive: true, distinct_home: true, separate: true, retained: { id: 'hardware-1' } }]);
+      bounded: userId !== 'u1', distinct_archive: true, distinct_home: true, separate: true, retained: { id: 'hardware-1' } }]);
+    const archive = db.query(`INSERT INTO "EnergyDayArchive" (site_id, day_start, day_end, first_timestamp)
+      VALUES ($1, '2025-02-01Z', '2025-02-02Z', '2025-02-01Z')`, [fresh.siteId]);
+    if (userId === 'u1') {
+      expect((await archive).rowCount).toBe(1);
+      expect((await db.query('SELECT history_backfill_from FROM "Site" WHERE id=$1', [fresh.siteId]))
+        .rows[0].history_backfill_from).toBeNull();
+      await expect(db.query(`INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id)
+        VALUES ('s1','u1','old-alias')`)).rejects.toMatchObject({ code: 'GS012' });
+    } else {
+      await expect(archive).rejects.toMatchObject({ code: 'GS014' });
+    }
   });
 
   it('rejoins a retained site row whose last member was removed, instead of colliding on its id', async () => {
