@@ -12,7 +12,10 @@ vi.mock('next/navigation', () => ({
     usePathname: () => '/history',
     useSearchParams: () => new URLSearchParams('tab=history'),
 }));
-vi.mock('./NILMChart', () => ({ default: () => null }));
+vi.mock('./NILMChart', () => ({
+    default: ({ data, emptyMessage }: { data: unknown[]; emptyMessage: string }) =>
+        <div>{data.length ? 'Chart with saved readings' : emptyMessage}</div>,
+}));
 
 beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -247,4 +250,24 @@ it('distinguishes an unfinished native segment from clearing an already empty op
     fireEvent.input(picker);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(picker.checkValidity()).toBe(true);
+});
+
+it('shows saved readings, missing days and failed reads separately while disconnected', async () => {
+    const fetchDays = vi.fn(async (url: string) => {
+        if (url.includes('from=2026-12-29')) return new Response(null, { status: 403 });
+        if (url.includes('from=2026-12-30')) return Response.json({ days: [{
+            day: '2026-12-30', dayStart: '2026-12-30T06:00:00Z', status: 'complete', loadWh: [42],
+        }] });
+        return Response.json({ days: [{ day: '2026-12-31', status: 'open' }] });
+    });
+    vi.stubGlobal('fetch', fetchDays);
+    render(<LoadAnalysisClientPage siteId="home" siteName="Home" siteTimezone="America/Chicago"
+        earliestDate="2025-01-01" displayMode="SITE" installed="2025-01-01" historyAccess={null} savedOnly />);
+    expect(await screen.findByText('No readings were saved for this day.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(await screen.findByText('Chart with saved readings')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(await screen.findByText('Couldn’t load saved readings. Try again.')).toBeTruthy();
+    expect(screen.queryByText('Chart with saved readings')).toBeNull();
+    expect(fetchDays.mock.calls.every(([url]) => url.startsWith('/api/site/home/days?'))).toBe(true);
 });

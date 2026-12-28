@@ -211,7 +211,11 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 return null;
             }
         })(),
-        getSiteConnectionTokens(id),
+        getSiteConnectionTokens(id).catch(() => {
+            // Access and stored readings have already been checked independently.
+            logEvent('warn', 'site.connection.lookup.failed', { siteId: id });
+            return undefined;
+        }),
         settingsSection === 'people' ? new UserRepo().getSiteMemberEmails(id) : [],
         settingsSection === 'billing' ? loadSettingsTariffTimeline(id) : null,
         loadHomeAdminRequest(id),
@@ -241,7 +245,8 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         refDate
     } = result;
 
-    const reconnectRequired = !connection || requiresTeslaReconnect(connection);
+    const savedOnly = !connection?.refresh_token || connection.is_active === false
+        || connection.is_active === null || requiresTeslaReconnect(connection);
     const installedDate = historyEarliestDate(site.installed, site.timezone, site.fresh_history_start);
 
     let tabContent: ReactNode;
@@ -254,7 +259,8 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 siteTimezone={site.timezone}
                 earliestDate={installedDate}
                 displayMode={site.timezone_display_mode || 'SITE'}
-                historyAccess={historyAccess}
+                savedOnly={savedOnly}
+                historyAccess={savedOnly ? null : historyAccess}
                 installed={installedDate}
             />
         );
@@ -434,10 +440,13 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 description="Estimated bill, energy history, Smart Shift, and settings."
                 className="mb-4"
             />
-            {reconnectRequired ? <Alert className="mb-4">
+            {connection === undefined ? <Alert className="mb-4">
+                <AlertTitle>We couldn’t check the Tesla connection.</AlertTitle>
+                <AlertDescription>You can still browse saved readings. Refresh the page to try again.</AlertDescription>
+            </Alert> : savedOnly ? <Alert className="mb-4">
                 <AlertTitle>Reconnect Tesla to update your data.</AlertTitle>
                 <AlertDescription>Stored history is still available. Check each reading’s timestamp.</AlertDescription>
-                <Link tabIndex={0} href={`/login?callback=${encodeURIComponent(`/site/${id}`)}`} prefetch={false}>Reconnect Tesla</Link>
+                <Link tabIndex={0} href={`/login?callback=${encodeURIComponent(callbackPath)}`} prefetch={false}>Reconnect Tesla</Link>
             </Alert> : activeTab !== 'settings' && (
                 <DataSyncer siteId={id} siteTimezone={site.timezone} start={start} end={end} viewDate={refDate} historyRevision={historyRevision} refreshPage={activeTab === 'bill'} />
             )}
@@ -446,8 +455,8 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             {homeAdminRequest && (
                 <HomeAdminRequestCard key={homeAdminRequest.key} siteId={id} name={site.name} settings={activeTab === 'settings'} request={homeAdminRequest} />
             )}
-            <SolarOnboardingBanner siteId={id} />
-            <FullHistoryCard siteId={id} access={historyAccess} installed={installedDate} />
+            {!savedOnly && <SolarOnboardingBanner siteId={id} />}
+            {!savedOnly && <FullHistoryCard siteId={id} access={historyAccess} installed={installedDate} />}
 
             <SiteTabs activeTab={activeTab}>
                 {tabContent}

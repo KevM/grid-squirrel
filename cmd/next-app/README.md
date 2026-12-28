@@ -338,6 +338,17 @@ web and background workers. The older owner-only importer cannot preserve sharin
 | `compat` | Existing mappings plus explicit Home members, including those without Tesla |
 | `home` | Explicit members plus mapped conditional members with current verification |
 
+**Saved history while disconnected**
+
+With a Home reader enabled, a signed-in member who still has read access can
+browse downloaded days on the web History tab. The selected system connection
+determines whether to sync. Another member’s healthy connection can still supply
+updates. Without a usable connection, the chart reads stored days, skips live
+polling and hides import prompts. If the credential lookup itself fails, check
+`site.connection.lookup.failed`. A failed day read is distinct from an empty day.
+No stored reading grants access. The day endpoint checks membership before
+returning data or honoring a cache validator.
+
 Both new readers honor account status, suspension, removal and archive pauses. They
 preserve explicit membership during account deletion and orphan cleanup. Even a
 suspended explicit member counts for retention. The legacy duplicate merge tool

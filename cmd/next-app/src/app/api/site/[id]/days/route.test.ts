@@ -101,6 +101,22 @@ describe('site day records', () => {
         expect(readDaysMock).not.toHaveBeenCalled();
     });
 
+    it('reads archived days and gaps without a Tesla client, even on revalidation after losing access', async () => {
+        const start = midnight('2026-10-20');
+        store([dayRow(start, [sample(start, 100)])]);
+        const query = 'from=2026-10-20&to=2026-10-21';
+        const response = await get(query);
+        expect(verifyAccessMock).toHaveBeenCalledWith('site-1', 'read');
+        expect((await response.json()).days).toMatchObject([
+            { day: '2026-10-20', totals: { solarWh: 100 } }, { day: '2026-10-21', status: 'missing' },
+        ]);
+        verifyAccessMock.mockResolvedValueOnce(false);
+        expect((await get(query, { 'If-None-Match': response.headers.get('etag')! })).status).toBe(401);
+        expect(readDaysMock).toHaveBeenCalledTimes(1);
+        expect(clientMock).not.toHaveBeenCalled();
+        expect(ensureMock).not.toHaveBeenCalled();
+    });
+
     it('requires access to the site', async () => {
         verifyAccessMock.mockResolvedValueOnce(false);
         const res = await get('from=2026-10-20');
