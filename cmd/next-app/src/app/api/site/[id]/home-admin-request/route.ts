@@ -17,9 +17,10 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
         const body: unknown = await req.json().catch(() => null);
         if (!body || typeof body !== 'object' || !('action' in body) || !('key' in body)
             || typeof body.key !== 'string' || !/^[a-f0-9]{64}$/.test(body.key)
-            || (body.action !== 'withdraw' && (body.action !== 'accept'
+            || (body.action !== 'withdraw' && ((body.action !== 'accept' && body.action !== 'claim')
                 || !('authorized' in body) || body.authorized !== true
                 || !('accepted' in body) || body.accepted !== true))) return reply(400);
+        if (body.action === 'claim' && process.env.HOME_ADMIN_CLAIMS !== 'on') return reply(404);
         try {
             const changed = await changeHomeAdminRequest(id, session, body.key, body.action);
             logEvent('info', 'home.admin.request', { action: body.action, outcome: changed ? 'saved' : 'conflict' });

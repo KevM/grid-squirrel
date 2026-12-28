@@ -423,9 +423,11 @@ restoration keeps its pinned connection independently of new command authorizati
 The [optional web flow](cmd/next-app/README.md#web-requests) requires a confirmed
 sign-in email. A same-origin POST to `/api/site/[id]/home-admin-request` requires
 a current session and read access. The database checks the session version,
-membership, review state and form key for that account and Home. The browser
-can submit or withdraw consent only. Independent verification and an owner
-decision are required to change a role. Equipment permissions stay separate.
+membership, review state and form key for that account and Home. Ordinary requests
+only record or withdraw consent. A [one-time offer](cmd/next-app/README.md#one-time-single-member-claims)
+allows explicit acceptance after independent owner approval. The server checks
+the claims switch and binds the offer to the reviewed account, session version,
+Home and roster. A changed or expired offer cannot grant access. Equipment permissions stay separate.
 
 #### Sign-in screen for failed session or Tesla checks
 
