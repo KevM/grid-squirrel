@@ -1,6 +1,0 @@
-# Local development secrets for `wrangler dev` (copy to .dev.vars — never commit .dev.vars).
-ENPHASE_API_KEY=your-enphase-api-key
-ENPHASE_CLIENT_ID=your-enphase-client-id
-ENPHASE_CLIENT_SECRET=your-enphase-client-secret
-ENPHASE_REDIRECT_URI=http://127.0.0.1:8787/oauth/callback
-PROXY_AUTH_TOKEN=replace-with-a-long-random-hex-token
