@@ -23,14 +23,16 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 || !('authorized' in body) || body.authorized !== true
                 || !('accepted' in body) || body.accepted !== true))) return reply(400);
         if (!homeAdminRequestsEnabled(body.action)) return reply(404);
-        const [accountLimit, ipLimit] = await Promise.all([
-            checkAuthRateLimit('home_admin_request_per_account', session.id),
-            checkAuthRateLimit('home_admin_request_per_ip', requestIp(req)),
-        ]);
-        const blocked = !accountLimit.allowed ? accountLimit : !ipLimit.allowed ? ipLimit : null;
-        if (blocked) {
-            return reply(blocked.reason === 'unavailable' ? 503 : 429, {
-                'Retry-After': String(blocked.retryAfterSeconds),
+        const accountLimit = await checkAuthRateLimit('home_admin_request_per_account', session.id);
+        if (!accountLimit.allowed) {
+            return reply(accountLimit.reason === 'unavailable' ? 503 : 429, {
+                'Retry-After': String(accountLimit.retryAfterSeconds),
+            });
+        }
+        const ipLimit = await checkAuthRateLimit('home_admin_request_per_ip', requestIp(req));
+        if (!ipLimit.allowed) {
+            return reply(ipLimit.reason === 'unavailable' ? 503 : 429, {
+                'Retry-After': String(ipLimit.retryAfterSeconds),
             });
         }
         try {

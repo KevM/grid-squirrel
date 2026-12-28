@@ -239,11 +239,17 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       INSERT INTO "HomeMembership" (home_id, account_id, role, basis, confirmed_by_account_id)
         SELECT home_id,'invited','member','explicit','provider' FROM "HomeMembership" WHERE account_id='provider'`);
     const repo = new AccountDeletionRepo();
-    vi.stubEnv('HOME_MEMBERSHIP_READS', 'home');
+    vi.stubEnv('HOME_MEMBERSHIP_READS', '');
     try {
+      // Even with HOME_MEMBERSHIP_READS unset, deletion preview and internal checks include explicit members.
+      expect(await repo.getSitesForDeletion('provider', 'customer')).toMatchObject([{ shared: true, hasOtherUsableMember: false }]);
+      expect(await repo.getSitesForDeletion('invited', 'internal')).toMatchObject([{ id: 'shared', shared: true }]);
+      vi.stubEnv('HOME_MEMBERSHIP_READS', 'home');
       expect(await repo.getSitesForDeletion('provider', 'customer')).toMatchObject([{ shared: true, hasOtherUsableMember: false }]);
       expect(await repo.deleteAccount('provider')).toEqual({ deletedSiteIds: [], survivingSiteIds: ['shared'] });
       expect(await countFor('EnergyDayArchive', 'site_id', 'shared')).toBe(1);
+      vi.stubEnv('HOME_MEMBERSHIP_READS', '');
+      expect(await repo.getSitesForDeletion('invited', 'internal')).toMatchObject([{ id: 'shared', shared: false }]);
       vi.stubEnv('HOME_MEMBERSHIP_READS', 'compat');
       expect(await repo.getSitesForDeletion('invited', 'customer')).toMatchObject([{ id: 'shared', shared: false }]);
       expect(await repo.deleteAccount('invited')).toEqual({ deletedSiteIds: ['shared'], survivingSiteIds: [] });

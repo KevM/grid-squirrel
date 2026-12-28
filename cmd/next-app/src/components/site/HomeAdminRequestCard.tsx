@@ -18,8 +18,17 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
     const claim = request.status === 'claimable';
     const [open, setOpen] = useState(claim);
     const [hidden, setHidden] = useState(false);
-    const persistent = request.status === 'approved' || request.status === 'declined';
-    const dismissal = 'home-admin-' + request.status + '-' + request.key;
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const [saved, setSaved] = useState<'accept' | 'withdraw' | 'claim'>();
+    const approved = request.status === 'approved' || saved === 'claim';
+    const declined = request.status === 'declined';
+    const persistent = approved || declined;
+    const dismissal = approved
+        ? 'home-admin-approved-' + request.dismissKey
+        : declined
+            ? 'home-admin-declined-' + request.dismissKey
+            : 'home-admin-' + request.status + '-' + request.key;
     const dismissed = useSyncExternalStore(subscribe, () => {
         try { return (persistent ? localStorage : sessionStorage).getItem(dismissal) === '1'; } catch { return false; }
     }, neverHidden);
@@ -27,21 +36,18 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
         setHidden(true);
         try { (persistent ? localStorage : sessionStorage).setItem(dismissal, '1'); } catch { /* In-memory dismissal still works. */ }
     }
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState('');
-    const [saved, setSaved] = useState<'accept' | 'withdraw' | 'claim'>();
     const pending = request.status === 'pending' || saved === 'accept';
     const held = request.status === 'held';
     const stale = request.status === 'stale';
     if (!settings && (hidden || dismissed)) return null;
-    if (request.status === 'declined') return (
+    if (declined) return (
         <SectionCard className="mb-4" title="Home admin request declined"
             description={`We couldn’t approve your request for ${name}. Your existing access hasn’t changed.`}>
             <Link tabIndex={0} href="/support" className="text-sm underline">Contact support about this decision</Link>
             {!settings && <Button className="ml-2" variant="outline" size="sm" onClick={dismiss}>Dismiss</Button>}
         </SectionCard>
     );
-    if (request.status === 'approved' || saved === 'claim') return (
+    if (approved) return (
         <SectionCard className="mb-4" title="Home admin" description={`You’re an admin for ${name}. You keep access to this home’s history if you disconnect Tesla.`}>
             {!settings && <Button variant="outline" size="sm" onClick={dismiss}>Dismiss</Button>}
         </SectionCard>
