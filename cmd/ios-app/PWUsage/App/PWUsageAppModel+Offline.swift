@@ -61,6 +61,9 @@ extension PWUsageAppModel {
 
     func enterOfflineMode() {
         sessionVerified = false
+        for index in sites.indices where sites[index].homeAdminNoticeKey != nil {
+            sites[index].homeAdminNoticeKey = nil
+        }
         siteHistory?.stop()
         solarProgress.stop()
         coordinator?.launchSiteCheckFailed()

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { changeHomeAdminRequest, readHomeAdminRequest } from './home-admin-request';
+import { assignedHomeNotices, changeHomeAdminRequest, readHomeAdminRequest } from './home-admin-request';
 
 const query = vi.hoisted(() => vi.fn());
 vi.mock('./db', () => ({ pool: { query } }));
@@ -71,4 +71,18 @@ it('returns a read-only assignment notice with both recovery switches off', asyn
     expect(await readHomeAdminRequest('home', session)).toMatchObject({ status: 'assigned' });
     expect(await changeHomeAdminRequest('home', session, 'assigned', 'claim')).toBe(false);
     expect(query).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('legacy_admin_notice'), ['home', 'member', 3, 'notice']);
+});
+
+it('batches assignment notices without enabling claims and scopes dismissal to account and site', async () => {
+    vi.stubEnv('HOME_ADMIN_CLAIMS', 'off');
+    query.mockResolvedValue({ rows: [{ site_id: 'one' }, { site_id: 'two' }] });
+    const keys = await assignedHomeNotices(['one', 'two'], session);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('public.legacy_admin_notice'), [['one', 'two'], 'member', 3]);
+    expect(keys.get('one')).toMatch(/^[a-f0-9]{32}$/);
+    expect(keys.get('one')).not.toBe(keys.get('two'));
+    const other = await assignedHomeNotices(['one', 'two'], { ...session, id: 'other' });
+    expect(keys.get('one')).not.toBe(other.get('one'));
+    vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'false');
+    expect(await assignedHomeNotices(['one'], session)).toEqual(new Map());
+    expect(query).toHaveBeenCalledTimes(2);
 });

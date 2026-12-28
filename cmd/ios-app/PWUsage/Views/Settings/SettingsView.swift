@@ -163,6 +163,9 @@ struct SettingsView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(site.name).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                    if site.homeAdminNoticeKey != nil {
+                        Text("You’re the home admin").font(.subheadline)
+                    }
                     Text(site.utility).font(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)

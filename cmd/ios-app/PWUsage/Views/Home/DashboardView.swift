@@ -32,6 +32,9 @@ struct DashboardView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 staleNotice
+                if let key = site.homeAdminNoticeKey {
+                    HomeAdminNotice(siteName: site.name, key: key).id(key)
+                }
                 if layout == .wide {
                     Grid(alignment: .topLeading, horizontalSpacing: 22) {
                         GridRow {

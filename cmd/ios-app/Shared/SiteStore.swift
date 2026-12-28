@@ -113,7 +113,11 @@ final class SiteStore {
     }
 
     func storeSites(_ sites: [MobileSite]) {
-        snapshot.sites = sites
+        snapshot.sites = sites.map { site in
+            var cached = site
+            cached.homeAdminNoticeKey = nil
+            return cached
+        }
         let authorizedIDs = Set(sites.map(\.id))
         snapshot.entries = snapshot.entries.filter { authorizedIDs.contains($0.key) }
         snapshot.serverBillSiteIDs?.formIntersection(authorizedIDs)

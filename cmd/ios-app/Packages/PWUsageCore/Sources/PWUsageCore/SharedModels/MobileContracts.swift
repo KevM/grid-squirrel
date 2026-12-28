@@ -1,6 +1,10 @@
 import Foundation
 
 public struct MobileSite: Codable, Equatable, Identifiable, Sendable {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, utility, billingDay, billingDayConfirmed, homeAdminNoticeKey
+    }
+
     public let id: String
     public let name: String
     public let utility: String
@@ -9,6 +13,8 @@ public struct MobileSite: Codable, Equatable, Identifiable, Sendable {
     /// False while the day is still the server default and nobody has chosen it. A server that
     /// predates the field decodes as confirmed, so the app never asks for something it cannot save.
     public let billingDayConfirmed: Bool
+    /// Presentation only. Never use this value to authorize access or commands.
+    public var homeAdminNoticeKey: String?
 
     public init(id: String, name: String, utility: String, billingDay: Int = 1, billingDayConfirmed: Bool = true) {
         self.id = id
@@ -23,13 +29,26 @@ public struct MobileSite: Codable, Equatable, Identifiable, Sendable {
         id = try container.decode(String.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
         utility = try container.decode(String.self, forKey: .utility)
+        homeAdminNoticeKey = try container.decodeIfPresent(String.self, forKey: .homeAdminNoticeKey)
         billingDay = try container.decodeIfPresent(Int.self, forKey: .billingDay) ?? 1
         billingDayConfirmed = try container.decodeIfPresent(Bool.self, forKey: .billingDayConfirmed) ?? true
     }
 
+    /// Offline site snapshots must not restore a previous account's assignment.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(utility, forKey: .utility)
+        try container.encode(billingDay, forKey: .billingDay)
+        try container.encode(billingDayConfirmed, forKey: .billingDayConfirmed)
+    }
+
     /// The same site once a person has chosen `day`.
     public func settingBillingDay(_ day: Int) -> MobileSite {
-        MobileSite(id: id, name: name, utility: utility, billingDay: day, billingDayConfirmed: true)
+        var updated = MobileSite(id: id, name: name, utility: utility, billingDay: day)
+        updated.homeAdminNoticeKey = homeAdminNoticeKey
+        return updated
     }
 }
 

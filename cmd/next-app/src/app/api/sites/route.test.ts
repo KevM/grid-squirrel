@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => {
     const cookies = vi.fn();
     const verifyTrmnlToken = vi.fn();
     return {
+        notices: vi.fn(),
         getSite,
         getAuthorizedSites,
         getInstallationByUuid,
@@ -15,6 +16,8 @@ const mocks = vi.hoisted(() => {
     };
 });
 
+vi.mock('@/lib/auth-jwt', () => ({ verifySiteToken: () => ({ sub: 'viewer', sv: 3 }) }));
+vi.mock('@/lib/home-admin-request', () => ({ assignedHomeNotices: mocks.notices }));
 vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('next/headers', () => ({
     cookies: mocks.cookies
@@ -47,12 +50,35 @@ import { GET } from './route';
 describe('/api/sites', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.notices.mockResolvedValue(new Map());
         mocks.cookies.mockResolvedValue({
             get: vi.fn().mockReturnValue({ value: 'site-token' })
         });
         mocks.getAuthorizedSites.mockResolvedValue([
             { id: 'site-1', name: 'Home', utility: 'Portland General Electric', billing_start_day: 1, billing_start_day_confirmed_at: null }
         ]);
+    });
+
+    it('limits assignment notices to the verified viewer and returned sites', async () => {
+        mocks.notices.mockResolvedValue(new Map([['site-1', 'opaque'], ['other', 'hidden']]));
+        const response = await GET(new Request('http://localhost/api/sites'));
+        expect(mocks.notices).toHaveBeenCalledWith(['site-1'], { id: 'viewer', sessionVersion: 3 });
+        expect(response.headers.get('cache-control')).toContain('no-store');
+        expect(await response.json()).toMatchObject([{ homeAdminNoticeKey: 'opaque' }]);
+    });
+
+    it('omits personal notices on display requests even with a cookie', async () => {
+        const response = await GET(new Request('http://localhost/api/sites?uuid=display', {
+            headers: { Authorization: 'Bearer device' },
+        }));
+        expect(mocks.notices).not.toHaveBeenCalled();
+        expect((await response.json())[0]).not.toHaveProperty('homeAdminNoticeKey');
+    });
+
+    it('keeps the site list available on notice lookup failure', async () => {
+        mocks.notices.mockRejectedValueOnce(new Error('lookup failed'));
+        const response = await GET(new Request('http://localhost/api/sites'));
+        expect(await response.json()).toMatchObject([{ id: 'site-1' }]);
     });
 
     it('returns utility from the normalized Site column without requesting site json', async () => {

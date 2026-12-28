@@ -1,3 +1,6 @@
+import { verifySiteToken } from '@/lib/auth-jwt';
+import { assignedHomeNotices } from '@/lib/home-admin-request';
+import { logEvent } from '@/lib/observability';
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { NextResponse } from 'next/server';
 import { SiteRepo } from '@/lib/site-repo';
@@ -64,16 +67,32 @@ export async function GET(request: Request) {
             sites = await service.getAuthorizedSites();
         }
 
-        // Map to simple structure
+        // SiteService has already checked revocation and selected the authorized rows.
+        // A display credential must never receive the installer's personal notice.
+        let notices = new Map<string, string>();
+        if (siteAuthToken && sites.length && !token && !uuid) {
+            try {
+                const viewer = verifySiteToken(siteAuthToken);
+                if (viewer?.sub) {
+                    notices = await assignedHomeNotices(sites.map(site => site.id), {
+                        id: viewer.sub, sessionVersion: viewer.sv ?? 0,
+                    });
+                }
+            } catch {
+                logEvent('warn', 'home.admin.notice.failed', { action: 'sites' });
+            }
+        }
+
         const result = sites.map(s => ({
             id: s.id,
+            homeAdminNoticeKey: notices.get(s.id),
             name: s.name,
             utility: s.utility ?? 'Unknown Utility',
             billingDay: s.billing_start_day || 1,
             billingDayConfirmed: s.billing_start_day_confirmed_at != null
         }));
 
-        return NextResponse.json(result);
+        return NextResponse.json(result, { headers: { 'Cache-Control': 'private, no-store' } });
         } catch (error) {
             if (error instanceof Error && error.message.startsWith('Unauthorized:')) {
                 return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
