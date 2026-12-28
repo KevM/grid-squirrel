@@ -145,7 +145,7 @@ describe('SiteRepo site payload selection', () => {
         await repo.getSitesForUser('user-1');
 
         expect(queryMock).toHaveBeenCalledWith(
-            expect.stringContaining('SELECT id, user_id, name, utility, updated, installed, timezone, billing_start_day'),
+            expect.stringContaining('SELECT id, user_id, name, utility, updated, installed, fresh_history_start, timezone, billing_start_day'),
             ['user-1']
         );
         expect(queryMock).not.toHaveBeenCalledWith(

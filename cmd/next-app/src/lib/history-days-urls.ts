@@ -4,9 +4,16 @@ import { formatSiteDate } from './date-utils';
 /** Before any Powerwall history. */
 export const HISTORY_EARLIEST_DATE = '2015-01-01';
 
-/** The first date History offers: the site-local install day, or the earliest Powerwall date without one. */
-export function historyEarliestDate(installed: Date | null | undefined, timeZone: string): string {
-    return installed ? formatSiteDate(installed, timeZone) : HISTORY_EARLIEST_DATE;
+/** The first date History offers: the site-local install day (clamped to fresh_history_start when newer), or the earliest Powerwall date without one. */
+export function historyEarliestDate(
+    installed: Date | null | undefined,
+    timeZone: string,
+    freshHistoryStart?: Date | null,
+): string {
+    const floor = freshHistoryStart && (!installed || freshHistoryStart > installed)
+        ? freshHistoryStart
+        : installed;
+    return floor ? formatSiteDate(floor, timeZone) : HISTORY_EARLIEST_DATE;
 }
 
 export type HistoryDisplayMode = 'SITE' | 'BROWSER';

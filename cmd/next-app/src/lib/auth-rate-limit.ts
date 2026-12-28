@@ -13,6 +13,8 @@ const AUTH_LIMITS = {
     passkey_verify_per_ip: { max: 30 },
     passkey_registration_per_account: { max: 40 },
     mobile_connect_ticket_per_account: { max: 20 },
+    home_admin_request_per_account: { max: 20 },
+    home_admin_request_per_ip: { max: 60 },
 } as const;
 
 export type AuthLimit = keyof typeof AUTH_LIMITS;

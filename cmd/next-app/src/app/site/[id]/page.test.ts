@@ -6,6 +6,9 @@ const {
     memberEmailsMock,
     timelineMock,
     currentUserMock,
+    currentSessionMock,
+    readHomeAdminRequestMock,
+    homeAdminEnabledMock,
     connectionMock,
     warmWasmMock,
     loadBillOutlookMock,
@@ -25,6 +28,9 @@ const {
     memberEmailsMock: vi.fn(),
     timelineMock: vi.fn(),
     currentUserMock: vi.fn(),
+    currentSessionMock: vi.fn(),
+    readHomeAdminRequestMock: vi.fn(),
+    homeAdminEnabledMock: vi.fn(),
     connectionMock: vi.fn(),
     warmWasmMock: vi.fn(),
     loadBillOutlookMock: vi.fn(),
@@ -57,7 +63,11 @@ vi.mock('@/lib/site-repo', () => ({ SiteRepo: class {} }));
 vi.mock('@/lib/site-service', () => ({ SiteService: class { loadSitePageData = loadMock; } }));
 vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getSiteMemberEmails = memberEmailsMock; } }));
 vi.mock('@/lib/tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = timelineMock; } }));
-vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: currentUserMock, verifySiteAccess: verifySiteAccessMock }));
+vi.mock('@/lib/auth-checks', () => ({ getCurrentSession: currentSessionMock, getCurrentUser: currentUserMock, verifySiteAccess: verifySiteAccessMock }));
+vi.mock('@/lib/home-admin-request', () => ({
+    homeAdminRequestsEnabled: homeAdminEnabledMock,
+    readHomeAdminRequest: readHomeAdminRequestMock,
+}));
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: reauthMock }));
 vi.mock('@/lib/tesla-client-factory', () => ({ getSiteConnectionTokens: connectionMock }));
 vi.mock('@/lib/tesla-refresh-outcome', () => ({ requiresTeslaReconnect: () => false }));
@@ -85,6 +95,7 @@ vi.mock('@/components/site/SiteTabPanels', () => ({
 }));
 vi.mock('@/components/site/SiteTabs', () => ({ SiteTabs: function SiteTabs() { return null; } }));
 vi.mock('@/components/site/SolarOnboardingBanner', () => ({ SolarOnboardingBanner: function SolarOnboardingBanner() { return null; } }));
+vi.mock('@/components/site/HomeAdminRequestCard', () => ({ HomeAdminRequestCard: function HomeAdminRequestCard() { return null; } }));
 vi.mock('@/components/site/EstimatedBillView', () => ({ EstimatedBillView: function EstimatedBillView() { return null; } }));
 vi.mock('@/components/BillSummary', () => ({ BillSummary: () => null }));
 vi.mock('@/components/BillDateNav', () => ({ BillDateNav: () => null }));
@@ -166,6 +177,9 @@ describe('site page tabs', () => {
         vi.clearAllMocks();
         for (const name of Object.keys(jobCookies)) delete jobCookies[name];
         reauthMock.mockResolvedValue(null);
+        homeAdminEnabledMock.mockReturnValue(false);
+        currentSessionMock.mockResolvedValue(null);
+        readHomeAdminRequestMock.mockResolvedValue(null);
         connectionMock.mockResolvedValue({ refresh_token: 'r' });
         memberEmailsMock.mockResolvedValue(['a@example.com']);
         currentUserMock.mockResolvedValue({ id: 'u1' });
@@ -401,6 +415,38 @@ describe('site page tabs', () => {
     it('smart-shift passes no pick when the browser has no cookie', async () => {
         await render('smart-shift');
         expect(evaluateSmartShiftMock).toHaveBeenCalledWith('s1', expect.objectContaining({ jobPick: null }));
+    });
+
+    it('clamps history earliestDate to fresh_history_start when newer than installed', async () => {
+        loadMock.mockResolvedValue({
+            ...readyResult('history'),
+            site: {
+                ...readyResult('history').site,
+                fresh_history_start: new Date('2026-03-10T12:00:00Z'),
+            },
+        });
+        const tree = await SitePage({
+            params: Promise.resolve({ id: 's1' }),
+            searchParams: Promise.resolve({ view: 'history' }),
+        });
+        const tabs = findTabs(tree as ReactNode);
+        const panel = tabs?.props.children as ReactElement | undefined;
+        expect(panel?.props).toMatchObject({ earliestDate: '2026-03-10', installed: '2026-03-10' });
+    });
+
+    it('loads HomeAdminRequestCard in parallel with page data when enabled', async () => {
+        homeAdminEnabledMock.mockReturnValue(true);
+        currentSessionMock.mockResolvedValue({ id: 'u1', sessionVersion: 2 });
+        const request = { status: 'claimable', key: 'k'.repeat(64), withdrawKey: '' };
+        readHomeAdminRequestMock.mockResolvedValue(request);
+        loadMock.mockResolvedValue(readyResult('bill'));
+        const tree = await SitePage({
+            params: Promise.resolve({ id: 's1' }),
+            searchParams: Promise.resolve({}),
+        });
+        const card = findByName(tree as ReactNode, 'HomeAdminRequestCard');
+        expect(readHomeAdminRequestMock).toHaveBeenCalledWith('s1', { id: 'u1', sessionVersion: 2 });
+        expect(card?.props).toMatchObject({ siteId: 's1', name: 'Home', settings: false, request });
     });
 });
 
