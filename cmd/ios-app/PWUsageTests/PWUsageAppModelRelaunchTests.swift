@@ -306,7 +306,11 @@ extension PWUsageAppModelTests {
         try await staysTrue { model.isSigningIn }
 
         if teslaConfirms {
+            // The initial power request already failed before Today was held. A saved
+            // Today response alone cannot confirm that the live feed has resumed.
+            #expect(replacement.livePowerNeedsConnection)
             api.powerError = nil
+            await replacement.refreshPower(force: true)
         } else {
             api.liveError = PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED")
         }
@@ -315,7 +319,7 @@ extension PWUsageAppModelTests {
         // A rejected reading brings the button back; a good one lands on the dashboard.
         #expect(replacement.requiresTeslaReconnect == !teslaConfirms)
         #expect(!model.isSigningIn)
-        // One poll confirms the reconnect; recovery joins it instead of sending a second.
+        // Recovery joins the pending Today request without importing history again.
         #expect(api.todaySiteIDs.count == todayRequests + 1)
     }
 }

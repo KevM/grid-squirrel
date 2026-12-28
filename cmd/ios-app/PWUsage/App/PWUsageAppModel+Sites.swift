@@ -194,9 +194,16 @@ extension PWUsageAppModel {
                 try await verifyCommandAccess(for: siteID)
             }
         }
-        nextCoordinator.onTeslaReconnectRequired = { [weak self] in
+        nextCoordinator.onTeslaReconnectRequired = { [weak self, weak nextCoordinator] in
             guard let self, accountsAPI != nil, authStatus?.accountsSignIn != false else { return }
-            Task { @MainActor in await self.refreshGate() }
+            Task { @MainActor in
+                guard let nextCoordinator, self.coordinator === nextCoordinator else { return }
+                await self.refreshGate()
+                // A ready account can have a different Home left after losing this one.
+                guard self.coordinator === nextCoordinator, self.canBrowseSavedHome,
+                      self.sessionVerified, nextCoordinator.requiresTeslaReconnect else { return }
+                _ = await self.verifyRefreshAccess()
+            }
         }
         coordinator = nextCoordinator
         coordinatorAuthSubscription = nextCoordinator.$requiresSignIn

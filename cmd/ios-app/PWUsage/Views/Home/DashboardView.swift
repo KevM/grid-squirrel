@@ -48,7 +48,8 @@ struct DashboardView: View {
                         }
                     }
                     .environment(\.dashboardCardsFillHeight, true)
-                    if summaryPhase(at: .now) == .loaded, todaySummary?.energyDataThrough != nil {
+                    if showsConnectionCard || summaryPhase(at: .now) == .loaded,
+                       todaySummary?.energyDataThrough != nil {
                         homeChart(expanded: true)
                     }
                     if let week { weekSolarSection(week) }
@@ -143,7 +144,7 @@ struct DashboardView: View {
     @ViewBuilder private var staleNotice: some View {
         // Reads `clock` only to redraw each minute: it pauses in the background, so
         // after a raise it lags, and fresh readings would look like future ones.
-        if coordinator.refreshSettled, let message = refreshNoticeMessage {
+        if coordinator.refreshSettled, !showsConnectionCard, let message = refreshNoticeMessage {
             AvailabilityBanner(message: message, symbol: "clock.badge.exclamationmark")
         }
     }
@@ -170,9 +171,9 @@ struct DashboardView: View {
         if let power {
             dates.append(power.sources.liveStatusAt)
             dates.append(power.sources.stateOfChargeAt)
+        } else if coordinator.livePowerIsUnavailable {
+            dates.append(nil)
         }
-        // A failed request with nothing cached shows as unavailable, so it counts as stale too.
-        if power == nil, coordinator.livePowerIsUnavailable { dates.append(nil) }
         if today == nil, coordinator.today.isUnavailable { dates.append(nil) }
         if bill == nil, coordinator.bill.isUnavailable { dates.append(nil) }
         return dates
@@ -202,14 +203,26 @@ struct DashboardView: View {
         historyOutcomeMessage ?? "Today’s totals will appear after the first energy sample is recorded."
     }
 
-    private var todaySection: some View {
+    var showsConnectionCard: Bool { coordinator.sessionVerified && coordinator.livePowerNeedsConnection }
+
+    @ViewBuilder private var todaySection: some View {
+        if showsConnectionCard {
+            if let today, let through = todaySummary?.energyDataThrough {
+                energySection(title: DashboardPresentation.savedEnergyHeading(
+                    day: today.localDate, through: through, now: max(clock, .now), timeZone: today.timeZone
+                ))
+            }
+        } else {
+            energySection(title: coordinator.today.isRestored || !coordinator.sessionVerified
+                ? "Energy · \(today?.localDate ?? "Last visit")" : "Today so far")
+        }
+    }
+
+    private func energySection(title: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeading(
-                coordinator.today.isRestored || !coordinator.sessionVerified
-                    ? "Energy · \(today?.localDate ?? "Last visit")" : "Today so far"
-            )
+            sectionHeading(title)
             Group {
-                if summaryPhase(at: .now) == .loaded, today != nil {
+                if showsConnectionCard || summaryPhase(at: .now) == .loaded, today != nil {
                     todayContent
                 } else {
                     HomeWaitingCard(card: .today, phase: summaryPhase(at:)) { todayPlaceholder }

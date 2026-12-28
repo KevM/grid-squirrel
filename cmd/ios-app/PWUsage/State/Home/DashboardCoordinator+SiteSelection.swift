@@ -15,6 +15,7 @@ extension DashboardCoordinator {
         evCalendarError = nil
         evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil
+        livePowerNeedsConnection = false
         requiresTeslaReconnect = false
         requiresTeslaCommandReauthorization = false
         today.reset()

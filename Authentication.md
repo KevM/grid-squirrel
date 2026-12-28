@@ -842,8 +842,12 @@ state, plus available Powerwall counts, models and installation dates for author
 while connected. This uncached read uses stored metadata without contacting Tesla.
 The Sign-In Email disclosure uses the account email-change challenge and refreshes the
 address from the server when the editor closes. Disconnect
-uses the existing server-side Battery Saver guard. A confirmed disconnect clears local home
-access and opens the Tesla reconnect gate. Sign Out Everywhere uses the same revocation
+uses the existing server-side Battery Saver guard. After a confirmed disconnect the app locks
+saved readings and rechecks both account status and the authorized Home list. A ready
+account can reopen retained Homes. A missing status keeps the cache locked and lost
+Home access triggers cleanup. A Tesla refresh failure leaves tabs available for a
+verified member while the server rechecks access. A server-required reconnect or email
+confirmation still takes over the screen. Sign Out Everywhere uses the same revocation
 endpoint as Connections. Account deletion still requires final confirmation in the browser.
 
 **Connecting Tesla.** The signed-in app connects Tesla with the connect ticket flow in "Mobile connect" below

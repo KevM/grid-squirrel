@@ -17,7 +17,7 @@ struct AppTabView: View {
 
     var body: some View {
         Group {
-            if coordinator.requiresTeslaReconnect {
+            if coordinator.requiresTeslaReconnect && !model.canBrowseSavedHome {
                 SignInView(
                     isWorking: model.isSigningIn,
                     message: model.signInMessage,
@@ -25,8 +25,7 @@ struct AppTabView: View {
                     presentation: .reconnect
                 )
             } else if model.isDemo {
-                // Stacked rather than a safe-area inset: the floating tab bar ignores
-                // an inset and would sit under the bar.
+                // Stack the demo bar so the floating tab bar cannot cover it.
                 // Ignoring the keyboard keeps the TabView's frame fixed when a sheet's
                 // keyboard opens or closes, avoiding a UITabBarController layout loop.
                 VStack(spacing: 0) {
@@ -65,7 +64,8 @@ struct AppTabView: View {
                 isHistoryOfferDismissed: historyOfferDismissals.isDismissed(siteID: site.id),
                 yieldsTo: hold != nil || deep != nil || showsBanner
             )
-            let enabled = showsSavedReadings || hold != nil || deep != nil || showsBanner || estimate != nil
+            let enabled = showsSavedReadings || (!coordinator.requiresTeslaReconnect
+                && (hold != nil || deep != nil || showsBanner || estimate != nil))
             tabView.tabViewBottomAccessory(isEnabled: enabled) {
                 if showsSavedReadings {
                     SavedReadingsAccessory(updated: model.cachedUpdate)

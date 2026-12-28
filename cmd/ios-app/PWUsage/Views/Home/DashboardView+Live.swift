@@ -26,7 +26,8 @@ extension DashboardView {
     }
 
     func liveScoreboard(now: Date) -> DashboardPresentation.LiveScoreboard? {
-        guard coordinator.sessionVerified, livePhase(at: now) == .loaded else { return nil }
+        guard coordinator.sessionVerified, !coordinator.livePowerNeedsConnection,
+              livePhase(at: now) == .loaded else { return nil }
         return liveReadings(now: now).flatMap {
             DashboardPresentation.liveScoreboard(flow: $0.flow, stateOfCharge: $0.charge)
         }
@@ -40,7 +41,9 @@ extension DashboardView {
         return VStack(alignment: .leading, spacing: 12) {
             sectionHeading(coordinator.sessionVerified ? "Live power" : "Last recorded power")
             Group {
-                if isLoaded, let power, let readings = liveReadings(now: now) {
+                if showsConnectionCard {
+                    LiveConnectionCard()
+                } else if isLoaded, let power, let readings = liveReadings(now: now) {
                     StatusCard {
                         VStack(alignment: .leading, spacing: 18) {
                             batteryHeader(power: power, charge: readings.charge, isCurrent: livePowerIsCurrent)

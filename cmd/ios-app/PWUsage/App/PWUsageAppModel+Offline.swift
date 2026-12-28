@@ -101,7 +101,7 @@ extension PWUsageAppModel {
         return true
     }
 
-    private func lockHome(_ access: OfflineAccess) {
+    func lockHome(_ access: OfflineAccess) {
         siteStore?.accessFile.lock(access)
         guard siteStore?.accessFile.readLocked() == access else {
             discardHome()
