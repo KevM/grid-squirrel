@@ -90,8 +90,10 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
   backfills, summaries, bills, imports and caches.
 - [x] **PR 11 — retire legacy TRMNL installations.** Bind display identities to
   cutoff review and retire only installations owned by the departing membership.
-- [ ] **PR 12 — reconcile Home Admins.** Review remaining Homes without an Admin
-  before enabling household management.
+- [x] **PR 12 — Home Admin reconciliation tools.** Add a read-only inventory
+  and owner-only recovery for one independently verified, consenting member.
+- [ ] **Admin rollout.** Follow the [recovery runbook](cmd/next-app/README.md#home-admin-reconciliation)
+  for each remaining Home without an active Admin before enabling household management.
 - [ ] **Legacy cutover.** Recheck exceptions, invitations and reconnects before
   approving any production freeze. Rehearse the [one-time cutoff](docs/superpowers/specs/2026-12-16-disconnected-tesla-design.md#one-time-legacy-account-cutoff)
   with fresh history for returning legacy users. Resolve remaining Admin gaps

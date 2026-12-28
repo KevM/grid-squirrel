@@ -146,6 +146,49 @@ WHERE NOT EXISTS (SELECT FROM home_membership_comparison c
 Run `bash scripts/test-site-membership.sh` for backfill and lifecycle tests and
 `bash scripts/test-dev-migrations.sh` for calendar, ignored place, TRMNL and OAuth revocation.
 
+### Home Admin reconciliation
+
+Run `psql -X -q -f scripts/home-admin-inventory.sql` in a fresh, approved read-only
+owner session before scrub and after rehearsal. This report counts each Home once.
+The [rollout comparison](#home-rollout-readiness) also counts retained historical
+Homes without Admins. Use the inventory to separate those from recovery work.
+
+- `admin` has an active explicit Admin. Keep that assignment.
+- `cutoff_candidate` predicts retirement under the current eligibility rules.
+  Recheck after activation. Leave `retired` systems isolated.
+- `hold_*` requires investigation. Check parent links, grouping, archive erasure,
+  previous access decisions, dormant Admins and current access. Never clear a
+  suspension or removal to make recovery pass.
+- `review_single` and `review_shared` need independent verification. The member
+  count includes dormant mappings. Only currently eligible members have a review
+  fingerprint. Neither a Tesla grant, sole membership, a verified email nor the
+  account selected for collection establishes authority over a Home.
+
+**Recovery changes durable access.** Deployment and the report make no assignments.
+Keep household management off while active Homes remain unresolved. Rehearse with
+synthetic cases first. Production recovery requires a separately approved case for
+each Home. There is no customer endpoint or automatic selection.
+
+1. Verify control of the exact signed-in account and independent evidence of
+   authority over the Home. Review all members and any competing claims. Stop on
+   ambiguity. Obtain the member’s acceptance of Admin responsibility and continued
+   access to history after Tesla disconnection. Keep evidence, reviewer, approval,
+   time and the target Home/account pair in a restricted case record.
+2. In a private owner session, inspect `public.home_admin_review` for that Home.
+   Match the approved account and record its fingerprint with the case. Keep IDs
+   and fingerprints out of logs and tickets visible to other users.
+3. Only after approval, bind the Home UUID, account ID, previously reviewed
+   fingerprint and unique case UUID to
+   `SELECT public.recover_home_admin($1,$2,$3,$4)` in a short, standalone
+   read-committed transaction. The function briefly blocks writes during recheck.
+   Never substitute a live fingerprint in the call. The operator verifies evidence
+   and acceptance outside the database. The UUID references that decision.
+4. Confirm the selected membership is an explicit Admin with the matching
+   `recovery_case_id`, rerun the inventory and record the outcome. The reference
+   lasts for the membership lifetime. On `GS015`, lock timeout or duplicate case,
+   stop and reassess the current state. No creator, Tesla grant, system connection
+   or application-wide role changes. Recovery does not enable any rollout flags.
+
 ### Unmapped Home reads
 
 Keep these server settings unset during shadow evaluation. Both readers require
