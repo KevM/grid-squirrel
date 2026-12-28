@@ -2,7 +2,9 @@ import { SolarAnalysisPanels } from '@/components/site/solar-analysis/SolarAnaly
 import type { Metadata } from 'next';
 import { requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { getSiteConnectionTokens } from '@/lib/tesla-client-factory';
-import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
+import { HomeAdminRequestCard } from '@/components/site/HomeAdminRequestCard';
+import { homeAdminRequestsEnabled, readHomeAdminRequest } from '@/lib/home-admin-request';
+import { getCurrentSession, getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { resolveReauthReason } from '@/lib/reauth';
 import { callbackPathWithQuery } from '@/lib/callback-path';
 import { SignInRequired } from '@/components/auth/SignInRequired';
@@ -65,6 +67,17 @@ export const dynamic = 'force-dynamic';
 // calendar sync, two bill reads) plus its after() work runs past that, and each timeout kills
 // the instance so the next request is cold again. 60 s is the Hobby cap.
 export const maxDuration = 60;
+
+async function HomeAdminPrompt({ siteId, name, settings }: { siteId: string; name: string; settings: boolean }) {
+    if (!homeAdminRequestsEnabled()) return null;
+    const session = await getCurrentSession();
+    if (!session) return null;
+    const request = await readHomeAdminRequest(siteId, session).catch(() => {
+        logEvent('error', 'home.admin.request.failed', { action: 'load' });
+        return null;
+    });
+    return request && <HomeAdminRequestCard key={request.key} siteId={siteId} name={name} settings={settings} request={request} />;
+}
 
 async function loadSettingsTariffTimeline(siteId: string) {
     const currentUser = await getCurrentUser();
@@ -416,6 +429,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 <DataSyncer siteId={id} siteTimezone={site.timezone} start={start} end={end} viewDate={refDate} historyRevision={historyRevision} refreshPage={activeTab === 'bill'} />
             )}
 
+            <HomeAdminPrompt siteId={id} name={site.name} settings={activeTab === 'settings'} />
             <SolarOnboardingBanner siteId={id} />
             <FullHistoryCard siteId={id} access={historyAccess} installed={installedDate} />
 

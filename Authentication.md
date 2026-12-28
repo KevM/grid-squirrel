@@ -418,6 +418,15 @@ list retain the existing mapped access requirement. Calendar feeds, TRMNL displa
 and OAuth grants remain tied to their original mappings. Pending Battery Saver
 restoration keeps its pinned connection independently of new command authorization.
 
+#### Home admin recovery requests
+
+The [optional web flow](cmd/next-app/README.md#web-requests) requires a confirmed
+sign-in email. A same-origin POST to `/api/site/[id]/home-admin-request` requires
+a current session and read access. The database checks the session version,
+membership, review state and form key for that account and Home. The browser
+can submit or withdraw consent only. Independent verification and an owner
+decision are required to change a role. Equipment permissions stay separate.
+
 #### Sign-in screen for failed session or Tesla checks
 
 `resolveReauthReason()` (`cmd/next-app/src/lib/reauth.ts`) returns why a signed-in

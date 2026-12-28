@@ -19,6 +19,14 @@ region; a dataset in another edge region needs matching SDK edge configuration.
 
 ## Coverage
 
+- Home admin requests emit `home.admin.request` with `outcome` of `saved` or
+  `conflict` and `data.action` of `accept` or `withdraw`. For Service failures,
+  check `home.admin.request.failed` for load or write failures and the POST route
+  for 503s. Check deployment order, database permissions and lock timeouts first.
+  Repeated conflicts warrant checking stale sessions and roster changes.
+  Review pending cases in the [private queue](../../cmd/next-app/README.md#web-requests).
+  Keep names, email, consent, case IDs and fingerprints out of telemetry.
+
 - `/api/trmnl/manage` (POST): check `request.completed` for status and duration.
   Match `requestId` to `trmnl.manage.save-rejected` for the internal `reason`.
   A 403 with `uuid-not-linked` can mean a stale tab after reinstall. Ask the

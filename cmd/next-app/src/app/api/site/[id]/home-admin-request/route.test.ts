@@ -1,0 +1,39 @@
+import { NextRequest } from 'next/server';
+import { beforeEach, it, expect, vi } from 'vitest';
+import { POST } from './route';
+import { getCurrentSession, verifySiteAccess } from '@/lib/auth-checks';
+import { changeHomeAdminRequest } from '@/lib/home-admin-request';
+
+vi.mock('@/lib/auth-checks', () => ({ getCurrentSession: vi.fn(), verifySiteAccess: vi.fn() }));
+vi.mock('@/lib/home-admin-request', () => ({ changeHomeAdminRequest: vi.fn(), homeAdminRequestsEnabled: () => true }));
+vi.mock('@/lib/observability', () => ({ logEvent: vi.fn(), observeRoute: (_: string, handler: () => unknown) => handler }));
+const session = { id: 'member', sessionVersion: 7 };
+const valid = { action: 'accept', authorized: true, accepted: true, key: 'a'.repeat(64) };
+function submit(body: unknown, origin = 'https://example.test') {
+    return POST(new NextRequest('https://example.test/api/site/h/home-admin-request', {
+        method: 'POST', headers: { origin }, body: JSON.stringify(body),
+    }), { params: Promise.resolve({ id: 'h' }) });
+}
+beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(getCurrentSession).mockResolvedValue(session);
+    vi.mocked(verifySiteAccess).mockResolvedValue(true);
+    vi.mocked(changeHomeAdminRequest).mockResolvedValue(true);
+});
+it('rejects missing or foreign origin, missing consent, signed out and inaccessible Homes', async () => {
+    expect((await submit(valid, '')).status).toBe(403);
+    expect((await submit(valid, 'https://elsewhere.test')).status).toBe(403);
+    expect((await submit({ ...valid, authorized: false })).status).toBe(400);
+    expect((await submit({ ...valid, accepted: 'true' })).status).toBe(400);
+    vi.mocked(getCurrentSession).mockResolvedValueOnce(null);
+    expect((await submit(valid)).status).toBe(401);
+    vi.mocked(verifySiteAccess).mockResolvedValueOnce(false);
+    expect((await submit(valid)).status).toBe(403);
+    expect(changeHomeAdminRequest).not.toHaveBeenCalled();
+});
+it('uses only the signed-in member and distinguishes stale forms from success', async () => {
+    expect((await submit({ ...valid, accountId: 'other' })).status).toBe(204);
+    expect(changeHomeAdminRequest).toHaveBeenCalledWith('h', session, valid.key, 'accept');
+    vi.mocked(changeHomeAdminRequest).mockResolvedValueOnce(false);
+    expect((await submit({ action: 'withdraw', key: valid.key })).status).toBe(409);
+});

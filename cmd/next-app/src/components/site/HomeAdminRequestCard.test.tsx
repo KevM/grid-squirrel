@@ -1,0 +1,48 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { HomeAdminRequestCard } from './HomeAdminRequestCard';
+
+const refresh = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+const props = { siteId: 'a/b', name: 'Maple House', settings: false };
+const key = 'a'.repeat(64);
+afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+
+it('keeps the prompt optional and reachable from Settings', () => {
+    const request = { key, status: 'available' as const };
+    const view = render(<HomeAdminRequestCard {...props} request={request} />);
+    fireEvent.click(screen.getByText('Not now'));
+    expect(screen.queryByText('Confirm your home')).toBeNull();
+    view.rerender(<HomeAdminRequestCard {...props} settings request={request} />);
+    expect(screen.getByText('Review responsibilities')).toBeTruthy();
+});
+
+it('requires both choices and submits only this Home and form', async () => {
+    const post = vi.fn().mockResolvedValue({ status: 204 });
+    vi.stubGlobal('fetch', post);
+    render(<HomeAdminRequestCard {...props} request={{ key, status: 'available' }} />);
+    fireEvent.click(screen.getByText('Review responsibilities'));
+    const checks = screen.getAllByRole('checkbox') as HTMLInputElement[];
+    expect(checks.map(c => [c.required, c.checked])).toEqual([[true,false],[true,false]]);
+    fireEvent.click(checks[0]);
+    fireEvent.click(screen.getByText('Request review'));
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(checks[1]);
+    fireEvent.click(screen.getByText('Request review'));
+    expect(await screen.findByText('Home admin review requested')).toBeTruthy();
+    expect(post.mock.calls[0][0]).toBe('/api/site/a%2Fb/home-admin-request');
+    expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ key, action: 'accept', accepted: true, authorized: true });
+    expect(refresh).toHaveBeenCalledOnce();
+});
+
+it('keeps withdrawal available when the server rejects a stale change', async () => {
+    const post = vi.fn().mockResolvedValueOnce({ status: 409 }).mockResolvedValueOnce({ status: 204 });
+    vi.stubGlobal('fetch', post);
+    render(<HomeAdminRequestCard {...props} request={{ key, status: 'pending' }} />);
+    fireEvent.click(screen.getByText('Withdraw request'));
+    expect((await screen.findByRole('alert')).textContent).toContain('Reload');
+    fireEvent.click(screen.getByText('Withdraw request'));
+    expect(await screen.findByText('Request withdrawn')).toBeTruthy();
+    expect(JSON.parse(post.mock.calls[1][1].body)).toEqual({ key, action: 'withdraw' });
+});
