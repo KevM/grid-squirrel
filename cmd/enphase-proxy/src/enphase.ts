@@ -249,6 +249,14 @@ async function flushUpstreamBatch(
   return finalHits;
 }
 
+async function safeParseJson<T>(response: Response, label: string): Promise<T> {
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new EnphaseApiError(response.status, `${label} returned malformed JSON.`);
+  }
+}
+
 /**
  * Fetches the owner's primary Enphase system (name + system_id) and all available systems
  * via GET /api/v4/systems.
@@ -280,7 +288,7 @@ export async function fetchPrimarySystemInfo(
     );
   }
 
-  const payload = (await response.json()) as EnphaseSystemsListResponse;
+  const payload = await safeParseJson<EnphaseSystemsListResponse>(response, "Enphase systems endpoint");
   const systems = payload.systems ?? [];
   if (systems.length === 0) {
     throw new Error("No Enphase systems found for the authorized account.");
@@ -357,12 +365,19 @@ export interface TelemetryFetchResult {
   hitsUsed: number;
 }
 
+export interface TelemetryFetchOptions {
+  /** Optional single-retry callback invoked if `/summary` returns HTTP 401. */
+  onUnauthorizedRefresh?: () => Promise<string>;
+}
+
 /**
  * Polls Enphase API v4 for normalized solar production and (when present) consumption telemetry.
  *
  * Quota & KV write strategy for free Watt tier (1,000 hits/month) and Cloudflare KV (1 write/sec per key):
  * 1. `GET /api/v4/systems/{system_id}/summary` (1 hit) provides current production watts,
  *    today's energy (Wh), lifetime energy (Wh), and last report timestamp.
+ *    If Enphase returns 401 and `onUnauthorizedRefresh` is provided, refreshes once and retries
+ *    within the same batch tracker so monthly hits are still flushed only ONCE.
  * 2. Only falls back to `/telemetry/production_micro` if `summary.current_power` is absent.
  * 3. Calls `/telemetry/consumption_meter` (1 hit) unless the system returned 404/422 within
  *    the last 24h (scoped per `systemId`) or remaining monthly quota has no room.
@@ -373,6 +388,7 @@ export async function fetchNormalizedTelemetry(
   systemId: string,
   accessToken: string,
   deps: EnphaseClientDeps = {},
+  options: TelemetryFetchOptions = {},
 ): Promise<TelemetryFetchResult> {
   const nowMs = (deps.nowFn ?? Date.now)();
   const encodedSystemId = encodeURIComponent(systemId);
@@ -386,20 +402,32 @@ export async function fetchNormalizedTelemetry(
   const hasQuotaRoom = (): boolean =>
     tracker.cap === 0 || tracker.initialHits + tracker.hitsDelta < tracker.cap;
 
+  let activeToken = accessToken;
   let summary: EnphaseSystemSummaryResponse;
   let productionWatts: number | null;
   let consumptionWatts: number | null = null;
   let finalHits = tracker.initialHits;
 
   try {
-    // 1. Primary summary call (1 hit)
-    const summaryRes = await performSingleUpstreamCall(
+    // 1. Primary summary call (1 hit; optional single 401 refresh retry inside same tracker)
+    let summaryRes = await performSingleUpstreamCall(
       env,
       `/api/v4/systems/${encodedSystemId}/summary`,
-      accessToken,
+      activeToken,
       tracker,
       deps,
     );
+
+    if (summaryRes.status === 401 && options.onUnauthorizedRefresh) {
+      activeToken = await options.onUnauthorizedRefresh();
+      summaryRes = await performSingleUpstreamCall(
+        env,
+        `/api/v4/systems/${encodedSystemId}/summary`,
+        activeToken,
+        tracker,
+        deps,
+      );
+    }
 
     if (!summaryRes.ok) {
       throw new EnphaseApiError(
@@ -408,7 +436,7 @@ export async function fetchNormalizedTelemetry(
       );
     }
 
-    summary = (await summaryRes.json()) as EnphaseSystemSummaryResponse;
+    summary = await safeParseJson<EnphaseSystemSummaryResponse>(summaryRes, "Enphase summary endpoint");
 
     productionWatts =
       typeof summary.current_power === "number" && Number.isFinite(summary.current_power)
@@ -420,12 +448,15 @@ export async function fetchNormalizedTelemetry(
       const prodRes = await performSingleUpstreamCall(
         env,
         `/api/v4/systems/${encodedSystemId}/telemetry/production_micro`,
-        accessToken,
+        activeToken,
         tracker,
         deps,
       );
       if (prodRes.ok) {
-        const prodData = (await prodRes.json()) as EnphaseProductionMicroResponse;
+        const prodData = await safeParseJson<EnphaseProductionMicroResponse>(
+          prodRes,
+          "Enphase production_micro endpoint",
+        );
         productionWatts = extractLatestWatts(prodData.intervals);
       }
     }
@@ -436,13 +467,16 @@ export async function fetchNormalizedTelemetry(
       const consRes = await performSingleUpstreamCall(
         env,
         `/api/v4/systems/${encodedSystemId}/telemetry/consumption_meter`,
-        accessToken,
+        activeToken,
         tracker,
         deps,
       );
 
       if (consRes.ok) {
-        const consData = (await consRes.json()) as EnphaseConsumptionMeterResponse;
+        const consData = await safeParseJson<EnphaseConsumptionMeterResponse>(
+          consRes,
+          "Enphase consumption_meter endpoint",
+        );
         // Empty intervals on 200 OK can happen daily around local midnight — do NOT set no-CT flag.
         consumptionWatts = extractLatestWatts(consData.intervals);
       } else if (consRes.status === 404 || consRes.status === 422) {

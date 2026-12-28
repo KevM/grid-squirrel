@@ -3,6 +3,8 @@ import { extractLatestWatts, redactSystemIdPath } from "../src/enphase.js";
 import { createWorkerHandler } from "../src/index.js";
 import {
   _resetInFlightRefreshForTests,
+  commitOAuthConnection,
+  getConfiguredSystemId,
   getStoredTokens,
   OAUTH_NONCE_COOKIE_NAME,
   saveStoredTokens,
@@ -356,7 +358,7 @@ describe("enphase-grid-squirrel-proxy worker", () => {
 
     const stored = await getStoredTokens(env.ENPHASE_KV);
     expect(stored?.access_token).toBe("initial-access-token");
-    expect(await env.ENPHASE_KV.get("enphase:system_id")).toBe("987654");
+    expect(await getConfiguredSystemId(env)).toBe("987654");
   });
 
   it("preserves prior working connection when system discovery fails during OAuth callback", async () => {
@@ -445,15 +447,21 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("truly coalesces concurrent token refreshes and cold telemetry fetches under a deferred promise", async () => {
+  it("truly coalesces concurrent token refreshes and cold telemetry fetches under a deferred promise with 1 write/sec KV limit", async () => {
+    kv.enforceOneWritePerSecond = true;
     const env = makeEnv(kv);
-    await saveStoredTokens(env.ENPHASE_KV, {
-      access_token: "expiring-access",
-      refresh_token: "old-refresh",
-      expires_at: nowMs + 2 * 60 * 1000,
-      updated_at: new Date(nowMs - 3_600_000).toISOString(),
-    });
-    await saveSystemId(env.ENPHASE_KV, "555555");
+    await commitOAuthConnection(
+      env.ENPHASE_KV,
+      {
+        access_token: "expiring-access",
+        refresh_token: "old-refresh",
+        expires_at: nowMs + 2 * 60 * 1000,
+        updated_at: new Date(nowMs - 3_600_000).toISOString(),
+      },
+      { systemId: "555555", name: "Test Home" },
+    );
+    // Advance clock past initial seed write so subsequent runtime writes are tested under 1 write/sec
+    nowMs += 2000;
 
     let releaseRefresh!: () => void;
     const refreshGate = new Promise<void>((resolve) => {
@@ -689,13 +697,19 @@ describe("enphase-grid-squirrel-proxy worker", () => {
       action: "reconnect_oauth",
     });
 
-    // Now seed valid-looking token that Enphase rejects with 401 -> single forced refresh + retry succeeds
-    await saveStoredTokens(env.ENPHASE_KV, {
-      access_token: "revoked-early-access",
-      refresh_token: "valid-refresh",
-      expires_at: nowMs + 86_400_000,
-      updated_at: new Date(nowMs).toISOString(),
-    });
+    // Now seed valid-looking token that Enphase rejects with 401 -> single forced refresh + retry succeeds under 1 write/sec KV limit
+    kv.enforceOneWritePerSecond = true;
+    await commitOAuthConnection(
+      env.ENPHASE_KV,
+      {
+        access_token: "revoked-early-access",
+        refresh_token: "valid-refresh",
+        expires_at: nowMs + 86_400_000,
+        updated_at: new Date(nowMs).toISOString(),
+      },
+      { systemId: "777777" },
+    );
+    nowMs += 2000;
 
     let summaryAttempts = 0;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -737,8 +751,101 @@ describe("enphase-grid-squirrel-proxy worker", () => {
       {} as ExecutionContext,
     );
     expect(res.status).toBe(200);
+    expect(res.headers.get("X-Upstream-Hits-Month")).toBe("3");
     expect(summaryAttempts).toBe(2);
     expect(((await res.json()) as NormalizedTelemetry).productionWatts).toBe(2800);
+  });
+
+  it("sanitizes malformed JSON 200 responses and keeps OAuth connection persistence atomic on KV failure", async () => {
+    const env = makeEnv(kv);
+    await commitOAuthConnection(
+      env.ENPHASE_KV,
+      {
+        access_token: "working-access",
+        refresh_token: "working-refresh",
+        expires_at: nowMs + 86_400_000,
+        updated_at: new Date(nowMs).toISOString(),
+      },
+      { systemId: "111111", name: "Original Home" },
+    );
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    // 1. Malformed HTTP 200 JSON from token endpoint containing a sentinel must not leak anywhere
+    const malformedFetch = vi.fn(async () => {
+      return new Response("CANARY_MALFORMED_JSON_SECRET{{{", {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    const handlerMalformed = createWorkerHandler({
+      fetchFn: malformedFetch as unknown as typeof fetch,
+      nowFn: () => nowMs,
+    });
+
+    const flow1 = await startAuthorizedOAuthFlow(handlerMalformed, env);
+    const malformedCb = await handlerMalformed.fetch!(
+      new Request(
+        `https://proxy.example.workers.dev/oauth/callback?code=bad-json&state=${flow1.state}`,
+        { headers: { Cookie: flow1.cookieHeader } },
+      ),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(malformedCb.status).toBe(400);
+    const malformedHtml = await malformedCb.text();
+    expect(malformedHtml).not.toContain("CANARY_MALFORMED_JSON_SECRET");
+    const warnOutput = warnSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(warnOutput).not.toContain("CANARY_MALFORMED_JSON_SECRET");
+
+    // 2. Injected KV write failure during OAuth connection commit leaves existing connection intact
+    const okFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === "https://api.enphaseenergy.com/oauth/token") {
+        return new Response(
+          JSON.stringify({
+            access_token: "new-access",
+            refresh_token: "new-refresh",
+            expires_in: 86400,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ systems: [{ system_id: 222222, name: "New Home", status: "normal" }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+    const handlerPersistFail = createWorkerHandler({
+      fetchFn: okFetch as unknown as typeof fetch,
+      nowFn: () => nowMs,
+    });
+    const flow2 = await startAuthorizedOAuthFlow(handlerPersistFail, env);
+
+    const origPut = kv.put.bind(kv);
+    kv.put = async (key, value, options) => {
+      if (key === "enphase:oauth:connection") {
+        throw new Error("Simulated KV outage");
+      }
+      return origPut(key, value, options);
+    };
+
+    const failCb = await handlerPersistFail.fetch!(
+      new Request(
+        `https://proxy.example.workers.dev/oauth/callback?code=ok-code&state=${flow2.state}`,
+        { headers: { Cookie: flow2.cookieHeader } },
+      ),
+      env,
+      {} as ExecutionContext,
+    );
+    kv.put = origPut;
+    expect(failCb.status).toBe(400);
+
+    // Existing working connection must be completely untouched
+    expect((await getStoredTokens(env.ENPHASE_KV))?.access_token).toBe("working-access");
+    expect(await getConfiguredSystemId(env)).toBe("111111");
+
+    warnSpy.mockRestore();
   });
 
   it("supports MONTHLY_HIT_CAP=0, reactive 429 cooldown without burning ?force=true quota, and safe header logging", async () => {

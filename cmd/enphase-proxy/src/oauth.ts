@@ -2,11 +2,17 @@ import { clearLastRefreshError, setLastRefreshError } from "./quota.js";
 import { assertEnphaseUrl, constantTimeEqual, ENPHASE_API_ORIGIN, randomHex } from "./security.js";
 import type { EnphaseTokenResponse, Env, StoredOAuthTokens, StoredSystemInfo } from "./types.js";
 
+const OAUTH_CONNECTION_KEY = "enphase:oauth:connection";
 const OAUTH_TOKENS_KEY = "enphase:oauth:tokens";
 const OAUTH_STATE_PREFIX = "enphase:oauth:state:";
 const OAUTH_REFRESH_LOCK_KEY = "enphase:oauth:refresh_lock";
 const SYSTEM_ID_KEY = "enphase:system_id";
 const SYSTEM_INFO_KEY = "enphase:system_info";
+
+interface StoredOAuthConnection {
+  tokens: StoredOAuthTokens;
+  systemInfo: StoredSystemInfo;
+}
 
 export const OAUTH_NONCE_COOKIE_NAME = "enphase_oauth_nonce";
 const STATE_TTL_SECONDS = 600; // 10 minutes
@@ -67,7 +73,27 @@ export function assertOAuthEnv(env: Env): void {
   }
 }
 
+async function getStoredConnection(kv: KVNamespace): Promise<StoredOAuthConnection | null> {
+  const conn = await kv.get<StoredOAuthConnection>(OAUTH_CONNECTION_KEY, "json");
+  if (
+    conn &&
+    conn.tokens &&
+    typeof conn.tokens.access_token === "string" &&
+    typeof conn.tokens.refresh_token === "string" &&
+    typeof conn.tokens.expires_at === "number" &&
+    conn.systemInfo &&
+    typeof conn.systemInfo.systemId === "string"
+  ) {
+    return conn;
+  }
+  return null;
+}
+
 export async function getStoredTokens(kv: KVNamespace): Promise<StoredOAuthTokens | null> {
+  const conn = await getStoredConnection(kv);
+  if (conn) {
+    return conn.tokens;
+  }
   const tokens = await kv.get<StoredOAuthTokens>(OAUTH_TOKENS_KEY, "json");
   if (
     !tokens ||
@@ -82,12 +108,21 @@ export async function getStoredTokens(kv: KVNamespace): Promise<StoredOAuthToken
 
 /**
  * Atomically writes the complete token bundle (access_token, rotating refresh_token, expires_at)
- * under a single KV key so partial updates cannot occur.
+ * under a single KV key so partial updates cannot occur. When a unified connection record exists,
+ * updates it in a single atomic KV write.
  */
 export async function saveStoredTokens(
   kv: KVNamespace,
   tokens: StoredOAuthTokens,
 ): Promise<void> {
+  const existingConn = await getStoredConnection(kv);
+  if (existingConn) {
+    await kv.put(
+      OAUTH_CONNECTION_KEY,
+      JSON.stringify({ tokens, systemInfo: existingConn.systemInfo }),
+    );
+    return;
+  }
   await kv.put(OAUTH_TOKENS_KEY, JSON.stringify(tokens));
 }
 
@@ -96,17 +131,33 @@ export async function getConfiguredSystemId(env: Env): Promise<string | null> {
   if (override) {
     return override;
   }
+  const conn = await getStoredConnection(env.ENPHASE_KV);
+  if (conn?.systemInfo.systemId?.trim()) {
+    return conn.systemInfo.systemId.trim();
+  }
   const stored = await env.ENPHASE_KV.get(SYSTEM_ID_KEY);
   return stored?.trim() || null;
 }
 
 export async function saveSystemId(kv: KVNamespace, systemId: string): Promise<void> {
+  const existingConn = await getStoredConnection(kv);
+  if (existingConn) {
+    await kv.put(
+      OAUTH_CONNECTION_KEY,
+      JSON.stringify({
+        tokens: existingConn.tokens,
+        systemInfo: { ...existingConn.systemInfo, systemId },
+      }),
+    );
+    return;
+  }
   await kv.put(SYSTEM_ID_KEY, systemId);
 }
 
 export async function getStoredSystemInfo(env: Env): Promise<StoredSystemInfo | null> {
   const override = env.ENPHASE_SYSTEM_ID?.trim();
-  const stored = await env.ENPHASE_KV.get<StoredSystemInfo>(SYSTEM_INFO_KEY, "json");
+  const conn = await getStoredConnection(env.ENPHASE_KV);
+  const stored = conn?.systemInfo ?? (await env.ENPHASE_KV.get<StoredSystemInfo>(SYSTEM_INFO_KEY, "json"));
   if (override) {
     return {
       systemId: override,
@@ -122,6 +173,14 @@ export async function getStoredSystemInfo(env: Env): Promise<StoredSystemInfo | 
 }
 
 export async function saveSystemInfo(kv: KVNamespace, info: StoredSystemInfo): Promise<void> {
+  const existingConn = await getStoredConnection(kv);
+  if (existingConn) {
+    await kv.put(
+      OAUTH_CONNECTION_KEY,
+      JSON.stringify({ tokens: existingConn.tokens, systemInfo: info }),
+    );
+    return;
+  }
   await Promise.all([
     kv.put(SYSTEM_ID_KEY, info.systemId),
     kv.put(SYSTEM_INFO_KEY, JSON.stringify(info)),
@@ -129,19 +188,17 @@ export async function saveSystemInfo(kv: KVNamespace, info: StoredSystemInfo): P
 }
 
 /**
- * Persists a validated OAuth connection (tokens + system info) together after
- * both token exchange and system discovery succeed.
+ * Atomically persists a validated OAuth connection (tokens + system info) under a single
+ * KV key so partial commits cannot occur. Diagnostic cleanup is best-effort.
  */
 export async function commitOAuthConnection(
   kv: KVNamespace,
   tokens: StoredOAuthTokens,
   systemInfo: StoredSystemInfo,
 ): Promise<void> {
-  await Promise.all([
-    saveStoredTokens(kv, tokens),
-    saveSystemInfo(kv, systemInfo),
-    clearLastRefreshError(kv),
-  ]);
+  const connection: StoredOAuthConnection = { tokens, systemInfo };
+  await kv.put(OAUTH_CONNECTION_KEY, JSON.stringify(connection));
+  await clearLastRefreshError(kv).catch(() => {});
 }
 
 /**
@@ -230,7 +287,13 @@ async function requestEnphaseToken(
     throw new Error(`Enphase token endpoint returned HTTP ${response.status}.`);
   }
 
-  const payload = (await response.json()) as Partial<EnphaseTokenResponse>;
+  let payload: Partial<EnphaseTokenResponse>;
+  try {
+    payload = (await response.json()) as Partial<EnphaseTokenResponse>;
+  } catch {
+    // Never propagate raw JSON parser SyntaxError messages that may contain response fragments.
+    throw new Error("Enphase token endpoint returned malformed JSON.");
+  }
   if (
     typeof payload.access_token !== "string" ||
     typeof payload.refresh_token !== "string" ||

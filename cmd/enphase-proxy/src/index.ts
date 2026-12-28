@@ -402,22 +402,21 @@ async function handleDiagnostics(
   return jsonResponse(payload, 200, {}, allowOrigin);
 }
 
-async function fetchTelemetryWithSingleAuthRetry(
+async function fetchAndCacheTelemetry(
   env: Env,
   systemId: string,
+  nowMs: number,
   deps: WorkerDependencies,
 ): Promise<TelemetryFetchResult> {
   const accessToken = await getValidAccessToken(env, deps);
-  try {
-    return await fetchNormalizedTelemetry(env, systemId, accessToken, deps);
-  } catch (err) {
-    if (err instanceof EnphaseApiError && err.status === 401) {
-      // Token may have been revoked early or clock-skewed — force one refresh and retry once.
-      const refreshedToken = await getValidAccessToken(env, deps, { forceRefresh: true });
-      return await fetchNormalizedTelemetry(env, systemId, refreshedToken, deps);
-    }
-    throw err;
-  }
+  const result = await fetchNormalizedTelemetry(env, systemId, accessToken, deps, {
+    onUnauthorizedRefresh: () => getValidAccessToken(env, deps, { forceRefresh: true }),
+  });
+  await setCachedTelemetry(env.ENPHASE_KV, systemId, {
+    fetchedAtMs: nowMs,
+    telemetry: result.telemetry,
+  });
+  return result;
 }
 
 async function handleTelemetry(
@@ -618,21 +617,16 @@ async function handleTelemetry(
       if (existing) {
         fetchPromise = existing;
       } else {
-        fetchPromise = fetchTelemetryWithSingleAuthRetry(env, systemId, deps).finally(() => {
+        fetchPromise = fetchAndCacheTelemetry(env, systemId, nowMs, deps).finally(() => {
           inFlightTelemetryFetches.delete(systemId);
         });
         inFlightTelemetryFetches.set(systemId, fetchPromise);
       }
     } else {
-      fetchPromise = fetchTelemetryWithSingleAuthRetry(env, systemId, deps);
+      fetchPromise = fetchAndCacheTelemetry(env, systemId, nowMs, deps);
     }
 
     const { telemetry, hitsUsed } = await fetchPromise;
-
-    await setCachedTelemetry(env.ENPHASE_KV, systemId, {
-      fetchedAtMs: nowMs,
-      telemetry,
-    });
 
     const responsePayload: NormalizedTelemetry = {
       ...telemetry,
