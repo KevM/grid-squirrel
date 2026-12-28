@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession, verifySiteAccess } from '@/lib/auth-checks';
+import { checkAuthRateLimit, requestIp } from '@/lib/auth-rate-limit';
 import { changeHomeAdminRequest, homeAdminRequestsEnabled } from '@/lib/home-admin-request';
 import { isTrustedAdminWrite } from '@/lib/request-security';
 import { logEvent, observeRoute } from '@/lib/observability';
 
-const reply = (status: number) => new NextResponse(null, { status, headers: { 'Cache-Control': 'private, no-store' } });
+const reply = (status: number, headers?: Record<string, string>) =>
+    new NextResponse(null, { status, headers: { 'Cache-Control': 'private, no-store', ...headers } });
 
 export function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
     return observeRoute('/api/site/[id]/home-admin-request', async () => {
@@ -21,6 +23,16 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 || !('authorized' in body) || body.authorized !== true
                 || !('accepted' in body) || body.accepted !== true))) return reply(400);
         if (!homeAdminRequestsEnabled(body.action)) return reply(404);
+        const [accountLimit, ipLimit] = await Promise.all([
+            checkAuthRateLimit('home_admin_request_per_account', session.id),
+            checkAuthRateLimit('home_admin_request_per_ip', requestIp(req)),
+        ]);
+        const blocked = !accountLimit.allowed ? accountLimit : !ipLimit.allowed ? ipLimit : null;
+        if (blocked) {
+            return reply(blocked.reason === 'unavailable' ? 503 : 429, {
+                'Retry-After': String(blocked.retryAfterSeconds),
+            });
+        }
         try {
             const changed = await changeHomeAdminRequest(id, session, body.key, body.action);
             logEvent('info', 'home.admin.request', { action: body.action, outcome: changed ? 'saved' : 'conflict' });

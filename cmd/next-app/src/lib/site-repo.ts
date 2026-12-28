@@ -76,7 +76,7 @@ export interface SiteHistoryOverview {
 }
 
 function siteColumns(includeJson = false): string {
-    return `id, user_id, name, utility, updated, installed, timezone, ${billingColumnSql('billing_start_day')}, ${billingColumnSql('billing_start_day_confirmed_at')}, timezone_display_mode, sankey_renderer, last_live_refresh_at, last_live_claim_at, live_status_cache${includeJson ? ', json' : ''}`;
+    return `id, user_id, name, utility, updated, installed, fresh_history_start, timezone, ${billingColumnSql('billing_start_day')}, ${billingColumnSql('billing_start_day_confirmed_at')}, timezone_display_mode, sankey_renderer, last_live_refresh_at, last_live_claim_at, live_status_cache${includeJson ? ', json' : ''}`;
 }
 const SITE_SUMMARY_COLUMNS = 'id, name';
 

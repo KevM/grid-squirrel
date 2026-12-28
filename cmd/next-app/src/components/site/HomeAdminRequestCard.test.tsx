@@ -8,7 +8,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 const props = { siteId: 'a/b', name: 'Maple House', settings: false };
 const withdrawKey = 'b'.repeat(64);
 const key = 'a'.repeat(64);
-afterEach(() => { cleanup(); sessionStorage.clear(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); sessionStorage.clear(); localStorage.clear(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 it('keeps the prompt optional and reachable from Settings', () => {
     const request = { key, withdrawKey, status: 'available' as const };
@@ -73,4 +73,16 @@ it('requires explicit consent for a reviewed single Home and confirms the grant'
     expect(await screen.findByText('Home admin')).toBeTruthy();
     expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ key, action: 'claim', accepted: true, authorized: true });
     expect(screen.queryByText('Withdraw request')).toBeNull();
+});
+
+it.each(['approved', 'declined'] as const)('persists dismissal for %s status across browser sessions', status => {
+    const request = { key, withdrawKey, status };
+    const first = render(<HomeAdminRequestCard {...props} request={request} />);
+    fireEvent.click(screen.getByText('Dismiss'));
+    expect(screen.queryByText('Dismiss')).toBeNull();
+    first.unmount();
+
+    sessionStorage.clear();
+    render(<HomeAdminRequestCard {...props} request={request} />);
+    expect(screen.queryByText('Dismiss')).toBeNull();
 });

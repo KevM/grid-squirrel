@@ -25,24 +25,15 @@ type Session = { id: string; sessionVersion: number };
 // Keep the roster, operator fingerprint and case reference on the server.
 export async function readHomeAdminRequest(siteId: string, session: Session) {
     if (!homeAdminRequestsEnabled()) return null;
-    if (process.env.HOME_ADMIN_CLAIMS === 'self-service') {
-        const result = await pool.query<HomeAdminRequest>(`
-            SELECT 'claimable' AS status, claim_key AS key, '' AS "withdrawKey"
-            FROM public.self_service_home_admin
-            WHERE site_id=$1 AND account_id=$2 AND session_version=$3
-        `, [siteId, session.id, session.sessionVersion]);
-        if (result.rows[0]) return result.rows[0];
-    } else if (process.env.HOME_ADMIN_CLAIMS === 'on') {
-        const offer = await pool.query<{ key: string }>(`
-            SELECT claim_key AS key FROM public.home_admin_offer
-            WHERE site_id=$1 AND account_id=$2 AND session_version=$3
-        `, [siteId, session.id, session.sessionVersion]);
-        if (offer.rows[0]) return { status: 'claimable' as const, key: offer.rows[0].key, withdrawKey: '' };
-    }
+    const claimsMode = process.env.HOME_ADMIN_CLAIMS === 'self-service'
+        ? 'self-service'
+        : process.env.HOME_ADMIN_CLAIMS === 'on'
+            ? 'on'
+            : 'off';
     const result = await pool.query<HomeAdminRequest>(`
-        SELECT status,form_key AS key,withdraw_key AS "withdrawKey" FROM public.home_admin_request_status
-        WHERE site_id=$1 AND account_id=$2 AND session_version=$3
-    `, [siteId, session.id, session.sessionVersion]);
+        SELECT status, key, withdraw_key AS "withdrawKey"
+        FROM public.read_home_admin_request($1,$2,$3,$4)
+    `, [siteId, session.id, session.sessionVersion, claimsMode]);
     const request = result.rows[0];
     if (!homeAdminRequestsEnabled('accept')) {
         if (request?.status === 'available') return null;
@@ -54,10 +45,15 @@ export async function readHomeAdminRequest(siteId: string, session: Session) {
 export async function changeHomeAdminRequest(siteId: string, session: Session, key: string, action: Action) {
     if (!homeAdminRequestsEnabled(action)) return false;
     if (action === 'claim') {
+        if (process.env.HOME_ADMIN_CLAIMS === 'self-service') {
+            const accepted = await pool.query<{ changed: boolean }>(
+                'SELECT public.accept_home_admin($1,$2,$3,$4) AS changed',
+                [siteId, session.id, session.sessionVersion, key],
+            );
+            if (accepted.rows[0]?.changed === true) return true;
+        }
         const result = await pool.query<{ changed: boolean }>(
-            process.env.HOME_ADMIN_CLAIMS === 'self-service'
-                ? 'SELECT public.accept_home_admin($1,$2,$3,$4) AS changed'
-                : 'SELECT public.claim_home_admin($1,$2,$3,$4) AS changed',
+            'SELECT public.claim_home_admin($1,$2,$3,$4) AS changed',
             [siteId, session.id, session.sessionVersion, key],
         );
         return result.rows[0]?.changed === true;

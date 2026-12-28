@@ -54,4 +54,18 @@ describe('historyEarliestDate', () => {
     it('falls back to the earliest Powerwall date without an install date', () => {
         expect(historyEarliestDate(null, 'America/Chicago')).toBe(HISTORY_EARLIEST_DATE);
     });
+
+    it('clamps to fresh_history_start when it is newer than installed or when installed is missing', () => {
+        expect(historyEarliestDate(
+            new Date('2023-11-15T03:00:00Z'),
+            'America/Chicago',
+            new Date('2026-03-10T12:00:00Z'),
+        )).toBe('2026-03-10');
+        expect(historyEarliestDate(
+            new Date('2026-03-10T12:00:00Z'),
+            'America/Chicago',
+            new Date('2023-11-15T03:00:00Z'),
+        )).toBe('2026-03-10');
+        expect(historyEarliestDate(null, 'America/Chicago', new Date('2026-03-10T12:00:00Z'))).toBe('2026-03-10');
+    });
 });

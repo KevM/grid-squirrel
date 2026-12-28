@@ -214,3 +214,141 @@ BEGIN
     END IF;
 END $$;
 ROLLBACK;
+
+-- Reapply scoped web query migration and verify parity, offer precedence and row-level locking.
+\ir ../db-migrations/20261228094712_scope_home_admin_web_queries.sql
+BEGIN;
+-- Ineligible callers must not acquire HomeMembership write locks.
+DO $$
+BEGIN
+    IF has_function_privilege('service_role','is_legacy_cutoff_candidate(text)','execute')
+       OR has_function_privilege('service_role','home_admin_review_for_site(text)','execute')
+       OR has_function_privilege('service_role','read_home_admin_request(text,text,integer,text)','execute')
+       OR has_function_privilege('authenticated','read_home_admin_request(text,text,integer,text)','execute')
+       OR has_function_privilege('anon','home_admin_review_for_site(text)','execute')
+       OR has_function_privilege('service_role','change_home_admin_request(text,text,integer,text,text)','execute')
+       OR has_function_privilege('service_role','claim_home_admin(text,text,integer,text)','execute')
+       OR has_function_privilege('service_role','accept_home_admin(text,text,integer,text)','execute') THEN
+        RAISE EXCEPTION 'Scoped Home admin functions exposed';
+    END IF;
+    IF accept_home_admin('retired-site','retired-member',0,'00')
+       OR claim_home_admin('retired-site','retired-member',0,'00') THEN
+        RAISE EXCEPTION 'Ineligible claim succeeded';
+    END IF;
+    IF EXISTS (SELECT FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='relation'
+               AND relation='public."HomeMembership"'::regclass
+               AND mode IN ('RowExclusiveLock','ShareLock','ShareRowExclusiveLock','ExclusiveLock')) THEN
+        RAISE EXCEPTION 'Ineligible claim acquired HomeMembership write lock';
+    END IF;
+END $$;
+ROLLBACK;
+
+BEGIN;
+UPDATE "User" SET auth_status='active',tesla_refresh_state='ready',refresh_token='fixture';
+UPDATE "SiteMember" SET last_seen_in_tesla_at=clock_timestamp();
+UPDATE "User" SET email='scoped@example.invalid',email_verified_at=now() WHERE id='retired-member';
+UPDATE "HomeMembership" SET legacy_claim_candidate=true WHERE account_id='retired-member';
+DO $$
+DECLARE
+    rev record;
+    g record;
+    s record;
+    req record;
+    ss record;
+    offer_key text;
+    ticket uuid := gen_random_uuid();
+BEGIN
+    -- Exact parity between home_admin_review and home_admin_review_for_site.
+    SELECT * INTO STRICT rev FROM home_admin_review WHERE site_id='retired-site' AND account_id='retired-member';
+    SELECT * INTO STRICT s FROM home_admin_review_for_site('retired-site') WHERE account_id='retired-member';
+    IF (rev.home_id,rev.site_id,rev.account_id,rev.disposition,rev.fingerprint)
+       IS DISTINCT FROM (s.home_id,s.site_id,s.account_id,s.disposition,s.fingerprint) THEN
+        RAISE EXCEPTION 'Scoped review mismatch';
+    END IF;
+
+    -- Self-service mode matches self_service_home_admin when no offer is staged.
+    SELECT * INTO STRICT ss FROM self_service_home_admin WHERE site_id='retired-site' AND account_id='retired-member';
+    SELECT * INTO STRICT req FROM read_home_admin_request('retired-site','retired-member',ss.session_version,'self-service');
+    IF req.status<>'claimable' OR req.key<>ss.claim_key OR req.withdraw_key<>'' THEN
+        RAISE EXCEPTION 'Scoped self-service mismatch';
+    END IF;
+
+    -- Off mode matches home_admin_request_status.
+    SELECT * INTO STRICT g FROM home_admin_request_status WHERE site_id='retired-site' AND account_id='retired-member';
+    SELECT * INTO STRICT req FROM read_home_admin_request('retired-site','retired-member',g.session_version,'off');
+    IF (req.status,req.key,req.withdraw_key) IS DISTINCT FROM (g.status,g.form_key,g.withdraw_key) THEN
+        RAISE EXCEPTION 'Scoped request status mismatch';
+    END IF;
+
+    -- Preapproved offer takes precedence over self-service in self-service mode and claims with row locks only.
+    BEGIN
+        UPDATE "HomeMembership" SET admin_offer_id=ticket,admin_offer_key=g.form_key,
+            admin_offer_until=now()+interval '1 day' WHERE account_id='retired-member';
+        SELECT claim_key INTO STRICT offer_key FROM home_admin_offer WHERE account_id='retired-member';
+        SELECT * INTO STRICT req FROM read_home_admin_request('retired-site','retired-member',g.session_version,'self-service');
+        IF req.status<>'claimable' OR req.key<>offer_key THEN
+            RAISE EXCEPTION 'Staged offer lost precedence in self-service mode';
+        END IF;
+        IF accept_home_admin('retired-site','retired-member',g.session_version,offer_key) THEN
+            RAISE EXCEPTION 'Self-service claimed a staged offer';
+        END IF;
+        IF NOT claim_home_admin('retired-site','retired-member',g.session_version,offer_key) THEN
+            RAISE EXCEPTION 'Staged offer claim failed';
+        END IF;
+        IF EXISTS (SELECT FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='relation'
+                   AND relation IN ('public."User"'::regclass,'public."Site"'::regclass,'public."HomeMembership"'::regclass)
+                   AND mode IN ('ShareLock','ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock')) THEN
+            RAISE EXCEPTION 'claim_home_admin took table-wide blocking lock';
+        END IF;
+        RAISE SQLSTATE 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
+
+    -- Cutoff candidate parity: revoked + reconnect_required + expired proof yields cutoff_candidate.
+    BEGIN
+        UPDATE "User" SET auth_status='revoked',tesla_refresh_state='reconnect_required',
+            auth_lost_at=now()-interval '1 hour',auth_restored_at=NULL WHERE id='retired-member';
+        UPDATE "SiteMember" SET last_seen_in_tesla_at=now()-interval '3 days' WHERE user_id='retired-member';
+        UPDATE "Site" SET tesla_hardware_id='hw-cutoff' WHERE id='retired-site';
+        SELECT * INTO STRICT rev FROM home_admin_review WHERE site_id='retired-site' AND account_id='retired-member';
+        SELECT * INTO STRICT s FROM home_admin_review_for_site('retired-site') WHERE account_id='retired-member';
+        IF rev.disposition<>s.disposition OR rev.fingerprint IS DISTINCT FROM s.fingerprint THEN
+            RAISE EXCEPTION 'Cutoff parity mismatch (% vs %)', rev.disposition, s.disposition;
+        END IF;
+        RAISE SQLSTATE 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
+
+    -- Scoped change_home_admin_request accept + withdraw cycle.
+    BEGIN
+        IF NOT change_home_admin_request('retired-site','retired-member',g.session_version,g.form_key,'accept') THEN
+            RAISE EXCEPTION 'Scoped accept failed';
+        END IF;
+        SELECT * INTO STRICT req FROM read_home_admin_request('retired-site','retired-member',g.session_version,'off');
+        IF req.status<>'pending' THEN RAISE EXCEPTION 'Expected pending after scoped accept'; END IF;
+        IF NOT change_home_admin_request('retired-site','retired-member',g.session_version,req.withdraw_key,'withdraw') THEN
+            RAISE EXCEPTION 'Scoped withdraw failed';
+        END IF;
+        RAISE SQLSTATE 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
+
+    -- Self-service claim succeeds with row-level locks only and shows approved afterwards.
+    IF NOT accept_home_admin('retired-site','retired-member',ss.session_version,ss.claim_key) THEN
+        RAISE EXCEPTION 'Scoped self-service claim failed';
+    END IF;
+    IF EXISTS (SELECT FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='relation'
+               AND relation IN ('public."User"'::regclass,'public."Site"'::regclass,'public."HomeMembership"'::regclass)
+               AND mode IN ('ShareLock','ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock')) THEN
+        RAISE EXCEPTION 'accept_home_admin took table-wide blocking lock';
+    END IF;
+    SELECT * INTO STRICT req FROM read_home_admin_request('retired-site','retired-member',ss.session_version,'self-service');
+    IF req.status<>'approved' THEN RAISE EXCEPTION 'Expected approved after self-service claim'; END IF;
+
+    -- Ordinary (non-recovered) admin fast-path returns no rows.
+    UPDATE "HomeMembership" SET recovery_case_id=NULL WHERE account_id='retired-member';
+    IF EXISTS (SELECT FROM read_home_admin_request('retired-site','retired-member',ss.session_version,'self-service')) THEN
+        RAISE EXCEPTION 'Ordinary admin should return no prompt';
+    END IF;
+END $$;
+ROLLBACK;

@@ -2,9 +2,11 @@ import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import { POST } from './route';
 import { getCurrentSession, verifySiteAccess } from '@/lib/auth-checks';
+import { checkAuthRateLimit } from '@/lib/auth-rate-limit';
 import { changeHomeAdminRequest } from '@/lib/home-admin-request';
 
 vi.mock('@/lib/auth-checks', () => ({ getCurrentSession: vi.fn(), verifySiteAccess: vi.fn() }));
+vi.mock('@/lib/auth-rate-limit', () => ({ checkAuthRateLimit: vi.fn(), requestIp: () => '198.51.100.1' }));
 vi.mock('@/lib/db', () => ({ pool: { query: vi.fn() } }));
 vi.mock('@/lib/home-admin-request', async importOriginal => ({
     ...await importOriginal<typeof import('@/lib/home-admin-request')>(), changeHomeAdminRequest: vi.fn(),
@@ -25,6 +27,7 @@ beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(getCurrentSession).mockResolvedValue(session);
     vi.mocked(verifySiteAccess).mockResolvedValue(true);
+    vi.mocked(checkAuthRateLimit).mockResolvedValue({ allowed: true });
     vi.mocked(changeHomeAdminRequest).mockResolvedValue(true);
 });
 it('rejects missing or foreign origin, missing consent, signed out and inaccessible Homes', async () => {
@@ -71,4 +74,23 @@ it('allows self-service without opening manual intake and still permits withdraw
     vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
     vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
     expect((await submit({ ...valid, action: 'claim' })).status).toBe(404);
+});
+
+it('rate limits repeated submissions per account and per IP and fails closed when unavailable', async () => {
+    vi.mocked(checkAuthRateLimit)
+        .mockResolvedValueOnce({ allowed: false, reason: 'rate_limited', retryAfterSeconds: 42 })
+        .mockResolvedValueOnce({ allowed: true });
+    const limited = await submit(valid);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('Retry-After')).toBe('42');
+    expect(limited.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(changeHomeAdminRequest).not.toHaveBeenCalled();
+
+    vi.mocked(checkAuthRateLimit)
+        .mockResolvedValueOnce({ allowed: true })
+        .mockResolvedValueOnce({ allowed: false, reason: 'unavailable', retryAfterSeconds: 5 });
+    const unavailable = await submit(valid);
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.headers.get('Retry-After')).toBe('5');
+    expect(changeHomeAdminRequest).not.toHaveBeenCalled();
 });

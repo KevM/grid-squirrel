@@ -68,15 +68,14 @@ export const dynamic = 'force-dynamic';
 // the instance so the next request is cold again. 60 s is the Hobby cap.
 export const maxDuration = 60;
 
-async function HomeAdminPrompt({ siteId, name, settings }: { siteId: string; name: string; settings: boolean }) {
+async function loadHomeAdminRequest(siteId: string) {
     if (!homeAdminRequestsEnabled()) return null;
     const session = await getCurrentSession();
     if (!session) return null;
-    const request = await readHomeAdminRequest(siteId, session).catch(() => {
+    return readHomeAdminRequest(siteId, session).catch(() => {
         logEvent('error', 'home.admin.request.failed', { action: 'load' });
         return null;
     });
-    return request && <HomeAdminRequestCard key={request.key} siteId={siteId} name={name} settings={settings} request={request} />;
 }
 
 async function loadSettingsTariffTimeline(siteId: string) {
@@ -191,7 +190,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
 
     // A signed-in render of the dashboard counts as opening the site (every tab). The sign-in and access screens above never reach here.
     // Counting is best effort: a failure is logged and the dashboard still renders. Run it in parallel with connection and section reads.
-    const [historyAccess, connection, memberEmails, tariffTimeline] = await Promise.all([
+    const [historyAccess, connection, memberEmails, tariffTimeline, homeAdminRequest] = await Promise.all([
         (async (): Promise<HistoryAccess | null> => {
             try {
                 return await touchSiteActivity(id);
@@ -203,6 +202,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         getSiteConnectionTokens(id),
         settingsSection === 'people' ? new UserRepo().getSiteMemberEmails(id) : [],
         settingsSection === 'billing' ? loadSettingsTariffTimeline(id) : null,
+        loadHomeAdminRequest(id),
     ]);
 
     const {
@@ -229,7 +229,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     } = result;
 
     const reconnectRequired = !connection || requiresTeslaReconnect(connection);
-    const installedDate = historyEarliestDate(site.installed, site.timezone);
+    const installedDate = historyEarliestDate(site.installed, site.timezone, site.fresh_history_start);
 
     let tabContent: ReactNode;
     if (activeTab === 'history') {
@@ -429,7 +429,9 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 <DataSyncer siteId={id} siteTimezone={site.timezone} start={start} end={end} viewDate={refDate} historyRevision={historyRevision} refreshPage={activeTab === 'bill'} />
             )}
 
-            <HomeAdminPrompt siteId={id} name={site.name} settings={activeTab === 'settings'} />
+            {homeAdminRequest && (
+                <HomeAdminRequestCard key={homeAdminRequest.key} siteId={id} name={site.name} settings={activeTab === 'settings'} request={homeAdminRequest} />
+            )}
             <SolarOnboardingBanner siteId={id} />
             <FullHistoryCard siteId={id} access={historyAccess} installed={installedDate} />
 

@@ -18,13 +18,14 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
     const claim = request.status === 'claimable';
     const [open, setOpen] = useState(claim);
     const [hidden, setHidden] = useState(false);
+    const persistent = request.status === 'approved' || request.status === 'declined';
     const dismissal = 'home-admin-' + request.status + '-' + request.key;
     const dismissed = useSyncExternalStore(subscribe, () => {
-        try { return sessionStorage.getItem(dismissal) === '1'; } catch { return false; }
+        try { return (persistent ? localStorage : sessionStorage).getItem(dismissal) === '1'; } catch { return false; }
     }, neverHidden);
     function dismiss() {
         setHidden(true);
-        try { sessionStorage.setItem(dismissal, '1'); } catch { /* In-memory dismissal still works. */ }
+        try { (persistent ? localStorage : sessionStorage).setItem(dismissal, '1'); } catch { /* In-memory dismissal still works. */ }
     }
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
