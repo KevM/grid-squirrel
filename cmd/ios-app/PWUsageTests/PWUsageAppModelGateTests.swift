@@ -86,14 +86,15 @@ extension PWUsageAppModelTests {
         #expect(model.sites.isEmpty, "A gate that is not ready must not publish sites.")
     }
 
-    @Test("A confirmed disconnect closes the current home and requires Tesla reconnection")
+    @Test("A disconnect closes the current home when the server requires Tesla reconnection")
     func accountDisconnect() async throws {
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])
-        let model = try makeGateModel(api: api, accounts: AccountsAPIGateFake([Self.on(.ready)]))
+        let accounts = AccountsAPIGateFake([Self.on(.ready), Self.on(.reconnectTesla)])
+        let model = try makeGateModel(api: api, accounts: accounts)
         await model.bootstrap()
-        model.teslaDisconnected(scope: "previous-account")
+        await model.teslaDisconnected(scope: "previous-account")
         #expect(model.screenState == .signedIn)
-        model.teslaDisconnected(scope: model.accountScopeID)
+        await model.teslaDisconnected(scope: model.accountScopeID)
         #expect(model.screenState == .accountGate(.reconnectTesla))
         #expect(model.coordinator == nil)
         #expect(model.sites.isEmpty)

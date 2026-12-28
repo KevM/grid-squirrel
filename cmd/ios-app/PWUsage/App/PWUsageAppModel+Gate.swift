@@ -128,16 +128,31 @@ extension PWUsageAppModel {
         return false
     }
 
-    /// With the switch off the gate adds no screen: today's sign-in and reconnect flows own those cases.
-    /// A successful disconnect is definitive even if the next status request fails.
-    /// Ignore an old response if the account has changed in the meantime.
-    func teslaDisconnected(scope: String?) {
+    /// A Tesla failure is not a sign-out. Only a ready account with access to this Home
+    /// can keep browsing. Legacy sign-in still requires the full reconnect screen.
+    var canBrowseSavedHome: Bool {
+        guard accountsSignIn, gate == .ready, screenState == .signedIn, !isSigningOut,
+              let id = selectedSiteID, let coordinator, coordinator.selectedSiteID == id,
+              !coordinator.requiresSignIn, sites.contains(where: { $0.id == id }) else { return false }
+        if sessionVerified { return coordinator.canRequestAccountData }
+        return offlineAccess?.permitsActivity(siteID: id, scope: accountScopeID, at: accessNow()) == true
+    }
+
+    /// Hide the old Home immediately. A disconnect can remove conditional membership.
+    /// Only a fresh gate and site list may unlock the previous account's saved readings.
+    func teslaDisconnected(scope: String?) async {
         guard accountsSignIn, !isSigningOut, screenState == .signedIn, scope == accountScopeID else { return }
-        gateRequestSerial += 1
-        appliedGateSerial = gateRequestSerial
+        if let access = offlineAccess {
+            lockHome(access)
+            if expiredAccess == access {
+                await bootstrap()
+                return
+            }
+        }
         let status = AuthStatus(gate: .reconnectTesla, accountsSignIn: true)
         authStatus = status
         routeToGate(status)
+        await refreshGate()
     }
 
     private func routeToGate(_ status: AuthStatus) {

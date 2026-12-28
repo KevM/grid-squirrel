@@ -242,7 +242,7 @@ struct AccountSettingsView: View {
             guard app.accountScopeID == scope, app.screenState == .signedIn, !app.isSigningOut,
                   await model.perform(choice, api: api, service: passkeys), app.accountScopeID == scope else { return }
             switch choice {
-            case .disconnect: app.teslaDisconnected(scope: scope)
+            case .disconnect: await app.teslaDisconnected(scope: scope)
             case .signOut: await app.signOut()
             case .add, .remove: break
             }
@@ -304,7 +304,7 @@ extension AccountSettingsModel.Action {
             "The passkey added \(key.createdAt.formatted(date: .abbreviated, time: .shortened)) will stop working. "
                 + "You can still sign in with email. Your password manager may keep a copy."
         case .disconnect:
-            "Grid Squirrel will stop updating your homes until you reconnect Tesla. Your saved history stays."
+            "Homes that rely on this connection will stop updating. You can still browse homes you keep access to."
         case .signOut:
             "This signs you out on every device, including this one, disconnects all connected apps "
                 + "and revokes all integration tokens."
