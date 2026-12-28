@@ -15,7 +15,8 @@ type Props = { siteId: string; name: string; request: HomeAdminRequest; settings
 
 export function HomeAdminRequestCard({ siteId, name, request, settings }: Props) {
     const router = useRouter();
-    const [open, setOpen] = useState(false);
+    const claim = request.status === 'claimable';
+    const [open, setOpen] = useState(claim);
     const [hidden, setHidden] = useState(false);
     const dismissal = 'home-admin-' + request.status + '-' + request.key;
     const dismissed = useSyncExternalStore(subscribe, () => {
@@ -27,7 +28,7 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
     }
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    const [saved, setSaved] = useState<'accept' | 'withdraw'>();
+    const [saved, setSaved] = useState<'accept' | 'withdraw' | 'claim'>();
     const pending = request.status === 'pending' || saved === 'accept';
     const held = request.status === 'held';
     const stale = request.status === 'stale';
@@ -39,13 +40,13 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
             {!settings && <Button className="ml-2" variant="outline" size="sm" onClick={dismiss}>Dismiss</Button>}
         </SectionCard>
     );
-    if (request.status === 'approved') return (
+    if (request.status === 'approved' || saved === 'claim') return (
         <SectionCard className="mb-4" title="Home admin" description={`You’re an admin for ${name}. You keep access to this home’s history if you disconnect Tesla.`}>
             {!settings && <Button variant="outline" size="sm" onClick={dismiss}>Dismiss</Button>}
         </SectionCard>
     );
 
-    async function submit(action: 'accept' | 'withdraw', form?: FormData) {
+    async function submit(action: 'accept' | 'withdraw' | 'claim', form?: FormData) {
         if (busy) return;
         setBusy(true);
         setError('');
@@ -72,29 +73,29 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
 
     return (
         <SectionCard className="mb-4" density="compact"
-            title={saved === 'withdraw' ? 'Request withdrawn' : held ? 'Home admin review on hold' : pending ? 'Home admin review requested' : stale ? 'Review your request again' : 'Confirm your home'}
-            description={saved === 'withdraw' ? 'Your access hasn’t changed.'
+            title={claim ? 'Become a home admin' : saved === 'withdraw' ? 'Request withdrawn' : held ? 'Home admin review on hold' : pending ? 'Home admin review requested' : stale ? 'Review your request again' : 'Confirm your home'}
+            description={claim ? `You can become an admin for ${name} now. You can also keep using Grid Squirrel without accepting.` : saved === 'withdraw' ? 'Your access hasn’t changed.'
                 : held ? 'Review is paused. You can leave your request in place or withdraw it.' : pending
                 ? `Your request for ${name} is waiting for review. Your access stays the same until approval.`
                 : stale ? 'Your account or home details changed. Confirm them again before we review your request.'
                     : `Do you manage ${name}? You can ask to become its home admin. You can keep using Grid Squirrel either way.`}>
             {open && !pending && !held && <form className="space-y-4 text-sm" onSubmit={event => {
                 event.preventDefault();
-                void submit('accept', new FormData(event.currentTarget));
+                void submit(claim ? 'claim' : 'accept', new FormData(event.currentTarget));
             }}>
                 <p>Home admins manage who has access and can change shared settings and electricity rates. This role doesn’t grant permission to control equipment.</p>
-                <p>We’ll check your authority to manage this home before approval. We may contact you at your confirmed email address.</p>
+                {!claim && <p>We’ll check your authority to manage this home before approval. We may contact you at your confirmed email address.</p>}
                 <label className="flex items-start gap-2">
                     <Checkbox name="authorized" required className="mt-0.5 shrink-0" />
                     <span>I’m authorized to manage {name} and decide who can access its energy history.</span>
                 </label>
                 <label className="flex items-start gap-2">
                     <Checkbox name="accepted" required className="mt-0.5 shrink-0" />
-                    <span>I accept the home admin role if approved. I understand I’ll keep access to this home’s history even if I disconnect Tesla.</span>
+                    <span>I accept the home admin role{claim ? '' : ' if approved'}. I understand I’ll keep access to this home’s history even if I disconnect Tesla.</span>
                 </label>
                 <div className="flex flex-wrap gap-2">
-                    <Button type="submit" disabled={busy}>{busy ? 'Submitting…' : 'Request review'}</Button>
-                    <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>
+                    <Button type="submit" disabled={busy}>{busy ? 'Submitting…' : claim ? 'Become home admin' : 'Request review'}</Button>
+                    <Button type="button" variant="outline" disabled={busy} onClick={() => claim && !settings ? dismiss() : setOpen(false)}>{claim ? 'Not now' : 'Cancel'}</Button>
                 </div>
             </form>}
             {!open && !saved && <div className="flex flex-wrap gap-2">

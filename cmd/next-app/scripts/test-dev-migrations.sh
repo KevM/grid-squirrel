@@ -79,6 +79,29 @@ while read -r stage file; do
         -e '/^CREATE EXTENSION IF NOT EXISTS pg_net WITH SCHEMA extensions;$/d' "$file" > "$work/inert.sql"
     file="$work/inert.sql"
   fi
+  if [[ "$stage" == 20261227210726 ]]; then
+    # Rehearse the one-time selection on a current, email-less legacy account.
+    query -c 'CREATE DATABASE claim_fixture TEMPLATE postgres'
+    query -d claim_fixture <<'SQL'
+UPDATE "User" SET auth_status='active',tesla_refresh_state='ready',refresh_token='fixture';
+UPDATE "SiteMember" SET last_seen_in_tesla_at=clock_timestamp();
+SQL
+    query -d claim_fixture -f "$file" </dev/null
+    query -d claim_fixture <<'SQL'
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM "HomeMembership" WHERE account_id='retired-member'
+                   AND legacy_claim_candidate AND role='member' AND admin_offer_id IS NULL)
+       OR EXISTS (SELECT FROM home_admin_offer) THEN RAISE EXCEPTION 'Unexpected legacy eligibility'; END IF;
+END $$;
+DELETE FROM "SiteMember" WHERE site_id='retired-site';
+INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id,last_seen_in_tesla_at)
+VALUES ('retired-site','retired-member','retired-site',clock_timestamp());
+SQL
+    query -d claim_fixture -f "$file" </dev/null
+    query -d claim_fixture -At -o "$work/cohort" -c 'SELECT legacy_claim_candidate FROM "HomeMembership"'
+    grep -Fxq f "$work/cohort"
+  fi
   if [[ "$stage" == 20261221180615 ]]; then
     query <<'SQL'
 INSERT INTO "User" (id, roles, is_active) VALUES

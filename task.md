@@ -94,6 +94,8 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
   and owner-only recovery for one independently verified, consenting member.
 - [x] **Web recovery requests.** Collect per-Home acceptance, handle withdrawal
   and stale requests, and require a reviewed request for the operator decision.
+- [x] **PR 13 — one-time single-member claims.** Allow [preapproved members](cmd/next-app/README.md#one-time-single-member-claims)
+  to accept directly after email confirmation. Keep shared Homes on manual review.
 - [ ] **Admin rollout.** Follow the [recovery runbook](cmd/next-app/README.md#home-admin-reconciliation)
   for each remaining Home without an active Admin before enabling household management.
 - [ ] **Legacy cutover.** Recheck exceptions, invitations and reconnects before

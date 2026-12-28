@@ -58,3 +58,19 @@ it.each([false, true])('shows withdrawal alone during a hold (settings %s)', asy
     expect(await screen.findByText('Request withdrawn')).toBeTruthy();
     expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ key: withdrawKey, action: 'withdraw' });
 });
+
+it('requires explicit consent for a reviewed single Home and confirms the grant', async () => {
+    const post = vi.fn().mockResolvedValue({ status: 204 });
+    vi.stubGlobal('fetch', post);
+    render(<HomeAdminRequestCard {...props} request={{ key, withdrawKey, status: 'claimable' }} />);
+    const claim = screen.getByText('Become home admin');
+    const checks = screen.getAllByRole('checkbox');
+    fireEvent.click(checks[0]);
+    fireEvent.click(claim);
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(checks[1]);
+    fireEvent.click(claim);
+    expect(await screen.findByText('Home admin')).toBeTruthy();
+    expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ key, action: 'claim', accepted: true, authorized: true });
+    expect(screen.queryByText('Withdraw request')).toBeNull();
+});

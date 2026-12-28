@@ -97,3 +97,60 @@ BEGIN
     IF NOT EXISTS (SELECT FROM request WHERE status='approved') THEN RAISE EXCEPTION 'Missing approval'; END IF;
 END $$;
 ROLLBACK;
+
+-- Replaying the migration must not expand eligibility.
+\ir ../db-migrations/20261227210726_single_home_admin_claim.sql
+-- Simulate an eligible legacy membership (the original fixture was expired
+-- during migration). An operator decision alone never changes the role.
+BEGIN;
+UPDATE "User" SET auth_status='active',tesla_refresh_state='ready',refresh_token='fixture';
+UPDATE "SiteMember" SET last_seen_in_tesla_at=clock_timestamp();
+UPDATE "User" SET email='verified@example.invalid',email_verified_at=now() WHERE id='retired-member';
+DO $$
+DECLARE
+    r record;
+    k text;
+    ticket uuid := gen_random_uuid();
+BEGIN
+    SELECT * INTO STRICT r FROM home_admin_request_status WHERE account_id='retired-member';
+    IF has_function_privilege('service_role','claim_home_admin(text,text,integer,text)','execute')
+        OR has_table_privilege('authenticated','home_admin_offer','select')
+        OR claim_home_admin(r.site_id,r.account_id,r.session_version,r.form_key) THEN
+        RAISE EXCEPTION 'Unapproved claim';
+    END IF;
+    UPDATE "HomeMembership" SET legacy_claim_candidate=true,admin_offer_id=ticket,
+        admin_offer_key=r.form_key,admin_offer_until=now()+interval '1 day' WHERE account_id=r.account_id;
+    SELECT claim_key INTO STRICT k FROM home_admin_offer;
+    UPDATE "HomeMembership" SET legacy_claim_candidate=false WHERE account_id=r.account_id;
+    IF claim_home_admin(r.site_id,r.account_id,r.session_version,k) THEN RAISE EXCEPTION 'Outside cohort'; END IF;
+    UPDATE "HomeMembership" SET legacy_claim_candidate=true WHERE account_id=r.account_id;
+    BEGIN
+        UPDATE "User" SET email_verified_at=NULL WHERE id=r.account_id;
+        IF claim_home_admin(r.site_id,r.account_id,r.session_version,k) THEN RAISE EXCEPTION 'Missing email'; END IF;
+        RAISE SQLSTATE 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
+    IF claim_home_admin(r.site_id,r.account_id,r.session_version,r.form_key)
+        OR claim_home_admin(r.site_id,'retired-admin',r.session_version,k)
+        OR claim_home_admin('other',r.account_id,r.session_version,k)
+        OR claim_home_admin(r.site_id,r.account_id,r.session_version+1,k) THEN
+        RAISE EXCEPTION 'Offer binding failed';
+    END IF;
+    UPDATE "HomeMembership" SET admin_offer_until=now() WHERE account_id=r.account_id;
+    IF claim_home_admin(r.site_id,r.account_id,r.session_version,k) THEN RAISE EXCEPTION 'Expired offer'; END IF;
+    UPDATE "HomeMembership" SET admin_offer_until=now()+interval '1 day' WHERE account_id=r.account_id;
+    BEGIN
+        INSERT INTO "SiteMember"(site_id,user_id,tesla_energy_site_id,last_seen_in_tesla_at)
+            VALUES ('retired-site','retired-admin','second',clock_timestamp());
+        IF claim_home_admin(r.site_id,r.account_id,r.session_version,k) THEN RAISE EXCEPTION 'Shared claim'; END IF;
+        RAISE SQLSTATE 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
+    IF NOT claim_home_admin(r.site_id,r.account_id,r.session_version,k) THEN RAISE EXCEPTION 'Claim failed'; END IF;
+    IF claim_home_admin(r.site_id,r.account_id,r.session_version,k)
+       OR NOT EXISTS(SELECT FROM "HomeMembership" WHERE role='admin' AND basis='explicit'
+          AND recovery_case_id=ticket AND admin_requested_at IS NOT NULL AND admin_offer_id IS NULL) THEN
+        RAISE EXCEPTION 'Invalid claim outcome';
+    END IF;
+END $$;
+ROLLBACK;

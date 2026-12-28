@@ -37,3 +37,17 @@ it('uses only the signed-in member and distinguishes stale forms from success', 
     vi.mocked(changeHomeAdminRequest).mockResolvedValueOnce(false);
     expect((await submit({ action: 'withdraw', key: valid.key })).status).toBe(409);
 });
+
+it('gates immediate claims independently and requires both attestations', async () => {
+    const claim = { ...valid, action: 'claim' };
+    try {
+        vi.stubEnv('HOME_ADMIN_CLAIMS', 'off');
+        expect((await submit(claim)).status).toBe(404);
+        vi.stubEnv('HOME_ADMIN_CLAIMS', 'on');
+        expect((await submit({ ...claim, accepted: false })).status).toBe(400);
+        expect((await submit({ ...claim, authorized: false })).status).toBe(400);
+        expect(changeHomeAdminRequest).not.toHaveBeenCalled();
+        expect((await submit({ ...claim, accountId: 'other' })).status).toBe(204);
+        expect(changeHomeAdminRequest).toHaveBeenCalledWith('h', session, valid.key, 'claim');
+    } finally { vi.unstubAllEnvs(); }
+});

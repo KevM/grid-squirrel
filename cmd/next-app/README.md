@@ -193,12 +193,45 @@ WHERE m.admin_requested_at IS NOT NULL AND m.admin_declined_at IS NULL
 ORDER BY m.admin_requested_at;
 ```
 
+#### One-time single-member claims
+
+The claim migration marks only current Tesla memberships on single-member Homes
+with unknown creators and no prior request. Replaying it cannot widen the cohort.
+No one receives an offer or a role during migration. Keep `HOME_ADMIN_CLAIMS`
+unset by default. Enable it alongside the web request switches only after checking
+the server role can read `home_admin_offer` and execute `claim_home_admin`.
+
+Members without an email must first add and confirm one in Account. After the
+independent authority and account checks below, an owner can approve a specific
+case **before** the member accepts. In a restricted session, record the reviewed
+`home_id`, `account_id` and `form_key` from `home_admin_request_status` and a new
+case UUID. Bind those four values in order. Never use an inline lookup for the
+reviewed key. Require exactly one updated row.
+
+```sql
+UPDATE public."HomeMembership" m
+SET admin_offer_key=$3, admin_offer_id=$4, admin_offer_until=now()+interval '7 days'
+FROM public.home_admin_request_status r
+WHERE m.home_id=$1 AND m.account_id=$2 AND m.legacy_claim_candidate
+  AND r.home_id=m.home_id AND r.account_id=m.account_id AND r.form_key=$3
+  AND r.status='available' AND r.request_id IS NULL AND m.admin_offer_id IS NULL;
+```
+
+Confirm that the case appears in `home_admin_offer`. Stop and reassess if absent.
+The member can accept both responsibilities on the dashboard or in Settings.
+Acceptance rechecks eligibility and records the case and explicit role together.
+Verify the result as in step 4 below. Shared Homes and ordinary requests continue
+through manual review. To revoke an unused offer, clear all three offer fields
+for its exact Home, account and case UUID. Use a new UUID for any replacement.
+Turning off claims leaves ordinary requests and withdrawals available. Revoke
+outstanding offers before re-enabling. Disabling claims preserves accepted roles.
+
 #### Operator decision
 
 **Recovery changes durable access.** Deployment and the report make no assignments.
 Keep household management off while active Homes remain unresolved. Rehearse with
 synthetic cases first. Production recovery requires a separately approved case for
-each Home. There is no customer endpoint or automatic selection.
+each Home. Only a preapproved single-member offer can complete on the web.
 
 1. Verify control of the exact signed-in account and independent evidence of
    authority over the Home. Review all members and any competing claims. Stop on
