@@ -52,9 +52,10 @@ it('keeps shared Homes out of self-service and preserves withdrawal for stale re
 
 it('keeps preapproval mode separate and fails closed on rollback', async () => {
     vi.stubEnv('HOME_ADMIN_CLAIMS', 'on');
+    query.mockResolvedValueOnce({ rows: [] });
     expect(await readHomeAdminRequest('home', session)).toBeNull();
     expect(await changeHomeAdminRequest('home', session, 'form', 'claim')).toBe(false);
-    expect(query).not.toHaveBeenCalled();
+    expect(query).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('legacy_admin_notice'), ['home', 'member', 3, 'notice']);
     vi.stubEnv('HOME_ADMIN_REQUESTS', 'on');
     query.mockResolvedValueOnce({ rows: [{ status: 'claimable', key: 'offer', withdrawKey: '' }] });
     expect(await readHomeAdminRequest('home', session)).toMatchObject({ status: 'claimable', key: 'offer', withdrawKey: '' });
@@ -62,4 +63,12 @@ it('keeps preapproval mode separate and fails closed on rollback', async () => {
     query.mockResolvedValueOnce({ rows: [{ changed: false }] });
     expect(await changeHomeAdminRequest('home', session, 'form', 'claim')).toBe(false);
     expect(query).toHaveBeenLastCalledWith(expect.stringContaining('public.claim_home_admin'), ['home', 'member', 3, 'form']);
+});
+
+it('returns a read-only assignment notice with both recovery switches off', async () => {
+    vi.stubEnv('HOME_ADMIN_CLAIMS', 'off');
+    query.mockResolvedValueOnce({ rows: [{ status: 'assigned', key: 'assigned', withdrawKey: '' }] });
+    expect(await readHomeAdminRequest('home', session)).toMatchObject({ status: 'assigned' });
+    expect(await changeHomeAdminRequest('home', session, 'assigned', 'claim')).toBe(false);
+    expect(query).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('legacy_admin_notice'), ['home', 'member', 3, 'notice']);
 });

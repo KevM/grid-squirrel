@@ -99,6 +99,9 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
 - [x] **Self-service recovery.** Let eligible original sole members claim directly
   with confirmed email, current Tesla proof and explicit consent. Keep shared
   Homes on manual review and gate new manual requests separately.
+- [x] **Automatic Powerwall assignment.** Replace the claim prompt for current
+  eligible sole members with a [reviewed batch and notice](cmd/next-app/README.md#one-time-powerwall-admin-assignment).
+  Rehearse and activate separately. Keep both recovery switches off.
 - [ ] **Admin rollout.** Follow the [recovery runbook](cmd/next-app/README.md#home-admin-reconciliation)
   for each remaining Home without an active Admin before enabling household management.
 - [ ] **Legacy cutover.** Recheck exceptions, invitations and reconnects before

@@ -118,7 +118,7 @@ writing `SiteMember`. Leave the additive schema in place on rollback.
 
 A new Home records its creator as an explicit Admin. The initial backfill requires
 both recorded creator evidence and current membership. Leave other Homes without an
-Admin until verified recovery. Later Tesla discovery only supplies conditional Members.
+Admin until the [legacy assignment](#one-time-powerwall-admin-assignment) or verified recovery. Later Tesla discovery only supplies conditional Members.
 An explicit membership can outlive a mapping. A Home suspension survives rediscovery.
 A `HomeMembershipRemoval` prevents the shadow membership from returning even after a
 resource change. It does **not** revoke legacy access. Before accepting removal requests,
@@ -160,10 +160,43 @@ Homes without Admins. Use the inventory to separate those from recovery work.
   previous access decisions, dormant Admins and current access. Never clear a
   suspension or removal to make recovery pass.
 - `review_shared` always requires manual review. For `review_single`, check the
-  [one-time claim rules](#one-time-single-member-claims) first. The member
+  [legacy assignment rules](#one-time-powerwall-admin-assignment) first. The member
   count includes dormant mappings. Only currently eligible members have a review
   fingerprint. Neither a Tesla grant, sole membership, a verified email nor the
   account selected for collection establishes authority over a Home.
+
+#### One-time Powerwall admin assignment
+
+Use this path for existing single-member Powerwall Homes. Leave both
+`HOME_ADMIN_REQUESTS` and `HOME_ADMIN_CLAIMS` off. Deploying the migration
+installs the views and operator function without granting any roles.
+
+Eligibility starts with the original `legacy_claim_candidate` membership.
+Require current Tesla proof, an active ready connection, hardware identity,
+positive battery count and a single member with no creator record, pending
+offer, request, decline, removal, suspension, archive hold or retirement.
+Email confirmation is still part of sign-in. It is not needed to assign the role.
+Keep shared Homes and exceptions on manual review.
+
+1. In a private read-only owner session, review `legacy_admin_candidates` and
+   capture `SELECT homes, accounts, fingerprint FROM public.legacy_admin_batch`.
+   Compare with the inventory above and investigate any unexpected difference.
+   Keep the fingerprint private. Rehearse on isolated data before activation.
+2. During the approved maintenance window, bind the previously reviewed value
+   to `SELECT public.assign_legacy_home_admins($1)` in a short read-committed
+   transaction. The batch briefly blocks writes. Check the returned count
+   before committing. On a mismatch, lock timeout or GS016, roll back and
+   reassess. Never feed a live subquery into the assignment.
+3. Rerun the inventory. Confirm each assigned membership is explicit with
+   `legacy_admin_assigned_at` set. Assignment records no user request or acceptance.
+   Existing Admins, equipment authorization and Tesla connections stay unchanged.
+   Disabling web features does not reverse assignments. Correct an erroneous
+   role only through a separately verified access decision.
+
+The server reads `legacy_admin_notice` for the signed-in account and system.
+Assigned members see a dismissible web notice and their role in Settings.
+No confirmation, email send or web write is involved. Verify browser-facing
+database roles have no privileges on the batch, notice or assignment function.
 
 #### Web requests
 
@@ -200,7 +233,7 @@ The original claim migration marked single-member Tesla memberships with current
 proof, unknown creators and no prior request. Only those original rows can qualify.
 Deployment grants no roles. Keep both recovery switches unset until rollout.
 
-For self-service, deploy the self-service, scoped web-query and claim-lock
+For the previous opt-in policy only, deploy the self-service, scoped web-query and claim-lock
 migrations first. Check the server role can execute `read_home_admin_request`,
 `home_admin_review_for_site`, `is_legacy_cutoff_candidate`, `accept_home_admin`,
 `claim_home_admin` and `change_home_admin_request`.
@@ -265,7 +298,7 @@ outstanding offers before re-enabling. Disabling claims preserves accepted roles
 **Recovery changes durable access.** Deployment and the report make no assignments.
 Keep household management off while active Homes remain unresolved. Rehearse with
 synthetic cases first. For manual recovery, require a separately approved case for each Home.
-The one-time self-service path above records acceptance directly.
+Legacy assignments use the separate batch above. Self-service claims record acceptance directly.
 
 1. Verify control of the exact signed-in account and independent evidence of
    authority over the Home. Review all members and any competing claims. Stop on

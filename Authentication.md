@@ -420,6 +420,11 @@ restoration keeps its pinned connection independently of new command authorizati
 
 #### Home admin recovery requests
 
+The [one-time Powerwall assignment](cmd/next-app/README.md#one-time-powerwall-admin-assignment)
+converts qualifying original single memberships to explicit Admins in an
+owner-run batch. Ordinary sign-in gates still apply. The web notice is read-only
+and independent of request intake. It never creates a membership or records consent.
+
 The [optional web flow](cmd/next-app/README.md#web-requests) requires a confirmed
 sign-in email. A same-origin POST to `/api/site/[id]/home-admin-request` requires
 a current session and read access. The database checks the session version,

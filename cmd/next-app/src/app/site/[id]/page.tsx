@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { getSiteConnectionTokens } from '@/lib/tesla-client-factory';
 import { HomeAdminRequestCard } from '@/components/site/HomeAdminRequestCard';
-import { homeAdminRequestsEnabled, readHomeAdminRequest } from '@/lib/home-admin-request';
+import { readHomeAdminRequest } from '@/lib/home-admin-request';
 import { getCurrentSession, getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { resolveReauthReason } from '@/lib/reauth';
 import { callbackPathWithQuery } from '@/lib/callback-path';
@@ -69,7 +69,6 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 async function loadHomeAdminRequest(siteId: string) {
-    if (!homeAdminRequestsEnabled()) return null;
     const session = await getCurrentSession();
     if (!session) return null;
     return readHomeAdminRequest(siteId, session).catch(() => {
