@@ -106,6 +106,18 @@ interface ImportLockClaim {
 
 export class SiteRepo {
     // === Queries ===
+    // A different account can rediscover a retired Tesla alias. A fresh
+    // history boundary by itself says nothing about this viewer's past.
+    async isReturningSetup(siteId: string, accountId: string): Promise<boolean> {
+        const { rows } = await pool.query(`
+            SELECT 1 FROM "Site" s
+            JOIN "LegacyCutoffAccount" c ON c.account_id = s.created_by_user_id
+            WHERE s.id = $1 AND c.account_id = $2 AND c.activated_at IS NOT NULL
+              AND s.fresh_history_start >= c.activated_at AND s.legacy_retired_at IS NULL
+        `, [siteId, accountId]);
+        return rows.length > 0;
+    }
+
     /** One narrow row for the fast foreground path; no tariff tree or site JSON. */
     async getLiveRefreshState(siteId: string): Promise<Pick<Site, 'id' | 'last_live_refresh_at' | 'live_status_cache'> | undefined> {
         const { rows } = await pool.query<Pick<Site, 'id' | 'last_live_refresh_at' | 'live_status_cache'>>(`

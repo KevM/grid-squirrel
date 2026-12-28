@@ -30,6 +30,7 @@ import { SmartShiftJobsRepo } from '@/lib/smart-shift-jobs-repo';
 import { getSolarForecastForSite } from '@/lib/solar-forecast-service';
 import type { EnergySiteInfo } from '@/lib/tesla-client';
 import { DataSyncer } from '@/components/DataSyncer';
+import { ReturningSetupNotice } from '@/components/site/ReturningSetupNotice';
 import { SiteSetup } from '@/components/SiteSetup';
 import { BillDateNav } from '@/components/BillDateNav';
 
@@ -75,6 +76,18 @@ async function loadHomeAdminRequest(siteId: string) {
         logEvent('error', 'home.admin.request.failed', { action: 'load' });
         return null;
     });
+}
+
+async function showReturningSetup(repo: SiteRepo, siteId: string): Promise<boolean> {
+    // Only new, isolated setups need this account-specific read.
+    if (!siteId.startsWith('setup-')) return false;
+    try {
+        const viewer = await getCurrentUser();
+        return viewer ? await repo.isReturningSetup(siteId, viewer.id) : false;
+    } catch {
+        logEvent('warn', 'site.returning-setup.failed', { action: 'load' });
+        return false;
+    }
 }
 
 async function loadSettingsTariffTimeline(siteId: string) {
@@ -184,12 +197,12 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     }
 
     if (result.status === 'needs-setup') {
-        return <SiteSetup siteId={id} />;
+        return <SiteSetup siteId={id} returning={await showReturningSetup(siteRepo, id)} />;
     }
 
     // A signed-in render of the dashboard counts as opening the site (every tab). The sign-in and access screens above never reach here.
     // Counting is best effort: a failure is logged and the dashboard still renders. Run it in parallel with connection and section reads.
-    const [historyAccess, connection, memberEmails, tariffTimeline, homeAdminRequest] = await Promise.all([
+    const [historyAccess, connection, memberEmails, tariffTimeline, homeAdminRequest, returningSetup] = await Promise.all([
         (async (): Promise<HistoryAccess | null> => {
             try {
                 return await touchSiteActivity(id);
@@ -202,6 +215,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         settingsSection === 'people' ? new UserRepo().getSiteMemberEmails(id) : [],
         settingsSection === 'billing' ? loadSettingsTariffTimeline(id) : null,
         loadHomeAdminRequest(id),
+        showReturningSetup(siteRepo, id),
     ]);
 
     const {
@@ -428,6 +442,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 <DataSyncer siteId={id} siteTimezone={site.timezone} start={start} end={end} viewDate={refDate} historyRevision={historyRevision} refreshPage={activeTab === 'bill'} />
             )}
 
+            {returningSetup && <ReturningSetupNotice key={id} siteId={id} />}
             {homeAdminRequest && (
                 <HomeAdminRequestCard key={homeAdminRequest.key} siteId={id} name={site.name} settings={activeTab === 'settings'} request={homeAdminRequest} />
             )}

@@ -57,7 +57,8 @@ vi.mock('next/headers', () => ({
     }),
 }));
 vi.mock('next/server', () => ({ after: vi.fn() }));
-vi.mock('@/lib/site-repo', () => ({ SiteRepo: class {} }));
+const returningMock = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { isReturningSetup = returningMock; } }));
 vi.mock('@/lib/site-service', () => ({ SiteService: class { loadSitePageData = loadMock; } }));
 vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getSiteMemberEmails = memberEmailsMock; } }));
 vi.mock('@/lib/tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = timelineMock; } }));
@@ -206,6 +207,18 @@ describe('site page tabs', () => {
             energyDataThrough: null,
             calculatedAt: '2026-11-19T00:00:00Z',
         });
+    });
+
+    it('checks the signed-in viewer for both setup and direct dashboard visits', async () => {
+        const visit = () => SitePage({ params: Promise.resolve({ id: 'setup-new' }), searchParams: Promise.resolve({}) });
+        returningMock.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('read failed'));
+        loadMock.mockResolvedValueOnce({ status: 'needs-setup', siteId: 'setup-new' });
+        expect((await visit()).props).toMatchObject({ returning: true });
+        expect(returningMock).toHaveBeenCalledWith('setup-new', 'u1');
+        loadMock.mockResolvedValue(readyResult('bill'));
+        expect(findByName(await visit(), 'ReturningSetupNotice')).toBeTruthy();
+        expect(findByName(await visit(), 'ReturningSetupNotice')).toBeNull();
+        expect(logEventMock).toHaveBeenCalledWith('warn', 'site.returning-setup.failed', { action: 'load' });
     });
 
     it('a default visit warms Wasm and renders the bill with no Settings or Smart Shift reads', async () => {

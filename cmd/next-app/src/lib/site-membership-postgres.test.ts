@@ -1409,6 +1409,10 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     const fresh = await joins.commitDecision(decision);
     if (fresh.kind !== 'fresh') throw new Error('Expected fresh setup');
     expect(fresh.siteId).toMatch(/^setup-/);
+    const notices = new SiteRepo();
+    expect(await notices.isReturningSetup(fresh.siteId, 'u1')).toBe(userId === 'u1');
+    expect(await notices.isReturningSetup(fresh.siteId, 'u2')).toBe(false);
+    expect(await notices.isReturningSetup('s1', 'u1')).toBe(false);
     expect(await joins.commitDecision(decision)).toEqual({ kind: 'mapped', siteId: fresh.siteId });
     const state = await db.query(`SELECT c.resource_id, h.role, h.basis, s.fresh_history_start IS NOT NULL AS bounded,
         s.id <> old.id AS distinct_archive, u.home_id <> previous.home_id AS distinct_home,

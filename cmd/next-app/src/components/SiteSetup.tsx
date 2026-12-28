@@ -1,5 +1,6 @@
 'use client';
 
+import { returningSetupExplanation } from './site/ReturningSetupNotice';
 import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { updateBillingStartDay } from '@/app/site/[id]/settings/actions';
@@ -10,9 +11,10 @@ import { checkAuthAfterFailure } from '@/lib/auth-required-client';
 
 interface SiteSetupProps {
     siteId: string;
+    returning?: boolean;
 }
 
-export function SiteSetup({ siteId }: SiteSetupProps) {
+export function SiteSetup({ siteId, returning = false }: SiteSetupProps) {
     const router = useRouter();
     const [billingDay, setBillingDay] = useState(1);
     const [pendingLocation, setPendingLocation] = useState<SelectedLocationValue | null>(null);
@@ -71,9 +73,11 @@ export function SiteSetup({ siteId }: SiteSetupProps) {
         <Dialog onClose={() => {}} dismissible={false} labelledBy={`${id}-title`} className="max-w-lg p-8">
             <div className="space-y-6">
                 <div>
-                    <h2 id={`${id}-title`} className="text-2xl font-bold mb-2">Welcome to Grid Squirrel</h2>
+                    <h2 id={`${id}-title`} className="text-2xl font-bold mb-2">{returning ? 'Welcome back to Grid Squirrel' : 'Welcome to Grid Squirrel'}</h2>
                     <p className="text-sm text-gray-600 dark:text-gray-400">
-                        Confirm your billing cycle to open your dashboard. History loads in the background.
+                        {returning
+                            ? returningSetupExplanation + ' Confirm your billing cycle to open your dashboard.'
+                            : 'Confirm your billing cycle to open your dashboard. History loads in the background.'}
                     </p>
                 </div>
 
