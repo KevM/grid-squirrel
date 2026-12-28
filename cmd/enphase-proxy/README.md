@@ -80,7 +80,7 @@ npm run deploy
 
 #### Option B: One-Click "Deploy to Cloudflare Workers"
 
-[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/KevM/grid-squirrel/tree/main/cmd/enphase-proxy)
+[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/gridsquirrel/grid-squirrel/tree/main/cmd/enphase-proxy)
 
 After deploying via the button, open the Worker in the Cloudflare Dashboard:
 1. Under **Settings → Bindings**, create and bind a KV namespace named `ENPHASE_KV`.
