@@ -164,6 +164,37 @@ Homes without Admins. Use the inventory to separate those from recovery work.
   fingerprint. Neither a Tesla grant, sole membership, a verified email nor the
   account selected for collection establishes authority over a Home.
 
+#### Web requests
+
+Deploy the request migration first. Only enable `HOME_ADMIN_REQUESTS=on` with
+`SITE_MEMBERSHIP_ENABLED=true` and `ACCOUNTS_SIGN_IN=on` during a staffed review
+window. Test that the server database role can read the private status view and
+execute the request function. Keep these objects inaccessible to browser-facing
+database roles. Switching the prompt off also stops web withdrawals, so pause
+decisions and handle any outstanding withdrawal requests through support first.
+
+After email confirmation, eligible members see **Confirm your home** on the
+web dashboard. **Not now** dismisses the prompt for the tab session. Settings
+keeps it available. Both attestations are required. The member can check status,
+withdraw a pending or held request or review changed details again. A hold
+blocks approval and new consent. Members who retain read access can still withdraw. A submission grants
+no permissions. A decision appears on the next page load. No automatic mail is sent.
+
+In an owner-only session, check the queue regularly. Include held and stale
+requests when checking for competing claims. Restrict results to case handlers.
+
+```sql
+SELECT m.home_id, m.account_id, m.admin_request_id, m.admin_requested_at,
+       coalesce(v.status, 'held') AS status, v.fingerprint
+FROM public."HomeMembership" m
+LEFT JOIN public.home_admin_request_status v USING (home_id,account_id)
+WHERE m.admin_requested_at IS NOT NULL AND m.admin_declined_at IS NULL
+  AND m.recovery_case_id IS NULL
+ORDER BY m.admin_requested_at;
+```
+
+#### Operator decision
+
 **Recovery changes durable access.** Deployment and the report make no assignments.
 Keep household management off while active Homes remain unresolved. Rehearse with
 synthetic cases first. Production recovery requires a separately approved case for
@@ -174,9 +205,12 @@ each Home. There is no customer endpoint or automatic selection.
    ambiguity. Obtain the member’s acceptance of Admin responsibility and continued
    access to history after Tesla disconnection. Keep evidence, reviewer, approval,
    time and the target Home/account pair in a restricted case record.
-2. In a private owner session, inspect `public.home_admin_review` for that Home.
-   Match the approved account and record its fingerprint with the case. Keep IDs
-   and fingerprints out of logs and tickets visible to other users.
+2. Match the pending request to the verified Home and account. Record the request
+   UUID as the case UUID and save its reviewed fingerprint privately. Require a fresh
+   submission for stale evidence. Resolve competing claims before approval. For an
+   independently reviewed decline, bind the Home UUID, account ID and request UUID
+   to `SELECT public.decline_home_admin_request($1,$2,$3)`. Record the outcome.
+   A decline leaves access unchanged and directs the member to support for follow-up.
 3. Only after approval, bind the Home UUID, account ID, previously reviewed
    fingerprint and unique case UUID to
    `SELECT public.recover_home_admin($1,$2,$3,$4)` in a short, standalone

@@ -188,6 +188,8 @@ grep -Fxq '1|0|0|0|unknown|unknown' "$work/report"
 grep -Fxq 'unknown|unknown|unknown|unknown|unknown|unknown' "$work/report"
 stage=home-admin-recovery
 query -d readiness -f scripts/test-home-admin-recovery.sql
+stage=home-admin-request
+query -d readiness -f scripts/test-home-admin-request.sql
 stage=legacy-cutoff
 query -c 'CREATE DATABASE cutoff TEMPLATE postgres'
 query -d cutoff <<'SQL'
