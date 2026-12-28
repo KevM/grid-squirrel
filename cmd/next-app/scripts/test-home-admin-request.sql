@@ -536,3 +536,67 @@ BEGIN
     END IF;
 END $$;
 ROLLBACK;
+
+-- The one-time batch is independent of sign-in email and web consent.
+BEGIN;
+UPDATE "User" SET auth_status='active',tesla_refresh_state='ready',refresh_token='fixture',
+    email=NULL,email_verified_at=NULL WHERE id='retired-member';
+UPDATE "Site" SET json='{"battery_count":1}',tesla_hardware_id='fixture-powerwall' WHERE id='retired-site';
+UPDATE "SiteMember" SET last_seen_in_tesla_at=clock_timestamp();
+DO $$
+DECLARE
+    reviewed text;
+    target uuid;
+BEGIN
+    IF EXISTS (SELECT FROM legacy_admin_candidates) THEN RAISE EXCEPTION 'Expanded original cohort'; END IF;
+    UPDATE "HomeMembership" SET legacy_claim_candidate=true WHERE account_id='retired-member';
+    SELECT home_id INTO STRICT target FROM legacy_admin_candidates;
+    SELECT fingerprint INTO STRICT reviewed FROM legacy_admin_batch;
+    IF reviewed IS NULL OR has_function_privilege('service_role','assign_legacy_home_admins(text)','execute')
+       OR has_function_privilege('authenticated','assign_legacy_home_admins(text)','execute')
+       OR has_table_privilege('anon','legacy_admin_candidates','select') THEN RAISE EXCEPTION 'Batch exposed'; END IF;
+    BEGIN
+        UPDATE "Site" SET json='{}' WHERE id='retired-site';
+        IF EXISTS (SELECT FROM legacy_admin_candidates) THEN RAISE EXCEPTION 'Missing battery'; END IF;
+        RAISE SQLSTATE 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
+    BEGIN
+        UPDATE "SiteMember" SET last_seen_in_tesla_at=now()-interval '3 days';
+        IF EXISTS (SELECT FROM legacy_admin_candidates) THEN RAISE EXCEPTION 'Expired'; END IF;
+        RAISE SQLSTATE 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
+    BEGIN
+        UPDATE "HomeMembership" SET admin_request_id=gen_random_uuid() WHERE home_id=target;
+        IF EXISTS (SELECT FROM legacy_admin_candidates) THEN RAISE EXCEPTION 'Prior decision'; END IF;
+        RAISE SQLSTATE 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
+    BEGIN
+        INSERT INTO "SiteMember"(site_id,user_id,tesla_energy_site_id,last_seen_in_tesla_at)
+            VALUES ('retired-site','retired-admin','second',clock_timestamp());
+        PERFORM assign_legacy_home_admins(reviewed);
+        RAISE EXCEPTION 'Shared accepted';
+    EXCEPTION WHEN SQLSTATE 'GS016' THEN NULL;
+    END;
+    BEGIN
+        UPDATE "Site" SET tesla_hardware_id='changed' WHERE id='retired-site';
+        PERFORM assign_legacy_home_admins(reviewed);
+        RAISE EXCEPTION 'Stale batch accepted';
+    EXCEPTION WHEN SQLSTATE 'GS016' THEN NULL;
+    END;
+    IF assign_legacy_home_admins(reviewed)<>1 THEN RAISE EXCEPTION 'Missing assignment'; END IF;
+    IF NOT EXISTS (SELECT FROM "HomeMembership" WHERE home_id=target AND account_id='retired-member'
+        AND role='admin' AND basis='explicit' AND legacy_admin_assigned_at IS NOT NULL
+        AND recovery_case_id IS NULL AND admin_requested_at IS NULL AND admin_request_id IS NULL
+        AND NOT legacy_claim_candidate AND verified_until IS NULL)
+       OR NOT EXISTS(SELECT FROM legacy_admin_notice WHERE site_id='retired-site' AND account_id='retired-member')
+       OR EXISTS(SELECT FROM legacy_admin_candidates) THEN RAISE EXCEPTION 'Wrong role or fabricated consent'; END IF;
+    BEGIN
+        PERFORM assign_legacy_home_admins(reviewed);
+        RAISE EXCEPTION 'Replay accepted';
+    EXCEPTION WHEN SQLSTATE 'GS016' THEN NULL;
+    END;
+END $$;
+ROLLBACK;

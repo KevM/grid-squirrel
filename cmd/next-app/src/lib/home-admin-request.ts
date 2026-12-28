@@ -4,7 +4,7 @@ import { pool } from './db';
 import { siteMembershipEnabled } from './site-membership-flag';
 
 export type HomeAdminRequest = {
-    status: 'claimable' | 'available' | 'pending' | 'held' | 'stale' | 'approved' | 'declined';
+    status: 'assigned' | 'claimable' | 'available' | 'pending' | 'held' | 'stale' | 'approved' | 'declined';
     key: string;
     withdrawKey: string;
     dismissKey: string;
@@ -33,15 +33,21 @@ type Session = { id: string; sessionVersion: number };
 
 // Keep the roster, operator fingerprint and case reference on the server.
 export async function readHomeAdminRequest(siteId: string, session: Session) {
-    if (!homeAdminRequestsEnabled()) return null;
-    const claimsMode = process.env.HOME_ADMIN_CLAIMS === 'self-service'
+    if (!accountsSignInEnabled() || !siteMembershipEnabled()) return null;
+    const claimsMode = !homeAdminRequestsEnabled() ? 'notice'
+        : process.env.HOME_ADMIN_CLAIMS === 'self-service'
         ? 'self-service'
         : process.env.HOME_ADMIN_CLAIMS === 'on'
             ? 'on'
             : 'off';
     const result = await pool.query<Omit<HomeAdminRequest, 'dismissKey'>>(`
-        SELECT status, key, withdraw_key AS "withdrawKey"
-        FROM public.read_home_admin_request($1,$2,$3,$4)
+        SELECT 'assigned' AS status, 'assigned' AS key, '' AS "withdrawKey"
+        FROM public.legacy_admin_notice
+        WHERE site_id=$1 AND account_id=$2 AND session_version=$3
+        UNION ALL
+        SELECT status, key, withdraw_key FROM public.read_home_admin_request($1,$2,$3,$4)
+        WHERE $4 <> 'notice'
+        LIMIT 1
     `, [siteId, session.id, session.sessionVersion, claimsMode]);
     const row = result.rows[0];
     if (!row) return null;

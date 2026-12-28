@@ -21,7 +21,8 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [saved, setSaved] = useState<'accept' | 'withdraw' | 'claim'>();
-    const approved = request.status === 'approved' || saved === 'claim';
+    const assigned = request.status === 'assigned';
+    const approved = assigned || request.status === 'approved' || saved === 'claim';
     const declined = request.status === 'declined';
     const persistent = approved || declined;
     const dismissal = approved
@@ -48,7 +49,9 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
         </SectionCard>
     );
     if (approved) return (
-        <SectionCard className="mb-4" title="Home admin" description={`You’re an admin for ${name}. You keep access to this home’s history if you disconnect Tesla.`}>
+        <SectionCard className="mb-4" title="Home admin" description={assigned
+            ? `You’re the home admin for ${name}. No action needed. Your Powerwall controls haven’t changed.`
+            : `You’re an admin for ${name}. Your Powerwall controls haven’t changed.`}>
             {!settings && <Button variant="outline" size="sm" onClick={dismiss}>Dismiss</Button>}
         </SectionCard>
     );

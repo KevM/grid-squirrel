@@ -114,3 +114,21 @@ it('keeps dismissal after dismissing an immediate claim confirmation and isolate
     render(<HomeAdminRequestCard {...props} request={{ key: refreshedKey, withdrawKey, dismissKey: 'e'.repeat(32), status: 'approved' }} />);
     expect(screen.getByText('Home admin')).toBeTruthy();
 });
+
+it('informs migrated admins without asking for a decision or sending a request', () => {
+    const post = vi.fn();
+    vi.stubGlobal('fetch', post);
+    const request = { status: 'assigned' as const, key, withdrawKey: '', dismissKey };
+    const view = render(<HomeAdminRequestCard {...props} request={request} />);
+    expect(screen.getByText(/You’re the home admin for Maple House/)).toBeTruthy();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(screen.getByText('Dismiss'));
+    view.unmount();
+    sessionStorage.clear();
+    const next = render(<HomeAdminRequestCard {...props} request={request} />);
+    expect(screen.queryByText('Dismiss')).toBeNull();
+    next.rerender(<HomeAdminRequestCard {...props} request={request} settings />);
+    expect(screen.getByText(/You’re the home admin for Maple House/)).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+});
