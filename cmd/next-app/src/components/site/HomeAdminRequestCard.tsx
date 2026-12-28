@@ -25,9 +25,9 @@ export function HomeAdminRequestCard({ siteId, name, request, settings }: Props)
     const declined = request.status === 'declined';
     const persistent = approved || declined;
     const dismissal = approved
-        ? 'home-admin-approved-' + siteId
+        ? 'home-admin-approved-' + request.dismissKey
         : declined
-            ? 'home-admin-declined-' + siteId + '-' + request.key
+            ? 'home-admin-declined-' + request.dismissKey
             : 'home-admin-' + request.status + '-' + request.key;
     const dismissed = useSyncExternalStore(subscribe, () => {
         try { return (persistent ? localStorage : sessionStorage).getItem(dismissal) === '1'; } catch { return false; }

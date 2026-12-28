@@ -40,7 +40,7 @@ export class AccountDeletionRepo {
             original_reserve: number | null;
         }>(`
             SELECT s.id, s.name,
-                EXISTS (SELECT 1 FROM ${retainedMembersSql()} m WHERE m.site_id = s.id AND m.user_id <> $1) AS shared,
+                EXISTS (SELECT 1 FROM ${retainedMembersSql('account-deletion')} m WHERE m.site_id = s.id AND m.user_id <> $1) AS shared,
                 ${OTHER_USABLE_MEMBER_EXISTS} AS has_other_usable_member,
                 ARRAY(
                     SELECT jsonb_build_object('name', u.display_name, 'email', COALESCE(u.email, u.tesla_email))
@@ -56,7 +56,7 @@ export class AccountDeletionRepo {
                 ORDER BY created_at DESC LIMIT 1
             ) h ON true
             WHERE s.id IN (
-                SELECT site_id FROM ${retainedMembersSql()} owned WHERE user_id = $1
+                SELECT site_id FROM ${retainedMembersSql('account-deletion')} owned WHERE user_id = $1
                 UNION
                 SELECT id FROM "Site" WHERE user_id = $1
             )

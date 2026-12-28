@@ -8,10 +8,11 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 const props = { siteId: 'a/b', name: 'Maple House', settings: false };
 const withdrawKey = 'b'.repeat(64);
 const key = 'a'.repeat(64);
+const dismissKey = 'd'.repeat(32);
 afterEach(() => { cleanup(); sessionStorage.clear(); localStorage.clear(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 it('keeps the prompt optional and reachable from Settings', () => {
-    const request = { key, withdrawKey, status: 'available' as const };
+    const request = { key, withdrawKey, dismissKey, status: 'available' as const };
     const view = render(<HomeAdminRequestCard {...props} request={request} />);
     fireEvent.click(screen.getByText('Not now'));
     expect(screen.queryByText('Confirm your home')).toBeNull();
@@ -22,7 +23,7 @@ it('keeps the prompt optional and reachable from Settings', () => {
 it('requires both choices and submits only this Home and form', async () => {
     const post = vi.fn().mockResolvedValue({ status: 204 });
     vi.stubGlobal('fetch', post);
-    render(<HomeAdminRequestCard {...props} request={{ key, withdrawKey, status: 'available' }} />);
+    render(<HomeAdminRequestCard {...props} request={{ key, withdrawKey, dismissKey, status: 'available' }} />);
     fireEvent.click(screen.getByText('Review responsibilities'));
     const checks = screen.getAllByRole('checkbox') as HTMLInputElement[];
     expect(checks.map(c => [c.required, c.checked])).toEqual([[true,false],[true,false]]);
@@ -40,7 +41,7 @@ it('requires both choices and submits only this Home and form', async () => {
 it('keeps withdrawal available when the server rejects a stale change', async () => {
     const post = vi.fn().mockResolvedValueOnce({ status: 409 }).mockResolvedValueOnce({ status: 204 });
     vi.stubGlobal('fetch', post);
-    render(<HomeAdminRequestCard {...props} request={{ key, withdrawKey, status: 'pending' }} />);
+    render(<HomeAdminRequestCard {...props} request={{ key, withdrawKey, dismissKey, status: 'pending' }} />);
     fireEvent.click(screen.getByText('Withdraw request'));
     expect((await screen.findByRole('alert')).textContent).toContain('Reload');
     fireEvent.click(screen.getByText('Withdraw request'));
@@ -51,7 +52,7 @@ it('keeps withdrawal available when the server rejects a stale change', async ()
 it.each([false, true])('shows withdrawal alone during a hold (settings %s)', async settings => {
     const post = vi.fn().mockResolvedValue({ status: 204 });
     vi.stubGlobal('fetch', post);
-    render(<HomeAdminRequestCard {...props} settings={settings} request={{ key, withdrawKey, status: 'held' }} />);
+    render(<HomeAdminRequestCard {...props} settings={settings} request={{ key, withdrawKey, dismissKey, status: 'held' }} />);
     expect(screen.getByText('Home admin review on hold')).toBeTruthy();
     expect(screen.queryByText('Review responsibilities')).toBeNull();
     fireEvent.click(screen.getByText('Withdraw request'));
@@ -62,7 +63,7 @@ it.each([false, true])('shows withdrawal alone during a hold (settings %s)', asy
 it('requires explicit consent for a reviewed single Home and confirms the grant', async () => {
     const post = vi.fn().mockResolvedValue({ status: 204 });
     vi.stubGlobal('fetch', post);
-    render(<HomeAdminRequestCard {...props} request={{ key, withdrawKey, status: 'claimable' }} />);
+    render(<HomeAdminRequestCard {...props} request={{ key, withdrawKey, dismissKey, status: 'claimable' }} />);
     const claim = screen.getByText('Become home admin');
     const checks = screen.getAllByRole('checkbox');
     fireEvent.click(checks[0]);
@@ -76,7 +77,7 @@ it('requires explicit consent for a reviewed single Home and confirms the grant'
 });
 
 it.each(['approved', 'declined'] as const)('persists dismissal for %s status across browser sessions', status => {
-    const request = { key, withdrawKey, status };
+    const request = { key, withdrawKey, dismissKey, status };
     const first = render(<HomeAdminRequestCard {...props} request={request} />);
     fireEvent.click(screen.getByText('Dismiss'));
     expect(screen.queryByText('Dismiss')).toBeNull();
@@ -87,10 +88,10 @@ it.each(['approved', 'declined'] as const)('persists dismissal for %s status acr
     expect(screen.queryByText('Dismiss')).toBeNull();
 });
 
-it('keeps dismissal after dismissing an immediate claim confirmation before refresh lands', async () => {
+it('keeps dismissal after dismissing an immediate claim confirmation and isolates accounts on a shared browser', async () => {
     const post = vi.fn().mockResolvedValue({ status: 204 });
     vi.stubGlobal('fetch', post);
-    const first = render(<HomeAdminRequestCard {...props} request={{ key, withdrawKey, status: 'claimable' }} />);
+    const first = render(<HomeAdminRequestCard {...props} request={{ key, withdrawKey, dismissKey, status: 'claimable' }} />);
     const checks = screen.getAllByRole('checkbox');
     fireEvent.click(checks[0]);
     fireEvent.click(checks[1]);
@@ -105,6 +106,11 @@ it('keeps dismissal after dismissing an immediate claim confirmation before refr
     // Server refresh mounts a new card with status='approved' and a different form key, even after session reset.
     sessionStorage.clear();
     const refreshedKey = 'c'.repeat(64);
-    render(<HomeAdminRequestCard {...props} request={{ key: refreshedKey, withdrawKey, status: 'approved' }} />);
+    const second = render(<HomeAdminRequestCard {...props} request={{ key: refreshedKey, withdrawKey, dismissKey, status: 'approved' }} />);
     expect(screen.queryByText('Home admin')).toBeNull();
+    second.unmount();
+
+    // Another account on the same site and browser still sees its own approval banner.
+    render(<HomeAdminRequestCard {...props} request={{ key: refreshedKey, withdrawKey, dismissKey: 'e'.repeat(32), status: 'approved' }} />);
+    expect(screen.getByText('Home admin')).toBeTruthy();
 });

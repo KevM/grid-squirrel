@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { accountsSignInEnabled } from './accounts/accounts-flag';
 import { pool } from './db';
 import { siteMembershipEnabled } from './site-membership-flag';
@@ -6,9 +7,17 @@ export type HomeAdminRequest = {
     status: 'claimable' | 'available' | 'pending' | 'held' | 'stale' | 'approved' | 'declined';
     key: string;
     withdrawKey: string;
+    dismissKey: string;
 };
 
 type Action = 'accept' | 'withdraw' | 'claim';
+
+function accountDismissKey(siteId: string, accountId: string): string {
+    return createHash('sha256')
+        .update(JSON.stringify(['home-admin-dismiss', siteId, accountId]))
+        .digest('hex')
+        .slice(0, 32);
+}
 
 export function homeAdminRequestsEnabled(action?: Action) {
     if (!accountsSignInEnabled() || !siteMembershipEnabled()) return false;
@@ -30,16 +39,18 @@ export async function readHomeAdminRequest(siteId: string, session: Session) {
         : process.env.HOME_ADMIN_CLAIMS === 'on'
             ? 'on'
             : 'off';
-    const result = await pool.query<HomeAdminRequest>(`
+    const result = await pool.query<Omit<HomeAdminRequest, 'dismissKey'>>(`
         SELECT status, key, withdraw_key AS "withdrawKey"
         FROM public.read_home_admin_request($1,$2,$3,$4)
     `, [siteId, session.id, session.sessionVersion, claimsMode]);
-    const request = result.rows[0];
+    const row = result.rows[0];
+    if (!row) return null;
+    const request: HomeAdminRequest = { ...row, dismissKey: accountDismissKey(siteId, session.id) };
     if (!homeAdminRequestsEnabled('accept')) {
-        if (request?.status === 'available') return null;
-        if (request?.status === 'stale') return { ...request, status: 'held' as const };
+        if (request.status === 'available') return null;
+        if (request.status === 'stale') return { ...request, status: 'held' as const };
     }
-    return request ?? null;
+    return request;
 }
 
 export async function changeHomeAdminRequest(siteId: string, session: Session, key: string, action: Action) {

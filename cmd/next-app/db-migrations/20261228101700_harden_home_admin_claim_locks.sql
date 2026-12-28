@@ -27,7 +27,10 @@ BEGIN
       AND m.admin_declined_at IS NULL AND m.suspended_at IS NULL
       AND m.admin_offer_id IS NOT NULL AND m.admin_offer_until>clock_timestamp()
       AND a.is_active AND a.email_verified_at IS NOT NULL AND nullif(a.email,'') IS NOT NULL
-      AND a.session_version=version;
+      AND a.session_version=version
+      AND nullif(a.refresh_token,'') IS NOT NULL
+      AND a.auth_status IS DISTINCT FROM 'revoked'
+      AND a.tesla_refresh_state IS DISTINCT FROM 'reconnect_required';
     IF NOT FOUND THEN RETURN false; END IF;
 
     PERFORM FROM public."User" WHERE id=actor FOR NO KEY UPDATE;

@@ -231,8 +231,9 @@ when `HOME_MEMBERSHIP_READS` is unset.
 ##### Previous preapproval mode
 
 `HOME_ADMIN_CLAIMS=on` retains the original operator offer flow only with
-`HOME_ADMIN_REQUESTS=on`. Verify the server role can read `home_admin_offer`
-and execute `claim_home_admin` before using it.
+`HOME_ADMIN_REQUESTS=on`. Verify the server role can execute `read_home_admin_request`,
+`home_admin_review_for_site`, `is_legacy_cutoff_candidate` and `claim_home_admin`
+before using it. (`home_admin_offer` remains an operator-only view.)
 
 Members without an email must first add and confirm one in Account. After the
 independent authority and account checks below, an owner can approve a specific

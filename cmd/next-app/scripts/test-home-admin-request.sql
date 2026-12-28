@@ -429,19 +429,81 @@ BEGIN
     EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
     END;
 
-    -- ArchiveErasure hold parity (hold_erasure) and claim rejection for both paths.
+    -- ArchiveErasure hold parity (hold_erasure) and claim rejection for both accept and claim paths.
     BEGIN
-        UPDATE "HomeMembership" SET admin_offer_id=ticket,admin_offer_key=req.form_key,
-            admin_offer_until=now()+interval '1 day' WHERE account_id='retired-member';
-        SELECT claim_key INTO STRICT offer_key FROM home_admin_offer WHERE account_id='retired-member';
         INSERT INTO "ArchiveErasure"(site_id,key_prefix,objects) VALUES ('retired-site','','[]');
         SELECT * INTO STRICT rev FROM home_admin_review WHERE site_id='retired-site' AND account_id='retired-member';
         SELECT * INTO STRICT sc FROM home_admin_review_for_site('retired-site') WHERE account_id='retired-member';
         IF rev.disposition<>'hold_erasure' OR sc.disposition<>rev.disposition OR sc.fingerprint IS NOT NULL THEN
             RAISE EXCEPTION 'Erasure hold parity mismatch';
         END IF;
-        IF claim_home_admin(ss.site_id,ss.account_id,ss.session_version,offer_key) THEN
-            RAISE EXCEPTION 'Final claim_home_admin allowed during erasure hold';
+        IF accept_home_admin(ss.site_id,ss.account_id,ss.session_version,ss.claim_key) THEN
+            RAISE EXCEPTION 'Final accept_home_admin allowed during erasure hold';
+        END IF;
+        RAISE SQLSTATE 'ZZ001';
+    EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+    END;
+
+    -- Replay full negative and positive offer paths against final claim_home_admin.
+    BEGIN
+        UPDATE "HomeMembership" SET admin_offer_id=ticket,admin_offer_key=req.form_key,
+            admin_offer_until=now()+interval '1 day' WHERE account_id='retired-member';
+        SELECT claim_key INTO STRICT offer_key FROM home_admin_offer WHERE account_id='retired-member';
+        IF claim_home_admin(ss.site_id,ss.account_id,ss.session_version,req.form_key)
+           OR claim_home_admin(ss.site_id,'retired-admin',ss.session_version,offer_key)
+           OR claim_home_admin('other',ss.account_id,ss.session_version,offer_key)
+           OR claim_home_admin(ss.site_id,ss.account_id,ss.session_version+1,offer_key) THEN
+            RAISE EXCEPTION 'Final claim_home_admin binding failed';
+        END IF;
+        BEGIN
+            UPDATE "HomeMembership" SET admin_offer_until=now() WHERE account_id='retired-member';
+            IF claim_home_admin(ss.site_id,ss.account_id,ss.session_version,offer_key) THEN
+                RAISE EXCEPTION 'Final claim_home_admin allowed expired offer';
+            END IF;
+            RAISE SQLSTATE 'ZZ001';
+        EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+        END;
+        BEGIN
+            UPDATE "SiteMember" SET access_suspended_at=now() WHERE user_id='retired-member';
+            IF claim_home_admin(ss.site_id,ss.account_id,ss.session_version,offer_key) THEN
+                RAISE EXCEPTION 'Final claim_home_admin allowed suspended mapping';
+            END IF;
+            RAISE SQLSTATE 'ZZ001';
+        EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+        END;
+        BEGIN
+            INSERT INTO "ArchiveErasure"(site_id,key_prefix,objects) VALUES ('retired-site','','[]');
+            IF claim_home_admin(ss.site_id,ss.account_id,ss.session_version,offer_key) THEN
+                RAISE EXCEPTION 'Final claim_home_admin allowed during erasure hold';
+            END IF;
+            RAISE SQLSTATE 'ZZ001';
+        EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+        END;
+        BEGIN
+            INSERT INTO "SiteMember"(site_id,user_id,tesla_energy_site_id,last_seen_in_tesla_at)
+                VALUES ('retired-site','retired-admin','second',clock_timestamp());
+            IF claim_home_admin(ss.site_id,ss.account_id,ss.session_version,offer_key) THEN
+                RAISE EXCEPTION 'Final claim_home_admin allowed shared Home';
+            END IF;
+            RAISE SQLSTATE 'ZZ001';
+        EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;
+        END;
+        IF NOT claim_home_admin(ss.site_id,ss.account_id,ss.session_version,offer_key) THEN
+            RAISE EXCEPTION 'Final claim_home_admin failed';
+        END IF;
+        IF claim_home_admin(ss.site_id,ss.account_id,ss.session_version,offer_key)
+           OR NOT EXISTS (SELECT FROM "HomeMembership" WHERE account_id='retired-member'
+              AND role='admin' AND basis='explicit' AND recovery_case_id=ticket
+              AND admin_request_id=ticket AND admin_requested_at IS NOT NULL
+              AND admin_offer_id IS NULL AND admin_offer_key IS NULL
+              AND admin_offer_until IS NULL AND NOT legacy_claim_candidate) THEN
+            RAISE EXCEPTION 'Final claim_home_admin produced invalid state';
+        END IF;
+        IF EXISTS (SELECT FROM pg_locks WHERE pid=pg_backend_pid() AND locktype='relation'
+                   AND relation IN ('public."User"'::regclass,'public."Site"'::regclass,
+                                    'public."SiteMember"'::regclass,'public."HomeMembership"'::regclass)
+                   AND mode IN ('ShareLock','ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock')) THEN
+            RAISE EXCEPTION 'Final claim_home_admin took table-wide blocking lock on operational table';
         END IF;
         RAISE SQLSTATE 'ZZ001';
     EXCEPTION WHEN SQLSTATE 'ZZ001' THEN NULL;

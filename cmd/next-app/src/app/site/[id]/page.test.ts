@@ -437,7 +437,7 @@ describe('site page tabs', () => {
     it('loads HomeAdminRequestCard in parallel with page data when enabled', async () => {
         homeAdminEnabledMock.mockReturnValue(true);
         currentSessionMock.mockResolvedValue({ id: 'u1', sessionVersion: 2 });
-        const request = { status: 'claimable', key: 'k'.repeat(64), withdrawKey: '' };
+        const request = { status: 'claimable', key: 'k'.repeat(64), withdrawKey: '', dismissKey: 'd'.repeat(32) };
         readHomeAdminRequestMock.mockResolvedValue(request);
         loadMock.mockResolvedValue(readyResult('bill'));
         const tree = await SitePage({

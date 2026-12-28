@@ -164,6 +164,11 @@ export class SiteMembershipJoinRepo {
             // Existing mappings and hardware remaps have already returned above.
             const canJoin = async (siteId: string) => {
                 if (!homeReadMode()) return !returning && process.env.HOME_AUTOMATIC_JOINS !== 'off';
+                // Lock Home before HomeMembership to match retire_home_membership and claim lock order.
+                await client.query(`SELECT h.id FROM "Site" s
+                    JOIN "UtilityService" us ON us.id=s.utility_service_id
+                    JOIN "Home" h ON h.id=us.home_id
+                    WHERE s.id=$1 FOR NO KEY UPDATE OF h`, [siteId]);
                 const explicit = await client.query(`SELECT FROM "Site" s
                     JOIN "UtilityService" us ON us.id=s.utility_service_id
                     JOIN "HomeMembership" h ON h.home_id=us.home_id AND h.account_id=$2
@@ -174,8 +179,33 @@ export class SiteMembershipJoinRepo {
                 return !!explicit.rowCount;
             };
             if (verifiedSiteId) {
-                // Lock Site before HomeMembership/SiteMember/Home to match claim and deletion lock order.
-                await client.query('SELECT id FROM "Site" WHERE id = $1 FOR NO KEY UPDATE', [verifiedSiteId]);
+                // Lock User then Site before Home/HomeMembership/SiteMember to match claim and deletion order.
+                const actor = await client.query('SELECT id FROM "User" WHERE id = $1 FOR NO KEY UPDATE', [userId]);
+                if (!actor.rowCount) {
+                    await client.query('ROLLBACK');
+                    return { kind: 'blocked' };
+                }
+                const target = await client.query<{ tesla_hardware_id: string | null; retired: boolean }>(
+                    'SELECT tesla_hardware_id, legacy_retired_at IS NOT NULL AS retired FROM "Site" WHERE id = $1 FOR NO KEY UPDATE',
+                    [verifiedSiteId],
+                );
+                if (!target.rows[0] || target.rows[0].retired
+                    || (hardwareId && target.rows[0].tesla_hardware_id !== hardwareId)) {
+                    await client.query('ROLLBACK');
+                    return { kind: 'retry' };
+                }
+                if (hardwareId) {
+                    const lockedCurrent = await client.query<HardwareMember>(`
+                        SELECT m.site_id, m.user_id, m.tesla_energy_site_id,
+                               u.is_active, u.refresh_token, u.auth_status, u.tesla_refresh_state
+                        FROM "Site" s JOIN "SiteMember" m ON m.site_id = s.id
+                        JOIN "User" u ON u.id = m.user_id WHERE s.tesla_hardware_id = $1`, [hardwareId]);
+                    if (JSON.stringify(observedMembers.map(memberKey).sort())
+                        !== JSON.stringify(lockedCurrent.rows.map(memberKey).sort())) {
+                        await client.query('ROLLBACK');
+                        return { kind: 'retry' };
+                    }
+                }
                 if (!await canJoin(verifiedSiteId)) {
                     await client.query('ROLLBACK');
                     return { kind: 'blocked' };
@@ -195,6 +225,13 @@ export class SiteMembershipJoinRepo {
 
             // Removing a site's last member keeps the Site row. When that Tesla ID comes back there is
             // no membership to match, so reattach the retained row instead of colliding on its key.
+            if (!returning) {
+                const actor = await client.query('SELECT id FROM "User" WHERE id = $1 FOR NO KEY UPDATE', [userId]);
+                if (!actor.rowCount) {
+                    await client.query('ROLLBACK');
+                    return { kind: 'blocked' };
+                }
+            }
             const retained = returning ? null : await client.query<{ tesla_hardware_id: string | null; retired: boolean }>(
                 'SELECT tesla_hardware_id, legacy_retired_at IS NOT NULL AS retired FROM "Site" WHERE id = $1 FOR UPDATE', [teslaId]);
             if (retained?.rows[0] && !retained.rows[0].retired) {

@@ -16,11 +16,20 @@ afterEach(() => { vi.unstubAllEnvs(); });
 it('uses the single scoped reader and self-service decision without an operator offer', async () => {
     const form = { status: 'claimable', key: 'form', withdrawKey: '' };
     query.mockResolvedValueOnce({ rows: [form] }).mockResolvedValueOnce({ rows: [{ changed: true }] });
-    expect(await readHomeAdminRequest('home', session)).toEqual(form);
+    const loaded = await readHomeAdminRequest('home', session);
+    expect(loaded).toEqual({ ...form, dismissKey: expect.stringMatching(/^[a-f0-9]{32}$/) });
     expect(query).toHaveBeenCalledWith(expect.stringContaining('public.read_home_admin_request'), ['home', 'member', 3, 'self-service']);
     expect(await changeHomeAdminRequest('home', session, 'form', 'claim')).toBe(true);
     expect(query).toHaveBeenCalledWith(expect.stringContaining('public.accept_home_admin'), ['home', 'member', 3, 'form']);
     expect(query).toHaveBeenCalledTimes(2);
+
+    // dismissKey stays stable across session_version changes and differs across accounts.
+    query.mockResolvedValueOnce({ rows: [{ status: 'approved', key: 'rotated', withdrawKey: '' }] });
+    const rotated = await readHomeAdminRequest('home', { id: 'member', sessionVersion: 4 });
+    query.mockResolvedValueOnce({ rows: [{ status: 'approved', key: 'other', withdrawKey: '' }] });
+    const other = await readHomeAdminRequest('home', { id: 'other-member', sessionVersion: 1 });
+    expect(rotated?.dismissKey).toBe(loaded?.dismissKey);
+    expect(other?.dismissKey).not.toBe(loaded?.dismissKey);
 });
 
 it('falls back to claim_home_admin in self-service mode so staged operator offers stay claimable', async () => {
@@ -35,10 +44,10 @@ it('keeps shared Homes out of self-service and preserves withdrawal for stale re
     query.mockResolvedValueOnce(status('available'));
     expect(await readHomeAdminRequest('home', session)).toBeNull();
     query.mockResolvedValueOnce(status('stale'));
-    expect(await readHomeAdminRequest('home', session)).toEqual(status('held').rows[0]);
+    expect(await readHomeAdminRequest('home', session)).toMatchObject(status('held').rows[0]);
     vi.stubEnv('HOME_ADMIN_REQUESTS', 'on');
     query.mockResolvedValueOnce(status('available'));
-    expect(await readHomeAdminRequest('home', session)).toEqual(status('available').rows[0]);
+    expect(await readHomeAdminRequest('home', session)).toMatchObject(status('available').rows[0]);
 });
 
 it('keeps preapproval mode separate and fails closed on rollback', async () => {
@@ -48,7 +57,7 @@ it('keeps preapproval mode separate and fails closed on rollback', async () => {
     expect(query).not.toHaveBeenCalled();
     vi.stubEnv('HOME_ADMIN_REQUESTS', 'on');
     query.mockResolvedValueOnce({ rows: [{ status: 'claimable', key: 'offer', withdrawKey: '' }] });
-    expect(await readHomeAdminRequest('home', session)).toEqual({ status: 'claimable', key: 'offer', withdrawKey: '' });
+    expect(await readHomeAdminRequest('home', session)).toMatchObject({ status: 'claimable', key: 'offer', withdrawKey: '' });
     expect(query).toHaveBeenLastCalledWith(expect.stringContaining('public.read_home_admin_request'), ['home', 'member', 3, 'on']);
     query.mockResolvedValueOnce({ rows: [{ changed: false }] });
     expect(await changeHomeAdminRequest('home', session, 'form', 'claim')).toBe(false);

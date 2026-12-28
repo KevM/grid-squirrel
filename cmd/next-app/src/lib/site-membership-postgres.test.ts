@@ -1859,14 +1859,14 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
   });
 
   describe('Home admin claim concurrency and retention', () => {
-    const waitForLockWaiter = async (pid: number) => {
+    const waitForAnyLockWaiter = async () => {
       for (let i = 0; i < 100; i++) {
-        const { rows } = await local.database.query<{ waiting: boolean }>(
-          `SELECT wait_event_type = 'Lock' AS waiting FROM pg_stat_activity WHERE pid = $1`, [pid]);
-        if (rows[0]?.waiting) return;
+        const { rows } = await local.database.query<{ pid: number }>(
+          `SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid()`);
+        if (rows[0]) return rows[0].pid;
         await new Promise(resolve => setTimeout(resolve, 10));
       }
-      throw new Error(`Expected backend ${pid} to wait on a lock`);
+      throw new Error('Expected concurrent backend to wait on a lock');
     };
 
     const prepareClaimableSite = async (mode: 'self-service' | 'offer') => {
@@ -1921,7 +1921,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
           await connA.query(`UPDATE "SiteMember" SET access_suspended_at=now() WHERE site_id='s1' AND user_id='u1'`);
 
           const claimPromise = connB.query<{ changed: boolean }>(`SELECT ${fn}('s1','u1',1,$1) AS changed`, [key]);
-          await waitForLockWaiter(pidB);
+          expect(await waitForAnyLockWaiter()).toBe(pidB);
           await connA.query('COMMIT');
 
           const claimResult = await claimPromise;
@@ -1957,7 +1957,7 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
             }
 
             const claimPromise = connB.query<{ changed: boolean }>(`SELECT ${fn}('s1','u1',1,$1) AS changed`, [key]);
-            await waitForLockWaiter(pidB);
+            expect(await waitForAnyLockWaiter()).toBe(pidB);
             await connA.query('COMMIT');
 
             const claimResult = await claimPromise;
@@ -1972,30 +1972,136 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       },
     );
 
-    it('serializes verified-site automatic joins with self-service claim without AB-BA deadlock', async () => {
+    it('serializes real verified-site automatic joins with Home locks and rejects stale membership snapshots', async () => {
+      const joins = new SiteMembershipJoinRepo();
+      const info = { id: 'hardware-1', site_name: 'Home', installation_date: '2025-01-01T00:00:00Z', installation_time_zone: 'UTC' } as EnergySiteInfo;
+      await local.database.query(`
+        DELETE FROM "Site" WHERE id='s2';
+        INSERT INTO "User" (id, refresh_token, auth_status, tesla_refresh_state) VALUES ('u3', 'r3', 'active', 'ready');
+      `);
       const { fn, key } = await prepareClaimableSite('self-service');
+      const observedMembers = await joins.membersForHardware('hardware-1');
+      expect(observedMembers.map(m => m.user_id)).toEqual(['u1']);
+
+      // 1. Automatic join must lock Site before touching Home/SiteMember, preventing AB-BA deadlock with claims.
       const connA = await local.database.connect();
-      const connB = await local.database.connect();
       try {
-        const { rows: [{ pid: pidB }] } = await connB.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
-        // Follow SiteMembershipJoinRepo.commitDecision's verifiedSiteId lock order: Site -> SiteMember/Home -> UPDATE Site.
         await connA.query('BEGIN');
         await connA.query(`SELECT id FROM "Site" WHERE id='s1' FOR NO KEY UPDATE`);
-        await connA.query(`INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id, last_seen_in_tesla_at)
-          VALUES ('s1', 'u2', 'tesla-u2', clock_timestamp())`);
-
-        const claimPromise = connB.query<{ changed: boolean }>(`SELECT ${fn}('s1','u1',1,$1) AS changed`, [key]);
-        await waitForLockWaiter(pidB);
-        await connA.query(`UPDATE "Site" SET orphaned_at = NULL WHERE id='s1'`);
+        const joinPromise = joins.commitDecision({
+          userId: 'u3', teslaId: 'tesla-u3', info, hardwareId: 'hardware-1',
+          observedMembers, verifiedSiteId: 's1', fetchedAt: new Date(),
+        });
+        expect(await waitForAnyLockWaiter()).toBeGreaterThan(0);
+        // Fails with 55P03 if commitDecision inserts into SiteMember (locking Home) before locking Site.
+        await connA.query(`SELECT h.id FROM "Home" h
+          JOIN "UtilityService" u ON u.home_id=h.id
+          JOIN "Site" s ON s.utility_service_id=u.id
+          WHERE s.id='s1' FOR UPDATE NOWAIT`);
+        const claimed = await connA.query<{ changed: boolean }>(`SELECT ${fn}('s1','u1',1,$1) AS changed`, [key]);
+        expect(claimed.rows[0].changed).toBe(true);
         await connA.query('COMMIT');
-
-        const claimResult = await claimPromise;
-        expect(claimResult.rows[0].changed).toBe(false);
-        expect(await roleFor('s1', 'u1')).toEqual({ role: 'member', basis: 'tesla' });
+        expect(await joinPromise).toEqual({ kind: 'joined', siteId: 's1' });
       } finally {
         await connA.query('ROLLBACK').catch(() => undefined);
         connA.release();
-        connB.release();
+      }
+
+      // 2. If the verified member is removed while commitDecision waits on Site, it must return retry without joining.
+      await local.database.query(`DELETE FROM "SiteMember" WHERE site_id='s1' AND user_id='u3'`);
+      const freshObserved = await joins.membersForHardware('hardware-1');
+      const connRemove = await local.database.connect();
+      try {
+        await connRemove.query('BEGIN');
+        await connRemove.query(`SELECT id FROM "Site" WHERE id='s1' FOR UPDATE`);
+        await connRemove.query(`DELETE FROM "SiteMember" WHERE site_id='s1' AND user_id='u1'`);
+        await connRemove.query(`UPDATE "Site" SET orphaned_at=now() WHERE id='s1'`);
+        const joinPromise = joins.commitDecision({
+          userId: 'u3', teslaId: 'tesla-u3', info, hardwareId: 'hardware-1',
+          observedMembers: freshObserved, verifiedSiteId: 's1', fetchedAt: new Date(),
+        });
+        await waitForAnyLockWaiter();
+        await connRemove.query('COMMIT');
+        expect(await joinPromise).toEqual({ kind: 'retry' });
+        expect((await local.database.query(`SELECT 1 FROM "SiteMember" WHERE site_id='s1' AND user_id='u3'`)).rowCount).toBe(0);
+      } finally {
+        await connRemove.query('ROLLBACK').catch(() => undefined);
+        connRemove.release();
+      }
+
+      // 3. If the target Site is deleted while commitDecision waits on Site, it returns retry cleanly.
+      await local.database.query(`INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id) VALUES ('s1', 'u1', 's1')`);
+      const beforeDelete = await joins.membersForHardware('hardware-1');
+      const connDelete = await local.database.connect();
+      try {
+        await connDelete.query('BEGIN');
+        await connDelete.query(`SELECT id FROM "Site" WHERE id='s1' FOR UPDATE`);
+        await connDelete.query(`DELETE FROM "Site" WHERE id='s1'`);
+        const joinPromise = joins.commitDecision({
+          userId: 'u3', teslaId: 'tesla-u3', info, hardwareId: 'hardware-1',
+          observedMembers: beforeDelete, verifiedSiteId: 's1', fetchedAt: new Date(),
+        });
+        await waitForAnyLockWaiter();
+        await connDelete.query('COMMIT');
+        expect(await joinPromise).toEqual({ kind: 'retry' });
+      } finally {
+        await connDelete.query('ROLLBACK').catch(() => undefined);
+        connDelete.release();
+      }
+    });
+
+    it('locks User before Site in explicit verified rejoins and SiteRepo.removeDeadMember', async () => {
+      const joins = new SiteMembershipJoinRepo();
+      const sites = new SiteRepo();
+      const info = { id: 'hardware-1', site_name: 'Home', installation_date: '2025-01-01T00:00:00Z', installation_time_zone: 'UTC' } as EnergySiteInfo;
+      await local.database.query(`
+        DELETE FROM "Site" WHERE id='s2';
+        INSERT INTO "User" (id, refresh_token, auth_status, tesla_refresh_state) VALUES ('u3', 'r3', 'active', 'ready');
+        INSERT INTO "HomeMembership" (home_id, account_id, role, basis)
+          SELECT u.home_id, 'u3', 'member', 'explicit'
+          FROM "Site" s JOIN "UtilityService" u ON u.id=s.utility_service_id WHERE s.id='s1';
+      `);
+      vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+      vi.stubEnv('HOME_MEMBERSHIP_READS', 'home');
+      const observedMembers = await joins.membersForHardware('hardware-1');
+
+      // 1. Explicit verified rejoin locks User('u3') before Site('s1'), avoiding User/Site deadlock with deletion.
+      const connDel = await local.database.connect();
+      try {
+        await connDel.query('BEGIN');
+        await connDel.query(`SELECT id FROM "User" WHERE id='u3' FOR UPDATE`);
+        const rejoinPromise = joins.commitDecision({
+          userId: 'u3', teslaId: 'tesla-u3', info, hardwareId: 'hardware-1',
+          observedMembers, verifiedSiteId: 's1', fetchedAt: new Date(),
+        });
+        await waitForAnyLockWaiter();
+        // Fails with 55P03 if commitDecision locked Site('s1') before User('u3').
+        await connDel.query(`SELECT id FROM "Site" WHERE id='s1' FOR UPDATE NOWAIT`);
+        await connDel.query('COMMIT');
+        expect(await rejoinPromise).toEqual({ kind: 'joined', siteId: 's1' });
+      } finally {
+        await connDel.query('ROLLBACK').catch(() => undefined);
+        connDel.release();
+      }
+
+      // 2. SiteRepo.removeDeadMember locks User before Site, matching claim_home_admin / accept_home_admin order.
+      await local.database.query(`
+        UPDATE "User" SET auth_status='revoked', auth_lost_at=now()-interval '15 days' WHERE id='u1';
+        UPDATE "SiteMember" SET last_seen_in_tesla_at=now()-interval '15 days' WHERE site_id='s1' AND user_id='u1';
+      `);
+      const connClaim = await local.database.connect();
+      try {
+        await connClaim.query('BEGIN');
+        await connClaim.query(`SELECT id FROM "User" WHERE id='u1' FOR NO KEY UPDATE`);
+        const removePromise = sites.removeDeadMember('s1', 'u1', 's1');
+        await waitForAnyLockWaiter();
+        // Fails with 55P03 if removeDeadMember locked Site('s1') before User('u1').
+        await connClaim.query(`SELECT id FROM "Site" WHERE id='s1' FOR NO KEY UPDATE NOWAIT`);
+        await connClaim.query('COMMIT');
+        expect(await removePromise).toBe(true);
+      } finally {
+        await connClaim.query('ROLLBACK').catch(() => undefined);
+        connClaim.release();
       }
     });
 
