@@ -10,6 +10,7 @@ const SYSTEM_ID_KEY = "enphase:system_id";
 const SYSTEM_INFO_KEY = "enphase:system_info";
 
 interface StoredOAuthConnection {
+  generation?: string;
   tokens: StoredOAuthTokens;
   systemInfo: StoredSystemInfo;
 }
@@ -108,22 +109,31 @@ export async function getStoredTokens(kv: KVNamespace): Promise<StoredOAuthToken
 
 /**
  * Atomically writes the complete token bundle (access_token, rotating refresh_token, expires_at)
- * under a single KV key so partial updates cannot occur. When a unified connection record exists,
- * updates it in a single atomic KV write.
+ * under a single KV key so partial updates cannot occur. When `expectedGeneration` is supplied,
+ * discards the write if a newer OAuth connection has superseded it.
  */
 export async function saveStoredTokens(
   kv: KVNamespace,
   tokens: StoredOAuthTokens,
-): Promise<void> {
+  expectedGeneration?: string,
+): Promise<StoredOAuthTokens> {
   const existingConn = await getStoredConnection(kv);
   if (existingConn) {
+    if (expectedGeneration !== undefined && existingConn.generation !== expectedGeneration) {
+      return existingConn.tokens;
+    }
     await kv.put(
       OAUTH_CONNECTION_KEY,
-      JSON.stringify({ tokens, systemInfo: existingConn.systemInfo }),
+      JSON.stringify({
+        generation: existingConn.generation,
+        tokens,
+        systemInfo: existingConn.systemInfo,
+      }),
     );
-    return;
+    return tokens;
   }
   await kv.put(OAUTH_TOKENS_KEY, JSON.stringify(tokens));
+  return tokens;
 }
 
 export async function getConfiguredSystemId(env: Env): Promise<string | null> {
@@ -145,6 +155,7 @@ export async function saveSystemId(kv: KVNamespace, systemId: string): Promise<v
     await kv.put(
       OAUTH_CONNECTION_KEY,
       JSON.stringify({
+        generation: existingConn.generation,
         tokens: existingConn.tokens,
         systemInfo: { ...existingConn.systemInfo, systemId },
       }),
@@ -177,7 +188,11 @@ export async function saveSystemInfo(kv: KVNamespace, info: StoredSystemInfo): P
   if (existingConn) {
     await kv.put(
       OAUTH_CONNECTION_KEY,
-      JSON.stringify({ tokens: existingConn.tokens, systemInfo: info }),
+      JSON.stringify({
+        generation: existingConn.generation,
+        tokens: existingConn.tokens,
+        systemInfo: info,
+      }),
     );
     return;
   }
@@ -196,8 +211,14 @@ export async function commitOAuthConnection(
   tokens: StoredOAuthTokens,
   systemInfo: StoredSystemInfo,
 ): Promise<void> {
-  const connection: StoredOAuthConnection = { tokens, systemInfo };
+  const connection: StoredOAuthConnection = {
+    generation: randomHex(16),
+    tokens,
+    systemInfo,
+  };
   await kv.put(OAUTH_CONNECTION_KEY, JSON.stringify(connection));
+  // Ensure any subsequent requests in this isolate do not await a stale in-flight refresh.
+  inFlightRefresh = null;
   await clearLastRefreshError(kv).catch(() => {});
 }
 
@@ -383,8 +404,10 @@ async function performCoordinatedRefresh(
   });
 
   try {
-    // Double-check KV after acquiring lock in case another isolate just completed rotation.
-    const latest = (await getStoredTokens(kv)) ?? initialTokens;
+    // Double-check KV after acquiring lock in case another isolate or new OAuth commit just updated tokens.
+    const latestConn = await getStoredConnection(kv);
+    const expectedGeneration = latestConn?.generation;
+    const latest = latestConn?.tokens ?? (await getStoredTokens(kv)) ?? initialTokens;
     if (!forceRefresh && !needsTokenRefresh(latest, nowFn())) {
       return latest;
     }
@@ -395,16 +418,34 @@ async function performCoordinatedRefresh(
     });
 
     const refreshed = await requestEnphaseToken(env, body, deps);
+
+    // Guard against a new OAuth connection committed while this refresh was in flight.
+    const currentConn = await getStoredConnection(kv);
+    if (
+      currentConn &&
+      expectedGeneration !== undefined &&
+      currentConn.generation !== expectedGeneration
+    ) {
+      console.log(
+        JSON.stringify({
+          event: "oauth_token_refresh",
+          outcome: "discarded_superseded_connection",
+        }),
+      );
+      return currentConn.tokens;
+    }
+
     // Atomically persist rotated refresh_token + new access_token + expires_at in one KV write.
-    await Promise.all([saveStoredTokens(kv, refreshed), clearLastRefreshError(kv)]);
+    const persisted = await saveStoredTokens(kv, refreshed, expectedGeneration);
+    await clearLastRefreshError(kv).catch(() => {});
     console.log(
       JSON.stringify({
         event: "oauth_token_refresh",
         outcome: "success",
-        expiresAt: new Date(refreshed.expires_at).toISOString(),
+        expiresAt: new Date(persisted.expires_at).toISOString(),
       }),
     );
-    return refreshed;
+    return persisted;
   } catch (err) {
     const safeMessage = err instanceof Error ? err.message : "OAuth token refresh failed.";
     await setLastRefreshError(kv, {

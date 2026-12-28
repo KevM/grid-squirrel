@@ -6,6 +6,7 @@ import {
   commitOAuthConnection,
   getConfiguredSystemId,
   getStoredTokens,
+  getValidAccessToken,
   OAUTH_NONCE_COOKIE_NAME,
   saveStoredTokens,
   saveSystemId,
@@ -846,6 +847,68 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     expect(await getConfiguredSystemId(env)).toBe("111111");
 
     warnSpy.mockRestore();
+  });
+
+  it("discards a delayed token refresh if a new OAuth connection was committed in the meantime", async () => {
+    const env = makeEnv(kv);
+    await commitOAuthConnection(
+      env.ENPHASE_KV,
+      {
+        access_token: "acct-A-expiring",
+        refresh_token: "acct-A-refresh",
+        expires_at: nowMs + 60_000, // within 5-minute refresh buffer
+        updated_at: new Date(nowMs - 3_600_000).toISOString(),
+      },
+      { systemId: "111111", name: "Account A Home" },
+    );
+
+    let releaseRefreshA!: () => void;
+    const refreshAGate = new Promise<void>((resolve) => {
+      releaseRefreshA = resolve;
+    });
+
+    const fetchMock = vi.fn(async () => {
+      await refreshAGate;
+      return new Response(
+        JSON.stringify({
+          access_token: "acct-A2-rotated",
+          refresh_token: "acct-A2-refresh",
+          expires_in: 86400,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    // 1. Start Account A's refresh (paused in flight)
+    const refreshAPromise = getValidAccessToken(env, {
+      fetchFn: fetchMock as unknown as typeof fetch,
+      nowFn: () => nowMs,
+      sleepFn: async () => {},
+    });
+
+    await new Promise((r) => setTimeout(r, 10));
+
+    // 2. While Account A's refresh is in flight, owner connects Account B
+    await commitOAuthConnection(
+      env.ENPHASE_KV,
+      {
+        access_token: "acct-B-fresh",
+        refresh_token: "acct-B-refresh",
+        expires_at: nowMs + 86_400_000,
+        updated_at: new Date(nowMs).toISOString(),
+      },
+      { systemId: "222222", name: "Account B Home" },
+    );
+
+    // 3. Account A's delayed refresh completes — must be discarded and NOT corrupt Account B
+    releaseRefreshA();
+    const returnedToken = await refreshAPromise;
+    expect(returnedToken).toBe("acct-B-fresh");
+
+    const storedTokens = await getStoredTokens(env.ENPHASE_KV);
+    expect(storedTokens?.access_token).toBe("acct-B-fresh");
+    expect(storedTokens?.refresh_token).toBe("acct-B-refresh");
+    expect(await getConfiguredSystemId(env)).toBe("222222");
   });
 
   it("supports MONTHLY_HIT_CAP=0, reactive 429 cooldown without burning ?force=true quota, and safe header logging", async () => {
