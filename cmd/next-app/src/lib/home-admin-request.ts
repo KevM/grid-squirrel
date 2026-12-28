@@ -31,6 +31,16 @@ export function homeAdminRequestsEnabled(action?: Action) {
 
 type Session = { id: string; sessionVersion: number };
 
+/** Only a presentation key for each assigned site, never a permission or claim token. */
+export async function assignedHomeNotices(siteIds: string[], session: Session): Promise<Map<string, string>> {
+    if (!accountsSignInEnabled() || !siteMembershipEnabled() || !siteIds.length) return new Map();
+    const { rows } = await pool.query<{ site_id: string }>(`
+        SELECT site_id FROM public.legacy_admin_notice
+        WHERE site_id = ANY($1::text[]) AND account_id = $2 AND session_version = $3
+    `, [siteIds, session.id, session.sessionVersion]);
+    return new Map(rows.map(({ site_id }) => [site_id, accountDismissKey(site_id, session.id)]));
+}
+
 // Keep the roster, operator fingerprint and case reference on the server.
 export async function readHomeAdminRequest(siteId: string, session: Session) {
     if (!accountsSignInEnabled() || !siteMembershipEnabled()) return null;

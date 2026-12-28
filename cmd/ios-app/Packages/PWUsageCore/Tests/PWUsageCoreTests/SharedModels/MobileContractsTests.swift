@@ -4,6 +4,18 @@ import Testing
 
 @Suite("Mobile Contracts Tests")
 struct MobileContractsTests {
+    @Test("Assignment survives a billing edit but stays out of saved site snapshots")
+    func assignmentNotice() throws {
+        let data = Data(#"{"id":"a","name":"Home","utility":"U","homeAdminNoticeKey":"opaque"}"#.utf8)
+        let site = try JSONDecoder().decode(MobileSite.self, from: data)
+        #expect(site.homeAdminNoticeKey == "opaque")
+        let edited = site.settingBillingDay(9)
+        #expect(edited.homeAdminNoticeKey == "opaque")
+        let restored = try JSONDecoder().decode(MobileSite.self, from: JSONEncoder().encode(edited))
+        #expect(restored.homeAdminNoticeKey == nil)
+        #expect(restored.billingDay == 9)
+    }
+
     @Test("Decodes sites fixture")
     func decodesSitesFixture() throws {
         let fixture = Data(#"[{"id":"site-1","name":"Home","utility":"Utility Co"}]"#.utf8)

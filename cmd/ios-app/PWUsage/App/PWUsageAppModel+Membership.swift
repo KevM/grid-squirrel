@@ -56,6 +56,13 @@ extension PWUsageAppModel {
             if sites.contains(where: { !ids.contains($0.id) }) {
                 await removeLostHomes()
             } else {
+                let keys = authorized.reduce(into: [String: String]()) { $0[$1.id] = $1.homeAdminNoticeKey }
+                for index in sites.indices {
+                    let key = keys[sites[index].id]
+                    if sites[index].homeAdminNoticeKey != key {
+                        sites[index].homeAdminNoticeKey = key
+                    }
+                }
                 return true
             }
         } catch {

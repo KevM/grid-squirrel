@@ -4,6 +4,31 @@ import PWUsageCore
 import Testing
 
 extension PWUsageAppModelTests {
+    @Test("Membership refresh updates assignment only for the matching home and clears it offline")
+    func assignmentNoticeRefresh() async throws {
+        var home = Self.site("home")
+        let cabin = Self.site("cabin")
+        let api = ApplicationAPISpy(sites: [home, cabin])
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SiteStore(fileURL: folder.appendingPathComponent("sites"))
+        let model = try makeModel(api: api, siteStore: store)
+        await model.bootstrap()
+        home.homeAdminNoticeKey = "opaque"
+        api.sites = [cabin, home]
+        #expect(await model.verifyRefreshAccess())
+        #expect(model.sites == [home, cabin])
+        store.storeSites(model.sites)
+        #expect(store.snapshot.sites.first?.homeAdminNoticeKey == nil)
+        api.sites = [Self.site("home"), cabin]
+        #expect(await model.verifyRefreshAccess())
+        #expect(model.sites.first?.homeAdminNoticeKey == nil)
+        api.sites = [home, cabin]
+        #expect(await model.verifyRefreshAccess())
+        model.enterOfflineMode()
+        #expect(model.sites.first?.homeAdminNoticeKey == nil)
+    }
+
     @Test("A foreground check removes a home even on an idle tab",
           arguments: [AppTab.settings, .smartShift, .bill, .home])
     func foregroundMembership(tab: AppTab) async throws {

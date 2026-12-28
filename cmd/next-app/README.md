@@ -194,7 +194,10 @@ Keep shared Homes and exceptions on manual review.
    role only through a separately verified access decision.
 
 The server reads `legacy_admin_notice` for the signed-in account and system.
-Assigned members see a dismissible web notice and their role in Settings.
+Assigned members see a dismissible notice on web and iOS and their role in Settings.
+For the iOS app, `/api/sites` includes an optional account- and site-specific
+`homeAdminNoticeKey`. It grants no access. Display requests omit it. If the lookup
+fails, check `home.admin.notice.failed`. The site list remains available.
 No confirmation, email send or web write is involved. Verify browser-facing
 database roles have no privileges on the batch, notice or assignment function.
 

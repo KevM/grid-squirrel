@@ -52,9 +52,11 @@ extension PWUsageAppModel {
                   match.billingDay != updated[index].billingDay
                   || match.billingDayConfirmed != updated[index].billingDayConfirmed
             else { continue }
+            let notice = updated[index].homeAdminNoticeKey
             updated[index] = MobileSite(
                 id: updated[index].id, name: updated[index].name, utility: updated[index].utility,
                 billingDay: match.billingDay, billingDayConfirmed: match.billingDayConfirmed)
+            updated[index].homeAdminNoticeKey = notice
         }
         guard updated != sites else { return }
         sites = updated
