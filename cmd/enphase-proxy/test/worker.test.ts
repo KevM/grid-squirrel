@@ -965,6 +965,71 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     expect(await getConfiguredSystemId(env)).toBe("222222");
   });
 
+  it("never rotates Account B's refresh token when B commits between connection lookup and legacy fallback", async () => {
+    const env = makeEnv(kv);
+    // Start with legacy credentials only (no unified enphase:oauth:connection key)
+    await saveStoredTokens(env.ENPHASE_KV, {
+      access_token: "legacy-A-access",
+      refresh_token: "legacy-A-refresh",
+      expires_at: nowMs + 86_400_000,
+      updated_at: new Date(nowMs - 3_600_000).toISOString(),
+    });
+    await saveSystemId(env.ENPHASE_KV, "111111");
+
+    // Interleave Account B's commit right after performCoordinatedRefresh reads a missing connection
+    const origGet = kv.get.bind(kv);
+    let injectedB = false;
+    let connectionReads = 0;
+    kv.get = async (key: string, type?: "text" | "json") => {
+      const result = await origGet(key, type);
+      if (key === "enphase:oauth:connection" && result === null) {
+        connectionReads += 1;
+        // 1st null read is getStoredTokens() in getValidAccessToken; 2nd is inside performCoordinatedRefresh
+        if (connectionReads === 2 && !injectedB) {
+          injectedB = true;
+          await commitOAuthConnection(
+            env.ENPHASE_KV,
+            {
+              access_token: "acct-B-access",
+              refresh_token: "acct-B-refresh",
+              expires_at: nowMs + 86_400_000,
+              updated_at: new Date(nowMs).toISOString(),
+            },
+            { systemId: "222222", name: "Account B Home" },
+          );
+        }
+      }
+      return result;
+    };
+
+    const usedRefreshTokens: string[] = [];
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = new URLSearchParams(String(init?.body ?? ""));
+      usedRefreshTokens.push(body.get("refresh_token") ?? "");
+      return new Response(
+        JSON.stringify({
+          access_token: "rotated-from-legacy",
+          refresh_token: "rotated-legacy-refresh",
+          expires_in: 86400,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const returned = await getValidAccessToken(
+      env,
+      { fetchFn: fetchMock as unknown as typeof fetch, nowFn: () => nowMs, sleepFn: async () => {} },
+      { forceRefresh: true },
+    );
+    kv.get = origGet;
+
+    // Must have refreshed legacy-A-refresh (NEVER acct-B-refresh!), then discarded and returned acct-B-access
+    expect(usedRefreshTokens).toEqual(["legacy-A-refresh"]);
+    expect(returned).toBe("acct-B-access");
+    expect((await getStoredTokens(env.ENPHASE_KV))?.refresh_token).toBe("acct-B-refresh");
+    expect(await getConfiguredSystemId(env)).toBe("222222");
+  });
+
   it("supports MONTHLY_HIT_CAP=0, reactive 429 cooldown without burning ?force=true quota, and safe header logging", async () => {
     const env = makeEnv(kv, { MONTHLY_HIT_CAP: "0", RATE_LIMIT_COOLDOWN_SECONDS: "3600" });
     await saveStoredTokens(env.ENPHASE_KV, {

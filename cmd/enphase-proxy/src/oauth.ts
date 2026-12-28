@@ -90,11 +90,7 @@ async function getStoredConnection(kv: KVNamespace): Promise<StoredOAuthConnecti
   return null;
 }
 
-export async function getStoredTokens(kv: KVNamespace): Promise<StoredOAuthTokens | null> {
-  const conn = await getStoredConnection(kv);
-  if (conn) {
-    return conn.tokens;
-  }
+async function getLegacyStoredTokens(kv: KVNamespace): Promise<StoredOAuthTokens | null> {
   const tokens = await kv.get<StoredOAuthTokens>(OAUTH_TOKENS_KEY, "json");
   if (
     !tokens ||
@@ -105,6 +101,14 @@ export async function getStoredTokens(kv: KVNamespace): Promise<StoredOAuthToken
     return null;
   }
   return tokens;
+}
+
+export async function getStoredTokens(kv: KVNamespace): Promise<StoredOAuthTokens | null> {
+  const conn = await getStoredConnection(kv);
+  if (conn) {
+    return conn.tokens;
+  }
+  return getLegacyStoredTokens(kv);
 }
 
 /**
@@ -407,10 +411,11 @@ async function performCoordinatedRefresh(
   });
 
   try {
-    // Double-check KV after acquiring lock in case another isolate or new OAuth commit just updated tokens.
+    // Read generation and tokens from one consistent snapshot: if the unified connection
+    // record is absent, fall back ONLY to the legacy token key (never re-reading the unified key).
     const latestConn = await getStoredConnection(kv);
     const expectedGeneration: string | null = latestConn?.generation ?? null;
-    const latest = latestConn?.tokens ?? (await getStoredTokens(kv)) ?? initialTokens;
+    const latest = latestConn?.tokens ?? (await getLegacyStoredTokens(kv)) ?? initialTokens;
     if (!forceRefresh && !needsTokenRefresh(latest, nowFn())) {
       return latest;
     }
