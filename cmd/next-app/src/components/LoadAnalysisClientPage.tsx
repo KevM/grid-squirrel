@@ -20,6 +20,7 @@ interface LoadAnalysisClientPageProps {
     siteId: string;
     siteName: string;
     defaultDate?: string;
+    savedOnly?: boolean;
     siteTimezone: string;
     /** First date the picker offers (YYYY-MM-DD): the site's install day. */
     earliestDate: string;
@@ -206,7 +207,7 @@ function formatKwh(wh: number): string {
     return `${(wh / 1000).toFixed(1)} kWh`;
 }
 
-export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezone, earliestDate, displayMode, historyAccess, installed }: LoadAnalysisClientPageProps) {
+export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezone, earliestDate, displayMode, historyAccess, installed, savedOnly = false }: LoadAnalysisClientPageProps) {
     const router = useRouter();
     const pathname = usePathname();
     const searchParams = useSearchParams();
@@ -239,6 +240,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
     const [historyStart, setHistoryStart] = useState<string | null>(null);
     const [totals, setTotals] = useState<DayEnergyTotals | null>(null);
     const requestKey = `${siteId}|${date}|${displayMode}`;
+    const [readFailed, setReadFailed] = useState(false);
     const loading = loadedKey !== requestKey;
 
     const displayDateStr = React.useMemo(() => {
@@ -279,6 +281,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
             if (!res.ok) throw new Error('Failed to fetch day records');
             const json = await res.json() as SiteDaysResponse;
             const view = mapDaysToHistoryView(json.days ?? [], date, displayMode);
+            setReadFailed(false);
             setData(view.points);
             setDayStatus(view.status);
             setHistoryStart(json.historyStart ?? null);
@@ -302,6 +305,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
             .then((json) => {
                 if (cancelled) return;
                 const view = mapDaysToHistoryView(json.days ?? [], date, displayMode);
+                setReadFailed(false);
                 setData(view.points);
                 setDayStatus(view.status);
                 setHistoryStart(json.historyStart ?? null);
@@ -315,6 +319,12 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
             .catch((err) => {
                 if (cancelled) return;
                 console.error(err);
+                // A failed navigation must never relabel the previous day's chart.
+                setData([]);
+                setTotals(null);
+                setDayStatus(null);
+                setHistoryStart(null);
+                setReadFailed(true);
                 setLoadedKey(`${siteId}|${date}|${displayMode}`);
             });
         return () => {
@@ -335,14 +345,14 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
 
     // Live Refresh for Today
     useEffect(() => {
-        if (!isToday) return;
+        if (!isToday || savedOnly) return;
 
         const interval = setInterval(() => {
             fetchData(false);
         }, 300000); // 5 minutes
 
         return () => clearInterval(interval);
-    }, [isToday, fetchData]);
+    }, [isToday, savedOnly, fetchData]);
 
     const today = todayDateStrInTimeZone(siteTimezone);
     const selectDate = (next: string) => {
@@ -441,7 +451,10 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                             isDarkMode={isDarkMode}
                             siteTimezone={siteTimezone}
                             displayMode={displayMode}
-                            emptyMessage={emptyMessageForDay(dayStatus, date, historyStart)}
+                            emptyMessage={readFailed ? 'Couldn’t load saved readings. Try again.'
+                                : savedOnly && (dayStatus === 'missing' || dayStatus === 'open' || dayStatus === null)
+                                    ? 'No readings were saved for this day.'
+                                    : emptyMessageForDay(dayStatus, date, historyStart)}
                         />
                     )}
 

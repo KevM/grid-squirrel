@@ -6,6 +6,7 @@ import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
 
 export interface HistoryTabProps {
     siteId: string;
+    savedOnly: boolean;
     siteName: string;
     defaultDate: string;
     siteTimezone: string;

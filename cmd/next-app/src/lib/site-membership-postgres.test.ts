@@ -203,6 +203,32 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       WHERE site_id='third' AND account_id='u1'`)).rows).toEqual([{ legacy_access: false, candidate_access: true }]);
   });
 
+  it('keeps only explicit Home access after a disconnect and drops it on removal', async () => {
+    const db = local.database;
+    const sites = new SiteRepo();
+    try {
+      vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+      vi.stubEnv('HOME_MEMBERSHIP_READS', 'home');
+      await sites.upsertSite({ id: 'saved', createdByUserId: 'u1' });
+      await db.query(`INSERT INTO "SiteMember" (site_id,user_id,tesla_energy_site_id) VALUES ('saved','u1','1001');
+        INSERT INTO "EnergyDayArchive" (site_id,sample_count,status) VALUES ('saved',12,'complete');
+        UPDATE "User" SET refresh_token=NULL, auth_status='revoked', tesla_refresh_state='reconnect_required'
+        WHERE id='u1'`);
+      // The same account also has conditional access to s1. Its old mapping cannot authorize a read.
+      expect((await sites.getSiteSummariesForUser('u1')).map(s => s.id)).toEqual(['saved']);
+      await db.query(`DELETE FROM "SiteMember" WHERE site_id='saved'`);
+      expect(await sites.getSiteSummariesForUser('u1')).toMatchObject([{ id: 'saved', readOnly: true }]);
+      expect(await new UserRepo().getTokensForSiteMember('saved', 'u1', true)).toBeNull();
+      await db.query(`INSERT INTO "HomeMembershipRemoval" (home_id,account_id)
+        SELECT home_id,account_id FROM "HomeMembership" WHERE account_id='u1' AND basis='explicit'`);
+      expect(await sites.getSiteSummariesForUser('u1')).toEqual([]);
+      expect((await db.query(`SELECT sample_count FROM "EnergyDayArchive" WHERE site_id='saved'`)).rows)
+        .toEqual([{ sample_count: 12 }]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('requires new system evidence after disconnect but tolerates a temporary provider error', async () => {
     const db = local.database;
     const eligible = async () => (await db.query(`SELECT candidate_access FROM home_membership_comparison

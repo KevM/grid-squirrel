@@ -68,7 +68,7 @@ vi.mock('@/lib/home-admin-request', () => ({
 }));
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: reauthMock }));
 vi.mock('@/lib/tesla-client-factory', () => ({ getSiteConnectionTokens: connectionMock }));
-vi.mock('@/lib/tesla-refresh-outcome', () => ({ requiresTeslaReconnect: () => false }));
+
 vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock }));
 vi.mock('@/lib/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
 vi.mock('@/lib/household-pattern-service', () => ({ loadHouseholdPatternForSite: loadHouseholdPatternMock }));
@@ -161,7 +161,7 @@ async function render(view?: string, section?: string, date?: string) {
     const tabs = findTabs(tree as ReactNode);
     const dataSyncer = findByName(tree as ReactNode, 'DataSyncer');
     const panel = tabs?.props.children as ReactElement | undefined;
-    return { tabs, dataSyncer, panel, panelProps: panel?.props, panelName: (panel?.type as { name?: string } | undefined)?.name };
+    return { tree, tabs, dataSyncer, panel, panelProps: panel?.props, panelName: (panel?.type as { name?: string } | undefined)?.name };
 }
 
 describe('site page route config', () => {
@@ -323,6 +323,27 @@ describe('site page tabs', () => {
         const { tabs } = await render('nonsense');
         expect(tabs?.props.activeTab).toBe('bill');
         expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'bill' });
+    });
+
+    it.each([null, { refresh_token: null }, { refresh_token: 'r', auth_status: 'revoked' },
+        { refresh_token: 'r', is_active: false }])('shows saved history without starting Tesla work for %j', async grant => {
+        connectionMock.mockResolvedValueOnce(grant);
+        const { tree, panelName, panelProps, dataSyncer } = await render('history', undefined, '2026-11-19');
+        expect(panelName).toBe('LazyHistoryTab');
+        expect(panelProps).toMatchObject({ savedOnly: true, historyAccess: null });
+        expect(dataSyncer).toBeNull();
+        expect(findByName(tree, 'SolarOnboardingBanner')).toBeNull();
+        expect(findByName(tree, 'FullHistoryCard')).toBeNull();
+        expect(renderToStaticMarkup(tree)).toContain(encodeURIComponent('/site/s1?view=history&date=2026-11-19'));
+    });
+
+    it('keeps the chart available when connection lookup fails without assuming revocation', async () => {
+        connectionMock.mockRejectedValueOnce(new Error('lookup failed'));
+        const { tree, panelProps, dataSyncer } = await render('history');
+        expect(panelProps).toMatchObject({ savedOnly: true });
+        expect(dataSyncer).toBeNull();
+        expect(renderToStaticMarkup(tree)).not.toContain('Reconnect Tesla');
+        expect(logEventMock).toHaveBeenCalledWith('warn', 'site.connection.lookup.failed', { siteId: 's1' });
     });
 
     it('history renders the lazily loaded chart, disables DataSyncer page refresh, and skips Settings reads', async () => {
