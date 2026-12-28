@@ -103,13 +103,18 @@ export class SiteMembershipJoinRepo {
             // Take the eventual write lock before reading the cohort. It conflicts
             // with the freeze's SHARE lock even when a candidate row is not yet visible.
             await client.query('LOCK TABLE "SiteMember" IN ROW EXCLUSIVE MODE');
-            const cutoff = await client.query<{ authorized: boolean }>(`
+            const cutoff = await client.query<{ authorized: boolean; other_retired_alias: boolean }>(`
                 SELECT a.is_active AND a.auth_status='active' AND a.tesla_refresh_state='ready'
                     AND nullif(a.refresh_token,'') IS NOT NULL
                     AND a.tesla_credential_generation > c.credential_generation
-                    AND $2::timestamptz >= c.activated_at AS authorized
+                    AND $2::timestamptz >= c.activated_at AS authorized,
+                    EXISTS (
+                        SELECT FROM "Site" s WHERE s.id=$3 AND s.legacy_retired_at IS NOT NULL
+                          AND NOT EXISTS (SELECT FROM "LegacyCutoffSystem" l
+                            WHERE l.energy_system_id=s.id AND l.account_id=c.account_id)
+                    ) AS other_retired_alias
                 FROM "LegacyCutoffAccount" c JOIN "User" a ON a.id=c.account_id
-                WHERE c.account_id=$1 AND c.activated_at IS NOT NULL FOR UPDATE OF a`, [userId, fetchedAt]);
+                WHERE c.account_id=$1 AND c.activated_at IS NOT NULL FOR UPDATE OF a`, [userId, fetchedAt, teslaId]);
             const returning = cutoff.rows[0];
             if (returning && !returning.authorized) {
                 await client.query('ROLLBACK');
@@ -261,15 +266,16 @@ export class SiteMembershipJoinRepo {
                 return { kind: 'joined', siteId: teslaId };
             }
 
-            // A retired alias can also be rediscovered by a different account.
-            // Keep its archive namespace and history boundary independent.
-            const freshSetup = !!returning || !!retained?.rows[0]?.retired;
-            const siteId = freshSetup ? `setup-${randomUUID()}` : teslaId;
+            // Both cases need a separate archive. Only a different account reusing
+            // a retired alias needs the discovery cutoff. A reauthorized creator
+            // gets the normal Tesla history walk under their new Home membership.
+            const retiredAlias = returning ? returning.other_retired_alias : !!retained?.rows[0]?.retired;
+            const siteId = returning || retiredAlias ? `setup-${randomUUID()}` : teslaId;
             const inserted = await client.query(`INSERT INTO "Site"
                 (id, name, installed, timezone, json, tesla_hardware_id, created_by_user_id, fresh_history_start)
                 VALUES ($1, $2, $3, $4, '{}'::jsonb, $5, $6, CASE WHEN $7 THEN clock_timestamp() END) ON CONFLICT (id) DO NOTHING`,
             [siteId, info.site_name || 'Unnamed Site', info.installation_date || new Date(),
-                info.installation_time_zone || 'UTC', hardwareId, userId, freshSetup]);
+                info.installation_time_zone || 'UTC', hardwareId, userId, retiredAlias]);
             if (inserted.rowCount !== 1) {
                 await client.query('ROLLBACK');
                 return { kind: 'retry' };
