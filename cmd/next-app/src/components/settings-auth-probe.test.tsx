@@ -65,6 +65,14 @@ describe('BillingStartDayForm auth probe', () => {
 });
 
 describe('SiteSetup auth probe', () => {
+    it('explains the history boundary during returning setup only', () => {
+        const view = render(<SiteSetup siteId="setup-one" />);
+        expect(screen.queryByText(/Earlier readings/)).toBeNull();
+        view.rerender(<SiteSetup siteId="setup-one" returning />);
+        expect(screen.getByText(/Earlier readings, bills and rate plans/)).toBeTruthy();
+        expect(screen.queryByText(/History loads in the background/)).toBeNull();
+    });
+
     it('checks sign-in state after a rejected save and keeps the inline error', async () => {
         vi.mocked(updateBillingStartDay).mockImplementation(rejected);
         render(<SiteSetup siteId="site-1" />);
