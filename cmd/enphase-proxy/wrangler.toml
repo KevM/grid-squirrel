@@ -1,0 +1,53 @@
+name = "enphase-grid-squirrel-proxy"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+
+# Enable Cloudflare Workers Logs so structured upstream quota/rate-limit header logs
+# are visible in the Cloudflare Dashboard and via `npx wrangler tail`.
+[observability]
+enabled = true
+
+# Cloudflare KV namespace for OAuth tokens, system_id, cached telemetry, and quota counters.
+# Create one with:
+#   npx wrangler kv namespace create ENPHASE_KV
+# Then replace the placeholder `id` below with the returned namespace ID.
+[[kv_namespaces]]
+binding = "ENPHASE_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[vars]
+# Minimum KV cache TTL for /v1/telemetry (seconds).
+# Default 1800 (30 minutes) protects the free Enphase Watt tier (1,000 hits/month).
+CACHE_TTL_SECONDS = "1800"
+
+# Hard monthly cap on outbound calls to api.enphaseenergy.com (UTC YYYY-MM).
+# Default 900 leaves a 100-hit safety buffer below the 1,000 free Watt-tier limit.
+# Set to "0" to disable the local cap and rely on Enphase's actual HTTP 429 responses
+# (with automatic KV cooldown backoff and stale cache fallback).
+MONTHLY_HIT_CAP = "900"
+
+# Fallback cooldown (seconds) after an upstream HTTP 429 from Enphase when Enphase
+# does not send a Retry-After header (default: 3600 / 1 hour).
+RATE_LIMIT_COOLDOWN_SECONDS = "3600"
+
+# Maximum number of ?force=true cache-bypass refreshes allowed per UTC hour.
+FORCE_REFRESH_LIMIT_PER_HOUR = "4"
+
+# Optional: Comma-separated list of browser origins allowed for CORS requests.
+# Leave empty to deny all browser cross-origin requests (server-to-server calls from
+# Grid Squirrel do not send an Origin header and continue to work normally).
+# Example: ALLOWED_ORIGINS = "https://your-grid-squirrel.example.com"
+ALLOWED_ORIGINS = ""
+
+# Optional: Pin a specific Enphase system_id instead of auto-detecting the primary
+# system returned by GET /api/v4/systems during /oauth/callback.
+# ENPHASE_SYSTEM_ID = ""
+
+# ---------------------------------------------------------------------------
+# Required Secrets (DO NOT put real values in wrangler.toml — set with `wrangler secret put`):
+#   npx wrangler secret put ENPHASE_API_KEY
+#   npx wrangler secret put ENPHASE_CLIENT_ID
+#   npx wrangler secret put ENPHASE_CLIENT_SECRET
+#   npx wrangler secret put ENPHASE_REDIRECT_URI
+#   npx wrangler secret put PROXY_AUTH_TOKEN
+# ---------------------------------------------------------------------------

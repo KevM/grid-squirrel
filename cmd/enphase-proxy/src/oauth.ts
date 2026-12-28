@@ -1,0 +1,344 @@
+import { clearLastRefreshError, setLastRefreshError } from "./quota.js";
+import { assertEnphaseUrl, ENPHASE_API_ORIGIN, randomHex } from "./security.js";
+import type { EnphaseTokenResponse, Env, StoredOAuthTokens, StoredSystemInfo } from "./types.js";
+
+const OAUTH_TOKENS_KEY = "enphase:oauth:tokens";
+const OAUTH_STATE_PREFIX = "enphase:oauth:state:";
+const OAUTH_REFRESH_LOCK_KEY = "enphase:oauth:refresh_lock";
+const SYSTEM_ID_KEY = "enphase:system_id";
+const SYSTEM_INFO_KEY = "enphase:system_info";
+
+const STATE_TTL_SECONDS = 600; // 10 minutes
+const REFRESH_LOCK_TTL_SECONDS = 60; // Cloudflare KV minimum expirationTtl is 60s
+export const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000; // 5 minutes before expiry
+
+/** In-isolate promise deduplication so concurrent requests in the same Worker isolate share one refresh. */
+let inFlightRefresh: Promise<StoredOAuthTokens> | null = null;
+
+export interface OAuthDependencies {
+  fetchFn?: typeof fetch;
+  nowFn?: () => number;
+  sleepFn?: (ms: number) => Promise<void>;
+}
+
+const defaultSleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+function buildBasicAuthHeader(clientId: string, clientSecret: string): string {
+  // Encode UTF-8 safely for btoa
+  const raw = `${clientId}:${clientSecret}`;
+  const bytes = new TextEncoder().encode(raw);
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return `Basic ${btoa(binary)}`;
+}
+
+export function getMissingSecrets(env: Env): string[] {
+  const missing: string[] = [];
+  if (!env.ENPHASE_API_KEY?.trim()) missing.push("ENPHASE_API_KEY");
+  if (!env.ENPHASE_CLIENT_ID?.trim()) missing.push("ENPHASE_CLIENT_ID");
+  if (!env.ENPHASE_CLIENT_SECRET?.trim()) missing.push("ENPHASE_CLIENT_SECRET");
+  if (!env.ENPHASE_REDIRECT_URI?.trim()) missing.push("ENPHASE_REDIRECT_URI");
+  if (!env.PROXY_AUTH_TOKEN?.trim()) missing.push("PROXY_AUTH_TOKEN");
+  return missing;
+}
+
+export function assertOAuthEnv(env: Env): void {
+  const missing = getMissingSecrets(env).filter((name) => name !== "PROXY_AUTH_TOKEN");
+  if (missing.length > 0) {
+    throw new Error(`Missing required Enphase Worker secrets: ${missing.join(", ")}`);
+  }
+}
+
+export async function getStoredTokens(kv: KVNamespace): Promise<StoredOAuthTokens | null> {
+  const tokens = await kv.get<StoredOAuthTokens>(OAUTH_TOKENS_KEY, "json");
+  if (
+    !tokens ||
+    typeof tokens.access_token !== "string" ||
+    typeof tokens.refresh_token !== "string" ||
+    typeof tokens.expires_at !== "number"
+  ) {
+    return null;
+  }
+  return tokens;
+}
+
+/**
+ * Atomically writes the complete token bundle (access_token, rotating refresh_token, expires_at)
+ * under a single KV key so partial updates cannot occur.
+ */
+export async function saveStoredTokens(
+  kv: KVNamespace,
+  tokens: StoredOAuthTokens,
+): Promise<void> {
+  await kv.put(OAUTH_TOKENS_KEY, JSON.stringify(tokens));
+}
+
+export async function getConfiguredSystemId(env: Env): Promise<string | null> {
+  const override = env.ENPHASE_SYSTEM_ID?.trim();
+  if (override) {
+    return override;
+  }
+  const stored = await env.ENPHASE_KV.get(SYSTEM_ID_KEY);
+  return stored?.trim() || null;
+}
+
+export async function saveSystemId(kv: KVNamespace, systemId: string): Promise<void> {
+  await kv.put(SYSTEM_ID_KEY, systemId);
+}
+
+export async function getStoredSystemInfo(env: Env): Promise<StoredSystemInfo | null> {
+  const override = env.ENPHASE_SYSTEM_ID?.trim();
+  const stored = await env.ENPHASE_KV.get<StoredSystemInfo>(SYSTEM_INFO_KEY, "json");
+  if (override) {
+    return {
+      systemId: override,
+      name: stored?.systemId === override ? stored.name : undefined,
+      availableSystems: stored?.availableSystems,
+    };
+  }
+  if (stored && typeof stored.systemId === "string" && stored.systemId.trim()) {
+    return stored;
+  }
+  const fallbackId = await env.ENPHASE_KV.get(SYSTEM_ID_KEY);
+  return fallbackId?.trim() ? { systemId: fallbackId.trim() } : null;
+}
+
+export async function saveSystemInfo(kv: KVNamespace, info: StoredSystemInfo): Promise<void> {
+  await Promise.all([
+    kv.put(SYSTEM_ID_KEY, info.systemId),
+    kv.put(SYSTEM_INFO_KEY, JSON.stringify(info)),
+  ]);
+}
+
+/**
+ * Creates a random CSRF `state` token stored in KV (10-minute TTL) and returns
+ * the Enphase OAuth 2.0 authorization URL to redirect the owner to.
+ */
+export async function createAuthorizationUrl(env: Env): Promise<string> {
+  assertOAuthEnv(env);
+  const state = randomHex(32);
+  await env.ENPHASE_KV.put(`${OAUTH_STATE_PREFIX}${state}`, "1", {
+    expirationTtl: STATE_TTL_SECONDS,
+  });
+
+  const url = assertEnphaseUrl(`${ENPHASE_API_ORIGIN}/oauth/authorize`);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("client_id", env.ENPHASE_CLIENT_ID.trim());
+  url.searchParams.set("redirect_uri", env.ENPHASE_REDIRECT_URI.trim());
+  url.searchParams.set("state", state);
+  return url.toString();
+}
+
+/**
+ * Verifies and immediately consumes a one-time OAuth `state` parameter from KV.
+ */
+export async function consumeOAuthState(kv: KVNamespace, state: string): Promise<boolean> {
+  if (!state || state.length < 16) {
+    return false;
+  }
+  const key = `${OAUTH_STATE_PREFIX}${state}`;
+  const existing = await kv.get(key);
+  if (!existing) {
+    return false;
+  }
+  await kv.delete(key);
+  return true;
+}
+
+async function requestEnphaseToken(
+  env: Env,
+  bodyParams: URLSearchParams,
+  deps: OAuthDependencies = {},
+): Promise<StoredOAuthTokens> {
+  const fetchFn = deps.fetchFn ?? fetch;
+  const nowFn = deps.nowFn ?? Date.now;
+
+  const tokenUrl = assertEnphaseUrl(`${ENPHASE_API_ORIGIN}/oauth/token`);
+  const response = await fetchFn(tokenUrl.toString(), {
+    method: "POST",
+    headers: {
+      Authorization: buildBasicAuthHeader(
+        env.ENPHASE_CLIENT_ID.trim(),
+        env.ENPHASE_CLIENT_SECRET.trim(),
+      ),
+      "Content-Type": "application/x-www-form-urlencoded",
+      Accept: "application/json",
+    },
+    body: bodyParams.toString(),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(
+      `Enphase token endpoint returned HTTP ${response.status}: ${errText.slice(0, 200)}`,
+    );
+  }
+
+  const payload = (await response.json()) as Partial<EnphaseTokenResponse>;
+  if (
+    typeof payload.access_token !== "string" ||
+    typeof payload.refresh_token !== "string" ||
+    typeof payload.expires_in !== "number"
+  ) {
+    throw new Error("Enphase token endpoint returned an incomplete token payload");
+  }
+
+  const nowMs = nowFn();
+  return {
+    access_token: payload.access_token,
+    refresh_token: payload.refresh_token,
+    expires_at: nowMs + payload.expires_in * 1000,
+    updated_at: new Date(nowMs).toISOString(),
+  };
+}
+
+/**
+ * Exchanges an OAuth authorization code for access + refresh tokens and stores them in KV.
+ */
+export async function exchangeCodeForTokens(
+  env: Env,
+  code: string,
+  deps: OAuthDependencies = {},
+): Promise<StoredOAuthTokens> {
+  assertOAuthEnv(env);
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    redirect_uri: env.ENPHASE_REDIRECT_URI.trim(),
+    code,
+  });
+
+  const tokens = await requestEnphaseToken(env, body, deps);
+  await Promise.all([
+    saveStoredTokens(env.ENPHASE_KV, tokens),
+    clearLastRefreshError(env.ENPHASE_KV),
+  ]);
+  console.log(
+    JSON.stringify({
+      event: "oauth_code_exchange",
+      outcome: "success",
+      expiresAt: new Date(tokens.expires_at).toISOString(),
+    }),
+  );
+  return tokens;
+}
+
+export function needsTokenRefresh(tokens: StoredOAuthTokens, nowMs = Date.now()): boolean {
+  return tokens.expires_at - nowMs <= TOKEN_REFRESH_BUFFER_MS;
+}
+
+async function performCoordinatedRefresh(
+  env: Env,
+  initialTokens: StoredOAuthTokens,
+  deps: OAuthDependencies,
+): Promise<StoredOAuthTokens> {
+  const nowFn = deps.nowFn ?? Date.now;
+  const sleepFn = deps.sleepFn ?? defaultSleep;
+  const kv = env.ENPHASE_KV;
+  const ownerId = randomHex(12);
+
+  // Check if another isolate currently holds the refresh lease.
+  const existingLock = await kv.get(OAUTH_REFRESH_LOCK_KEY);
+  if (existingLock && existingLock !== ownerId) {
+    console.log(JSON.stringify({ event: "oauth_token_refresh", outcome: "waiting_for_lock" }));
+    // Wait briefly and poll KV for the newly rotated token from the lock holder.
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await sleepFn(250 * (attempt + 1));
+      const latest = await getStoredTokens(kv);
+      if (latest && !needsTokenRefresh(latest, nowFn())) {
+        console.log(JSON.stringify({ event: "oauth_token_refresh", outcome: "reused_rotated_token" }));
+        return latest;
+      }
+      const lockStillHeld = await kv.get(OAUTH_REFRESH_LOCK_KEY);
+      if (!lockStillHeld) {
+        break;
+      }
+    }
+  }
+
+  // Acquire short-lived KV lease lock.
+  await kv.put(OAUTH_REFRESH_LOCK_KEY, ownerId, {
+    expirationTtl: REFRESH_LOCK_TTL_SECONDS,
+  });
+
+  try {
+    // Double-check KV after acquiring lock in case another isolate just completed rotation.
+    const latest = (await getStoredTokens(kv)) ?? initialTokens;
+    if (!needsTokenRefresh(latest, nowFn())) {
+      return latest;
+    }
+
+    const body = new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: latest.refresh_token,
+    });
+
+    const refreshed = await requestEnphaseToken(env, body, deps);
+    // Atomically persist rotated refresh_token + new access_token + expires_at in one KV write.
+    await Promise.all([saveStoredTokens(kv, refreshed), clearLastRefreshError(kv)]);
+    console.log(
+      JSON.stringify({
+        event: "oauth_token_refresh",
+        outcome: "success",
+        expiresAt: new Date(refreshed.expires_at).toISOString(),
+      }),
+    );
+    return refreshed;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "OAuth token refresh failed.";
+    await setLastRefreshError(kv, {
+      at: new Date(nowFn()).toISOString(),
+      message: message.slice(0, 200),
+    });
+    console.warn(
+      JSON.stringify({
+        event: "oauth_token_refresh",
+        outcome: "error",
+        message: message.slice(0, 200),
+      }),
+    );
+    throw err;
+  } finally {
+    // Release lock only if we still own it.
+    const currentOwner = await kv.get(OAUTH_REFRESH_LOCK_KEY);
+    if (currentOwner === ownerId) {
+      await kv.delete(OAUTH_REFRESH_LOCK_KEY);
+    }
+  }
+}
+
+/**
+ * Returns a valid Enphase `access_token`, automatically refreshing it in a concurrency-safe
+ * manner whenever it is within 5 minutes of expiry.
+ */
+export async function getValidAccessToken(
+  env: Env,
+  deps: OAuthDependencies = {},
+): Promise<string> {
+  const nowFn = deps.nowFn ?? Date.now;
+  const stored = await getStoredTokens(env.ENPHASE_KV);
+  if (!stored) {
+    throw new Error("Enphase OAuth is not authorized. Visit /oauth/login first.");
+  }
+
+  if (!needsTokenRefresh(stored, nowFn())) {
+    return stored.access_token;
+  }
+
+  // Coalesce concurrent refreshes inside the same Worker isolate.
+  if (!inFlightRefresh) {
+    inFlightRefresh = performCoordinatedRefresh(env, stored, deps).finally(() => {
+      inFlightRefresh = null;
+    });
+  }
+
+  const refreshed = await inFlightRefresh;
+  return refreshed.access_token;
+}
+
+/** Test-only helper to reset isolate-level refresh state between test cases. */
+export function _resetInFlightRefreshForTests(): void {
+  inFlightRefresh = null;
+}
