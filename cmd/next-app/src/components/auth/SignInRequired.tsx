@@ -37,7 +37,12 @@ const messages: Record<ReauthReason, { title: string; body: string }> = {
 };
 
 export function SignInRequired({ reason, callbackPath, accountsOn = accountsSignInEnabled() }: SignInRequiredProps): JSX.Element {
+    const reconnect = accountsOn && reason === 'tesla-reconnect';
     const message = messages[reason];
+    const body = reconnect
+        ? 'Reconnect your Tesla account so Grid Squirrel can update your Powerwall readings.'
+        : accountsOn && reason === 'signed-out' ? 'Sign in to manage your account.' : message.body;
+    const teslaAction = reconnect ? 'Reconnect Tesla' : reason === 'tesla-connect' ? 'Connect Tesla' : 'Sign in with Tesla';
     const callback = encodeURIComponent(callbackPath);
     const confirmEmail = reason === 'email-unconfirmed';
     // The two gate screens each have one action of their own; other sign-ins can use account sign-in when the switch is on.
@@ -53,7 +58,7 @@ export function SignInRequired({ reason, callbackPath, accountsOn = accountsSign
                 <div className="space-y-2">
                     <h1 className="text-xl font-semibold leading-tight tracking-tight text-foreground">{message.title}</h1>
                     <p className="text-sm text-foreground">
-                        {showAccountSignIn && reason === 'signed-out' ? 'Sign in to manage your account.' : message.body}
+                        {body}
                     </p>
                 </div>
                 <div className="space-y-2">
@@ -70,7 +75,7 @@ export function SignInRequired({ reason, callbackPath, accountsOn = accountsSign
                     {showTesla && (
                         <>
                             <a tabIndex={0} href={`/login?callback=${callback}`} className="block" aria-describedby="tesla-consent-note">
-                                <Button renderAs="span">{reason === 'tesla-connect' ? 'Connect Tesla' : 'Sign in with Tesla'}</Button>
+                                <Button renderAs="span">{teslaAction}</Button>
                             </a>
                             <TeslaConsentNote id="tesla-consent-note" />
                         </>
