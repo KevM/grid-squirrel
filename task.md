@@ -96,6 +96,9 @@ inventory confirmed accounts can supply multiple systems. Rehearse the backfill 
   and stale requests, and require a reviewed request for the operator decision.
 - [x] **PR 13 — one-time single-member claims.** Allow [preapproved members](cmd/next-app/README.md#one-time-single-member-claims)
   to accept directly after email confirmation. Keep shared Homes on manual review.
+- [x] **Self-service recovery.** Let eligible original sole members claim directly
+  with confirmed email, current Tesla proof and explicit consent. Keep shared
+  Homes on manual review and gate new manual requests separately.
 - [ ] **Admin rollout.** Follow the [recovery runbook](cmd/next-app/README.md#home-admin-reconciliation)
   for each remaining Home without an active Admin before enabling household management.
 - [ ] **Legacy cutover.** Recheck exceptions, invitations and reconnects before

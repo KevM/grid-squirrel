@@ -424,10 +424,12 @@ The [optional web flow](cmd/next-app/README.md#web-requests) requires a confirme
 sign-in email. A same-origin POST to `/api/site/[id]/home-admin-request` requires
 a current session and read access. The database checks the session version,
 membership, review state and form key for that account and Home. Ordinary requests
-only record or withdraw consent. A [one-time offer](cmd/next-app/README.md#one-time-single-member-claims)
-allows explicit acceptance after independent owner approval. The server checks
-the claims switch and binds the offer to the reviewed account, session version,
-Home and roster. A changed or expired offer cannot grant access. Equipment permissions stay separate.
+only record or withdraw consent. The [one-time self-service path](cmd/next-app/README.md#one-time-single-member-claims)
+allows an eligible original sole member to become an explicit Admin after both
+attestations. The server rechecks the signed-in account, session version, confirmed
+email, current Tesla proof, roster and Home decisions under lock. Shared Homes
+require independent review. Operator offers and self-service use separate form keys.
+Equipment permissions stay separate.
 
 #### Sign-in screen for failed session or Tesla checks
 

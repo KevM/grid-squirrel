@@ -1,11 +1,14 @@
 import { NextRequest } from 'next/server';
-import { beforeEach, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import { POST } from './route';
 import { getCurrentSession, verifySiteAccess } from '@/lib/auth-checks';
 import { changeHomeAdminRequest } from '@/lib/home-admin-request';
 
 vi.mock('@/lib/auth-checks', () => ({ getCurrentSession: vi.fn(), verifySiteAccess: vi.fn() }));
-vi.mock('@/lib/home-admin-request', () => ({ changeHomeAdminRequest: vi.fn(), homeAdminRequestsEnabled: () => true }));
+vi.mock('@/lib/db', () => ({ pool: { query: vi.fn() } }));
+vi.mock('@/lib/home-admin-request', async importOriginal => ({
+    ...await importOriginal<typeof import('@/lib/home-admin-request')>(), changeHomeAdminRequest: vi.fn(),
+}));
 vi.mock('@/lib/observability', () => ({ logEvent: vi.fn(), observeRoute: (_: string, handler: () => unknown) => handler }));
 const session = { id: 'member', sessionVersion: 7 };
 const valid = { action: 'accept', authorized: true, accepted: true, key: 'a'.repeat(64) };
@@ -14,7 +17,11 @@ function submit(body: unknown, origin = 'https://example.test') {
         method: 'POST', headers: { origin }, body: JSON.stringify(body),
     }), { params: Promise.resolve({ id: 'h' }) });
 }
+afterEach(() => { vi.unstubAllEnvs(); });
 beforeEach(() => {
+    vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+    vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+    vi.stubEnv('HOME_ADMIN_REQUESTS', 'on');
     vi.resetAllMocks();
     vi.mocked(getCurrentSession).mockResolvedValue(session);
     vi.mocked(verifySiteAccess).mockResolvedValue(true);
@@ -50,4 +57,18 @@ it('gates immediate claims independently and requires both attestations', async 
         expect((await submit({ ...claim, accountId: 'other' })).status).toBe(204);
         expect(changeHomeAdminRequest).toHaveBeenCalledWith('h', session, valid.key, 'claim');
     } finally { vi.unstubAllEnvs(); }
+});
+
+it('allows self-service without opening manual intake and still permits withdrawal', async () => {
+    vi.stubEnv('HOME_ADMIN_REQUESTS', 'off');
+    vi.stubEnv('HOME_ADMIN_CLAIMS', 'self-service');
+    expect((await submit(valid)).status).toBe(404);
+    expect((await submit({ ...valid, action: 'claim', accepted: false })).status).toBe(400);
+    expect((await submit({ ...valid, action: 'claim' })).status).toBe(204);
+    expect((await submit({ ...valid, action: 'withdraw' })).status).toBe(204);
+    vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'false');
+    expect((await submit({ ...valid, action: 'claim' })).status).toBe(404);
+    vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+    vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
+    expect((await submit({ ...valid, action: 'claim' })).status).toBe(404);
 });
