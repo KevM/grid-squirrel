@@ -58,7 +58,9 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     }
     await local.database.query(await readFile('db-migrations/20261218144822_battery_saver_start_control.sql', 'utf8'));
     await local.database.query(`CREATE TABLE "User" (
-      id text PRIMARY KEY, display_name text, email text, tesla_email text, is_active boolean DEFAULT true, access_token text, refresh_token text,
+      id text PRIMARY KEY, display_name text, email text, email_verified_at timestamptz,
+      session_version integer NOT NULL DEFAULT 0, tesla_email text, is_active boolean DEFAULT true,
+      access_token text, refresh_token text,
       tesla_credential_generation integer DEFAULT 0, tesla_disconnected_at timestamptz,
       auth_status text, tesla_refresh_state text DEFAULT 'ready', fleet_api_base_url text,
       refresh_lock_expires bigint, tesla_refresh_retry_after bigint,
@@ -135,6 +137,14 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     await local.database.query(membership);
     await local.database.query(await readFile('db-migrations/20261226235509_legacy_onboarding_cutoff.sql', 'utf8'));
     await local.database.query(await readFile('db-migrations/20261227092156_legacy_fresh_setup.sql', 'utf8'));
+    for (const file of [
+      '20261227173314_home_admin_recovery.sql',
+      '20261227195306_home_admin_request.sql',
+      '20261227210726_single_home_admin_claim.sql',
+      '20261227220634_self_service_home_admin.sql',
+      '20261228094712_scope_home_admin_web_queries.sql',
+      '20261228101700_harden_home_admin_claim_locks.sql',
+    ]) await local.database.query(await readFile(`db-migrations/${file}`, 'utf8'));
     expect((await local.database.query(`SELECT site_id,account_id,role,basis FROM home_membership_comparison
       WHERE site_id IN ('known','departed') ORDER BY site_id,account_id`)).rows).toEqual([
       { site_id: 'departed', account_id: 'operator', role: 'member', basis: 'tesla' },
@@ -1845,6 +1855,167 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       const result = await mergeEmptyDuplicateSite({ primaryId: 's1', secondaryId: 's1', apply: true });
       expect(result).toEqual({ applied: false, blockers: ['same-site'], movedMembers: [], droppedDays: 0 });
       expect(await siteExists('s1')).toBe(true);
+    });
+  });
+
+  describe('Home admin claim concurrency and retention', () => {
+    const waitForLockWaiter = async (pid: number) => {
+      for (let i = 0; i < 100; i++) {
+        const { rows } = await local.database.query<{ waiting: boolean }>(
+          `SELECT wait_event_type = 'Lock' AS waiting FROM pg_stat_activity WHERE pid = $1`, [pid]);
+        if (rows[0]?.waiting) return;
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      throw new Error(`Expected backend ${pid} to wait on a lock`);
+    };
+
+    const prepareClaimableSite = async (mode: 'self-service' | 'offer') => {
+      await local.database.query(`
+        UPDATE "User" SET auth_status='active', tesla_refresh_state='ready',
+          email='u1@example.invalid', email_verified_at=now(), session_version=1 WHERE id='u1';
+        UPDATE "SiteMember" SET last_seen_in_tesla_at=clock_timestamp() WHERE site_id='s1' AND user_id='u1';
+        UPDATE "HomeMembership" h SET legacy_claim_candidate=true
+          FROM "Site" s JOIN "UtilityService" u ON u.id=s.utility_service_id
+          WHERE s.id='s1' AND h.home_id=u.home_id AND h.account_id='u1';
+      `);
+      if (mode === 'offer') {
+        const { rows: [req] } = await local.database.query<{ form_key: string }>(
+          `SELECT form_key FROM home_admin_request_status WHERE site_id='s1' AND account_id='u1'`);
+        await local.database.query(`
+          UPDATE "HomeMembership" h SET admin_offer_id=$1, admin_offer_key=$2,
+            admin_offer_until=now()+interval '1 day'
+          FROM "Site" s JOIN "UtilityService" u ON u.id=s.utility_service_id
+          WHERE s.id='s1' AND h.home_id=u.home_id AND h.account_id='u1'`, [randomUUID(), req.form_key]);
+        const { rows: [offer] } = await local.database.query<{ claim_key: string }>(
+          `SELECT claim_key FROM home_admin_offer WHERE site_id='s1' AND account_id='u1'`);
+        return { fn: 'public.claim_home_admin', key: offer.claim_key };
+      }
+      const { rows: [ss] } = await local.database.query<{ claim_key: string }>(
+        `SELECT claim_key FROM self_service_home_admin WHERE site_id='s1' AND account_id='u1'`);
+      return { fn: 'public.accept_home_admin', key: ss.claim_key };
+    };
+
+    const roleFor = async (siteId: string, accountId: string) => {
+      const { rows } = await local.database.query<{ role: string; basis: string }>(
+        `SELECT h.role, h.basis FROM "HomeMembership" h
+         JOIN "UtilityService" u ON u.home_id=h.home_id
+         JOIN "Site" s ON s.utility_service_id=u.id
+         WHERE s.id=$1 AND h.account_id=$2`, [siteId, accountId]);
+      return rows[0];
+    };
+
+    afterEach(async () => {
+      await local.database.query('TRUNCATE "ArchiveErasure"');
+      vi.unstubAllEnvs();
+    });
+
+    it.each(['self-service', 'offer'] as const)(
+      'blocks %s claim behind an uncommitted SiteMember suspension and rejects once committed',
+      async mode => {
+        const { fn, key } = await prepareClaimableSite(mode);
+        const connA = await local.database.connect();
+        const connB = await local.database.connect();
+        try {
+          const { rows: [{ pid: pidB }] } = await connB.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+          await connA.query('BEGIN');
+          await connA.query(`UPDATE "SiteMember" SET access_suspended_at=now() WHERE site_id='s1' AND user_id='u1'`);
+
+          const claimPromise = connB.query<{ changed: boolean }>(`SELECT ${fn}('s1','u1',1,$1) AS changed`, [key]);
+          await waitForLockWaiter(pidB);
+          await connA.query('COMMIT');
+
+          const claimResult = await claimPromise;
+          expect(claimResult.rows[0].changed).toBe(false);
+          expect(await roleFor('s1', 'u1')).toEqual({ role: 'member', basis: 'tesla' });
+        } finally {
+          await connA.query('ROLLBACK').catch(() => undefined);
+          connA.release();
+          connB.release();
+        }
+      },
+    );
+
+    it.each(['self-service', 'offer'] as const)(
+      'blocks %s claim behind concurrent ArchiveErasure alias learning and sibling-hardware erasure',
+      async mode => {
+        for (const scenario of ['alias-update', 'sibling-insert'] as const) {
+          await local.database.query('TRUNCATE "ArchiveErasure"');
+          if (scenario === 'alias-update') {
+            await local.database.query(`INSERT INTO "ArchiveErasure" (site_id, key_prefix, objects) VALUES ('other-site', '', '[]')`);
+          }
+          const { fn, key } = await prepareClaimableSite(mode);
+          const connA = await local.database.connect();
+          const connB = await local.database.connect();
+          try {
+            const { rows: [{ pid: pidB }] } = await connB.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+            await connA.query('BEGIN');
+            if (scenario === 'alias-update') {
+              await connA.query(`UPDATE "ArchiveErasure" SET hardware_digest=sha256(convert_to('hardware-1','UTF8')) WHERE site_id='other-site'`);
+            } else {
+              await connA.query(`INSERT INTO "ArchiveErasure" (site_id, hardware_digest, key_prefix, objects)
+                VALUES ('s2', sha256(convert_to('hardware-1','UTF8')), '', '[]')`);
+            }
+
+            const claimPromise = connB.query<{ changed: boolean }>(`SELECT ${fn}('s1','u1',1,$1) AS changed`, [key]);
+            await waitForLockWaiter(pidB);
+            await connA.query('COMMIT');
+
+            const claimResult = await claimPromise;
+            expect(claimResult.rows[0].changed).toBe(false);
+            expect(await roleFor('s1', 'u1')).toEqual({ role: 'member', basis: 'tesla' });
+          } finally {
+            await connA.query('ROLLBACK').catch(() => undefined);
+            connA.release();
+            connB.release();
+          }
+        }
+      },
+    );
+
+    it('serializes verified-site automatic joins with self-service claim without AB-BA deadlock', async () => {
+      const { fn, key } = await prepareClaimableSite('self-service');
+      const connA = await local.database.connect();
+      const connB = await local.database.connect();
+      try {
+        const { rows: [{ pid: pidB }] } = await connB.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+        // Follow SiteMembershipJoinRepo.commitDecision's verifiedSiteId lock order: Site -> SiteMember/Home -> UPDATE Site.
+        await connA.query('BEGIN');
+        await connA.query(`SELECT id FROM "Site" WHERE id='s1' FOR NO KEY UPDATE`);
+        await connA.query(`INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id, last_seen_in_tesla_at)
+          VALUES ('s1', 'u2', 'tesla-u2', clock_timestamp())`);
+
+        const claimPromise = connB.query<{ changed: boolean }>(`SELECT ${fn}('s1','u1',1,$1) AS changed`, [key]);
+        await waitForLockWaiter(pidB);
+        await connA.query(`UPDATE "Site" SET orphaned_at = NULL WHERE id='s1'`);
+        await connA.query('COMMIT');
+
+        const claimResult = await claimPromise;
+        expect(claimResult.rows[0].changed).toBe(false);
+        expect(await roleFor('s1', 'u1')).toEqual({ role: 'member', basis: 'tesla' });
+      } finally {
+        await connA.query('ROLLBACK').catch(() => undefined);
+        connA.release();
+        connB.release();
+      }
+    });
+
+    it('preserves explicitly claimed Home history during orphan purge even when HOME_MEMBERSHIP_READS is unset', async () => {
+      const sites = new SiteRepo();
+      const { fn, key } = await prepareClaimableSite('self-service');
+      const claimed = await local.database.query<{ changed: boolean }>(`SELECT ${fn}('s1','u1',1,$1) AS changed`, [key]);
+      expect(claimed.rows[0].changed).toBe(true);
+
+      await local.database.query(`
+        DELETE FROM "SiteMember" WHERE site_id='s1';
+        INSERT INTO "EnergyDayArchive" (site_id, sample_count, status) VALUES ('s1', 288, 'complete');
+        UPDATE "Site" SET orphaned_at = now() - interval '31 days' WHERE id='s1';
+      `);
+      vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+      vi.stubEnv('HOME_MEMBERSHIP_READS', '');
+
+      expect(await sites.purgeOrphanedSites()).toEqual([]);
+      expect((await local.database.query(`SELECT id FROM "Site" WHERE id='s1'`)).rows).toHaveLength(1);
+      expect((await local.database.query(`SELECT id FROM "EnergyDayArchive" WHERE site_id='s1'`)).rows).toHaveLength(1);
     });
   });
 });

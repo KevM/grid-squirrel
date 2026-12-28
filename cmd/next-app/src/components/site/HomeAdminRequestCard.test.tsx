@@ -86,3 +86,25 @@ it.each(['approved', 'declined'] as const)('persists dismissal for %s status acr
     render(<HomeAdminRequestCard {...props} request={request} />);
     expect(screen.queryByText('Dismiss')).toBeNull();
 });
+
+it('keeps dismissal after dismissing an immediate claim confirmation before refresh lands', async () => {
+    const post = vi.fn().mockResolvedValue({ status: 204 });
+    vi.stubGlobal('fetch', post);
+    const first = render(<HomeAdminRequestCard {...props} request={{ key, withdrawKey, status: 'claimable' }} />);
+    const checks = screen.getAllByRole('checkbox');
+    fireEvent.click(checks[0]);
+    fireEvent.click(checks[1]);
+    fireEvent.click(screen.getByText('Become home admin'));
+    expect(await screen.findByText('Home admin')).toBeTruthy();
+
+    // User clicks Dismiss while request.status is still 'claimable' (before router.refresh() completes).
+    fireEvent.click(screen.getByText('Dismiss'));
+    expect(screen.queryByText('Home admin')).toBeNull();
+    first.unmount();
+
+    // Server refresh mounts a new card with status='approved' and a different form key, even after session reset.
+    sessionStorage.clear();
+    const refreshedKey = 'c'.repeat(64);
+    render(<HomeAdminRequestCard {...props} request={{ key: refreshedKey, withdrawKey, status: 'approved' }} />);
+    expect(screen.queryByText('Home admin')).toBeNull();
+});

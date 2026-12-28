@@ -200,9 +200,10 @@ The original claim migration marked single-member Tesla memberships with current
 proof, unknown creators and no prior request. Only those original rows can qualify.
 Deployment grants no roles. Keep both recovery switches unset until rollout.
 
-For self-service, deploy the self-service and scoped web-query migrations first.
-Check the server role can execute `read_home_admin_request`, `accept_home_admin`,
-`claim_home_admin` and `change_home_admin_request`, and read `self_service_home_admin`.
+For self-service, deploy the self-service, scoped web-query and claim-lock
+migrations first. Check the server role can execute `read_home_admin_request`,
+`home_admin_review_for_site`, `is_legacy_cutoff_candidate`, `accept_home_admin`,
+`claim_home_admin` and `change_home_admin_request`.
 Browser roles must have none of these privileges. With `ACCOUNTS_SIGN_IN=on` and
 `SITE_MEMBERSHIP_ENABLED=true`, set `HOME_ADMIN_CLAIMS=self-service`. Leave
 `HOME_ADMIN_REQUESTS` off to keep the manual queue closed to new requests. Existing
@@ -218,12 +219,14 @@ Members confirm their sign-in email in Account. The sole member must still have
 current Tesla membership proof and an active, ready connection. The member must
 attest to authority and accept continued access after disconnecting Tesla.
 Acceptance grants explicit Home admin access immediately using row-level locks on
-the target Home only and records the decision UUID and time. No operator offer is
-required. Equipment access stays separate. A new member, Home suspension or
-removal decision retires eligibility. Shared Homes, prior requests and exceptions
-stay on the manual path. `POST /api/site/[id]/home-admin-request` enforces
-per-account and per-IP hourly rate limits. To pause, unset `HOME_ADMIN_CLAIMS`
-and redeploy. Accepted roles persist.
+the target Home (`User`, `Site`, `SiteMember`, `Home`, `HomeMembership`) plus a
+brief `SHARE` lock on `ArchiveErasure`, and records the decision UUID and time.
+No operator offer is required. Equipment access stays separate. A new member,
+Home suspension or removal decision retires eligibility. Shared Homes, prior
+requests and exceptions stay on the manual path. `POST /api/site/[id]/home-admin-request`
+enforces per-account and per-IP hourly rate limits. To pause, unset `HOME_ADMIN_CLAIMS`
+and redeploy. Accepted roles persist and remain protected from orphan cleanup even
+when `HOME_MEMBERSHIP_READS` is unset.
 
 ##### Previous preapproval mode
 

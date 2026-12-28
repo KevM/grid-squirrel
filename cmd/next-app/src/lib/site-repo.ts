@@ -301,8 +301,8 @@ export class SiteRepo {
         let endedHold = false;
         try {
             await client.query('BEGIN');
-            await client.query('SELECT id FROM "Site" WHERE id = $1 FOR UPDATE', [siteId]);
             if (deadGrant) await client.query('SELECT id FROM "User" WHERE id = $1 FOR UPDATE', [userId]);
+            await client.query('SELECT id FROM "Site" WHERE id = $1 FOR UPDATE', [siteId]);
             const removalCondition = deadGrant
                 ? `AND access_suspended_at IS NULL AND last_seen_in_tesla_at < now() - interval '14 days'
                    AND EXISTS (SELECT 1 FROM "User" u WHERE u.id = $2
@@ -821,7 +821,7 @@ export class SiteRepo {
                 SELECT s.id
                 FROM "Site" s
                 WHERE s.orphaned_at < now() - interval '30 days'
-                  AND NOT EXISTS (SELECT 1 FROM ${retainedMembersSql()} m WHERE m.site_id = s.id)
+                  AND NOT EXISTS (SELECT 1 FROM ${retainedMembersSql('orphan-purge')} m WHERE m.site_id = s.id)
                   AND NOT EXISTS (
                       SELECT 1 FROM "BatteryHoldStartClaim" c
                       WHERE c.claim_key = COALESCE(s.tesla_hardware_id, 'site:' || s.id)

@@ -77,13 +77,12 @@ it('allows self-service without opening manual intake and still permits withdraw
 });
 
 it('rate limits repeated submissions per account and per IP and fails closed when unavailable', async () => {
-    vi.mocked(checkAuthRateLimit)
-        .mockResolvedValueOnce({ allowed: false, reason: 'rate_limited', retryAfterSeconds: 42 })
-        .mockResolvedValueOnce({ allowed: true });
+    vi.mocked(checkAuthRateLimit).mockResolvedValueOnce({ allowed: false, reason: 'rate_limited', retryAfterSeconds: 42 });
     const limited = await submit(valid);
     expect(limited.status).toBe(429);
     expect(limited.headers.get('Retry-After')).toBe('42');
     expect(limited.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(checkAuthRateLimit).toHaveBeenCalledTimes(1);
     expect(changeHomeAdminRequest).not.toHaveBeenCalled();
 
     vi.mocked(checkAuthRateLimit)

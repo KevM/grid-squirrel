@@ -174,6 +174,8 @@ export class SiteMembershipJoinRepo {
                 return !!explicit.rowCount;
             };
             if (verifiedSiteId) {
+                // Lock Site before HomeMembership/SiteMember/Home to match claim and deletion lock order.
+                await client.query('SELECT id FROM "Site" WHERE id = $1 FOR NO KEY UPDATE', [verifiedSiteId]);
                 if (!await canJoin(verifiedSiteId)) {
                     await client.query('ROLLBACK');
                     return { kind: 'blocked' };
