@@ -104,8 +104,39 @@ export function applyCorsHeaders(headers: Headers, allowOrigin: string | null): 
   headers.set("Access-Control-Allow-Origin", allowOrigin);
   headers.set("Access-Control-Allow-Methods", "GET, OPTIONS");
   headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
-  headers.set("Access-Control-Expose-Headers", "X-Cache, X-Upstream-Hits-Month, X-Upstream-Hit-Cap");
+  headers.set(
+    "Access-Control-Expose-Headers",
+    "X-Cache, X-Upstream-Hits-Month, X-Upstream-Hit-Cap, X-Proxy-Version, Retry-After",
+  );
   headers.set("Vary", "Origin");
+}
+
+/**
+ * Parses a named cookie value from the `Cookie` request header.
+ */
+export function getCookie(request: Request, name: string): string | null {
+  const header = request.headers.get("Cookie");
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      return part.slice(idx + 1).trim();
+    }
+  }
+  return null;
+}
+
+/**
+ * Verifies a candidate secret against `env.PROXY_AUTH_TOKEN` in constant time.
+ */
+export async function verifyProxyTokenValue(candidate: string, env: Env): Promise<boolean> {
+  const expected = env.PROXY_AUTH_TOKEN?.trim();
+  if (!expected || !candidate) {
+    return false;
+  }
+  return constantTimeEqual(candidate.trim(), expected);
 }
 
 /**

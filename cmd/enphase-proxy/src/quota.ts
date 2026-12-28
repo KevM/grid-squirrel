@@ -11,8 +11,8 @@ export const DEFAULT_MONTHLY_HIT_CAP = 900; // 100-hit buffer below 1,000 Watt-t
 export const DEFAULT_FORCE_REFRESH_LIMIT_PER_HOUR = 4;
 export const DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS = 3600; // 1 hour
 
-const TELEMETRY_CACHE_KEY = "telemetry:latest";
-const NO_CONSUMPTION_CT_KEY = "telemetry:no_consumption_ct";
+const TELEMETRY_CACHE_PREFIX = "telemetry:latest:";
+const NO_CONSUMPTION_CT_PREFIX = "telemetry:no_consumption_ct:";
 const UPSTREAM_COOLDOWN_KEY = "quota:upstream_429_cooldown";
 const LAST_UPSTREAM_KEY = "diag:last_upstream";
 const LAST_REFRESH_ERROR_KEY = "diag:last_refresh_error";
@@ -131,8 +131,11 @@ export async function consumeForceRefreshQuota(
   return { allowed: true, used: next, limit, retryAfterSeconds: 0 };
 }
 
-export async function getCachedTelemetry(kv: KVNamespace): Promise<CachedTelemetryRecord | null> {
-  const raw = await kv.get<CachedTelemetryRecord>(TELEMETRY_CACHE_KEY, "json");
+export async function getCachedTelemetry(
+  kv: KVNamespace,
+  systemId: string,
+): Promise<CachedTelemetryRecord | null> {
+  const raw = await kv.get<CachedTelemetryRecord>(`${TELEMETRY_CACHE_PREFIX}${systemId}`, "json");
   if (!raw || typeof raw.fetchedAtMs !== "number" || !raw.telemetry) {
     return null;
   }
@@ -140,23 +143,26 @@ export async function getCachedTelemetry(kv: KVNamespace): Promise<CachedTelemet
 }
 
 /**
- * Stores the latest normalized telemetry in KV without a short KV expiration so that
- * stale readings remain available as a fallback if the monthly hit cap is reached.
+ * Stores the latest normalized telemetry in KV scoped to `systemId` without a short KV expiration
+ * so that stale readings remain available as a fallback if the monthly hit cap is reached.
  */
 export async function setCachedTelemetry(
   kv: KVNamespace,
+  systemId: string,
   record: CachedTelemetryRecord,
 ): Promise<void> {
-  await kv.put(TELEMETRY_CACHE_KEY, JSON.stringify(record));
+  await kv.put(`${TELEMETRY_CACHE_PREFIX}${systemId}`, JSON.stringify(record));
 }
 
-export async function hasNoConsumptionCtFlag(kv: KVNamespace): Promise<boolean> {
-  const raw = await kv.get(NO_CONSUMPTION_CT_KEY);
+export async function hasNoConsumptionCtFlag(kv: KVNamespace, systemId: string): Promise<boolean> {
+  const raw = await kv.get(`${NO_CONSUMPTION_CT_PREFIX}${systemId}`);
   return raw === "1";
 }
 
-export async function setNoConsumptionCtFlag(kv: KVNamespace): Promise<void> {
-  await kv.put(NO_CONSUMPTION_CT_KEY, "1", { expirationTtl: NO_CONSUMPTION_CT_TTL_SECONDS });
+export async function setNoConsumptionCtFlag(kv: KVNamespace, systemId: string): Promise<void> {
+  await kv.put(`${NO_CONSUMPTION_CT_PREFIX}${systemId}`, "1", {
+    expirationTtl: NO_CONSUMPTION_CT_TTL_SECONDS,
+  });
 }
 
 export async function getUpstreamCooldown(

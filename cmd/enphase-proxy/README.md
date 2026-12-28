@@ -5,7 +5,7 @@ A standalone, open-source, self-hosted Cloudflare Worker proxy written in TypeSc
 ## Architecture & Security Guarantees
 
 - **Strict Single-Tenant Isolation:** Your `ENPHASE_API_KEY`, `ENPHASE_CLIENT_ID`, `ENPHASE_CLIENT_SECRET`, and `ENPHASE_REDIRECT_URI` live exclusively in your own Cloudflare Worker Secrets. Nothing is hardcoded, there is zero telemetry/analytics, and outbound `fetch` calls are strictly allowlisted to `https://api.enphaseenergy.com`.
-- **Inbound Auth Lockdown:** All data endpoints (`/v1/telemetry`) require `Authorization: Bearer <PROXY_AUTH_TOKEN>` verified with a constant-time SHA-256 comparison.
+- **Inbound Auth Lockdown:** All data and diagnostics endpoints (`/v1/telemetry`, `/v1/diagnostics`) and OAuth initiation (`POST /oauth/login`) require `PROXY_AUTH_TOKEN` verified with a constant-time SHA-256 comparison. OAuth `state` is also bound to an `HttpOnly; SameSite=Lax` browser cookie (`enphase_oauth_nonce`) to prevent OAuth Login CSRF and unauthorized account replacement.
 - **Strict CORS (Deny by Default):** Cross-origin browser requests are denied (`403`) unless you explicitly list origins in `ALLOWED_ORIGINS`. Server-to-server requests from Grid Squirrel do not send an `Origin` header and work out of the box.
 - **Automatic OAuth 2.0 Token Rotation:** OAuth tokens and your `system_id` live in your private Cloudflare KV namespace (`ENPHASE_KV`). Whenever `access_token` is within 5 minutes of expiry, the Worker refreshes it using in-isolate deduplication and a KV lease lock, persisting Enphase's rotating `refresh_token` atomically in a single KV write.
 - **Free "Watt" Tier Quota Protection (1,000 hits/month, 10 hits/minute):**
@@ -95,16 +95,17 @@ After deploying via the button, open the Worker in the Cloudflare Dashboard:
    ```text
    https://enphase-grid-squirrel-proxy.<your-subdomain>.workers.dev/oauth/login
    ```
-3. Sign in to Enphase Enlighten and approve access for your own solar system.
-4. Enphase redirects back to `/oauth/callback`, which:
-   - Verifies and deletes the one-time CSRF `state` token from KV.
+3. Enter your `PROXY_AUTH_TOKEN` on the owner verification form and click **Continue to Enphase** (this sets a short-lived `HttpOnly` session cookie and redirects you to Enphase).
+4. Sign in to Enphase Enlighten and approve access for your own solar system.
+5. Enphase redirects back to `/oauth/callback`, which:
+   - Verifies the `enphase_oauth_nonce` session cookie and consumes the one-time CSRF `state` token from KV.
    - Exchanges the authorization code for OAuth tokens using HTTP Basic Auth.
-   - Fetches and caches your primary `system_id` (unless you pinned `ENPHASE_SYSTEM_ID` in `wrangler.toml`).
+   - Fetches your primary `system_id` (unless you pinned `ENPHASE_SYSTEM_ID` in `wrangler.toml`) and commits tokens + system info together once discovery succeeds.
    - Displays a confirmation page.
-5. Verify your proxy is ready (unauthenticated):
+6. Verify your proxy is ready (unauthenticated):
    ```bash
    curl https://enphase-grid-squirrel-proxy.<your-subdomain>.workers.dev/health
-   # {"status":"ok","authorized":true,"systemIdConfigured":true}
+   # {"status":"ok","version":"1.0.0","authorized":true,"systemIdConfigured":true}
    ```
 
 ---
@@ -154,11 +155,11 @@ Requires `Authorization: Bearer <PROXY_AUTH_TOKEN>`. Returns a secret-free healt
 - `cache` (`hasCachedTelemetry`, `cacheAgeSeconds`, `cacheTtlSeconds`)
 - `lastUpstream` (persisted last Enphase call: timestamp, path, status, rate-limit headers, error summary)
 
-### `GET /oauth/login`
-Redirects (`302`) to Enphase's OAuth 2.0 authorization URL with a random `state` stored in KV (10-minute TTL).
+### `GET /oauth/login` & `POST /oauth/login`
+`GET /oauth/login` renders an owner-verification form (no KV writes). Submitting `PROXY_AUTH_TOKEN` via `POST /oauth/login` (form body or `Authorization: Bearer`) stores a 10-minute session-bound CSRF `state` in KV, sets an `HttpOnly; SameSite=Lax` nonce cookie, and redirects (`303`) to Enphase's OAuth 2.0 authorization URL.
 
 ### `GET /oauth/callback`
-Validates `state`, exchanges `code` for tokens via HTTP Basic Auth (`client_id:client_secret`), caches the primary `system_id`, and renders a confirmation page.
+Validates the session cookie and one-time `state`, exchanges `code` for tokens via HTTP Basic Auth (`client_id:client_secret`), verifies system discovery before committing to KV, and renders a confirmation page.
 
 ### `GET /v1/telemetry`
 Requires `Authorization: Bearer <PROXY_AUTH_TOKEN>`.
@@ -204,10 +205,12 @@ When `MONTHLY_HIT_CAP` is reached and cached data exists, the Worker refuses ups
 
 ## Observing Real Enphase Rate-Limit Headers (Cloudflare Workers Logs)
 
-`wrangler.toml` enables `[observability]` (`enabled = true`). The Worker emits secret-free structured JSON logs for:
-- `enphase_upstream_response`: endpoint path (without `?key=...`), HTTP status, local `hitsUsedMonth`, and any rate-limit/quota headers Enphase returns (`Retry-After`, `X-RateLimit-*`, `RateLimit-*`, `X-Quota-*`, `X-Enphase-*`)
+`wrangler.toml` enables `[observability.logs]` (`enabled = true`, `invocation_logs = false`) so our sanitized structured JSON logs are captured without persisting raw OAuth callback query strings (`?code=...&state=...`). The Worker emits secret-free structured JSON logs for:
+- `enphase_upstream_response`: redacted endpoint path (`/api/v4/systems/{system_id}/...`, never `?key=...`), HTTP status, local `hitsUsedMonth`, and explicitly allowlisted rate-limit headers (`Retry-After`, `RateLimit-*`, `X-RateLimit-*`, `X-Rate-Limit-*`)
 - `oauth_code_exchange`, `oauth_callback`, and `oauth_token_refresh` (including lock contention and failures)
 - `inbound_auth_rejected` and `cors_rejected`
+
+> **Note on Cloudflare KV & Single-Tenant Concurrency:** This Worker is designed to run on Cloudflare’s free tier with a single KV namespace (`ENPHASE_KV`) and no Durable Objects. Concurrent refreshes and cold-cache telemetry fetches are coalesced within an isolate, and KV writes are batched to at most one write per key per telemetry refresh to respect KV’s 1 write/second per-key limit. Cross-region KV eventual consistency is acceptable for a single-tenant 30-minute poller.
 
 To watch live responses or inspect Enphase's actual `429` headers:
 

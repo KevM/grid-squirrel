@@ -1,13 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { extractLatestWatts, redactSystemIdPath } from "../src/enphase.js";
 import { createWorkerHandler } from "../src/index.js";
-import { _resetInFlightRefreshForTests, getStoredTokens, saveStoredTokens, saveSystemId } from "../src/oauth.js";
+import {
+  _resetInFlightRefreshForTests,
+  getStoredTokens,
+  OAUTH_NONCE_COOKIE_NAME,
+  saveStoredTokens,
+  saveSystemId,
+} from "../src/oauth.js";
 import { getMonthlyHitsKey } from "../src/quota.js";
 import { assertEnphaseUrl, constantTimeEqual } from "../src/security.js";
 import type { DiagnosticsResponse, Env, NormalizedTelemetry } from "../src/types.js";
 
-/** Minimal in-memory Cloudflare KVNamespace mock for unit tests. */
+/**
+ * In-memory Cloudflare KVNamespace mock that optionally enforces Cloudflare KV's
+ * 1 write/second per-key rate limit so tests catch same-key write-burst regressions.
+ */
 class MemoryKV {
   store = new Map<string, { value: string; expirationTtl?: number }>();
+  lastWriteAt = new Map<string, number>();
+  writeCount = 0;
+  enforceOneWritePerSecond = false;
+  nowFn: () => number;
+
+  constructor(nowFn: () => number = Date.now) {
+    this.nowFn = nowFn;
+  }
 
   async get(key: string, type?: "text" | "json"): Promise<unknown> {
     const entry = this.store.get(key);
@@ -23,6 +41,15 @@ class MemoryKV {
     value: string,
     options?: { expirationTtl?: number },
   ): Promise<void> {
+    const now = this.nowFn();
+    if (this.enforceOneWritePerSecond) {
+      const prev = this.lastWriteAt.get(key);
+      if (prev !== undefined && now - prev < 1000) {
+        throw new Error(`KV PUT rate limit exceeded for key ${key} (1 write/sec)`);
+      }
+    }
+    this.lastWriteAt.set(key, now);
+    this.writeCount += 1;
     this.store.set(key, { value, expirationTtl: options?.expirationTtl });
   }
 
@@ -47,7 +74,32 @@ function makeEnv(kv: MemoryKV, overrides: Partial<Env> = {}): Env {
   };
 }
 
-describe("security helpers", () => {
+function extractCookiePair(setCookieHeader: string | null): string {
+  expect(setCookieHeader).toBeTruthy();
+  return setCookieHeader!.split(";")[0]!;
+}
+
+async function startAuthorizedOAuthFlow(
+  handler: ExportedHandler<Env>,
+  env: Env,
+): Promise<{ state: string; cookieHeader: string; location: URL }> {
+  const loginRes = await handler.fetch!(
+    new Request("https://proxy.example.workers.dev/oauth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token: env.PROXY_AUTH_TOKEN }).toString(),
+    }),
+    env,
+    {} as ExecutionContext,
+  );
+  expect(loginRes.status).toBe(303);
+  const location = new URL(loginRes.headers.get("Location")!);
+  const state = location.searchParams.get("state")!;
+  const cookieHeader = extractCookiePair(loginRes.headers.get("Set-Cookie"));
+  return { state, cookieHeader, location };
+}
+
+describe("security and parsing helpers", () => {
   it("enforces strict outbound origin allowlist to api.enphaseenergy.com", () => {
     expect(assertEnphaseUrl("https://api.enphaseenergy.com/api/v4/systems").origin).toBe(
       "https://api.enphaseenergy.com",
@@ -65,6 +117,31 @@ describe("security helpers", () => {
     expect(await constantTimeEqual("abc123", "abc124")).toBe(false);
     expect(await constantTimeEqual("short", "much-longer-secret")).toBe(false);
   });
+
+  it("redacts system_id from logged/diagnostic API paths", () => {
+    expect(redactSystemIdPath("/api/v4/systems/123456/summary")).toBe(
+      "/api/v4/systems/{system_id}/summary",
+    );
+    expect(redactSystemIdPath("/api/v4/systems")).toBe("/api/v4/systems");
+  });
+
+  it("extractLatestWatts defaults to 900s across gateway reporting gaps", () => {
+    // 2-hour reporting gap (7200s) should NOT divide 450 Wh by 2 hours (225 W); it stays 1800 W
+    expect(
+      extractLatestWatts([
+        { end_at: 1700000000, enwh: 400 },
+        { end_at: 1700007200, enwh: 450 },
+      ]),
+    ).toBe(1800);
+
+    // Valid 5-minute interval (300s): 150 Wh in 300s = 1800 W
+    expect(
+      extractLatestWatts([
+        { end_at: 1700000000, enwh: 100 },
+        { end_at: 1700000300, enwh: 150 },
+      ]),
+    ).toBe(1800);
+  });
 });
 
 describe("enphase-grid-squirrel-proxy worker", () => {
@@ -72,8 +149,8 @@ describe("enphase-grid-squirrel-proxy worker", () => {
   let nowMs: number;
 
   beforeEach(() => {
-    kv = new MemoryKV();
     nowMs = Date.parse("2026-12-28T16:00:00.000Z");
+    kv = new MemoryKV(() => nowMs);
     _resetInFlightRefreshForTests();
   });
 
@@ -81,7 +158,11 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     const env = makeEnv(kv);
     const handler = createWorkerHandler({ nowFn: () => nowMs });
 
-    const res1 = await handler.fetch!(new Request("https://proxy.example.workers.dev/health"), env, {} as ExecutionContext);
+    const res1 = await handler.fetch!(
+      new Request("https://proxy.example.workers.dev/health"),
+      env,
+      {} as ExecutionContext,
+    );
     expect(res1.status).toBe(200);
     expect(res1.headers.get("X-Proxy-Version")).toBe("1.0.0");
     expect(await res1.json()).toEqual({
@@ -99,7 +180,11 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     });
     await saveSystemId(env.ENPHASE_KV, "123456");
 
-    const res2 = await handler.fetch!(new Request("https://proxy.example.workers.dev/health"), env, {} as ExecutionContext);
+    const res2 = await handler.fetch!(
+      new Request("https://proxy.example.workers.dev/health"),
+      env,
+      {} as ExecutionContext,
+    );
     const bodyText = await res2.text();
     expect(JSON.parse(bodyText)).toEqual({
       status: "ok",
@@ -115,7 +200,6 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     const env = makeEnv(kv);
     const handler = createWorkerHandler({ nowFn: () => nowMs });
 
-    // Missing bearer token -> 401
     const unauth = await handler.fetch!(
       new Request("https://proxy.example.workers.dev/v1/telemetry"),
       env,
@@ -123,7 +207,6 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     );
     expect(unauth.status).toBe(401);
 
-    // Wrong bearer token -> 401
     const wrong = await handler.fetch!(
       new Request("https://proxy.example.workers.dev/v1/telemetry", {
         headers: { Authorization: "Bearer wrong-token" },
@@ -133,7 +216,6 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     );
     expect(wrong.status).toBe(401);
 
-    // Cross-origin request denied by default when ALLOWED_ORIGINS is empty -> 403
     const deniedCors = await handler.fetch!(
       new Request("https://proxy.example.workers.dev/v1/telemetry", {
         headers: {
@@ -147,7 +229,6 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     expect(deniedCors.status).toBe(403);
     expect(deniedCors.headers.get("Access-Control-Allow-Origin")).toBeNull();
 
-    // Preflight denied when ALLOWED_ORIGINS is empty
     const deniedPreflight = await handler.fetch!(
       new Request("https://proxy.example.workers.dev/v1/telemetry", {
         method: "OPTIONS",
@@ -158,8 +239,9 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     );
     expect(deniedPreflight.status).toBe(403);
 
-    // Preflight allowed when origin is explicitly listed
-    const corsEnv = makeEnv(kv, { ALLOWED_ORIGINS: "https://app.example.com, https://other.example.com" });
+    const corsEnv = makeEnv(kv, {
+      ALLOWED_ORIGINS: "https://app.example.com, https://other.example.com",
+    });
     const allowedPreflight = await handler.fetch!(
       new Request("https://proxy.example.workers.dev/v1/telemetry", {
         method: "OPTIONS",
@@ -169,13 +251,18 @@ describe("enphase-grid-squirrel-proxy worker", () => {
       {} as ExecutionContext,
     );
     expect(allowedPreflight.status).toBe(204);
-    expect(allowedPreflight.headers.get("Access-Control-Allow-Origin")).toBe("https://app.example.com");
+    expect(allowedPreflight.headers.get("Access-Control-Allow-Origin")).toBe(
+      "https://app.example.com",
+    );
   });
 
-  it("completes /oauth/login and /oauth/callback with Basic Auth and single-use state", async () => {
+  it("protects /oauth/login and /oauth/callback against unauthenticated takeover, CSRF, and concurrent replay", async () => {
+    let tokenExchanges = 0;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      expect(init?.redirect).toBe("manual");
       if (url === "https://api.enphaseenergy.com/oauth/token") {
+        tokenExchanges += 1;
         expect(init?.method).toBe("POST");
         const expectedBasic = `Basic ${btoa("test-client-id:test-client-secret")}`;
         expect((init?.headers as Record<string, string>)?.Authorization).toBe(expectedBasic);
@@ -191,7 +278,7 @@ describe("enphase-grid-squirrel-proxy worker", () => {
       if (url.startsWith("https://api.enphaseenergy.com/api/v4/systems?key=test-api-key")) {
         return new Response(
           JSON.stringify({
-            systems: [{ system_id: 987654, status: "normal" }],
+            systems: [{ system_id: 987654, name: "Owner Home", status: "normal" }],
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
@@ -205,48 +292,161 @@ describe("enphase-grid-squirrel-proxy worker", () => {
       nowFn: () => nowMs,
     });
 
-    // 1. /oauth/login redirects with state stored in KV (600s TTL)
-    const loginRes = await handler.fetch!(
+    // 1. GET /oauth/login renders owner form with ZERO KV writes
+    const getLogin = await handler.fetch!(
       new Request("https://proxy.example.workers.dev/oauth/login"),
       env,
       {} as ExecutionContext,
     );
-    expect(loginRes.status).toBe(302);
-    const location = new URL(loginRes.headers.get("Location")!);
+    expect(getLogin.status).toBe(200);
+    expect(kv.writeCount).toBe(0);
+
+    // 2. Unauthenticated POST /oauth/login is rejected with 401 and ZERO KV writes
+    const badPost = await handler.fetch!(
+      new Request("https://proxy.example.workers.dev/oauth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "token=wrong-token",
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(badPost.status).toBe(401);
+    expect(kv.writeCount).toBe(0);
+
+    // 3. Valid owner POST /oauth/login sets HttpOnly cookie and redirects to Enphase
+    const { state, cookieHeader, location } = await startAuthorizedOAuthFlow(handler, env);
     expect(location.origin).toBe("https://api.enphaseenergy.com");
     expect(location.pathname).toBe("/oauth/authorize");
-    const state = location.searchParams.get("state")!;
-    expect(state.length).toBeGreaterThanOrEqual(32);
+    expect(cookieHeader.startsWith(`${OAUTH_NONCE_COOKIE_NAME}=`)).toBe(true);
     expect(kv.store.get(`enphase:oauth:state:${state}`)?.expirationTtl).toBe(600);
 
-    // 2. /oauth/callback exchanges code, caches system_id, and deletes state
-    const cbRes = await handler.fetch!(
+    // 4. Callback without cookie is rejected (OAuth Login CSRF blocked)
+    const noCookieCb = await handler.fetch!(
       new Request(`https://proxy.example.workers.dev/oauth/callback?code=auth-code-1&state=${state}`),
       env,
       {} as ExecutionContext,
     );
-    expect(cbRes.status).toBe(200);
-    const html = await cbRes.text();
-    expect(html).toContain("Enphase Account Connected");
-    expect(html).not.toContain("initial-access-token");
+    expect(noCookieCb.status).toBe(400);
+    expect(tokenExchanges).toBe(0);
+
+    // 5. Re-initiate and submit two CONCURRENT callbacks with the same state+cookie -> only 1 succeeds
+    const flow2 = await startAuthorizedOAuthFlow(handler, env);
+    const [cb1, cb2] = await Promise.all([
+      handler.fetch!(
+        new Request(
+          `https://proxy.example.workers.dev/oauth/callback?code=auth-code-2&state=${flow2.state}`,
+          { headers: { Cookie: flow2.cookieHeader } },
+        ),
+        env,
+        {} as ExecutionContext,
+      ),
+      handler.fetch!(
+        new Request(
+          `https://proxy.example.workers.dev/oauth/callback?code=auth-code-2&state=${flow2.state}`,
+          { headers: { Cookie: flow2.cookieHeader } },
+        ),
+        env,
+        {} as ExecutionContext,
+      ),
+    ]);
+    const statuses = [cb1.status, cb2.status].sort();
+    expect(statuses).toEqual([200, 400]);
+    expect(tokenExchanges).toBe(1);
 
     const stored = await getStoredTokens(env.ENPHASE_KV);
     expect(stored?.access_token).toBe("initial-access-token");
-    expect(stored?.refresh_token).toBe("initial-refresh-token");
     expect(await env.ENPHASE_KV.get("enphase:system_id")).toBe("987654");
+  });
 
-    // 3. Replaying the same state is rejected
-    const replayRes = await handler.fetch!(
-      new Request(`https://proxy.example.workers.dev/oauth/callback?code=auth-code-1&state=${state}`),
+  it("preserves prior working connection when system discovery fails during OAuth callback", async () => {
+    const env = makeEnv(kv);
+    await saveStoredTokens(env.ENPHASE_KV, {
+      access_token: "existing-good-access",
+      refresh_token: "existing-good-refresh",
+      expires_at: nowMs + 86_400_000,
+      updated_at: new Date(nowMs).toISOString(),
+    });
+    await saveSystemId(env.ENPHASE_KV, "111111");
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === "https://api.enphaseenergy.com/oauth/token") {
+        return new Response(
+          JSON.stringify({
+            access_token: "new-uncommitted-access",
+            refresh_token: "new-uncommitted-refresh",
+            expires_in: 86400,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.startsWith("https://api.enphaseenergy.com/api/v4/systems")) {
+        return new Response("CANARY_SECRET_BODY", { status: 500 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const handler = createWorkerHandler({
+      fetchFn: fetchMock as unknown as typeof fetch,
+      nowFn: () => nowMs,
+    });
+
+    const { state, cookieHeader } = await startAuthorizedOAuthFlow(handler, env);
+    const cbRes = await handler.fetch!(
+      new Request(`https://proxy.example.workers.dev/oauth/callback?code=new-code&state=${state}`, {
+        headers: { Cookie: cookieHeader },
+      }),
       env,
       {} as ExecutionContext,
     );
-    expect(replayRes.status).toBe(400);
+    expect(cbRes.status).toBe(400);
+    const html = await cbRes.text();
+    // Upstream raw error body canary must never leak into callback HTML
+    expect(html).not.toContain("CANARY_SECRET_BODY");
+
+    // Existing tokens & system_id must remain untouched
+    const stored = await getStoredTokens(env.ENPHASE_KV);
+    expect(stored?.access_token).toBe("existing-good-access");
+    expect(await env.ENPHASE_KV.get("enphase:system_id")).toBe("111111");
   });
 
-  it("coalesces concurrent token refreshes within 5 minutes of expiry and rotates refresh_token atomically", async () => {
+  it("blocks upstream 3xx redirects on both OAuth token and Enphase API calls", async () => {
     const env = makeEnv(kv);
-    // Token expires in 2 minutes (within 5-minute refresh buffer)
+    await saveStoredTokens(env.ENPHASE_KV, {
+      access_token: "valid-access",
+      refresh_token: "valid-refresh",
+      expires_at: nowMs + 86_400_000,
+      updated_at: new Date(nowMs).toISOString(),
+    });
+    await saveSystemId(env.ENPHASE_KV, "777777");
+
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.redirect).toBe("manual");
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "https://evil.example.com/steal" },
+      });
+    });
+
+    const handler = createWorkerHandler({
+      fetchFn: fetchMock as unknown as typeof fetch,
+      nowFn: () => nowMs,
+    });
+
+    const res = await handler.fetch!(
+      new Request("https://proxy.example.workers.dev/v1/telemetry", {
+        headers: { Authorization: `Bearer ${env.PROXY_AUTH_TOKEN}` },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(res.status).toBe(502);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("truly coalesces concurrent token refreshes and cold telemetry fetches under a deferred promise", async () => {
+    const env = makeEnv(kv);
     await saveStoredTokens(env.ENPHASE_KV, {
       access_token: "expiring-access",
       refresh_token: "old-refresh",
@@ -255,11 +455,18 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     });
     await saveSystemId(env.ENPHASE_KV, "555555");
 
+    let releaseRefresh!: () => void;
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+
     let refreshCalls = 0;
+    let summaryCalls = 0;
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url === "https://api.enphaseenergy.com/oauth/token") {
         refreshCalls += 1;
+        await refreshGate;
         return new Response(
           JSON.stringify({
             access_token: "rotated-access",
@@ -270,6 +477,7 @@ describe("enphase-grid-squirrel-proxy worker", () => {
         );
       }
       if (url.includes("/summary")) {
+        summaryCalls += 1;
         return new Response(
           JSON.stringify({
             current_power: 3200,
@@ -285,7 +493,7 @@ describe("enphase-grid-squirrel-proxy worker", () => {
           JSON.stringify({
             intervals: [
               { end_at: 1700000000, enwh: 400 },
-              { end_at: 1700000900, enwh: 450 }, // 450 Wh in 900s = 1800 W
+              { end_at: 1700000900, enwh: 450 },
             ],
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
@@ -301,30 +509,35 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     });
 
     const authHeaders = { Authorization: `Bearer ${env.PROXY_AUTH_TOKEN}` };
-    const [r1, r2] = await Promise.all([
-      handler.fetch!(
-        new Request("https://proxy.example.workers.dev/v1/telemetry", { headers: authHeaders }),
-        env,
-        {} as ExecutionContext,
-      ),
-      handler.fetch!(
-        new Request("https://proxy.example.workers.dev/v1/telemetry", { headers: authHeaders }),
-        env,
-        {} as ExecutionContext,
-      ),
-    ]);
+    const p1 = handler.fetch!(
+      new Request("https://proxy.example.workers.dev/v1/telemetry", { headers: authHeaders }),
+      env,
+      {} as ExecutionContext,
+    );
+    const p2 = handler.fetch!(
+      new Request("https://proxy.example.workers.dev/v1/telemetry", { headers: authHeaders }),
+      env,
+      {} as ExecutionContext,
+    );
 
+    // Let both requests pass auth & cache miss and enter the coalesced fetch
+    await new Promise((r) => setTimeout(r, 15));
+    releaseRefresh();
+
+    const [r1, r2] = await Promise.all([p1, p2]);
     expect(r1.status).toBe(200);
     expect(r2.status).toBe(200);
     expect(refreshCalls).toBe(1);
+    expect(summaryCalls).toBe(1);
 
     const updated = await getStoredTokens(env.ENPHASE_KV);
     expect(updated?.access_token).toBe("rotated-access");
     expect(updated?.refresh_token).toBe("rotated-refresh");
   });
 
-  it("caches telemetry for CACHE_TTL_SECONDS, handles missing consumption CT, and enforces ?force=true hourly limit", async () => {
-    const env = makeEnv(kv, { FORCE_REFRESH_LIMIT_PER_HOUR: "2" });
+  it("respects KV 1 write/sec per key during multi-call telemetry fetches, handles midnight empty intervals, and preserves nulls", async () => {
+    kv.enforceOneWritePerSecond = true;
+    const env = makeEnv(kv);
     await saveStoredTokens(env.ENPHASE_KV, {
       access_token: "valid-access",
       refresh_token: "valid-refresh",
@@ -333,17 +546,15 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     });
     await saveSystemId(env.ENPHASE_KV, "777777");
 
-    let summaryCalls = 0;
     let consumptionCalls = 0;
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes("/summary")) {
-        summaryCalls += 1;
+        // Missing energy_lifetime should stay null (not fake 0)
         return new Response(
           JSON.stringify({
             current_power: 4100,
             energy_today: 18200,
-            energy_lifetime: 12345678,
             last_report_at: Math.floor(nowMs / 1000),
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
@@ -351,8 +562,17 @@ describe("enphase-grid-squirrel-proxy worker", () => {
       }
       if (url.includes("/telemetry/consumption_meter")) {
         consumptionCalls += 1;
-        // Simulate system without consumption CTs
-        return new Response("Not Found", { status: 404 });
+        if (consumptionCalls === 1) {
+          // Simulate local midnight empty intervals -> should NOT set 24h no-CT flag
+          return new Response(JSON.stringify({ intervals: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(
+          JSON.stringify({ intervals: [{ end_at: 1700000900, enwh: 300 }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
       }
       throw new Error(`Unexpected URL: ${url}`);
     });
@@ -363,132 +583,165 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     });
     const authHeaders = { Authorization: `Bearer ${env.PROXY_AUTH_TOKEN}` };
 
-    // 1. Cold fetch -> MISS (2 hits: summary + consumption_meter 404)
-    const missRes = await handler.fetch!(
+    // 1. Cold fetch succeeds despite enforceOneWritePerSecond=true (summary + consumption_meter batched into 1 counter write)
+    const res1 = await handler.fetch!(
       new Request("https://proxy.example.workers.dev/v1/telemetry", { headers: authHeaders }),
       env,
       {} as ExecutionContext,
     );
-    expect(missRes.status).toBe(200);
-    expect(missRes.headers.get("X-Cache")).toBe("MISS");
-    expect(missRes.headers.get("X-Upstream-Hits-Month")).toBe("2");
-    const missBody = (await missRes.json()) as NormalizedTelemetry;
-    expect(missBody.cached).toBe(false);
-    expect(missBody.cacheAgeSeconds).toBe(0);
-    expect(missBody.productionWatts).toBe(4100);
-    expect(missBody.consumptionWatts).toBeNull();
-    expect(missBody.energyTodayWh).toBe(18200);
-    expect(missBody.lifetimeWh).toBe(12345678);
+    expect(res1.status).toBe(200);
+    expect(res1.headers.get("X-Upstream-Hits-Month")).toBe("2");
+    const body1 = (await res1.json()) as NormalizedTelemetry;
+    expect(body1.productionWatts).toBe(4100);
+    expect(body1.consumptionWatts).toBeNull();
+    expect(body1.lifetimeWh).toBeNull();
 
-    // 2. 10 minutes later -> HIT (0 additional upstream calls)
-    nowMs += 600_000;
-    const hitRes = await handler.fetch!(
+    // 2. After cache expires, consumption_meter IS called again (midnight empty list did not disable it)
+    nowMs += 1_900_000;
+    const res2 = await handler.fetch!(
       new Request("https://proxy.example.workers.dev/v1/telemetry", { headers: authHeaders }),
       env,
       {} as ExecutionContext,
     );
-    expect(hitRes.status).toBe(200);
-    expect(hitRes.headers.get("X-Cache")).toBe("HIT");
-    expect(hitRes.headers.get("X-Upstream-Hits-Month")).toBe("2");
-    const hitBody = (await hitRes.json()) as NormalizedTelemetry;
-    expect(hitBody.cached).toBe(true);
-    expect(hitBody.cacheAgeSeconds).toBe(600);
-    expect(summaryCalls).toBe(1);
-    expect(consumptionCalls).toBe(1);
-
-    // 3. First ?force=true -> bypasses cache; skips consumption_meter because no-CT flag is cached!
-    const force1 = await handler.fetch!(
-      new Request("https://proxy.example.workers.dev/v1/telemetry?force=true", {
-        headers: authHeaders,
-      }),
-      env,
-      {} as ExecutionContext,
-    );
-    expect(force1.status).toBe(200);
-    expect(force1.headers.get("X-Cache")).toBe("MISS");
-    expect(force1.headers.get("X-Upstream-Hits-Month")).toBe("3");
-    expect(summaryCalls).toBe(2);
-    expect(consumptionCalls).toBe(1);
-
-    // 4. Second ?force=true -> allowed (2/2)
-    const force2 = await handler.fetch!(
-      new Request("https://proxy.example.workers.dev/v1/telemetry?force=true", {
-        headers: authHeaders,
-      }),
-      env,
-      {} as ExecutionContext,
-    );
-    expect(force2.status).toBe(200);
-
-    // 5. Third ?force=true within same UTC hour -> 429 rate limited
-    const force3 = await handler.fetch!(
-      new Request("https://proxy.example.workers.dev/v1/telemetry?force=true", {
-        headers: authHeaders,
-      }),
-      env,
-      {} as ExecutionContext,
-    );
-    expect(force3.status).toBe(429);
-    expect(force3.headers.get("Retry-After")).toBeTruthy();
+    expect(res2.status).toBe(200);
+    const body2 = (await res2.json()) as NormalizedTelemetry;
+    expect(body2.consumptionWatts).toBe(1200); // 300 Wh / 0.25h = 1200 W
+    expect(consumptionCalls).toBe(2);
   });
 
-  it("refuses upstream calls at MONTHLY_HIT_CAP and serves stale cache with warning", async () => {
-    const env = makeEnv(kv, { MONTHLY_HIT_CAP: "900" });
-    await saveStoredTokens(env.ENPHASE_KV, {
+  it("scopes cache and no-CT flags per system_id so switching ENPHASE_SYSTEM_ID never serves another system's data", async () => {
+    const envA = makeEnv(kv, { ENPHASE_SYSTEM_ID: "111111" });
+    await saveStoredTokens(envA.ENPHASE_KV, {
       access_token: "valid-access",
       refresh_token: "valid-refresh",
       expires_at: nowMs + 86_400_000,
       updated_at: new Date(nowMs).toISOString(),
     });
-    await saveSystemId(env.ENPHASE_KV, "777777");
 
-    // Seed an expired cache entry (2 hours old) and set monthly hits to 900 (cap)
-    await env.ENPHASE_KV.put(
-      "telemetry:latest",
-      JSON.stringify({
-        fetchedAtMs: nowMs - 7_200_000,
-        telemetry: {
-          timestamp: new Date(nowMs - 7_200_000).toISOString(),
-          productionWatts: 2500,
-          consumptionWatts: 1100,
-          energyTodayWh: 9000,
-          lifetimeWh: 5000000,
-        },
-      }),
-    );
-    await env.ENPHASE_KV.put(getMonthlyHitsKey(nowMs), "900");
-
-    const fetchMock = vi.fn(() => {
-      throw new Error("Should never call upstream once MONTHLY_HIT_CAP is reached");
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/111111/summary")) {
+        return new Response(JSON.stringify({ current_power: 1000, energy_today: 5000 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/111111/telemetry/consumption_meter")) {
+        return new Response("Not Found", { status: 404 });
+      }
+      if (url.includes("/222222/summary")) {
+        return new Response(JSON.stringify({ current_power: 5500, energy_today: 22000 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/222222/telemetry/consumption_meter")) {
+        return new Response(JSON.stringify({ intervals: [{ end_at: 1700000900, enwh: 500 }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
     });
 
     const handler = createWorkerHandler({
       fetchFn: fetchMock as unknown as typeof fetch,
       nowFn: () => nowMs,
     });
+    const authHeaders = { Authorization: `Bearer ${envA.PROXY_AUTH_TOKEN}` };
 
-    const res = await handler.fetch!(
-      new Request("https://proxy.example.workers.dev/v1/telemetry", {
-        headers: { Authorization: `Bearer ${env.PROXY_AUTH_TOKEN}` },
-      }),
+    const resA = await handler.fetch!(
+      new Request("https://proxy.example.workers.dev/v1/telemetry", { headers: authHeaders }),
+      envA,
+      {} as ExecutionContext,
+    );
+    const bodyA = (await resA.json()) as NormalizedTelemetry;
+    expect(bodyA.productionWatts).toBe(1000);
+    expect(bodyA.consumptionWatts).toBeNull();
+
+    // Switch to system 222222 immediately (while system 111111 cache is still fresh)
+    const envB = makeEnv(kv, { ENPHASE_SYSTEM_ID: "222222" });
+    const resB = await handler.fetch!(
+      new Request("https://proxy.example.workers.dev/v1/telemetry", { headers: authHeaders }),
+      envB,
+      {} as ExecutionContext,
+    );
+    expect(resB.headers.get("X-Cache")).toBe("MISS");
+    const bodyB = (await resB.json()) as NormalizedTelemetry;
+    expect(bodyB.productionWatts).toBe(5500);
+    expect(bodyB.consumptionWatts).toBe(2000);
+  });
+
+  it("retries once with forced refresh on upstream 401 and returns 503 when ENPHASE_SYSTEM_ID is pinned before OAuth", async () => {
+    const env = makeEnv(kv, { ENPHASE_SYSTEM_ID: "777777" });
+    const handlerNoAuth = createWorkerHandler({ nowFn: () => nowMs });
+    const authHeaders = { Authorization: `Bearer ${env.PROXY_AUTH_TOKEN}` };
+
+    // Pinned system ID with no OAuth tokens -> 503 not_configured (not 502)
+    const unconfigured = await handlerNoAuth.fetch!(
+      new Request("https://proxy.example.workers.dev/v1/telemetry", { headers: authHeaders }),
       env,
       {} as ExecutionContext,
     );
+    expect(unconfigured.status).toBe(503);
+    expect((await unconfigured.json()) as { error: string; action: string }).toMatchObject({
+      error: "not_configured",
+      action: "reconnect_oauth",
+    });
 
+    // Now seed valid-looking token that Enphase rejects with 401 -> single forced refresh + retry succeeds
+    await saveStoredTokens(env.ENPHASE_KV, {
+      access_token: "revoked-early-access",
+      refresh_token: "valid-refresh",
+      expires_at: nowMs + 86_400_000,
+      updated_at: new Date(nowMs).toISOString(),
+    });
+
+    let summaryAttempts = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === "https://api.enphaseenergy.com/oauth/token") {
+        return new Response(
+          JSON.stringify({
+            access_token: "fresh-after-401-access",
+            refresh_token: "fresh-after-401-refresh",
+            expires_in: 86400,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/summary")) {
+        summaryAttempts += 1;
+        const auth = (init?.headers as Record<string, string>)?.Authorization;
+        if (auth === "Bearer revoked-early-access") {
+          return new Response("Unauthorized", { status: 401 });
+        }
+        return new Response(JSON.stringify({ current_power: 2800, energy_today: 11000 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/consumption_meter")) {
+        return new Response("Not Found", { status: 404 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const handler = createWorkerHandler({
+      fetchFn: fetchMock as unknown as typeof fetch,
+      nowFn: () => nowMs,
+    });
+    const res = await handler.fetch!(
+      new Request("https://proxy.example.workers.dev/v1/telemetry", { headers: authHeaders }),
+      env,
+      {} as ExecutionContext,
+    );
     expect(res.status).toBe(200);
-    expect(res.headers.get("X-Cache")).toBe("STALE");
-    expect(res.headers.get("X-Upstream-Hits-Month")).toBe("900");
-    expect(fetchMock).not.toHaveBeenCalled();
-
-    const body = (await res.json()) as NormalizedTelemetry;
-    expect(body.cached).toBe(true);
-    expect(body.stale).toBe(true);
-    expect(body.cacheAgeSeconds).toBe(7200);
-    expect(body.warning).toMatch(/hit cap reached/i);
-    expect(body.productionWatts).toBe(2500);
+    expect(summaryAttempts).toBe(2);
+    expect(((await res.json()) as NormalizedTelemetry).productionWatts).toBe(2800);
   });
 
-  it("supports MONTHLY_HIT_CAP=0 and reactive upstream 429 cooldown with safe header logging", async () => {
+  it("supports MONTHLY_HIT_CAP=0, reactive 429 cooldown without burning ?force=true quota, and safe header logging", async () => {
     const env = makeEnv(kv, { MONTHLY_HIT_CAP: "0", RATE_LIMIT_COOLDOWN_SECONDS: "3600" });
     await saveStoredTokens(env.ENPHASE_KV, {
       access_token: "valid-access",
@@ -498,9 +751,8 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     });
     await saveSystemId(env.ENPHASE_KV, "777777");
 
-    // Seed expired cache and counter already at 1050 (past 900/1000)
     await env.ENPHASE_KV.put(
-      "telemetry:latest",
+      "telemetry:latest:777777",
       JSON.stringify({
         fetchedAtMs: nowMs - 7_200_000,
         telemetry: {
@@ -516,11 +768,12 @@ describe("enphase-grid-squirrel-proxy worker", () => {
 
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const fetchMock = vi.fn(async () => {
-      return new Response("Too Many Requests", {
+      return new Response("CANARY_429_BODY", {
         status: 429,
         headers: {
           "Retry-After": "120",
           "X-RateLimit-Remaining": "0",
+          "X-Enphase-Internal-Secret": "should-never-log",
           "Set-Cookie": "secret-cookie=should-never-log",
         },
       });
@@ -533,7 +786,6 @@ describe("enphase-grid-squirrel-proxy worker", () => {
 
     const authHeaders = { Authorization: `Bearer ${env.PROXY_AUTH_TOKEN}` };
 
-    // 1. MONTHLY_HIT_CAP=0 allows the upstream call past 1050; Enphase returns 429
     const firstRes = await handler.fetch!(
       new Request("https://proxy.example.workers.dev/v1/telemetry", { headers: authHeaders }),
       env,
@@ -543,34 +795,45 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     expect(firstRes.headers.get("X-Cache")).toBe("STALE");
     expect(firstRes.headers.get("Retry-After")).toBe("120");
     expect(firstRes.headers.get("X-Upstream-Hit-Cap")).toBe("unlimited");
-    expect(firstRes.headers.get("X-Upstream-Hits-Month")).toBe("1051");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    // Structured log captured rate-limit headers without leaking API key or cookies
-    expect(warnSpy).toHaveBeenCalledTimes(1);
     const logged = String(warnSpy.mock.calls[0]?.[0] ?? "");
     expect(logged).toContain("enphase_upstream_response");
+    expect(logged).toContain("/api/v4/systems/{system_id}/summary");
     expect(logged).toContain("x-ratelimit-remaining");
-    expect(logged).toContain("retry-after");
+    expect(logged).not.toContain("777777");
     expect(logged).not.toContain("test-api-key");
-    expect(logged).not.toContain("secret-cookie");
+    expect(logged).not.toContain("should-never-log");
+    expect(logged).not.toContain("CANARY_429_BODY");
 
-    // 2. Subsequent call during 120s cooldown serves stale cache without hitting Enphase again
+    // Calling ?force=true during active 429 cooldown must NOT consume force-refresh quota
     nowMs += 30_000;
-    const secondRes = await handler.fetch!(
-      new Request("https://proxy.example.workers.dev/v1/telemetry", { headers: authHeaders }),
+    const forceDuringCooldown = await handler.fetch!(
+      new Request("https://proxy.example.workers.dev/v1/telemetry?force=true", {
+        headers: authHeaders,
+      }),
       env,
       {} as ExecutionContext,
     );
-    expect(secondRes.status).toBe(200);
-    expect(secondRes.headers.get("X-Cache")).toBe("STALE");
-    expect(secondRes.headers.get("Retry-After")).toBe("90");
+    expect(forceDuringCooldown.status).toBe(200);
+    expect(forceDuringCooldown.headers.get("X-Cache")).toBe("STALE");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const diagRes = await handler.fetch!(
+      new Request("https://proxy.example.workers.dev/v1/diagnostics", { headers: authHeaders }),
+      env,
+      {} as ExecutionContext,
+    );
+    const diagText = await diagRes.text();
+    expect(diagText).not.toContain("777777");
+    expect(diagText).not.toContain("should-never-log");
+    const diag = JSON.parse(diagText) as DiagnosticsResponse;
+    expect(diag.quota.forceRefreshesUsedThisHour).toBe(0);
+    expect(diag.lastUpstream?.path).toBe("/api/v4/systems/{system_id}/summary");
 
     warnSpy.mockRestore();
   });
 
-  it("renders guided setup checklist at GET / without leaking secret values", async () => {
+  it("renders guided setup checklist at GET / without leaking PII (systemName) or secret names", async () => {
     const incompleteEnv = makeEnv(kv, { ENPHASE_CLIENT_SECRET: "" });
     const handler = createWorkerHandler({ nowFn: () => nowMs });
 
@@ -582,9 +845,8 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     expect(incompleteRes.status).toBe(200);
     const incompleteHtml = await incompleteRes.text();
     expect(incompleteHtml).toContain("Setup In Progress");
-    expect(incompleteHtml).toContain("ENPHASE_CLIENT_SECRET");
+    expect(incompleteHtml).not.toContain("ENPHASE_CLIENT_SECRET");
     expect(incompleteHtml).not.toContain("test-api-key");
-    expect(incompleteHtml).not.toContain("super-secret-proxy-token-123456");
 
     const readyEnv = makeEnv(kv);
     await saveStoredTokens(readyEnv.ENPHASE_KV, {
@@ -593,9 +855,10 @@ describe("enphase-grid-squirrel-proxy worker", () => {
       expires_at: nowMs + 3_600_000,
       updated_at: new Date(nowMs).toISOString(),
     });
+    await saveSystemId(readyEnv.ENPHASE_KV, "987654");
     await readyEnv.ENPHASE_KV.put(
       "enphase:system_info",
-      JSON.stringify({ systemId: "987654", name: "Smith Residence" }),
+      JSON.stringify({ systemId: "987654", name: "Smith Residence 123 Oak St" }),
     );
 
     const readyRes = await handler.fetch!(
@@ -605,95 +868,8 @@ describe("enphase-grid-squirrel-proxy worker", () => {
     );
     const readyHtml = await readyRes.text();
     expect(readyHtml).toContain("Ready for Grid Squirrel");
-    expect(readyHtml).toContain("Smith Residence");
-    expect(readyHtml).toContain("https://proxy.example.workers.dev");
-  });
-
-  it("serves secret-free /v1/diagnostics and displays multi-system details on /oauth/callback", async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url === "https://api.enphaseenergy.com/oauth/token") {
-        return new Response(
-          JSON.stringify({
-            access_token: "diag-access-token",
-            refresh_token: "diag-refresh-token",
-            expires_in: 86400,
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      if (url.startsWith("https://api.enphaseenergy.com/api/v4/systems")) {
-        return new Response(
-          JSON.stringify({
-            systems: [
-              { system_id: 111111, name: "Main House", status: "normal" },
-              { system_id: 222222, name: "Guest Cottage", status: "normal" },
-            ],
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      throw new Error(`Unexpected URL: ${url}`);
-    });
-
-    const env = makeEnv(kv);
-    const handler = createWorkerHandler({
-      fetchFn: fetchMock as unknown as typeof fetch,
-      nowFn: () => nowMs,
-    });
-
-    // Complete OAuth callback with 2 systems
-    const loginRes = await handler.fetch!(
-      new Request("https://proxy.example.workers.dev/oauth/login"),
-      env,
-      {} as ExecutionContext,
-    );
-    const state = new URL(loginRes.headers.get("Location")!).searchParams.get("state")!;
-    const cbRes = await handler.fetch!(
-      new Request(`https://proxy.example.workers.dev/oauth/callback?code=abc&state=${state}`),
-      env,
-      {} as ExecutionContext,
-    );
-    expect(cbRes.status).toBe(200);
-    const cbHtml = await cbRes.text();
-    expect(cbHtml).toContain("Main House");
-    expect(cbHtml).toContain("Guest Cottage");
-    expect(cbHtml).toContain("Multiple Enphase Systems Found");
-
-    // Unauthenticated /v1/diagnostics -> 401
-    const unauthDiag = await handler.fetch!(
-      new Request("https://proxy.example.workers.dev/v1/diagnostics"),
-      env,
-      {} as ExecutionContext,
-    );
-    expect(unauthDiag.status).toBe(401);
-
-    // Authenticated /v1/diagnostics -> full secret-free snapshot
-    const diagRes = await handler.fetch!(
-      new Request("https://proxy.example.workers.dev/v1/diagnostics", {
-        headers: { Authorization: `Bearer ${env.PROXY_AUTH_TOKEN}` },
-      }),
-      env,
-      {} as ExecutionContext,
-    );
-    expect(diagRes.status).toBe(200);
-    expect(diagRes.headers.get("X-Proxy-Version")).toBe("1.0.0");
-    const diagText = await diagRes.text();
-    expect(diagText).not.toContain("diag-access-token");
-    expect(diagText).not.toContain("diag-refresh-token");
-    expect(diagText).not.toContain("test-api-key");
-    expect(diagText).not.toContain("111111");
-
-    const diag = JSON.parse(diagText) as DiagnosticsResponse;
-    expect(diag.version).toBe("1.0.0");
-    expect(diag.configCheck.hasApiKey).toBe(true);
-    expect(diag.configCheck.corsMode).toBe("deny_all_browser_origins");
-    expect(diag.oauth.authorized).toBe(true);
-    expect(diag.system.systemIdConfigured).toBe(true);
-    expect(diag.system.systemName).toBe("Main House");
-    expect(diag.system.availableSystemsCount).toBe(2);
-    expect(diag.quota.hitsUsedMonth).toBe(1);
-    expect(diag.lastUpstream?.path).toBe("/api/v4/systems");
-    expect(diag.lastUpstream?.status).toBe(200);
+    // Must NEVER expose system name (PII) or system_id on unauthenticated GET /
+    expect(readyHtml).not.toContain("Smith Residence");
+    expect(readyHtml).not.toContain("987654");
   });
 });

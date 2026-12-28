@@ -1,17 +1,22 @@
 import { escapeHtml } from "./security.js";
 import { PROXY_VERSION, type StoredSystemInfo } from "./types.js";
 
-function htmlResponse(html: string, status = 200): Response {
+function htmlResponse(
+  html: string,
+  status = 200,
+  extraHeaders: Record<string, string> = {},
+): Response {
   return new Response(html, {
     status,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
       "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
       "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
       "X-Proxy-Version": PROXY_VERSION,
+      ...extraHeaders,
     },
   });
 }
@@ -79,51 +84,72 @@ const SHARED_STYLES = `
     display: inline-block;
     margin-top: 6px;
     padding: 9px 14px;
+    border: none;
     border-radius: 8px;
     background: #2563eb;
     color: #ffffff;
     text-decoration: none;
     font-weight: 600;
     font-size: 14px;
+    cursor: pointer;
   }
   .btn:hover { background: #1d4ed8; }
+  input[type="password"] {
+    width: 100%;
+    box-sizing: border-box;
+    margin: 6px 0 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid #475569;
+    background: #0f172a;
+    color: #f8fafc;
+    font-size: 14px;
+  }
+  label { display: block; font-size: 13px; font-weight: 600; color: #e2e8f0; }
+  .err {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #dc262622;
+    border: 1px solid #dc262666;
+    color: #fca5a5;
+    font-size: 13px;
+    margin-bottom: 12px;
+  }
   ul { margin: 6px 0 8px; padding-left: 18px; color: #cbd5e1; font-size: 13px; line-height: 1.6; }
   .footer { margin-top: 16px; font-size: 12px; color: #94a3b8; }
 `;
 
 export interface SetupHomePageOptions {
   originUrl: string;
-  missingSecrets: string[];
+  secretsConfigured: boolean;
   authorized: boolean;
-  systemName?: string;
+  systemIdConfigured: boolean;
 }
 
 /**
- * Secret-free guided setup & status page served at `GET /` so non-technical owners
- * see a clear checklist instead of a 404 after deploying their Worker.
+ * Secret-free, PII-free guided setup & status page served at `GET /`.
+ * Never exposes system names, system IDs, or which specific secrets are missing.
  */
 export function renderSetupHomePage(opts: SetupHomePageOptions): Response {
-  const secretsReady = opts.missingSecrets.length === 0;
-  const oauthSecretsReady = opts.missingSecrets.filter((s) => s !== "PROXY_AUTH_TOKEN").length === 0;
-  const fullyReady = secretsReady && opts.authorized;
+  const connected = opts.authorized && opts.systemIdConfigured;
+  const fullyReady = opts.secretsConfigured && connected;
 
   const accent = fullyReady ? "#16a34a" : "#f59e0b";
   const badgeText = fullyReady ? "Ready for Grid Squirrel" : "Setup In Progress";
 
-  const step1Body = secretsReady
-    ? "<p>All 5 required Cloudflare Worker secrets are set.</p>"
-    : `<p>Add the missing secrets in Cloudflare Dashboard (Settings → Variables and Secrets) or via <code>wrangler secret put</code>:</p>
-       <ul>${opts.missingSecrets.map((s) => `<li><code>${escapeHtml(s)}</code></li>`).join("")}</ul>`;
+  const step1Body = opts.secretsConfigured
+    ? "<p>All required Cloudflare Worker secrets are configured.</p>"
+    : "<p>One or more required Cloudflare Worker secrets are missing. Set all 5 secrets via <code>wrangler secret put</code> or Cloudflare Dashboard, or inspect <code>/v1/diagnostics</code> with your bearer token.</p>";
 
-  const step2Body = opts.authorized
-    ? `<p>Your Enphase account is connected${opts.systemName ? ` (<strong>${escapeHtml(opts.systemName)}</strong>)` : ""}.</p>
+  const step2Body = connected
+    ? `<p>Your Enphase account is connected and ready.</p>
        <a class="btn" href="/oauth/login">Reconnect Enphase Account</a>`
-    : oauthSecretsReady
-      ? `<p>Sign in once with your Enphase Enlighten account to store your OAuth tokens privately in Cloudflare KV.</p>
+    : opts.secretsConfigured
+      ? `<p>Verify your <code>PROXY_AUTH_TOKEN</code> and sign in once with your Enphase Enlighten account to store OAuth tokens privately in Cloudflare KV.</p>
          <a class="btn" href="/oauth/login">Connect Enphase Account</a>`
       : "<p>Finish Step 1 first so Enphase OAuth credentials are configured.</p>";
 
-  const step3Body = `<p>In Grid Squirrel, choose <strong>Add Energy System → Enphase (Self-Hosted Proxy)</strong> and enter:</p>
+  const step3Body = `<p>Use these connection details in Grid Squirrel (or test directly against <code>/v1/telemetry</code>):</p>
     <ul>
       <li><strong>Proxy URL:</strong> <code>${escapeHtml(opts.originUrl)}</code></li>
       <li><strong>Proxy Auth Token:</strong> the <code>PROXY_AUTH_TOKEN</code> secret you created</li>
@@ -148,7 +174,7 @@ export function renderSetupHomePage(opts: SetupHomePageOptions): Response {
     <div class="step">
       <div class="step-header">
         <span>1. Cloudflare Secrets</span>
-        <span class="${secretsReady ? "pill-ok" : "pill-warn"}">${secretsReady ? "Complete" : "Action needed"}</span>
+        <span class="${opts.secretsConfigured ? "pill-ok" : "pill-warn"}">${opts.secretsConfigured ? "Complete" : "Action needed"}</span>
       </div>
       ${step1Body}
     </div>
@@ -156,7 +182,7 @@ export function renderSetupHomePage(opts: SetupHomePageOptions): Response {
     <div class="step">
       <div class="step-header">
         <span>2. Enphase Account</span>
-        <span class="${opts.authorized ? "pill-ok" : "pill-warn"}">${opts.authorized ? "Connected" : "Not connected"}</span>
+        <span class="${connected ? "pill-ok" : "pill-warn"}">${connected ? "Connected" : "Not connected"}</span>
       </div>
       ${step2Body}
     </div>
@@ -179,11 +205,57 @@ export function renderSetupHomePage(opts: SetupHomePageOptions): Response {
   return htmlResponse(html, 200);
 }
 
+export interface OAuthLoginPageOptions {
+  alreadyAuthorized: boolean;
+  errorMessage?: string;
+}
+
+/**
+ * Renders the owner-authentication form for `GET /oauth/login` so only the owner
+ * who holds `PROXY_AUTH_TOKEN` can initiate Enphase OAuth or write state keys to KV.
+ */
+export function renderOAuthLoginPage(opts: OAuthLoginPageOptions, status = 200): Response {
+  const title = opts.alreadyAuthorized
+    ? "Reconnect Enphase Account"
+    : "Connect Enphase Account";
+  const errorBanner = opts.errorMessage
+    ? `<div class="err">${escapeHtml(opts.errorMessage)}</div>`
+    : "";
+
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(title)} — Enphase Grid Squirrel Proxy</title>
+  <style>${SHARED_STYLES}</style>
+</head>
+<body>
+  <main>
+    <div class="badge" style="background:#2563eb22;color:#60a5fa;border:1px solid #2563eb66;">
+      Owner Verification
+    </div>
+    <h1>${escapeHtml(title)}</h1>
+    <p>Enter your <code>PROXY_AUTH_TOKEN</code> to start Enphase OAuth authorization. This prevents anyone else who discovers your Worker URL from replacing your Enphase connection.</p>
+    ${errorBanner}
+    <form method="POST" action="/oauth/login">
+      <label for="token">Proxy Auth Token</label>
+      <input id="token" name="token" type="password" autocomplete="off" required />
+      <button class="btn" type="submit">Continue to Enphase</button>
+    </form>
+  </main>
+</body>
+</html>`;
+
+  return htmlResponse(html, status);
+}
+
 export interface OAuthResultPageOptions {
   title: string;
   message: string;
   success: boolean;
   systemInfo?: StoredSystemInfo;
+  extraHeaders?: Record<string, string>;
 }
 
 export function renderOAuthResultPage(opts: OAuthResultPageOptions): Response {
@@ -238,5 +310,5 @@ export function renderOAuthResultPage(opts: OAuthResultPageOptions): Response {
 </body>
 </html>`;
 
-  return htmlResponse(html, opts.success ? 200 : 400);
+  return htmlResponse(html, opts.success ? 200 : 400, opts.extraHeaders);
 }

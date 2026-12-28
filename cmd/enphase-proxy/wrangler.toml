@@ -2,10 +2,12 @@ name = "enphase-grid-squirrel-proxy"
 main = "src/index.ts"
 compatibility_date = "2025-04-01"
 
-# Enable Cloudflare Workers Logs so structured upstream quota/rate-limit header logs
-# are visible in the Cloudflare Dashboard and via `npx wrangler tail`.
-[observability]
+# Enable Cloudflare Workers Logs for our sanitized structured console logs,
+# while disabling automatic invocation logs so OAuth callback query strings
+# (?code=...&state=...) are never persisted in raw request logs.
+[observability.logs]
 enabled = true
+invocation_logs = false
 
 # Cloudflare KV namespace for OAuth tokens, system_id, cached telemetry, and quota counters.
 # Create one with:

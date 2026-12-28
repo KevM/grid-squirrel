@@ -47,14 +47,14 @@ export interface NormalizedTelemetry {
   cached: boolean;
   /** Age of the cached reading in whole seconds (0 for a fresh upstream fetch). */
   cacheAgeSeconds: number;
-  /** Current solar production power in watts. */
-  productionWatts: number;
-  /** Current site consumption power in watts, or null if no consumption CT is present. */
+  /** Current solar production power in watts, or null if unavailable from Enphase. */
+  productionWatts: number | null;
+  /** Current site consumption power in watts, or null if unavailable or no consumption CT is present. */
   consumptionWatts: number | null;
-  /** Cumulative solar energy produced today in watt-hours. */
-  energyTodayWh: number;
-  /** Cumulative lifetime solar energy produced in watt-hours. */
-  lifetimeWh: number;
+  /** Cumulative solar energy produced today in watt-hours, or null if unavailable. */
+  energyTodayWh: number | null;
+  /** Cumulative lifetime solar energy produced in watt-hours, or null if unavailable. */
+  lifetimeWh: number | null;
   /** Present and true when serving stale cache due to monthly quota cap or upstream failure. */
   stale?: boolean;
   /** Human-readable warning when stale data is returned. */

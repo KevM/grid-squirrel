@@ -3,11 +3,13 @@ import {
   fetchNormalizedTelemetry,
   fetchPrimarySystemInfo,
   MonthlyQuotaExceededError,
+  type TelemetryFetchResult,
   UpstreamRateLimitError,
 } from "./enphase.js";
 import {
+  commitOAuthConnection,
   consumeOAuthState,
-  createAuthorizationUrl,
+  createAuthorizationSession,
   exchangeCodeForTokens,
   getConfiguredSystemId,
   getMissingSecrets,
@@ -15,9 +17,10 @@ import {
   getStoredTokens,
   getValidAccessToken,
   needsTokenRefresh,
-  saveSystemInfo,
+  NotAuthorizedError,
+  OAUTH_NONCE_COOKIE_NAME,
 } from "./oauth.js";
-import { renderOAuthResultPage, renderSetupHomePage } from "./pages.js";
+import { renderOAuthLoginPage, renderOAuthResultPage, renderSetupHomePage } from "./pages.js";
 import {
   consumeForceRefreshQuota,
   getCachedTelemetry,
@@ -33,7 +36,13 @@ import {
   hasNoConsumptionCtFlag,
   setCachedTelemetry,
 } from "./quota.js";
-import { applyCorsHeaders, evaluateCors, verifyBearerAuth } from "./security.js";
+import {
+  applyCorsHeaders,
+  evaluateCors,
+  getCookie,
+  verifyBearerAuth,
+  verifyProxyTokenValue,
+} from "./security.js";
 import {
   PROXY_VERSION,
   type DiagnosticsResponse,
@@ -47,6 +56,9 @@ export interface WorkerDependencies {
   nowFn?: () => number;
   sleepFn?: (ms: number) => Promise<void>;
 }
+
+/** In-isolate deduplication for concurrent non-forced telemetry fetches per systemId. */
+const inFlightTelemetryFetches = new Map<string, Promise<TelemetryFetchResult>>();
 
 function jsonResponse(
   body: unknown,
@@ -65,17 +77,25 @@ function jsonResponse(
   return new Response(JSON.stringify(body), { status, headers });
 }
 
+function buildNonceCookieHeader(requestUrl: URL, nonce: string, maxAgeSeconds: number): string {
+  const isLocalHttp =
+    requestUrl.protocol === "http:" &&
+    (requestUrl.hostname === "127.0.0.1" || requestUrl.hostname === "localhost");
+  const secureFlag = isLocalHttp ? "" : "; Secure";
+  return `${OAUTH_NONCE_COOKIE_NAME}=${nonce}; HttpOnly; SameSite=Lax; Path=/oauth/callback; Max-Age=${maxAgeSeconds}${secureFlag}`;
+}
+
 async function handleSetupHome(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
-  const [tokens, systemInfo] = await Promise.all([
+  const [tokens, systemId] = await Promise.all([
     getStoredTokens(env.ENPHASE_KV),
-    getStoredSystemInfo(env),
+    getConfiguredSystemId(env),
   ]);
   return renderSetupHomePage({
     originUrl: url.origin,
-    missingSecrets: getMissingSecrets(env),
+    secretsConfigured: getMissingSecrets(env).length === 0,
     authorized: tokens !== null,
-    systemName: systemInfo?.name,
+    systemIdConfigured: systemId !== null,
   });
 }
 
@@ -98,10 +118,72 @@ async function handleHealth(env: Env, allowOrigin: string | null): Promise<Respo
   );
 }
 
-async function handleOAuthLogin(env: Env): Promise<Response> {
+async function handleOAuthLoginGet(env: Env): Promise<Response> {
+  const tokens = await getStoredTokens(env.ENPHASE_KV);
+  return renderOAuthLoginPage({ alreadyAuthorized: tokens !== null });
+}
+
+async function handleOAuthLoginPost(
+  request: Request,
+  env: Env,
+  deps: WorkerDependencies,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const hasBearerHeader = request.headers.has("Authorization");
+  let ownerVerified = false;
+
+  if (hasBearerHeader) {
+    ownerVerified = await verifyBearerAuth(request, env);
+  } else {
+    const contentType = request.headers.get("Content-Type") ?? "";
+    if (contentType.toLowerCase().includes("application/x-www-form-urlencoded")) {
+      const formText = await request.text();
+      const params = new URLSearchParams(formText);
+      const token = params.get("token") ?? "";
+      ownerVerified = await verifyProxyTokenValue(token, env);
+    }
+  }
+
+  if (!ownerVerified) {
+    console.warn(
+      JSON.stringify({
+        event: "inbound_auth_rejected",
+        path: "/oauth/login",
+        hasAuthHeader: hasBearerHeader,
+      }),
+    );
+    if (hasBearerHeader) {
+      return jsonResponse(
+        {
+          error: "unauthorized",
+          action: "check_proxy_auth_token",
+          message: "Valid Authorization: Bearer token required to initiate OAuth.",
+        },
+        401,
+        { "WWW-Authenticate": 'Bearer realm="enphase-grid-squirrel-proxy"' },
+      );
+    }
+    const tokens = await getStoredTokens(env.ENPHASE_KV);
+    return renderOAuthLoginPage(
+      {
+        alreadyAuthorized: tokens !== null,
+        errorMessage: "Invalid Proxy Auth Token. Check PROXY_AUTH_TOKEN and try again.",
+      },
+      401,
+    );
+  }
+
   try {
-    const authUrl = await createAuthorizationUrl(env);
-    return Response.redirect(authUrl, 302);
+    const nowMs = (deps.nowFn ?? Date.now)();
+    const { authUrl, nonce } = await createAuthorizationSession(env, nowMs);
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location: authUrl,
+        "Cache-Control": "no-store",
+        "Set-Cookie": buildNonceCookieHeader(url, nonce, 600),
+      },
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unable to start OAuth flow.";
     return renderOAuthResultPage({
@@ -118,14 +200,24 @@ async function handleOAuthCallback(
   deps: WorkerDependencies,
 ): Promise<Response> {
   const url = new URL(request.url);
+  const clearCookieHeaders = {
+    "Set-Cookie": buildNonceCookieHeader(url, "", 0),
+  };
+
   const errorParam = url.searchParams.get("error");
   if (errorParam) {
-    const desc = url.searchParams.get("error_description") ?? errorParam;
-    console.warn(JSON.stringify({ event: "oauth_callback", outcome: "declined", error: errorParam }));
+    console.warn(
+      JSON.stringify({
+        event: "oauth_callback",
+        outcome: "declined",
+        error: errorParam.slice(0, 64),
+      }),
+    );
     return renderOAuthResultPage({
       title: "Enphase Authorization Declined",
-      message: desc,
+      message: "Enphase authorization was cancelled or declined.",
       success: false,
+      extraHeaders: clearCookieHeaders,
     });
   }
 
@@ -137,21 +229,32 @@ async function handleOAuthCallback(
       title: "Invalid Callback Request",
       message: "Missing required OAuth `code` or `state` query parameter.",
       success: false,
+      extraHeaders: clearCookieHeaders,
     });
   }
 
-  const stateValid = await consumeOAuthState(env.ENPHASE_KV, state);
+  const cookieNonce = getCookie(request, OAUTH_NONCE_COOKIE_NAME);
+  const stateValid = await consumeOAuthState(env.ENPHASE_KV, state, cookieNonce);
   if (!stateValid) {
-    console.warn(JSON.stringify({ event: "oauth_callback", outcome: "invalid_state" }));
+    console.warn(
+      JSON.stringify({
+        event: "oauth_callback",
+        outcome: "invalid_state_or_session",
+        hasCookieNonce: cookieNonce !== null,
+      }),
+    );
     return renderOAuthResultPage({
-      title: "Invalid or Expired State",
+      title: "Invalid or Expired Session",
       message:
-        "The OAuth state token was missing, expired, or already used. Please restart from /oauth/login.",
+        "The OAuth state or browser session was missing, expired, or already used. Please restart from /oauth/login in the same browser.",
       success: false,
+      extraHeaders: clearCookieHeaders,
     });
   }
 
   try {
+    // Exchange code first in memory, then validate system discovery BEFORE committing to KV
+    // so a failed discovery never leaves a half-committed state or clobbers a working connection.
     const tokens = await exchangeCodeForTokens(env, code, deps);
 
     const overrideId = env.ENPHASE_SYSTEM_ID?.trim() || null;
@@ -161,7 +264,8 @@ async function handleOAuthCallback(
     } else {
       systemInfo = await fetchPrimarySystemInfo(env, tokens.access_token, deps);
     }
-    await saveSystemInfo(env.ENPHASE_KV, systemInfo);
+
+    await commitOAuthConnection(env.ENPHASE_KV, tokens, systemInfo);
 
     console.log(
       JSON.stringify({
@@ -178,20 +282,22 @@ async function handleOAuthCallback(
         "Authorization succeeded and your Enphase system is ready to serve cached telemetry to Grid Squirrel.",
       success: true,
       systemInfo,
+      extraHeaders: clearCookieHeaders,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "OAuth token exchange failed.";
+    const safeMsg = err instanceof Error ? err.message : "OAuth authorization failed.";
     console.warn(
       JSON.stringify({
         event: "oauth_callback",
         outcome: "error",
-        message: msg.slice(0, 200),
+        message: safeMsg.slice(0, 160),
       }),
     );
     return renderOAuthResultPage({
       title: "Authorization Failed",
-      message: msg,
+      message: safeMsg,
       success: false,
+      extraHeaders: clearCookieHeaders,
     });
   }
 }
@@ -227,24 +333,27 @@ async function handleDiagnostics(
   const [
     tokens,
     systemInfo,
-    noConsumptionCt,
     hitsUsedMonth,
     forceRefreshesUsedThisHour,
     upstreamCooldown,
-    cachedRecord,
     lastUpstream,
     lastRefreshError,
   ] = await Promise.all([
     getStoredTokens(env.ENPHASE_KV),
     getStoredSystemInfo(env),
-    hasNoConsumptionCtFlag(env.ENPHASE_KV),
     getMonthlyHits(env.ENPHASE_KV, nowMs),
     getForceRefreshesUsedThisHour(env.ENPHASE_KV, nowMs),
     getUpstreamCooldown(env.ENPHASE_KV, nowMs),
-    getCachedTelemetry(env.ENPHASE_KV),
     getLastUpstreamRecord(env.ENPHASE_KV),
     getLastRefreshError(env.ENPHASE_KV),
   ]);
+
+  const [noConsumptionCt, cachedRecord] = systemInfo
+    ? await Promise.all([
+        hasNoConsumptionCtFlag(env.ENPHASE_KV, systemInfo.systemId),
+        getCachedTelemetry(env.ENPHASE_KV, systemInfo.systemId),
+      ])
+    : [false, null];
 
   const monthlyHitCap = getMonthlyHitCap(env);
   const corsConfigured = (env.ALLOWED_ORIGINS ?? "").trim().length > 0;
@@ -293,6 +402,24 @@ async function handleDiagnostics(
   return jsonResponse(payload, 200, {}, allowOrigin);
 }
 
+async function fetchTelemetryWithSingleAuthRetry(
+  env: Env,
+  systemId: string,
+  deps: WorkerDependencies,
+): Promise<TelemetryFetchResult> {
+  const accessToken = await getValidAccessToken(env, deps);
+  try {
+    return await fetchNormalizedTelemetry(env, systemId, accessToken, deps);
+  } catch (err) {
+    if (err instanceof EnphaseApiError && err.status === 401) {
+      // Token may have been revoked early or clock-skewed — force one refresh and retry once.
+      const refreshedToken = await getValidAccessToken(env, deps, { forceRefresh: true });
+      return await fetchNormalizedTelemetry(env, systemId, refreshedToken, deps);
+    }
+    throw err;
+  }
+}
+
 async function handleTelemetry(
   request: Request,
   env: Env,
@@ -327,18 +454,42 @@ async function handleTelemetry(
   const url = new URL(request.url);
   const forceRefresh = url.searchParams.get("force") === "true";
 
-  const [cachedRecord, currentMonthlyHits, upstreamCooldown] = await Promise.all([
-    getCachedTelemetry(env.ENPHASE_KV),
+  // Resolve systemId and stored tokens BEFORE cache lookup so switching systems never serves stale data from another system.
+  const [systemId, storedTokens, currentMonthlyHits, upstreamCooldown] = await Promise.all([
+    getConfiguredSystemId(env),
+    getStoredTokens(env.ENPHASE_KV),
     getMonthlyHits(env.ENPHASE_KV, nowMs),
     getUpstreamCooldown(env.ENPHASE_KV, nowMs),
   ]);
 
+  if (!systemId || !storedTokens) {
+    return jsonResponse(
+      {
+        error: "not_configured",
+        action: "reconnect_oauth",
+        message: "Enphase OAuth or system_id is not configured. Complete /oauth/login first.",
+      },
+      503,
+      {
+        "X-Upstream-Hits-Month": String(currentMonthlyHits),
+        "X-Upstream-Hit-Cap": hitCapHeader,
+      },
+      allowOrigin,
+    );
+  }
+
+  const cachedRecord = await getCachedTelemetry(env.ENPHASE_KV, systemId);
   const cacheAgeSeconds = cachedRecord
     ? Math.max(0, Math.floor((nowMs - cachedRecord.fetchedAtMs) / 1000))
     : null;
 
   // Serve fresh cache when available and not forcing a refresh
-  if (cachedRecord && cacheAgeSeconds !== null && !forceRefresh && cacheAgeSeconds < cacheTtlSeconds) {
+  if (
+    cachedRecord &&
+    cacheAgeSeconds !== null &&
+    !forceRefresh &&
+    cacheAgeSeconds < cacheTtlSeconds
+  ) {
     const payload: NormalizedTelemetry = {
       ...cachedRecord.telemetry,
       cached: true,
@@ -356,30 +507,7 @@ async function handleTelemetry(
     );
   }
 
-  // Enforce strict per-hour rate limit on ?force=true
-  if (forceRefresh) {
-    const forceDecision = await consumeForceRefreshQuota(env.ENPHASE_KV, env, nowMs);
-    if (!forceDecision.allowed) {
-      return jsonResponse(
-        {
-          error: "force_refresh_rate_limited",
-          message: `Forced refresh limit reached (${forceDecision.used}/${forceDecision.limit} per hour).`,
-          retryAfterSeconds: forceDecision.retryAfterSeconds,
-        },
-        429,
-        {
-          "Retry-After": String(forceDecision.retryAfterSeconds),
-          "X-RateLimit-Limit": String(forceDecision.limit),
-          "X-RateLimit-Remaining": "0",
-          "X-Upstream-Hits-Month": String(currentMonthlyHits),
-          "X-Upstream-Hit-Cap": hitCapHeader,
-        },
-        allowOrigin,
-      );
-    }
-  }
-
-  // Respect active upstream 429 cooldown before calling Enphase
+  // Respect active upstream 429 cooldown BEFORE consuming force-refresh quota or calling Enphase
   if (upstreamCooldown) {
     const remainingSeconds = Math.max(1, Math.ceil((upstreamCooldown.untilMs - nowMs) / 1000));
     if (cachedRecord && cacheAgeSeconds !== null) {
@@ -406,6 +534,7 @@ async function handleTelemetry(
     return jsonResponse(
       {
         error: "upstream_rate_limited",
+        action: "wait_for_cooldown",
         message: `Enphase API returned HTTP 429; retry in ${remainingSeconds}s.`,
         retryAfterSeconds: remainingSeconds,
       },
@@ -420,7 +549,7 @@ async function handleTelemetry(
     );
   }
 
-  // Check monthly upstream hit cap (when enabled: monthlyHitCap > 0) before attempting any upstream calls
+  // Check monthly upstream hit cap (when enabled: monthlyHitCap > 0) BEFORE consuming force-refresh quota
   if (monthlyHitCap > 0 && currentMonthlyHits >= monthlyHitCap) {
     if (cachedRecord && cacheAgeSeconds !== null) {
       const stalePayload: NormalizedTelemetry = {
@@ -445,6 +574,7 @@ async function handleTelemetry(
     return jsonResponse(
       {
         error: "monthly_quota_exceeded",
+        action: "wait_for_cooldown",
         message: `Monthly Enphase upstream hit cap reached (${currentMonthlyHits}/${monthlyHitCap}) and no cached telemetry is available.`,
       },
       429,
@@ -457,28 +587,49 @@ async function handleTelemetry(
     );
   }
 
-  const systemId = await getConfiguredSystemId(env);
-  if (!systemId) {
-    return jsonResponse(
-      {
-        error: "not_configured",
-        action: "reconnect_oauth",
-        message: "Enphase system_id is not configured. Complete /oauth/login first.",
-      },
-      503,
-      {
-        "X-Upstream-Hits-Month": String(currentMonthlyHits),
-        "X-Upstream-Hit-Cap": hitCapHeader,
-      },
-      allowOrigin,
-    );
+  // Enforce strict per-hour rate limit on ?force=true (only after all pre-checks confirm we will call upstream)
+  if (forceRefresh) {
+    const forceDecision = await consumeForceRefreshQuota(env.ENPHASE_KV, env, nowMs);
+    if (!forceDecision.allowed) {
+      return jsonResponse(
+        {
+          error: "force_refresh_rate_limited",
+          action: "wait_for_cooldown",
+          message: `Forced refresh limit reached (${forceDecision.used}/${forceDecision.limit} per hour).`,
+          retryAfterSeconds: forceDecision.retryAfterSeconds,
+        },
+        429,
+        {
+          "Retry-After": String(forceDecision.retryAfterSeconds),
+          "X-RateLimit-Limit": String(forceDecision.limit),
+          "X-RateLimit-Remaining": "0",
+          "X-Upstream-Hits-Month": String(currentMonthlyHits),
+          "X-Upstream-Hit-Cap": hitCapHeader,
+        },
+        allowOrigin,
+      );
+    }
   }
 
   try {
-    const accessToken = await getValidAccessToken(env, deps);
-    const { telemetry, hitsUsed } = await fetchNormalizedTelemetry(env, systemId, accessToken, deps);
+    let fetchPromise: Promise<TelemetryFetchResult>;
+    if (!forceRefresh) {
+      const existing = inFlightTelemetryFetches.get(systemId);
+      if (existing) {
+        fetchPromise = existing;
+      } else {
+        fetchPromise = fetchTelemetryWithSingleAuthRetry(env, systemId, deps).finally(() => {
+          inFlightTelemetryFetches.delete(systemId);
+        });
+        inFlightTelemetryFetches.set(systemId, fetchPromise);
+      }
+    } else {
+      fetchPromise = fetchTelemetryWithSingleAuthRetry(env, systemId, deps);
+    }
 
-    await setCachedTelemetry(env.ENPHASE_KV, {
+    const { telemetry, hitsUsed } = await fetchPromise;
+
+    await setCachedTelemetry(env.ENPHASE_KV, systemId, {
       fetchedAtMs: nowMs,
       telemetry,
     });
@@ -501,6 +652,22 @@ async function handleTelemetry(
     );
   } catch (err) {
     const latestHits = await getMonthlyHits(env.ENPHASE_KV, nowMs);
+
+    if (err instanceof NotAuthorizedError) {
+      return jsonResponse(
+        {
+          error: "not_configured",
+          action: "reconnect_oauth",
+          message: err.message,
+        },
+        503,
+        {
+          "X-Upstream-Hits-Month": String(latestHits),
+          "X-Upstream-Hit-Cap": hitCapHeader,
+        },
+        allowOrigin,
+      );
+    }
 
     if (err instanceof UpstreamRateLimitError) {
       if (cachedRecord && cacheAgeSeconds !== null) {
@@ -526,6 +693,7 @@ async function handleTelemetry(
       return jsonResponse(
         {
           error: "upstream_rate_limited",
+          action: "wait_for_cooldown",
           message: err.message,
           retryAfterSeconds: err.retryAfterSeconds,
         },
@@ -560,7 +728,11 @@ async function handleTelemetry(
         );
       }
       return jsonResponse(
-        { error: "monthly_quota_exceeded", message: err.message },
+        {
+          error: "monthly_quota_exceeded",
+          action: "wait_for_cooldown",
+          message: err.message,
+        },
         429,
         {
           "X-Upstream-Hits-Month": String(latestHits),
@@ -570,15 +742,13 @@ async function handleTelemetry(
       );
     }
 
-    // If we have cached telemetry and upstream failed transiently, degrade gracefully to stale cache
     if (cachedRecord && cacheAgeSeconds !== null) {
-      const reason = err instanceof Error ? err.message : "Upstream Enphase request failed.";
       const stalePayload: NormalizedTelemetry = {
         ...cachedRecord.telemetry,
         cached: true,
         cacheAgeSeconds,
         stale: true,
-        warning: `Upstream Enphase fetch failed; serving stale cached telemetry. (${reason})`,
+        warning: "Upstream Enphase fetch failed; serving stale cached telemetry.",
       };
       return jsonResponse(
         stalePayload,
@@ -592,16 +762,13 @@ async function handleTelemetry(
       );
     }
 
-    const status =
-      err instanceof EnphaseApiError && err.status === 429
-        ? 429
-        : 502;
     return jsonResponse(
       {
         error: "upstream_error",
-        message: err instanceof Error ? err.message : "Failed to fetch Enphase telemetry.",
+        action: err instanceof EnphaseApiError && err.status === 401 ? "reconnect_oauth" : undefined,
+        message: "Failed to fetch Enphase telemetry.",
       },
-      status,
+      502,
       {
         "X-Upstream-Hits-Month": String(latestHits),
         "X-Upstream-Hit-Cap": hitCapHeader,
@@ -646,7 +813,11 @@ export function createWorkerHandler(deps: WorkerDependencies = {}): ExportedHand
       }
 
       if (pathname === "/oauth/login" && request.method === "GET") {
-        return handleOAuthLogin(env);
+        return handleOAuthLoginGet(env);
+      }
+
+      if (pathname === "/oauth/login" && request.method === "POST") {
+        return handleOAuthLoginPost(request, env, deps);
       }
 
       if (pathname === "/oauth/callback" && request.method === "GET") {

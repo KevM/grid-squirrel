@@ -16,6 +16,7 @@ import type {
   EnphaseSystemSummaryResponse,
   EnphaseTelemetryInterval,
   Env,
+  LastUpstreamRecord,
   NormalizedTelemetry,
   StoredSystemInfo,
 } from "./types.js";
@@ -65,21 +66,44 @@ export class UpstreamRateLimitError extends Error {
   }
 }
 
-const RATE_LIMIT_HEADER_PATTERN =
-  /^(retry-after|ratelimit|x-ratelimit|x-rate-limit|x-quota|x-api-quota|x-enphase-|x-remaining)/i;
+/** Explicit allowlist of standard quota / rate-limit headers safe to log and store. */
+const ALLOWED_RATE_LIMIT_HEADERS = new Set([
+  "retry-after",
+  "ratelimit-limit",
+  "ratelimit-remaining",
+  "ratelimit-reset",
+  "x-ratelimit-limit",
+  "x-ratelimit-remaining",
+  "x-ratelimit-reset",
+  "x-rate-limit-limit",
+  "x-rate-limit-remaining",
+  "x-rate-limit-reset",
+]);
+
+/** Standard Enphase telemetry interval durations in seconds (5-min or 15-min). */
+const VALID_INTERVAL_SECONDS = new Set([300, 900]);
 
 /**
- * Extracts only rate-limit / quota-related response headers for safe observability logging.
- * Never captures auth headers, cookies, or tokens.
+ * Extracts only explicitly allowlisted rate-limit / quota response headers.
+ * Never captures auth headers, cookies, tokens, or arbitrary vendor headers.
  */
 export function extractRateLimitHeaders(headers: Headers): Record<string, string> {
   const captured: Record<string, string> = {};
   headers.forEach((value, key) => {
-    if (RATE_LIMIT_HEADER_PATTERN.test(key)) {
-      captured[key.toLowerCase()] = value;
+    const normalized = key.toLowerCase();
+    if (ALLOWED_RATE_LIMIT_HEADERS.has(normalized)) {
+      captured[normalized] = value;
     }
   });
   return captured;
+}
+
+/**
+ * Normalizes a system-scoped Enphase API path so the raw `system_id` never appears
+ * in structured logs or `/v1/diagnostics`.
+ */
+export function redactSystemIdPath(path: string): string {
+  return path.replace(/^\/api\/v4\/systems\/[^/]+/, "/api/v4/systems/{system_id}");
 }
 
 /**
@@ -104,7 +128,7 @@ export function parseRetryAfterSeconds(
 }
 
 function logUpstreamResponse(
-  path: string,
+  redactedPath: string,
   status: number,
   hitsUsed: number,
   cap: number,
@@ -112,7 +136,7 @@ function logUpstreamResponse(
 ): void {
   const entry = {
     event: "enphase_upstream_response",
-    path, // Path only — never includes ?key=ENPHASE_API_KEY
+    path: redactedPath, // Path only — never includes ?key=ENPHASE_API_KEY or raw system_id
     status,
     hitsUsedMonth: hitsUsed,
     monthlyHitCap: cap === 0 ? "unlimited" : cap,
@@ -125,29 +149,38 @@ function logUpstreamResponse(
   }
 }
 
-async function callEnphaseApi(
+interface UpstreamBatchTracker {
+  initialHits: number;
+  hitsDelta: number;
+  cap: number;
+  lastRecord: LastUpstreamRecord | null;
+}
+
+async function performSingleUpstreamCall(
   env: Env,
   path: string,
   accessToken: string,
+  tracker: UpstreamBatchTracker,
   deps: EnphaseClientDeps = {},
-): Promise<{ response: Response; hitsUsed: number }> {
+): Promise<Response> {
   const fetchFn = deps.fetchFn ?? fetch;
   const nowMs = (deps.nowFn ?? Date.now)();
 
-  const cap = getMonthlyHitCap(env);
-  const currentHits = await getMonthlyHits(env.ENPHASE_KV, nowMs);
-  if (cap > 0 && currentHits >= cap) {
-    throw new MonthlyQuotaExceededError(currentHits, cap);
+  const projectedHits = tracker.initialHits + tracker.hitsDelta;
+  if (tracker.cap > 0 && projectedHits >= tracker.cap) {
+    throw new MonthlyQuotaExceededError(projectedHits, tracker.cap);
   }
 
   const url = assertEnphaseUrl(`${ENPHASE_API_ORIGIN}${path}`);
   url.searchParams.set("key", env.ENPHASE_API_KEY.trim());
 
-  // Increment hit counter right before/as we issue the outbound call so quota is strictly respected.
-  const hitsUsed = await incrementMonthlyHits(env.ENPHASE_KV, 1, nowMs);
+  tracker.hitsDelta += 1;
+  const hitsUsed = tracker.initialHits + tracker.hitsDelta;
+  const redactedPath = redactSystemIdPath(path);
 
   const response = await fetchFn(url.toString(), {
     method: "GET",
+    redirect: "manual",
     headers: {
       Authorization: `Bearer ${accessToken}`,
       Accept: "application/json",
@@ -155,16 +188,23 @@ async function callEnphaseApi(
   });
 
   const rateLimitHeaders = extractRateLimitHeaders(response.headers);
-  logUpstreamResponse(path, response.status, hitsUsed, cap, rateLimitHeaders);
+  logUpstreamResponse(redactedPath, response.status, hitsUsed, tracker.cap, rateLimitHeaders);
 
-  await setLastUpstreamRecord(env.ENPHASE_KV, {
+  tracker.lastRecord = {
     at: new Date(nowMs).toISOString(),
-    path,
+    path: redactedPath,
     status: response.status,
     ok: response.ok,
     rateLimitHeaders,
-    ...(response.ok ? {} : { errorSummary: `HTTP ${response.status} from ${path}` }),
-  });
+    ...(response.ok ? {} : { errorSummary: `HTTP ${response.status} from ${redactedPath}` }),
+  };
+
+  if (response.status >= 300 && response.status < 400) {
+    throw new EnphaseApiError(
+      response.status,
+      `Enphase API returned disallowed redirect (HTTP ${response.status}).`,
+    );
+  }
 
   if (response.status === 429) {
     const retryAfterSeconds = parseRetryAfterSeconds(
@@ -172,6 +212,7 @@ async function callEnphaseApi(
       nowMs,
       getRateLimitCooldownSeconds(env),
     );
+    // Persist cooldown immediately before throwing so subsequent requests back off.
     await setUpstreamCooldown(
       env.ENPHASE_KV,
       {
@@ -185,7 +226,27 @@ async function callEnphaseApi(
     throw new UpstreamRateLimitError(retryAfterSeconds, rateLimitHeaders, hitsUsed);
   }
 
-  return { response, hitsUsed };
+  return response;
+}
+
+/**
+ * Flushes batched monthly hit delta and last-upstream diagnostic record with at most
+ * ONE KV write per key per operation, respecting Cloudflare KV's 1 write/sec per-key limit.
+ */
+async function flushUpstreamBatch(
+  env: Env,
+  tracker: UpstreamBatchTracker,
+  nowMs: number,
+): Promise<number> {
+  let finalHits = tracker.initialHits;
+  if (tracker.hitsDelta > 0) {
+    finalHits = await incrementMonthlyHits(env.ENPHASE_KV, tracker.hitsDelta, nowMs);
+  }
+  if (tracker.lastRecord) {
+    // Diagnostic persistence is best-effort and must never break telemetry or cooldown handling.
+    await setLastUpstreamRecord(env.ENPHASE_KV, tracker.lastRecord).catch(() => {});
+  }
+  return finalHits;
 }
 
 /**
@@ -197,12 +258,25 @@ export async function fetchPrimarySystemInfo(
   accessToken: string,
   deps: EnphaseClientDeps = {},
 ): Promise<StoredSystemInfo> {
-  const { response } = await callEnphaseApi(env, "/api/v4/systems", accessToken, deps);
+  const nowMs = (deps.nowFn ?? Date.now)();
+  const tracker: UpstreamBatchTracker = {
+    initialHits: await getMonthlyHits(env.ENPHASE_KV, nowMs),
+    hitsDelta: 0,
+    cap: getMonthlyHitCap(env),
+    lastRecord: null,
+  };
+
+  let response: Response;
+  try {
+    response = await performSingleUpstreamCall(env, "/api/v4/systems", accessToken, tracker, deps);
+  } finally {
+    await flushUpstreamBatch(env, tracker, nowMs);
+  }
+
   if (!response.ok) {
-    const body = await response.text().catch(() => "");
     throw new EnphaseApiError(
       response.status,
-      `Failed to list Enphase systems (HTTP ${response.status}): ${body.slice(0, 200)}`,
+      `Failed to list Enphase systems (HTTP ${response.status}).`,
     );
   }
 
@@ -242,8 +316,8 @@ export async function fetchPrimarySystemId(
 
 /**
  * Extracts average power in watts from the latest telemetry interval.
- * Uses `powr` directly if present; otherwise converts interval `enwh` using the
- * observed interval duration (defaulting to Enphase's 15-minute / 900s interval).
+ * Uses `powr` directly if present; otherwise converts interval `enwh` using a validated
+ * standard Enphase interval duration (300s or 900s, defaulting to 900s on reporting gaps).
  */
 export function extractLatestWatts(intervals: EnphaseTelemetryInterval[] | undefined): number | null {
   if (!intervals || intervals.length === 0) {
@@ -267,7 +341,7 @@ export function extractLatestWatts(intervals: EnphaseTelemetryInterval[] | undef
         prev &&
         typeof prev.end_at === "number" &&
         typeof latest.end_at === "number" &&
-        latest.end_at > prev.end_at
+        VALID_INTERVAL_SECONDS.has(latest.end_at - prev.end_at)
       ) {
         intervalSeconds = latest.end_at - prev.end_at;
       }
@@ -286,12 +360,13 @@ export interface TelemetryFetchResult {
 /**
  * Polls Enphase API v4 for normalized solar production and (when present) consumption telemetry.
  *
- * Quota strategy for free Watt tier (1,000 hits/month):
+ * Quota & KV write strategy for free Watt tier (1,000 hits/month) and Cloudflare KV (1 write/sec per key):
  * 1. `GET /api/v4/systems/{system_id}/summary` (1 hit) provides current production watts,
  *    today's energy (Wh), lifetime energy (Wh), and last report timestamp.
  * 2. Only falls back to `/telemetry/production_micro` if `summary.current_power` is absent.
- * 3. Calls `/telemetry/consumption_meter` (1 hit) unless the system was already detected as
- *    having no consumption CTs (cached for 24h) or remaining monthly quota only allows 1 hit.
+ * 3. Calls `/telemetry/consumption_meter` (1 hit) unless the system returned 404/422 within
+ *    the last 24h (scoped per `systemId`) or remaining monthly quota has no room.
+ * 4. Flushes monthly hit count and `diag:last_upstream` once at the end of the fetch.
  */
 export async function fetchNormalizedTelemetry(
   env: Env,
@@ -301,71 +376,82 @@ export async function fetchNormalizedTelemetry(
 ): Promise<TelemetryFetchResult> {
   const nowMs = (deps.nowFn ?? Date.now)();
   const encodedSystemId = encodeURIComponent(systemId);
+  const tracker: UpstreamBatchTracker = {
+    initialHits: await getMonthlyHits(env.ENPHASE_KV, nowMs),
+    hitsDelta: 0,
+    cap: getMonthlyHitCap(env),
+    lastRecord: null,
+  };
 
-  // 1. Primary summary call (1 hit)
-  const summaryCall = await callEnphaseApi(
-    env,
-    `/api/v4/systems/${encodedSystemId}/summary`,
-    accessToken,
-    deps,
-  );
-  let hitsUsed = summaryCall.hitsUsed;
+  const hasQuotaRoom = (): boolean =>
+    tracker.cap === 0 || tracker.initialHits + tracker.hitsDelta < tracker.cap;
 
-  if (!summaryCall.response.ok) {
-    const body = await summaryCall.response.text().catch(() => "");
-    throw new EnphaseApiError(
-      summaryCall.response.status,
-      `Enphase summary endpoint failed (HTTP ${summaryCall.response.status}): ${body.slice(0, 200)}`,
-    );
-  }
-
-  const summary = (await summaryCall.response.json()) as EnphaseSystemSummaryResponse;
-
-  let productionWatts: number | null =
-    typeof summary.current_power === "number" && Number.isFinite(summary.current_power)
-      ? Math.max(0, Math.round(summary.current_power))
-      : null;
-
-  const cap = getMonthlyHitCap(env);
-  const hasQuotaRoom = (used: number): boolean => cap === 0 || used < cap;
-
-  // 2. Fallback to production_micro only if summary omitted current_power and quota allows
-  if (productionWatts === null && hasQuotaRoom(hitsUsed)) {
-    const prodCall = await callEnphaseApi(
-      env,
-      `/api/v4/systems/${encodedSystemId}/telemetry/production_micro`,
-      accessToken,
-      deps,
-    );
-    hitsUsed = prodCall.hitsUsed;
-    if (prodCall.response.ok) {
-      const prodData = (await prodCall.response.json()) as EnphaseProductionMicroResponse;
-      productionWatts = extractLatestWatts(prodData.intervals);
-    }
-  }
-
-  // 3. Optional consumption_meter call (gracefully handles systems without consumption CTs)
+  let summary: EnphaseSystemSummaryResponse;
+  let productionWatts: number | null;
   let consumptionWatts: number | null = null;
-  const skipConsumption = await hasNoConsumptionCtFlag(env.ENPHASE_KV);
-  if (!skipConsumption && hasQuotaRoom(hitsUsed)) {
-    const consCall = await callEnphaseApi(
+  let finalHits = tracker.initialHits;
+
+  try {
+    // 1. Primary summary call (1 hit)
+    const summaryRes = await performSingleUpstreamCall(
       env,
-      `/api/v4/systems/${encodedSystemId}/telemetry/consumption_meter`,
+      `/api/v4/systems/${encodedSystemId}/summary`,
       accessToken,
+      tracker,
       deps,
     );
-    hitsUsed = consCall.hitsUsed;
 
-    if (consCall.response.ok) {
-      const consData = (await consCall.response.json()) as EnphaseConsumptionMeterResponse;
-      consumptionWatts = extractLatestWatts(consData.intervals);
-      if (consumptionWatts === null && (!consData.intervals || consData.intervals.length === 0)) {
-        await setNoConsumptionCtFlag(env.ENPHASE_KV);
-      }
-    } else if (consCall.response.status === 404 || consCall.response.status === 422) {
-      // System has no consumption CT installed — cache negative flag for 24h to save Watt-tier hits.
-      await setNoConsumptionCtFlag(env.ENPHASE_KV);
+    if (!summaryRes.ok) {
+      throw new EnphaseApiError(
+        summaryRes.status,
+        `Enphase summary endpoint failed (HTTP ${summaryRes.status}).`,
+      );
     }
+
+    summary = (await summaryRes.json()) as EnphaseSystemSummaryResponse;
+
+    productionWatts =
+      typeof summary.current_power === "number" && Number.isFinite(summary.current_power)
+        ? Math.max(0, Math.round(summary.current_power))
+        : null;
+
+    // 2. Fallback to production_micro only if summary omitted current_power and quota allows
+    if (productionWatts === null && hasQuotaRoom()) {
+      const prodRes = await performSingleUpstreamCall(
+        env,
+        `/api/v4/systems/${encodedSystemId}/telemetry/production_micro`,
+        accessToken,
+        tracker,
+        deps,
+      );
+      if (prodRes.ok) {
+        const prodData = (await prodRes.json()) as EnphaseProductionMicroResponse;
+        productionWatts = extractLatestWatts(prodData.intervals);
+      }
+    }
+
+    // 3. Optional consumption_meter call (gracefully handles systems without consumption CTs)
+    const skipConsumption = await hasNoConsumptionCtFlag(env.ENPHASE_KV, systemId);
+    if (!skipConsumption && hasQuotaRoom()) {
+      const consRes = await performSingleUpstreamCall(
+        env,
+        `/api/v4/systems/${encodedSystemId}/telemetry/consumption_meter`,
+        accessToken,
+        tracker,
+        deps,
+      );
+
+      if (consRes.ok) {
+        const consData = (await consRes.json()) as EnphaseConsumptionMeterResponse;
+        // Empty intervals on 200 OK can happen daily around local midnight — do NOT set no-CT flag.
+        consumptionWatts = extractLatestWatts(consData.intervals);
+      } else if (consRes.status === 404 || consRes.status === 422) {
+        // Confirmed no consumption CT installed — cache negative flag for 24h scoped to systemId.
+        await setNoConsumptionCtFlag(env.ENPHASE_KV, systemId);
+      }
+    }
+  } finally {
+    finalHits = await flushUpstreamBatch(env, tracker, nowMs);
   }
 
   const reportMs =
@@ -376,17 +462,17 @@ export async function fetchNormalizedTelemetry(
   return {
     telemetry: {
       timestamp: new Date(reportMs).toISOString(),
-      productionWatts: productionWatts ?? 0,
+      productionWatts,
       consumptionWatts,
       energyTodayWh:
         typeof summary.energy_today === "number" && Number.isFinite(summary.energy_today)
           ? Math.max(0, Math.round(summary.energy_today))
-          : 0,
+          : null,
       lifetimeWh:
         typeof summary.energy_lifetime === "number" && Number.isFinite(summary.energy_lifetime)
           ? Math.max(0, Math.round(summary.energy_lifetime))
-          : 0,
+          : null,
     },
-    hitsUsed,
+    hitsUsed: finalHits,
   };
 }
