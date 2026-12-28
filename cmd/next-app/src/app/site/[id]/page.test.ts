@@ -8,7 +8,6 @@ const {
     currentUserMock,
     currentSessionMock,
     readHomeAdminRequestMock,
-    homeAdminEnabledMock,
     connectionMock,
     warmWasmMock,
     loadBillOutlookMock,
@@ -30,7 +29,6 @@ const {
     currentUserMock: vi.fn(),
     currentSessionMock: vi.fn(),
     readHomeAdminRequestMock: vi.fn(),
-    homeAdminEnabledMock: vi.fn(),
     connectionMock: vi.fn(),
     warmWasmMock: vi.fn(),
     loadBillOutlookMock: vi.fn(),
@@ -66,7 +64,6 @@ vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getSiteMemberEmails = memb
 vi.mock('@/lib/tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = timelineMock; } }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentSession: currentSessionMock, getCurrentUser: currentUserMock, verifySiteAccess: verifySiteAccessMock }));
 vi.mock('@/lib/home-admin-request', () => ({
-    homeAdminRequestsEnabled: homeAdminEnabledMock,
     readHomeAdminRequest: readHomeAdminRequestMock,
 }));
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: reauthMock }));
@@ -178,7 +175,6 @@ describe('site page tabs', () => {
         vi.clearAllMocks();
         for (const name of Object.keys(jobCookies)) delete jobCookies[name];
         reauthMock.mockResolvedValue(null);
-        homeAdminEnabledMock.mockReturnValue(false);
         currentSessionMock.mockResolvedValue(null);
         readHomeAdminRequestMock.mockResolvedValue(null);
         connectionMock.mockResolvedValue({ refresh_token: 'r' });
@@ -447,10 +443,9 @@ describe('site page tabs', () => {
         expect(panel?.props).toMatchObject({ earliestDate: '2026-03-10', installed: '2026-03-10' });
     });
 
-    it('loads HomeAdminRequestCard in parallel with page data when enabled', async () => {
-        homeAdminEnabledMock.mockReturnValue(true);
+    it.each(['claimable', 'assigned'])('loads the %s card in parallel with page data', async status => {
         currentSessionMock.mockResolvedValue({ id: 'u1', sessionVersion: 2 });
-        const request = { status: 'claimable', key: 'k'.repeat(64), withdrawKey: '', dismissKey: 'd'.repeat(32) };
+        const request = { status, key: 'k'.repeat(64), withdrawKey: '', dismissKey: 'd'.repeat(32) };
         readHomeAdminRequestMock.mockResolvedValue(request);
         loadMock.mockResolvedValue(readyResult('bill'));
         const tree = await SitePage({

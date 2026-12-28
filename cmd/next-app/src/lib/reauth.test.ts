@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   cookies: vi.fn(),
   getCurrentUser: vi.fn(),
+  getAuthorizedSites: vi.fn(),
+  homeReadMode: vi.fn(),
   getTeslaConnectionState: vi.fn(),
   getGateState: vi.fn(),
   accountsSignInEnabled: vi.fn(),
@@ -11,7 +13,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/observability', () => ({ logEvent: mocks.logEvent }));
 
 vi.mock('next/headers', () => ({ cookies: mocks.cookies }));
-vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
+vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser, getAuthorizedSites: mocks.getAuthorizedSites }));
+vi.mock('./home-membership-access', () => ({ homeReadMode: mocks.homeReadMode }));
 vi.mock('@/lib/accounts/accounts-flag', () => ({ accountsSignInEnabled: mocks.accountsSignInEnabled }));
 vi.mock('@/lib/user-repo', () => ({
   UserRepo: class {
@@ -25,6 +28,8 @@ import { resolveReauthReason } from './reauth';
 describe('resolveReauthReason', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.homeReadMode.mockReturnValue(null);
+    mocks.getAuthorizedSites.mockResolvedValue([]);
     mocks.cookies.mockResolvedValue({ get: vi.fn(() => ({ value: 'session' })) });
     mocks.getCurrentUser.mockResolvedValue({ id: 'user-1' });
     mocks.getTeslaConnectionState.mockResolvedValue({ is_active: true, auth_status: 'active', tesla_refresh_state: 'ready', has_refresh_token: true });
@@ -77,6 +82,24 @@ describe('resolveReauthReason', () => {
   describe('with ACCOUNTS_SIGN_IN on', () => {
     beforeEach(() => {
       mocks.accountsSignInEnabled.mockReturnValue(true);
+    });
+
+    it.each(['compat', 'home'])('allows saved access in %s only for readable Homes', async mode => {
+      mocks.homeReadMode.mockReturnValue(mode);
+      mocks.getGateState.mockResolvedValue({ email_verified: true, has_tesla_subject: true, has_refresh_token: false });
+      mocks.getAuthorizedSites.mockResolvedValue([{ id: 'home' }]);
+      await expect(resolveReauthReason({ allowHomeRead: true })).resolves.toBeNull();
+      expect(mocks.getAuthorizedSites).toHaveBeenCalledWith('read');
+      await expect(resolveReauthReason()).resolves.toBe('tesla-reconnect');
+      mocks.getAuthorizedSites.mockResolvedValue([]);
+      await expect(resolveReauthReason({ allowHomeRead: true })).resolves.toBe('tesla-reconnect');
+    });
+
+    it('requires confirmed email before looking up disconnected Home access', async () => {
+      mocks.homeReadMode.mockReturnValue('home');
+      mocks.getGateState.mockResolvedValue({ email_verified: false, has_refresh_token: false });
+      await expect(resolveReauthReason({ allowHomeRead: true })).resolves.toBe('email-unconfirmed');
+      expect(mocks.getAuthorizedSites).not.toHaveBeenCalled();
     });
 
     it("resolves 'email-unconfirmed' before any Tesla check when no email is confirmed", async () => {

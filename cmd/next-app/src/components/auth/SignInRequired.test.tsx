@@ -88,6 +88,8 @@ describe('SignInRequired', () => {
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
         renderInBrowser(<SignInRequired reason="tesla-reconnect" callbackPath="/profile" />);
         expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull();
+        expect(screen.getByRole('link', { name: 'Reconnect Tesla' }).getAttribute('href')).toBe('/login?callback=%2Fprofile');
+        expect(screen.queryByText(/Sign in with Tesla to reconnect/)).toBeNull();
     });
 
     it('switch on, signed-out: links to /sign-in and not /login', () => {
