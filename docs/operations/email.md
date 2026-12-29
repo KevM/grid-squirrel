@@ -61,7 +61,7 @@ and the workflow stops working then. Deleted accounts are gone from the list. It
 
 | Count | Who |
 | --- | --- |
-| `returned` | Reconnected, signed in with that address, or set up the same Powerwall again, even from another account |
+| `returned` | Reconnected Tesla, uses that address on another account, or set up the same Powerwall again, even from another account. Signing in to the retired account without reconnecting Tesla doesn't count |
 | `left` | Disconnected Tesla, was removed from a home, or is inactive |
 | `no_address` | No address on the account |
 | `unsubscribed` | Unsubscribed in Resend |

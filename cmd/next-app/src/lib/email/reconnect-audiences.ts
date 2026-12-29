@@ -28,16 +28,17 @@ export interface RetiredAccount {
 }
 
 /**
- * One row per retired account that still exists. Someone may come back through another account, so a match on
- * address or Powerwall counts as returned too. Setting up a retired Powerwall from another account clears the
- * old row's hardware id, and every retired row had one at the cutover, so a missing id also means it is back.
+ * One row per retired account that still exists. Signing in by email is not enough to count as returned: Tesla
+ * still has to be reconnected, which is what the notice asks for. Someone may come back through another account,
+ * so a match on address or Powerwall counts as returned too. Setting up a retired Powerwall from another account
+ * clears the old row's hardware id, and every retired row had one at the cutover, so a missing id also means it
+ * is back.
  */
 export const RETIRED_ACCOUNTS_SQL = `
     SELECT u.id AS account_id, nullif(lower(btrim(u.tesla_email)), '') AS address, CASE
         WHEN u.is_active IS NOT TRUE OR u.tesla_disconnected_at IS NOT NULL
           OR EXISTS (SELECT FROM "HomeMembershipRemoval" r WHERE r.account_id=u.id) THEN 'left'
         WHEN u.auth_status IS DISTINCT FROM 'revoked' OR u.auth_restored_at > c.activated_at
-          OR u.email IS NOT NULL
           OR EXISTS (SELECT FROM "SiteMember" m WHERE m.user_id=u.id)
           OR EXISTS (SELECT FROM "HomeMembership" h WHERE h.account_id=u.id)
           OR EXISTS (SELECT FROM "User" o WHERE o.id<>u.id

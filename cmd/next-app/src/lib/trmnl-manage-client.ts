@@ -67,6 +67,16 @@ export async function loadManageInitialData(params: {
     ]);
     const empty = { redirecting: false, sites: [], installData: null };
     let installRes = firstRead;
+    let sites: ManageInitialLoadResult['sites'] = [];
+    if (sitesRes.ok && installRes.status === 403) {
+        sites = await sitesRes.json();
+        if (params.isCancelled?.()) return empty;
+        // Without a connected home, retrying can't help. This page offers Reconnect Tesla, then reinstalling.
+        if (sites.length === 0) {
+            params.onRedirect('/trmnl/recover');
+            return { ...empty, redirecting: true };
+        }
+    }
     // Configure can beat the webhook. Missing and inaccessible UUIDs deliberately
     // look alike. Retry only the protected read, never setup or a pending claim.
     for (const delay of [1000, 3000, 6000]) {
@@ -80,11 +90,11 @@ export async function loadManageInitialData(params: {
         params.onRedirect(buildManageLoginRedirectUrl(params));
         return { ...empty, redirecting: true };
     }
-    if (installRes.status === 403) throw new ManageAccessError(sitesRes.ok ? await sitesRes.json() : []);
+    if (installRes.status === 403) throw new ManageAccessError(sites);
     if (!sitesRes.ok || !installRes.ok) throw new Error('Could not load display settings.');
     const installData = await installRes.json();
     if (!installData?.site_id) throw new Error('This display is not linked to a home.');
-    return { redirecting: false, sites: await sitesRes.json(), installData };
+    return { redirecting: false, sites: firstRead.status === 403 ? sites : await sitesRes.json(), installData };
 }
 
 export interface ManageLaunchEntry {

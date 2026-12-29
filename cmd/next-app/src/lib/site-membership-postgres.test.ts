@@ -1434,13 +1434,14 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     const read = async () => (await db.query(RETIRED_ACCOUNTS_SQL)).rows;
     expect(await read()).toEqual([{ account_id: 'u1', address: 'u1@example.com', exclusion: null }]);
 
-    const changes: [string, string][] = [
+    const changes: [string, string | null][] = [
       [`UPDATE "User" SET is_active=false WHERE id='u1'`, 'left'],
       [`UPDATE "User" SET tesla_disconnected_at=now() WHERE id='u1'`, 'left'],
       [`INSERT INTO "HomeMembershipRemoval"(home_id,account_id) SELECT id,'u1' FROM "Home" LIMIT 1`, 'left'],
       [`UPDATE "User" SET auth_status='active' WHERE id='u1'`, 'returned'],
       [`UPDATE "User" SET auth_restored_at=now() WHERE id='u1'`, 'returned'],
-      [`UPDATE "User" SET email='new@example.com', email_verified_at=now() WHERE id='u1'`, 'returned'],
+      // A confirmed email alone is not back: Tesla still has to be reconnected.
+      [`UPDATE "User" SET email='new@example.com', email_verified_at=now() WHERE id='u1'`, null],
       [`UPDATE "User" SET email='u1@Example.com', email_verified_at=now() WHERE id='u2'`, 'returned'],
       [`INSERT INTO "HomeMembership"(home_id,account_id,role,basis,confirmed_by_account_id) SELECT id,'u1','member','explicit','u2' FROM "Home" LIMIT 1`, 'returned'],
       [`INSERT INTO "Site"(id,user_id,tesla_hardware_id) VALUES ('fresh','u2','s1')`, 'returned'],

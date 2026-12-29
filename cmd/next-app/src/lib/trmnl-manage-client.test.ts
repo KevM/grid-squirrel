@@ -65,10 +65,29 @@ describe('trmnl-manage-client', () => {
     expect(redirect).not.toHaveBeenCalled();
   });
 
+  it('sends someone without a connected home straight to reconnecting', async () => {
+    const redirect = vi.fn();
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL) => String(url) === '/api/sites'
+      ? Response.json([]) : new Response(null, { status: 403 }));
+    const result = await loadManageInitialData({ uuid: 'device', onRedirect: redirect, fetchImpl });
+    expect(result.redirecting).toBe(true);
+    expect(redirect.mock.calls).toEqual([['/trmnl/recover']]);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not mistake a failed home list for having no home', async () => {
+    const redirect = vi.fn();
+    await expect(loadManageInitialData({
+      uuid: 'device', onRedirect: redirect,
+      fetchImpl: async url => new Response(null, { status: String(url) === '/api/sites' ? 500 : 403 }),
+    })).rejects.toMatchObject({ sites: [] });
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
   it('stops retrying when the installer leaves Configure during the delay', async () => {
     const controller = createManageLaunchController();
     const fetchImpl = vi.fn(async (url: RequestInfo | URL) => String(url) === '/api/sites'
-      ? Response.json([]) : new Response(null, { status: 403 }));
+      ? Response.json([{ id: 'home' }]) : new Response(null, { status: 403 }));
     vi.useFakeTimers();
     try {
       const entry = controller.launch({ uuid: 'device', pluginSettingId: null, fetchImpl, onRedirect: vi.fn() });
