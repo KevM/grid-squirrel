@@ -1,3 +1,4 @@
+import { countActivityDay } from '@/lib/full-history/site-activity';
 import { isPaused, pausedResponse } from '@/lib/emergency-controls';
 import { isRefreshLeaseActive, requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { accountFingerprint, errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
@@ -51,6 +52,7 @@ async function handleGET(request: Request) {
         const siteIdParam = searchParams.get('site_id');
         const componentConfigParam = searchParams.get('component_config');
 
+        let verifiedInstaller = false;
         let installation: import('@/lib/db').TrmnlInstallation | null = null;
         let site: import('@/lib/db').SiteWithTariffs | null = null;
         const siteRepo = new SiteRepo();
@@ -77,6 +79,7 @@ async function handleGET(request: Request) {
                 return await getQrResponse(request, 'Setup Required', 'Scan to Configure', '/trmnl/recover');
             }
 
+            verifiedInstaller = result.installerEmailVerified === true;
             installation = result.installation;
             site = result.site;
 
@@ -462,9 +465,13 @@ async function handleGET(request: Request) {
             }
         });
 
+        // Only a successfully rendered device dashboard reaches this point.
+        // Verification is required even when the sign-in switch is off.
+        if (verifiedInstaller && site.timezone) {
+            const { id, timezone } = site;
+            after(() => countActivityDay(id, now, timezone));
+        }
         return response;
-
-
         } catch (error) {
             logEvent('error', 'trmnl.markup.failed', errorFields(error));
             return NextResponse.json({ error: 'Unable to render TRMNL.' }, { status: 500 });

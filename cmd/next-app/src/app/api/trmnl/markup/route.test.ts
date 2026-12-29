@@ -5,6 +5,7 @@ import { CHARGING_ICON, DISCHARGING_ICON } from '@/lib/trmnl/icons';
 const mocks = vi.hoisted(() => {
     return {
         logEvent: vi.fn(),
+        countActivity: vi.fn(),
         toDataURL: vi.fn<(payload: string, options?: unknown) => Promise<string>>(async () => 'data:image/png;base64,QR'),
         verifySiteAccess: vi.fn(),
         updateCarouselIndex: vi.fn(),
@@ -25,6 +26,7 @@ const mocks = vi.hoisted(() => {
     };
 });
 
+vi.mock('@/lib/full-history/site-activity', () => ({ countActivityDay: mocks.countActivity }));
 vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 vi.mock('next/server', async (importOriginal) => {
     const actual = await importOriginal<typeof import('next/server')>();
@@ -332,6 +334,7 @@ describe('/api/trmnl/markup', () => {
                 access_token: 'device-token',
                 json,
             },
+            installerEmailVerified: true,
             site: {
                 id: 'site-1',
                 name: 'Oakridge',
@@ -379,6 +382,8 @@ describe('/api/trmnl/markup', () => {
             expect(link.href).not.toContain('device-uuid');
             await mocks.after.mock.calls[0][0]();
             expect(mocks.refreshToday).toHaveBeenCalled();
+            expect(mocks.after).toHaveBeenCalledTimes(1);
+            expect(mocks.countActivity).not.toHaveBeenCalled();
             mocks.getLatestEnergyData.mockResolvedValue({ timestamp: new Date(now - 3599999) });
             expect((await (await devicePoll(null)).json()).markup).toContain('Oakridge @');
         });
@@ -419,11 +424,34 @@ describe('/api/trmnl/markup', () => {
             expect(new URL(mocks.toDataURL.mock.calls[0][0]).searchParams.get('to')).toBe('/login');
         });
 
+        it('counts a verified dashboard after rendering, using poll time even across midnight', async () => {
+            const poll = new Date('2026-12-02T05:59:59Z');
+            vi.setSystemTime(poll);
+            mocks.getLatestEnergyData.mockResolvedValue({ timestamp: poll });
+            const response = await devicePoll(null);
+            expect(response.status).toBe(200);
+            expect(mocks.countActivity).not.toHaveBeenCalled();
+            vi.setSystemTime(new Date('2026-12-02T06:00:01Z'));
+            for (const [run] of mocks.after.mock.calls) await run();
+            expect(mocks.countActivity).toHaveBeenCalledExactlyOnceWith('site-1', poll, 'America/Chicago');
+        });
+
+        it('does not count a preview or a failed device load', async () => {
+            mocks.getLatestEnergyData.mockResolvedValueOnce({ timestamp: new Date(now) })
+                .mockRejectedValueOnce(new Error('unavailable'));
+            expect((await GET(new Request('http://localhost/api/trmnl/markup?site_id=site-1'))).status).toBe(200);
+            expect((await devicePoll(null)).status).toBe(500);
+            for (const [run] of mocks.after.mock.calls) await run();
+            expect(mocks.countActivity).not.toHaveBeenCalled();
+        });
+
         it('does not invent a timestamp or demand reconnection during initial sync', async () => {
             const response = await devicePoll(null);
             expect((await response.json()).markup).toContain('Waiting for readings');
             expect(response.headers.get('X-Data-Age-Minutes')).toBe('none');
-            expect(mocks.after).toHaveBeenCalled();
+            for (const [run] of mocks.after.mock.calls) await run();
+            expect(mocks.refreshToday).toHaveBeenCalled();
+            expect(mocks.countActivity).not.toHaveBeenCalled();
         });
     });
 
@@ -521,6 +549,7 @@ describe('/api/trmnl/markup', () => {
             expect(body.markup).toContain('<span class="label">Scan to confirm</span>');
             expect(body.markup).not.toContain('Oakridge');
             expect(qrPayload()).toContain('/continue?to=%2Faccount');
+            expect(mocks.after).not.toHaveBeenCalled();
             expect(mocks.logEvent).toHaveBeenCalledWith('info', 'trmnl.markup.email-paused', {
                 installation: expect.stringMatching(/^[0-9a-f]{16}$/),
             });
@@ -533,11 +562,15 @@ describe('/api/trmnl/markup', () => {
             expect(body.markup).toContain('Oakridge');
             expect(body.markup).not.toContain('Confirm your email');
             expect(mocks.logEvent).not.toHaveBeenCalledWith('info', 'trmnl.markup.email-paused', expect.anything());
+            for (const [run] of mocks.after.mock.calls) await run();
+            expect(mocks.countActivity).toHaveBeenCalledTimes(installerEmailVerified === true ? 1 : 0);
         });
 
         it('renders the normal screen while the switch is off', async () => {
             vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
             const body = await (await device(false)).json();
+            for (const [run] of mocks.after.mock.calls) await run();
+            expect(mocks.countActivity).not.toHaveBeenCalled();
             expect(body.markup).toContain('Oakridge');
             expect(body.markup).not.toContain('Confirm your email');
         });
