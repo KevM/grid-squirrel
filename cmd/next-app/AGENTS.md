@@ -13,6 +13,11 @@ and the Tesla Fleet API and TRMNL integrations. Repo-wide conventions live in th
 - **Database**: PostgreSQL through the `pg` driver/pool
 - **Testing**: Vitest (`npm test`)
 
+## Announcement emails
+
+For site announcements, Home Admin notices, invitations and service updates, start with the
+[announcement email kit](src/lib/email/announcements/README.md).
+
 ## Architecture patterns
 
 - **Repository pattern**: data access in `src/lib/*-repo.ts` (for example `EnergyRepo`).

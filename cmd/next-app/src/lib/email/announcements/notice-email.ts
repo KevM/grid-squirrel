@@ -1,5 +1,5 @@
-import { BRAND_NAME, SUPPORT_EMAIL } from '../brand';
-import { escapeHtml } from './escape-html';
+import { BRAND_NAME, SUPPORT_EMAIL } from '../../brand';
+import { escapeHtml } from '../escape-html';
 
 const labels = {
     site_announcement: 'Site announcement',
@@ -37,6 +37,7 @@ export function buildNoticeEmail(appUrl: string, notice: Notice) {
     }
     const unsubscribe = unsubscribeUrl && https(unsubscribeUrl).href;
     const art = kind === 'site_announcement' ? 'announcement' : 'mail';
+    const banner = `frankie-${art}.jpg`;
     const text = [
         `${BRAND_NAME} · ${labels[kind]}`, heading, ...paragraphs,
         action && link && `${action.label}: ${link.href}`,
@@ -56,7 +57,7 @@ export function buildNoticeEmail(appUrl: string, notice: Notice) {
 <tr><td align="center" style="padding:24px 12px">
 <!--[if mso]><table role="presentation" width="600"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:600px;border-radius:18px;overflow:hidden;font-family:Arial,sans-serif;color:#030b2a">
-<tr><td><img src="${origin}/brand/frankie-${art}.jpg" alt="" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0"></td></tr>
+<tr><td><img src="${origin}/brand/${banner}" alt="" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0"></td></tr>
 <tr><td align="left" style="padding:30px 6%;font-size:16px;line-height:25px;overflow-wrap:anywhere">
 <p style="margin:0 0 12px;color:#7020b9;font-size:13px;line-height:20px;font-weight:bold;letter-spacing:1px;text-transform:uppercase">${BRAND_NAME} &nbsp;·&nbsp; ${labels[kind]}</p>
 <h1 style="margin:0 0 16px;font-size:28px;line-height:34px;color:#030b2a">${escapeHtml(heading)}</h1>
@@ -75,5 +76,5 @@ ${unsubscribe ? ` · <a style="color:#311364" href="${escapeHtml(unsubscribe)}">
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table>
 </body></html>`;
-    return { subject, text, html };
+    return { subject, text, html, banner };
 }

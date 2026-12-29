@@ -13,6 +13,7 @@ export interface OutgoingEmail {
     html: string;
     category: EmailCategory;
     idempotencyKey?: string;
+    inlineImage?: { filename: string; content: Buffer; contentId: string; contentType: 'image/jpeg' };
 }
 
 export type SendEmailResult =
@@ -80,6 +81,7 @@ export async function sendEmail(
         subject: message.subject,
         text: message.text,
         html: message.html,
+        ...(message.inlineImage && { attachments: [message.inlineImage] }),
         tags: [{ name: 'category', value: category }],
     };
 
