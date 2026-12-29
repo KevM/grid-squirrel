@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import Page from './page';
 
@@ -42,4 +42,17 @@ it.each([
     await screen.findByText('Settings saved.');
     expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
     expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('offers recovery for an old QR after the protected read retries expire', async () => {
+    vi.useFakeTimers();
+    try {
+        vi.stubGlobal('fetch', async (url: string) => url === '/api/sites'
+            ? Response.json([]) : new Response(null, { status: 403 }));
+        render(<Page />);
+        await act(async () => { await vi.runAllTimersAsync(); });
+        expect(screen.getByRole('link', { name: 'Restore a display' }).getAttribute('href')).toBe('/trmnl/recover');
+    } finally {
+        vi.useRealTimers();
+    }
 });

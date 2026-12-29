@@ -385,6 +385,9 @@ function ManageContent() {
                     action={
                         <div className="flex flex-wrap items-center gap-3">
                             {uuid && <Button onClick={() => window.location.reload()}>Try again</Button>}
+                            <Link tabIndex={0} href="/trmnl/recover">
+                                <Button renderAs="span" variant="outline">Restore a display</Button>
+                            </Link>
                             {sites.map(site => (
                                 <Link tabIndex={0} key={site.id} href={siteSettingsHref(site.id, 'connections')}>
                                     {site.name} · Connections
