@@ -14,7 +14,7 @@ BEGIN
         'TrmnlInstallation', 'RevokedWebSession', 'SessionCarryover',
         'IntegrationCredential', 'IntegrationGrant', 'GrantRateLimit',
         'BatteryHoldStartClaim', 'TeslaTariffSyncAttempt', 'VehicleSocSnapshot',
-        'SiteDayYearFile'
+        'SiteDayYearFile', 'HomeInvitation'
     ] LOOP
         IF to_regclass(format('public.%I', relation_name)) IS NOT NULL THEN
             EXECUTE format('DELETE FROM public.%I', relation_name);
