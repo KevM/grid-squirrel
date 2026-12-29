@@ -29,7 +29,8 @@ export interface RetiredAccount {
 
 /**
  * One row per retired account that still exists. Someone may come back through another account, so a match on
- * address or Powerwall counts as returned too.
+ * address or Powerwall counts as returned too. Setting up a retired Powerwall from another account clears the
+ * old row's hardware id, and every retired row had one at the cutover, so a missing id also means it is back.
  */
 export const RETIRED_ACCOUNTS_SQL = `
     SELECT u.id AS account_id, nullif(lower(btrim(u.tesla_email)), '') AS address, CASE
@@ -42,8 +43,8 @@ export const RETIRED_ACCOUNTS_SQL = `
           OR EXISTS (SELECT FROM "User" o WHERE o.id<>u.id
               AND lower(btrim(u.tesla_email)) IN (lower(btrim(o.email)), lower(btrim(o.tesla_email))))
           OR EXISTS (SELECT FROM "LegacyCutoffSystem" l JOIN "Site" old ON old.id=l.energy_system_id
-              JOIN "Site" s ON s.tesla_hardware_id=old.tesla_hardware_id AND s.legacy_retired_at IS NULL
-              WHERE l.account_id=u.id) THEN 'returned'
+              WHERE l.account_id=u.id AND (old.tesla_hardware_id IS NULL OR EXISTS (SELECT FROM "Site" s
+                  WHERE s.tesla_hardware_id=old.tesla_hardware_id AND s.legacy_retired_at IS NULL))) THEN 'returned'
     END AS exclusion
     FROM "LegacyCutoffAccount" c JOIN "User" u ON u.id=c.account_id
     WHERE c.activated_at IS NOT NULL`;

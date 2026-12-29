@@ -1457,6 +1457,15 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       await client.query('ROLLBACK');
       client.release();
     }
+
+    // The real setup path clears the retired row's hardware id, even for an account with another address.
+    await db.query(`UPDATE "User" SET auth_status='active', tesla_credential_generation=1 WHERE id='u2'`);
+    expect(await new SiteMembershipJoinRepo().commitDecision({ userId: 'u2', teslaId: 'another-alias', hardwareId: 's1',
+      info: { id: 's1', installation_date: '2025-01-01' } as EnergySiteInfo, observedMembers: [], verifiedSiteId: null,
+      fetchedAt: new Date() })).toMatchObject({ kind: 'fresh' });
+    expect((await db.query(`SELECT tesla_hardware_id FROM "Site" WHERE id='s1'`)).rows).toEqual([{ tesla_hardware_id: null }]);
+    expect(await read()).toEqual([expect.objectContaining({ exclusion: 'returned' })]);
+
     await db.query(`DELETE FROM "LegacyCutoffAccount"`);
     expect(await read()).toEqual([]);
   });

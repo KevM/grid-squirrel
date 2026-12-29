@@ -22,12 +22,12 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { get } from '@vercel/blob';
 import { Resend } from 'resend';
-import { pool } from '../src/lib/db';
 import { ContactRequestError } from '../src/lib/email/contact-sync';
 import {
     assertApproved, AudienceError, AUDIENCES, audienceContacts, EXCLUSIONS, planAudiences, readBackupAccounts,
     RETIRED_ACCOUNTS_SQL, type RetiredAccount,
 } from '../src/lib/email/reconnect-audiences';
+import { readThenClose } from './read-then-close';
 
 // The last backup before the cutover on 2026-12-29 at 04:10 UTC. Daily retention removes it about two weeks later.
 const BACKUP = 'db-backup/daily/backup-daily-2026-12-28_20-10-31.zip';
@@ -60,16 +60,13 @@ async function backupAccounts(token: string) {
     }
 }
 
-async function retiredAccounts(): Promise<RetiredAccount[]> {
-    const client = await pool.connect();
-    try {
+function retiredAccounts(): Promise<RetiredAccount[]> {
+    return readThenClose(async client => {
         await client.query('BEGIN READ ONLY');
         const { rows } = await client.query<RetiredAccount>(RETIRED_ACCOUNTS_SQL);
         await client.query('COMMIT');
         return rows;
-    } finally {
-        client.release();
-    }
+    });
 }
 
 async function main(mode = 'dry-run'): Promise<number> {
@@ -110,12 +107,6 @@ async function run(): Promise<void> {
         const safe = error instanceof AudienceError || error instanceof ContactRequestError;
         console.error(`::error::reconnect-notice-audiences: ${safe ? error.message : error instanceof Error ? error.name : 'UnknownError'}`);
         process.exitCode = 1;
-    } finally {
-        try {
-            await pool.end();
-        } catch {
-            // Nothing to close when the pool was never created.
-        }
     }
 }
 

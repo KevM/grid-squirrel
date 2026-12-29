@@ -4,10 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const fake = vi.hoisted(() => ({ get: vi.fn(), query: vi.fn(), fill: vi.fn(), unsubscribed: vi.fn(), release: vi.fn() }));
+const fake = vi.hoisted(() => ({ get: vi.fn(), query: vi.fn(), fill: vi.fn(), unsubscribed: vi.fn(), release: vi.fn(), end: vi.fn() }));
 vi.mock('./bootstrap-env', () => ({}));
 vi.mock('@vercel/blob', () => ({ get: fake.get }));
-vi.mock('../src/lib/db', () => ({ pool: { connect: async () => ({ query: fake.query, release: fake.release }), end: async () => {} } }));
+vi.mock('../src/lib/db', () => ({ pool: {
+    connect: async () => ({ query: fake.query, release: fake.release, on: () => {} }),
+    end: fake.end, on: () => {}, removeAllListeners: () => {},
+} }));
 vi.mock('../src/lib/email/reconnect-audiences', async original => ({
     ...await original<typeof import('../src/lib/email/reconnect-audiences')>(),
     audienceContacts: () => ({ unsubscribed: fake.unsubscribed, fillSegments: fake.fill }),
@@ -75,6 +78,7 @@ it('uploads only the approved counts, and fails when a contact did', async () =>
     vi.stubEnv('APPROVED_OTHER', '1');
     expect(await run('upload')).toBe(1);
     expect(fake.fill).toHaveBeenCalledExactlyOnceWith({ trmnl: ['a@example.com'], other: ['b@example.com'] });
+    expect(fake.end.mock.invocationCallOrder.at(-1)).toBeLessThan(fake.fill.mock.invocationCallOrder[0]);
     expect(output).toContain('other: added=0 removed=0 kept=0 failed=1');
 });
 
