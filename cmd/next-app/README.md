@@ -640,6 +640,16 @@ the form. After reinstalling, open Configure on the current plugin. An old
 tab still points to the previous installation. For rejected saves, see the
 [TRMNL save diagnostics](../../docs/operations/observability.md).
 
+Paired displays replace all layouts with a Tesla account QR when reconnection
+is needed after shared Home failover, or when the latest energy interval is
+at least an hour old. The latter is a delay, not proof of revoked access.
+The time shown is the last energy reading in the home’s time zone. A live
+battery sample cannot advance it. With no reading yet, the display shows a
+waiting message. Eligible background refreshes continue and the next fresh
+poll restores the dashboard. See `trmnl.markup.readings-paused` in Axiom by
+`data.reason` (reconnect, delayed or waiting). Setup and email confirmation
+take precedence. Site previews remain available for layout editing.
+
 The TRMNL energy chart shows today's solar forecast as a dotted line when a
 usable forecast is cached. Forecast refreshes run after the markup response.
 TRMNL mashups follow the active screen's energy and battery chart selections.

@@ -92,6 +92,7 @@ import { GET } from './route';
 describe('/api/trmnl/markup', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.refreshLive.mockResolvedValue(undefined);
         mocks.verifySiteAccess.mockResolvedValue(true);
         mocks.getSite.mockResolvedValue({
             id: 'site-1',
@@ -210,9 +211,10 @@ describe('/api/trmnl/markup', () => {
 
             let request = new Request('http://localhost/api/trmnl/markup?site_id=site-1');
             if (mode === 'device poll') {
+                mocks.getLatestEnergyData.mockResolvedValue({ timestamp: now });
                 mocks.findByUuidWithSite.mockResolvedValueOnce({
                     installation: { uuid: 'device-uuid', access_token: 'device-token', json: null },
-                    site: { id: 'site-1', timezone: 'America/Chicago', tariffs: [] },
+                    site: { id: 'site-1', timezone: 'America/Chicago', tariffs: [], refresh_token: 'r' },
                 });
                 request = new Request('http://localhost/api/trmnl/markup?uuid=device-uuid', {
                     headers: { Authorization: 'Bearer device-token' },
@@ -322,7 +324,7 @@ describe('/api/trmnl/markup', () => {
         vi.useRealTimers();
     });
 
-    function devicePoll(json: unknown) {
+    function devicePoll(json: unknown, overrides: Record<string, unknown> = {}) {
         mocks.findByUuidWithSite.mockResolvedValue({
             installation: {
                 id: 'inst-1',
@@ -336,6 +338,8 @@ describe('/api/trmnl/markup', () => {
                 timezone: 'America/Chicago',
                 tariffs: [],
                 billing_start_day: 1,
+                refresh_token: 'r',
+                ...overrides,
             },
         });
 
@@ -344,11 +348,91 @@ describe('/api/trmnl/markup', () => {
         }));
     }
 
+    describe('device reading age', () => {
+        const now = Date.parse('2026-12-29T15:00:00Z');
+        beforeEach(() => {
+            vi.useFakeTimers({ toFake: ['Date'] });
+            vi.setSystemTime(now);
+            vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
+            vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
+            mocks.repairConnection.mockResolvedValue(null);
+        });
+        afterEach(() => {
+            vi.useRealTimers();
+            vi.unstubAllEnvs();
+        });
+
+        it('replaces every layout at one hour, keeps refreshing and restores the dashboard automatically', async () => {
+            mocks.getLatestEnergyData.mockResolvedValue({ timestamp: new Date(now - 3600000) });
+            const response = await devicePoll(null);
+            expect(response.headers.get('X-Data-Age-Minutes')).toBe('60.0');
+            expect(response.headers.get('X-Tesla-Connection')).toBe('connected');
+            const body = await response.json();
+            for (const key of ['markup', 'markup_half_vertical', 'markup_half_horizontal', 'markup_quadrant']) {
+                expect(body[key]).toContain('Readings delayed');
+                expect(body[key]).toContain('Dec 29, 2026, 8:00 AM');
+                expect(body[key]).toContain('data:image/png');
+                expect(body[key]).not.toContain('Oakridge @');
+            }
+            const link = new URL(mocks.toDataURL.mock.calls[0][0]);
+            expect(link.searchParams.get('to')).toBe('/account');
+            expect(link.href).not.toContain('device-uuid');
+            await mocks.after.mock.calls[0][0]();
+            expect(mocks.refreshToday).toHaveBeenCalled();
+            mocks.getLatestEnergyData.mockResolvedValue({ timestamp: new Date(now - 3599999) });
+            expect((await (await devicePoll(null)).json()).markup).toContain('Oakridge @');
+        });
+
+        it.each([{ auth_status: 'revoked' }, { refresh_token: null }])('shows a reconnect QR even before the last reading ages out for %o', async state => {
+            mocks.getLatestEnergyData.mockResolvedValue({ timestamp: new Date(now - 60000) });
+            const response = await devicePoll(null, state);
+            expect((await response.json()).markup).toContain('Scan to reconnect Tesla');
+            expect(mocks.repairConnection).toHaveBeenCalledWith('site-1');
+            expect(mocks.after).not.toHaveBeenCalled();
+        });
+
+        it('keeps the dashboard after successful shared Home failover', async () => {
+            mocks.getLatestEnergyData.mockResolvedValue({ timestamp: new Date(now) });
+            mocks.repairConnection.mockResolvedValue('member-2');
+            mocks.getSite.mockResolvedValue({ id: 'site-1', name: 'Shared', refresh_token: 'other', tariffs: [], timezone: 'UTC' });
+            expect((await (await devicePoll(null, { refresh_token: null })).json()).markup).toContain('Shared @');
+            expect(mocks.toDataURL).not.toHaveBeenCalled();
+        });
+
+        it('uses newer energy rows from a concurrent import and ignores future timestamps', async () => {
+            mocks.getLatestEnergyData.mockResolvedValue({ timestamp: new Date(now + 60000) });
+            mocks.getRawEnergyData.mockResolvedValue([{
+                timestamp: new Date(now - 300000), load_power: 100, grid_power: 100, solar_power: 0, battery_power: 0,
+            }]);
+            const response = await devicePoll(null);
+            expect(response.headers.get('X-Data-Age-Minutes')).toBe('5.0');
+            expect((await response.json()).markup).toContain('Oakridge @');
+        });
+
+        it('does not let a recent live battery sample hide old energy readings', async () => {
+            vi.stubEnv('ACCOUNTS_SIGN_IN', 'off');
+            mocks.getLatestEnergyData.mockResolvedValue({ timestamp: new Date('2026-10-15T04:30:00Z') });
+            const response = await devicePoll(null, {
+                last_live_refresh_at: now, live_status_cache: { timestamp: new Date(now).toISOString(), percentage_charged: 86 },
+            });
+            expect((await response.json()).markup).toContain('Oct 14, 2026, 11:30 PM');
+            expect(new URL(mocks.toDataURL.mock.calls[0][0]).searchParams.get('to')).toBe('/login');
+        });
+
+        it('does not invent a timestamp or demand reconnection during initial sync', async () => {
+            const response = await devicePoll(null);
+            expect((await response.json()).markup).toContain('Waiting for readings');
+            expect(response.headers.get('X-Data-Age-Minutes')).toBe('none');
+            expect(mocks.after).toHaveBeenCalled();
+        });
+    });
+
     // Session revocation (sign-out-everywhere) must not affect TRMNL device
     // polling: devices authenticate with installation bearer tokens, never
     // site_auth. This test forces the human authz check to fail and still
     // expects the device path to render.
     it('renders device (uuid) polls authenticated by installation bearer token without consulting session auth', async () => {
+        mocks.getLatestEnergyData.mockResolvedValue({ timestamp: new Date() });
         mocks.verifySiteAccess.mockResolvedValue(false); // revoked human session
         const response = await devicePoll(null);
         expect(response.status).toBe(200);
@@ -402,9 +486,10 @@ describe('/api/trmnl/markup', () => {
 
     describe('email pause for unverified installers', () => {
         const device = (installerEmailVerified: boolean | null | undefined) => {
+            mocks.getLatestEnergyData.mockResolvedValue({ timestamp: new Date() });
             mocks.findByUuidWithSite.mockResolvedValue({
                 installation: { id: 7, uuid: 'device-uuid-1', access_token: 'device-token', json: null },
-                site: { id: 'site-1', name: 'Oakridge', timezone: 'America/Chicago', tariffs: [], billing_start_day: 1 },
+                site: { id: 'site-1', name: 'Oakridge', timezone: 'America/Chicago', tariffs: [], billing_start_day: 1, refresh_token: 'r' },
                 installerEmailVerified,
             });
             return GET(new Request('http://localhost/api/trmnl/markup?uuid=device-uuid-1', {
