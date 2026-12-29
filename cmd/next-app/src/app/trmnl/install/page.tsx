@@ -11,6 +11,7 @@ import { Select, Label } from '@/components/ui/Form';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { TRMNL_ADD_PLUGIN_URL } from '@/lib/trmnl-plugin-url';
 
 function trustedCallback(value: string): boolean {
     // Require an absolute HTTPS URL. A browser can resolve "https:host" relative to this page.
@@ -214,7 +215,7 @@ function ConfirmInstallation({ code, installationCallbackUrl, installationUuid }
 
                     <a
                         tabIndex={0}
-                        href="https://trmnl.com/plugin_settings/new?keyname=powerwall_energy_usage"
+                        href={TRMNL_ADD_PLUGIN_URL}
                         target="_blank"
                         rel="noreferrer"
                         className="flex-1"

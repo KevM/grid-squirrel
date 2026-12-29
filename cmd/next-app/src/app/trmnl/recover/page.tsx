@@ -5,6 +5,7 @@ import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { getAuthorizedSites, getCurrentUser } from '@/lib/auth-checks';
 import { siteSettingsHref } from '@/lib/site-settings';
+import { TRMNL_ADD_PLUGIN_URL } from '@/lib/trmnl-plugin-url';
 
 export default async function RecoverDisplay() {
     if (!await getCurrentUser()) redirect('/continue?to=%2Ftrmnl%2Frecover');
@@ -34,7 +35,7 @@ export default async function RecoverDisplay() {
                                 <li>Install the plugin again, choose the home to show and select Connect.</li>
                                 <li>Allow up to 15 minutes for the display to refresh.</li>
                             </ol>
-                            <a className="inline-block" tabIndex={0} rel="noreferrer" href="https://trmnl.com/plugin_settings/new?keyname=powerwall_energy_usage">
+                            <a className="inline-block" tabIndex={0} rel="noreferrer" href={TRMNL_ADD_PLUGIN_URL}>
                                 <Button renderAs="span">Install Grid Squirrel in TRMNL</Button>
                             </a>
                             <p>Missing your home or getting old readings?</p>

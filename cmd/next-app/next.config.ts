@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { NextConfig } from "next";
+import { TRMNL_ADD_PLUGIN_URL } from "./src/lib/trmnl-plugin-url";
 
 // The dev server's address as the browser sees it, when something else fronts it.
 // See DEV_PUBLIC_ORIGIN in the README.
@@ -78,8 +79,10 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
-      // The TRMNL page moved from /help/trmnl; the plugin listing on trmnl.com still links there.
+      // The TRMNL page moved from /help/trmnl; kept for old links and bookmarks.
       { source: '/help/trmnl', destination: '/trmnl', permanent: true },
+      // The iOS app's "Add Trmnl" link. Temporary, so a plugin rename on trmnl.com needs no app update.
+      { source: '/trmnl/add', destination: TRMNL_ADD_PLUGIN_URL, permanent: false },
       // The profile page became /account at the accounts launch.
       { source: '/profile', destination: '/account', permanent: true },
     ];

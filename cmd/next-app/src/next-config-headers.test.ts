@@ -62,3 +62,14 @@ describe('next.config security headers', () => {
         expect(rules.findIndex(rule => rule.source === source)).toBeGreaterThan(rules.findIndex(rule => rule.source === '/:path*'));
     });
 });
+
+describe('next.config redirects', () => {
+    it('sends /trmnl/add to the plugin on trmnl.com, temporarily so the target can change', async () => {
+        const rules = (await nextConfig.redirects?.()) ?? [];
+        expect(rules.find(rule => rule.source === '/trmnl/add')).toEqual({
+            source: '/trmnl/add',
+            destination: 'https://trmnl.com/plugin_settings/new?keyname=grid_squirrel_for_powerwall',
+            permanent: false,
+        });
+    });
+});
