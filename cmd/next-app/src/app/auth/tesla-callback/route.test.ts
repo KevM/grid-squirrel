@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ContinuePage from '@/app/continue/page';
+import { continueUrl } from '@/app/continue/continue-logic';
+import { GET as login } from '@/app/login/route';
 import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
     cookies: vi.fn(),
+    getCurrentUser: vi.fn(),
     redirect: vi.fn((path: string) => { throw Object.assign(new Error('Redirect'), { digest: `NEXT_REDIRECT;replace;${path};307;` }); }),
     handleTeslaCallback: vi.fn(),
     signSiteToken: vi.fn(() => 'signed-site-token'),
@@ -22,7 +27,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('next/headers', () => ({
-    cookies: mocks.cookies
+    cookies: mocks.cookies,
+    headers: async () => new Headers(),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -58,7 +64,7 @@ vi.mock('@/lib/web-session', async (importOriginal) => {
 
 vi.mock('@/lib/auth-checks', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/lib/auth-checks')>();
-    return { ...actual, getCurrentSession: mocks.getCurrentSession, getContinuingSession: mocks.getContinuingSession };
+    return { ...actual, getCurrentUser: mocks.getCurrentUser, getCurrentSession: mocks.getCurrentSession, getContinuingSession: mocks.getContinuingSession };
 });
 vi.mock('@/lib/accounts/account-fold', () => ({
     getConnectAccountSummary: mocks.getConnectAccountSummary,
@@ -422,6 +428,42 @@ describe('GET /auth/tesla-callback', () => {
         expect(response.headers.get('location')).toContain('error=no_sites');
         expect(mocks.createMobileLoginHandoff).not.toHaveBeenCalled();
         expect(mocks.cookieDelete).toHaveBeenCalledWith('auth_mobile_attempt');
+    });
+
+    it.each([false, true])('authorizes once from the accounts-off TRMNL reconnect QR (signed in: %s)', async signedIn => {
+        process.env.ACCOUNTS_SIGN_IN = 'off';
+        const origin = 'http://localhost:5173';
+        process.env.NEXT_PUBLIC_APP_URL = origin;
+        mocks.getCurrentUser.mockResolvedValueOnce(signedIn ? { id: 'user-123' } : null);
+        mocks.cookies.mockResolvedValue({ get: mocks.getCookie, getAll: () => [], set: mocks.cookieSet, delete: mocks.cookieDelete });
+        mocks.getCookie.mockImplementation((name: string) => {
+            const write = mocks.cookieSet.mock.calls.find(([key]) => key === name);
+            return write ? { value: write[1] } : undefined;
+        });
+        mocks.handleTeslaCallback.mockResolvedValueOnce({
+            status: 'success', siteIds: ['site-1'], roles: [], userId: 'user-123',
+        });
+
+        const qr = new URL(continueUrl(origin, '/login'));
+        const gate = ContinuePage({ searchParams: Promise.resolve({ to: qr.searchParams.get('to')! }) });
+        let href: string;
+        if (signedIn) {
+            await expect(gate).rejects.toThrow('Redirect');
+            href = mocks.redirect.mock.calls[0][0];
+        } else {
+            href = renderToStaticMarkup(await gate).match(/href="(\/login[^"]*)"/)?.[1] ?? '';
+        }
+        const entry = new URL(href, origin);
+        expect(entry.pathname).toBe('/login');
+        await expect(login(new NextRequest(entry))).rejects.toThrow('Redirect');
+        const authorize = new URL(mocks.redirect.mock.calls.at(-1)![0]);
+        const callback = new URL(authorize.searchParams.get('redirect_uri')!);
+        callback.searchParams.set('state', authorize.searchParams.get('state')!);
+        callback.searchParams.set('code', 'test-code');
+        await expect(GET(new NextRequest(callback))).rejects.toThrow('Redirect');
+        expect(mocks.redirect.mock.calls.at(-1)).toEqual(['/']);
+        expect(mocks.redirect.mock.calls.filter(([url]) => url.startsWith('https://'))).toHaveLength(1);
+        expect(mocks.handleTeslaCallback).toHaveBeenCalledTimes(1);
     });
 
     it('redirects to saved callback only when it is safe relative path', async () => {

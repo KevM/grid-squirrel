@@ -47,7 +47,11 @@ export default async function ContinuePage({
   const ios = isIOSUserAgent(ua);
   // With accounts on, sign-in is by email (Tesla is a connection, offered from there).
   const emailSignIn = accountsSignInEnabled();
-  const signInHref = `${emailSignIn ? '/sign-in' : '/login'}?callback=${encodeURIComponent(target)}`;
+  // In Tesla-only mode, signing in already fulfills a reconnect QR.
+  // Sending the callback back to /login would start a second OAuth attempt.
+  const signInHref = !emailSignIn && target === '/login'
+    ? '/login'
+    : `${emailSignIn ? '/sign-in' : '/login'}?callback=${encodeURIComponent(target)}`;
 
   return (
     <PageShell maxWidth="xl" fullHeight={false}>
