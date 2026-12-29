@@ -10,7 +10,7 @@ describe('/privacy', () => {
         expect(summary).toContain('The short version');
         expect(summary).toContain('We don’t sell your personal data');
         expect(summary).toMatch(/You can <a[^>]*href="\/account-delete"[^>]*>delete your account<\/a> at any time/);
-        expect(summary).toContain('Effective December 25, 2026');
+        expect(summary).toContain('Effective December 29, 2026');
         expect(html).not.toContain('under review');
     });
 
@@ -136,7 +136,7 @@ describe('/privacy', () => {
         expect(html).toContain('doesn’t remove Grid Squirrel from your Tesla account');
     });
 
-    it('tells people Tesla lists the app under its earlier name', () => {
+    it('tells people older Tesla connections may use the earlier name', () => {
         const html = renderToStaticMarkup(<PrivacyPage />);
         expect(html).toContain(TRANSITION_COPY.teslaAppListing);
     });

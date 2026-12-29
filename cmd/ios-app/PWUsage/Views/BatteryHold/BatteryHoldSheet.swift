@@ -315,7 +315,7 @@ struct BatteryHoldSheet: View {
 
     private func refresh() { Task { await refreshData(verify: verifyHomeRefresh) } }
 
-    func refreshData(verify: (@MainActor @Sendable () async -> Bool)?) async {
+    func refreshData(verify: HomeRefreshCheck?) async {
         if let verify, !(await verify()) { return }
         guard coordinator.selectedSiteID == site.id else { return }
         await coordinator.refreshAll(trigger: .userGesture)

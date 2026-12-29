@@ -3,8 +3,7 @@ struct SignInPresentation: Equatable {
     let title: String
     let subtitle: String
     let buttonTitle: String
-    /// Tesla's consent screen still names the app by its earlier name, so the note says so,
-    /// and says where the password goes.
+    /// Says what Tesla's consent screen will call the app, and where the password goes.
     let consentNote: String
 
     private static let note = "\(Brand.Transition.signInNote) Your password stays with Tesla."

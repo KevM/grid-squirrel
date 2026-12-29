@@ -1,7 +1,32 @@
 import SwiftUI
 
+/// Rechecks access to the home on screen before a refresh. Comparable, so app updates do not
+/// repeatedly invalidate the screens that read it. A replaced model, dashboard or home is a new check.
+struct HomeRefreshCheck: Equatable {
+    private weak var model: PWUsageAppModel?
+    private weak var coordinator: DashboardCoordinator?
+    private let siteID: String
+
+    init(model: PWUsageAppModel, coordinator: DashboardCoordinator, siteID: String) {
+        self.model = model
+        self.coordinator = coordinator
+        self.siteID = siteID
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.model === rhs.model && lhs.coordinator === rhs.coordinator && lhs.siteID == rhs.siteID
+    }
+
+    @MainActor
+    func callAsFunction() async -> Bool {
+        guard let model, let coordinator, model.coordinator === coordinator,
+              model.selectedSiteID == siteID else { return false }
+        return await model.verifyRefreshAccess()
+    }
+}
+
 extension EnvironmentValues {
-    @Entry var verifyHomeRefresh: (@MainActor @Sendable () async -> Bool)?
+    @Entry var verifyHomeRefresh: HomeRefreshCheck?
 }
 
 private struct HomeRefreshModifier: ViewModifier {

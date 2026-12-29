@@ -132,6 +132,22 @@ extension PWUsageAppModelTests {
         #expect(api.cookieClearCount == 0)
     }
 
+    @Test("A refresh check belongs to one home and refuses once another is selected")
+    func refreshCheckFollowsHome() async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("a"), Self.site("b")])
+        let model = try makeModel(api: api)
+        await model.bootstrap()
+        let dashboard = try #require(model.coordinator)
+        let check = HomeRefreshCheck(model: model, coordinator: dashboard, siteID: "a")
+        #expect(check == HomeRefreshCheck(model: model, coordinator: dashboard, siteID: "a"))
+        #expect(check != HomeRefreshCheck(model: model, coordinator: dashboard, siteID: "b"))
+        #expect(await check())
+        model.selectSite(Self.site("b"))
+        let checks = api.siteFetchCount
+        #expect(await !check())
+        #expect(api.siteFetchCount == checks)
+    }
+
     @Test("Battery Saver retry rechecks membership after a transient outage", arguments: [true, false])
     func retryBatterySaver(removed: Bool) async throws {
         let api = ApplicationAPISpy(sites: [Self.site("home")])
@@ -146,7 +162,7 @@ extension PWUsageAppModelTests {
         if removed { api.sites = [] }
         let checks = api.siteFetchCount
         let sheet = BatteryHoldSheet(coordinator: dashboard, site: Self.site("home"))
-        await sheet.refreshData(verify: { await model.verifyRefreshAccess() })
+        await sheet.refreshData(verify: HomeRefreshCheck(model: model, coordinator: dashboard, siteID: "home"))
         #expect(api.siteFetchCount > checks)
         #expect(dashboard.batteryHold.isCurrent == !removed)
         #expect(model.screenState == (removed ? .noSites : .signedIn))

@@ -29,7 +29,7 @@ describe('/account-delete/done', () => {
         expect(html).not.toContain('next time it opens');
     });
 
-    it('tells people Tesla lists the app under its earlier name', async () => {
+    it('tells people older Tesla connections may use the earlier name', async () => {
         const html = await render();
         expect(html).toContain('This page can’t verify deletion');
         expect(html).toContain('Archive cleanup is separate');

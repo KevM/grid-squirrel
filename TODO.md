@@ -27,7 +27,7 @@ As of 2026-12-20, [Tesla credentials](Authentication.md#two-tesla-apps) are sepa
 
 - [x] Register the Dev app in North America and Europe. Verify beta sign-in, site discovery and the eight-hour token expiry after reconnect (#665).
 - [x] Partner registration for `tesla:gridsquirrel` on `gridsquirrel.app`, `na` and `eu`: done 2026-12-15 (register 200; the lookup still answers 403). To serve the key, `gridsquirrel.app` is a proxied CNAME to Vercel and the Cloudflare redirect rule skips `/.well-known/appspecific/` and `/.well-known/acme-challenge/`; every other path still 302s to `pwusage.fm.rodeo`.
-- [ ] **At the domain launch**, set production `TESLA_CONSENT_APP=tesla:gridsquirrel` as planned in the [auth migration](docs/superpowers/specs/2026-12-14-accounts-email-passkeys-design.md#tesla-two-apps-lazy-migration). New Tesla connections and reconnects then use Grid Squirrel. Existing connections keep refreshing through PWUsage until users reconnect.
+- [x] **At the domain launch**, set production `TESLA_CONSENT_APP=tesla:gridsquirrel` (confirmed 2026-12-29 from the old host’s `/login` forwarding and new `tesla:gridsquirrel` connections) as planned in the [auth migration](docs/superpowers/specs/2026-12-14-accounts-email-passkeys-design.md#tesla-two-apps-lazy-migration). New Tesla connections and reconnects then use Grid Squirrel. Existing connections keep refreshing through PWUsage until users reconnect.
 - [ ] **After launch**, count remaining `connection_client = 'tesla:pwusage'` connections and notify anyone who still needs to reconnect before retiring PWUsage. Then remove its credentials and public key.
 
 ## Domain move (piece 4b, 2026-12-15)

@@ -88,11 +88,8 @@ struct PWUsageRootView: View {
                     connectingScreen
                 } else {
                     AppTabView(model: model, coordinator: coordinator, site: site)
-                        .environment(\.verifyHomeRefresh, { [weak model, weak coordinator] in
-                            guard let model, let coordinator, model.coordinator === coordinator,
-                                  model.selectedSiteID == site.id else { return false }
-                            return await model.verifyRefreshAccess()
-                        })
+                        .environment(\.verifyHomeRefresh,
+                                     HomeRefreshCheck(model: model, coordinator: coordinator, siteID: site.id))
                         .alert("Home access changed", isPresented: Binding(
                             get: { model.removedHomesMessage != nil },
                             set: { if !$0 { model.removedHomesMessage = nil } }
