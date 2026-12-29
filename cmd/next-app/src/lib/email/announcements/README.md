@@ -1,6 +1,6 @@
 # Announcement emails
 
-To write an email for many people, add a Markdown file to [`emails/`](../../../../emails/README.md). [The Markdown builder](markdown-email.ts) turns it into a broadcast. The typed notices below are for messages with personal details, such as a Home name, which are always treated as plain text. Both use [the same layout](email-layout.ts).
+To write an email for many people, add a Markdown file to [`emails/`](../../../../emails/README.md). [The Markdown builder](markdown-email.ts) turns it into the content for a Resend broadcast. Nothing here sends one yet. The typed notices below are for messages with personal details, such as a Home name, which are always treated as plain text. Both use [the same layout](email-layout.ts).
 
 Start with [the five sample messages](examples.ts) and [the shared renderer](notice-email.ts).
 The examples contain fictional details and example.org links. Keep them reusable and free of real addresses, invitation tokens and customer data.
@@ -31,7 +31,7 @@ Only send to the recipient explicitly requested for this test. With the sending-
 npx tsx scripts/send-test-notice.ts home_invitation tester@example.com
 ```
 
-To test a Markdown email, use its file name without `.md`, such as `legacy-other`. Its links open the live site, except the unsubscribe link, which is a sample.
+To test a Markdown email, use its file name without `.md`, such as `legacy-other`. Its links open the live site, except the unsubscribe link, which is a sample. Tests come from the usual Grid Squirrel sender, not the file's `sender` name.
 
 Each invocation sends one example to one address. Repeat for each requested type. The [test builder](test-notice.ts) adds `[TEST]`, marks both parts as a test and embeds the JPEG so the image works before deployment. The command refuses production and uses the app's allowlist. A suppressed send never reached Resend.
 

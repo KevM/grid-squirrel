@@ -1,6 +1,6 @@
 # Emails
 
-Each Markdown file here is one email to send as a Resend broadcast. Edit it like any document, then preview it from `cmd/next-app`:
+Each Markdown file here is one email to send as a Resend broadcast. Name it with lowercase letters, numbers and hyphens, such as `new-bill-view.md`. Edit it like any document, then preview it from `cmd/next-app`:
 
 ```sh
 npx tsx scripts/preview-notices.ts
@@ -19,16 +19,16 @@ npx tsx scripts/preview-notices.ts
 
 ## Body
 
-- Start with one `# Title`. Use `##` for subheadings.
-- Paragraphs, **bold**, *italics*, single-level lists and links work.
-- For a button, put a link titled `button` on its own line: `[View my bill](/history "button")`.
+- Start with one plain-text `# Title`. Use `##` for subheadings.
+- Paragraphs, **bold**, *italics*, single-level lists and links work. Keep list items together, without blank lines between them.
+- Titles and buttons are plain text. For a button, put a link titled `button` on its own line: `[View my bill](/history "button")`.
 - Links use an app path such as `/history`, a full `https://` address or `mailto:`.
 - The support address and unsubscribe link are added for you.
 
-Anything else, including HTML, images, tables, placeholders and `TODO`, stops the build with an error.
+Anything else, including HTML, images, tables, placeholders, `TODO` and codes such as `&amp;`, stops the build with an error.
 
 This repository is public. Never put a person's name, address or other private details in these files. Follow the [voice guide](../../../docs/voice-and-terms.md).
 
 ## The reconnect emails
 
-`legacy-trmnl.md` and `legacy-other.md` are one-time notices for accounts retired on December 29, 2026. The first is for those with a paired TRMNL display at the time, the second for the rest. Before sending, deploy the banner, complete the privacy review and test the full return path, including what Tesla's consent screen calls the app. Uploading recipients and sending each need the owner's approval.
+`legacy-trmnl.md` and `legacy-other.md` are one-time notices for accounts retired on December 29, 2026. The first is for those with a paired TRMNL display at the time, the second for the rest. Before sending, deploy the banner, complete the privacy review and test the full return path, including what Tesla's consent screen calls the app. Quote the sender name in the From header, because an email address treats text in parentheses as a comment. Uploading recipients and sending each need the owner's approval.

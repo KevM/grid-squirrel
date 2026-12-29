@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OutgoingEmail } from '../send-email';
+import { readEmail } from './email-files';
 import { examples, origin } from './examples';
 import { buildMarkdownEmail } from './markdown-email';
 import { buildNoticeEmail } from './notice-email';
@@ -13,9 +14,7 @@ const sampleUnsubscribe = `${origin}/unsubscribe/sample`;
 function build(name: string) {
     const example = examples.find(item => item.kind === name);
     if (example) return { appUrl: origin, note: 'Test email with simulated details. No action is needed.', ...buildNoticeEmail(origin, example) };
-    if (!/^[a-z0-9-]+$/.test(name)) throw new Error('Expected a notice type or the name of a file in emails/');
-    const source = readFileSync(join(process.cwd(), 'emails', `${name}.md`), 'utf8');
-    return { appUrl: liveOrigin, note: 'Test email. Links open the live site.', ...buildMarkdownEmail(liveOrigin, source, sampleUnsubscribe) };
+    return { appUrl: liveOrigin, note: 'Test email. Links open the live site.', ...buildMarkdownEmail(liveOrigin, readEmail(name), sampleUnsubscribe) };
 }
 
 export function buildTestNotice(name: string, to: string): OutgoingEmail {

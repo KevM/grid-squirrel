@@ -1,6 +1,8 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { findLegacyBrandStrings } from '../../legacy-brand-scan';
+import { checkEmailNames, emailNames, readEmail } from './email-files';
 import { buildMarkdownEmail } from './markdown-email';
 
 const origin = 'https://example.org';
@@ -54,12 +56,61 @@ describe('markdown email', () => {
         ['a nested list', '- a\n  - b'], ['a loose list', '- a\n\n- b'], ['an http link', '[x](http://example.org)'], ['a script link', '[x](javascript:alert(1))'],
         ['a protocol-relative link', '[x](//elsewhere.test)'], ['link credentials', '[x](https://u@example.org)'],
         ['a placeholder', 'Hi {{name}}'], ['an unfinished note', 'TODO finish this'],
+        ['an escaped placeholder', '\\{\\{\\{NAME\\}\\}\\}'], ['a split note', '**TO**DO'], ['a lowercase note', 'tbd'],
+        ['a tab that hides another host', '[x](</\t/user:pass@elsewhere.test>)'], ['a backslash host', '[x](</\\elsewhere.test>)'],
+        ['a link in a link', '[See <https://docs.example.org>](/history)'], ['a deeper link in a link', '[See **<https://docs.example.org>**](/history)'],
+        ['a link in a button', '[See <https://docs.example.org>](/history "button")'],
+        ['a named entity', 'A &amp; B'], ['a numeric entity', 'A &#38; B'], ['an entity in a link', '[x](/history?a=1&amp;b=2)'],
+        ['two mail addresses', '[x](mailto:a,b@example.org)'], ['encoded line breaks in mail', '[x](mailto:a%0d%0a@example.org)'], ['a mail fragment', '[x](mailto:a@example.org#x)'],
+        ['bold in a button', '[**Go** now](/a "button")'], ['a line break in a button', '[Go  \nnow](/a "button")'], ['a line break in a list', '- a  \n  b'],
+        ['a third-level heading', '### Hi'], ['strikethrough', '~~x~~'], ['a rule', 'a\n\n---\n\nb'], ['a link definition', '[x][1]\n\n[1]: https://example.org'],
+        ['a bare http address', 'See www.example.org'],
+        ['an empty link', '[](/history)'], ['an empty button', '[](/history "button")'], ['an empty link title', '[x](/history "")'],
+        ['an empty subheading', '##\n\nHi'], ['an empty list item', '- a\n-\n- b'],
     ])('rejects %s', (_name, body) => {
         expect(() => build(body)).toThrow();
     });
 
+    it('keeps valid variations: encoded slashes, uppercase mailto, a list from 0 and spaces after a button', () => {
+        expect(build('[x](/a%2F%2Fb)').html).toContain('href="https://example.org/a%2F%2Fb"');
+        expect(build('[us](MAILTO:help@example.org)').text).toContain('us (help@example.org)');
+        const list = build('0. First\n1. Second');
+        expect(list.html).toContain('<ol start="0"');
+        expect(list.text).toContain('0. First\n1. Second');
+        expect(build('[Go](/a "button")  ').text).toContain('Go: https://example.org/a');
+    });
+
+    it.each(['#', '# [Go](/here)', '# **Bold**'])('rejects the title %s, which is shown as plain text', title => {
+        expect(() => buildMarkdownEmail(origin, email('Hi.').replace('# Your bill & more', title))).toThrow(/title/);
+    });
+
+    it('keeps plain text matching the HTML for wrapped lines, bare addresses and mail buttons', () => {
+        const wrapped = build('One\ntwo.\n\n- Three\n  four\n\nFive  \nsix.').text;
+        expect(wrapped).toContain('One two.\n\n- Three four\n\nFive\nsix.');
+        expect(build('Visit https://example.org today.').text).toContain('Visit https://example.org today.');
+        expect(build('Write to help@example.org.').text).toContain('Write to help@example.org.');
+        expect(build('[Email us](mailto:help@example.org "button")').text).toContain('Email us: help@example.org');
+        expect(build('A \\*star\\*').text).toContain('A *star*');
+    });
+
+    it('sets the styles Outlook would otherwise replace', () => {
+        const { html } = build('## Steps\n\n1. One');
+        expect(html).toMatch(/<h2 style="[^"]*font-weight:bold;color:#030b2a"/);
+        expect(html).toMatch(/<ol style="margin:6px 0 0 24px;padding:0"/);
+    });
+
+    it('accepts Windows line endings', () => {
+        expect(buildMarkdownEmail(origin, email('Hi.').replace(/\n/g, '\r\n')).subject).toBe('News: a new bill view');
+    });
+
+    it('has exactly one placeholder in each part', () => {
+        const { html, text } = build('Hi.');
+        for (const part of [html, text]) expect(part.match(/\{\{/g)).toHaveLength(1);
+    });
+
     it.each([
         ['an unknown field', 'subjct: x\n'], ['a repeated field', 'label: x\n'], ['an unsafe sender', 'sender: Me <a@example.org>\n'],
+        ['a sender with a separator', 'sender: Me, You\n'], ['a sender with a control character', 'sender: Me\u0007\n'], ['an empty field', 'sender:\n'],
     ])('rejects %s', (_name, header) => {
         expect(() => build('Hi.', header)).toThrow();
     });
@@ -76,21 +127,31 @@ describe('markdown email', () => {
 });
 
 describe('emails folder', () => {
-    const folder = join(process.cwd(), 'emails');
-    const read = (name: string) => readFileSync(join(folder, `${name}.md`), 'utf8');
-    it.each(readdirSync(folder).filter(f => f.endsWith('.md') && f !== 'README.md'))('%s builds', file => {
-        const { banner } = buildMarkdownEmail('https://gridsquirrel.app', readFileSync(join(folder, file), 'utf8'));
+    const legacy = ['legacy-trmnl', 'legacy-other'];
+    it.each(emailNames())('%s builds', name => {
+        const { banner } = buildMarkdownEmail('https://gridsquirrel.app', readEmail(name));
         expect(readFileSync(join(process.cwd(), 'public/brand', banner)).length).toBeGreaterThan(0);
     });
 
     it.each([['legacy-trmnl', '/sign-in?callback=%2Ftrmnl%2Frecover'], ['legacy-other', '/sign-in?callback=%2F']])('%s leads with the old name and the return path', (name, path) => {
-        const { subject, text, html } = buildMarkdownEmail('https://gridsquirrel.app', read(name));
+        const { subject, text, html } = buildMarkdownEmail('https://gridsquirrel.app', readEmail(name));
         expect(subject).toMatch(/^PWUsage: /);
         expect(text.startsWith('PWUsage is now Grid Squirrel\n\n')).toBe(true);
         expect(html).toContain(`href="https://gridsquirrel.app${path}"`);
     });
 
     it('mentions TRMNL only to people who had a display', () => {
-        expect(read('legacy-other')).not.toMatch(/TRMNL|display/i);
+        expect(readEmail('legacy-other')).not.toMatch(/TRMNL|display/i);
+    });
+
+    it('uses the old name only in the reconnect notices', () => {
+        for (const name of emailNames().filter(n => !legacy.includes(n))) {
+            expect(findLegacyBrandStrings(JSON.stringify(readEmail(name)), `${name}.ts`), name).toEqual([]);
+        }
+    });
+
+    it('rejects file names the test command could not send or would confuse with a sample', () => {
+        expect(checkEmailNames(['new-update'])).toEqual(['new-update']);
+        for (const name of ['maintenance', 'new_update', 'New', '../README']) expect(() => checkEmailNames([name])).toThrow(/name/);
     });
 });

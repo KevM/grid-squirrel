@@ -30,7 +30,9 @@ export function buildNoticeEmail(appUrl: string, notice: Notice) {
         throw new Error('Expected an action on the app origin');
     }
     return renderEmail(appUrl, {
-        subject, preview, heading, footer, unsubscribeUrl,
+        subject, preview, heading, footer,
+        // Sent directly, so it needs a real link and not the broadcast placeholder.
+        unsubscribeUrl: unsubscribeUrl && httpsUrl(unsubscribeUrl).href,
         banner: `frankie-${kind === 'site_announcement' ? 'announcement' : 'mail'}.jpg`,
         label: {
             text: `${BRAND_NAME} · ${labels[kind]}`,

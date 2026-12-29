@@ -43,6 +43,8 @@ describe('notice email', () => {
     it('rejects unsafe origins, unsubscribe links and multiline subjects', () => {
         expect(() => buildNoticeEmail('http://example.org', invitation)).toThrow();
         expect(() => buildNoticeEmail(origin, { ...invitation, unsubscribeUrl: 'data:text/html,test' })).toThrow();
+        // Only a broadcast fills this in, and a typed notice is sent directly.
+        expect(() => buildNoticeEmail(origin, { ...invitation, unsubscribeUrl: '{{{RESEND_UNSUBSCRIBE_URL}}}' })).toThrow();
         expect(() => buildNoticeEmail(origin, { ...invitation, subject: 'Hi\nBcc: test' })).toThrow();
     });
 });
