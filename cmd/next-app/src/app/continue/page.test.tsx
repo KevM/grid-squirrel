@@ -62,4 +62,24 @@ describe('ContinuePage', () => {
     expect(html).toContain(TRANSITION_COPY.signInNote);
     expect(html).toContain('aria-describedby="tesla-consent-note"');
   });
+
+  it('shows iPhone visitors the Camera app steps with the current app icon', async () => {
+    getUserMock.mockResolvedValue(null);
+    const html = renderToStaticMarkup(await ContinuePage(props('/trmnl/recover')));
+    for (const caption of ['Swipe up to go home', 'Open the Camera app', 'Point it at the QR code']) {
+      expect(html).toContain(caption);
+    }
+    // Safari drops list semantics from `list-none` lists unless the role is explicit.
+    expect(html).toMatch(/<ol role="list"/);
+    expect(html).toContain('/brand/icon-light.png');
+    expect(html).toContain('/brand/icon-dark.png');
+    expect(html).not.toContain('camera-scan-steps');
+  });
+
+  it('leaves the iPhone steps out on other devices', async () => {
+    headersMock.mockResolvedValue({ get: () => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0' });
+    getUserMock.mockResolvedValue(null);
+    const html = renderToStaticMarkup(await ContinuePage(props('/trmnl/recover')));
+    expect(html).not.toContain('Open the Camera app');
+  });
 });
