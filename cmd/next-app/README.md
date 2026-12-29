@@ -6,6 +6,16 @@ Grid Squirrel helps Powerwall owners track energy use and solar production, esti
 
 For authentication alerts and independent uptime checks see the [observability runbook](../../docs/operations/observability.md#auth-abuse-and-production-health).
 
+## Email templates and Frankie
+
+[Frankie artwork](src/assets/brand/frankie/README.md) includes the announcement and mail originals and links to the public exports.
+
+Run `npx tsx scripts/preview-notices.ts` from this directory. Open the HTML and plain-text examples in the temporary folder it prints. They use local images and sample links and never send mail.
+
+Start with a [sample message](scripts/preview-notices.ts) and pass the configured HTTPS app origin and your copy to [buildNoticeEmail](src/lib/email/notice-email.ts). It returns a subject, HTML and plain text. Use a real app path for the optional button and supply the actual invitation expiry when applicable. Check that the deployed banner is publicly accessible before sending.
+
+For site news, use the subscribed audience and supply a recipient-specific HTTPS unsubscribe URL or the broadcast provider's unsubscribe footer. The renderer does not manage subscriptions, issue invitations or trigger delivery. See the [email runbook](../../docs/operations/email.md).
+
 ## Configuration
 
 Create a `.env` file in the root directory (or use `env_file` in Docker) with the following variables:
