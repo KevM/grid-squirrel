@@ -13,7 +13,9 @@ cleanup() {
 }
 trap cleanup EXIT
 "$hold_pg_bin/initdb" -D "$hold_socket/data" -A trust --no-locale -E UTF8 >"$hold_socket/init.log"
-LC_ALL=C "$hold_pg_bin/pg_ctl" -D "$hold_socket/data" -l "$hold_socket/server.log" -o "-k $hold_socket -p 55440 -h ''" -w start >/dev/null
+# The cluster is deleted on exit, so skip crash durability. Its disk flushes made tests time out on slow runners.
+LC_ALL=C "$hold_pg_bin/pg_ctl" -D "$hold_socket/data" -l "$hold_socket/server.log" \
+  -o "-k $hold_socket -p 55440 -h '' -c fsync=off -c synchronous_commit=off -c full_page_writes=off" -w start >/dev/null
 hold_started=true
 export BATTERY_HOLD_TEST_SOCKET="$hold_socket"
 # The APNs timeout test checks the delivery budget against a hung endpoint.
