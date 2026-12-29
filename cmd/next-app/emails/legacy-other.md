@@ -16,7 +16,7 @@ Our connection to your Tesla account stopped working, so we couldn’t get new r
 ## To see your Powerwall again
 
 1. Sign in to Grid Squirrel with this email address.
-2. Connect your Tesla account. Tesla will ask you to allow Grid Squirrel.
+2. Connect your Tesla account. Tesla may ask you to allow Grid Squirrel.
 
 [Reconnect my Powerwall](/sign-in?callback=%2F "button")
 
