@@ -106,6 +106,14 @@ describe('markdown email', () => {
         expect(build("[us](mailto:o'hara@example.org)").text).toContain("us (o'hara@example.org)");
     });
 
+    it('looks for unfinished notes and broken links in each line on its own', () => {
+        expect(build('- Where to\n- Do more').text).toContain('- Where to\n- Do more');
+        expect(build('Where to  \nDo more').text).toContain('Where to\nDo more');
+        expect(build('- Option A [beta]\n- (optional) Option B').text).toContain('[beta]\n- (optional)');
+        expect(build('See note [1]  \n(updated today)').text).toContain('[1]\n(updated today)');
+        expect(() => build('- Read [TO](/a)DO\n- Next')).toThrow(/unfinished/);
+    });
+
     it.each(['subject', 'preview', 'label', 'footer'])('rejects a placeholder in the %s', name => {
         expect(() => buildMarkdownEmail(origin, email('Hi.').replace(new RegExp(`^${name}: .*`, 'm'), `${name}: Hi {{NAME}}`))).toThrow(/placeholder/);
     });

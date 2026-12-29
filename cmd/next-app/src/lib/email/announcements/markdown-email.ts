@@ -168,7 +168,9 @@ export function buildMarkdownEmail(appUrl: string, source: string, unsubscribeUr
     if (!rest.length) throw new Error('The body is empty');
     const heading = plainText(title.tokens, `title ${title.raw}`);
     const content = join(rest.map(t => block(t, origin)), '\n\n');
-    for (const copy of [heading, content.text, content.html.replace(/<[^>]*>/g, '')]) {
+    // Inline tags can split a word. Every other tag ends a line.
+    const shown = content.html.replace(/<\/?(?:a|em|strong)\b[^>]*>/g, '').replace(/<[^>]*>/g, '\n');
+    for (const copy of [heading, content.text, shown]) {
         assertFinished(copy);
         // Marked shows a link it can't read, such as one with a space in its address, as typed.
         if (copy.includes('](')) throw new Error(`Fix the broken link: ${copy.split('\n').find(line => line.includes(']('))}`);
