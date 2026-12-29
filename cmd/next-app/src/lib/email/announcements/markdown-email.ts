@@ -30,10 +30,20 @@ function parseHeader(source: string): { fields: Map<string, string>; body: strin
     return { fields, body: match[2] };
 }
 
+/**
+ * Refuses placeholders, draft notes and broken links. No single form of the copy shows them all: Markdown can
+ * split or escape them, and URL parsing encodes them. So this runs on the source, on each link before it is
+ * parsed as a URL, and on both rendered parts.
+ */
+function assertFinished(copy: string) {
+    if (/\{\{|\}\}|(?:%7b){2}|(?:%7d){2}|\b(?:todo|tbd)\b/i.test(copy)) throw new Error('Remove placeholders and unfinished notes');
+}
+
 /** An app path, an HTTPS URL or a mailto link. */
 function resolveLink(href: string, origin: string): string {
+    assertFinished(href);
     // One plain address: no list, header fields or encoded characters.
-    if (/^mailto:[a-z0-9._+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(href)) return href.replace(/^mailto:/i, 'mailto:');
+    if (/^mailto:[a-z0-9_'+-]+(?:\.[a-z0-9_'+-]+)*@(?:[a-z0-9]+(?:-+[a-z0-9]+)*\.)+[a-z0-9]+(?:-+[a-z0-9]+)*$/i.test(href)) return href.replace(/^mailto:/i, 'mailto:');
     // URL parsing drops tabs and reads a backslash as a slash, which can turn a path into another host.
     if (/[\s\\]|\p{Cc}/u.test(href)) throw new Error(`Links can't contain spaces, backslashes or control characters: ${href}`);
     if (href.startsWith('/')) {
@@ -94,7 +104,7 @@ function inline(token: Token, origin: string, inLink: boolean): Part {
             const target = linkText(href);
             return {
                 html: `<a style="color:#311364" href="${escapeHtml(href)}">${inner.html}</a>`,
-                text: target === inner.text || target === `${inner.text}/` ? inner.text : `${inner.text} (${target})`,
+                text: target === inner.text || (/^https:\/\/[^/]+$/.test(inner.text) && target === `${inner.text}/`) ? inner.text : `${inner.text} (${target})`,
             };
         }
         default: throw new Error(`Not supported in an email: ${token.raw.trim()}`);
@@ -141,8 +151,9 @@ function block(token: Token, origin: string): Part {
 
 /** Builds a broadcast from a file in `emails/`. Anything the format doesn't cover throws. */
 export function buildMarkdownEmail(appUrl: string, source: string, unsubscribeUrl = RESEND_UNSUBSCRIBE_URL) {
-    // Entities would show as typed, and change a link's parameters.
-    const entity = /&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/i.exec(source);
+    assertFinished(source);
+    // Entities would show as typed, and change a link's parameters. No entity has a one-letter name, so PG&E; is fine.
+    const entity = /&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]+);/i.exec(source);
     if (entity) throw new Error(`Type the character instead of ${entity[0]}`);
     const { fields, body } = parseHeader(source);
     const field = (name: string) => fields.get(name) ?? '';
@@ -157,9 +168,10 @@ export function buildMarkdownEmail(appUrl: string, source: string, unsubscribeUr
     if (!rest.length) throw new Error('The body is empty');
     const heading = plainText(title.tokens, `title ${title.raw}`);
     const content = join(rest.map(t => block(t, origin)), '\n\n');
-    // Checked after rendering, because Markdown escapes and formatting can hide these in the source.
-    if (/\{\{|\}\}|\b(?:todo|tbd)\b/i.test([...fields.values(), heading, content.text].join('\n'))) {
-        throw new Error('Remove placeholders and unfinished notes');
+    for (const copy of [heading, content.text, content.html.replace(/<[^>]*>/g, '')]) {
+        assertFinished(copy);
+        // Marked shows a link it can't read, such as one with a space in its address, as typed.
+        if (copy.includes('](')) throw new Error(`Fix the broken link: ${copy.split('\n').find(line => line.includes(']('))}`);
     }
     const label = field('label');
     return {

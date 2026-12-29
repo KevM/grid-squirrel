@@ -57,11 +57,15 @@ describe('markdown email', () => {
         ['a protocol-relative link', '[x](//elsewhere.test)'], ['link credentials', '[x](https://u@example.org)'],
         ['a placeholder', 'Hi {{name}}'], ['an unfinished note', 'TODO finish this'],
         ['an escaped placeholder', '\\{\\{\\{NAME\\}\\}\\}'], ['a split note', '**TO**DO'], ['a lowercase note', 'tbd'],
+        ['a placeholder in a link', '[x](/homes/{{HOME_ID}})'], ['a placeholder in a button', '[Go](/homes/{{HOME_ID}} "button")'],
+        ['an escaped placeholder in a link', '[x](/homes/\\{\\{ID\\}\\})'], ['an encoded placeholder in a link', '[x](/homes/%7B%7BID%7D%7D)'],
+        ['a placeholder in an https link', '[x](https://example.org/{{ID}})'], ['a note split by a link', '[TO](/a)DO'], ['a note in a link', '[x](/TODO)'],
+        ['a link broken by a space', '[x](/a b)'], ['a button around a link', '[See [x](/a)](/y "button")'],
         ['a tab that hides another host', '[x](</\t/user:pass@elsewhere.test>)'], ['a backslash host', '[x](</\\elsewhere.test>)'],
         ['a link in a link', '[See <https://docs.example.org>](/history)'], ['a deeper link in a link', '[See **<https://docs.example.org>**](/history)'],
         ['a link in a button', '[See <https://docs.example.org>](/history "button")'],
         ['a named entity', 'A &amp; B'], ['a numeric entity', 'A &#38; B'], ['an entity in a link', '[x](/history?a=1&amp;b=2)'],
-        ['two mail addresses', '[x](mailto:a,b@example.org)'], ['encoded line breaks in mail', '[x](mailto:a%0d%0a@example.org)'], ['a mail fragment', '[x](mailto:a@example.org#x)'],
+        ['two mail addresses', '[x](mailto:a,b@example.org)'], ['encoded line breaks in mail', '[x](mailto:a%0d%0a@example.org)'], ['two dots in mail', '[x](mailto:a..b@example.org)'], ['a mail host starting with a hyphen', '[x](mailto:a@-bad.org)'], ['a mail fragment', '[x](mailto:a@example.org#x)'],
         ['bold in a button', '[**Go** now](/a "button")'], ['a line break in a button', '[Go  \nnow](/a "button")'], ['a line break in a list', '- a  \n  b'],
         ['a third-level heading', '### Hi'], ['strikethrough', '~~x~~'], ['a rule', 'a\n\n---\n\nb'], ['a link definition', '[x][1]\n\n[1]: https://example.org'],
         ['a bare http address', 'See www.example.org'],
@@ -91,6 +95,19 @@ describe('markdown email', () => {
         expect(build('Write to help@example.org.').text).toContain('Write to help@example.org.');
         expect(build('[Email us](mailto:help@example.org "button")').text).toContain('Email us: help@example.org');
         expect(build('A \\*star\\*').text).toContain('A *star*');
+    });
+
+    it('keeps a destination that differs from its label, apart from the slash after a bare address', () => {
+        expect(build('[https://example.org/foo](https://example.org/foo/)').text).toContain('https://example.org/foo (https://example.org/foo/)');
+    });
+
+    it('allows ampersands in names and apostrophes in addresses', () => {
+        expect(build('We use PG&E; ask us. AT&T too.').text).toContain('We use PG&E; ask us. AT&T too.');
+        expect(build("[us](mailto:o'hara@example.org)").text).toContain("us (o'hara@example.org)");
+    });
+
+    it.each(['subject', 'preview', 'label', 'footer'])('rejects a placeholder in the %s', name => {
+        expect(() => buildMarkdownEmail(origin, email('Hi.').replace(new RegExp(`^${name}: .*`, 'm'), `${name}: Hi {{NAME}}`))).toThrow(/placeholder/);
     });
 
     it('sets the styles Outlook would otherwise replace', () => {
