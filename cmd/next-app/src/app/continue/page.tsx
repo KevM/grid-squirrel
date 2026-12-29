@@ -55,7 +55,7 @@ export default async function ContinuePage({
 
   return (
     <PageShell maxWidth="xl" fullHeight={false}>
-      <SectionCard className="w-full" title="Sign in to continue" description="We couldn't find your session on this device.">
+      <SectionCard className="w-full" title="Sign in to continue" description="This browser isn't signed in to Grid Squirrel.">
         <div className="space-y-6">
           {/* Primary path: just sign in. */}
           <div className="space-y-2">
@@ -70,13 +70,13 @@ export default async function ContinuePage({
             {ios ? (
               <>
                 <p className="text-sm text-gray-600 dark:text-gray-300">
-                  Thought you were already logged in? Try scanning the QR code with your <strong className="font-semibold">Camera app</strong> instead.
+                  Already signed in? Scan the QR code with the <strong className="font-semibold">Camera app</strong>. The lock screen scanner can&apos;t see that you&apos;re signed in.
                 </p>
                 <CameraScanInfographic />
               </>
             ) : (
               <p className="text-sm text-gray-600 dark:text-gray-300">
-                Thought you were already logged in? Your browser may be blocking cookies or using a private window.
+                Already signed in? Your browser may be blocking cookies or using a private window.
               </p>
             )}
           </div>

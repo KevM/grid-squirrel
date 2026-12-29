@@ -48,7 +48,7 @@ describe('next.config security headers', () => {
         for (const name of ['icon.png', 'mcp-icon.png', 'trmnl-icon.png', 'trmnl-icon-500.png', 'apple-touch-icon.png', 'apple-touch-icon-precomposed.png', 'favicon.ico']) {
             expect(name, name).toMatch(pattern);
         }
-        expect('camera-scan-steps.png').not.toMatch(pattern);
+        expect('brand/icon-light.png').not.toMatch(pattern);
     });
 
     it.each(['/sign-in/:path*', '/account/:path*', '/trmnl/install'])('blocks framing and referrer leaks on %s', async source => {
