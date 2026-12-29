@@ -31,4 +31,4 @@ This repository is public. Never put a person's name, address or other private d
 
 ## The reconnect emails
 
-`legacy-trmnl.md` and `legacy-other.md` are one-time notices for accounts retired on December 29, 2026. The first is for those with a paired TRMNL display at the time, the second for the rest. Before sending, deploy the banner, complete the privacy review and test the full return path, including what Tesla's consent screen calls the app. Quote the sender name in the From header, because an email address treats text in parentheses as a comment. Uploading recipients and sending each need the owner's approval.
+`legacy-trmnl.md` and `legacy-other.md` are one-time notices for accounts retired on December 29, 2026. The first is for those with a paired TRMNL display at the time, the second for the rest. Signing in and reconnecting were checked end to end on that date with Tesla simulated. Tesla's own consent screen wasn't, so the emails say Tesla “may” ask. Quote the sender name in the From header, because an email address treats text in parentheses as a comment. Uploading recipients and sending each need the owner's approval.

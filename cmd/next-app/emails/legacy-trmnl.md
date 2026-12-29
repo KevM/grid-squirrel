@@ -16,7 +16,7 @@ Our connection to your Tesla account stopped working, so we couldn’t get new r
 ## To bring your display back
 
 1. Sign in to Grid Squirrel with this email address.
-2. Connect your Tesla account. Tesla will ask you to allow Grid Squirrel.
+2. Connect your Tesla account. Tesla may ask you to allow Grid Squirrel.
 3. In TRMNL, remove the old plugin, then install Grid Squirrel and choose your home.
 
 [Restore my display](/sign-in?callback=%2Ftrmnl%2Frecover "button")
