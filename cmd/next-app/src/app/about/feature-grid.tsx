@@ -53,19 +53,14 @@ function ChargeBar() {
     );
 }
 
-/** The pwusage glyph from the iOS app (a battery with a bolt, in a sunburst), in the current text color. */
+/** The one-color squirrel from the iOS app (`squirrel-glyph.svg`), in the current text color. */
 function Glyph({ className }: { className: string }) {
-    const rays: [number, number, number, number][] = [
-        [20.6, 12, 23, 12], [18.435, 18.435, 19.071, 19.071], [12, 20.6, 12, 23], [5.565, 18.435, 4.929, 19.071],
-        [3.4, 12, 1, 12], [5.565, 5.565, 4.929, 4.929], [12, 3.4, 12, 1], [18.435, 5.565, 19.071, 4.929],
-    ];
     return (
-        <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeLinecap="round">
-            <rect x="8.7" y="6" width="6.6" height="12" rx="2" strokeWidth="1.7" />
-            <path d="M12.83 7.95 L10.07 12.55 L12.09 12.55 L11.17 16.05 L13.93 11.45 L11.91 11.45 Z" fill="currentColor" stroke="none" />
-            {rays.map(([x1, y1, x2, y2]) => (
-                <line key={`${x1}-${y1}`} x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth="1.8" />
-            ))}
+        <svg viewBox="110 86 736 736" className={className} fill="currentColor" fillRule="evenodd">
+            <path d="M433 780C256 791 115 660 127 472L148 511C136 354 332 328 311 211Q247 183 146 326Q148 262 176 227L130 259Q202 88 350 115C503 142 517 309 426 408Q271 561 433 780ZM185 628Q140 477 308 373L286 435Q388 360 405 234Q466 404 208 549L230 490Q192 539 185 628Z" />
+            <path d="M392 785C303 693 290 500 425 406Q478 368 531 352Q552 323 572 306C557 265 555 219 583 211C615 201 633 248 634 282C716 274 774 313 798 372Q806 392 827 415Q848 443 815 462Q795 470 783 484Q744 516 684 503C657 497 647 532 651 573C654 616 676 645 707 666Q769 669 745 709Q728 724 719 706Q711 730 690 716L670 721Q602 699 554 633Q538 702 496 752Q556 735 557 783L443 807ZM680 382a40 40 0 1 0 80 0a40 40 0 1 0 -80 0Z" />
+            <path d="M634 295C629 214 683 171 702 237L711 306Z" />
+            <path d="M383 784C266 649 387 483 494 519Q599 564 523 704L490 753Q569 729 559 777Q553 796 537 783Q531 803 507 790L439 805Z" />
         </svg>
     );
 }

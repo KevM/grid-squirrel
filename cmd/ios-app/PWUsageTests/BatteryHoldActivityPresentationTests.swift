@@ -36,9 +36,9 @@ struct BatteryHoldActivityPresentationTests {
         #expect(!activity.canDisplay(using: access, at: start))
     }
 
-    @Test("The Live Activity is branded with the pwusage glyph; Control Center keeps its own symbol")
+    @Test("The Live Activity is branded with the squirrel; Control Center keeps its own symbol")
     func glyph() {
-        #expect(Presentation.glyphName == "pwusage-glyph")
+        #expect(Presentation.glyphName == "squirrel-glyph")
         #expect(BatteryHoldControlIdentity.symbolName == "bolt.batteryblock")
     }
 

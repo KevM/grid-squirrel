@@ -4,7 +4,7 @@ import WidgetKit
 // Views of the battery hold Live Activity. They live in Shared so the app's
 // tests can render them; the widget extension's ActivityConfiguration uses them.
 
-/// The pwusage glyph, tinted by the surrounding foreground style.
+/// The Grid Squirrel glyph, tinted by the surrounding foreground style.
 struct BatteryHoldGlyph: View {
     let size: CGFloat
 

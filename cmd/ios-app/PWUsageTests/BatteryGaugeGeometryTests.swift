@@ -108,7 +108,7 @@ struct BatteryGaugeGeometryTests {
         #expect(home.reserve == nil)
     }
 
-    @Test("The pwusage glyph ships as a template image")
+    @Test("The squirrel glyph ships as a template image")
     func glyphAsset() throws {
         let image = try #require(UIImage(named: BatteryHoldActivityPresentation.glyphName))
         #expect(image.renderingMode == .alwaysTemplate)

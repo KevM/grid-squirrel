@@ -61,6 +61,8 @@ describe('About page', () => {
         expect(grid).toContain('Saving your Powerwall at 80%');
         expect(grid).toContain('Home');
         expect(grid).toContain('stroke-dasharray');
+        // The squirrel glyph the app draws, not the old sunburst battery.
+        expect(grid).toContain('viewBox="110 86 736 736"');
     });
 
     it('describes Battery Saver as sparing the Powerwall during a big job', () => {

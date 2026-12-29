@@ -8,9 +8,9 @@ import Foundation
 enum BatteryHoldActivityPresentation {
     typealias State = BatteryHoldActivityAttributes.ContentState
 
-    /// The pwusage glyph (asset catalog, template). Control Center keeps the
+    /// The one-color squirrel (asset catalog, template). Control Center keeps the
     /// system symbol in `BatteryHoldControlIdentity.symbolName`: it caches control artwork.
-    static let glyphName = "pwusage-glyph"
+    static let glyphName = "squirrel-glyph"
 
     /// Auto's safety stop is shown only this close to it; earlier it rarely matters.
     static let safetyStopNotice: TimeInterval = 60 * 60
