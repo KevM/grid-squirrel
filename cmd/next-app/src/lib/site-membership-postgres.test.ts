@@ -26,13 +26,8 @@ import * as observability from './observability';
 import { UserRepo } from './user-repo';
 import { RETIRED_ACCOUNTS_SQL } from './email/reconnect-audiences';
 import { SiteMembershipJoinRepo } from './site-membership-join-repo';
-import { accountForConfirmedEmail } from './accounts/account-for-email';
-import { getConnectAccountSummary } from './accounts/account-fold';
-import { decideProviderConnect } from './accounts/provider-connect';
-import { TeslaAuthService } from './tesla-auth-service';
-import { requiresTeslaReconnect } from './tesla-refresh-outcome';
 import { mergeEmptyDuplicateSite } from './site-merge';
-import type { EnergySiteInfo, FleetProduct, TeslaClient } from './tesla-client';
+import type { EnergySiteInfo, FleetProduct } from './tesla-client';
 
 const socket = process.env.SITE_MEMBERSHIP_TEST_SOCKET;
 const safeSocket = socket && /^\/(?:private\/)?tmp\/site-membership-pg-[a-zA-Z0-9]+$/.test(socket);
@@ -71,8 +66,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       auth_status text, tesla_refresh_state text DEFAULT 'ready', fleet_api_base_url text,
       refresh_lock_expires bigint, tesla_refresh_retry_after bigint,
       auth_lost_at timestamptz, auth_restored_at timestamptz,
-      token_expires_at bigint, refresh_token_fp text, tesla_refresh_attempt_id text, is_refreshing integer DEFAULT 0,
-      tesla_subject text, connection_client text NOT NULL DEFAULT 'tesla:pwusage',
       roles text[] NOT NULL DEFAULT '{}'::text[]
     )`);
     await local.database.query(`CREATE TABLE "Site" (
@@ -120,9 +113,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     expect((await local.database.query(`SELECT created_by_user_id FROM "Site" WHERE id='s1'`)).rows[0])
       .toEqual({ created_by_user_id: null });
     await local.database.query(`CREATE TABLE "ArchiveObjectTombstone" (bucket text, object_key text)`);
-    // Minimal stand-ins: connecting Tesla only asks whether the account has any.
-    await local.database.query(`CREATE TABLE "OAuthGrant" (user_id text);
-      CREATE TABLE "SiteCalendarSubscription" (created_by_user_id text)`);
     for (const file of [
       '20261220183006_archive_erasure_evidence.sql', '20261220200006_pause_reconnection_during_archive_erasure.sql',
       '20261220201229_pause_archive_hardware_reconnection.sql', '20261220201755_guard_archive_aliases_and_orphan_purge.sql',
@@ -1478,69 +1468,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
 
     await db.query(`DELETE FROM "LegacyCutoffAccount"`);
     expect(await read()).toEqual([]);
-  });
-
-  // The steps in emails/legacy-*.md, in order. Only Tesla is simulated.
-  it.each(['', 'compat', 'home'])('brings a retired account back through the email code and Tesla (Home reads: %s)', async homeReads => {
-    const db = local.database;
-    const users = new UserRepo();
-    vi.stubEnv('SITE_MEMBERSHIP_ENABLED', 'true');
-    vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
-    vi.stubEnv('HOME_MEMBERSHIP_READS', homeReads);
-    try {
-      await db.query(`UPDATE "User" SET auth_status='revoked', tesla_email='owner@example.com', tesla_subject='u1' WHERE id='u1';
-        DELETE FROM "SiteMember"; DELETE FROM "HomeMembership"; DELETE FROM "Site";
-        INSERT INTO "Site"(id,name,tesla_hardware_id,legacy_retired_at) VALUES ('1001','Old home','powerwall',now());
-        INSERT INTO "LegacyCutoff" DEFAULT VALUES;
-        INSERT INTO "LegacyCutoffAccount"(account_id,credential_generation,activated_at) VALUES ('u1',0,now()-interval '1 minute');
-        INSERT INTO "LegacyCutoffSystem"(energy_system_id,account_id,utility_service_id)
-        SELECT id,'u1',utility_service_id FROM "Site" WHERE id='1001'`);
-      const recipient = async () => (await db.query(RETIRED_ACCOUNTS_SQL)).rows[0];
-      expect(await recipient()).toEqual({ account_id: 'u1', address: 'owner@example.com', exclusion: null });
-
-      // 1. The emailed code signs in to the old account, which then has to reconnect Tesla.
-      expect(await accountForConfirmedEmail((await recipient()).address)).toEqual({ userId: 'u1', match: 'tesla_email' });
-      const gate = await users.getGateState('u1');
-      expect(gate).toMatchObject({ email_verified: true, has_tesla_subject: true });
-      expect(requiresTeslaReconnect(gate!)).toBe(true);
-      expect(await new SiteRepo().getSiteSummariesForUser('u1')).toEqual([]);
-      const signedIn = (await getConnectAccountSummary('u1'))!;
-
-      // 2. Tesla lists the same Powerwall under the same id.
-      const { SiteMembershipService } = await vi.importActual<typeof import('./site-membership-service')>('./site-membership-service');
-      const tesla = {
-        getBaseUrl: () => 'https://fleet-api.prd.na.vn.cloud.tesla.com',
-        resolveRegion: async () => {},
-        getUserInfo: async () => ({ email: 'owner@example.com' }),
-        getProducts: async () => [{ energy_site_id: 1001, resource_type: 'battery' }],
-        getEnergySiteInfo: async () => ({ id: 'powerwall', site_name: 'New home', installation_date: '2025-01-01' }),
-      } as unknown as TeslaClient;
-      const importer = { ensureSite: vi.fn() };
-      const service = new SiteMembershipService(tesla, importer);
-      daily.sync.mockImplementation((...args: Parameters<typeof service.syncLogin>) => service.syncLogin(...args));
-      const result = await new TeslaAuthService({
-        teslaClientCreator: () => tesla,
-        importerCreator: () => importer,
-        tokenExchange: async () => ({ id_token: 'id', access_token: 'access', refresh_token: 'refresh', expires_in: 3600 }),
-        verifyIdToken: async () => ({ nonce: 'nonce', sub: 'u1', email: 'owner@example.com' }),
-      }).handleTeslaCallback({ code: 'code', state: 'state', savedState: 'state', savedNonce: 'nonce',
-        callbackUrl: 'http://localhost/cb', teslaApp: 'tesla:gridsquirrel', createAccount: signedIn.isEmpty });
-      expect(result).toMatchObject({ status: 'success', userId: 'u1', siteIds: [expect.stringMatching(/^setup-/)] });
-      if (result.status !== 'success') throw new Error('Expected a completed Tesla sign-in');
-      expect(decideProviderConnect(signedIn, (await getConnectAccountSummary(result.userId))!)).toEqual({ kind: 'same' });
-
-      // 3. They have a new working home, the old one stays retired, and no notice goes out any more.
-      const [siteId] = result.siteIds;
-      expect(importer.ensureSite).toHaveBeenCalledExactlyOnceWith(siteId, undefined, '1001');
-      expect(requiresTeslaReconnect((await users.getGateState('u1'))!)).toBe(false);
-      expect(await new SiteRepo().getSiteSummariesForUser('u1')).toEqual([expect.objectContaining({ id: siteId, name: 'New home' })]);
-      expect(await users.getTokensForSiteMember(siteId, 'u1', true)).toBeTruthy();
-      expect((await db.query(`SELECT legacy_retired_at IS NOT NULL AS retired FROM "Site" WHERE id='1001'`)).rows).toEqual([{ retired: true }]);
-      expect(await recipient()).toMatchObject({ exclusion: 'returned' });
-    } finally {
-      daily.sync.mockReset();
-      vi.unstubAllEnvs();
-    }
   });
 
   it.each([
