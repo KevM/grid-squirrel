@@ -41,7 +41,7 @@ function DeleteAccountLink({ children }: { children: string }) {
 export default function PrivacyPage() {
     return (
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
-            <PageHeader title="Privacy Policy" description="Effective December 25, 2026" className="mb-8" />
+            <PageHeader title="Privacy Policy" description="Effective December 29, 2026" className="mb-8" />
             <div className="space-y-6 text-gray-700 dark:text-gray-300">
                 <p>This policy covers the Grid Squirrel website, the iOS app and the connections you can add to them.</p>
                 <SectionCard title="The short version">

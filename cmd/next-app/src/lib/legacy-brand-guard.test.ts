@@ -8,12 +8,11 @@ const SRC = join(__dirname, '..');
 /** `relativePath:trimmedLiteral` entries where the old name is kept on purpose. */
 const ALLOWED = new Set<string>([
   // TRANSITION_COPY names the old brand on purpose.
-  'lib/brand.ts:Tesla will ask you to allow “pwusage”, our earlier name.',
-  'lib/brand.ts:Why does Tesla call the app “pwusage”?',
-  'lib/brand.ts:PWUsage was our original name. You may still see it when you connect your Tesla account or review your connected apps.',
+  'lib/brand.ts:Why does Tesla list an app called “pwusage”?',
+  'lib/brand.ts:PWUsage was our original name. If you connected Tesla before we became Grid Squirrel, your Tesla account may still list it. New connections are listed as Grid Squirrel.',
   'lib/brand.ts:PWUsage is now Grid Squirrel. Your account stays the same.',
   'lib/brand.ts:PWUsage has moved to gridsquirrel.app.',
-  'lib/brand.ts:Tesla lists us as “pwusage”.',
+  'lib/brand.ts:Older connections may appear as “pwusage”.',
   'lib/brand.ts:PWUsage',
   // MCP server `name` is a client-visible identifier kept on purpose (its `title` is the brand).
   'lib/mcp/server.ts:pwusage',
