@@ -664,10 +664,13 @@ show today's home use.
 
 ## Active days and full history
 
-A site counts one active day for each site-local date on which a person opens it. The web
+A site counts at most one active day per site-local date across web, iOS and TRMNL. The web
 dashboard counts a signed-in render of `/site/[id]` (every tab; sign-in and access screens don't
 count), and the iOS app calls `POST /api/site/[id]/activity` when it comes to the foreground with the
-site selected. Widgets, Live Activities, `/power`, TRMNL, MCP and crons never count. A site with no
+site selected. A paired TRMNL display counts when it receives a fresh dashboard
+and its installer has a verified email. QR screens, previews, failed polls, widgets,
+Live Activities, `/power`, MCP and crons never count. Display activity can unlock
+the offer but never opts the site in. A site with no
 time zone is not counted. The first counted day also starts the solar layout scan when the site has
 no scan row yet; an existing row is left alone. A failed count or scan start is logged as
 `site.activity.failed` and never fails the page or the route. The route returns the full-history

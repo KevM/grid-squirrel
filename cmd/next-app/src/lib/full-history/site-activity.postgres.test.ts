@@ -2,7 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { recordSiteActivity, touchSiteActivity } from './site-activity';
+import { readHistoryAccess } from './history-access';
+import { countActivityDay, recordSiteActivity, touchSiteActivity } from './site-activity';
 
 // The shared app pool (src/lib/db) is pointed at the private test database, so touchSiteActivity's
 // scan start (HistoryOnboardingRepo, which uses that pool) writes to the same schema.
@@ -96,6 +97,28 @@ describe.skipIf(!socket)('site activity on private local PostgreSQL', { timeout:
     expect(row.active_days).toBe(2);
     expect(row.first_active_on).toBe('2026-12-01');
     expect(row.last_active_on).toBe('2026-12-02');
+  });
+
+  it('shares days across displays and app visits without reopening yesterday or opting in', async () => {
+    await seedSite('shared');
+    const display = (time: Date) => countActivityDay('shared', time, 'America/Chicago');
+    await Promise.all([display(now), display(now), touchSiteActivity('shared', now)]);
+    expect((await activity('shared')).active_days).toBe(1);
+    const midnight = new Date('2026-12-02T06:00:00Z');
+    await display(midnight);
+    await display(new Date('2026-12-02T05:59:59Z'));
+    await touchSiteActivity('shared', midnight);
+    expect(await activity('shared')).toEqual({
+      active_days: 2, first_active_on: '2026-12-01', last_active_on: '2026-12-02',
+    });
+    await pool.query(`INSERT INTO "User" (id) VALUES ('installer');
+      UPDATE "Site" SET user_id='installer', tesla_connection_user_id='installer' WHERE id='shared';
+      INSERT INTO "Tariff" (id, site_id) VALUES (1, 'shared');
+      INSERT INTO "EnergyDayArchive" VALUES ('shared', '2026-12-01T06:00Z', '2026-12-02T06:00Z', 'complete', NULL)`);
+    for (let day = 3; day <= 7; day++) await display(new Date(Date.UTC(2026, 11, day, 12)));
+    expect(await touchSiteActivity('shared', new Date('2026-12-07T18:00Z'))).toMatchObject({ activeDays: 7, state: 'locked' });
+    expect(await readHistoryAccess(pool, 'shared', new Date('2026-12-15T18:00Z'))).toMatchObject({ activeDays: 7, state: 'available' });
+    expect((await pool.query(`SELECT history_opted_in_at FROM "Site" WHERE id='shared'`)).rows[0].history_opted_in_at).toBeNull();
   });
 
   it('counts nothing without a time zone', async () => {
