@@ -145,5 +145,5 @@ is fine.
 
 - Is "Grid Squirrel" cut off under the iOS Home Screen icon? Check on a device. The fallback is
   `GridSquirrel`.
-- Does the kit's `.icon` need a separate widget or Live Activity glyph (`pwusage-glyph`)? The
-  current glyph is a bolt and battery, not the brand, so the default is to keep it.
+- Does the kit's `.icon` need a separate widget or Live Activity glyph (`pwusage-glyph`)? Yes.
+  The sunburst battery was the old PWUsage logo, so `squirrel-glyph` replaced it on 2026-12-29.
