@@ -6,6 +6,10 @@ Grid Squirrel helps Powerwall owners track energy use and solar production, esti
 
 For authentication alerts and independent uptime checks see the [observability runbook](../../docs/operations/observability.md#auth-abuse-and-production-health).
 
+## Email templates and Frankie
+
+The [announcement email kit](src/lib/email/announcements/README.md) has five examples, the shared HTML and plain-text renderer, local previews and single-recipient test instructions. See also the [Frankie artwork](src/assets/brand/frankie/README.md).
+
 ## Configuration
 
 Create a `.env` file in the root directory (or use `env_file` in Docker) with the following variables:

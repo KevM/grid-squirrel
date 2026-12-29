@@ -1,4 +1,5 @@
 import { SUPPORT_EMAIL } from '@/lib/brand';
+import { escapeHtml } from '../email/escape-html';
 import type { ChallengePurpose } from './email-challenge-repo';
 
 export interface ChallengeEmail {
@@ -87,13 +88,4 @@ function securityNotice(subject: string, lines: string[]): ChallengeEmail {
         text: lines.join('\n'),
         html,
     };
-}
-
-function escapeHtml(value: string): string {
-    return value
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#39;');
 }

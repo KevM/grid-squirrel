@@ -249,3 +249,33 @@ describe('quotaRetryAfter', () => {
         expect(quotaRetryAfter('rate_limit_exceeded', now)).toBeUndefined();
     });
 });
+
+describe('announcement test emails', () => {
+    it('sends the five simulated templates with inline banners through the test category', async () => {
+        const { buildTestNotice } = await import('./announcements/test-notice');
+        vi.stubEnv('VERCEL_ENV', 'preview');
+        vi.stubEnv('EMAIL_ALLOWLIST', message.to);
+        vi.stubEnv('RESEND_API_KEY', 're_test');
+        mocks.send.mockResolvedValue({ data: { id: 'em_test' }, error: null });
+        try {
+            for (const kind of ['site_announcement', 'home_admin', 'home_invitation', 'maintenance', 'service_restored']) {
+                const test = buildTestNotice(kind, message.to);
+                expect(test.subject).toMatch(/^\[TEST\] /);
+                expect(test.text).toContain('simulated details');
+                expect(test.html).toContain('simulated details');
+                expect(test.html).toContain('src="cid:frankie"');
+                expect(test.inlineImage?.content.length).toBeGreaterThan(0);
+                await sendEmail(test);
+                expect(mocks.send).toHaveBeenLastCalledWith(expect.objectContaining({
+                    to: message.to,
+                    attachments: [test.inlineImage],
+                    tags: [{ name: 'category', value: 'test' }],
+                }), expect.anything());
+            }
+            expect(() => buildTestNotice('maintenance', 'a@example.org,b@example.org')).toThrow();
+            expect(() => buildTestNotice('unknown', message.to)).toThrow();
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+});
