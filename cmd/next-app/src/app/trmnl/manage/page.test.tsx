@@ -48,7 +48,7 @@ it('offers recovery for an old QR after the protected read retries expire', asyn
     vi.useFakeTimers();
     try {
         vi.stubGlobal('fetch', async (url: string) => url === '/api/sites'
-            ? Response.json([]) : new Response(null, { status: 403 }));
+            ? Response.json([{ id: 'a', name: 'Lake' }]) : new Response(null, { status: 403 }));
         render(<Page />);
         await act(async () => { await vi.runAllTimersAsync(); });
         expect(screen.getByRole('link', { name: 'Restore a display' }).getAttribute('href')).toBe('/trmnl/recover');

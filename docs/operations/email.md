@@ -61,16 +61,16 @@ and the workflow stops working then. Deleted accounts are gone from the list. It
 
 | Count | Who |
 | --- | --- |
-| `returned` | Reconnected, signed in with that address, or set up the same Powerwall again, even from another account |
+| `returned` | Reconnected Tesla, confirmed a different address, uses that address on another account, or set up the same Powerwall again, even from another account. Only confirming the same address doesn't count |
 | `left` | Disconnected Tesla, was removed from a home, or is inactive |
 | `no_address` | No address on the account |
 | `unsubscribed` | Unsubscribed in Resend |
 
 1. Run it with `dry-run`, the default. It changes nothing and sends Resend no addresses.
 2. Get the owner's approval of both counts and of the upload. These addresses came from Tesla profiles and
-   are not confirmed, so the owner decided on 2026-12-29 that each person gets one email only. Do not add
-   them to "Grid Squirrel users", which the daily sync fills with confirmed addresses, and clean up right
-   after the send.
+   most are not confirmed, so the owner decided on 2026-12-29 that each person gets one email only. Do not add
+   them to "Grid Squirrel users" yourself. The daily sync fills it with confirmed addresses, which can include
+   someone who signed in but hasn't reconnected Tesla. Clean up right after the send.
 3. Run it with `upload` and the approved counts. If either count has changed, it stops before writing.
 
 An upload makes two segments match, `Reconnect notice: TRMNL` and `Reconnect notice: other`, and is safe to
