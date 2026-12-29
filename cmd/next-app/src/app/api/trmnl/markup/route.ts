@@ -38,6 +38,7 @@ export const maxDuration = 60;
 const TRMNL_POLL_INTERVAL_MS = 15 * 60 * 1000;
 const TESLA_REFRESH_MIN_INTERVAL_MS = 14 * 60 * 1000;
 const LIVE_STATUS_CACHE_TTL_MS = 16 * 60 * 1000;
+const READINGS_DELAYED_MS = 4 * TRMNL_POLL_INTERVAL_MS;
 const SOC_STALE_AFTER_MS = 20 * 60 * 1000;
 
 async function handleGET(request: Request) {
@@ -121,10 +122,10 @@ async function handleGET(request: Request) {
         setLogContext({ siteId: site.id });
 
         // A broken connection with a healthy member behind it is not a reconnect: move it, then reload.
-        if (requiresTeslaReconnect(site) && siteMembershipEnabled() && await siteRepo.repairConnection(site.id)) {
+        if ((requiresTeslaReconnect(site) || (uuid && !site.refresh_token)) && siteMembershipEnabled() && await siteRepo.repairConnection(site.id)) {
             site = await siteRepo.getSite(site.id, { includeTokens: true }) || site;
         }
-        const reconnectRequired = requiresTeslaReconnect(site);
+        const reconnectRequired = requiresTeslaReconnect(site) || (!!uuid && !site.refresh_token);
 
         // Calculate bill for current period using site-local time components
         const now = new Date();
@@ -247,6 +248,36 @@ async function handleGET(request: Request) {
             });
         } else if (hasCachedLiveStatus) {
             fetchStatus = 'cached';
+        }
+
+        // A poll can race an import. Use the newest observed interval, never
+        // a live battery sample or the time this response was generated.
+        let readingMs = latestTimestamp?.getTime() ?? NaN;
+        if (readingMs > nowMs) readingMs = NaN;
+        for (const row of todayRaw) {
+            const ms = row.timestamp.getTime();
+            if (ms <= nowMs && (!Number.isFinite(readingMs) || ms > readingMs)) readingMs = ms;
+        }
+        const hasReading = Number.isFinite(readingMs);
+        const dataAgeMinutes = hasReading ? ((nowMs - readingMs) / 60000).toFixed(1) : 'none';
+        // Keep preview available for editing. Schedule refresh above so a
+        // delayed display recovers on its own, even while showing the QR.
+        if (uuid && (reconnectRequired || !hasReading || nowMs - readingMs >= READINGS_DELAYED_MS)) {
+            const reason = reconnectRequired ? 'reconnect' : hasReading ? 'delayed' : 'waiting';
+            const lastReading = hasReading ? new Date(readingMs).toLocaleString('en-US', {
+                timeZone: tz, month: 'short', day: 'numeric', year: 'numeric',
+                hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+            }) : undefined;
+            const response = await getQrResponse(request,
+                reconnectRequired ? 'Updates paused' : hasReading ? 'Readings delayed' : 'Waiting for readings',
+                reconnectRequired ? 'Scan to reconnect Tesla' : 'Scan to check Tesla',
+                accountsSignInEnabled() ? '/account' : '/login',
+                lastReading);
+            response.headers.set('X-Data-Age-Minutes', dataAgeMinutes);
+            response.headers.set('X-Tesla-Connection', reconnectRequired ? 'reconnect-required' : 'connected');
+            response.headers.set('X-Debug-Live-Status', fetchStatus);
+            logEvent('info', 'trmnl.markup.readings-paused', { reason });
+            return response;
         }
 
         // --- IN-MEMORY AGGREGATION (TOU Stats & Chart Extraction) ---
@@ -378,9 +409,6 @@ async function handleGET(request: Request) {
 
         const totalMs = Date.now() - routeStart;
 
-        const dataAgeMinutes = latestTimestamp
-            ? ((nowMs - latestTimestamp.getTime()) / 60000).toFixed(1)
-            : 'none';
         const socAgeMinutes = liveStatusAgeMs !== null
             ? (liveStatusAgeMs / 60000).toFixed(1)
             : 'none';
@@ -478,7 +506,7 @@ async function handlePOST(request: Request) {
     });
 }
 
-async function getQrResponse(request: Request, title: string, label: string, targetPath: '/account' | '/trmnl/recover') {
+async function getQrResponse(request: Request, title: string, label: string, targetPath: '/account' | '/trmnl/recover' | '/login', lastReading?: string) {
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL || (() => {
         const host = request.headers.get('host') || 'localhost:3000';
         const protocol = host.includes('localhost') ? 'http' : 'https';
@@ -515,6 +543,7 @@ async function getQrResponse(request: Request, title: string, label: string, tar
                     ${compact ? qr : ''}
                     <div class="flex flex--col">
                         <span class="title title--small">${title}</span>
+                        ${lastReading ? `<span class="label label--small">Last reading</span><span class="label label--small">${lastReading}</span>` : ''}
                         ${compact ? '' : qr}
                         <span class="label">${label}</span>
                     </div>
