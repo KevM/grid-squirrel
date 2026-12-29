@@ -69,6 +69,8 @@ describe('ContinuePage', () => {
     for (const caption of ['Swipe up to go home', 'Open the Camera app', 'Point it at the QR code']) {
       expect(html).toContain(caption);
     }
+    // Safari drops list semantics from `list-none` lists unless the role is explicit.
+    expect(html).toMatch(/<ol role="list"/);
     expect(html).toContain('/brand/icon-light.png');
     expect(html).toContain('/brand/icon-dark.png');
     expect(html).not.toContain('camera-scan-steps');

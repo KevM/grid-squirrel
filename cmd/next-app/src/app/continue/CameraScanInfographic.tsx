@@ -112,7 +112,7 @@ const steps: { caption: string; Art: () => JSX.Element }[] = [
 export function CameraScanInfographic(): JSX.Element {
   return (
     <div className="mx-auto w-full max-w-md overflow-hidden rounded-xl bg-linear-to-b from-[#92d9ff] to-[#e7d8ff] text-[#10193b] dark:from-[#030b2a] dark:to-[#311364] dark:text-white">
-      <ol className="grid list-none grid-cols-3 gap-3 px-3 py-5 sm:gap-6 sm:px-6">
+      <ol role="list" className="grid list-none grid-cols-3 gap-3 px-3 py-5 sm:gap-6 sm:px-6">
         {steps.map(({ caption, Art }, index) => (
           <li key={caption} className="flex flex-col items-center gap-3 text-center text-xs font-medium text-balance sm:text-sm">
             <Art />
