@@ -19,7 +19,7 @@ Our connection to your Tesla account stopped working, so we couldn’t get new r
 2. Connect your Tesla account. Tesla will ask you to allow Grid Squirrel.
 3. In TRMNL, remove the old plugin, then install Grid Squirrel and choose your home.
 
-[Restore my display](/trmnl/recover "button")
+[Restore my display](/sign-in?callback=%2Ftrmnl%2Frecover "button")
 
 This is a new setup, so your old readings, rate plan and settings won’t carry over. Grid Squirrel can ask Tesla for past readings once you’re connected.
 

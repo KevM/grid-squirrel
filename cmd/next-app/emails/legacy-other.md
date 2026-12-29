@@ -18,7 +18,7 @@ Our connection to your Tesla account stopped working, so we couldn’t get new r
 1. Sign in to Grid Squirrel with this email address.
 2. Connect your Tesla account. Tesla will ask you to allow Grid Squirrel.
 
-[Reconnect my Powerwall](/continue?to=%2F "button")
+[Reconnect my Powerwall](/sign-in?callback=%2F "button")
 
 This is a new setup, so your old readings, rate plan and settings won’t carry over. Grid Squirrel can ask Tesla for past readings once you’re connected.
 

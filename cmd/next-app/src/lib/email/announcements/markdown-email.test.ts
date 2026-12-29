@@ -83,7 +83,7 @@ describe('emails folder', () => {
         expect(readFileSync(join(process.cwd(), 'public/brand', banner)).length).toBeGreaterThan(0);
     });
 
-    it.each([['legacy-trmnl', '/trmnl/recover'], ['legacy-other', '/continue?to=%2F']])('%s leads with the old name and the return path', (name, path) => {
+    it.each([['legacy-trmnl', '/sign-in?callback=%2Ftrmnl%2Frecover'], ['legacy-other', '/sign-in?callback=%2F']])('%s leads with the old name and the return path', (name, path) => {
         const { subject, text, html } = buildMarkdownEmail('https://gridsquirrel.app', read(name));
         expect(subject).toMatch(/^PWUsage: /);
         expect(text.startsWith('PWUsage is now Grid Squirrel\n\n')).toBe(true);
