@@ -31,8 +31,9 @@ staffed window and reach each other independently of the service under review.
 - **P2 and P5 · Check each entry point.** The main branch condition on web releases
   does not cover independent manual runs. Verify permitted callers, source revisions
   and effective grants for [backups](../../.github/workflows/db-backup.yml),
-  [egress reports](../../.github/workflows/egress-check.yml) and
-  [contact sync](../../.github/workflows/sync-resend-contacts.yml). Check each
+  [egress reports](../../.github/workflows/egress-check.yml),
+  [contact sync](../../.github/workflows/sync-resend-contacts.yml) and
+  [reconnect notice audiences](../../.github/workflows/reconnect-notice-audiences.yml). Check each
   [cron target](../../.github/workflows/provision-cron.yml) against its own
   environment approvals. Record denial evidence for unauthorized roles and refs.
 - **P5 · Verify retirement separately.** Removing the preview label leaves the

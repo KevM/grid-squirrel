@@ -10,20 +10,20 @@
  */
 import './bootstrap-env';
 import { Resend } from 'resend';
-import { pool } from '../src/lib/db';
 import {
     ContactRemovalsBlocked,
     syncResendContacts,
     resendContactDeps,
 } from '../src/lib/email/contact-sync';
+import { readThenClose } from './read-then-close';
 
 async function listConfirmedEmails(): Promise<string[]> {
-    const { rows } = await pool.query<{ email: string }>(
+    const { rows } = await readThenClose(client => client.query<{ email: string }>(
         `SELECT email FROM "User"
           WHERE email IS NOT NULL
             AND email_verified_at IS NOT NULL
             AND is_active = true`,
-    );
+    ));
     return rows.map((row) => row.email);
 }
 
@@ -52,14 +52,6 @@ async function main(): Promise<number> {
     return result.failed > 0 ? 1 : 0;
 }
 
-async function closePool(): Promise<void> {
-    try {
-        await pool.end();
-    } catch {
-        // Nothing to close when the pool was never created (missing DATABASE_URL).
-    }
-}
-
 async function run(): Promise<number> {
     try {
         return await main();
@@ -71,8 +63,6 @@ async function run(): Promise<number> {
         const name = error instanceof Error ? error.name : 'UnknownError';
         console.error(`sync-resend-contacts failed: ${name}`);
         return 1;
-    } finally {
-        await closePool();
     }
 }
 

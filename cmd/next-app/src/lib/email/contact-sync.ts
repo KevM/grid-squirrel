@@ -31,7 +31,7 @@ export class ContactRemovalsBlocked extends Error {
 }
 
 // Never forward response messages or arbitrary exception names into Actions logs.
-class ContactRequestError extends Error {
+export class ContactRequestError extends Error {
     constructor(code: string) {
         super(/^[a-z][a-z_]{0,63}$/.test(code) ? code : 'unknown_error');
         this.name = this.message;
@@ -112,10 +112,10 @@ export async function syncResendContacts(deps: ContactSyncDeps): Promise<Contact
     return result;
 }
 
-/** One pacing budget for the entire sequential sync, including page fetches and retries. */
-export function resendContactDeps(resend: Resend, segmentId: string): Omit<ContactSyncDeps, 'listConfirmedEmails'> {
+/** One pacing budget for an entire sequential run, including page fetches and retries. */
+export function resendRequester() {
     let nextRequestAt = 0;
-    async function request<T extends { error: { name: string } | null; headers: Record<string, string> | null }>(
+    return async function request<T extends { error: { name: string } | null; headers: Record<string, string> | null }>(
         call: () => Promise<T>,
     ): Promise<T> {
         for (let attempt = 0; ; attempt++) {
@@ -128,8 +128,12 @@ export function resendContactDeps(resend: Resend, segmentId: string): Omit<Conta
             nextRequestAt = Date.now() + 1000 * Math.max(2 ** attempt, retryAfter);
             if (attempt === 2) return response;
         }
-    }
+    };
+}
 
+export function resendContactDeps(
+    resend: Resend, segmentId: string, request = resendRequester(),
+): Omit<ContactSyncDeps, 'listConfirmedEmails'> {
     const { contacts } = resend;
     return {
         async listSegmentContacts() {
