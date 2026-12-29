@@ -41,11 +41,10 @@ struct TrmnlPresentationTests {
         #expect(TrmnlPresentation.caption(for: .fixture()) == "Device abcdef12")
     }
 
-    @Test("Links open the plugin on trmnl.com")
+    @Test("Device links open trmnl.com; the add link goes through our redirect")
     func links() {
         #expect(TrmnlPresentation.openURL(for: device).absoluteString == "https://trmnl.com/plugin_settings/77/edit")
-        #expect(TrmnlPresentation.addURL.absoluteString
-            == "https://trmnl.com/plugin_settings/new?keyname=powerwall_energy_usage")
+        #expect(TrmnlPresentation.addURL.absoluteString == "https://gridsquirrel.app/trmnl/add")
     }
 
     @Test("The add button offers another device once one is connected")

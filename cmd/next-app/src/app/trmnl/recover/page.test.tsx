@@ -36,5 +36,5 @@ it('lets installers check eligible homes before starting a fresh provider instal
     expect(screen.getAllByRole('link', { name: /Connections/ })).toHaveLength(2);
     expect(screen.getByRole('link', { name: /Lake/ }).getAttribute('href')).toBe('/site/one?view=settings&section=connections');
     expect(screen.getByRole('link', { name: /Install Grid Squirrel/ }).getAttribute('href'))
-        .toBe('https://trmnl.com/plugin_settings/new?keyname=powerwall_energy_usage');
+        .toBe('https://trmnl.com/plugin_settings/new?keyname=grid_squirrel_for_powerwall');
 });

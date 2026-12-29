@@ -94,7 +94,7 @@ it.each([
 });
 
 it('returns to the original TRMNL callback only after confirmation and successful setup', async () => {
-    const url = 'https://trmnl.com/plugin_settings/new?keyname=powerwall_energy_usage&code=a%2Bb&playlist_item_id=42';
+    const url = 'https://trmnl.com/plugin_settings/new?keyname=grid_squirrel_for_powerwall&code=a%2Bb&playlist_item_id=42';
     params.set('installation_callback_url', url);
     const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
     const request = vi.fn().mockResolvedValueOnce(Response.json([{ id: 'a', name: 'Lake' }]))

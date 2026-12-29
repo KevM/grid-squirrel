@@ -7,6 +7,7 @@ import { Select, Label } from '@/components/ui/Form';
 import { Button } from '@/components/ui/Button';
 import type { TrmnlInstallation } from '@/lib/db';
 import { toTrmnlDevices } from '@/lib/trmnl-devices';
+import { TRMNL_ADD_PLUGIN_URL } from '@/lib/trmnl-plugin-url';
 
 function formatDeviceDate(value: string | null): string {
     if (!value) return '';
@@ -137,7 +138,7 @@ export function TrmnlSettings({ siteId, installations }: {
                 <div className="flex gap-4 flex-col sm:flex-row">
                     <a
                         tabIndex={0}
-                        href="https://trmnl.com/plugin_settings/new?keyname=powerwall_energy_usage"
+                        href={TRMNL_ADD_PLUGIN_URL}
                         target="_blank"
                         rel="noreferrer"
                         className="flex-1"

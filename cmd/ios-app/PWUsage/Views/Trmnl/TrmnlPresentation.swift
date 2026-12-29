@@ -59,20 +59,20 @@ enum TrmnlPresentation {
         return "Connected \(date.formatted(style))"
     }
 
+    /// Redirects to the plugin on trmnl.com, so renaming the plugin there needs no app update.
     static var addURL: URL {
-        trmnlURL(path: "/plugin_settings/new", query: [URLQueryItem(name: "keyname", value: "powerwall_energy_usage")])
+        httpsURL(host: "gridsquirrel.app", path: "/trmnl/add")
     }
 
     static func openURL(for device: TrmnlDevice) -> URL {
-        trmnlURL(path: "/plugin_settings/\(device.pluginSettingId)/edit")
+        httpsURL(host: "trmnl.com", path: "/plugin_settings/\(device.pluginSettingId)/edit")
     }
 
-    private static func trmnlURL(path: String, query: [URLQueryItem] = []) -> URL {
+    private static func httpsURL(host: String, path: String) -> URL {
         var components = URLComponents()
         components.scheme = "https"
-        components.host = "trmnl.com"
+        components.host = host
         components.path = path
-        components.queryItems = query.isEmpty ? nil : query
         guard let url = components.url else { preconditionFailure("The Trmnl URL is built from valid parts") }
         return url
     }
