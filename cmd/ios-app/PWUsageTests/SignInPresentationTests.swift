@@ -3,7 +3,7 @@ import Testing
 
 @Suite("Sign-in presentation")
 struct SignInPresentationTests {
-    private let consentNote = "Tesla will ask you to allow Grid Squirrel. Your password stays with Tesla."
+    private let consentNote = "Tesla may ask you to allow Grid Squirrel. Your password stays with Tesla."
 
     @Test("The offer describes saving a passkey without assuming how the user unlocks it")
     func passkeyOffer() {

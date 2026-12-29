@@ -12,11 +12,11 @@ export const VIA_VALUE = 'gridsquirrel';
 
 /** New Tesla connections use the Grid Squirrel app. Older ones stay on “pwusage” until the person reconnects. */
 export const TRANSITION_COPY = {
-  signInNote: 'Tesla will ask you to allow Grid Squirrel.',
+  signInNote: 'Tesla may ask you to allow Grid Squirrel.',
   footer: 'PWUsage is now Grid Squirrel. Your account stays the same.',
   supportQuestion: 'Why does Tesla list an app called “pwusage”?',
   supportAnswer:
-    'PWUsage was our original name. If you connected Tesla before we became Grid Squirrel, your Tesla account may still list it. New connections are listed as Grid Squirrel.',
+    'PWUsage was our original name. Older Tesla connections may still appear as “pwusage” until you reconnect. New connections use Grid Squirrel.',
   redirectBanner:
     'PWUsage has moved to gridsquirrel.app.',
   teslaAppListing: 'Older connections may appear as “pwusage”.',

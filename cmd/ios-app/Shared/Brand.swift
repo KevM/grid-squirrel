@@ -14,7 +14,7 @@ enum Brand {
 
     /// Copy for the rename transition. One place, so it can be deleted in one change.
     enum Transition {
-        static let signInNote = "Tesla will ask you to allow Grid Squirrel."
+        static let signInNote = "Tesla may ask you to allow Grid Squirrel."
         static let footer = "Grid Squirrel was called PWUsage. Same app, same account, and the same address for now."
     }
 }

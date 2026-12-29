@@ -306,11 +306,9 @@ missing value never falls back to the other column.
   `token_expires_at` (Unix milliseconds) with the access token. A rotation
   without a usable lifetime clears the old expiry. Fleet HTTP 401 still
   triggers the automatic refresh and one retry.
-- **Production flip.** Production `TESLA_CONSENT_APP=tesla:gridsquirrel` ships
-  together with the canonical-origin move to `gridsquirrel.app` (launch plan), never
-  alone: `teslaLoginBaseUrl()` always sends production callbacks to the old origin,
-  which is not a registered redirect URI on the new app. Until then production stays
-  on `tesla:pwusage`.
+- **Production app.** Production uses `TESLA_CONSENT_APP=tesla:gridsquirrel` (confirmed
+  2026-12-29). `teslaLoginBaseUrl()` follows the consent app, so its callbacks go to
+  `gridsquirrel.app`. Unset or `tesla:pwusage` sends logins back to the old origin.
 - **Migration is lazy.** Changing `TESLA_CONSENT_APP` moves nobody. A user switches
   apps only by signing in again, which replaces the connection and the stamp together.
 - **Public key by host.** `/.well-known/appspecific/com.tesla.3p.public-key.pem`

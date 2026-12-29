@@ -58,6 +58,8 @@ describe('brand constants', () => {
   it('exposes the brand name and transition copy', () => {
     expect(BRAND_NAME).toBe('Grid Squirrel');
     expect(TRANSITION_COPY.supportQuestion).toBe('Why does Tesla list an app called “pwusage”?');
-    expect(TRANSITION_COPY.signInNote).toBe('Tesla will ask you to allow Grid Squirrel.');
+    expect(TRANSITION_COPY.signInNote).toBe('Tesla may ask you to allow Grid Squirrel.');
+    expect(TRANSITION_COPY.supportAnswer).toBe('PWUsage was our original name. Older Tesla connections may still appear as “pwusage” until you reconnect. New connections use Grid Squirrel.');
+    expect(TRANSITION_COPY.teslaAppListing).toBe('Older connections may appear as “pwusage”.');
   });
 });
