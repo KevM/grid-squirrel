@@ -67,8 +67,10 @@ and the workflow stops working then. Deleted accounts are gone from the list. It
 | `unsubscribed` | Unsubscribed in Resend |
 
 1. Run it with `dry-run`, the default. It changes nothing and sends Resend no addresses.
-2. Get the owner's approval of both counts and of the upload. These addresses are not confirmed, and the
-   privacy policy describes the Resend list as confirmed addresses, so settle that first.
+2. Get the owner's approval of both counts and of the upload. These addresses came from Tesla profiles and
+   are not confirmed, so the owner decided on 2026-12-29 that each person gets one email only. Do not add
+   them to "Grid Squirrel users", which the daily sync fills with confirmed addresses, and clean up right
+   after the send.
 3. Run it with `upload` and the approved counts. If either count has changed, it stops before writing.
 
 An upload makes two segments match, `Reconnect notice: TRMNL` and `Reconnect notice: other`, and is safe to
