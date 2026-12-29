@@ -8,7 +8,7 @@ const fake = vi.hoisted(() => ({ get: vi.fn(), query: vi.fn(), fill: vi.fn(), un
 vi.mock('./bootstrap-env', () => ({}));
 vi.mock('@vercel/blob', () => ({ get: fake.get }));
 vi.mock('../src/lib/db', () => ({ pool: {
-    connect: async () => ({ query: fake.query, release: fake.release, on: () => {} }),
+    connect: async () => ({ query: fake.query, release: fake.release }),
     end: fake.end, on: () => {}, removeAllListeners: () => {},
 } }));
 vi.mock('../src/lib/email/reconnect-audiences', async original => ({

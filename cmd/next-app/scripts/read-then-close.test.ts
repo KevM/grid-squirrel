@@ -8,7 +8,12 @@ import { readThenClose } from './read-then-close';
 
 class FakeClient extends EventEmitter {
     ended = false;
-    connect(done: () => void) { done(); }
+    dropOnConnect = false;
+    connect(done: () => void) {
+        done();
+        // The server can accept and drop a connection in one packet, before the script holds the client.
+        if (this.dropOnConnect) this.emit('error', dropped());
+    }
     end(done?: () => void) { this.ended = true; done?.(); }
     ref() {}
     unref() {}
@@ -36,6 +41,13 @@ it('closes the connection and never reports a drop, during the read or after it'
     expect(client.ended).toBe(true);
     client.emit('error', dropped());
     (db.pool as Pool).emit('error', dropped(), client as never);
+    expect(appLogger).not.toHaveBeenCalled();
+});
+
+it('never reports a drop that arrives with the connection', async () => {
+    client.dropOnConnect = true;
+    await expect(readThenClose(async () => { throw new TypeError('failed'); })).rejects.toThrow(TypeError);
+    expect(client.ended).toBe(true);
     expect(appLogger).not.toHaveBeenCalled();
 });
 

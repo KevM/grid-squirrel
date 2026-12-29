@@ -11,9 +11,10 @@ import { pool } from '../src/lib/db';
 export async function readThenClose<T>(read: (client: PoolClient) => Promise<T>): Promise<T> {
     pool.removeAllListeners('error');
     pool.on('error', () => {});
+    // Not after `await pool.connect()`: a drop can arrive before that resolves.
+    pool.on('connect', client => { client.on('error', () => {}); });
     try {
         const client = await pool.connect();
-        client.on('error', () => {});
         try {
             return await read(client);
         } finally {
