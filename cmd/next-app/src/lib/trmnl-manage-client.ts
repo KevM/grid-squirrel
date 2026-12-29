@@ -45,7 +45,7 @@ export function buildManageLoginRedirectUrl(params: {
 
 export class ManageAccessError extends Error {
     constructor(readonly sites: ManageInitialLoadResult['sites']) {
-        super('Setup may still be finishing. Try again in a minute, or open Screens in Connections. Only the installer with access to this home can manage the display.');
+        super('Only the installer with access to this home can manage the display. If you just set it up, try again in a minute. If your display shows a setup code, choose Restore a display.');
     }
 }
 

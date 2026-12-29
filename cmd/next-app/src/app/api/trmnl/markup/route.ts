@@ -73,7 +73,7 @@ async function handleGET(request: Request) {
                 : undefined;
             if (!result) {
                 logEvent('warn', 'trmnl.markup.unauthorized');
-                return await getQrResponse(request, uuid, null, 'Setup Required', 'Scan to Configure');
+                return await getQrResponse(request, 'Setup Required', 'Scan to Configure', '/trmnl/recover');
             }
 
             installation = result.installation;
@@ -82,7 +82,7 @@ async function handleGET(request: Request) {
             // Screens stay paused until the installing account confirms its email (accounts switch on only).
             if (accountsSignInEnabled() && result.installerEmailVerified === false) {
                 logEvent('info', 'trmnl.markup.email-paused', { installation: accountFingerprint(String(installation.id)) });
-                return await getQrResponse(request, uuid, null, 'Confirm your email', 'Scan to confirm', '/account');
+                return await getQrResponse(request, 'Confirm your email', 'Scan to confirm', '/account');
             }
 
             const screens = extractTrmnlComponentScreens(installation.json);
@@ -478,7 +478,7 @@ async function handlePOST(request: Request) {
     });
 }
 
-async function getQrResponse(request: Request, uuid: string | null, siteId: string | null, title: string, label: string, targetPath?: string) {
+async function getQrResponse(request: Request, title: string, label: string, targetPath: '/account' | '/trmnl/recover') {
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL || (() => {
         const host = request.headers.get('host') || 'localhost:3000';
         const protocol = host.includes('localhost') ? 'http' : 'https';
@@ -490,10 +490,7 @@ async function getQrResponse(request: Request, uuid: string | null, siteId: stri
     // ephemeral context, so a direct link to the (session-gated) manage/settings
     // page forces a futile re-auth every time. /continue forwards when a session
     // exists and otherwise tells the user to scan with the Camera app instead.
-    const internalPath = targetPath ?? (uuid
-        ? `/trmnl/manage?uuid=${encodeURIComponent(uuid)}`
-        : `/site/${encodeURIComponent(siteId ?? '')}/settings`);
-    const manageUrl = continueUrl(baseUrl, internalPath);
+    const manageUrl = continueUrl(baseUrl, targetPath);
 
     // Generate QR Code with High error correction ('H') to support the centered logo overlay
     const qrDataUrl = await QRCode.toDataURL(manageUrl, { 

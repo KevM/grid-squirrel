@@ -471,6 +471,10 @@ describe('/api/trmnl/markup', () => {
                 headers: { Authorization: 'Bearer wrong-token' },
             }))).json();
             expect(body.markup).toContain('Setup Required');
+            const link = new URL(qrPayload());
+            expect(link.pathname).toBe('/continue');
+            expect(link.searchParams.get('to')).toBe('/trmnl/recover');
+            expect(qrPayload()).not.toContain('device-uuid-1');
             expect(mocks.logEvent).not.toHaveBeenCalledWith('info', 'trmnl.markup.email-paused', expect.anything());
         });
     });

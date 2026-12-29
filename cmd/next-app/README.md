@@ -631,7 +631,10 @@ TRMNL finishes linking a display, it retries the protected read for ten seconds.
 reuses a matching pending installation. A verified plugin ID reserved by another
 setup returns a conflict. Configure retries cannot replay a missed webhook.
 If it still cannot open, the installer can use Connections → Screens for a linked
-display. Check `trmnl.manage.unavailable` in Axiom for the reason (`uuid-not-linked`,
+display. Setup Required QR codes go through sign-in to `/trmnl/recover` without
+a device identifier. Older codes can reach the same guide from Configure.
+The guide returns from Tesla to check eligible homes again. Only a new TRMNL
+installation can replace a removed pairing. Check `trmnl.manage.unavailable` in Axiom for the reason (`uuid-not-linked`,
 `different-installer` or `home-access-denied`). A failed save keeps edits on
 the form. After reinstalling, open Configure on the current plugin. An old
 tab still points to the previous installation. For rejected saves, see the
