@@ -2,25 +2,25 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OutgoingEmail } from '../send-email';
 import { examples, origin } from './examples';
-import { legacyNoticeOrigin, legacyNotices } from './legacy-reconnect';
-import { buildNoticeEmail, type Notice } from './notice-email';
+import { buildMarkdownEmail } from './markdown-email';
+import { buildNoticeEmail } from './notice-email';
 
-const legacy: Record<string, Notice> = legacyNotices;
+export const liveOrigin = 'https://gridsquirrel.app';
+
+/** A sample address, because only a broadcast fills in the real link. */
+const sampleUnsubscribe = `${origin}/unsubscribe/sample`;
+
+function build(name: string) {
+    const example = examples.find(item => item.kind === name);
+    if (example) return { appUrl: origin, note: 'Test email with simulated details. No action is needed.', ...buildNoticeEmail(origin, example) };
+    if (!/^[a-z0-9-]+$/.test(name)) throw new Error('Expected a notice type or the name of a file in emails/');
+    const source = readFileSync(join(process.cwd(), 'emails', `${name}.md`), 'utf8');
+    return { appUrl: liveOrigin, note: 'Test email. Links open the live site.', ...buildMarkdownEmail(liveOrigin, source, sampleUnsubscribe) };
+}
 
 export function buildTestNotice(name: string, to: string): OutgoingEmail {
-    const real = Object.hasOwn(legacy, name) ? legacy[name] : undefined;
-    const notice = real ?? examples.find(item => item.kind === name);
-    if (!notice || !/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(to)) {
-        throw new Error('Expected one known notice type and one email address');
-    }
-    const appUrl = real ? legacyNoticeOrigin : origin;
-    const { subject, text, html, banner } = buildNoticeEmail(appUrl, {
-        ...notice,
-        // Only a broadcast fills in the real unsubscribe link.
-        ...(real && { unsubscribeUrl: `${origin}/unsubscribe/sample` }),
-    });
-    const note = real ? 'Test email. The button opens the live site.'
-        : 'Test email with simulated details. No action is needed.';
+    if (!/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(to)) throw new Error('Expected one email address');
+    const { appUrl, note, subject, text, html, banner } = build(name);
     return {
         category: 'test',
         to,

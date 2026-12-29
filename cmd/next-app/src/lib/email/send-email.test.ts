@@ -272,15 +272,16 @@ describe('announcement test emails', () => {
                     tags: [{ name: 'category', value: 'test' }],
                 }), expect.anything());
             }
-            for (const name of ['legacy_trmnl', 'legacy_other']) {
+            for (const name of ['legacy-trmnl', 'legacy-other']) {
                 const test = buildTestNotice(name, message.to);
                 expect(test.subject).toMatch(/^\[TEST\] PWUsage: /);
-                expect(test.text).toContain('Test email. The button opens the live site.');
+                expect(test.text).toContain('Test email. Links open the live site.');
                 expect(test.html).toContain('src="cid:frankie"');
                 expect(test.html).toContain('href="https://gridsquirrel.app/');
                 expect(test.html + test.text).not.toContain('{{{');
                 expect(test.inlineImage?.content.length).toBeGreaterThan(0);
             }
+            expect(() => buildTestNotice('../README', message.to)).toThrow();
             expect(() => buildTestNotice('maintenance', 'a@example.org,b@example.org')).toThrow();
             expect(() => buildTestNotice('unknown', message.to)).toThrow();
         } finally {
