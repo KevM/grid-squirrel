@@ -1,23 +1,32 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OutgoingEmail } from '../send-email';
+import { readEmail } from './email-files';
 import { examples, origin } from './examples';
+import { buildMarkdownEmail } from './markdown-email';
 import { buildNoticeEmail } from './notice-email';
 
-export function buildTestNotice(kind: string, to: string): OutgoingEmail {
-    const example = examples.find(item => item.kind === kind);
-    if (!example || !/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(to)) {
-        throw new Error('Expected one known notice type and one email address');
-    }
-    const { subject, text, html, banner } = buildNoticeEmail(origin, example);
-    const note = 'Test email with simulated details. No action is needed.';
+export const liveOrigin = 'https://gridsquirrel.app';
+
+/** A sample address, because only a broadcast fills in the real link. */
+const sampleUnsubscribe = `${origin}/unsubscribe/sample`;
+
+function build(name: string) {
+    const example = examples.find(item => item.kind === name);
+    if (example) return { appUrl: origin, note: 'Test email with simulated details. No action is needed.', ...buildNoticeEmail(origin, example) };
+    return { appUrl: liveOrigin, note: 'Test email. Links open the live site.', ...buildMarkdownEmail(liveOrigin, readEmail(name), sampleUnsubscribe) };
+}
+
+export function buildTestNotice(name: string, to: string): OutgoingEmail {
+    if (!/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(to)) throw new Error('Expected one email address');
+    const { appUrl, note, subject, text, html, banner } = build(name);
     return {
         category: 'test',
         to,
         subject: `[TEST] ${subject}`,
         text: `${note}\n\n${text}`,
         html: html
-            .replace(`${origin}/brand/${banner}`, 'cid:frankie')
+            .replace(`${appUrl}/brand/${banner}`, 'cid:frankie')
             .replace('<title>', '<title>[TEST] ')
             .replace('<h1 ', `<p style="margin:0 0 14px;font-size:14px;color:#494363">${note}</p><h1 `),
         inlineImage: {
