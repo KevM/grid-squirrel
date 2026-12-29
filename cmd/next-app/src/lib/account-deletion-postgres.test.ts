@@ -227,7 +227,8 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
     expect(await countFor('EnergyDayArchive', 'site_id', 'retired')).toBe(shared ? 1 : 0);
     for (const id of deletedSiteIds) expect(await countFor('ArchiveErasure', 'site_id', id)).toBe(1);
     if (shared) expect(await countFor('ArchiveErasure', 'site_id', 'retired')).toBe(0);
-  });
+  // The first case also waits for a cold cluster to create its database, which has passed 5 seconds in CI.
+  }, 20_000);
 
   it('preserves history for an explicit member without Tesla until their own account is deleted', async () => {
     await local.database?.end();
