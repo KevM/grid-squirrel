@@ -1,0 +1,59 @@
+name: Reconnect notice audiences
+
+# Manual, for the two reconnect notices to accounts retired on 2026-12-29. Counts recipients by default; an upload
+# needs the counts from an approved dry run. It never sends email. See docs/operations/email.md.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Count recipients, or put them in two Resend segments
+        type: choice
+        options: [dry-run, upload]
+        default: dry-run
+      approved_trmnl:
+        description: 'Upload only: approved TRMNL count'
+        type: string
+      approved_other:
+        description: 'Upload only: approved count for everyone else'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  audiences:
+    name: ${{ inputs.mode }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Shared with the daily contact sync, so the two never change contacts at the same time.
+    concurrency:
+      group: sync-resend-contacts
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: ./cmd/next-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Use Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: cmd/next-app/package-lock.json
+
+      - run: npm ci
+
+      - name: Count or upload recipients
+        env:
+          MODE: ${{ inputs.mode }}
+          APPROVED_TRMNL: ${{ inputs.approved_trmnl }}
+          APPROVED_OTHER: ${{ inputs.approved_other }}
+          RESEND_FULL_ACCESS_KEY: ${{ secrets.RESEND_FULL_ACCESS_KEY }}
+          BACKUP_BLOB_READ_WRITE_TOKEN: ${{ secrets.BACKUP_BLOB_READ_WRITE_TOKEN }}
+          # Reads the production account list through the app pool.
+          NODE_ENV: production
+          VERCEL_ENV: production
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npx tsx scripts/reconnect-notice-audiences.ts "$MODE"

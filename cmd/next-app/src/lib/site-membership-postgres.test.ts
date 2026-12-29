@@ -24,6 +24,7 @@ import { reconcileDueMemberships } from './site-membership-daily';
 import { createTeslaClientForSite } from './tesla-client-factory';
 import * as observability from './observability';
 import { UserRepo } from './user-repo';
+import { RETIRED_ACCOUNTS_SQL } from './email/reconnect-audiences';
 import { SiteMembershipJoinRepo } from './site-membership-join-repo';
 import { mergeEmptyDuplicateSite } from './site-merge';
 import type { EnergySiteInfo, FleetProduct } from './tesla-client';
@@ -1419,6 +1420,45 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       JOIN "SiteMember" m ON m.site_id=s.id WHERE s.id='new-tesla-id'`)).rows[0];
     expect(row).toEqual({ user_id: 'u1', tesla_connection_user_id: 'u1',
       tesla_hardware_id: 'new-hardware', json: {}, tesla_energy_site_id: 'new-tesla-id' });
+  });
+
+  it('leaves anyone who returned or left out of the reconnect notices', async () => {
+    const db = local.database;
+    await db.query(`DELETE FROM "SiteMember"; DELETE FROM "HomeMembership";
+      UPDATE "Site" SET user_id=NULL, legacy_retired_at=now(), tesla_hardware_id=id;
+      UPDATE "User" SET auth_status='revoked', tesla_email=' U1@example.com ' WHERE id='u1';
+      INSERT INTO "LegacyCutoff" DEFAULT VALUES;
+      INSERT INTO "LegacyCutoffAccount"(account_id,credential_generation,activated_at) VALUES ('u1',0,now()-interval '1 minute');
+      INSERT INTO "LegacyCutoffSystem"(energy_system_id,account_id,utility_service_id)
+      SELECT id,'u1',utility_service_id FROM "Site" WHERE id='s1'`);
+    const read = async () => (await db.query(RETIRED_ACCOUNTS_SQL)).rows;
+    expect(await read()).toEqual([{ account_id: 'u1', address: 'u1@example.com', exclusion: null }]);
+
+    const changes: [string, string][] = [
+      [`UPDATE "User" SET is_active=false WHERE id='u1'`, 'left'],
+      [`UPDATE "User" SET tesla_disconnected_at=now() WHERE id='u1'`, 'left'],
+      [`INSERT INTO "HomeMembershipRemoval"(home_id,account_id) SELECT id,'u1' FROM "Home" LIMIT 1`, 'left'],
+      [`UPDATE "User" SET auth_status='active' WHERE id='u1'`, 'returned'],
+      [`UPDATE "User" SET auth_restored_at=now() WHERE id='u1'`, 'returned'],
+      [`UPDATE "User" SET email='new@example.com', email_verified_at=now() WHERE id='u1'`, 'returned'],
+      [`UPDATE "User" SET email='u1@Example.com', email_verified_at=now() WHERE id='u2'`, 'returned'],
+      [`INSERT INTO "HomeMembership"(home_id,account_id,role,basis,confirmed_by_account_id) SELECT id,'u1','member','explicit','u2' FROM "Home" LIMIT 1`, 'returned'],
+      [`INSERT INTO "Site"(id,user_id,tesla_hardware_id) VALUES ('fresh','u2','s1')`, 'returned'],
+    ];
+    const client = await db.connect();
+    try {
+      for (const [change, exclusion] of changes) {
+        await client.query('BEGIN');
+        await client.query(change);
+        expect([change, (await client.query(RETIRED_ACCOUNTS_SQL)).rows]).toEqual([change, [expect.objectContaining({ exclusion })]]);
+        await client.query('ROLLBACK');
+      }
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+    await db.query(`DELETE FROM "LegacyCutoffAccount"`);
+    expect(await read()).toEqual([]);
   });
 
   it.each([

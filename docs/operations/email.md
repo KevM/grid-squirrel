@@ -49,6 +49,34 @@ Once both are set, a missing `DATABASE_URL` fails the run. If the segment has mo
 the sync would delete more than half, it fails before making any changes. Check the
 [workflow error and counts](observability.md#contact-sync) before retrying.
 
+## Reconnect notice audiences
+
+The two notices in `cmd/next-app/emails/legacy-*.md` go to accounts retired by the cutover on 2026-12-29. The
+manual workflow `.github/workflows/reconnect-notice-audiences.yml` finds the recipients. It never sends email
+and prints only counts. Rules and tests: `src/lib/email/reconnect-audiences.ts`.
+
+It reads addresses from the production database. The cutover deleted the TRMNL installations, so who had a
+display comes from the private backup taken before it. Daily retention removes that backup around 2027-01-11,
+and the workflow stops working then. Deleted accounts are gone from the list. It also leaves out:
+
+| Count | Who |
+| --- | --- |
+| `returned` | Reconnected, signed in with that address, or set up the same Powerwall again, even from another account |
+| `left` | Disconnected Tesla, was removed from a home, or is inactive |
+| `no_address` | No address on the account |
+| `unsubscribed` | Unsubscribed in Resend |
+
+1. Run it with `dry-run`, the default. It changes nothing and sends Resend no addresses.
+2. Get the owner's approval of both counts and of the upload. These addresses are not confirmed, and the
+   privacy policy describes the Resend list as confirmed addresses, so settle that first.
+3. Run it with `upload` and the approved counts. If either count has changed, it stops before writing.
+
+An upload makes two segments match, `Reconnect notice: TRMNL` and `Reconnect notice: other`, and is safe to
+run again. Someone who has returned leaves the segment but stays a contact. Resend's free plan allows three
+segments, so make room for both first; without room, it stops before adding anyone. Run a new dry run and
+upload right before sending. After the send, delete both segments and their contacts, except anyone who
+unsubscribed or is also in "Grid Squirrel users".
+
 ## Why non-production uses an allowlist
 
 The Dev database holds real user emails. Outside production, `sendEmail` sends only to addresses in `EMAIL_ALLOWLIST`. Anything else is logged as `email.send.suppressed` and dropped, with no call to Resend.
