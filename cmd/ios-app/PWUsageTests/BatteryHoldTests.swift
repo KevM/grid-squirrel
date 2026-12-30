@@ -12,7 +12,8 @@ struct BatteryHoldTests {
     @Test("Hold controls require current status, fresh charge and a tariff")
     func availability() {
         let now = Date.now
-        var state = BatteryHoldState(response: .init(hold: nil, notice: nil), isCurrent: true, fetchedAt: now)
+        var state = BatteryHoldState()
+        state.confirm(.init(hold: nil, notice: nil), asOf: state.departures, at: now)
         #expect(BatteryHoldPresentation.canStart(state: state, stateOfCharge: 75, hasTariff: true, at: now))
         #expect(BatteryHoldPresentation.canStart(state: state, stateOfCharge: nil, hasTariff: true, at: now) == false)
         #expect(BatteryHoldPresentation.canStart(state: state, stateOfCharge: 75, hasTariff: false, at: now) == false)
@@ -78,7 +79,8 @@ struct BatteryHoldTests {
     func toolbarReserve() throws {
         let hold = try MobileContractDecoder.make().decode(BatteryHold.self, from: Data(Self.holdJSON.utf8))
         let now = Date.now
-        var state = BatteryHoldState(response: .init(hold: hold, notice: nil), isCurrent: true, fetchedAt: now)
+        var state = BatteryHoldState()
+        state.confirm(.init(hold: hold, notice: nil), asOf: state.departures, at: now)
         #expect(BatteryHoldPresentation.toolbarReserve(state: state, at: now) == "80%")
         #expect(BatteryHoldPresentation.toolbarReserve(state: state, at: now.addingTimeInterval(121)) == nil)
         state.response = .init(hold: nil, notice: nil)
