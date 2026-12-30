@@ -90,15 +90,15 @@ struct BillingDayForm: View {
     }
 }
 
-/// Settings > Bill start day.
+/// Settings > Utility > Bill start day.
 struct BillingDaySettingsView: View {
-    let site: MobileSite
+    let day: Int
     let save: (Int) async throws -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         BillingDayForm(
-            initialDay: site.billingDay, buttonTitle: "Save", save: save, onSaved: { dismiss() })
+            initialDay: day, buttonTitle: "Save", save: save, onSaved: { dismiss() })
             .navigationTitle(BillingDayPresentation.settingTitle)
             .inlineNavigationTitle()
     }
