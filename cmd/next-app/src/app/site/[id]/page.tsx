@@ -5,6 +5,7 @@ import { getSiteConnectionTokens } from '@/lib/tesla-client-factory';
 import { HomeAdminRequestCard } from '@/components/site/HomeAdminRequestCard';
 import { readHomeAdminRequest } from '@/lib/home-admin-request';
 import { getCurrentSession, getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
+import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
 import { resolveReauthReason } from '@/lib/reauth';
 import { callbackPathWithQuery } from '@/lib/callback-path';
 import { SignInRequired } from '@/components/auth/SignInRequired';
@@ -268,6 +269,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         tabContent = (
             <LazySettingsView
                 site={site}
+                showTesla={accountsSignInEnabled()}
                 section={settingsSection}
                 date={queryDate}
                 installations={memberInstallations(installations ?? [], (await getCurrentUser())?.id)}

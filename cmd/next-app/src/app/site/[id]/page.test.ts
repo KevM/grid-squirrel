@@ -390,6 +390,16 @@ describe('site page tabs', () => {
         expect(memberEmailsMock).not.toHaveBeenCalled();
     });
 
+    it.each(['on', 'off'])('only offers Tesla management with account sign-in enabled (%s)', async mode => {
+        vi.stubEnv('ACCOUNTS_SIGN_IN', mode);
+        try {
+            const { panelProps } = await render('settings', 'connections');
+            expect(panelProps).toMatchObject({ showTesla: mode === 'on' });
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
     it('Connections requests TRMNL installations from the site service', async () => {
         const { panelProps } = await render('settings', 'connections');
         expect(panelProps).toMatchObject({ section: 'connections' });

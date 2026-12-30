@@ -626,8 +626,10 @@ legacy diagnostic grants and audit records and unschedules their purge job.
 
 Site Settings opens an overview with links to Billing and Rate Plans, Solar
 System, Display, People, Connections, and Battery Saver. Each link opens a
-focused view of the same home. Connections contains the TRMNL device preview
-and setup alongside AI apps and integration tokens. The installer confirms
+focused view of the same home. Connections groups Tesla Powerwall under Energy Systems when account sign-in is on,
+TRMNL setup and preview under Displays, and AI assistants and billing integration tokens under Apps & Data.
+The Tesla screen at `/account?section=tesla` needs no home. The original `/account` callback
+keeps connection feedback and recovery available after consent and for people without homes. The installer confirms
 which home will share energy data, even when there is only one home.
 If Configure opens before
 TRMNL finishes linking a display, it retries the protected read for ten seconds.
@@ -698,8 +700,8 @@ are in `src/components/site/full-history/`.
 ## Integration Tokens
 
 Create an integration token under **Site Settings → Connections** to read the
-current bill from a script or another app. Open **Connection FAQ** on that page
-for request instructions. See [integration tokens](../../Authentication.md#integration-tokens)
+current bill from a script or another app. Under **Apps & Data → Billing Integration Tokens**,
+open **How do I use an integration token?** for request instructions. See [integration tokens](../../Authentication.md#integration-tokens)
 for the endpoint, ETags, and data freshness.
 
 ## Remote MCP Server (OAuth 2.1)

@@ -4,7 +4,7 @@ import { SankeyRendererForm } from '@/components/SankeyRendererForm';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { H2 } from '@/components/ui/Typography';
 import { DEFAULT_RENDERER_ID } from '@/lib/sankey/renderers/registry';
-import { SITE_SETTINGS_SECTIONS, siteSettingsHref, type SiteSettingsSection } from '@/lib/site-settings';
+import { TESLA_SETTINGS_PATH, SITE_SETTINGS_SECTIONS, siteSettingsHref, type SiteSettingsSection } from '@/lib/site-settings';
 import type { HistoryAccess } from '@/lib/full-history/history-access-contract';
 import { FullHistoryNote } from './full-history/FullHistoryNote';
 import type { SiteWithTariffs, TrmnlInstallation } from '@/lib/db';
@@ -20,6 +20,7 @@ import { TrmnlSettings } from './TrmnlSettings';
 
 interface SettingsViewProps {
     site: SiteWithTariffs;
+    showTesla: boolean;
     section: SiteSettingsSection | null;
     date?: string;
     installations: TrmnlInstallation[];
@@ -69,7 +70,7 @@ function PeopleSettings({ emails }: { emails: string[] }) {
     );
 }
 
-function SettingsPanel({ site, section, installations, memberEmails, tariffTimeline, historyAccess, installed }: SettingsViewProps) {
+function SettingsPanel({ site, showTesla, section, installations, memberEmails, tariffTimeline, historyAccess, installed }: SettingsViewProps) {
     switch (section) {
         case 'billing':
             return <BillingSettings key={site.id} siteId={site.id} billingDay={site.billing_start_day || 1} tariffTimeline={tariffTimeline ?? null} />;
@@ -90,8 +91,18 @@ function SettingsPanel({ site, section, installations, memberEmails, tariffTimel
         case 'connections':
             return (
                 <div className="space-y-6">
+                    {showTesla && (
+                        <Card>
+                            <CardHeader><CardTitle>Energy Systems</CardTitle></CardHeader>
+                            <CardContent>
+                                <Link tabIndex={0} href={TESLA_SETTINGS_PATH} prefetch={false} className="text-sm font-medium text-primary underline underline-offset-4">
+                                    Tesla Powerwall
+                                </Link>
+                            </CardContent>
+                        </Card>
+                    )}
+                    <TrmnlSettings key={`displays-${site.id}`} siteId={site.id} installations={installations} />
                     <Connections key={site.id} siteId={site.id} />
-                    <TrmnlSettings key={site.id} siteId={site.id} installations={installations} />
                 </div>
             );
         case 'ev-calendars':
@@ -126,7 +137,7 @@ export function SettingsView(props: SettingsViewProps) {
                                 >
                                     <span>
                                         <span className="block font-medium">{item.title}</span>
-                                        <span className="block text-sm text-gray-600 dark:text-gray-300">{item.description}</span>
+                                        <span className="block text-sm text-gray-600 dark:text-gray-300">{item.id === 'connections' && !props.showTesla ? 'Displays, apps and data' : item.description}</span>
                                     </span>
                                     <span aria-hidden="true">›</span>
                                 </Link>

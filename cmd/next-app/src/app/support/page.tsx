@@ -68,7 +68,7 @@ export default function SupportPage() {
                 </SectionCard>
                 <SectionCard title="Displays, AI apps, and integrations" bodyClassName="space-y-4">
                     <p>See the <Link tabIndex={0} href="/trmnl" className="text-primary underline">TRMNL guide</Link> to set up your display or the <Link tabIndex={0} href="/mcp" className="text-primary underline">AI app guide</Link> to connect an assistant.</p>
-                    <p>To manage connections on the web, open Site Settings, then Connections. Open Connection FAQ there for help reading your bill from another app with an integration token.</p>
+                    <p>To manage connections on the web, open Site Settings, then Connections. For help reading your bill from another app, open Billing Integration Tokens under Apps &amp; Data.</p>
                 </SectionCard>
             </div>
         </PageShell>
