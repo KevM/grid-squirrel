@@ -217,6 +217,8 @@ extension DashboardCoordinator {
     }
 
     private func reloadCalendarTrips(forceSync: Bool, afterEdit: Bool, afterLocationSave: Bool) async -> Bool {
+        evCalendarReloads.begin()
+        defer { evCalendarReloads.end() }
         let siteID = selectedSiteID
         let generation = siteGeneration
         if !afterLocationSave, !(await waitForLocationSync()) { return false }
