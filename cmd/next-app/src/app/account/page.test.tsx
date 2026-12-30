@@ -57,10 +57,27 @@ describe('/account', () => {
         mocks.loadTeslaConnection.mockResolvedValue({ state: 'not_connected' });
     });
 
+    it('keeps normal Account visits independent of Tesla when a home is available', async () => {
+        mocks.getDefaultSiteId.mockResolvedValue('home');
+        render(await AccountPage({}));
+        expect(mocks.loadTeslaConnection).not.toHaveBeenCalled();
+        expect(screen.getByRole('link', { name: 'Manage energy systems' }).getAttribute('href')).toBe('/account?section=tesla');
+        expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
+    });
+
+    it('opens Tesla directly without a home, email editor or passkey lookup', async () => {
+        vi.stubEnv('WEBAUTHN_RP_ID', 'app.example.com');
+        render(await AccountPage({ searchParams: Promise.resolve({ section: 'tesla' }) }));
+        expect(screen.getByRole('heading', { name: 'Tesla Powerwall', level: 1 })).toBeTruthy();
+        expect(screen.getByRole('link', { name: 'Connect Tesla Powerwall' })).toBeTruthy();
+        expect(screen.queryByText('Sign-in email')).toBeNull();
+        expect(mocks.listPasskeySummaries).not.toHaveBeenCalled();
+    });
+
     it('shows the four sections and account controls even without sites', async () => {
         render(await AccountPage({}));
-        const headings = screen.getAllByRole('heading', { name: /^(Account|Connections|Sign-in email|Security|Danger zone)$/ });
-        expect(headings.map(node => node.textContent)).toEqual(['Account', 'Connections', 'Sign-in email', 'Security', 'Danger zone']);
+        const headings = screen.getAllByRole('heading', { name: /^(Account|Energy Systems|Sign-in email|Security|Danger zone)$/ });
+        expect(headings.map(node => node.textContent)).toEqual(['Account', 'Energy Systems', 'Sign-in email', 'Security', 'Danger zone']);
         expect(screen.queryByText('Sign-in and email')).toBeNull();
         expect(screen.getByText('Member since')).toBeTruthy();
         expect(screen.queryByText('User ID')).toBeNull();
@@ -92,6 +109,7 @@ describe('/account', () => {
     });
 
     it('marks a fresh reconnect, then keeps only the connected badge', async () => {
+        mocks.getDefaultSiteId.mockResolvedValue('home');
         mocks.loadTeslaConnection.mockResolvedValue({ state: 'connected' });
         mocks.getCookie.mockReturnValue({ value: JSON.stringify({ reason: 'connected' }) });
         const { rerender } = render(await AccountPage({}));
@@ -106,7 +124,7 @@ describe('/account', () => {
         fireEvent.keyDown(document, { key: 'Escape' });
         expect(screen.queryByRole('tooltip')).toBeNull();
         mocks.getCookie.mockReturnValue(undefined);
-        rerender(await AccountPage({}));
+        rerender(await AccountPage({ searchParams: Promise.resolve({ section: 'tesla' }) }));
         expect(screen.getByRole('button', { name: 'Tesla connected' })).toBeTruthy();
         expect(screen.queryByLabelText(/no energy products/i)).toBeNull();
     });
@@ -219,6 +237,13 @@ describe('/account', () => {
         mocks.getAccountDetails.mockResolvedValue({ id: 'u1', email: null, tesla_email: null });
         render(await AccountPage({}));
         expect(mocks.resolveReauthReason).toHaveBeenCalledWith({ requireTesla: false, requireEmail: false });
+    });
+
+    it('keeps the Tesla destination through sign-in', async () => {
+        mocks.resolveReauthReason.mockResolvedValue('signed-out');
+        render(await AccountPage({ searchParams: Promise.resolve({ section: 'tesla' }) }));
+        expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/sign-in?callback=%2Faccount%3Fsection%3Dtesla');
+        expect(mocks.loadTeslaConnection).not.toHaveBeenCalled();
     });
 
     it('offers only email sign-in when signed out', async () => {

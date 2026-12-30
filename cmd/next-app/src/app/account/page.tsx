@@ -16,7 +16,8 @@ import { connectRefusalMessage } from '@/lib/accounts/provider-connect';
 import { listPasskeySummaries } from '@/lib/accounts/passkey-repo';
 import { passkeysAvailableForHost } from '@/lib/accounts/webauthn-config';
 import { accountsSignInEnabled } from '@/lib/accounts/accounts-flag';
-import { getCurrentUser, isUserAdmin } from '@/lib/auth-checks';
+import { TESLA_SETTINGS_PATH } from '@/lib/site-settings';
+import { getCurrentUser, getDefaultSiteId, isUserAdmin } from '@/lib/auth-checks';
 import { BRAND_NAME } from '@/lib/brand';
 import { logSessionRejection, observePage } from '@/lib/observability';
 import { resolveReauthReason } from '@/lib/reauth';
@@ -30,17 +31,19 @@ export const metadata: Metadata = {
     robots: { index: false, follow: false },
 };
 
-export default observePage('/account', async function AccountPage({ searchParams }: { searchParams?: Promise<{ callback?: string }> }) {
+export default observePage('/account', async function AccountPage({ searchParams }: { searchParams?: Promise<{ callback?: string; section?: string }> }) {
     if (!accountsSignInEnabled()) notFound();
 
+    const params = await searchParams;
+    const teslaOnly = params?.section === 'tesla';
     // A session is enough here: an account with no Tesla connection can still manage how it signs in.
     const reason = await resolveReauthReason({ requireTesla: false, requireEmail: false });
     if (reason) {
         if (reason === 'signed-out') logSessionRejection('missing-cookie');
-        return <SignInRequired reason={reason} callbackPath="/account" />;
+        return <SignInRequired reason={reason} callbackPath={teslaOnly ? TESLA_SETTINGS_PATH : '/account'} />;
     }
 
-    const callback = safeCallbackPath((await searchParams)?.callback) ?? undefined;
+    const callback = safeCallbackPath(params?.callback) ?? undefined;
     const currentUser = await getCurrentUser();
     const user = currentUser ? await new UserRepo().getAccountDetails(currentUser.id) : null;
     if (!user) {
@@ -54,14 +57,34 @@ export default observePage('/account', async function AccountPage({ searchParams
         );
     }
 
-    const app = parseTeslaAppId(user.connection_client) ?? LEGACY_TESLA_APP;
-    const [isAdmin, connection] = await Promise.all([
-        isUserAdmin(),
-        loadTeslaConnection(user.id, {
-            connectionClient: async () => app,
-        }),
-    ]);
-    const disconnected = connection.state === 'not_connected' && Boolean(user.tesla_disconnected_at);
+    // A Tesla callback returns to /account. Keep its notice and recovery controls
+    // together, including for members who cannot reach a home's settings yet.
+    const notice = readConnectNotice(await cookies());
+    const needsRecovery = !teslaOnly && (notice !== null || !(await getDefaultSiteId()));
+    let teslaSection = null;
+    if (teslaOnly || needsRecovery) {
+        const app = parseTeslaAppId(user.connection_client) ?? LEGACY_TESLA_APP;
+        const connection = await loadTeslaConnection(user.id, { connectionClient: async () => app });
+        const disconnected = connection.state === 'not_connected' && Boolean(user.tesla_disconnected_at);
+        teslaSection = (
+            <TeslaConnectionSection
+                connection={connection}
+                {...connectionFeedback(notice)}
+                disconnected={disconnected}
+                revokeUrl={connection.state === 'connected' || disconnected ? teslaRevokeConsentUrl(app, TESLA_SETTINGS_PATH) : null}
+            />
+        );
+    }
+    if (teslaOnly) {
+        return (
+            <PageShell maxWidth="md">
+                <PageHeader title="Tesla Powerwall" density="compact" className="mb-6" />
+                {teslaSection}
+            </PageShell>
+        );
+    }
+
+    const isAdmin = await isUserAdmin();
     const passkeys = passkeysAvailableForHost((await headers()).get('host'))
         ? (await listPasskeySummaries(user.id)).map(passkey => ({
             id: passkey.id,
@@ -69,8 +92,6 @@ export default observePage('/account', async function AccountPage({ searchParams
             lastUsedAt: passkey.lastUsedAt?.toISOString() ?? null,
         }))
         : null;
-
-    const feedback = connectionFeedback(readConnectNotice(await cookies()));
 
     return (
         <PageShell maxWidth="md">
@@ -85,12 +106,11 @@ export default observePage('/account', async function AccountPage({ searchParams
                 )}
             />
 
-            <TeslaConnectionSection
-                connection={connection}
-                {...feedback}
-                disconnected={disconnected}
-                revokeUrl={connection.state === 'connected' || disconnected ? teslaRevokeConsentUrl(app, '/account') : null}
-            />
+            {teslaSection ?? (
+                <Link tabIndex={0} href={TESLA_SETTINGS_PATH} prefetch={false} className="text-sm text-primary underline">
+                    Manage energy systems
+                </Link>
+            )}
             <AccountDetailsSection user={user} callback={callback} />
             <SecuritySection passkeys={passkeys} />
             <DangerZoneSection />
