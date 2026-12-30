@@ -13,7 +13,10 @@ struct BatteryHoldAccessoryModelTests {
         } else {
             nil
         }
-        return BatteryHoldState(response: .init(hold: hold, notice: nil), isCurrent: isCurrent, fetchedAt: now)
+        var state = BatteryHoldState()
+        state.confirm(.init(hold: hold, notice: nil), asOf: state.departures, at: now)
+        if !isCurrent { state.suspend() }
+        return state
     }
 
     private static let json = #"{"id":1,"site_id":"site-1","status":"active","mode":"auto","original_reserve":20,"#
