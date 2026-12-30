@@ -60,11 +60,6 @@ extension TariffSheet {
         if let billingCycle {
             NavigationStack {
                 BillingDaySettingsView(day: billingCycle.day, save: billingCycle.save)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { activeModal = nil }
-                        }
-                    }
             }
         }
     }
