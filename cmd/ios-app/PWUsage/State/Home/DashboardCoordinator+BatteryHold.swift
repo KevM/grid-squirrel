@@ -19,18 +19,22 @@ extension DashboardCoordinator {
         guard canRequestAccountData, !Task.isCancelled, !batteryHold.isBusy,
               let holdAPI = api as? any MobileBatteryHoldDataAPI else { return }
         if case .sending = batteryHold.recovery { return }
-        if !force, batteryHold.isCurrent, let fetchedAt = batteryHold.fetchedAt,
+        if !force, batteryHold.isCurrent, !batteryHold.needsRecheck, let fetchedAt = batteryHold.fetchedAt,
            (0 ..< 60).contains(now().timeIntervalSince(fetchedAt)) { return }
         let generation = siteGeneration
         let siteID = selectedSiteID
+        let departures = batteryHold.departures
         batteryHold.isRefreshing = true
-        defer { if generation == siteGeneration { batteryHold.isRefreshing = false } }
+        defer {
+            if generation == siteGeneration {
+                batteryHold.isRefreshing = false
+                recheckBatteryHold(ifLeftSince: departures)
+            }
+        }
         do {
             let response = try await holdAPI.fetchBatteryHold(siteID: siteID).validating(siteID: siteID)
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
-            batteryHold.response = response
-            batteryHold.isCurrent = true
-            batteryHold.fetchedAt = now()
+            batteryHold.confirm(response, asOf: departures, at: now())
             confirmInterruptedCommand(using: response, siteID: siteID)
             reportBatteryHold(.refreshed(response), siteID: siteID)
             // A DB read cannot tell whether the Tesla token has command permission.
@@ -44,9 +48,27 @@ extension DashboardCoordinator {
         }
     }
 
+    /// Checks on return are skipped while a read or command is pending, so run one when that work ends.
+    /// A read clears the failure message, so a rejected command waits for the next check instead.
+    private func recheckBatteryHold(ifLeftSince departures: Int, keepsFailure: Bool = false) {
+        if keepsFailure, batteryHold.failure != nil { return }
+        guard sceneIsActive, batteryHold.needsRecheck, batteryHold.departures != departures else { return }
+        let generation = siteGeneration
+        Task {
+            guard generation == siteGeneration, sceneIsActive else { return }
+            await refreshBatteryHold(force: false)
+        }
+    }
+
     private func matchesConfirmedHold(_ command: BatteryHoldCommand) -> Bool {
         guard case .restore(let id) = command else { return true }
         return batteryHold.response?.hold?.id == id
+    }
+
+    private func permits(_ command: BatteryHoldCommand) -> Bool {
+        if case .park(let choice) = command, !choice.isValid { return false }
+        return canRequestAccountData && !requiresTeslaReconnect && !Task.isCancelled
+            && matchesConfirmedHold(command) && batteryHold.statusIsCurrent(at: now())
     }
 
     func sendBatteryHoldCommand(_ command: BatteryHoldCommand, onRefreshing: () -> Void = {}) async {
@@ -54,21 +76,29 @@ extension DashboardCoordinator {
             onRefreshing()
             return
         }
-        guard canRequestAccountData, !requiresTeslaReconnect, !Task.isCancelled, !batteryHold.isBusy,
-              matchesConfirmedHold(command), batteryHold.statusIsCurrent(at: now()),
+        guard permits(command), !batteryHold.isBusy,
               let holdAPI = api as? any MobileBatteryHoldDataAPI else { return }
-        if case .park(let choice) = command, !choice.isValid { return }
+        if batteryHold.needsRecheck {
+            // Another window going inactive can leave this one with nothing polling, so check now.
+            onRefreshing()
+            return await refreshBatteryHold()
+        }
         let generation = siteGeneration
         let siteID = selectedSiteID
         let previousHoldID = batteryHold.response?.hold?.id
+        let startingDepartures = batteryHold.departures
         batteryHold.pendingCommand = command
         batteryHold.failure = nil
-        defer { if generation == siteGeneration { batteryHold.pendingCommand = nil } }
+        defer {
+            if generation == siteGeneration {
+                batteryHold.pendingCommand = nil
+                recheckBatteryHold(ifLeftSince: startingDepartures, keepsFailure: true)
+            }
+        }
         do {
             try await verifyCommandAccess?(siteID)
-            guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,
-                  !requiresTeslaReconnect, matchesConfirmedHold(command),
-                  batteryHold.statusIsCurrent(at: now()) else { return }
+            guard generation == siteGeneration, permits(command) else { return }
+            guard !batteryHold.needsRecheck else { return onRefreshing() }
             batteryHold.recovery = .sending(generation: generation)
             let result = try await holdAPI.sendBatteryHoldCommand(siteID: siteID, command: command)
                 .validating(siteID: siteID, command: command)
@@ -84,11 +114,10 @@ extension DashboardCoordinator {
             // Reconcile from the DB while keeping duplicate commands disabled.
             batteryHold.isCurrent = false
             applyCommandResult(result, command: command, siteID: siteID, previousHoldID: previousHoldID)
+            let departures = batteryHold.departures
             let response = try await holdAPI.fetchBatteryHold(siteID: siteID).validating(siteID: siteID)
             guard generation == siteGeneration, canRequestAccountData else { return }
-            batteryHold.response = response
-            batteryHold.isCurrent = true
-            batteryHold.fetchedAt = now()
+            batteryHold.confirm(response, asOf: departures, at: now())
             reportBatteryHold(.refreshed(response), siteID: siteID)
         } catch {
             handleCommandFailure(error, generation: generation)

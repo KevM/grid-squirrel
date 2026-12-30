@@ -56,6 +56,12 @@ enum BatteryHoldPresentation {
         state.statusIsCurrent(at: now) && !state.isSubmitting && state.failure != .needsReauthentication
     }
 
+    /// Whether a status read has succeeded since the app was last inactive. Rows must not appear or go away on
+    /// this, because it changes under a swipe to switch apps.
+    static func isConfirmed(_ state: BatteryHoldState, at now: Date) -> Bool {
+        state.statusIsCurrent(at: now) && !state.needsRecheck
+    }
+
     static func canControl(state: BatteryHoldState, at now: Date) -> Bool {
         !state.isRefreshing && controlsAvailable(state: state, at: now)
     }

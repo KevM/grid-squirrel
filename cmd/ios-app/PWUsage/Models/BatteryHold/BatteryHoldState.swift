@@ -25,9 +25,26 @@ struct BatteryHoldState: Equatable {
     var isRefreshing = false
     var pendingCommand: BatteryHoldCommand?
     var isCurrent = false
+    /// Times the app went inactive, and how many of those a later read has covered. The status stays on
+    /// screen meanwhile, so nothing moves under a swipe to switch apps.
+    private(set) var departures = 0
+    private var coveredDepartures = 0
     var fetchedAt: Date?
     var failure: BatteryHoldFailure?
     var requiresReserveChoice = false
+
+    /// True until a read that started after the app last went inactive succeeds. Blocks commands.
+    var needsRecheck: Bool { departures != coveredDepartures }
+
+    mutating func leave() { departures += 1 }
+
+    /// `departures` is the count when the read started, so a read from before leaving confirms nothing.
+    mutating func confirm(_ response: BatteryHoldResponse, asOf departures: Int, at now: Date) {
+        self.response = response
+        isCurrent = true
+        fetchedAt = now
+        coveredDepartures = departures
+    }
 
     mutating func suspend() {
         isCurrent = false
