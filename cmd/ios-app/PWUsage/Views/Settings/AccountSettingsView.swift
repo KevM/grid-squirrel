@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AccountSettingsView: View {
+    let page: AccountSettingsModel.Page
     let accountURL: URL?
     let passkeys: PasskeyService?
     let onSignOut: () -> Void
@@ -12,7 +13,6 @@ struct AccountSettingsView: View {
     @State private var confirmation: AccountSettingsModel.Action?
     @State private var refresh = 0
     @State private var editingEmail = false
-    @State private var showingTeslaDetails = false
 
     private var api: (any AccountSettingsAPI)? {
         accountURL == nil ? nil : app.accountsAPI as? any AccountSettingsAPI
@@ -22,38 +22,34 @@ struct AccountSettingsView: View {
 
     var body: some View {
         List {
-            Group {
-                if nativeAvailable {
-                    if model.loading, model.details == nil { ProgressView("Loading account…") }
-                    if let account = model.details {
-                        identity(account)
-                        tesla(account)
-                    }
-                    if let keys = model.keys { passkeySection(keys) }
-                }
+            if nativeAvailable {
+                nativeSections
+                    .disabled(model.loading || app.isSigningIn)
             }
-            .disabled(model.loading || app.isSigningIn)
             if let accountURL, model.showsSafariFallback(nativeAvailable: nativeAvailable) {
                 Section {
                     Link(destination: accountURL) {
-                        Label("Manage Account in Safari", systemImage: "arrow.up.right.square")
+                        Label(page == .tesla ? "Manage Tesla in Safari" : "Manage Account in Safari",
+                              systemImage: "arrow.up.right.square")
                     }
                 }
             }
-            signOutSection
-                .disabled(app.isSigningIn || app.isSigningOut)
-            AccountDangerZone(onSignOutEverywhere: nativeAvailable ? { confirmation = .signOut } : nil)
-                .disabled(app.isSigningIn)
+            if page == .account {
+                signOutSection
+                    .disabled(app.isSigningIn || app.isSigningOut)
+                AccountDangerZone(onSignOutEverywhere: nativeAvailable ? { confirmation = .signOut } : nil)
+                    .disabled(app.isSigningIn)
+            }
         }
         .disabled(model.pending != nil)
         .safeAreaInset(edge: .bottom) { feedback }
-        .navigationTitle("Account")
+        .navigationTitle(page == .tesla ? "Tesla Powerwall" : "Account")
         .inlineNavigationTitle()
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, model.pending == nil { refresh += 1 }
         }
-        .task(id: refresh) { if let api { await model.load(api) } }
-        .refreshable { if let api { await model.load(api) } }
+        .task(id: refresh) { if let api { await model.load(api, page: page) } }
+        .refreshable { if let api { await model.load(api, page: page) } }
         .sheet(isPresented: $editingEmail, onDismiss: { refresh += 1 }, content: {
             if let accounts = app.accountsAPI {
                 AccountEmailEditor(api: accounts)
@@ -66,6 +62,20 @@ struct AccountSettingsView: View {
             Button(choice.title, role: .destructive) { run(choice) }
             Button("Cancel", role: .cancel) {}
         } message: { choice in Text(choice.warning) }
+    }
+
+    @ViewBuilder
+    private var nativeSections: some View {
+        if model.loading, model.details == nil {
+            ProgressView(page == .tesla ? "Loading Tesla connection…" : "Loading account…")
+        }
+        switch page {
+        case .account:
+            if let account = model.details { identity(account) }
+            if let keys = model.keys { passkeySection(keys) }
+        case .tesla:
+            if let account = model.details { tesla(account) }
+        }
     }
 
     private var signOutSection: some View {
@@ -126,24 +136,19 @@ struct AccountSettingsView: View {
     }
 
     private func tesla(_ account: AccountDetails) -> some View {
-        Section("Connections") {
-            DisclosureGroup(isExpanded: $showingTeslaDetails) {
-                teslaDetails(account)
+        Section {
+            LabeledContent {
+                Text(account.tesla.label)
             } label: {
-                LabeledContent {
-                    Text(account.tesla.label)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } label: {
-                    Label {
-                        Text("Tesla").foregroundStyle(.primary)
-                    } icon: {
-                        connectionIcon("bolt.circle.fill", badge: account.tesla.statusSymbol,
-                                       color: account.tesla == .connected ? .green : .orange)
-                    }
+                Label {
+                    Text("Tesla")
+                } icon: {
+                    connectionIcon("bolt.circle.fill", badge: account.tesla.statusSymbol,
+                                   color: account.tesla == .connected ? .green : .orange)
                 }
             }
             .accessibilityIdentifier("account.tesla")
+            teslaDetails(account)
         }
     }
 

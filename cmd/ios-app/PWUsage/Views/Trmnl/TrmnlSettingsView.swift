@@ -6,7 +6,7 @@ struct TrmnlSettingsAccess {
     let api: any MobileTrmnlAPI
 }
 
-/// Settings > Trmnl: edits the screens of the site's connected devices, one device at a time, with a
+/// Settings > Connections > Trmnl: edits one device at a time, with a
 /// live preview of each. A site with no device gets the explainer and a way to add one.
 struct TrmnlSettingsView: View {
     @Bindable var model: TrmnlSettingsModel

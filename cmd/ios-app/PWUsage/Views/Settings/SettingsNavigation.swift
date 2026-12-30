@@ -17,8 +17,7 @@ enum SettingsNavigation: Equatable {
 /// Shared by the app sidebar footer and the column beside a top tab bar.
 struct SettingsCategories: View {
     @Binding var path: [SettingsDestination]
-    let hasTrmnl: Bool
-    let hasConnections: Bool
+    let integration: SettingsDestination?
     let hasCalendars: Bool
     let unread: Bool
     let exitDemo: (() -> Void)?
@@ -32,13 +31,16 @@ struct SettingsCategories: View {
                 .accessibilityIdentifier("settings.utility")
             row(.solarSystem(), "Solar System", "sun.max")
                 .accessibilityIdentifier("settings.solar-system")
-            if hasTrmnl || hasConnections || hasCalendars {
+            if integration != nil || hasCalendars {
                 heading("Integrations")
-                if hasTrmnl {
+                if integration == .trmnl {
                     row(.trmnl, TrmnlPresentation.title, "rectangle.on.rectangle")
                         .accessibilityIdentifier("settings.trmnl")
                 }
-                if hasConnections { row(.connections, ConnectionsPresentation.title, "link") }
+                if integration == .connections {
+                    row(.connections, ConnectionsPresentation.title, "link")
+                        .accessibilityIdentifier("settings.connections")
+                }
                 if hasCalendars { row(.evCalendars, "EV Calendars", "calendar.badge.clock") }
             }
             heading("App")
@@ -62,7 +64,7 @@ struct SettingsCategories: View {
     }
 
     private func row(_ destination: SettingsDestination, _ title: String, _ symbol: String) -> some View {
-        let selected = (path.last?.category ?? .initial) == destination
+        let selected = (path.first?.category ?? .initial) == destination
         return Button {
             onSelect()
             path = [destination]
@@ -96,9 +98,22 @@ extension SettingsDestination {
     /// The page shown beside the categories before one is chosen.
     static let initial: Self = .utility
 
+    static func integration(hasConnections: Bool, hasTrmnl: Bool) -> Self? {
+        if hasConnections { return .connections }
+        return hasTrmnl ? .trmnl : nil
+    }
+
     /// Keep launch options in the path while highlighting the parent category.
     var category: Self {
         if case .solarSystem = self { return .solarSystem() }
         return self
+    }
+}
+
+extension Array where Element == SettingsDestination {
+    /// The split view renders the first destination as its root. Push only its children.
+    var detailPath: [Element] {
+        get { Array(dropFirst()) }
+        set { self = [first ?? .initial] + newValue }
     }
 }

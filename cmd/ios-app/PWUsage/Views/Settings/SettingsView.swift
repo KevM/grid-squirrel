@@ -1,7 +1,7 @@
 import PWUsageCore
 import SwiftUI
 
-/// The Settings tab: site, Utility, Solar System, Trmnl, Connections, Account and About
+/// The Settings tab: site, Utility, Solar System, Connections, Account and About
 /// (Exit Demo in the demo).
 /// Both layouts use the same path, including external Solar System routes.
 struct SettingsView: View {
@@ -58,8 +58,9 @@ struct SettingsView: View {
                         sidebar.frame(width: width)
                         Divider()
                     }
-                    NavigationStack {
-                        detail(path.last ?? .initial)
+                    NavigationStack(path: $path.detailPath) {
+                        detail(path.first ?? .initial)
+                            .navigationDestination(for: SettingsDestination.self) { detail($0) }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(SectionTheme.groupedBackground)
                             .toolbar {
@@ -68,7 +69,7 @@ struct SettingsView: View {
                                 }
                             }
                     }
-                    .id(path.last ?? .initial)
+                    .id(path.first ?? .initial)
                     .frame(maxWidth: SectionTheme.maxContentWidth)
                 }
                 // Center the detail in the remaining space in both modes. The
@@ -79,6 +80,10 @@ struct SettingsView: View {
         }
         .task(id: site.id) { await loadTrmnlDevices() }
         .task(id: site.id) { await coordinator.refreshSolarAnalysis() }
+    }
+
+    private var integration: SettingsDestination? {
+        .integration(hasConnections: connections != nil, hasTrmnl: trmnl != nil)
     }
 
     private var compactList: some View {
@@ -108,19 +113,9 @@ struct SettingsView: View {
                     }
                 }
                 .accessibilityIdentifier("settings.solar-system")
-                if trmnl != nil {
-                    NavigationLink(value: SettingsDestination.trmnl) {
-                        LabeledContent {
-                            if let count = trmnlModel?.connectedDeviceCount {
-                                Text(TrmnlPresentation.deviceCountLabel(count))
-                            }
-                        } label: {
-                            Label(TrmnlPresentation.title, systemImage: "rectangle.on.rectangle")
-                        }
-                    }
-                    .accessibilityIdentifier("settings.trmnl")
-                }
-                if connections != nil {
+                if integration == .trmnl {
+                    TrmnlSettingsLink(deviceCount: trmnlModel?.connectedDeviceCount)
+                } else if integration == .connections {
                     NavigationLink(value: SettingsDestination.connections) {
                         Label(ConnectionsPresentation.title, systemImage: "link")
                     }
@@ -206,7 +201,7 @@ struct SettingsView: View {
 
     func categories(deviceCount: Int? = nil, onSelect: @escaping () -> Void = {}) -> SettingsCategories {
         SettingsCategories(
-            path: $path, hasTrmnl: trmnl != nil, hasConnections: connections != nil,
+            path: $path, integration: integration,
             hasCalendars: coordinator.evCalendarAPI != nil,
             unread: solarHealth?.hasUnreadFinding == true || coordinator.hasUnreadSolarAnalysisFinding,
             exitDemo: onExitDemo, deviceCount: deviceCount, onSelect: onSelect)
@@ -247,22 +242,23 @@ struct SettingsView: View {
             }
         case .connections:
             if let connections {
-                ConnectionsSettingsView(siteID: site.id, access: connections)
+                ConnectionsSettingsView(siteID: site.id, access: connections,
+                                        trmnl: trmnl == nil ? nil : trmnlModel, hasTesla: accountURL != nil)
                     .id(site.id)
             }
         case .evCalendars:
             EvCalendarSettingsView(coordinator: coordinator, siteID: site.id)
                 .id(site.id)
-        case .account:
-            accountDetail
+        case .account, .tesla:
+            accountDetail(destination == .tesla ? .tesla : .account)
         case .about:
             AboutSheet(apiOrigin: apiOrigin)
         }
     }
 
-    @ViewBuilder private var accountDetail: some View {
+    @ViewBuilder private func accountDetail(_ page: AccountSettingsModel.Page) -> some View {
         if onExitDemo == nil {
-            AccountSettingsView(accountURL: accountURL, passkeys: passkeys, onSignOut: onSignOut)
+            AccountSettingsView(page: page, accountURL: accountURL, passkeys: passkeys, onSignOut: onSignOut)
         }
     }
 
@@ -308,6 +304,7 @@ enum SettingsDestination: Hashable {
     case connections
     case evCalendars
     case account
+    case tesla
     case about
 }
 

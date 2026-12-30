@@ -8,14 +8,18 @@ struct ConnectionsSettingsAccess {
     let onSignedOutEverywhere: () -> Void
 }
 
-/// Settings > Connections: AI apps and billing integration tokens that can read the home's data, and
-/// sign out everywhere. Matches the web Connections page.
+/// Manage displays, AI apps and billing tokens, manage Tesla, or sign out everywhere.
 struct ConnectionsSettingsView: View {
     /// Owned here so a redraw of Settings keeps the list and a just-created token.
     @State private var model: ConnectionsSettingsModel
     private let onSignedOutEverywhere: () -> Void
 
-    init(siteID: String, access: ConnectionsSettingsAccess) {
+    let trmnl: TrmnlSettingsModel?
+    let hasTesla: Bool
+
+    init(siteID: String, access: ConnectionsSettingsAccess, trmnl: TrmnlSettingsModel?, hasTesla: Bool) {
+        self.trmnl = trmnl
+        self.hasTesla = hasTesla
         _model = State(initialValue: ConnectionsSettingsModel(siteID: siteID, api: access.api))
         onSignedOutEverywhere = access.onSignedOutEverywhere
     }
@@ -32,6 +36,20 @@ struct ConnectionsSettingsView: View {
 
     var body: some View {
         List {
+            if hasTesla {
+                Section("Energy Systems") {
+                    NavigationLink(value: SettingsDestination.tesla) {
+                        Label("Tesla Powerwall", systemImage: "bolt.circle")
+                    }
+                    .accessibilityIdentifier("connections.tesla")
+                }
+            }
+            if let trmnl {
+                Section("Displays") {
+                    TrmnlSettingsLink(deviceCount: trmnl.connectedDeviceCount)
+                }
+            }
+            appsAndData
             if let message = model.errorMessage {
                 Section {
                     Text(message).foregroundStyle(.red)
@@ -42,9 +60,6 @@ struct ConnectionsSettingsView: View {
                     ForEach(model.shared, id: \.self) { Text($0) }
                 }
             }
-            aiAssistantsSection
-            tokensSection
-            faqSection
             signOutEverywhereSection
         }
         .navigationTitle(ConnectionsPresentation.title)
@@ -53,8 +68,25 @@ struct ConnectionsSettingsView: View {
         .homeRefreshable { await model.load() }
     }
 
-    private var aiAssistantsSection: some View {
+    private var appsAndData: some View {
         Section {
+            assistantSetup
+            connectionRows(model.apps)
+            tokenSetup
+            if let token = model.createdToken {
+                createdTokenRows(token)
+            }
+            connectionRows(model.tokens)
+        } header: {
+            Text("Apps & Data")
+        } footer: {
+            if case .loading = model.connections { Text("Loading connections…") }
+            if case .failed = model.connections { Text("Couldn’t load connections.") }
+        }
+    }
+
+    private var assistantSetup: some View {
+        DisclosureGroup("AI Assistants") {
             let address = ConnectionsPresentation.mcpServerURL(origin: model.origin).absoluteString
             VStack(alignment: .leading, spacing: 6) {
                 Text("Add this address to Claude, ChatGPT or another AI app to ask questions about this home.")
@@ -67,18 +99,11 @@ struct ConnectionsSettingsView: View {
             Button(copied == .mcpAddress ? "Copied" : "Copy Address") { copy(address, as: .mcpAddress) }
                 .accessibilityLabel("Copy MCP server address")
             Link("Setup Steps", destination: ConnectionsPresentation.setupStepsURL(origin: model.origin))
-            connectionRows(model.apps)
-        } header: {
-            Text("AI Assistants")
-        } footer: {
-            if case .loading = model.connections { Text("Loading connections…") }
-            if case .failed = model.connections { Text("Couldn’t load connections.") }
         }
     }
 
-    private var tokensSection: some View {
-        Section("Billing Integration Tokens") {
-            connectionRows(model.tokens)
+    private var tokenSetup: some View {
+        DisclosureGroup("Billing Integration Tokens") {
             TextField("Integration name", text: $model.tokenName, prompt: Text("Home Assistant"))
                 .textInputAutocapitalization(.words)
                 .submitLabel(.done)
@@ -91,9 +116,7 @@ struct ConnectionsSettingsView: View {
                                   isEnabled: model.canCreateToken) {
                 Task { await model.createToken() }
             }
-            if let token = model.createdToken {
-                createdTokenRows(token)
-            }
+            tokenHelp
         }
     }
 
@@ -108,23 +131,20 @@ struct ConnectionsSettingsView: View {
         Button(copied == .token(id: token.id) ? "Copied" : "Copy Token") { copy(token.value, as: .token(id: token.id)) }
     }
 
-    private var faqSection: some View {
-        Section {
-            DisclosureGroup("Connection FAQ") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("How do I use an integration token?").font(.subheadline.weight(.semibold))
-                    Text("An integration token gives a script read-only access to this home’s current bill "
-                        + "and rate period banks.")
-                    Text("Send a GET request to \(ConnectionsPresentation.billingEndpointPath) with "
-                        + "Authorization: Bearer <token>.")
-                    Text("Send the returned ETag as If-None-Match on later requests. A 304 response means you "
-                        + "can reuse the previous bill.")
-                    Text(ConnectionsPresentation.curlExample(origin: model.origin))
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                }
-                .font(.footnote)
+    private var tokenHelp: some View {
+        DisclosureGroup("How do I use an integration token?") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("An integration token gives a script read-only access to this home’s current bill "
+                    + "and rate period banks.")
+                Text("Send a GET request to \(ConnectionsPresentation.billingEndpointPath) with "
+                    + "Authorization: Bearer <token>.")
+                Text("Send the returned ETag as If-None-Match on later requests. A 304 response means you "
+                    + "can reuse the previous bill.")
+                Text(ConnectionsPresentation.curlExample(origin: model.origin))
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
             }
+            .font(.footnote)
         }
     }
 
@@ -185,5 +205,22 @@ private struct ConnectionRow: View {
                 .disabled(isRevoking)
                 .accessibilityLabel("\(action) \(connection.clientName)")
         }
+    }
+}
+
+struct TrmnlSettingsLink: View {
+    let deviceCount: Int?
+
+    var body: some View {
+        NavigationLink(value: SettingsDestination.trmnl) {
+            LabeledContent {
+                if let count = deviceCount {
+                    Text(TrmnlPresentation.deviceCountLabel(count))
+                }
+            } label: {
+                Label(TrmnlPresentation.title, systemImage: "rectangle.on.rectangle")
+            }
+        }
+        .accessibilityIdentifier("settings.trmnl")
     }
 }
