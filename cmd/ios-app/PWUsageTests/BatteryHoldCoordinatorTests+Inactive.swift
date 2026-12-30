@@ -71,9 +71,14 @@ extension BatteryHoldCoordinatorTests {
         coordinator.scenePhaseChanged(isActive: false)
         coordinator.scenePhaseChanged(isActive: true)
         api.error = PWUsageAPIError.requestRejected(statusCode: 503, message: "battery_saver_starts_paused")
+        // Any read this triggers waits, then succeeds, which would clear the reason.
+        api.pauseRead = true
         api.resume()
         await command.value
+        try await staysTrue { api.readCount == 1 }
         api.error = nil
+        api.pauseRead = false
+        api.resume()
         try await staysTrue { coordinator.batteryHold.failure == .startsPaused }
         #expect(coordinator.batteryHold.needsRecheck)
     }
