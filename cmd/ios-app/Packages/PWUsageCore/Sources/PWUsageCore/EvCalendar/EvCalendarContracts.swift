@@ -30,6 +30,18 @@ public struct EvCalendarSubscription: Codable, Equatable, Identifiable, Sendable
         self.lastParsedAt = lastParsedAt
         self.lastStatus = lastStatus
     }
+
+    /// This calendar with `other`'s sync result when that one is newer. Its settings stay as they are.
+    public func withSyncResult(ifNewerIn other: EvCalendarSubscription) -> EvCalendarSubscription {
+        guard other.id == id, let theirs = other.lastFetchedAt.flatMap(EvChargeNotificationPlanner.parseISO),
+              lastFetchedAt.flatMap(EvChargeNotificationPlanner.parseISO).map({ theirs > $0 }) ?? true
+        else { return self }
+        return EvCalendarSubscription(
+            id: id, siteId: siteId, label: label, urlHost: urlHost, taggedOnly: taggedOnly,
+            maxRoundTripMiles: maxRoundTripMiles, lastFetchedAt: other.lastFetchedAt,
+            lastParsedAt: other.lastParsedAt, lastStatus: other.lastStatus
+        )
+    }
 }
 
 public struct EvIgnoredLocation: Codable, Equatable, Identifiable, Sendable {

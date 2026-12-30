@@ -33,7 +33,7 @@ enum EvCalendarSyncStatusPresentation {
                 label: "Routing temporarily busy", detail: "Will retry on the next refresh.",
                 systemImage: "clock.badge.exclamationmark", color: .orange, isProblem: true
             )
-        case nil:
+        case nil, "pending":
             Summary(label: "Pending sync", detail: nil, systemImage: "clock", color: .secondary, isProblem: false)
         default:
             warning("Sync issue", "Try syncing again.")
@@ -164,28 +164,30 @@ private struct EvCalendarSettingsContent: View {
             Text(EvCalendarSettingsView.removeMessage)
         }
         .task(id: coordinator.evLocationSyncRevision) {
-            await model.load()
-            // Trip counts need a forecast, which Smart Shift may not have asked for yet.
-            if !model.subscriptions.isEmpty, coordinator.loadedEvForecast == nil {
-                await coordinator.refreshEvCalendarForecast()
-            }
+            await load()
         }
         .task(id: coordinator.loadedEvForecast?.generatedAt) {
+            adoptSyncStatus()
             await coordinator.refreshEvTripsIfNeeded(force: false)
         }
+    }
+
+    private func load() async {
+        await model.load()
+        adoptSyncStatus()
+        await coordinator.loadEvForecast(covering: model.subscriptions)
     }
 
     /// Pulling syncs the calendars, or loads them when there are none to sync yet. It owns its task because
     /// SwiftUI can cancel a refresh when the list changes under it.
     private func refresh() async {
         await Task {
-            if model.subscriptions.isEmpty { await model.load() } else { await model.syncNow() }
+            if model.subscriptions.isEmpty { await load() } else { await model.syncNow() }
         }.value
     }
 
-    private func tripCount(for subscription: EvCalendarSubscription) -> Int? {
-        guard coordinator.evTripsAreKnown else { return nil }
-        return EvTripSummary.plannedCount(in: coordinator.evTrips, subscriptionID: subscription.id, now: .now)
+    private func adoptSyncStatus() {
+        model.adoptSyncStatus(from: coordinator.loadedEvForecast?.subscriptions ?? [])
     }
 
     @ViewBuilder private var calendarStatus: some View {
@@ -212,7 +214,7 @@ private struct EvCalendarSettingsContent: View {
             Label(message, systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote)
                 .foregroundStyle(.red)
-        case .loaded where model.subscriptions.isEmpty:
+        case .loaded where model.showsEmptyState:
             Section("Your Calendars") {
                 EvCalendarEmptyStateCard { isAddPresented = true }
             }
@@ -225,7 +227,9 @@ private struct EvCalendarSettingsContent: View {
                     NavigationLink {
                         EvCalendarEditView(coordinator: coordinator, model: model, subscriptionID: subscription.id)
                     } label: {
-                        EvCalendarRow(subscription, tripCount: tripCount(for: subscription))
+                        EvCalendarRow(
+                            subscription, tripCount: coordinator.plannedEvTripCount(subscriptionID: subscription.id)
+                        )
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         Button("Delete", role: .destructive) { pendingRemoval = subscription }

@@ -16,12 +16,13 @@ struct ChargingNotificationForegroundTests {
         await coordinator.syncEvNotificationsIfNeeded()
         #expect(coordinator.evNotificationStatus == .authorized)
 
-        coordinator.scenePhaseChanged(isActive: true)
-        coordinator.scenePhaseChanged(isActive: false)
-        try await eventually { coordinator.evNotificationStatus == .authorized }
-        center.status = .denied
-        coordinator.scenePhaseChanged(isActive: true)
         defer { coordinator.scenePhaseChanged(isActive: false) }
-        try await eventually { coordinator.evNotificationStatus == .denied }
+        // Each return must see a different status, so a late answer from the one before can't pass for it.
+        for status in [UNAuthorizationStatus.denied, .authorized] {
+            center.status = status
+            coordinator.scenePhaseChanged(isActive: true)
+            try await eventually { coordinator.evNotificationStatus == status }
+            coordinator.scenePhaseChanged(isActive: false)
+        }
     }
 }

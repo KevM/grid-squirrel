@@ -16,7 +16,7 @@ struct EvCalendarRow: View {
         let provider = CalendarProviderGuide.name(forHost: subscription.urlHost)
         let detail: String? = if status.isProblem {
             nil
-        } else if subscription.lastStatus == nil {
+        } else if [nil, "pending"].contains(subscription.lastStatus) {
             status.label
         } else {
             tripCount.map(Self.tripText)
@@ -46,6 +46,7 @@ struct EvCalendarRow: View {
                 Text("\(Image(systemName: problem.systemImage)) \(problem.label)")
                     .font(.subheadline)
                     .foregroundStyle(problem.color)
+                    .accessibilityLabel(problem.label)
                 if let detail = problem.detail {
                     Text(detail)
                         .font(.caption)

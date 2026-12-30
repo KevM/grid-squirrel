@@ -196,7 +196,6 @@ private struct SyncBody: Encodable { let force: Bool }
 private struct TripExcludedBody: Encodable { let excluded: Bool }
 private struct TripChainBody: Encodable { let chainOverride: Bool }
 private struct IgnoreTripBody: Encodable { let tripId: Int; let label: String? }
-private struct IgnorePlaceBody: Encodable { let location: String; let label: String? }
 
 private struct CreateSubscriptionBody: Encodable {
     let url: String

@@ -48,9 +48,11 @@ struct EvCalendarSettingsPresentationTests {
 
     @Test("A calendar that hasn't synced or has a problem doesn't claim a trip count")
     func unsyncedRow() {
-        let pending = EvCalendarRow(calendar(label: "Family", status: nil), tripCount: 0)
-        #expect(pending.subtitle == "iCloud · Pending sync")
-        #expect(pending.problem == nil)
+        for status in [nil, "pending"] {
+            let pending = EvCalendarRow(calendar(label: "Family", status: status), tripCount: 0)
+            #expect(pending.subtitle == "iCloud · Pending sync")
+            #expect(pending.problem == nil)
+        }
         let failed = EvCalendarRow(calendar(label: "Family", status: "not_calendar"), tripCount: 0)
         #expect(failed.subtitle == "iCloud")
         #expect(failed.problem?.label == "Not an .ics feed")

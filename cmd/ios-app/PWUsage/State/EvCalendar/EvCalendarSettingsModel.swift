@@ -110,6 +110,14 @@ final class EvCalendarSettingsModel {
         }
     }
 
+    /// A forecast can sync the calendars after `load()` read them, so the rows take its newer results.
+    func adoptSyncStatus(from synced: [EvCalendarSubscription]) {
+        let updated = subscriptions.map { current in
+            synced.first { $0.id == current.id }.map(current.withSyncResult(ifNewerIn:)) ?? current
+        }
+        if updated != subscriptions { subscriptions = updated }
+    }
+
     func syncNow(saving edit: (id: String, fields: EvCalendarFields)? = nil) async {
         guard canSync, !isSyncing, !Task.isCancelled else { return }
         isSyncing = true

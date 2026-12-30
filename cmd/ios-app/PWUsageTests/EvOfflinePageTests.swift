@@ -112,6 +112,31 @@ extension EvForecastExpiryTests {
         #expect(!coordinator.evTripsAreKnown, "a new forecast needs its trips again")
     }
 
+    @Test("A calendar the forecast hasn't seen has no trip count, not zero")
+    func newCalendarCountIsUnknown() async throws {
+        let clock = TestClock("2026-12-10T02:00:00Z")
+        let first = EvCalendarSettingsAPIStub.subscription(id: "sub-1")
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast(subscriptions: [first]))
+        api.trips = [EvPlanFixtures.trip("a")]
+        let coordinator = makeCoordinator(api, clock: clock)
+        #expect(coordinator.plannedEvTripCount(subscriptionID: "sub-1") == nil)
+        await coordinator.refreshEvCalendarForecast()
+        await coordinator.refreshEvTripsIfNeeded(force: false)
+        #expect(coordinator.plannedEvTripCount(subscriptionID: "sub-1") == 1)
+        #expect(!coordinator.evForecastCovers(subscriptionID: "sub-2"))
+        #expect(coordinator.plannedEvTripCount(subscriptionID: "sub-2") == nil)
+
+        api.forecast = EvPlanFixtures.forecast(
+            generatedAt: "2026-12-10T02:00:00Z",
+            subscriptions: [first, EvCalendarSettingsAPIStub.subscription(id: "sub-2")])
+        await coordinator.loadEvForecast(covering: [first])
+        #expect(api.fetchCount == 1, "the forecast already covers it")
+        await coordinator.loadEvForecast(covering: api.forecast.subscriptions)
+        #expect(api.fetchCount == 2)
+        await coordinator.refreshEvTripsIfNeeded(force: false)
+        #expect(coordinator.plannedEvTripCount(subscriptionID: "sub-2") == 0)
+    }
+
     @Test("A failed trips request leaves them unknown")
     func failedTripsStayUnknown() async throws {
         let clock = TestClock("2026-12-10T02:00:00Z")
