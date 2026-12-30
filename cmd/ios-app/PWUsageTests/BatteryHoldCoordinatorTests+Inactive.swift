@@ -28,9 +28,10 @@ extension BatteryHoldCoordinatorTests {
         await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1)) { notices += 1 }
         #expect(notices == 1)
         #expect(api.commands.isEmpty)
-
-        await coordinator.refreshBatteryHold(force: false)
+        // The blocked tap runs the check it reports, even if nothing else is polling this window.
         #expect(api.readCount == 2)
+        #expect(!coordinator.batteryHold.needsRecheck)
+
         await coordinator.refreshBatteryHold(force: false)
         #expect(api.readCount == 2)
         await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1)) { notices += 1 }
@@ -77,10 +78,12 @@ extension BatteryHoldCoordinatorTests {
         if returnsFirst { await api.waitForCommand() }
         #expect(coordinator.batteryHold.needsRecheck)
         #expect(!BatteryHoldPresentation.isConfirmed(coordinator.batteryHold, at: .now))
-        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
-        #expect(api.commands.isEmpty)
         api.pauseRead = false
         if returnsFirst {
+            var notices = 0
+            await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1)) { notices += 1 }
+            #expect(notices == 1)
+            #expect(api.commands.isEmpty)
             api.resume()
             try await eventually { !coordinator.batteryHold.needsRecheck }
         } else {
@@ -126,5 +129,9 @@ extension BatteryHoldCoordinatorTests {
         await coordinator.refreshBatteryHold(force: false)
         #expect(!coordinator.batteryHold.statusIsCurrent(at: .now))
         #expect(BatteryHoldPresentation.needsRetry(coordinator.batteryHold, charge: 55, at: .now))
+        var notices = 0
+        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1)) { notices += 1 }
+        #expect(notices == 0)
+        #expect(api.commands.isEmpty)
     }
 }

@@ -59,15 +59,24 @@ extension DashboardCoordinator {
         return batteryHold.response?.hold?.id == id
     }
 
+    private func permits(_ command: BatteryHoldCommand) -> Bool {
+        if case .park(let choice) = command, !choice.isValid { return false }
+        return canRequestAccountData && !requiresTeslaReconnect && !Task.isCancelled
+            && matchesConfirmedHold(command) && batteryHold.statusIsCurrent(at: now())
+    }
+
     func sendBatteryHoldCommand(_ command: BatteryHoldCommand, onRefreshing: () -> Void = {}) async {
-        if batteryHold.isRefreshing || batteryHold.needsRecheck {
+        if batteryHold.isRefreshing {
             onRefreshing()
             return
         }
-        guard canRequestAccountData, !requiresTeslaReconnect, !Task.isCancelled, !batteryHold.isBusy,
-              matchesConfirmedHold(command), batteryHold.statusIsCurrent(at: now()),
+        guard permits(command), !batteryHold.isBusy,
               let holdAPI = api as? any MobileBatteryHoldDataAPI else { return }
-        if case .park(let choice) = command, !choice.isValid { return }
+        if batteryHold.needsRecheck {
+            // Another window going inactive can leave this one with nothing polling, so check now.
+            onRefreshing()
+            return await refreshBatteryHold()
+        }
         let generation = siteGeneration
         let siteID = selectedSiteID
         let previousHoldID = batteryHold.response?.hold?.id
@@ -82,9 +91,7 @@ extension DashboardCoordinator {
         }
         do {
             try await verifyCommandAccess?(siteID)
-            guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,
-                  !requiresTeslaReconnect, matchesConfirmedHold(command),
-                  batteryHold.statusIsCurrent(at: now()) else { return }
+            guard generation == siteGeneration, permits(command) else { return }
             guard !batteryHold.needsRecheck else { return onRefreshing() }
             batteryHold.recovery = .sending(generation: generation)
             let result = try await holdAPI.sendBatteryHoldCommand(siteID: siteID, command: command)
