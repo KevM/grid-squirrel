@@ -12,17 +12,22 @@ extension TariffSheet {
     var title: String { billingCycle == nil ? "Rate Plans" : "Utility" }
 
     /// Keeps the bill start day reachable while rate plans load or after they fail to load.
+    /// It scrolls, so landscape and large text sizes can't push the day or Try Again off the screen.
     func belowBillingCycle(_ content: some View) -> some View {
-        VStack(spacing: 0) {
+        Group {
             if billingCycle != nil {
-                billingCycleSection
-                    .padding(16)
-                    .frame(maxWidth: SectionTheme.maxContentWidth)
-                    .frame(maxWidth: .infinity)
+                ScrollView {
+                    billingCycleSection
+                        .padding(16)
+                        .frame(maxWidth: SectionTheme.maxContentWidth)
+                    content
+                        .frame(maxWidth: .infinity)
+                }
+            } else {
+                content
             }
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(SectionTheme.groupedBackground)
     }
 
