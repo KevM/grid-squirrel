@@ -23,15 +23,18 @@ extension DashboardCoordinator {
            (0 ..< 60).contains(now().timeIntervalSince(fetchedAt)) { return }
         let generation = siteGeneration
         let siteID = selectedSiteID
+        let departures = batteryHold.departures
         batteryHold.isRefreshing = true
-        defer { if generation == siteGeneration { batteryHold.isRefreshing = false } }
+        defer {
+            if generation == siteGeneration {
+                batteryHold.isRefreshing = false
+                recheckBatteryHold(ifLeftSince: departures)
+            }
+        }
         do {
             let response = try await holdAPI.fetchBatteryHold(siteID: siteID).validating(siteID: siteID)
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
-            batteryHold.response = response
-            batteryHold.isCurrent = true
-            batteryHold.needsRecheck = false
-            batteryHold.fetchedAt = now()
+            batteryHold.confirm(response, asOf: departures, at: now())
             confirmInterruptedCommand(using: response, siteID: siteID)
             reportBatteryHold(.refreshed(response), siteID: siteID)
             // A DB read cannot tell whether the Tesla token has command permission.
@@ -43,6 +46,12 @@ extension DashboardCoordinator {
             batteryHold.isCurrent = false
             handleBatteryHoldError(error)
         }
+    }
+
+    /// Checks on return are skipped while a read or command is pending, so run one when that work ends.
+    private func recheckBatteryHold(ifLeftSince departures: Int) {
+        guard sceneIsActive, batteryHold.needsRecheck, batteryHold.departures != departures else { return }
+        Task { await refreshBatteryHold(force: false) }
     }
 
     private func matchesConfirmedHold(_ command: BatteryHoldCommand) -> Bool {
@@ -62,14 +71,21 @@ extension DashboardCoordinator {
         let generation = siteGeneration
         let siteID = selectedSiteID
         let previousHoldID = batteryHold.response?.hold?.id
+        let startingDepartures = batteryHold.departures
         batteryHold.pendingCommand = command
         batteryHold.failure = nil
-        defer { if generation == siteGeneration { batteryHold.pendingCommand = nil } }
+        defer {
+            if generation == siteGeneration {
+                batteryHold.pendingCommand = nil
+                recheckBatteryHold(ifLeftSince: startingDepartures)
+            }
+        }
         do {
             try await verifyCommandAccess?(siteID)
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,
-                  !requiresTeslaReconnect, matchesConfirmedHold(command), !batteryHold.needsRecheck,
+                  !requiresTeslaReconnect, matchesConfirmedHold(command),
                   batteryHold.statusIsCurrent(at: now()) else { return }
+            guard !batteryHold.needsRecheck else { return onRefreshing() }
             batteryHold.recovery = .sending(generation: generation)
             let result = try await holdAPI.sendBatteryHoldCommand(siteID: siteID, command: command)
                 .validating(siteID: siteID, command: command)
@@ -85,12 +101,10 @@ extension DashboardCoordinator {
             // Reconcile from the DB while keeping duplicate commands disabled.
             batteryHold.isCurrent = false
             applyCommandResult(result, command: command, siteID: siteID, previousHoldID: previousHoldID)
+            let departures = batteryHold.departures
             let response = try await holdAPI.fetchBatteryHold(siteID: siteID).validating(siteID: siteID)
             guard generation == siteGeneration, canRequestAccountData else { return }
-            batteryHold.response = response
-            batteryHold.isCurrent = true
-            batteryHold.needsRecheck = false
-            batteryHold.fetchedAt = now()
+            batteryHold.confirm(response, asOf: departures, at: now())
             reportBatteryHold(.refreshed(response), siteID: siteID)
         } catch {
             handleCommandFailure(error, generation: generation)

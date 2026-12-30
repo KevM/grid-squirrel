@@ -305,7 +305,7 @@ final class DashboardCoordinator: ObservableObject {
             sceneIsActive = false
             if isForeground { leftForegroundAt = now() }
             isForeground = false
-            batteryHold.needsRecheck = true
+            batteryHold.leave()
             stopTimer()
             cancelLayoutRevalidation()
             if let currentPower = power.response {

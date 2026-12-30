@@ -206,7 +206,7 @@ struct BatteryHoldSheet: View {
                     onRestore: { send(.restore(expectedHoldID: hold.id)) },
                     liveActivity: liveActivities?.offer(forHoldID: hold.id),
                     // Only confirmed status is shown as current; starting a display never changes the hold.
-                    canShowLiveActivity: coordinator.batteryHold.statusIsCurrent(at: now),
+                    canShowLiveActivity: BatteryHoldPresentation.isConfirmed(coordinator.batteryHold, at: now),
                     onShowLiveActivity: { showLiveActivity(hold) }
                 )
                 .id(hold.id)
@@ -288,7 +288,8 @@ struct BatteryHoldSheet: View {
     private func dismissNotice() { send(.dismiss) }
 
     private func showLiveActivity(_ hold: BatteryHold) {
-        guard coordinator.selectedSiteID == site.id else { return }
+        guard coordinator.selectedSiteID == site.id, coordinator.batteryHold.response?.hold?.id == hold.id,
+              BatteryHoldPresentation.isConfirmed(coordinator.batteryHold, at: .now) else { return }
         liveActivities?.show(hold, siteID: site.id, timeZone: timeZone)
     }
 

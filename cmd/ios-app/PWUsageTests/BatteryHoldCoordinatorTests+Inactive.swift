@@ -38,16 +38,81 @@ extension BatteryHoldCoordinatorTests {
         #expect(api.commands == [.restore(expectedHoldID: 1)])
     }
 
-    @Test("Leaving while access is being verified stops the command")
+    @Test("A command interrupted during verification says so, then rechecks right away")
     func inactiveDuringVerification() async throws {
         let api = BatteryHoldAPISpy()
         api.response = .init(hold: try Self.hold(), notice: nil)
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
         await coordinator.refreshBatteryHold()
-        coordinator.verifyCommandAccess = { _ in coordinator.scenePhaseChanged(isActive: false) }
+        coordinator.verifyCommandAccess = { _ in
+            coordinator.scenePhaseChanged(isActive: false)
+            coordinator.scenePhaseChanged(isActive: true)
+            // The sheet's own check on return is skipped while the command is pending.
+            await coordinator.refreshBatteryHold()
+        }
+        var notices = 0
+        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1)) { notices += 1 }
+        #expect(notices == 1)
+        #expect(api.commands.isEmpty)
+        try await eventually { !coordinator.batteryHold.needsRecheck }
+        #expect(api.readCount == 2)
+        #expect(BatteryHoldPresentation.canControl(state: coordinator.batteryHold, at: .now))
+    }
+
+    @Test("A read from before leaving cannot confirm status on return", arguments: [true, false])
+    func earlierReadDoesNotConfirm(returnsFirst: Bool) async throws {
+        let api = BatteryHoldAPISpy()
+        api.response = .init(hold: try Self.hold(), notice: nil)
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
+        coordinator.scenePhaseChanged(isActive: true)
+        await coordinator.refreshBatteryHold()
+        api.pauseRead = true
+        let earlier = Task { await coordinator.refreshBatteryHold() }
+        await api.waitForCommand()
+        coordinator.scenePhaseChanged(isActive: false)
+        if returnsFirst { coordinator.scenePhaseChanged(isActive: true) }
+        api.resume()
+        await earlier.value
+        // Hold the recheck open, so only the earlier read has finished.
+        if returnsFirst { await api.waitForCommand() }
+        #expect(coordinator.batteryHold.needsRecheck)
+        #expect(!BatteryHoldPresentation.isConfirmed(coordinator.batteryHold, at: .now))
         await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
         #expect(api.commands.isEmpty)
-        #expect(!coordinator.batteryHold.isSubmitting)
+        api.pauseRead = false
+        if returnsFirst {
+            api.resume()
+            try await eventually { !coordinator.batteryHold.needsRecheck }
+        } else {
+            try await staysTrue { api.readCount == 2 }
+            await coordinator.refreshBatteryHold(force: false)
+        }
+        #expect(api.readCount == 3)
+        #expect(BatteryHoldPresentation.isConfirmed(coordinator.batteryHold, at: .now))
+    }
+
+    @Test("The read after a command cannot confirm status if the app was left during it")
+    func reconciliationDoesNotConfirm() async throws {
+        let api = BatteryHoldAPISpy()
+        api.response = .init(hold: try Self.hold(), notice: nil)
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
+        coordinator.scenePhaseChanged(isActive: true)
+        await coordinator.refreshBatteryHold()
+        api.pauseRead = true
+        let command = Task { await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1)) }
+        await api.waitForCommand()
+        #expect(api.commands.count == 1)
+        coordinator.scenePhaseChanged(isActive: false)
+        coordinator.scenePhaseChanged(isActive: true)
+        api.resume()
+        await command.value
+        await api.waitForCommand()
+        #expect(coordinator.batteryHold.needsRecheck)
+        api.pauseRead = false
+        api.resume()
+        try await eventually { !coordinator.batteryHold.needsRecheck }
+        #expect(api.readCount == 3)
+        #expect(api.commands.count == 1)
     }
 
     @Test("A failed recheck on return shows the status as unconfirmed")
