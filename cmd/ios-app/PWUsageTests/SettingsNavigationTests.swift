@@ -19,6 +19,25 @@ struct SettingsNavigationTests {
         #expect(SettingsNavigation(layout: .wide, placement: nil) == .list)
     }
 
+    @Test("Connections groups displays, with direct display access in demo")
+    func integrations() {
+        #expect(SettingsDestination.integration(hasConnections: true, hasTrmnl: true) == .connections)
+        #expect(SettingsDestination.integration(hasConnections: true, hasTrmnl: false) == .connections)
+        #expect(SettingsDestination.integration(hasConnections: false, hasTrmnl: true) == .trmnl)
+        #expect(SettingsDestination.integration(hasConnections: false, hasTrmnl: false) == nil)
+    }
+
+    @Test("Split navigation preserves the parent when opening and leaving a connection",
+          arguments: [SettingsDestination.trmnl, .account])
+    func connectionDetail(child: SettingsDestination) {
+        var path: [SettingsDestination] = [.connections, child]
+        #expect(path.detailPath == [child])
+        path.detailPath.removeLast()
+        #expect(path == [.connections])
+        path.detailPath.append(child)
+        #expect(path == [.connections, child])
+    }
+
     @MainActor
     @Test("External Solar System routes select the matching category")
     func solarRoute() {

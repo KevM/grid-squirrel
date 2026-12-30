@@ -8,14 +8,18 @@ struct ConnectionsSettingsAccess {
     let onSignedOutEverywhere: () -> Void
 }
 
-/// Settings > Connections: AI apps and billing integration tokens that can read the home's data, and
-/// sign out everywhere. Matches the web Connections page.
+/// Manage displays, AI apps and billing tokens, open Account for Tesla, or sign out everywhere.
 struct ConnectionsSettingsView: View {
     /// Owned here so a redraw of Settings keeps the list and a just-created token.
     @State private var model: ConnectionsSettingsModel
     private let onSignedOutEverywhere: () -> Void
 
-    init(siteID: String, access: ConnectionsSettingsAccess) {
+    let trmnl: TrmnlSettingsModel?
+    let hasAccount: Bool
+
+    init(siteID: String, access: ConnectionsSettingsAccess, trmnl: TrmnlSettingsModel?, hasAccount: Bool) {
+        self.trmnl = trmnl
+        self.hasAccount = hasAccount
         _model = State(initialValue: ConnectionsSettingsModel(siteID: siteID, api: access.api))
         onSignedOutEverywhere = access.onSignedOutEverywhere
     }
@@ -32,6 +36,21 @@ struct ConnectionsSettingsView: View {
 
     var body: some View {
         List {
+            Section {
+                if let trmnl {
+                    TrmnlSettingsLink(deviceCount: trmnl.connectedDeviceCount)
+                }
+                if hasAccount {
+                    NavigationLink(value: SettingsDestination.account) {
+                        LabeledContent {
+                            Text(AccountSettingsPresentation.title)
+                        } label: {
+                            Label("Tesla", systemImage: "bolt.circle")
+                        }
+                    }
+                    .accessibilityIdentifier("connections.tesla")
+                }
+            }
             if let message = model.errorMessage {
                 Section {
                     Text(message).foregroundStyle(.red)
@@ -185,5 +204,22 @@ private struct ConnectionRow: View {
                 .disabled(isRevoking)
                 .accessibilityLabel("\(action) \(connection.clientName)")
         }
+    }
+}
+
+struct TrmnlSettingsLink: View {
+    let deviceCount: Int?
+
+    var body: some View {
+        NavigationLink(value: SettingsDestination.trmnl) {
+            LabeledContent {
+                if let count = deviceCount {
+                    Text(TrmnlPresentation.deviceCountLabel(count))
+                }
+            } label: {
+                Label(TrmnlPresentation.title, systemImage: "rectangle.on.rectangle")
+            }
+        }
+        .accessibilityIdentifier("settings.trmnl")
     }
 }
