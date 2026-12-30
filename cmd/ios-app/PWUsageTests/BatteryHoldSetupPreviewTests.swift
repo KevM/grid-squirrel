@@ -193,11 +193,10 @@ struct BatteryHoldSetupPreviewTests {
 
     @Test("Background checks keep valid setup visible while commands remain blocked")
     func backgroundRefresh() {
-        var state = BatteryHoldState(isRefreshing: true)
+        var state = BatteryHoldState()
+        state.isRefreshing = true
         #expect(BatteryHoldPresentation.showsProgress(state))
-        state.response = .init(hold: nil, notice: nil)
-        state.isCurrent = true
-        state.fetchedAt = now
+        state.confirm(.init(hold: nil, notice: nil), asOf: state.departures, at: now)
         #expect(!BatteryHoldPresentation.showsProgress(state))
         #expect(BatteryHoldPresentation.canConfigure(state: state, stateOfCharge: 50, hasTariff: true, at: now))
         #expect(!BatteryHoldPresentation.canStart(state: state, stateOfCharge: 50, hasTariff: true, at: now))
