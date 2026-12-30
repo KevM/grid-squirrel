@@ -28,8 +28,8 @@ struct SettingsCategories: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             heading("Energy")
-            row(.billingDay, BillingDayPresentation.settingTitle, "calendar")
-            row(.ratePlans, "Rate Plans", "list.bullet.rectangle")
+            row(.utility, "Utility", "building.2")
+                .accessibilityIdentifier("settings.utility")
             row(.solarSystem(), "Solar System", "sun.max")
                 .accessibilityIdentifier("settings.solar-system")
             if hasTrmnl || hasConnections || hasCalendars {
@@ -62,7 +62,7 @@ struct SettingsCategories: View {
     }
 
     private func row(_ destination: SettingsDestination, _ title: String, _ symbol: String) -> some View {
-        let selected = (path.last?.category ?? .billingDay) == destination
+        let selected = (path.last?.category ?? .initial) == destination
         return Button {
             onSelect()
             path = [destination]
@@ -93,6 +93,9 @@ struct SettingsCategories: View {
 }
 
 extension SettingsDestination {
+    /// The page shown beside the categories before one is chosen.
+    static let initial: Self = .utility
+
     /// Keep launch options in the path while highlighting the parent category.
     var category: Self {
         if case .solarSystem = self { return .solarSystem() }

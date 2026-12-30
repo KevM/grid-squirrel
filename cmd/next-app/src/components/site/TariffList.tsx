@@ -387,7 +387,7 @@ export function TariffList({
     <>
       <Card>
         <CardHeader action={headerActions}>
-          <CardTitle>Rate Plan</CardTitle>
+          <CardTitle>Rate Plans</CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
           {headerIntro}

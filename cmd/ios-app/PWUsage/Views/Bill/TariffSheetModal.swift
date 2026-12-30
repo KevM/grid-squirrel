@@ -12,6 +12,7 @@ enum TariffSheetModal: Identifiable, Equatable {
     case aiHandoff
     case teslaSync
     case fixedComparison(FixedComparisonRow)
+    case billingDay
 
     var id: String {
         switch self {
@@ -24,6 +25,7 @@ enum TariffSheetModal: Identifiable, Equatable {
         case .aiHandoff: "ai-handoff"
         case .teslaSync: "tesla-sync"
         case .fixedComparison(let row): "fixed-comparison-\(row.from)"
+        case .billingDay: "billing-day"
         }
     }
 

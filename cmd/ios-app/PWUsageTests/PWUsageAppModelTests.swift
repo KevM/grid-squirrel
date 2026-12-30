@@ -191,7 +191,7 @@ struct PWUsageAppModelTests {
         let coordinator = try #require(model.coordinator)
 
         #expect(DashboardSheet.allCases == [.batteryHold, .confirmCountry, .chooseUtility, .choosePlan, .rateHistory],
-                "Rate Plans and About are pushed pages in Settings, not dashboard sheets.")
+                "Utility and About are pushed pages in Settings, not dashboard sheets.")
 
         coordinator.isBatteryHoldSheetPresented = true
         #expect(coordinator.presentedSheet == .batteryHold)

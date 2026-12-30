@@ -64,7 +64,7 @@ struct DashboardEndpointState<Response: Equatable>: Equatable {
 
 /// The sheets the dashboard itself owns. Only one is up at a time, and it stays a
 /// value so an external launch can clear whatever is up in a single write.
-/// Rate Plans and About are pages pushed from Settings, not sheets; the estimate
+/// Utility and About are pages pushed from Settings, not sheets; the estimate
 /// setup pickers are the sheets added for estimated rate plans.
 enum DashboardSheet: String, Identifiable, CaseIterable {
     case batteryHold
