@@ -114,7 +114,7 @@ struct EvPlanSnapshotTests {
         let trip = EvSavedTrip(source)
         let object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(trip)) as? [String: Any])
         let expected: Set<String> = [
-            "stableKey", "vehicleJobID", "date", "startAt", "endAt", "title",
+            "stableKey", "subscriptionID", "vehicleJobID", "date", "startAt", "endAt", "title",
             "excluded", "chainedFromPrevious", "skipReason"
         ]
         #expect(Set(object.keys) == expected)

@@ -16,7 +16,6 @@ final class EvCalendarSettingsAPIStub: EvCalendarSettingsAPI {
         case create(url: String, Fields)
         case update(id: String, Fields)
         case delete(id: String)
-        case addPlace(String)
         case removePlace(Int)
     }
 
@@ -101,19 +100,11 @@ final class EvCalendarSettingsAPIStub: EvCalendarSettingsAPI {
         return subscriptions
     }
 
-    func addEvIgnoredLocation(
-        siteID _: String, location: String, label _: String?
-    ) async throws -> EvTripMutationResponse {
-        try record(.addPlace(location))
-        ignored.append(EvIgnoredLocation(id: ignored.count + 1, label: location, createdAt: "2026-12-12T00:00:00Z"))
-        let response = EvTripMutationResponse(trips: [], forecast: forecastOnPlaceChange, ignoredLocations: ignored)
-        if holdPlace { await withCheckedContinuation { heldPlace = $0 } }
-        return response
-    }
-
     func removeEvIgnoredLocation(siteID _: String, ignoredID: Int) async throws -> EvTripMutationResponse {
         try record(.removePlace(ignoredID))
         ignored.removeAll { $0.id == ignoredID }
-        return EvTripMutationResponse(trips: [], forecast: forecastOnPlaceChange, ignoredLocations: ignored)
+        let response = EvTripMutationResponse(trips: [], forecast: forecastOnPlaceChange, ignoredLocations: ignored)
+        if holdPlace { await withCheckedContinuation { heldPlace = $0 } }
+        return response
     }
 }

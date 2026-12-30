@@ -57,7 +57,7 @@ struct SmartShiftPageTests {
         let base = EvPlanFixtures.forecast()
         return EvCalendarForecast(
             siteId: base.siteId, timeZone: base.timeZone, currencyCode: base.currencyCode, hasCalendars: true,
-            subscriptions: [subscription], syncStatus: status, calendarSummary: "Calendar synced. 3 upcoming trips.",
+            subscriptions: [subscription], syncStatus: status, calendarAdvice: "Choose a default car.",
             vehicles: base.vehicles, billSummary: base.billSummary, generatedAt: base.generatedAt)
     }
 

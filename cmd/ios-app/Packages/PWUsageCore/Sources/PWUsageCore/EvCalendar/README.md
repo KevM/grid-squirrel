@@ -2,14 +2,14 @@
 
 Pure-Foundation domain for the calendar-driven EV charging forecast:
 
-- `EvCalendarContracts`: wire models mirroring `/api/site/[id]/ev-calendar/*` (member-owned subscriptions with masked host only, optional read-only household summary with member and integration labels, rolling home charge plan (`EvVehicleChargePlan`, including later windows and charging stop warnings, with a first-session `stopCharge` exposed as `charge1` and `charge2` derived from the ordered sessions), Bill Outlook summary, optional calendar sync summary, transient map stops, and trip overrides).
+- `EvCalendarContracts`: wire models mirroring `/api/site/[id]/ev-calendar/*` (member-owned subscriptions with masked host only, optional read-only household summary with member and integration labels, rolling home charge plan (`EvVehicleChargePlan`, including later windows and charging stop warnings, with a first-session `stopCharge` exposed as `charge1` and `charge2` derived from the ordered sessions), Bill Outlook summary, optional calendar advice, transient map stops, and trip overrides).
 - `EvBatteryProjection`: seven end-of-day battery estimates from household driving totals and the existing charging plan.
 - `CarDrivingUnits`: conversions and presets between canonical `mi/kWh` and `Wh/mi`, `km/kWh`, `kWh/100km`, plus `#tag` normalization.
 - `EvChargeConfirmation`: the updated jobs and forecast returned together after a detected charge is confirmed.
 - `EvChargeNotificationPlanner`: pure local-notification scheduling rules (48-hour `D1` window, quiet hours, once-per-charge-cycle dedupe, per-charge/day totals only, Smart Shift deep link).
 - `EvPlanSnapshot` / `EvSavedTrip`: the last forecast and a trimmed trip list, saved so the page opens without a wait. Saved without `detectedCharge`; trips hold no distance, kWh or coordinates. `isUsable(for:now:)` says whether a car's saved plan can still be shown.
 - `EvForecastState` and `SmartShiftAnswerSource.resolve`: which answer a job shows (server plan, on-device estimate, or waiting). A car matches its plan by `vehicleJobId == job.id` only. A loaded plan expires like a saved one (a charge window's end, or the end of the day it was made in the site's zone, counting from `generatedAt`); `EvForecastExpiry.swift` finds the next and the latest expiry so the app can fetch a new plan once.
-- `EvTripSummary`: the next three planned trips and the planned / location-not-found counts.
+- `EvTripSummary`: the next three planned trips and the planned / location-not-found counts, plus one calendar’s planned count.
 - `EvMapFit`: the map region that holds home and the trips' stops (35% around them, at least 0.02 degrees, the short way across the 180 degree meridian). Pure; points are never stored.
 - `EvTripForecast.stableKey`: the one trip-identity rule, shared by saved trips and the app's rows.
 - `CalendarLinkRules`: the phone's check of a pasted calendar link, mirroring the server's `normalizeCalendarUrl` (webcal → https, no username or password, not a provider's web page), and `isCalendar` for the start of a feed. The fetch (`CalendarLinkChecker`) and the problem lines (`CalendarLinkRules+Messages.swift`) stay in `PWUsage/State/EvCalendar/`.

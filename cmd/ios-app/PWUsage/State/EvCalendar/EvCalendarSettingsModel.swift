@@ -278,26 +278,6 @@ final class EvCalendarSettingsModel {
         }
     }
 
-    /// Returns whether the place was added, so the field can clear.
-    func addIgnoredPlace(_ text: String) async -> Bool {
-        await enqueue { await self.createIgnoredPlace(text) }.value
-    }
-
-    private func createIgnoredPlace(_ text: String) async -> Bool {
-        let place = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isCurrent(), let api, !place.isEmpty else { return false }
-        do {
-            let result = try await api.addEvIgnoredLocation(siteID: siteID, location: place, label: place)
-            guard isCurrent() else { return false }
-            await applyPlaceChange(result)
-            return true
-        } catch {
-            guard isCurrent() else { return false }
-            errorMessage = Self.message(error, fallback: "Could not add ignored place.")
-            return false
-        }
-    }
-
     func removeIgnoredPlace(_ id: Int) async {
         await enqueue { await self.deleteIgnoredPlace(id) }.value
     }

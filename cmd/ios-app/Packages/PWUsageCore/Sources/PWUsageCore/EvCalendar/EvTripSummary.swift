@@ -28,4 +28,13 @@ public struct EvTripSummary: Equatable, Sendable {
         plannedCount = planned.count
         unlocatedCount = upcoming.count { $0.trip.skipReason == "location_not_found" }
     }
+
+    /// How many planned trips one calendar still has ahead, for every car.
+    public static func plannedCount(in trips: [EvSavedTrip], subscriptionID: String, now: Date) -> Int {
+        trips.count { trip in
+            guard trip.subscriptionID == subscriptionID, !trip.excluded, trip.skipReason == nil,
+                  let end = EvChargeNotificationPlanner.parseISO(trip.endAt) else { return false }
+            return end > now
+        }
+    }
 }

@@ -30,11 +30,11 @@ struct EvCalendarContractsTests {
     @Test("Decodes forecast envelope with charge sessions, daily totals, and detected charge")
     func decodesForecastEnvelope() throws {
         let decoded = try JSONDecoder().decode(EvCalendarForecastEnvelope.self, from: Data(sampleForecastJSON.utf8))
-        #expect(decoded.forecast.calendarSummary == nil)
+        #expect(decoded.forecast.calendarAdvice == nil)
         let updated = sampleForecastJSON.replacingOccurrences(
-            of: #""syncStatus": "ok""#, with: #""syncStatus": "ok", "calendarSummary": "1 upcoming trip""#)
+            of: #""syncStatus": "ok""#, with: #""syncStatus": "ok", "calendarAdvice": "Choose a default car""#)
         let current = try JSONDecoder().decode(EvCalendarForecastEnvelope.self, from: Data(updated.utf8))
-        #expect(current.forecast.calendarSummary == "1 upcoming trip")
+        #expect(current.forecast.calendarAdvice == "Choose a default car")
         #expect(decoded.forecast.siteId == "site-1")
         #expect(decoded.forecast.subscriptions.first?.urlHost == "calendar.google.com")
         #expect(decoded.forecast.detectedCharge?.addedWallKwh == 18.4)

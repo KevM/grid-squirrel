@@ -15,9 +15,11 @@ extension EvCalendarLocationTests {
         api.holdForecast = false
         api.ignoredPlaceTrips = [EvPlanFixtures.trip("remaining")]
         api.forecast = EvPlanFixtures.forecast(siteID: "site-a", generatedAt: "2026-12-10T05:00:00Z")
+        api.settings.ignored = [.init(id: 1, label: "Office", createdAt: "2026-12-01T00:00:00Z")]
         let screen = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
         let model = screen.makeModel(generation: coordinator.siteGeneration)
-        #expect(await model.addIgnoredPlace("Office"))
+        await model.load()
+        await model.removeIgnoredPlace(1)
         api.releaseForecast()
         #expect(await read.value == false)
         #expect(coordinator.loadedEvForecast == api.forecast)
@@ -87,9 +89,11 @@ extension EvCalendarLocationTests {
         let pending = Task { await coordinator.refreshEvTripsIfNeeded(force: true) }
         defer { api.releaseTrips() }
         try await eventually { api.tripsArePending }
+        api.settings.ignored = [.init(id: 1, label: "Office", createdAt: "2026-12-01T00:00:00Z")]
         let screen = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
         let model = screen.makeModel(generation: coordinator.siteGeneration)
-        #expect(await model.addIgnoredPlace("Office"))
+        await model.load()
+        await model.removeIgnoredPlace(1)
         api.releaseTrips()
         await pending.value
         #expect(coordinator.evTrips.isEmpty)

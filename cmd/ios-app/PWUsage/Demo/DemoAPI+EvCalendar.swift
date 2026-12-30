@@ -51,13 +51,6 @@ extension DemoAPI: EvCalendarAPI {
         return evMutation
     }
 
-    func addEvIgnoredLocation(
-        siteID _: String, location: String, label: String?
-    ) async throws -> EvTripMutationResponse {
-        demoCalendar.ignorePlace(named: label ?? location)
-        return evMutation
-    }
-
     func removeEvIgnoredLocation(siteID _: String, ignoredID: Int) async throws -> EvTripMutationResponse {
         demoCalendar.restorePlace(id: ignoredID)
         return evMutation

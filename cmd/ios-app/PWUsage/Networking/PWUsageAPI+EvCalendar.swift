@@ -4,7 +4,6 @@ import PWUsageCore
 /// What Settings › EV Calendars needs: the linked calendars and the ignored places.
 @MainActor
 protocol EvCalendarSettingsAPI: AnyObject {
-    func addEvIgnoredLocation(siteID: String, location: String, label: String?) async throws -> EvTripMutationResponse
     func removeEvIgnoredLocation(siteID: String, ignoredID: Int) async throws -> EvTripMutationResponse
     func fetchEvCalendarSubscriptions(siteID: String) async throws -> EvCalendarSubscriptionsResponse
     func createEvCalendarSubscription(
@@ -83,16 +82,6 @@ extension PWUsageAPI {
     func ignoreEvTripLocation(siteID: String, tripID: Int, label: String?) async throws -> EvTripMutationResponse {
         let url = try makeSiteURL(siteID: siteID, suffix: "ev-calendar/ignored-locations")
         let req = try jsonRequest(url: url, method: "POST", body: IgnoreTripBody(tripId: tripID, label: label))
-        return try await decodeJSON(req)
-    }
-
-    func addEvIgnoredLocation(
-        siteID: String,
-        location: String,
-        label: String?
-    ) async throws -> EvTripMutationResponse {
-        let url = try makeSiteURL(siteID: siteID, suffix: "ev-calendar/ignored-locations")
-        let req = try jsonRequest(url: url, method: "POST", body: IgnorePlaceBody(location: location, label: label))
         return try await decodeJSON(req)
     }
 

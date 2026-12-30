@@ -296,6 +296,8 @@ final class DashboardCoordinator: ObservableObject {
             // A glance at Control Center is not time away: age counts from when they left.
             holdStaleReadings(at: now(), seenUntil: leftForegroundAt)
             startTimer()
+            // Notification permission can change in iOS Settings, where the Smart Shift bell sends people.
+            Task { await syncEvNotificationsIfNeeded() }
             startRaiseRefresh { [self] in
                 guard isForeground else { return }
                 await refreshPower(force: livePowerIsVisible)

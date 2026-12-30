@@ -15,6 +15,7 @@ struct EvCalendarSettingsModelTests {
 
     private let api = EvCalendarSettingsAPIStub()
     private let counters = Counters()
+    private let office = EvIgnoredLocation(id: 1, label: "Office", createdAt: "2026-12-01T00:00:00Z")
 
     func makeModel(api: (any EvCalendarSettingsAPI)? = nil) -> EvCalendarSettingsModel {
         let counters = counters
@@ -226,18 +227,15 @@ struct EvCalendarSettingsModelTests {
         #expect(counters.refreshes == 1)
     }
 
-    @Test("Adding an ignored place trims it and applies the returned forecast")
-    func ignoredPlaceAddAppliesForecast() async {
+    @Test("Bringing back an ignored place asks once and applies the returned forecast")
+    func ignoredPlaceRemovalAppliesForecast() async {
         api.forecastOnPlaceChange = EvPlanFixtures.forecast()
+        api.ignored = [office]
         let model = await loadedModel(with: [])
-        #expect(await model.addIgnoredPlace("   ") == false)
-        #expect(await model.addIgnoredPlace("  Office ") == true)
-        #expect(model.ignoredLocations.map(\.label) == ["Office"])
-        #expect(counters.applied.count == 1)
         for _ in 0 ..< 2 { await model.removeIgnoredPlace(1) }
-        #expect(api.calls.suffix(2) == [.addPlace("Office"), .removePlace(1)])
+        #expect(api.calls == [.fetch, .removePlace(1)])
         #expect(model.ignoredLocations.isEmpty)
-        #expect(counters.applied.count == 2)
+        #expect(counters.applied.count == 1)
     }
 
     @Test("Sync now forces a sync and reloads")
@@ -274,12 +272,13 @@ struct EvCalendarSettingsModelTests {
 
     @Test("A later success clears the screen's error")
     func successClearsError() async {
+        api.ignored = [office]
         let model = await loadedModel(with: [])
         api.failure = URLError(.timedOut)
-        _ = await model.addIgnoredPlace("Office")
+        await model.removeIgnoredPlace(1)
         #expect(model.errorMessage != nil)
         api.failure = nil
-        _ = await model.addIgnoredPlace("Office")
+        await model.removeIgnoredPlace(1)
         #expect(model.errorMessage == nil)
     }
 
@@ -353,33 +352,36 @@ struct EvCalendarSettingsModelTests {
         #expect(model.ignoredLocations == api.ignored)
     }
 
-    @Test("A stale load cannot overwrite an ignored place or lose unrelated subscriptions")
-    func ignoreDuringLoad() async throws {
-        api.subscriptions = [EvCalendarSettingsAPIStub.subscription()]
-        let model = makeModel()
+    @Test("A stale load cannot bring back a removed ignored place")
+    func removePlaceDuringLoad() async throws {
+        api.ignored = [office]
+        let model = await loadedModel(with: [EvCalendarSettingsAPIStub.subscription()])
         api.holdFetch = true
         let load = Task { await model.load() }
         defer { api.releaseFetch() }
         try await eventually { api.heldFetch != nil }
-        #expect(await model.addIgnoredPlace("Work"))
+        await model.removeIgnoredPlace(1)
         api.releaseFetch()
         await load.value
-        #expect(model.ignoredLocations == api.ignored)
+        #expect(model.ignoredLocations.isEmpty)
         #expect(model.subscriptions == api.subscriptions)
     }
-    @Test("An ignored place removal waits for the preceding addition to publish")
+
+    @Test("A second removal waits for the first to publish")
     func orderedPlaceChanges() async throws {
+        api.ignored = [office, EvIgnoredLocation(id: 2, label: "Gym", createdAt: "2026-12-01T00:00:00Z")]
         let model = await loadedModel(with: [])
         api.holdPlace = true
-        let add = Task { await model.addIgnoredPlace("Work") }
+        let first = Task { await model.removeIgnoredPlace(1) }
         defer { api.heldPlace?.resume() }
         try await eventually { api.heldPlace != nil }
-        let remove = Task { await model.removeIgnoredPlace(1) }
-        try await staysTrue { !api.calls.contains(.removePlace(1)) }
+        let second = Task { await model.removeIgnoredPlace(2) }
+        try await staysTrue { !api.calls.contains(.removePlace(2)) }
+        api.holdPlace = false
         api.heldPlace?.resume()
         api.heldPlace = nil
-        _ = await add.value
-        await remove.value
+        await first.value
+        await second.value
         #expect(model.ignoredLocations.isEmpty)
     }
 }

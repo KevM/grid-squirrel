@@ -243,7 +243,8 @@ public struct EvCalendarForecast: Codable, Equatable, Sendable {
     public let lastSyncedAt: String?
     public let syncStatus: String?
     public let hasStaleTripEstimates: Bool?
-    public let calendarSummary: String?
+    /// What the owner can do about their trips, or nil when nothing needs doing.
+    public let calendarAdvice: String?
     public let detectedCharge: EvDetectedChargePrompt?
     public let vehicles: [EvVehicleChargePlan]
     public let billSummary: EvCalendarBillSummary
@@ -252,7 +253,7 @@ public struct EvCalendarForecast: Codable, Equatable, Sendable {
     public init(
         siteId: String, timeZone: String, currencyCode: String, hasCalendars: Bool,
         subscriptions: [EvCalendarSubscription], lastSyncedAt: String? = nil, syncStatus: String? = nil,
-        hasStaleTripEstimates: Bool? = nil, calendarSummary: String? = nil,
+        hasStaleTripEstimates: Bool? = nil, calendarAdvice: String? = nil,
         detectedCharge: EvDetectedChargePrompt? = nil, vehicles: [EvVehicleChargePlan],
         billSummary: EvCalendarBillSummary, generatedAt: String
     ) {
@@ -264,7 +265,7 @@ public struct EvCalendarForecast: Codable, Equatable, Sendable {
         self.lastSyncedAt = lastSyncedAt
         self.syncStatus = syncStatus
         self.hasStaleTripEstimates = hasStaleTripEstimates
-        self.calendarSummary = calendarSummary
+        self.calendarAdvice = calendarAdvice
         self.detectedCharge = detectedCharge
         self.vehicles = vehicles
         self.billSummary = billSummary

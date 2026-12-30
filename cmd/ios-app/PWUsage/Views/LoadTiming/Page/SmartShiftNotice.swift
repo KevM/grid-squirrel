@@ -11,7 +11,7 @@ enum SmartShiftNotice: Equatable {
 
     static func first(isOutOfDate: Bool, forecast: EvCalendarForecast?, detected: EvDetectedChargePrompt?) -> Self? {
         if isOutOfDate { return .outOfDate }
-        // The full sync summary belongs in EV Calendars. Only problems interrupt the charging answer.
+        // Trip counts and calendar advice belong in EV Calendars. Only problems interrupt the charging answer.
         if let problem = forecast?.subscriptions
             .map({ EvCalendarSyncStatusPresentation.summary(for: $0.lastStatus) })
             .first(where: \.isProblem) {

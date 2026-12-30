@@ -17,6 +17,8 @@ extension EvTripForecast {
 /// A trip as saved to disk. Holds only what the page needs to list it: no distance, kWh or coordinates.
 public struct EvSavedTrip: Codable, Equatable, Sendable, Identifiable {
     public let stableKey: String
+    /// Nil in a plan saved before trips recorded their calendar.
+    public let subscriptionID: String?
     public let vehicleJobID: String
     public let date: String
     public let startAt: String
@@ -30,6 +32,7 @@ public struct EvSavedTrip: Codable, Equatable, Sendable, Identifiable {
 
     public init(_ trip: EvTripForecast) {
         stableKey = trip.stableKey
+        subscriptionID = trip.subscriptionId
         vehicleJobID = trip.vehicleJobId
         date = trip.date
         startAt = trip.startAt

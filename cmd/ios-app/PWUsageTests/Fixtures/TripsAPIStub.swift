@@ -79,8 +79,6 @@ final class TripsAPIStub: EvCalendarAPI {
         fatalError("unused")
     }
 
-    func addEvIgnoredLocation(siteID _: String, location _: String, label _: String?) async throws
-        -> EvTripMutationResponse { fatalError("unused") }
     func removeEvIgnoredLocation(siteID _: String, ignoredID _: Int) async throws -> EvTripMutationResponse {
         fatalError("unused")
     }

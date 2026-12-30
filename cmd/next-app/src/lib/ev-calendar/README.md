@@ -49,7 +49,8 @@ injected dependencies:
    only EV job) unless the calendar is tagged-only. Starter cars are explicit defaults. Adding a
    second car preserves a legacy implicit default unless the owner chose otherwise. With multiple
    cars and no default, the forecast's optional `calendarSummary` prompts the owner to choose one.
-   Web and iOS show this summary across all cars, counting unfinished, included, routable trips.
+   The web shows this summary across all cars, counting unfinished, included, routable trips. iOS
+   counts each calendar’s trips itself and shows only `calendarAdvice`, the part that asks the owner to act.
    Declined: owner email(s) are passed to `attributeTrips` so the calendar owner's `ATTENDEE`
    line decides when present (falling back to all-declined otherwise).
 5. **Chain** (`trip-chainer.ts`): per car and site-local day, across the member’s calendars,

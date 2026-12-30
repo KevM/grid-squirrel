@@ -59,7 +59,7 @@ struct DemoCalendar {
 
     private(set) var subscriptions: [EvCalendarSubscription] = [
         EvCalendarSubscription(
-            id: "demo-family", siteId: DemoFixtures.site.id, label: "Family", urlHost: "calendar.example.com",
+            id: "demo-family", siteId: DemoFixtures.site.id, label: "Family", urlHost: "caldav.icloud.com",
             taggedOnly: false, maxRoundTripMiles: 400, lastStatus: "ok")
     ]
     private(set) var ignored: [EvIgnoredLocation] = []
@@ -125,12 +125,8 @@ struct DemoCalendar {
 
     mutating func ignorePlace(ofTrip tripID: Int) {
         guard let entry = Self.entries.first(where: { $0.id == tripID }) else { return }
-        ignorePlace(named: entry.title)
-    }
-
-    mutating func ignorePlace(named label: String) {
-        guard !ignored.contains(where: { $0.label == label }) else { return }
-        ignored.append(EvIgnoredLocation(id: nextIgnoredID, label: label, createdAt: Self.instant(Date())))
+        guard !ignored.contains(where: { $0.label == entry.title }) else { return }
+        ignored.append(EvIgnoredLocation(id: nextIgnoredID, label: entry.title, createdAt: Self.instant(Date())))
         nextIgnoredID += 1
     }
 

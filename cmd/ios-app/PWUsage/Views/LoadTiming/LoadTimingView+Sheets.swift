@@ -49,8 +49,9 @@ extension LoadTimingView {
             EvCalendarSettingsView(coordinator: coordinator, siteID: site.id)
                 .id(site.id)
                 .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { isCalendarSettingsPresented = false }
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark") { isCalendarSettingsPresented = false }
+                            .labelStyle(.iconOnly)
                     }
                 }
         }
