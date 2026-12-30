@@ -49,11 +49,13 @@ extension DashboardCoordinator {
     }
 
     /// Checks on return are skipped while a read or command is pending, so run one when that work ends.
-    private func recheckBatteryHold(ifLeftSince departures: Int) {
+    /// A read clears the failure message, so a rejected command waits for the next check instead.
+    private func recheckBatteryHold(ifLeftSince departures: Int, keepsFailure: Bool = false) {
+        if keepsFailure, batteryHold.failure != nil { return }
         guard sceneIsActive, batteryHold.needsRecheck, batteryHold.departures != departures else { return }
         let generation = siteGeneration
         Task {
-            guard generation == siteGeneration else { return }
+            guard generation == siteGeneration, sceneIsActive else { return }
             await refreshBatteryHold(force: false)
         }
     }
@@ -90,7 +92,7 @@ extension DashboardCoordinator {
         defer {
             if generation == siteGeneration {
                 batteryHold.pendingCommand = nil
-                recheckBatteryHold(ifLeftSince: startingDepartures)
+                recheckBatteryHold(ifLeftSince: startingDepartures, keepsFailure: true)
             }
         }
         do {

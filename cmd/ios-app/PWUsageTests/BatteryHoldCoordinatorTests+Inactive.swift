@@ -60,6 +60,24 @@ extension BatteryHoldCoordinatorTests {
         #expect(BatteryHoldPresentation.canControl(state: coordinator.batteryHold, at: .now))
     }
 
+    @Test("Leaving during a rejected command keeps the reason on screen")
+    func inactiveKeepsCommandFailure() async throws {
+        let api = BatteryHoldAPISpy()
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
+        await coordinator.refreshBatteryHold()
+        api.pauseCommand = true
+        let command = Task { await coordinator.sendBatteryHoldCommand(.park(.init(mode: .auto))) }
+        await api.waitForCommand()
+        coordinator.scenePhaseChanged(isActive: false)
+        coordinator.scenePhaseChanged(isActive: true)
+        api.error = PWUsageAPIError.requestRejected(statusCode: 503, message: "battery_saver_starts_paused")
+        api.resume()
+        await command.value
+        api.error = nil
+        try await staysTrue { coordinator.batteryHold.failure == .startsPaused }
+        #expect(coordinator.batteryHold.needsRecheck)
+    }
+
     @Test("A queued recheck does not follow a switch to another home")
     func recheckStaysWithItsSite() async throws {
         let api = BatteryHoldAPISpy()
