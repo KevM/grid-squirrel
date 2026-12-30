@@ -253,22 +253,22 @@ struct SettingsView: View {
         case .connections:
             if let connections {
                 ConnectionsSettingsView(siteID: site.id, access: connections,
-                                        trmnl: trmnl == nil ? nil : trmnlModel, hasAccount: accountURL != nil)
+                                        trmnl: trmnl == nil ? nil : trmnlModel, hasTesla: accountURL != nil)
                     .id(site.id)
             }
         case .evCalendars:
             EvCalendarSettingsView(coordinator: coordinator, siteID: site.id)
                 .id(site.id)
-        case .account:
-            accountDetail
+        case .account, .tesla:
+            accountDetail(destination == .tesla ? .tesla : .account)
         case .about:
             AboutSheet(apiOrigin: apiOrigin)
         }
     }
 
-    @ViewBuilder private var accountDetail: some View {
+    @ViewBuilder private func accountDetail(_ page: AccountSettingsModel.Page) -> some View {
         if onExitDemo == nil {
-            AccountSettingsView(accountURL: accountURL, passkeys: passkeys, onSignOut: onSignOut)
+            AccountSettingsView(page: page, accountURL: accountURL, passkeys: passkeys, onSignOut: onSignOut)
         }
     }
 
@@ -315,6 +315,7 @@ enum SettingsDestination: Hashable {
     case connections
     case evCalendars
     case account
+    case tesla
     case about
 }
 

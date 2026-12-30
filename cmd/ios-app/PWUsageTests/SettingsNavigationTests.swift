@@ -28,7 +28,7 @@ struct SettingsNavigationTests {
     }
 
     @Test("Split navigation preserves the parent when opening and leaving a connection",
-          arguments: [SettingsDestination.trmnl, .account])
+          arguments: [SettingsDestination.trmnl, .tesla])
     func connectionDetail(child: SettingsDestination) {
         var path: [SettingsDestination] = [.connections, child]
         #expect(path.detailPath == [child])

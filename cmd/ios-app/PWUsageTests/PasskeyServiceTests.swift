@@ -136,6 +136,24 @@ struct PasskeyServiceTests {
         #expect(!model.loading && model.keys == nil)
     }
 
+    @Test("Tesla loads independently of passkeys and retries a failed connection read")
+    func teslaSettings() async {
+        let api = PasskeyAPIFake()
+        let model = AccountSettingsModel()
+        await api.setDetailsUnavailable(true)
+        await model.load(api, page: .tesla)
+        #expect(model.showsSafariFallback(nativeAvailable: true))
+        #expect(model.details == nil)
+        await api.setDetailsUnavailable(false)
+        await model.load(api, page: .tesla)
+        #expect(model.details?.tesla == .connected)
+        #expect(model.keys == nil)
+        #expect(!model.loading && !model.showsSafariFallback(nativeAvailable: true))
+        await api.setActionError(.rejected(statusCode: 423))
+        #expect(await !model.perform(.disconnect, api: api, service: makeService(api: api)))
+        #expect(model.message?.contains("Battery Saver") == true)
+    }
+
     @Test("Safari is a fallback while native controls are unavailable or a load needs retry")
     func safariFallback() async {
         let api = PasskeyAPIFake()

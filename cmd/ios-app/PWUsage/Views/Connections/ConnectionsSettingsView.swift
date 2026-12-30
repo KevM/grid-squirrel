@@ -8,18 +8,18 @@ struct ConnectionsSettingsAccess {
     let onSignedOutEverywhere: () -> Void
 }
 
-/// Manage displays, AI apps and billing tokens, open Account for Tesla, or sign out everywhere.
+/// Manage displays, AI apps and billing tokens, manage Tesla, or sign out everywhere.
 struct ConnectionsSettingsView: View {
     /// Owned here so a redraw of Settings keeps the list and a just-created token.
     @State private var model: ConnectionsSettingsModel
     private let onSignedOutEverywhere: () -> Void
 
     let trmnl: TrmnlSettingsModel?
-    let hasAccount: Bool
+    let hasTesla: Bool
 
-    init(siteID: String, access: ConnectionsSettingsAccess, trmnl: TrmnlSettingsModel?, hasAccount: Bool) {
+    init(siteID: String, access: ConnectionsSettingsAccess, trmnl: TrmnlSettingsModel?, hasTesla: Bool) {
         self.trmnl = trmnl
-        self.hasAccount = hasAccount
+        self.hasTesla = hasTesla
         _model = State(initialValue: ConnectionsSettingsModel(siteID: siteID, api: access.api))
         onSignedOutEverywhere = access.onSignedOutEverywhere
     }
@@ -36,14 +36,10 @@ struct ConnectionsSettingsView: View {
 
     var body: some View {
         List {
-            if hasAccount {
+            if hasTesla {
                 Section("Energy Systems") {
-                    NavigationLink(value: SettingsDestination.account) {
-                        LabeledContent {
-                            Text(AccountSettingsPresentation.title)
-                        } label: {
-                            Label("Tesla Powerwall", systemImage: "bolt.circle")
-                        }
+                    NavigationLink(value: SettingsDestination.tesla) {
+                        Label("Tesla Powerwall", systemImage: "bolt.circle")
                     }
                     .accessibilityIdentifier("connections.tesla")
                 }

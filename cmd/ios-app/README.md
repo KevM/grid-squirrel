@@ -2,7 +2,7 @@
 
 Grid Squirrel (code name PWUsage).
 
-Settings → Connections groups Tesla Powerwall under Energy Systems, Trmnl under Displays, and AI assistants and billing tokens under Apps & Data. Tesla Powerwall opens Account when account management is available. Demo mode shows Trmnl directly in Settings.
+Settings → Connections groups Tesla Powerwall under Energy Systems, Trmnl under Displays, and AI assistants and billing tokens under Apps & Data. Tesla Powerwall shows connection status, homes and reconnect or disconnect actions. Account holds email, passkeys, sign-out and deletion. Demo mode shows Trmnl directly in Settings.
 
 Settings → About shows the selectable version, the active environment and links to Support and the Privacy Policy. Dev and Beta also show the selectable server address. Production and Demo hide it.
 

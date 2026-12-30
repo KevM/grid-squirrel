@@ -4,6 +4,10 @@ import Observation
 @MainActor
 @Observable
 final class AccountSettingsModel {
+    enum Page {
+        case account, tesla
+    }
+
     enum Action: Equatable {
         case add, remove(AccountPasskey), disconnect, signOut
     }
@@ -20,7 +24,7 @@ final class AccountSettingsModel {
         !nativeAvailable || (!loading && needsRetry)
     }
 
-    func load(_ api: any AccountSettingsAPI) async {
+    func load(_ api: any AccountSettingsAPI, page: Page = .account) async {
         guard pending == nil else { return }
         revision += 1
         let request = revision
@@ -35,6 +39,12 @@ final class AccountSettingsModel {
             guard request == revision, !Task.isCancelled else { return }
             details = nil
             needsRetry = true
+        }
+        // Tesla uses the account endpoint, but has no dependency on the passkey list.
+        if page == .tesla {
+            loading = false
+            if needsRetry { message = "Couldn’t load the Tesla connection." }
+            return
         }
         do {
             let list = try await api.passkeySummaries()
