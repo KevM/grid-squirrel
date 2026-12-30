@@ -14,11 +14,7 @@ protocol EvCalendarSettingsAPI: AnyObject {
         maxRoundTripMiles: Double
     ) async throws -> EvSubscriptionMutationResponse
     func updateEvCalendarSubscription(
-        siteID: String,
-        subscriptionID: String,
-        label: String,
-        taggedOnly: Bool,
-        maxRoundTripMiles: Double
+        siteID: String, subscriptionID: String, fields: EvCalendarFields
     ) async throws -> EvSubscriptionMutationResponse
     func deleteEvCalendarSubscription(siteID: String, subscriptionID: String) async throws -> [EvCalendarSubscription]
 }
@@ -114,20 +110,11 @@ extension PWUsageAPI {
     }
 
     func updateEvCalendarSubscription(
-        siteID: String,
-        subscriptionID: String,
-        label: String,
-        taggedOnly: Bool,
-        maxRoundTripMiles: Double
+        siteID: String, subscriptionID: String, fields: EvCalendarFields
     ) async throws -> EvSubscriptionMutationResponse {
         let encodedID = try pathSegment(subscriptionID)
         let endpoint = try makeSiteURL(siteID: siteID, suffix: "ev-calendar/subscriptions/\(encodedID)")
-        let body = UpdateSubscriptionBody(
-            label: label,
-            taggedOnly: taggedOnly,
-            maxRoundTripMiles: maxRoundTripMiles
-        )
-        return try await decodeJSON(try jsonRequest(url: endpoint, method: "PATCH", body: body))
+        return try await decodeJSON(try jsonRequest(url: endpoint, method: "PATCH", body: fields))
     }
 
     func deleteEvCalendarSubscription(
@@ -199,12 +186,6 @@ private struct IgnoreTripBody: Encodable { let tripId: Int; let label: String? }
 
 private struct CreateSubscriptionBody: Encodable {
     let url: String
-    let label: String
-    let taggedOnly: Bool
-    let maxRoundTripMiles: Double
-}
-
-private struct UpdateSubscriptionBody: Encodable {
     let label: String
     let taggedOnly: Bool
     let maxRoundTripMiles: Double

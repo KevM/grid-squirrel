@@ -150,6 +150,7 @@ struct EvTripsList: View {
             if let connector {
                 EvTripRouteConnector(isFirst: connector.isFirst, isLast: connector.isLast)
             }
+            EvCalendarMarker(subscriptionID: trip.subscriptionId)
             VStack(alignment: .leading, spacing: 2) {
                 Text(trip.displayTitle)
                     .multilineTextAlignment(.leading)

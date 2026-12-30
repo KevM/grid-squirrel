@@ -40,7 +40,10 @@ injected dependencies:
 4. **Filter and attribute** (`calendar-trips.ts`): drops events with no location, virtual
    locations (meeting links, phone numbers, "Online", "WFH", …), `TRANSP:TRANSPARENT`, declined
    events, all-day and cancelled events, and ignored places. `#tags` in `SUMMARY`/`DESCRIPTION`
-   pick every matching car. Events with tags that match no car are skipped.
+   pick every matching car. Each subscription stores its display color and the distinct configured
+   car tags matched on eligible driving events in the last successful sync. No event-to-tag mapping
+   or unknown tags are retained. A null list means no scan yet, an empty one means no matches.
+   Unchanged feeds and failed syncs preserve the last result. Events with tags that match no car are skipped.
    Parse rich-text notes with `htmlparser2` so inline formatting preserves word boundaries
    and comments, attributes and styles cannot supply car tags. Skip subtrees marked
    `hidden` or styled with inline `display: none`. Numeric references such as

@@ -3,7 +3,7 @@ import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { defaultCalendarSyncDeps, clearTransientMapStops, syncSiteCalendars } from '@/lib/ev-calendar/calendar-sync-service';
-import { EvCalendarRepo, EvCalendarValidationError } from '@/lib/ev-calendar/ev-calendar-repo';
+import { EvCalendarRepo, EvCalendarValidationError, isCalendarColor } from '@/lib/ev-calendar/ev-calendar-repo';
 import { resolveCarDrivingSettings } from '@/lib/smart-shift-jobs';
 import { SmartShiftJobsRepo } from '@/lib/smart-shift-jobs-repo';
 
@@ -31,11 +31,15 @@ export function PATCH(
         if (!user?.id || !(await getAuthorizedSiteIds()).includes(siteId)) return json({ error: 'Unauthorized' }, 401);
 
         const body = (await req.json().catch(() => null)) as {
+            color?: unknown;
             label?: unknown;
             taggedOnly?: unknown;
             maxRoundTripMiles?: unknown;
         } | null;
         if (!body || typeof body !== 'object') return json({ error: 'Invalid request body' }, 400);
+        if (body.color !== undefined && !isCalendarColor(body.color)) {
+            return json({ error: 'Choose a calendar color from the palette.' }, 400);
+        }
         if (body.taggedOnly !== undefined && typeof body.taggedOnly !== 'boolean') {
             return json({ error: 'taggedOnly must be true or false.' }, 400);
         }
@@ -44,6 +48,7 @@ export function PATCH(
         try {
             const updated = await repo.updateSubscription(siteId, subscriptionId, {
                 label: body.label !== undefined ? (typeof body.label === 'string' ? body.label : '') : undefined,
+                color: body.color,
                 taggedOnly: body.taggedOnly,
                 maxRoundTripMiles: body.maxRoundTripMiles !== undefined
                     ? (typeof body.maxRoundTripMiles === 'number' ? body.maxRoundTripMiles : Number.NaN)

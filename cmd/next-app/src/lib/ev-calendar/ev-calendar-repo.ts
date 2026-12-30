@@ -33,7 +33,16 @@ export class EvCalendarValidationError extends Error {
 }
 
 
+const calendarColors = ['gray', 'pink', 'brown', 'gold'] as const;
+type CalendarColor = typeof calendarColors[number];
+
+export function isCalendarColor(value: unknown): value is CalendarColor {
+    return calendarColors.some(color => color === value);
+}
+
 export interface CalendarSubscription {
+    color?: CalendarColor;
+    matchedTags?: string[] | null;
     id: string;
     siteId: string;
     label: string;
@@ -93,6 +102,7 @@ export interface CreateCalendarSubscriptionInput {
 }
 
 export interface UpdateCalendarSubscriptionInput {
+    color?: CalendarColor;
     label?: string;
     taggedOnly?: boolean;
     maxRoundTripMiles?: number;
@@ -138,6 +148,7 @@ export interface SiteCalendarContext {
 }
 
 export interface CalendarFetchRecord {
+    matchedTags?: string[];
     status: string;
     fetchedAt: Date;
     /** Set when the body was parsed; leave undefined on 304 or failure. */
@@ -148,6 +159,8 @@ export interface CalendarFetchRecord {
 }
 
 interface RawSubscriptionRow {
+    color: CalendarColor;
+    matched_tags: string[] | null;
     id: string;
     site_id: string;
     label: string;
@@ -195,6 +208,8 @@ function mapSubscription(row: RawSubscriptionRow): CalendarSubscription {
         id: row.id,
         siteId: row.site_id,
         label: row.label,
+        color: row.color,
+        matchedTags: row.matched_tags,
         urlHost: row.url_host,
         taggedOnly: row.tagged_only,
         maxRoundTripMiles: Number(row.max_round_trip_miles),
@@ -252,7 +267,7 @@ function validateMaxRoundTrip(value: unknown): number {
     return value;
 }
 
-const SUBSCRIPTION_COLUMNS = `id, site_id, label, url_host, encrypted_url, tagged_only, max_round_trip_miles,
+const SUBSCRIPTION_COLUMNS = `id, site_id, label, color, matched_tags, url_host, encrypted_url, tagged_only, max_round_trip_miles,
     etag, last_modified, last_fetched_at, last_parsed_at, last_status, created_at, updated_at`;
 const TRIP_COLUMNS = `id, home_changed, subscription_id, vehicle_job_id, event_uid_hash, to_char(trip_date, 'YYYY-MM-DD') AS trip_date,
     start_at, end_at, depart_at, return_at, display_title, distance_miles, estimated_wall_kwh, return_wall_kwh, chained_from_previous, chain_override, excluded, skip_reason,
@@ -435,6 +450,7 @@ async function writeFetchRecord(db: Queryable, subscriptionId: string, record: C
     await db.query(
         `UPDATE "SiteCalendarSubscription"
          SET last_status = $2,
+             matched_tags = COALESCE($9, matched_tags),
              last_fetched_at = $3,
              last_parsed_at = COALESCE($4, last_parsed_at),
              etag = CASE WHEN $5 THEN $6 ELSE etag END,
@@ -443,7 +459,7 @@ async function writeFetchRecord(db: Queryable, subscriptionId: string, record: C
         [
             subscriptionId, record.status, record.fetchedAt, record.parsedAt ?? null,
             record.etag !== undefined, record.etag ?? null,
-            record.lastModified !== undefined, record.lastModified ?? null,
+            record.lastModified !== undefined, record.lastModified ?? null, record.matchedTags ?? null,
         ],
     );
 }
@@ -574,7 +590,7 @@ export class EvCalendarRepo {
      */
     async listSubscriptionsForSync(siteId: string): Promise<CalendarSubscriptionForSync[]> {
         const res = await this.db.query<RawSubscriptionRow>(
-            `SELECT s.id, s.site_id, s.label, s.url_host, s.encrypted_url, s.tagged_only, s.max_round_trip_miles,
+            `SELECT s.id, s.site_id, s.label, s.color, s.matched_tags, s.url_host, s.encrypted_url, s.tagged_only, s.max_round_trip_miles,
                     s.etag, s.last_modified, s.last_fetched_at, s.last_parsed_at, s.last_status, s.created_at, s.updated_at,
                     NULLIF(LOWER(TRIM(COALESCE(u.email, u.tesla_email))), '') AS created_by_email
              FROM "SiteCalendarSubscription" s
@@ -603,12 +619,13 @@ export class EvCalendarRepo {
             const res = await client.query<RawSubscriptionRow>(
                 `UPDATE "SiteCalendarSubscription"
                  SET label = COALESCE($3, label),
+                     color = COALESCE($6, color),
                      tagged_only = COALESCE($4, tagged_only),
                      max_round_trip_miles = COALESCE($5, max_round_trip_miles),
                      updated_at = clock_timestamp()
-                 WHERE site_id = $1 AND id = $2 AND created_by_user_id = $6
+                 WHERE site_id = $1 AND id = $2 AND created_by_user_id = $7
                  RETURNING ${SUBSCRIPTION_COLUMNS}`,
-                [siteId, subscriptionId, label, patch.taggedOnly ?? null, maxRoundTripMiles, this.memberId],
+                [siteId, subscriptionId, label, patch.taggedOnly ?? null, maxRoundTripMiles, patch.color ?? null, this.memberId],
             );
             return res.rows[0] ? mapSubscription(res.rows[0]) : null;
         });

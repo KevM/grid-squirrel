@@ -4,6 +4,22 @@ import Testing
 
 @Suite("EV calendar API contracts")
 struct EvCalendarContractsTests {
+    @Test("A newer sync replaces matches without overwriting the calendar color")
+    func calendarSyncMetadata() throws {
+        let legacy = try JSONDecoder().decode(EvCalendarSubscription.self, from: Data("""
+        {"id":"s","siteId":"home","label":"Work","urlHost":"example.org","taggedOnly":false,"maxRoundTripMiles":400}
+        """.utf8))
+        #expect(legacy.matchedTags == nil)
+        #expect(legacy.color == nil)
+        let newer = EvCalendarSubscription(
+            id: "s", siteId: "home", label: "Work", urlHost: "example.org", taggedOnly: false,
+            maxRoundTripMiles: 400, lastFetchedAt: "2026-12-30T12:00:00Z", color: "pink", matchedTags: ["m3"])
+        let synced = legacy.withSyncResult(ifNewerIn: newer)
+        #expect(synced.matchedTags == ["m3"])
+        #expect(synced.color == nil)
+        #expect(newer.withSyncResult(ifNewerIn: legacy) == newer)
+    }
+
     @Test("Settings keeps shared labels without retaining individual departures")
     func sharedTrips() throws {
         let data = Data("""

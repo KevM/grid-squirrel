@@ -119,6 +119,7 @@ struct LoadTimingView: View {
                 .toolbar { toolbarContent }
                 .disabled(confirmingCharge)
         )
+        .environment(\.tripCalendars, coordinator.evCalendarForecast?.subscriptions ?? [])
         .task { await coordinator.loadTimingDetailAppeared() }
         .task(id: isSelected) {
             if isSelected { await profileStore.refreshIfStale() }

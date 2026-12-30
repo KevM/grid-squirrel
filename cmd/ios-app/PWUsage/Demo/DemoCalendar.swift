@@ -60,7 +60,7 @@ struct DemoCalendar {
     private(set) var subscriptions: [EvCalendarSubscription] = [
         EvCalendarSubscription(
             id: "demo-family", siteId: DemoFixtures.site.id, label: "Family", urlHost: "caldav.icloud.com",
-            taggedOnly: false, maxRoundTripMiles: 400, lastStatus: "ok")
+            taggedOnly: false, maxRoundTripMiles: 400, lastStatus: "ok", color: "pink", matchedTags: [])
     ]
     private(set) var ignored: [EvIgnoredLocation] = []
     private var excluded: [Int: Bool] = [:]
@@ -132,12 +132,13 @@ struct DemoCalendar {
 
     mutating func restorePlace(id: Int) { ignored.removeAll { $0.id == id } }
 
-    mutating func updateSubscription(id: String, label: String, taggedOnly: Bool, maxRoundTripMiles: Double) {
+    mutating func updateSubscription(id: String, fields: EvCalendarFields) {
         subscriptions = subscriptions.map { old in
             guard old.id == id else { return old }
             return EvCalendarSubscription(
-                id: old.id, siteId: old.siteId, label: label, urlHost: old.urlHost, taggedOnly: taggedOnly,
-                maxRoundTripMiles: maxRoundTripMiles, lastStatus: old.lastStatus)
+                id: old.id, siteId: old.siteId, label: fields.label, urlHost: old.urlHost,
+                taggedOnly: fields.taggedOnly, maxRoundTripMiles: fields.maxRoundTripMiles, lastStatus: old.lastStatus,
+                color: fields.color.rawValue, matchedTags: old.matchedTags)
         }
     }
 

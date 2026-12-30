@@ -8,6 +8,8 @@ public struct EvCalendarSubscription: Codable, Equatable, Identifiable, Sendable
     public let id: String
     public let siteId: String
     public let label: String
+    public let color: String?
+    public let matchedTags: [String]?
     /// Masked host only; the decrypted `.ics` URL is never returned.
     public let urlHost: String
     public let taggedOnly: Bool
@@ -18,11 +20,14 @@ public struct EvCalendarSubscription: Codable, Equatable, Identifiable, Sendable
 
     public init(
         id: String, siteId: String, label: String, urlHost: String, taggedOnly: Bool, maxRoundTripMiles: Double,
-        lastFetchedAt: String? = nil, lastParsedAt: String? = nil, lastStatus: String? = nil
+        lastFetchedAt: String? = nil, lastParsedAt: String? = nil, lastStatus: String? = nil,
+        color: String? = nil, matchedTags: [String]? = nil
     ) {
         self.id = id
         self.siteId = siteId
         self.label = label
+        self.color = color
+        self.matchedTags = matchedTags
         self.urlHost = urlHost
         self.taggedOnly = taggedOnly
         self.maxRoundTripMiles = maxRoundTripMiles
@@ -39,7 +44,8 @@ public struct EvCalendarSubscription: Codable, Equatable, Identifiable, Sendable
         return EvCalendarSubscription(
             id: id, siteId: siteId, label: label, urlHost: urlHost, taggedOnly: taggedOnly,
             maxRoundTripMiles: maxRoundTripMiles, lastFetchedAt: other.lastFetchedAt,
-            lastParsedAt: other.lastParsedAt, lastStatus: other.lastStatus
+            lastParsedAt: other.lastParsedAt, lastStatus: other.lastStatus,
+            color: color, matchedTags: other.matchedTags
         )
     }
 }

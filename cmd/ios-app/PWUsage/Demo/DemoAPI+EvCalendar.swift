@@ -69,10 +69,10 @@ extension DemoAPI: EvCalendarAPI {
     }
 
     func updateEvCalendarSubscription(
-        siteID _: String, subscriptionID: String, label: String, taggedOnly: Bool, maxRoundTripMiles: Double
+        siteID _: String, subscriptionID: String, fields: EvCalendarFields
     ) async throws -> EvSubscriptionMutationResponse {
         demoCalendar.updateSubscription(
-            id: subscriptionID, label: label, taggedOnly: taggedOnly, maxRoundTripMiles: maxRoundTripMiles)
+            id: subscriptionID, fields: fields)
         guard let updated = demoCalendar.subscriptions.first(where: { $0.id == subscriptionID }) else {
             throw PWUsageAPIError.requestRejected(statusCode: 404, message: nil)
         }
