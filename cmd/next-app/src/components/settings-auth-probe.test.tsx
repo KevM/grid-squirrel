@@ -54,7 +54,7 @@ describe('BillingStartDayForm auth probe', () => {
         vi.mocked(updateBillingStartDay).mockImplementation(rejected);
         render(<BillingStartDayForm siteId="site-1" initialDay={1} />);
 
-        fireEvent.change(screen.getByLabelText('Billing Cycle Start Day'), { target: { value: '5' } });
+        fireEvent.change(screen.getByLabelText('Bill start day'), { target: { value: '5' } });
         fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
         await waitFor(() => expect(checkAuthAfterFailure).toHaveBeenCalledTimes(1));
