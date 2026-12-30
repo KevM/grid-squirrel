@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { getGlobalDispatcher, MockAgent, setGlobalDispatcher } from 'undici';
 import { describe, expect, it, vi } from 'vitest';
 import { pruneAfterUpload, pruneBackups, selectExpiredBackups, type StoredBackup } from './db-backup-retention';
 
@@ -248,26 +247,21 @@ describe('workflow retention', () => {
         const retries = step?.match(/^          VERCEL_BLOB_RETRIES: '(\d+)'$/m)?.[1];
         // Bound a missing configuration to one retry so a regression fails quickly.
         vi.stubEnv('VERCEL_BLOB_RETRIES', retries === '0' ? '0' : '1');
-        const previous = getGlobalDispatcher();
-        const agent = new MockAgent();
-        agent.disableNetConnect();
         const origin = 'https://backup.invalid';
         vi.stubEnv('VERCEL_BLOB_API_URL', origin);
-        let requests = 0;
-        agent.get(origin).intercept({ method: 'POST', path: '/delete' }).reply(() => {
-            requests++;
-            return { statusCode: 503, data: { error: { code: 'service_unavailable' } } };
-        }).persist();
-        setGlobalDispatcher(agent);
+        // The SDK sends through the global fetch, so this also keeps the test off the network.
+        const fetchStub = vi.fn<typeof fetch>(async () =>
+            Response.json({ error: { code: 'service_unavailable' } }, { status: 503 }));
+        vi.stubGlobal('fetch', fetchStub);
         try {
             await expect(pruneAfterUpload({ ...options, listBlobs: listing([[daily(3, 0), daily(2, 1)]]) }))
                 .rejects.toThrow(/^Backup deletion failed$/);
-            expect(requests).toBe(1);
+            expect(fetchStub.mock.calls.map(([url, init]) => [String(url), init?.method]))
+                .toEqual([[`${origin}/delete`, 'POST']]);
             expect(retries === '0').toBe(true);
         } finally {
-            setGlobalDispatcher(previous);
+            vi.unstubAllGlobals();
             vi.unstubAllEnvs();
-            await agent.close();
         }
     });
 
