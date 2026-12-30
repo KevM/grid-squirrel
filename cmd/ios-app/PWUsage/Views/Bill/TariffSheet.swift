@@ -8,6 +8,8 @@ struct TariffSheet: View {
     var startsAddingPlan = false
     /// Which plan to scroll to once the timeline loads.
     var scrollTarget: RatePlansScrollTarget?
+    /// Set in Settings, where this screen is the Utility page.
+    var billingCycle: UtilityBillingCycle?
 
     @Environment(\.scenePhase) private var scenePhase
     @State var timeline: SiteTariffsTimelineResponse?
@@ -27,7 +29,7 @@ struct TariffSheet: View {
 
     var body: some View {
         contentView
-            .navigationTitle("Rate Plans")
+            .navigationTitle(title)
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -52,16 +54,14 @@ struct TariffSheet: View {
         if let timeline {
             timelineScrollView(timeline)
         } else if let loadError {
-            HomeRetryScreen(
+            belowBillingCycle(HomeRetryScreen(
                 symbol: "exclamationmark.triangle", title: "Couldn't load rate plans",
                 message: loadError, actionTitle: "Try Again"
             ) {
                 await performLoad(showSpinner: true)
-            }
+            })
         } else {
-            ProgressView("Loading rate plans...")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(SectionTheme.groupedBackground)
+            belowBillingCycle(ProgressView("Loading rate plans..."))
         }
     }
 
@@ -85,6 +85,7 @@ struct TariffSheet: View {
         RatePlanScrollReader(target: scrollTarget?.periodID(in: data)) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    billingCycleSection
                     headerBannerSection(data)
                     timelinePeriodsSection(data)
                     TariffSheetFooterButtons(
@@ -205,6 +206,8 @@ struct TariffSheet: View {
             FixedComparisonChangeFlow(row: row, timeline: timeline, actions: actions, onApplied: selectionApplied)
         case .teslaSync:
             TeslaSyncSheet(actions: actions.teslaSync, currency: timeline?.currency ?? "USD") { timeline = $0 }
+        case .billingDay:
+            billingDaySheet
         case .editor(let mode):
             RatePlanEditorFlow(
                 mode: mode,

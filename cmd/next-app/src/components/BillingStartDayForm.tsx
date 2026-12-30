@@ -50,7 +50,7 @@ export function BillingStartDayForm({ siteId, initialDay }: Props) {
             <input type="hidden" name="siteId" value={siteId} />
             <div className="flex-grow max-w-xs">
                 <Label htmlFor={`billingStartDay-${siteId}`} className="mb-2 block">
-                    Billing Cycle Start Day
+                    Bill start day
                 </Label>
                 <Input
                     type="number"

@@ -1,7 +1,7 @@
 export const TESLA_SETTINGS_PATH = '/account?section=tesla';
 
 export const SITE_SETTINGS_SECTIONS = [
-    { id: 'billing', title: 'Billing and Rate Plans', description: 'Billing start day and rate plan history' },
+    { id: 'billing', title: 'Utility', description: 'Billing cycle and rate plans' },
     { id: 'solar-system', title: 'Solar System', description: 'Panel layout, home location, and history loading' },
     { id: 'full-history', title: 'Full History', description: 'Load your energy history back to the install date' },
     { id: 'display', title: 'Display', description: 'Time zone and energy flow chart' },

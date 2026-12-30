@@ -84,7 +84,7 @@ export function SiteSetup({ siteId, returning = false }: SiteSetupProps) {
                 <form className="space-y-6" onSubmit={handleSubmit}>
                     <div>
                         <label htmlFor={`${id}-day`} className="block text-sm font-medium mb-1">
-                            Billing Cycle Start Day
+                            Bill start day
                         </label>
                         <input
                             id={`${id}-day`}

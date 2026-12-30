@@ -624,7 +624,7 @@ legacy diagnostic grants and audit records and unschedules their purge job.
 
 ## Site Settings
 
-Site Settings opens an overview with links to Billing and Rate Plans, Solar
+Site Settings opens an overview with links to Utility, Solar
 System, Display, People, Connections, and Battery Saver. Each link opens a
 focused view of the same home. Connections groups Tesla Powerwall under Energy Systems when account sign-in is on,
 TRMNL setup and preview under Displays, and AI assistants and billing integration tokens under Apps & Data.

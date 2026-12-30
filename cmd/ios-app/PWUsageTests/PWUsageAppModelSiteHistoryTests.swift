@@ -156,7 +156,7 @@ struct PWUsageAppModelSiteHistoryTests {
         model.selectTab(.home)
         #expect(!model.isShowingSolarSystem)
         model.selectTab(.settings)
-        model.settingsPath = [.ratePlans]
+        model.settingsPath = [.utility]
         #expect(!model.isShowingSolarSystem)
     }
 
