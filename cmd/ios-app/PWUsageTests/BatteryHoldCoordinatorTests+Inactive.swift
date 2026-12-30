@@ -60,6 +60,22 @@ extension BatteryHoldCoordinatorTests {
         #expect(BatteryHoldPresentation.canControl(state: coordinator.batteryHold, at: .now))
     }
 
+    @Test("A queued recheck does not follow a switch to another home")
+    func recheckStaysWithItsSite() async throws {
+        let api = BatteryHoldAPISpy()
+        api.response = .init(hold: try Self.hold(), notice: nil)
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, timerInterval: nil)
+        await coordinator.refreshBatteryHold()
+        coordinator.verifyCommandAccess = { _ in
+            coordinator.scenePhaseChanged(isActive: false)
+            coordinator.scenePhaseChanged(isActive: true)
+        }
+        await coordinator.sendBatteryHoldCommand(.restore(expectedHoldID: 1))
+        coordinator.selectSite("site-2")
+        try await staysTrue { api.readCount == 1 }
+        #expect(coordinator.batteryHold.response == nil)
+    }
+
     @Test("A read from before leaving cannot confirm status on return", arguments: [true, false])
     func earlierReadDoesNotConfirm(returnsFirst: Bool) async throws {
         let api = BatteryHoldAPISpy()

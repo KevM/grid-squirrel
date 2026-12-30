@@ -51,7 +51,11 @@ extension DashboardCoordinator {
     /// Checks on return are skipped while a read or command is pending, so run one when that work ends.
     private func recheckBatteryHold(ifLeftSince departures: Int) {
         guard sceneIsActive, batteryHold.needsRecheck, batteryHold.departures != departures else { return }
-        Task { await refreshBatteryHold(force: false) }
+        let generation = siteGeneration
+        Task {
+            guard generation == siteGeneration else { return }
+            await refreshBatteryHold(force: false)
+        }
     }
 
     private func matchesConfirmedHold(_ command: BatteryHoldCommand) -> Bool {
