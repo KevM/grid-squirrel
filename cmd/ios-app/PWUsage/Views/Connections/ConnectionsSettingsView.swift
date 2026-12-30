@@ -81,7 +81,6 @@ struct ConnectionsSettingsView: View {
                 createdTokenRows(token)
             }
             connectionRows(model.tokens)
-            faq
         } header: {
             Text("Apps & Data")
         } footer: {
@@ -121,6 +120,7 @@ struct ConnectionsSettingsView: View {
                                   isEnabled: model.canCreateToken) {
                 Task { await model.createToken() }
             }
+            tokenHelp
         }
     }
 
@@ -135,10 +135,9 @@ struct ConnectionsSettingsView: View {
         Button(copied == .token(id: token.id) ? "Copied" : "Copy Token") { copy(token.value, as: .token(id: token.id)) }
     }
 
-    private var faq: some View {
-        DisclosureGroup("Connection FAQ") {
+    private var tokenHelp: some View {
+        DisclosureGroup("How do I use an integration token?") {
             VStack(alignment: .leading, spacing: 8) {
-                Text("How do I use an integration token?").font(.subheadline.weight(.semibold))
                 Text("An integration token gives a script read-only access to this home’s current bill "
                     + "and rate period banks.")
                 Text("Send a GET request to \(ConnectionsPresentation.billingEndpointPath) with "
