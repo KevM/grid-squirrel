@@ -25,6 +25,9 @@ struct BatteryHoldState: Equatable {
     var isRefreshing = false
     var pendingCommand: BatteryHoldCommand?
     var isCurrent = false
+    /// Set when the app goes inactive. The status stays on screen, so nothing moves under a swipe to switch
+    /// apps, but it must be read again before a command.
+    var needsRecheck = false
     var fetchedAt: Date?
     var failure: BatteryHoldFailure?
     var requiresReserveChoice = false

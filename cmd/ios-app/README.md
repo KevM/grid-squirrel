@@ -231,7 +231,8 @@ Only explicit hold/stop commands invoke Tesla controls. The toolbar uses
 an unaccented battery glyph while idle, and an accented battery with the
 confirmed hold reserve while active (not live battery charge). The accessibility label identifies the
 Battery Hold controls and their state; failed or stale refreshes disable controls
-until status is confirmed again. A temporary pause on new starts preserves the
+until status is confirmed again. Going inactive, such as swiping up to switch apps, keeps the last status
+on screen so rows don't move, and blocks commands until the next read confirms it. A temporary pause on new starts preserves the
 last confirmed status and explains when to try again. An active hold can be restored even when charge
 or tariff data is unavailable. Reconnecting uses the app's existing Tesla login
 flow to grant Energy Product Commands permission.

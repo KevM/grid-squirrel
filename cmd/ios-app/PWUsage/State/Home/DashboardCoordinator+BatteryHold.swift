@@ -19,7 +19,7 @@ extension DashboardCoordinator {
         guard canRequestAccountData, !Task.isCancelled, !batteryHold.isBusy,
               let holdAPI = api as? any MobileBatteryHoldDataAPI else { return }
         if case .sending = batteryHold.recovery { return }
-        if !force, batteryHold.isCurrent, let fetchedAt = batteryHold.fetchedAt,
+        if !force, batteryHold.isCurrent, !batteryHold.needsRecheck, let fetchedAt = batteryHold.fetchedAt,
            (0 ..< 60).contains(now().timeIntervalSince(fetchedAt)) { return }
         let generation = siteGeneration
         let siteID = selectedSiteID
@@ -30,6 +30,7 @@ extension DashboardCoordinator {
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
             batteryHold.response = response
             batteryHold.isCurrent = true
+            batteryHold.needsRecheck = false
             batteryHold.fetchedAt = now()
             confirmInterruptedCommand(using: response, siteID: siteID)
             reportBatteryHold(.refreshed(response), siteID: siteID)
@@ -50,7 +51,7 @@ extension DashboardCoordinator {
     }
 
     func sendBatteryHoldCommand(_ command: BatteryHoldCommand, onRefreshing: () -> Void = {}) async {
-        if batteryHold.isRefreshing {
+        if batteryHold.isRefreshing || batteryHold.needsRecheck {
             onRefreshing()
             return
         }
@@ -67,7 +68,7 @@ extension DashboardCoordinator {
         do {
             try await verifyCommandAccess?(siteID)
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,
-                  !requiresTeslaReconnect, matchesConfirmedHold(command),
+                  !requiresTeslaReconnect, matchesConfirmedHold(command), !batteryHold.needsRecheck,
                   batteryHold.statusIsCurrent(at: now()) else { return }
             batteryHold.recovery = .sending(generation: generation)
             let result = try await holdAPI.sendBatteryHoldCommand(siteID: siteID, command: command)
@@ -88,6 +89,7 @@ extension DashboardCoordinator {
             guard generation == siteGeneration, canRequestAccountData else { return }
             batteryHold.response = response
             batteryHold.isCurrent = true
+            batteryHold.needsRecheck = false
             batteryHold.fetchedAt = now()
             reportBatteryHold(.refreshed(response), siteID: siteID)
         } catch {
