@@ -94,7 +94,6 @@ function ConnectionRow({ grant, busy, onRevoke }: {
 export function McpServerNotice({ mcpUrl }: { mcpUrl: string }) {
     return (
         <div className="space-y-2 text-sm">
-            <p className="font-medium">AI assistants</p>
             <p>Add this address to Claude, ChatGPT or another AI app to ask questions about this home.</p>
             <CopyField value={mcpUrl} label="MCP server address" />
             <Link tabIndex={0} href="/mcp" className="text-primary underline">Setup steps</Link>
@@ -193,36 +192,40 @@ export function Connections({ siteId }: { siteId: string }) {
     return (
         <Card>
             <CardHeader>
-                <CardTitle>AI apps and integration tokens</CardTitle>
+                <CardTitle>Apps &amp; Data</CardTitle>
                 <CardDescription>Disconnect an AI app or revoke a billing token to stop future reads. Apps may keep data they already received. Contact the app provider to delete those copies.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
                 {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
                 {grants === null && !error && <p className="text-sm text-muted-foreground">Loading connections…</p>}
                 {shared.length > 0 && <p>Connected by other members · {shared.join(', ')}</p>}
-                <McpServerNotice mcpUrl={mcpUrl} />
-                {apps.length > 0 && <ConnectionsList grants={apps} busyId={busyId} onRevoke={onRevoke} />}
-                <h3 className="text-sm font-medium">Billing integration tokens</h3>
-                {tokens.length > 0 && <ConnectionsList grants={tokens} busyId={busyId} onRevoke={onRevoke} />}
-                <form onSubmit={createToken} className="flex flex-wrap items-end gap-2">
-                    <div className="flex-1 space-y-1">
-                        <Label htmlFor="integration-token-name">Integration name</Label>
-                        <Input id="integration-token-name" value={name} maxLength={80} required
-                            onChange={event => setName(event.target.value)} placeholder="Home Assistant" />
-                    </div>
-                    <Button type="submit" disabled={busy || grants === null || !name.trim()}>Create Token</Button>
-                </form>
-                {created && <CreatedToken token={created.token} copied={copied} onCopy={() => void copyToken(created.token)} />}
-                {tokens.length > 0 && <IntegrationTokenExamples />}
-                <details className="text-sm">
-                    <summary tabIndex={0} className="cursor-pointer font-medium">Connection FAQ</summary>
-                    <div className="mt-2 space-y-1">
-                        <p className="font-medium">How do I use an integration token?</p>
-                        <p>An integration token gives a script read-only access to this home’s current bill and rate period banks.</p>
-                        <p>Send a GET request to <code className="break-all">{BILLING_ENDPOINT}</code> with <code>Authorization: Bearer &lt;token&gt;</code>.</p>
-                        <p>Send the returned ETag as <code>If-None-Match</code> on later requests. A 304 response means you can reuse the previous bill.</p>
-                    </div>
+                <details className="space-y-3 text-sm">
+                    <summary tabIndex={0} className="cursor-pointer font-medium">AI Assistants</summary>
+                    <McpServerNotice mcpUrl={mcpUrl} />
                 </details>
+                {apps.length > 0 && <ConnectionsList grants={apps} busyId={busyId} onRevoke={onRevoke} />}
+                <details className="space-y-3 text-sm">
+                    <summary tabIndex={0} className="cursor-pointer font-medium">Billing Integration Tokens</summary>
+                    <form onSubmit={createToken} className="flex flex-wrap items-end gap-2">
+                        <div className="flex-1 space-y-1">
+                            <Label htmlFor="integration-token-name">Integration name</Label>
+                            <Input id="integration-token-name" value={name} maxLength={80} required
+                                onChange={event => setName(event.target.value)} placeholder="Home Assistant" />
+                        </div>
+                        <Button type="submit" disabled={busy || grants === null || !name.trim()}>Create Token</Button>
+                    </form>
+                    {tokens.length > 0 && <IntegrationTokenExamples />}
+                    <details className="text-sm">
+                        <summary tabIndex={0} className="cursor-pointer font-medium">How do I use an integration token?</summary>
+                        <div className="mt-2 space-y-1">
+                            <p>An integration token gives a script read-only access to this home’s current bill and rate period banks.</p>
+                            <p>Send a GET request to <code className="break-all">{BILLING_ENDPOINT}</code> with <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+                            <p>Send the returned ETag as <code>If-None-Match</code> on later requests. A 304 response means you can reuse the previous bill.</p>
+                        </div>
+                    </details>
+                </details>
+                {created && <CreatedToken token={created.token} copied={copied} onCopy={() => void copyToken(created.token)} />}
+                {tokens.length > 0 && <ConnectionsList grants={tokens} busyId={busyId} onRevoke={onRevoke} />}
                 <SignOutEverywhere />
             </CardContent>
         </Card>

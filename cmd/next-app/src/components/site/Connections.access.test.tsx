@@ -25,3 +25,13 @@ it('shows other members’ connections without management actions and denies a f
     expect(screen.queryByText(/Household planner/)).toBeNull();
     expect(request.mock.calls.map(([url]) => url)).toEqual(Array(2).fill('/api/oauth/grants?siteId=shared%20home'));
 });
+
+it('keeps billing help inside token setup and separate from AI assistants', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ grants: [], shared: ['Calendar'] })));
+    render(<Connections siteId="home" />);
+    await screen.findByText('Connected by other members · Calendar');
+    const billing = screen.getByText('Billing Integration Tokens').closest('details');
+    expect(billing?.contains(screen.getByText('How do I use an integration token?'))).toBe(true);
+    expect(billing?.contains(screen.getByLabelText('Integration name'))).toBe(true);
+    expect(billing?.contains(screen.getByText('AI Assistants'))).toBe(false);
+});

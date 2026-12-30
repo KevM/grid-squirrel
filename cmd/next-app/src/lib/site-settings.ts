@@ -1,10 +1,12 @@
+export const TESLA_SETTINGS_PATH = '/account?section=tesla';
+
 export const SITE_SETTINGS_SECTIONS = [
     { id: 'billing', title: 'Utility', description: 'Billing cycle and rate plans' },
     { id: 'solar-system', title: 'Solar System', description: 'Panel layout, home location, and history loading' },
     { id: 'full-history', title: 'Full History', description: 'Load your energy history back to the install date' },
     { id: 'display', title: 'Display', description: 'Time zone and energy flow chart' },
     { id: 'people', title: 'People', description: 'Who has access to this home' },
-    { id: 'connections', title: 'Connections', description: 'TRMNL devices, AI apps, and integration tokens' },
+    { id: 'connections', title: 'Connections', description: 'Energy systems, displays, apps and data' },
     { id: 'ev-calendars', title: 'EV Calendars', description: 'Subscribed calendars and ignored places for driving forecasts' },
     { id: 'battery-saver', title: 'Battery Saver', description: 'Quick link and QR code' },
 ] as const;

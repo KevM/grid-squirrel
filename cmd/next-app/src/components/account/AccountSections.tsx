@@ -56,7 +56,7 @@ interface TeslaConnectionProps {
 
 export function TeslaConnectionSection({ connection, result, disconnected, noticeMessage, revokeUrl }: TeslaConnectionProps) {
     return (
-        <SectionCard title="Connections" bodyClassName="space-y-4">
+        <SectionCard title="Energy Systems" bodyClassName="space-y-4">
             {result === 'no_energy_products' && <TeslaStatus result={result} />}
             {noticeMessage && (
                 <Alert variant="danger" role="alert">
