@@ -36,21 +36,24 @@ struct ConnectionsSettingsView: View {
 
     var body: some View {
         List {
-            Section {
-                if let trmnl {
-                    TrmnlSettingsLink(deviceCount: trmnl.connectedDeviceCount)
-                }
-                if hasAccount {
+            if hasAccount {
+                Section("Energy Systems") {
                     NavigationLink(value: SettingsDestination.account) {
                         LabeledContent {
                             Text(AccountSettingsPresentation.title)
                         } label: {
-                            Label("Tesla", systemImage: "bolt.circle")
+                            Label("Tesla Powerwall", systemImage: "bolt.circle")
                         }
                     }
                     .accessibilityIdentifier("connections.tesla")
                 }
             }
+            if let trmnl {
+                Section("Displays") {
+                    TrmnlSettingsLink(deviceCount: trmnl.connectedDeviceCount)
+                }
+            }
+            appsAndData
             if let message = model.errorMessage {
                 Section {
                     Text(message).foregroundStyle(.red)
@@ -61,9 +64,6 @@ struct ConnectionsSettingsView: View {
                     ForEach(model.shared, id: \.self) { Text($0) }
                 }
             }
-            aiAssistantsSection
-            tokensSection
-            faqSection
             signOutEverywhereSection
         }
         .navigationTitle(ConnectionsPresentation.title)
@@ -72,8 +72,26 @@ struct ConnectionsSettingsView: View {
         .homeRefreshable { await model.load() }
     }
 
-    private var aiAssistantsSection: some View {
+    private var appsAndData: some View {
         Section {
+            assistantSetup
+            connectionRows(model.apps)
+            tokenSetup
+            if let token = model.createdToken {
+                createdTokenRows(token)
+            }
+            connectionRows(model.tokens)
+            faq
+        } header: {
+            Text("Apps & Data")
+        } footer: {
+            if case .loading = model.connections { Text("Loading connections…") }
+            if case .failed = model.connections { Text("Couldn’t load connections.") }
+        }
+    }
+
+    private var assistantSetup: some View {
+        DisclosureGroup("AI Assistants") {
             let address = ConnectionsPresentation.mcpServerURL(origin: model.origin).absoluteString
             VStack(alignment: .leading, spacing: 6) {
                 Text("Add this address to Claude, ChatGPT or another AI app to ask questions about this home.")
@@ -86,18 +104,11 @@ struct ConnectionsSettingsView: View {
             Button(copied == .mcpAddress ? "Copied" : "Copy Address") { copy(address, as: .mcpAddress) }
                 .accessibilityLabel("Copy MCP server address")
             Link("Setup Steps", destination: ConnectionsPresentation.setupStepsURL(origin: model.origin))
-            connectionRows(model.apps)
-        } header: {
-            Text("AI Assistants")
-        } footer: {
-            if case .loading = model.connections { Text("Loading connections…") }
-            if case .failed = model.connections { Text("Couldn’t load connections.") }
         }
     }
 
-    private var tokensSection: some View {
-        Section("Billing Integration Tokens") {
-            connectionRows(model.tokens)
+    private var tokenSetup: some View {
+        DisclosureGroup("Billing Integration Tokens") {
             TextField("Integration name", text: $model.tokenName, prompt: Text("Home Assistant"))
                 .textInputAutocapitalization(.words)
                 .submitLabel(.done)
@@ -109,9 +120,6 @@ struct ConnectionsSettingsView: View {
             ProminentActionButton(title: "Create Token", busyTitle: "Creating…", isBusy: model.isCreating,
                                   isEnabled: model.canCreateToken) {
                 Task { await model.createToken() }
-            }
-            if let token = model.createdToken {
-                createdTokenRows(token)
             }
         }
     }
@@ -127,23 +135,21 @@ struct ConnectionsSettingsView: View {
         Button(copied == .token(id: token.id) ? "Copied" : "Copy Token") { copy(token.value, as: .token(id: token.id)) }
     }
 
-    private var faqSection: some View {
-        Section {
-            DisclosureGroup("Connection FAQ") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("How do I use an integration token?").font(.subheadline.weight(.semibold))
-                    Text("An integration token gives a script read-only access to this home’s current bill "
-                        + "and rate period banks.")
-                    Text("Send a GET request to \(ConnectionsPresentation.billingEndpointPath) with "
-                        + "Authorization: Bearer <token>.")
-                    Text("Send the returned ETag as If-None-Match on later requests. A 304 response means you "
-                        + "can reuse the previous bill.")
-                    Text(ConnectionsPresentation.curlExample(origin: model.origin))
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                }
-                .font(.footnote)
+    private var faq: some View {
+        DisclosureGroup("Connection FAQ") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("How do I use an integration token?").font(.subheadline.weight(.semibold))
+                Text("An integration token gives a script read-only access to this home’s current bill "
+                    + "and rate period banks.")
+                Text("Send a GET request to \(ConnectionsPresentation.billingEndpointPath) with "
+                    + "Authorization: Bearer <token>.")
+                Text("Send the returned ETag as If-None-Match on later requests. A 304 response means you "
+                    + "can reuse the previous bill.")
+                Text(ConnectionsPresentation.curlExample(origin: model.origin))
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
             }
+            .font(.footnote)
         }
     }
 
