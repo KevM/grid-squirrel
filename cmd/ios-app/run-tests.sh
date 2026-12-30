@@ -80,8 +80,11 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
         if device.get("isAvailable") and device.get("name", "").startswith("iPhone"):
             preferred = prefer_minimum and runtime_version[0] == minimum[0]
             small = preferred and device["name"] == "iPhone SE (3rd generation)"
-            candidates.append((preferred, runtime_version, device.get("state") == "Booted", small, device["udid"]))
-# Prefer the newest patch in the requested major, falling back to the newest runtime.
+            default_model = device["name"].startswith("iPhone 18")
+            booted = device.get("state") == "Booted"
+            candidates.append((preferred, runtime_version, default_model, booted, small, device["udid"]))
+# Prefer the newest patch in the requested major, falling back to the newest runtime. Within a runtime,
+# an iPhone 18 comes first, then a booted device.
 candidates.sort(reverse=True)
 if candidates:
     print(candidates[0][-1])

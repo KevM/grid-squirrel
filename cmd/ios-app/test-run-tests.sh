@@ -135,10 +135,17 @@ if grep -q '^boot:' "$PWUSAGE_TEST_CALLS"; then
 fi
 
 # Simulator selection: newest iOS runtime at or above the deployment target wins,
-# preferring a booted device within it.
+# preferring an iPhone 18, then a booted device within it.
 PWUSAGE_TEST_DEVICES='{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-0":[{"name":"iPhone 17","udid":"COLD","state":"Shutdown","isAvailable":true},{"name":"iPhone 17 Pro","udid":"WARM","state":"Booted","isAvailable":true}]}}' \
   "$script_dir/run-tests.sh"
 grep -qE '^id=WARM$' "$PWUSAGE_TEST_ARGS"
+PWUSAGE_TEST_DEVICES='{"devices":{
+  "com.apple.CoreSimulator.SimRuntime.iOS-27-2":[{"name":"iPhone 18","udid":"OLDER-IOS","state":"Booted","isAvailable":true}],
+  "com.apple.CoreSimulator.SimRuntime.iOS-27-3":[
+    {"name":"iPhone 17","udid":"BOOTED-17","state":"Booted","isAvailable":true},
+    {"name":"iPhone 18 Pro","udid":"IPHONE-18","state":"Shutdown","isAvailable":true}]}}' \
+  "$script_dir/run-tests.sh"
+grep -qE '^id=IPHONE-18$' "$PWUSAGE_TEST_ARGS"
 PWUSAGE_TEST_DEVICES='{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-17-5":[{"name":"iPhone 15","udid":"OLD","state":"Booted","isAvailable":true}]}}' \
   expect_failure 2 'iOS 18.0 or newer' --
 PWUSAGE_PREFER_MINIMUM_IOS=1 PWUSAGE_TEST_DEVICES='{"devices":{
