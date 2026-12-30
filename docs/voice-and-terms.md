@@ -45,6 +45,7 @@ and simplify the sentence.
 | Battery Saver | Battery Hold, hold, battery hold | Keeps a big job, like charging the car, from running down the Powerwall, to spare the battery the wear: it raises the backup reserve while the job runs so solar and the grid cover it, then restores the reserve. It is not about saving charge for when rates spike |
 | job | load, load profile, run (as a noun), appliance | Something heavy you run: EV charging, dishwasher, laundry, or a custom job. Also the heavy use Battery Saver detects and waits on ("Waiting for a job to finish") |
 | Home, home use | load, home load, load power | The house's power draw (the "Home" tile, "Home use (kW)" chart series) |
+| Utility | Billing and Rate Plans, Billing Configuration | The settings page for the billing cycle and rate plans |
 | rate plan | tariff, tariff data, active tariff | The utility pricing plan for a site, with its seasons and rate periods |
 | From Tesla, From public utility rates, Entered by you | Tesla, Estimated, Custom (as a source) | Where a rate plan came from. Separate from who chose it ("Chosen automatically", "Chosen by you") and from **Verified by you**; public rates keep their estimated label even when verified |
 | Restore Original Tesla Rate Plan | Revert, Undo override | Puts back the saved Tesla plan an override replaced, for chosen dates. It never changes the Powerwall |

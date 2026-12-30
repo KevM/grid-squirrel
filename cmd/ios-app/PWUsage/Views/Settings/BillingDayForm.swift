@@ -12,14 +12,14 @@ struct BillingDayForm: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var day: Int
-    @State private var isSaving = false
-    @State private var saveFailed = false
-    @State private var savedDay: Int?
+    @State private var saving: BillingDaySaving
 
     init(
         initialDay: Int, title: String? = nil, message: String? = nil, buttonTitle: String,
-        save: @escaping (Int) async throws -> Void, onSaved: @escaping () -> Void = {}
+        save: @escaping (Int) async throws -> Void, onSaved: @escaping () -> Void = {},
+        saving: BillingDaySaving? = nil
     ) {
+        _saving = State(initialValue: saving ?? BillingDaySaving())
         _day = State(initialValue: BillingDayPresentation.days.contains(initialDay) ? initialDay : 1)
         self.title = title
         self.message = message
@@ -44,12 +44,12 @@ struct BillingDayForm: View {
             }
             Section {
                 ProminentActionButton(
-                    title: savedDay == day ? "Saved" : buttonTitle,
-                    busyTitle: BillingDayPresentation.savingTitle, isBusy: isSaving,
-                    isEnabled: savedDay != day, fillsWidth: sizeClass != .regular, action: submit
+                    title: saving.savedDay == day ? "Saved" : buttonTitle,
+                    busyTitle: BillingDayPresentation.savingTitle, isBusy: saving.isSaving,
+                    isEnabled: saving.savedDay != day, fillsWidth: sizeClass != .regular, action: submit
                 )
                 .accessibilityIdentifier("billing-day.save")
-                if saveFailed {
+                if saving.failed {
                     Label(BillingDayPresentation.saveFailure, systemImage: "exclamationmark.triangle")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -62,7 +62,7 @@ struct BillingDayForm: View {
         Picker(BillingDayPresentation.settingTitle, selection: $day) {
             ForEach(BillingDayPresentation.days, id: \.self) { Text("\($0)").tag($0) }
         }
-        .disabled(isSaving)
+        .disabled(saving.isSaving)
     }
 
     @ViewBuilder private var intro: some View {
@@ -74,33 +74,32 @@ struct BillingDayForm: View {
     }
 
     private func submit() {
-        guard !isSaving else { return }
-        isSaving = true
-        saveFailed = false
         Task {
-            do {
-                try await save(day)
-                savedDay = day
-                onSaved()
-            } catch {
-                saveFailed = true
-            }
-            isSaving = false
+            if await saving.run(day: day, save: save) { onSaved() }
         }
     }
 }
 
-/// Settings > Bill start day.
+/// Settings > Utility > Bill start day, shown in a sheet. It stays up while saving, so a save can't
+/// finish after Cancel or fail unseen.
 struct BillingDaySettingsView: View {
-    let site: MobileSite
+    let day: Int
     let save: (Int) async throws -> Void
+    @State var saving = BillingDaySaving()
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         BillingDayForm(
-            initialDay: site.billingDay, buttonTitle: "Save", save: save, onSaved: { dismiss() })
+            initialDay: day, buttonTitle: "Save", save: save, onSaved: { dismiss() }, saving: saving)
             .navigationTitle(BillingDayPresentation.settingTitle)
             .inlineNavigationTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(saving.isSaving)
+                }
+            }
+            .interactiveDismissDisabled(saving.isSaving)
     }
 }
 

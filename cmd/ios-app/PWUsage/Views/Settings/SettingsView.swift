@@ -1,7 +1,7 @@
 import PWUsageCore
 import SwiftUI
 
-/// The Settings tab: site, Rate Plans, Solar System, Connections, Account and About
+/// The Settings tab: site, Utility, Solar System, Connections, Account and About
 /// (Exit Demo in the demo).
 /// Both layouts use the same path, including external Solar System routes.
 struct SettingsView: View {
@@ -59,7 +59,7 @@ struct SettingsView: View {
                         Divider()
                     }
                     NavigationStack(path: $path.detailPath) {
-                        detail(path.first ?? .billingDay)
+                        detail(path.first ?? .initial)
                             .navigationDestination(for: SettingsDestination.self) { detail($0) }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(SectionTheme.groupedBackground)
@@ -69,7 +69,7 @@ struct SettingsView: View {
                                 }
                             }
                     }
-                    .id(path.first ?? .billingDay)
+                    .id(path.first ?? .initial)
                     .frame(maxWidth: SectionTheme.maxContentWidth)
                 }
                 // Center the detail in the remaining space in both modes. The
@@ -90,17 +90,10 @@ struct SettingsView: View {
         List {
             siteSection
             Section {
-                NavigationLink(value: SettingsDestination.billingDay) {
-                    LabeledContent {
-                        Text(BillingDayPresentation.rowValue(day: site.billingDay))
-                    } label: {
-                        Label(BillingDayPresentation.settingTitle, systemImage: "calendar")
-                    }
+                NavigationLink(value: SettingsDestination.utility) {
+                    Label("Utility", systemImage: "building.2")
                 }
-                .accessibilityIdentifier("settings.billing-day")
-                NavigationLink(value: SettingsDestination.ratePlans) {
-                    Label("Rate Plans", systemImage: "list.bullet.rectangle")
-                }
+                .accessibilityIdentifier("settings.utility")
                 NavigationLink(value: SettingsDestination.solarSystem()) {
                     LabeledContent {
                         HStack(spacing: 6) {
@@ -228,10 +221,11 @@ struct SettingsView: View {
 
     @ViewBuilder private func detail(_ destination: SettingsDestination) -> some View {
         switch destination {
-        case .ratePlans:
+        case .utility:
             TariffSheet(
                 site: site,
-                actions: .live(coordinator)
+                actions: .live(coordinator),
+                billingCycle: UtilityBillingCycle(day: site.billingDay, save: onSaveBillingDay)
             )
             .id(site.id)
         case .solarSystem(let launch):
@@ -241,10 +235,6 @@ struct SettingsView: View {
                 onLocationSaved: onLocationSaved,
                 onRevealSeen: onRevealSeen, onWatchingChanged: onWatchingSolarSystem,
                 fullHistory: fullHistory, solarHealth: solarHealth)
-        case .billingDay:
-            BillingDaySettingsView(site: site, save: onSaveBillingDay)
-                .frame(maxWidth: 640)
-                .id(site.id)
         case .trmnl:
             if trmnl != nil, let trmnlModel {
                 TrmnlSettingsView(model: trmnlModel)
@@ -308,8 +298,7 @@ final class SolarSystemLaunch: Hashable {
 }
 
 enum SettingsDestination: Hashable {
-    case ratePlans
-    case billingDay
+    case utility
     case solarSystem(SolarSystemLaunch? = nil)
     case trmnl
     case connections

@@ -1,4 +1,5 @@
 @testable import PWUsage
+import PWUsageCore
 import SwiftUI
 import Testing
 
@@ -43,6 +44,23 @@ struct SettingsNavigationTests {
     func solarRoute() {
         let route = SettingsDestination.solarSystem(SolarSystemLaunch(location: false, fullHistory: true))
         #expect(route.category == .solarSystem())
-        #expect(SettingsDestination.ratePlans.category == .ratePlans)
+    }
+
+    @MainActor
+    @Test("Utility is the first settings page and is its own category")
+    func utilityIsInitial() {
+        #expect(SettingsDestination.initial == .utility)
+        #expect(SettingsDestination.utility.category == .utility)
+    }
+
+    @MainActor
+    @Test("Only Settings titles the page Utility; Bill still opens Rate Plans")
+    func utilityTitle() {
+        let site = MobileSite(id: "home", name: "Oakridge", utility: "Demo utility")
+        let actions = TariffTimelineActions.live(DashboardCoordinator(
+            siteID: "home", api: DashboardPreviewAPI(mode: .normal), timerInterval: nil))
+        let cycle = UtilityBillingCycle(day: 14, save: { _ in })
+        #expect(TariffSheet(site: site, actions: actions, billingCycle: cycle).title == "Utility")
+        #expect(TariffSheet(site: site, actions: actions).title == "Rate Plans")
     }
 }

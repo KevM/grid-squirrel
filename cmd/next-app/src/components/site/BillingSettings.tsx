@@ -96,7 +96,7 @@ export function BillingSettings({ siteId, billingDay, tariffTimeline }: {
         <div className="space-y-6">
             <Card>
                 <CardHeader>
-                    <CardTitle>Billing Configuration</CardTitle>
+                    <CardTitle>Billing Cycle</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-6">
                     <div>

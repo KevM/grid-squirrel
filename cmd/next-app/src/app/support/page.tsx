@@ -48,7 +48,7 @@ export default function SupportPage() {
                 </SectionCard>
                 <SectionCard title="Rate plans and Time of Use" bodyClassName="space-y-4">
                     <p>On a Time of Use plan, electricity prices change throughout the day. Smart Shift compares rates across periods like Peak and Off-Peak to find the cheapest time to charge your car or run another job.</p>
-                    <p>If your bill estimate or rate periods look wrong, open Site Settings, then Billing and Rate Plans on the web, or Settings, then Rate Plans on iPhone or iPad. Choose Check Tesla to look for the plan saved on your Powerwall. You can also choose or edit the plan Grid Squirrel uses. Sync to Tesla sends the plan in effect today to your Powerwall after you confirm.</p>
+                    <p>If your bill estimate or rate periods look wrong, open Site Settings, then Utility on the web, or Settings, then Utility on iPhone or iPad. Choose Check Tesla to look for the plan saved on your Powerwall. You can also choose or edit the plan Grid Squirrel uses. Sync to Tesla sends the plan in effect today to your Powerwall after you confirm.</p>
                 </SectionCard>
                 <SectionCard title="Battery Saver and solar forecasts" bodyClassName="space-y-4">
                     <p>Battery Saver keeps a big job, like charging the car, from running down your Powerwall: after you confirm, it raises your backup reserve so solar and the grid cover the job. When you turn it off, Battery Saver tries to restore your previous backup reserve.</p>

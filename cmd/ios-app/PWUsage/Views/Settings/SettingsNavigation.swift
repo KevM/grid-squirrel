@@ -27,8 +27,8 @@ struct SettingsCategories: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             heading("Energy")
-            row(.billingDay, BillingDayPresentation.settingTitle, "calendar")
-            row(.ratePlans, "Rate Plans", "list.bullet.rectangle")
+            row(.utility, "Utility", "building.2")
+                .accessibilityIdentifier("settings.utility")
             row(.solarSystem(), "Solar System", "sun.max")
                 .accessibilityIdentifier("settings.solar-system")
             if integration != nil || hasCalendars {
@@ -64,7 +64,7 @@ struct SettingsCategories: View {
     }
 
     private func row(_ destination: SettingsDestination, _ title: String, _ symbol: String) -> some View {
-        let selected = (path.first?.category ?? .billingDay) == destination
+        let selected = (path.first?.category ?? .initial) == destination
         return Button {
             onSelect()
             path = [destination]
@@ -95,6 +95,9 @@ struct SettingsCategories: View {
 }
 
 extension SettingsDestination {
+    /// The page shown beside the categories before one is chosen.
+    static let initial: Self = .utility
+
     static func integration(hasConnections: Bool, hasTrmnl: Bool) -> Self? {
         if hasConnections { return .connections }
         return hasTrmnl ? .trmnl : nil
@@ -111,6 +114,6 @@ extension Array where Element == SettingsDestination {
     /// The split view renders the first destination as its root. Push only its children.
     var detailPath: [Element] {
         get { Array(dropFirst()) }
-        set { self = [first ?? .billingDay] + newValue }
+        set { self = [first ?? .initial] + newValue }
     }
 }
