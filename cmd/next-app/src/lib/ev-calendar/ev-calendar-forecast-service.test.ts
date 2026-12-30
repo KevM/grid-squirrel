@@ -474,6 +474,26 @@ describe('calendar feedback', () => {
         expect(updated?.calendarSummary).not.toContain('Choose a default car');
     });
 
+    it('sends advice apart from the trip count, and none when nothing needs doing', async () => {
+        const { jobs, options, syncCalendars } = scenario();
+        expect(await getEvCalendarForecastForSite('site-1', options)).not.toHaveProperty('calendarAdvice');
+
+        jobs.push({ ...jobs[0], id: 'car-2' });
+        expect((await getEvCalendarForecastForSite('site-1', options))?.calendarAdvice)
+            .toBe('Choose a default car in Smart Shift → Manage Jobs to include untagged events.');
+
+        jobs[0].carSettings!.isDefaultCalendarCar = true;
+        options.deps!.calendarRepo!.listTripForecasts = async () => [];
+        expect((await getEvCalendarForecastForSite('site-1', options))?.calendarAdvice)
+            .toBe('Check event locations and ignored places.');
+
+        options.forceSync = true;
+        syncCalendars.mockResolvedValueOnce({ status: 'ok', subscriptions: [{ stats: { instances: 0, excluded: {} } }] });
+        expect(await getEvCalendarForecastForSite('site-1', options)).not.toHaveProperty('calendarAdvice');
+        syncCalendars.mockResolvedValueOnce({ status: 'paused', subscriptions: [] });
+        expect((await getEvCalendarForecastForSite('site-1', options))?.calendarAdvice).toBe('Calendar sync is paused.');
+    });
+
     it('explains an empty calendar instead of reporting only success', async () => {
         const { options } = scenario();
         options.deps!.calendarRepo!.listTripForecasts = async () => [];

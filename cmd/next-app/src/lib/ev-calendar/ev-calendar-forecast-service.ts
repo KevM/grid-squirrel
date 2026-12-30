@@ -42,6 +42,8 @@ export interface EvCalendarForecastDTO {
     /** Household estimate validity, independent of the viewer's feed diagnostics. */
     hasStaleTripEstimates?: boolean;
     calendarSummary?: string;
+    /** Only what the owner can do about their trips, for a page that shows the count itself. */
+    calendarAdvice?: string;
     detectedCharge: DetectedEvChargePrompt | null;
     vehicles: VehicleChargePlanDTO[];
     billSummary: EvCalendarBillSummaryDTO;
@@ -121,6 +123,12 @@ function shouldSyncSubscriptions(subscriptions: readonly CalendarSubscription[],
     });
 }
 
+/** One line about the calendars, and the part of it that asks the owner to do something. */
+interface CalendarFeedback {
+    summary: string;
+    advice?: string;
+}
+
 function calendarFeedback({
     status, needsDefault, taggedOnly, multipleCars, upcoming, syncResult,
 }: {
@@ -130,45 +138,46 @@ function calendarFeedback({
     multipleCars: boolean;
     upcoming: TripForecast[];
     syncResult?: SiteCalendarSyncResult;
-}): string {
-    if (status === 'paused') return 'Calendar sync is paused.';
-    if (status === 'no_cars') return 'Add a car in Smart Shift to plan trips.';
-    if (status === 'no_home_location') return 'Add your home address to calculate driving distances.';
-    if (status?.startsWith('maps_')) return 'Apple Maps could not calculate routes. Try syncing again later.';
-    if (status === 'pending' || !status) return 'Waiting for calendar sync.';
-    if (status !== 'ok' && status !== 'not_modified') return 'Could not sync all calendars. Try again later.';
+}): CalendarFeedback {
+    if (status === 'paused') return { summary: 'Calendar sync is paused.', advice: 'Calendar sync is paused.' };
+    if (status === 'no_cars') return { summary: 'Add a car in Smart Shift to plan trips.' };
+    if (status === 'no_home_location') return { summary: 'Add your home address to calculate driving distances.' };
+    if (status?.startsWith('maps_')) return { summary: 'Apple Maps could not calculate routes. Try syncing again later.' };
+    if (status === 'pending' || !status) return { summary: 'Waiting for calendar sync.' };
+    if (status !== 'ok' && status !== 'not_modified') return { summary: 'Could not sync all calendars. Try again later.' };
 
     const count = upcoming.filter(trip => !trip.excluded && !trip.skipReason).length;
     const scope = multipleCars ? ' across all cars' : '';
     const summary = count
         ? `Calendar synced. ${count} upcoming ${count === 1 ? 'trip' : 'trips'}${scope}.`
         : 'Calendar synced. No upcoming drives in the next 10 days.';
+    const withAdvice = (advice: string): CalendarFeedback => ({ summary: `${summary} ${advice}`, advice });
     if (needsDefault) {
-        return `${summary} Choose a default car in Smart Shift → Manage Jobs to include untagged events.`;
+        return withAdvice('Choose a default car in Smart Shift → Manage Jobs to include untagged events.');
     }
-    if (count) return summary;
+    if (count) return { summary };
     if (upcoming.length) {
-        if (upcoming.every(trip => trip.excluded)) return `${summary} All trips were excluded.`;
+        if (upcoming.every(trip => trip.excluded)) return withAdvice('All trips were excluded.');
         if (upcoming.every(trip => trip.skipReason === 'over_driving_limit')) {
-            return `${summary} All trips exceed the calendar’s driving limit.`;
+            return withAdvice('All trips exceed the calendar’s driving limit.');
         }
         if (upcoming.every(trip => trip.skipReason === 'location_not_found')) {
-            return `${summary} Apple Maps could not find a route. Check the event addresses.`;
+            return withAdvice('Apple Maps could not find a route. Check the event addresses.');
         }
-        return `${summary} Check skipped and excluded trips.`;
+        return withAdvice('Check skipped and excluded trips.');
     }
-    if (taggedOnly) return `${summary} Add a matching car tag to events with a driving address.`;
+    if (taggedOnly) return withAdvice('Add a matching car tag to events with a driving address.');
     const stats = syncResult?.subscriptions.map(sub => sub.stats);
     if (stats?.length && stats.every(entry => entry?.instances === 0)) {
-        return 'Calendar synced. No events found in the next 10 days.';
+        return { summary: 'Calendar synced. No events found in the next 10 days.' };
     }
     if (stats?.some(entry => entry?.excluded.no_vehicle)) {
-        return `${summary} Add a matching car tag to events with a driving address.`;
+        return withAdvice('Add a matching car tag to events with a driving address.');
     }
     if (stats?.some(entry => entry?.excluded.no_location)) {
-        return `${summary} Add a driving address to events with no location.`;
+        return withAdvice('Add a driving address to events with no location.');
     }
-    return `${summary} Check event locations and ignored places.`;
+    return withAdvice('Check event locations and ignored places.');
 }
 
 // Legacy iOS treats charge1 as sufficient and independently lists charge2 in details.
@@ -476,7 +485,7 @@ export async function getEvCalendarForecastForSite(
     const syncStatus = syncFailed ? 'sync_failed'
         : syncResult && syncResult.status !== 'ok' && syncResult.status !== 'not_modified'
             ? syncResult.status : storedStatus;
-    const calendarSummary = calendarFeedback({
+    const feedback = calendarFeedback({
         status: syncPending ? 'pending' : syncStatus,
         needsDefault: carJobs.length > 1 && !carJobs.some(job => job.carSettings?.isDefaultCalendarCar)
             && visible.some(sub => !sub.taggedOnly),
@@ -495,7 +504,8 @@ export async function getEvCalendarForecastForSite(
         lastSyncedAt: latestFetched,
         syncStatus,
         hasStaleTripEstimates,
-        calendarSummary: visible.length ? calendarSummary : undefined,
+        calendarSummary: visible.length ? feedback.summary : undefined,
+        ...(visible.length && feedback.advice ? { calendarAdvice: feedback.advice } : {}),
         detectedCharge,
         vehicles: vehicles.map(forForecastClients),
         billSummary: summarizeBillImpact(vehicles, currencyCode),

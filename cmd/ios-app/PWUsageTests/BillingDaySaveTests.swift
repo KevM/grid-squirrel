@@ -30,7 +30,10 @@ struct BillingDaySaveTests {
             }
         }
         try await eventually { sheet.isModalInPresentation }
-        try await eventually { Self.cancelItem(in: sheet)?.isEnabled == false }
+        // Earlier versions draw the button in a custom view, so its bar item always reads as enabled.
+        if #available(iOS 26, *) {
+            try await eventually { Self.cancelItem(in: sheet)?.isEnabled == false }
+        }
 
         gate.open()
         await save.value

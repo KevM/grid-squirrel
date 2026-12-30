@@ -28,6 +28,19 @@ struct EvTripSummaryTests {
         #expect(summary.plannedCount == 1)
     }
 
+    @Test("A calendar counts its planned, unfinished trips for every car")
+    func calendarCount() {
+        let trips = [
+            saved("a", start: "2026-12-11T09:00:00Z", end: "2026-12-11T10:00:00Z"),
+            saved("b", job: "car-2", start: "2026-12-11T09:00:00Z", end: "2026-12-11T10:00:00Z"),
+            saved("ex", start: "2026-12-11T09:00:00Z", end: "2026-12-11T10:00:00Z", excluded: true),
+            saved("sk", start: "2026-12-11T09:00:00Z", end: "2026-12-11T10:00:00Z", skip: "over_driving_limit"),
+            saved("done", start: "2026-12-10T10:00:00Z", end: "2026-12-10T11:00:00Z")
+        ]
+        #expect(EvTripSummary.plannedCount(in: trips, subscriptionID: "sub-1", now: now) == 2)
+        #expect(EvTripSummary.plannedCount(in: trips, subscriptionID: "sub-2", now: now) == 0)
+    }
+
     @Test("A saved route shows without a plan only for its own car")
     func savedRouteWithoutPlan() {
         let trip = saved("route", start: "2026-12-11T09:00:00Z", end: "2026-12-11T10:00:00Z")

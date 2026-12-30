@@ -204,6 +204,7 @@ final class DashboardCoordinator: ObservableObject {
     var locationCalendarSync: Task<Void, Never>?
     var evCalendarTask: Task<Bool, Never>?
     var evCalendarForceSync = false
+    let evCalendarReloads = EvCalendarReloads()
     // Advances before the trip read. The published revision waits for the trip list too.
     var evLocationRevision = 0
     @Published var evLocationSyncRevision = 0
@@ -296,6 +297,8 @@ final class DashboardCoordinator: ObservableObject {
             // A glance at Control Center is not time away: age counts from when they left.
             holdStaleReadings(at: now(), seenUntil: leftForegroundAt)
             startTimer()
+            // Notification permission can change in iOS Settings, where the Smart Shift bell sends people.
+            Task { await syncEvNotificationsIfNeeded() }
             startRaiseRefresh { [self] in
                 guard isForeground else { return }
                 await refreshPower(force: livePowerIsVisible)

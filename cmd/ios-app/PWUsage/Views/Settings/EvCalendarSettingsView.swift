@@ -33,10 +33,10 @@ enum EvCalendarSyncStatusPresentation {
                 label: "Routing temporarily busy", detail: "Will retry on the next refresh.",
                 systemImage: "clock.badge.exclamationmark", color: .orange, isProblem: true
             )
-        case nil:
+        case nil, "pending":
             Summary(label: "Pending sync", detail: nil, systemImage: "clock", color: .secondary, isProblem: false)
         default:
-            warning("Sync issue", "Tap Sync to try again.")
+            warning("Sync issue", "Try syncing again.")
         }
     }
 
@@ -67,13 +67,13 @@ enum EvCalendarSyncStatusPresentation {
     }
 }
 
-/// Settings › EV Calendars: the linked calendars (+ to add, tap to edit, swipe to delete), charging
-/// notifications, and ignored places.
+/// Settings › EV Calendars: the linked calendars (tap to edit, swipe to delete, pull to sync) and, once there
+/// are any, the ignored places. Charging notifications belong to the Smart Shift bell.
 struct EvCalendarSettingsView: View {
     static let removeMessage = "Smart Shift will stop planning around its drives."
 
     static func displayName(_ subscription: EvCalendarSubscription) -> String {
-        subscription.label.isEmpty ? subscription.urlHost : subscription.label
+        subscription.label.isEmpty ? CalendarProviderGuide.name(forHost: subscription.urlHost) : subscription.label
     }
 
     @ObservedObject var coordinator: DashboardCoordinator
@@ -122,7 +122,6 @@ struct EvCalendarSettingsView: View {
 }
 
 private struct EvCalendarSettingsContent: View {
-    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var coordinator: DashboardCoordinator
     let siteID: String
 
@@ -130,7 +129,6 @@ private struct EvCalendarSettingsContent: View {
     @State private var isHomeLocationPresented = false
     @State private var isAddPresented = false
     @State private var pendingRemoval: EvCalendarSubscription?
-    @State private var newIgnoredPlace = ""
 
     var body: some View {
         List {
@@ -140,18 +138,14 @@ private struct EvCalendarSettingsContent: View {
                     .foregroundStyle(.red)
             }
             calendarsContent
-            ChargingNotificationsSection(
-                status: coordinator.evNotificationStatus, hasSubscriptions: !model.subscriptions.isEmpty,
-                siteID: siteID, forecast: coordinator.evForecastRefreshFailed ? nil : coordinator.loadedEvForecast,
-                scheduler: coordinator.evChargeNotificationScheduler
-            ) {
-                Task { await coordinator.enableEvChargeNotifications() }
-            }
-            ignoredPlacesSection
+            if !model.ignoredLocations.isEmpty { ignoredPlacesSection }
+            #if DEBUG
+                ChargingReminderTestSection(coordinator: coordinator, siteID: siteID)
+            #endif
         }
+        .refreshable { await refresh() }
         .navigationTitle("EV Calendars")
         .inlineNavigationTitle()
-        .toolbar { toolbarContent }
         .sheet(isPresented: $isAddPresented) { EvCalendarAddSheet(model: model) }
         .sheet(isPresented: $isHomeLocationPresented) {
             if model.canSync {
@@ -170,12 +164,30 @@ private struct EvCalendarSettingsContent: View {
             Text(EvCalendarSettingsView.removeMessage)
         }
         .task(id: coordinator.evLocationSyncRevision) {
-            await model.load()
-            await coordinator.syncEvNotificationsIfNeeded()
+            await load()
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await coordinator.syncEvNotificationsIfNeeded() } }
+        .task(id: coordinator.loadedEvForecast?.generatedAt) {
+            adoptSyncStatus()
+            await coordinator.refreshEvTripsIfNeeded(force: false)
         }
+    }
+
+    private func load() async {
+        await model.load()
+        adoptSyncStatus()
+        await coordinator.loadEvForecast(covering: model.subscriptions)
+    }
+
+    /// Pulling syncs the calendars, or loads them when there are none to sync yet. It owns its task because
+    /// SwiftUI can cancel a refresh when the list changes under it.
+    private func refresh() async {
+        await Task {
+            if model.subscriptions.isEmpty { await load() } else { await model.syncNow() }
+        }.value
+    }
+
+    private func adoptSyncStatus() {
+        model.adoptSyncStatus(from: coordinator.loadedEvForecast?.subscriptions ?? [])
     }
 
     @ViewBuilder private var calendarStatus: some View {
@@ -185,24 +197,8 @@ private struct EvCalendarSettingsContent: View {
             if coordinator.evForecastRefreshFailed {
                 Text("Could not refresh calendar trips. Try syncing again.")
             } else if let forecast = coordinator.loadedEvForecast, forecast.siteId == siteID,
-                      let summary = forecast.calendarSummary {
-                Text(summary)
-            }
-        }
-    }
-
-    @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            if !model.subscriptions.isEmpty {
-                if model.isSyncing || coordinator.isUpdatingTrips {
-                    ProgressView()
-                } else {
-                    Button("Sync") { Task { await model.syncNow() } }
-                        .disabled(!model.canSync)
-                }
-            }
-            if !model.showsEmptyState {
-                Button("Add Calendar", systemImage: "plus") { isAddPresented = true }
+                      let advice = forecast.calendarAdvice {
+                Text(advice)
             }
         }
     }
@@ -218,7 +214,7 @@ private struct EvCalendarSettingsContent: View {
             Label(message, systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote)
                 .foregroundStyle(.red)
-        case .loaded where model.subscriptions.isEmpty:
+        case .loaded where model.showsEmptyState:
             Section("Your Calendars") {
                 EvCalendarEmptyStateCard { isAddPresented = true }
             }
@@ -231,12 +227,15 @@ private struct EvCalendarSettingsContent: View {
                     NavigationLink {
                         EvCalendarEditView(coordinator: coordinator, model: model, subscriptionID: subscription.id)
                     } label: {
-                        subscriptionRow(subscription)
+                        EvCalendarRow(
+                            subscription, tripCount: coordinator.plannedEvTripCount(subscriptionID: subscription.id)
+                        )
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         Button("Delete", role: .destructive) { pendingRemoval = subscription }
                     }
                 }
+                Button("Add Calendar", systemImage: "plus") { isAddPresented = true }
             } header: {
                 Text("Your Calendars")
             } footer: {
@@ -245,58 +244,20 @@ private struct EvCalendarSettingsContent: View {
         }
     }
 
-    private func subscriptionRow(_ subscription: EvCalendarSubscription) -> some View {
-        let status = EvCalendarSyncStatusPresentation.summary(for: subscription.lastStatus)
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(EvCalendarSettingsView.displayName(subscription))
-                        .font(.subheadline.weight(.semibold))
-                    Text("\(subscription.urlHost) · Max \(Int(subscription.maxRoundTripMiles)) mi")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                Label(status.label, systemImage: status.systemImage)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(status.color)
-            }
-            if let detail = status.detail {
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(status.color)
-            }
-        }
-        .padding(.vertical, 2)
-    }
-
     private var ignoredPlacesSection: some View {
         Section {
             ForEach(model.ignoredLocations) { entry in
                 Text(entry.label)
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button("Delete", role: .destructive) {
+                        Button("Restore") {
                             Task { await model.removeIgnoredPlace(entry.id) }
                         }
                     }
             }
-            HStack {
-                TextField("Add place or address to ignore", text: $newIgnoredPlace)
-                    .onSubmit { addIgnoredPlace() }
-                Button("Add") { addIgnoredPlace() }
-                    .disabled(newIgnoredPlace.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
         } header: {
             Text("Ignored Places")
         } footer: {
-            Text("Events at ignored places are skipped automatically without storing raw addresses.")
-        }
-    }
-
-    private func addIgnoredPlace() {
-        let place = newIgnoredPlace
-        Task {
-            if await model.addIgnoredPlace(place) { newIgnoredPlace = "" }
+            Text("Trips here are left out of your plan. Swipe to restore one.")
         }
     }
 }

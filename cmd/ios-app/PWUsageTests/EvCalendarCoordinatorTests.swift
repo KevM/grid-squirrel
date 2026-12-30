@@ -138,16 +138,8 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
 
     var ignoredPlaceTrips: [EvTripForecast] = []
 
-    func addEvIgnoredLocation(
-        siteID _: String,
-        location _: String,
-        label _: String?
-    ) async throws -> EvTripMutationResponse {
-        EvTripMutationResponse(trips: ignoredPlaceTrips, forecast: forecast)
-    }
-
     func removeEvIgnoredLocation(siteID _: String, ignoredID _: Int) async throws -> EvTripMutationResponse {
-        EvTripMutationResponse(trips: [], forecast: forecast)
+        EvTripMutationResponse(trips: ignoredPlaceTrips, forecast: forecast)
     }
 
     private(set) var settingsFetchCount = 0

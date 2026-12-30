@@ -33,7 +33,7 @@ struct EvCalendarEditView: View {
             set: { fields = $0 }
         )
         return Form {
-            Section("Details") {
+            Section {
                 TextField("Label", text: binding.label)
                     .onSubmit { Task { await save() } }
                 Toggle("Only events with a car #tag", isOn: binding.taggedOnly)
@@ -48,8 +48,7 @@ struct EvCalendarEditView: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
-            statusSection(for: subscription)
-            syncSection
+            syncSection(for: subscription)
             Section {
                 Button("Remove Calendar", role: .destructive) { isConfirmingRemove = true }
             }
@@ -79,53 +78,57 @@ struct EvCalendarEditView: View {
         }
     }
 
-    private func statusSection(for subscription: EvCalendarSubscription) -> some View {
-        let status = EvCalendarSyncStatusPresentation.summary(for: subscription.lastStatus)
-        return Section {
+    private func syncSection(for subscription: EvCalendarSubscription) -> some View {
+        Section {
+            LabeledContent("Provider", value: CalendarProviderGuide.name(forHost: subscription.urlHost))
             if coordinator.isUpdatingTrips {
                 TripUpdateStatus()
             } else {
-                Label(status.label, systemImage: status.systemImage)
-                    .foregroundStyle(status.color)
-                if let detail = status.detail {
-                    Text(detail).font(.footnote).foregroundStyle(status.color)
-                }
+                status(of: subscription)
             }
             if model.needsHomeLocation(for: subscriptionID) {
                 CalendarHomeLocationButton(model: model, isPresented: $isHomeLocationPresented)
             }
-            if let fetched = subscription.lastFetchedAt,
-               let text = EvCalendarSyncStatusPresentation.lastChecked(fetched, locale: locale) {
-                Text("Last checked \(text)").font(.footnote).foregroundStyle(.secondary)
-            }
-        } header: {
-            Text("Status")
-        } footer: {
-            Text("The calendar link can't be shown or changed. To use a different link, remove this calendar "
-                + "and add it again.")
-        }
-    }
-
-    private var syncSection: some View {
-        Section {
-            Button {
-                Task {
-                    errorMessage = nil
-                    await model.syncNow(saving: fields.map { (subscriptionID, $0) })
-                }
-            } label: {
-                BusyRowLabel(isBusy: model.isSyncing) {
-                    Label(model.isSyncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
-                }
-            }
-            .disabled(!model.canSync || coordinator.isUpdatingTrips)
-            .allowsHitTesting(!model.isSyncing)
+            syncButton
             if coordinator.evForecastRefreshFailed, model.errorMessage == nil {
                 Text("Could not refresh calendar trips. Try syncing again.")
             }
         } footer: {
-            Text("Syncs all your linked calendars for this home.")
+            Text("To use a different link, remove this calendar and add it again.")
         }
+    }
+
+    private func status(of subscription: EvCalendarSubscription) -> some View {
+        let status = EvCalendarSyncStatusPresentation.summary(for: subscription.lastStatus)
+        return Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(status.label)
+                if let detail = status.detail {
+                    Text(detail).font(.footnote).foregroundStyle(.secondary)
+                }
+                if let fetched = subscription.lastFetchedAt,
+                   let text = EvCalendarSyncStatusPresentation.lastChecked(fetched, locale: locale) {
+                    Text("Last checked \(text)").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        } icon: {
+            Image(systemName: status.systemImage).foregroundStyle(status.color)
+        }
+    }
+
+    private var syncButton: some View {
+        Button {
+            Task {
+                errorMessage = nil
+                await model.syncNow(saving: fields.map { (subscriptionID, $0) })
+            }
+        } label: {
+            BusyRowLabel(isBusy: model.isSyncing) {
+                Label(model.isSyncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
+            }
+        }
+        .disabled(!model.canSync || coordinator.isUpdatingTrips)
+        .allowsHitTesting(!model.isSyncing)
     }
 
     private func saveDistanceAfterPause() async {

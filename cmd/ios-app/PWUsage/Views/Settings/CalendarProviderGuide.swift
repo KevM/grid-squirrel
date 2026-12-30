@@ -11,14 +11,26 @@ struct CalendarProviderGuide: Identifiable, Equatable {
 
     let id: String
     let name: String
+    /// Where this provider serves its iCal links. A subdomain counts.
+    let feedHosts: [String]
     let steps: [String]
     let privacyNote: String
     let helpURL: URL
     var app: App?
 
+    /// The provider people know behind a feed's host, or the host itself when it isn't one of these.
+    static func name(forHost host: String) -> String {
+        let host = host.lowercased()
+        let match = all.first { guide in
+            guide.feedHosts.contains { host == $0 || host.hasSuffix(".\($0)") }
+        }
+        return match?.name ?? host
+    }
+
     static let all: [CalendarProviderGuide] = [
         CalendarProviderGuide(
             id: "icloud", name: "iCloud",
+            feedHosts: ["icloud.com"],
             steps: [
                 "In the Calendar app, tap Calendars, then tap the info button next to the calendar.",
                 "Turn on Public Calendar.",
@@ -34,6 +46,7 @@ struct CalendarProviderGuide: Identifiable, Equatable {
         ),
         CalendarProviderGuide(
             id: "google", name: "Google Calendar",
+            feedHosts: ["calendar.google.com"],
             steps: [
                 "On a computer, open Google Calendar and choose Settings from the gear menu.",
                 "Under Settings for my calendars, click the calendar's name.",
@@ -46,6 +59,7 @@ struct CalendarProviderGuide: Identifiable, Equatable {
         ),
         CalendarProviderGuide(
             id: "outlook", name: "Outlook",
+            feedHosts: ["outlook.live.com", "outlook.office.com", "outlook.office365.com"],
             steps: [
                 "In Outlook on the web, open Calendar, then Settings.",
                 "Select Shared calendars.",
@@ -58,6 +72,7 @@ struct CalendarProviderGuide: Identifiable, Equatable {
         ),
         CalendarProviderGuide(
             id: "fastmail", name: "Fastmail",
+            feedHosts: ["user.fm", "fastmail.com"],
             steps: [
                 "Open Settings, then Calendars, and select the calendar to edit it.",
                 "Under Publish, turn on Full event details.",

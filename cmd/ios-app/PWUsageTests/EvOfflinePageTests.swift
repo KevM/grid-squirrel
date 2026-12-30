@@ -112,6 +112,91 @@ extension EvForecastExpiryTests {
         #expect(!coordinator.evTripsAreKnown, "a new forecast needs its trips again")
     }
 
+    @Test("A calendar the forecast hasn't seen has no trip count, not zero")
+    func newCalendarCountIsUnknown() async throws {
+        let clock = TestClock("2026-12-10T02:00:00Z")
+        let first = EvCalendarSettingsAPIStub.subscription(id: "sub-1")
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast(subscriptions: [first]))
+        api.trips = [EvPlanFixtures.trip("a")]
+        let coordinator = makeCoordinator(api, clock: clock)
+        #expect(coordinator.plannedEvTripCount(subscriptionID: "sub-1") == nil)
+        await coordinator.refreshEvCalendarForecast()
+        await coordinator.refreshEvTripsIfNeeded(force: false)
+        #expect(coordinator.plannedEvTripCount(subscriptionID: "sub-1") == 1)
+        #expect(!coordinator.evForecastCovers(subscriptionID: "sub-2"))
+        #expect(coordinator.plannedEvTripCount(subscriptionID: "sub-2") == nil)
+
+        api.forecast = EvPlanFixtures.forecast(
+            generatedAt: "2026-12-10T02:00:00Z",
+            subscriptions: [first, EvCalendarSettingsAPIStub.subscription(id: "sub-2")])
+        await coordinator.loadEvForecast(covering: [first])
+        #expect(api.fetchCount == 1, "the forecast already covers it")
+        await coordinator.loadEvForecast(covering: api.forecast.subscriptions)
+        #expect(api.fetchCount == 2)
+        await coordinator.refreshEvTripsIfNeeded(force: false)
+        #expect(coordinator.plannedEvTripCount(subscriptionID: "sub-2") == 0)
+    }
+
+    @Test("Looking for a missing calendar joins a running sync instead of cancelling it", arguments: [true, false])
+    func missingCalendarJoinsSync(syncFindsIt: Bool) async throws {
+        let clock = TestClock("2026-12-10T02:00:00Z")
+        let first = EvCalendarSettingsAPIStub.subscription(id: "sub-1")
+        let both = [first, EvCalendarSettingsAPIStub.subscription(id: "sub-2")]
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast(subscriptions: [first]))
+        let coordinator = makeCoordinator(api, clock: clock)
+        await coordinator.refreshEvCalendarForecast()
+
+        api.forecast = EvPlanFixtures.forecast(
+            generatedAt: "2026-12-10T02:00:00Z", subscriptions: syncFindsIt ? both : [first])
+        api.holdForecast = true
+        let sync = Task { await coordinator.refreshEvCalendarForecast(forceSync: true) }
+        try await eventually { api.forecastIsPending }
+        let running = try #require(coordinator.evCalendarTask)
+        let cover = Task { await coordinator.loadEvForecast(covering: both) }
+        for _ in 0 ..< 20 { await Task.yield() }
+        #expect(!running.isCancelled)
+        #expect(api.fetchCount == 2)
+
+        api.holdForecast = false
+        api.forecast = EvPlanFixtures.forecast(generatedAt: "2026-12-10T02:01:00Z", subscriptions: both)
+        api.releaseForecast()
+        #expect(await sync.value)
+        await cover.value
+        #expect(api.fetchCount == (syncFindsIt ? 2 : 3), "asks again only when the sync didn't find it")
+        #expect(coordinator.evForecastCovers(subscriptionID: "sub-2"))
+    }
+
+    @Test("Looking for a missing calendar waits for a sync's trips too, so the sync succeeds")
+    func missingCalendarWaitsForSyncedTrips() async throws {
+        let clock = TestClock("2026-12-10T02:00:00Z")
+        let first = EvCalendarSettingsAPIStub.subscription(id: "sub-1")
+        let both = [first, EvCalendarSettingsAPIStub.subscription(id: "sub-2")]
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast(subscriptions: [first]))
+        let coordinator = makeCoordinator(api, clock: clock)
+        await coordinator.refreshEvCalendarForecast()
+
+        api.forecast = EvPlanFixtures.forecast(generatedAt: "2026-12-10T02:00:00Z", subscriptions: [first])
+        api.holdForecast = true
+        api.holdTrips = true
+        let sync = Task { await coordinator.syncLinkedCalendars() }
+        try await eventually { api.forecastIsPending }
+        let cover = Task { await coordinator.loadEvForecast(covering: both) }
+        for _ in 0 ..< 20 { await Task.yield() }
+        api.holdForecast = false
+        api.releaseForecast()
+        try await eventually { api.tripsArePending }
+        api.forecast = EvPlanFixtures.forecast(generatedAt: "2026-12-10T02:01:00Z", subscriptions: both)
+        for _ in 0 ..< 20 { await Task.yield() }
+        #expect(api.fetchCount == 2, "the sync still has trips to load")
+
+        api.holdTrips = false
+        api.releaseTrips()
+        #expect(await sync.value)
+        await cover.value
+        #expect(api.fetchCount == 3)
+        #expect(coordinator.evForecastCovers(subscriptionID: "sub-2"))
+    }
+
     @Test("A failed trips request leaves them unknown")
     func failedTripsStayUnknown() async throws {
         let clock = TestClock("2026-12-10T02:00:00Z")
