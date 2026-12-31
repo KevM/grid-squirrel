@@ -88,7 +88,7 @@ struct DemoCalendarTests {
         #expect(state.folded.count == 6)
     }
 
-    @Test("Week map leaves space for the carousel below or beside it", arguments: [390, 1024])
+    @Test("Week map fills the screen behind the floating carousel", arguments: [390, 1024])
     func weekLayout(width: Int) async throws {
         let site = DemoFixtures.site.id
         let car = try await plan()
@@ -110,13 +110,8 @@ struct DemoCalendarTests {
         host.view.frame = window.bounds
         host.view.layoutIfNeeded()
         let map = try #require(findMap(host.view))
-        #expect(map.bounds.height > 250)
-        #expect(map.bounds.width > 270)
-        if width == 390 {
-            #expect(map.bounds.height < 580)
-        } else {
-            #expect(map.bounds.width < 800)
-        }
+        #expect(map.bounds.height >= host.view.bounds.height - 1)
+        #expect(map.bounds.width >= host.view.bounds.width - 1)
     }
 
     private func findMap(_ view: UIView) -> MKMapView? {
