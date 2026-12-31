@@ -1,6 +1,7 @@
 {
   "version": 1, "vehicleJobId": "car", "timeZone": "UTC", "currencyCode": "USD",
   "status": "planned", "needsChargingStop": false,
+  "anchorAt": "2026-12-08T10:00:00.000Z",
   "revision": "baseline", "asOf": "2026-12-08T10:00:00.000Z",
   "validUntil": "2026-12-08T10:05:00.000Z", "coverageEnd": "2026-12-09",
   "firstShortfallAt": null, "currentPct": 68, "floorPct": 20,

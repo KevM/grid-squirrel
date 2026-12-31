@@ -9,6 +9,19 @@ interface Household {
     basis: string;
 }
 
+// A later appointment explains a visible window only when its deadline is
+// an unambiguous departure. Do not infer a destination from daily totals.
+export function laterTrip(
+    sessions: { charge: { startAt: string; deadlineAt: string } }[],
+    points: { startAt: string; tripId?: number }[], cutoff: number,
+) {
+    const deadlines = new Set(sessions.filter(({ charge }) =>
+        Date.parse(charge.startAt) < cutoff && Date.parse(charge.deadlineAt) >= cutoff,
+    ).map(({ charge }) => charge.deadlineAt));
+    const candidates = points.filter(point => deadlines.has(point.startAt));
+    return candidates.length === 1 ? candidates[0].tripId : undefined;
+}
+
 export function buildTimeline(household: Household, siteId: string, memberId: string, jobId: string) {
     const { inputs, currencyCode, basis } = household;
     const index = inputs.findIndex(input => input.car.id === jobId);
@@ -37,8 +50,8 @@ export function buildTimeline(household: Household, siteId: string, memberId: st
     }
     // Billing clips the outer segments to a moving query window. Retain
     // real rate changes inside the ten local dates, independent of fetch time.
-    const horizon = Temporal.Instant.fromEpochMilliseconds(midnight).toZonedDateTimeISO(timeZone)
-        .add({ days: 9 }).epochMilliseconds / 1000;
+    const tomorrow = Temporal.Instant.fromEpochMilliseconds(midnight).toZonedDateTimeISO(timeZone);
+    const horizon = tomorrow.add({ days: 9 }).epochMilliseconds / 1000;
     const tariffs = timing?.tariffTimeline?.filter(t => t.end * 1000 > +now && t.start < horizon)
         .map(t => ({ ...t, start: t.start * 1000 <= +now ? 0 : t.start, end: Math.min(t.end, horizon) }));
 
@@ -59,6 +72,8 @@ export function buildTimeline(household: Household, siteId: string, memberId: st
         version: 1, vehicleJobId: jobId, timeZone, currencyCode, revision,
         asOf: now.toISOString(), validUntil: new Date(expiry).toISOString(),
         status: plan.status, needsChargingStop: Boolean(plan.needsChargingStop || plan.status === 'exceeds_capacity'),
+        anchorAt: plan.estimatedSoc.recordedAt,
+        reasonTripId: laterTrip(projection.sessions, projection.points, tomorrow.add({ days: 2 }).epochMilliseconds),
         currentPct: plan.estimatedSoc.socPct, floorPct: plan.comfortFloorPct,
         coverageEnd: projection.days.at(-1)!.date,
         ...projection,

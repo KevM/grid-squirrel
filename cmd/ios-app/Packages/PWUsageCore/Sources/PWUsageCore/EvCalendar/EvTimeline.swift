@@ -49,6 +49,7 @@ public struct EvTimeline: Decodable, Equatable, Sendable {
     public let coverageEnd: String
     public let status: String
     public let needsChargingStop: Bool
+    public let anchorAt: String?
     public let currentPct: Double
     public let floorPct: Double
     public let points: [Point]

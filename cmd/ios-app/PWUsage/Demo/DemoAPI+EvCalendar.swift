@@ -97,3 +97,16 @@ extension DemoAPI: EvCalendarAPI {
         evForecast
     }
 }
+
+extension DemoAPI: EvTimelineAPI {
+    func fetchTimeline(siteID: String, jobID: String) async throws -> EvTimeline {
+        guard siteID == DemoFixtures.site.id, let plan = evForecast.vehicles.first(where: { $0.id == jobID }),
+              let settings = cars.first(where: { $0.id == jobID })?.carSettings else {
+            throw URLError(.badServerResponse)
+        }
+        let date = now()
+        return .demo(plan: plan, trips: demoCalendar.trips(cars: cars, now: date),
+                     efficiency: settings.chargingEfficiency ?? CarLoadSettings.defaultChargingEfficiency,
+                     zone: DemoFixtures.timeZone, now: date)
+    }
+}

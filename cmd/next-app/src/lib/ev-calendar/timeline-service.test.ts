@@ -104,3 +104,15 @@ it('does not label an unknown return as home or invent prices when charging is r
     input.trips[0].estimatedWallKwh = 60;
     expect(project(input)).toBeNull();
 });
+
+it('attributes a later deadline only to a single visible departure', async () => {
+    const { laterTrip } = await import('./timeline-service');
+    const cutoff = Date.parse('2026-12-11T00:00Z');
+    const later = '2026-12-11T08:15:00.000Z';
+    const session = { charge: { startAt: '2026-12-10T20:00:00Z', deadlineAt: later } };
+    const trip = { startAt: later, tripId: 7 };
+    expect(laterTrip([session], [trip], cutoff)).toBe(7);
+    expect(laterTrip([session], [trip, { ...trip, tripId: 8 }], cutoff)).toBeUndefined();
+    expect(laterTrip([session], [{ startAt: later }], cutoff)).toBeUndefined();
+    expect(laterTrip([session], [trip], cutoff + 86400000)).toBeUndefined();
+});

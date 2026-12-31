@@ -128,3 +128,20 @@ extension PWUsageAPITests {
         #expect(response.trips.first?.excluded == true)
     }
 }
+
+extension PWUsageAPITests {
+    @Test("A disabled baseline sends no edits and falls back on 404")
+    func disabledTimeline() async throws {
+        var seen: URLRequest?
+        StubURLProtocol.requestHandler = { request in
+            seen = request
+            return (try Self.fillResponse(request, status: 404), Data())
+        }
+        await #expect(throws: (any Error).self) {
+            try await api.fetchTimeline(siteID: "site-1", jobID: "car")
+        }
+        let request = try #require(seen)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path == "/api/site/site-1/ev-calendar/timeline")
+    }
+}

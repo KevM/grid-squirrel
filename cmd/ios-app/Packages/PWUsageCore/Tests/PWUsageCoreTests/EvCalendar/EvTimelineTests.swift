@@ -30,4 +30,24 @@ struct EvTimelineTests {
             try JSONDecoder().decode(EvTimeline.self, from: Data(json.utf8))
         }
     }
+
+    @Test("Three home dates include each overnight charge once")
+    func days() throws {
+        let wire = try JSONDecoder().decode(EvTimeline.self, from: fixture())
+        let days = try #require(wire.outlook)
+        #expect(days.map(\.id) == ["2026-12-08", "2026-12-09", "2026-12-10"])
+        #expect(days.map(\.events.count) == [2, 0, 0])
+        #expect(days.map(\.low) == [48, 64, 80])
+        #expect(days.map(\.end) == [64, 80, nil])
+    }
+
+    @Test("Calendar days survive both clock changes", arguments: ["2026-03-08", "2026-11-01"])
+    func clockChange(day: String) throws {
+        let zone = try #require(TimeZone(identifier: "America/Chicago"))
+        let date = try #require(EvChargeNotificationPlanner.parseISO(day + "T09:00:00Z"))
+        let dates = EvTimeline.localDays(from: date, zone: zone)
+        #expect(dates.count == 3)
+        let style = Date.ISO8601FormatStyle(timeZone: zone).year().month().day()
+        #expect(Set(dates.map { $0.formatted(style) }).count == 3)
+    }
 }

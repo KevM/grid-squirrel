@@ -203,7 +203,9 @@ check return 503. Keep using the daily forecast in either case.
   viewer’s trips carry trip IDs. Unknown levels after depletion or a required
   charging stop are null.
 - `timeline-service.ts` returns v1 points, keyed sessions, local day totals and
-  stop warnings. `coverageEnd` is the last local date in the response. Check
+  stop warnings. `anchorAt` identifies the battery reading. `reasonTripId` is
+  present only when a visible charge window has a single later trip at its
+  deadline beyond the three displayed dates. `coverageEnd` is the last local date in the response. Check
   level availability separately. Treat keys as local to the revision and refresh
   by `validUntil` (at most five minutes after `asOf`). The endpoint logs outcomes,
   counts and timings without logging trip payloads or raw errors.

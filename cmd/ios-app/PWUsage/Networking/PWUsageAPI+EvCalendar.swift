@@ -202,3 +202,20 @@ private struct DismissChargeBody: Encodable {
     let action: String
     let chargeEndedAt: String
 }
+
+@MainActor
+protocol EvTimelineAPI: AnyObject {
+    func fetchTimeline(siteID: String, jobID: String) async throws -> EvTimeline
+}
+
+extension PWUsageAPI: EvTimelineAPI {
+    private struct BaselineRequest: Encodable {
+        let vehicleJobId: String
+        let edits: [String] = []
+    }
+
+    func fetchTimeline(siteID: String, jobID: String) async throws -> EvTimeline {
+        let url = try makeSiteURL(siteID: siteID, suffix: "ev-calendar/timeline")
+        return try await decodeJSON(jsonRequest(url: url, method: "POST", body: BaselineRequest(vehicleJobId: jobID)))
+    }
+}
