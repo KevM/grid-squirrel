@@ -21,6 +21,7 @@ struct SmartShiftTripMap: View {
     let onSeeAll: () -> Void
 
     @Environment(\.smartShiftTwoColumns) private var isWide
+    @Environment(\.tripCalendars) private var calendars
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var listHeight: CGFloat = 0
@@ -121,8 +122,10 @@ struct SmartShiftTripMap: View {
 
     private var mapContent: some MapContent {
         let pick = state.selection.pick(among: shownKeys)
+        let colors = SmartShiftTripPins.colors(
+            calendars: calendars, trips: summary.next.map { ($0.stableKey, $0.subscriptionID) })
         return SmartShiftTripPins.content(
-            stops: shownStops, home: mapStops?.home, focus: pick.map { [$0] }, pick: pick)
+            stops: shownStops, home: mapStops?.home, focus: pick.map { [$0] }, pick: pick, colors: colors)
     }
 
     private var mapLabel: String {

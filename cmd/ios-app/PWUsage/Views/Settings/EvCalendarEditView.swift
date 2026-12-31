@@ -79,18 +79,14 @@ struct EvCalendarEditView: View {
         }
     }
 
-    private func colorPicker(_ color: Binding<EvCalendarColor>) -> some View {
-        Picker("Color", selection: color) {
-            ForEach(EvCalendarColor.allCases, id: \.self) { color in
-                Label {
-                    Text(color.rawValue.capitalized)
-                } icon: {
-                    Image(systemName: "circle.fill").foregroundStyle(color.tint)
-                }
-                .tag(color)
-            }
+    private func colorPicker(_ selection: Binding<EvCalendarColor>) -> some View {
+        LabeledContent {
+            EvCalendarSwatches(selection: selection)
+                .onChange(of: selection.wrappedValue) { _, _ in Task { await save() } }
+        } label: {
+            Text("Color")
+            Text(selection.wrappedValue.rawValue.capitalized)
         }
-        .onChange(of: color.wrappedValue) { _, _ in Task { await save() } }
     }
 
     private func syncSection(for subscription: EvCalendarSubscription) -> some View {

@@ -33,6 +33,7 @@ struct EvTripsScreen: View {
     /// Bumped by Show All, so a map the person has moved goes back even when the focus was already all.
     @State private var showAllCount = 0
 
+    @Environment(\.tripCalendars) private var calendars
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -67,7 +68,7 @@ struct EvTripsScreen: View {
         model.focus == .all ? nil : Set(model.framedStops(in: stops).map(\.id))
     }
 
-    /// The picked trip, when it has a place in the plan: a skipped one has no pin, and must not gray the others.
+    /// The picked trip, when it has a place in the plan: a skipped one has no pin, and must not shrink the others.
     private var pick: String? {
         if case .trip(let key) = model.focus, model.plannedKeys.contains(key) { key } else { nil }
     }
@@ -232,12 +233,14 @@ struct EvTripsScreen: View {
 
     private func map(layout: SmartShiftTripMapLayout, inset: CGFloat, viewport: CGSize? = nil) -> some View {
         let legs = model.routeLegs(stops: stops, home: home)
+        let colors = SmartShiftTripPins.colors(
+            calendars: calendars, trips: model.trips.map { ($0.stableKey, $0.subscriptionId) })
         return Map(position: $mapState.camera) {
             ForEach(routes.drawn(legs), id: \.leg) { route in
                 MapPolyline(route.line)
                     .stroke(Color.emphasis, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
             }
-            SmartShiftTripPins.content(stops: pinned, home: home, focus: focusedPins, pick: pick)
+            SmartShiftTripPins.content(stops: pinned, home: home, focus: focusedPins, pick: pick, colors: colors)
         }
         .mapStyle(.standard)
         .safeAreaPadding(.top, Self.pinHeadroom)
