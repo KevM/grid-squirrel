@@ -26,6 +26,14 @@ final class EvTimelineModel {
     }
 
     private var ready: Ready?
+    private var fallback: Request?
+
+    // SwiftUI renders once before the request task starts.
+    func isPending(_ request: Request?) -> Bool {
+        guard let request else { return false }
+        return ready?.request != request && fallback != request
+    }
+
     @ObservationIgnored private var token = 0
     @ObservationIgnored private var refreshed = false
 
@@ -47,6 +55,7 @@ final class EvTimelineModel {
     func reset() {
         token += 1
         ready = nil
+        fallback = nil
     }
 
     func load(_ request: Request, api: any EvTimelineAPI, editor: EvTripsModel,
@@ -54,10 +63,16 @@ final class EvTimelineModel {
         token += 1
         let generation = token
         func current() -> Bool { !Task.isCancelled && token == generation && editor.isCurrent() }
+        fallback = nil
         guard current() else { return nil }
         // An invalid or expired reply must also retire a previous answer for this request.
         var installed = false
-        defer { if !installed, current() { ready = nil } }
+        defer {
+            if !installed, current() {
+                ready = nil
+                fallback = request
+            }
+        }
         do {
             let wire = try await api.fetchTimeline(siteID: request.site, jobID: request.plan.id)
             guard current(), let expiry = EvTimeline.instant(wire.validUntil), expiry > now(),
@@ -80,6 +95,7 @@ final class EvTimelineModel {
                           expiry: expiry, joined: editor.trips, unavailable: { [weak self] in
                               guard let self, token == generation else { return }
                               reset()
+                              fallback = request
                           })
             installed = true
             return expiry

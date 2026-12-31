@@ -63,6 +63,18 @@ struct EvTimelineModelTests {
         #expect(scenario.display(ready) == ready.wire)
     }
 
+    @Test func loadingDoesNotFlashTheDailyChart() async {
+        let service = api
+        #expect(!model.isPending(nil))
+        #expect(model.isPending(request()))
+        service.beforeReply = { #expect(model.isPending(request())) }
+        _ = await model.load(request(), api: service, editor: editor(), now: { now }, refresh: {})
+        #expect(!model.isPending(request()))
+        #expect(model.isPending(request(2)))
+        model.reset()
+        #expect(model.isPending(request()))
+    }
+
     @Test(arguments: [404, 405, 503])
     func unavailableBaselineFallsBackWithoutRefresh(_ status: Int) async {
         let service = api
@@ -76,6 +88,8 @@ struct EvTimelineModelTests {
         #expect(expiry == nil)
         #expect(model.current(request(), now: now) == nil)
         #expect(refreshes == 0)
+        #expect(!model.isPending(request()))
+        #expect(model.isPending(request(2)))
     }
 
     @Test func rollbackOnlyRetiresTheMatchingBaseline() async throws {
@@ -92,6 +106,7 @@ struct EvTimelineModelTests {
             Issue.record("Unexpected retry")
         })?.value
         #expect(!model.isLoaded(request(2)))
+        #expect(!model.isPending(request(2)))
         #expect(scenario.focus == nil)
         #expect(trips.trips == active.joined)
     }

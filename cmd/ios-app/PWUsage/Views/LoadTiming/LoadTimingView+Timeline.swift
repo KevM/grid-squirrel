@@ -2,8 +2,16 @@ import PWUsageCore
 import SwiftUI
 
 extension LoadTimingView {
+    // A saved plan can answer the headline before the live forecast allows a timeline request.
+    func waitingForTimelineForecast(_ pass: SmartShiftPass) -> Bool {
+        guard case .waiting(.some) = coordinator.evForecastState else { return false }
+        return pass.priced.plan != nil && isSelected && coordinator.canRequestAccountData
+            && coordinator.evCalendarAPI is any EvTimelineAPI && !coordinator.evForecastRefreshFailed
+    }
+
     func timelineRequest(_ pass: SmartShiftPass) -> EvTimelineModel.Request? {
         guard isSelected, coordinator.canRequestAccountData, coordinator.selectedSiteID == site.id,
+              coordinator.evCalendarAPI is any EvTimelineAPI,
               !coordinator.awaitingLocationForecast, let plan = pass.priced.plan,
               let forecast = coordinator.loadedEvForecast, forecast.siteId == site.id,
               forecast.hasCalendars, forecast.hasStaleTripEstimates != true,

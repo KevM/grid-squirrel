@@ -17,9 +17,10 @@ extension LoadTimingView {
         let summary = tripSummary(for: pass.job, now: pass.now, hasPlan: pass.priced.plan != nil)
         let request = timelineRequest(pass)
         let ready = timeline.current(request, now: pass.now)
-        let hasMap = ready == nil && (summary.map(tripsHaveMap) ?? false)
+        let pending = timeline.isPending(request) || waitingForTimelineForecast(pass)
+        let hasMap = ready == nil && !pending && (summary.map(tripsHaveMap) ?? false)
         return SmartShiftPage(supportingScrolls: !hasMap, onScrollOffsetChange: scrollOffsetChanged) {
-            primary(pass, answer: timelineAnswer(answer, ready: ready), showingTimeline: ready != nil)
+            primary(pass, answer: timelineAnswer(answer, ready: ready), showingTimeline: ready != nil || pending)
         } wideLeading: {
             // In two columns the list and the other cards sit on the left and the map alone fills the right.
             if let summary, hasMap {
@@ -37,6 +38,8 @@ extension LoadTimingView {
                 refresh: { await coordinator.refreshAfterTripEdit() })
                 carPrompt(pass.job)
                 SolarLocationInvitationCard(coordinator: coordinator)
+            } else if pending {
+                ProgressView("Loading battery outlook…").frame(maxWidth: .infinity)
             } else {
                 supporting(pass, summary: summary, hasMap: hasMap)
             }
