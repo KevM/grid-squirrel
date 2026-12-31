@@ -54,7 +54,6 @@ struct TimelineDayHeading: View {
     let today: Bool
     let folded: Bool
     let floor: Double
-    let updating: Bool
     @Environment(\.timeZone) private var zone
 
     var body: some View {
@@ -65,7 +64,6 @@ struct TimelineDayHeading: View {
                 Spacer()
                 Text(day.end.map { "Ends at \(Int($0.rounded()))%" } ?? "End unknown")
                     .font(.caption).foregroundStyle(.secondary)
-                    .hiddenWhileUpdating(updating)
                 if !section.compact {
                     Image(systemName: folded ? "chevron.right" : "chevron.down").font(.caption)
                 }
@@ -74,13 +72,13 @@ struct TimelineDayHeading: View {
             if section.compact, !section.rows.isEmpty {
                 Text("Other driving").font(.caption).foregroundStyle(.secondary)
             }
-            if folded, !section.compact, !updating {
+            if folded, !section.compact {
                 Text(summary(day)).font(.caption).foregroundStyle(.secondary)
                 if let low = day.low, low <= floor + 5 {
                     Text("Low of \(Int(low.rounded()))%").font(.caption.bold()).gaugeMark(day.id + "-low", low)
                 }
             }
-            if day.needsStop, !updating {
+            if day.needsStop {
                 Label("Plan a charging stop before you leave.", systemImage: "exclamationmark.triangle")
                     .font(.callout)
             }

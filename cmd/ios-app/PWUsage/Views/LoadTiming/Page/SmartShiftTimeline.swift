@@ -31,7 +31,7 @@ struct SmartShiftTimeline: View {
         VStack(alignment: .leading, spacing: 12) {
             heading(expandable: Set(sections.filter { !$0.compact }.map(\.id)))
             if let message = simulation.message { Text(message).font(.callout) }
-            if !ready.updatingTrips, wire.needsChargingStop, !days.contains(where: \.needsStop) {
+            if wire.needsChargingStop, !days.contains(where: \.needsStop) {
                 Label("A later drive needs a charging stop.", systemImage: "exclamationmark.triangle")
                     .font(.callout)
             }
@@ -86,7 +86,6 @@ struct SmartShiftTimeline: View {
         .timelineMap(editor: editor, stops: stops?.stops ?? [])
         .backgroundPreferenceValue(GaugeMarks.self) { marks in
             SmartShiftGauge(marks: marks, floor: wire.floorPct, selected: state.selected)
-                .opacity(ready.updatingTrips ? 0.25 : 1)
                 .frame(width: gaugeWidth).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -94,9 +93,6 @@ struct SmartShiftTimeline: View {
     private func heading(expandable: Set<String>) -> some View {
         HStack {
             Text("Battery outlook").font(.headline)
-            if ready.updatingTrips {
-                ProgressView().controlSize(.small).accessibilityLabel("Updating battery outlook")
-            }
             Spacer()
             Button { openWeek(nil) } label: {
                 Image(systemName: "map").frame(minWidth: 44, minHeight: 44)
@@ -136,7 +132,7 @@ struct SmartShiftTimeline: View {
         let day = section.day
         let folded = state.folded.contains(day.id)
         let label = TimelineDayHeading(section: section, today: day.id == days.first?.id, folded: folded,
-                                       floor: wire.floorPct, updating: ready.updatingTrips)
+                                       floor: wire.floorPct)
         if section.compact {
             label.gaugeMark(day.id, day.end)
         } else {
@@ -161,7 +157,7 @@ struct SmartShiftTimeline: View {
                     } else {
                         event(point).id(point.key)
                             .disabled(ready.updatingTrips)
-                            .hiddenWhileUpdating(ready.updatingTrips)
+                            .allowsHitTesting(!ready.updatingTrips)
                     }
                 case .skipped(let point):
                     if let key = point.sessionKey {
@@ -192,7 +188,6 @@ struct SmartShiftTimeline: View {
         TimelineOutingCard(points: points, editor: editor, minimum: wire.floorPct, simulation: simulation,
                            selected: state.selected, stops: stops?.stops ?? [],
                            toggle: toggleEvent, openMap: { openWeek($0) })
-            .environment(\.updatingTripEstimates, ready.updatingTrips)
     }
 
     private func undo(_ key: String) {

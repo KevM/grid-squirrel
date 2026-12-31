@@ -50,8 +50,8 @@ and [monitor and rollback procedure](observability.md#smart-shift-event-timeline
 | Disposable PostgreSQL membership and isolation suite | 122 passed |
 | iOS lint and optimized simulator build | Passed |
 | PWUsageCore | 1,009 passed |
-| Full iPhone simulator suite | 2,012 passed |
-| iPad simulator release, page, itinerary, demo, map reuse, title menu, charge appearance, trip editing, timeline model, quiet day and routing suites | 98 passed |
+| Full iPhone simulator suite | 2,014 passed |
+| iPad simulator release, page, itinerary, demo, map reuse, title menu, charge appearance, trip editing, timeline model, quiet day and routing suites | 100 passed |
 
 The targeted suites overlap the broader suites. Do not sum these counts.
 The sandbox returned 404 with reason `disabled` and exposed the daily fallback on

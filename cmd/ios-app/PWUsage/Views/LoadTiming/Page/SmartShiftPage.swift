@@ -144,6 +144,9 @@ extension View {
 /// Keep the hero and both columns in one scroll view. The outlook stays mounted when the window resizes.
 struct SmartShiftTimelinePage<Hero: View, Battery: View, Outlook: View, Footer: View>: View {
     var onScrollOffsetChange: (Double) -> Void = { _ in }
+    var updatingTrips = false
+    @State private var anchor = TimelineTripAnchor()
+    @State private var position = ScrollPosition()
     @ViewBuilder let hero: Hero
     @ViewBuilder let battery: Battery
     @ViewBuilder let outlook: Outlook
@@ -184,7 +187,23 @@ struct SmartShiftTimelinePage<Hero: View, Battery: View, Outlook: View, Footer: 
                 .frame(maxWidth: .infinity)
                 .coordinateSpace(name: SmartShiftPageLayout.scrollSpace)
             }
-            .trackSmartShiftScroll(onScrollOffsetChange)
+            .scrollPosition($position)
+            .trackSmartShiftScroll { offset in
+                anchor.offset = offset
+                onScrollOffsetChange(offset)
+            }
+            .onScrollPhaseChange { _, phase in
+                if phase == .tracking || phase == .interacting { anchor.cancel() }
+            }
+            .environment(\.pinTimelineTrip, anchor.pin)
+            .backgroundPreferenceValue(TimelineTripTops.self) { tops in
+                let layout = TimelineTripAnchor.Layout(tops: tops, updating: updatingTrips)
+                Color.clear.onChange(of: layout, initial: true) {
+                    if let target = anchor.update(tops, updating: updatingTrips) {
+                        position.scrollTo(y: target)
+                    }
+                }
+            }
             .environment(\.smartShiftTwoColumns, wide)
         }
     }

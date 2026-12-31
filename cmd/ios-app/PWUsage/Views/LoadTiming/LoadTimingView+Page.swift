@@ -39,7 +39,20 @@ extension LoadTimingView {
         }
         // A new job starts at the top, with a headline to track.
         .id(pass.job.id)
-        .overlay(alignment: .bottom) { if let ready { TripUndoBanner(model: ready.editor) } }
+        .overlay(alignment: .bottom) {
+            if let ready {
+                if ready.updatingTrips {
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text("Updating battery outlook…").font(.subheadline)
+                    }
+                    .padding().background(.regularMaterial, in: Capsule()).padding(.bottom, 8)
+                    .allowsHitTesting(false)
+                } else {
+                    TripUndoBanner(model: ready.editor)
+                }
+            }
+        }
         // A trip that leaves the list can't stay picked. (Another job's pick and a pick whose trip is gone are
         // also dealt with in the body, which stays while the loading page replaces this one.)
         .onChange(of: summary?.next.map(\.stableKey) ?? []) { _, keys in tripMap.selection.reconcile(with: keys) }
@@ -55,7 +68,7 @@ extension LoadTimingView {
 
     private func timelinePage(_ pass: SmartShiftPass, answer: SmartShiftAnswer, reader: ScrollViewProxy,
                               ready: EvTimelineModel.Ready) -> some View {
-        SmartShiftTimelinePage(onScrollOffsetChange: scrollOffsetChanged) {
+        SmartShiftTimelinePage(onScrollOffsetChange: scrollOffsetChanged, updatingTrips: ready.updatingTrips) {
             hero(pass, answer: answer, ready: ready)
         } battery: {
             batteryCard(pass, hideChart: true)
@@ -98,6 +111,7 @@ extension LoadTimingView {
         SmartShiftAnswerCard(answer: answer, restore: {
             if let ready { simulation.restoreRecommendation(ready) }
         }, error: simulation.saveError)
+            .disabled(ready?.updatingTrips == true)
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .named(SmartShiftPageLayout.scrollSpace))
             } action: {
