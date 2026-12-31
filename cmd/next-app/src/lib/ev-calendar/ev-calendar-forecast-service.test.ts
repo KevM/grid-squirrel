@@ -559,6 +559,8 @@ it('reads a baseline without seeding, syncing or pruning and reproduces the hous
         const seed = vi.spyOn(SmartShiftJobsRepo.prototype, 'listOrSeed').mockRejectedValue(new Error('unexpected seed'));
         vi.spyOn(EvCalendarRepo.prototype, 'listSubscriptions').mockImplementation(deps.calendarRepo!.listSubscriptions);
         vi.spyOn(EvCalendarRepo.prototype, 'listTripForecasts').mockImplementation(deps.calendarRepo!.listTripForecasts);
+        vi.spyOn(EvCalendarRepo.prototype, 'getSiteContext').mockResolvedValue({ timeZone: 'UTC', home: null, memberEmails: [] });
+        const pending = vi.spyOn(EvCalendarRepo.prototype, 'hasPendingDriving').mockResolvedValue(false);
         vi.spyOn(EvCalendarRepo.prototype, 'vehicleUnavailability').mockResolvedValue(new Map());
         vi.spyOn(EvCalendarRepo.prototype, 'pruneFinishedTrips').mockImplementation(pruneFinishedTrips);
         vi.spyOn(VehicleSocRepo.prototype, 'latestBySite').mockImplementation(deps.socRepo!.latestBySite);
@@ -569,6 +571,12 @@ it('reads a baseline without seeding, syncing or pruning and reproduces the hous
         const baseline = await loadTimelineInputs('site-1', 'member', 'car-1', now);
         if (typeof baseline === 'string') throw new Error(baseline);
         const before = structuredClone(baseline.inputs);
+        const { buildTimeline } = await import('./timeline-service');
+        const result = buildTimeline(baseline, 'site-1', 'member', 'car-1');
+        expect(result?.points.length).toBeGreaterThan(0);
+        expect(result?.sessions.map(s => s.charge)).toEqual(
+            [legacy!.vehicles[0].charge1, legacy!.vehicles[0].charge2, ...legacy!.vehicles[0].additionalCharges ?? []].filter(Boolean),
+        );
         expect(planHousehold(baseline.inputs)).toEqual(legacy?.vehicles);
         expect(planHousehold(baseline.inputs)).toEqual(legacy?.vehicles);
         expect(baseline.inputs).toEqual(before);
@@ -577,6 +585,8 @@ it('reads a baseline without seeding, syncing or pruning and reproduces the hous
         expect(syncCalendars).not.toHaveBeenCalled();
         expect(pruneFinishedTrips).not.toHaveBeenCalled();
         expect(await loadTimelineInputs('site-1', 'member', 'foreign', now)).toBe('missing');
+        pending.mockResolvedValue(true);
+        expect(await loadTimelineInputs('site-1', 'member', 'car-1', now)).toBe('unavailable');
     } finally {
         vi.restoreAllMocks();
     }

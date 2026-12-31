@@ -1,0 +1,106 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { VehicleInputs } from './timeline-inputs';
+import { buildTimeline } from './timeline-service';
+
+vi.mock('../db', () => ({ pool: {} }));
+
+function inputs(): VehicleInputs {
+    return {
+        car: {
+            id: 'car', name: 'EV', kind: 'car', energyKwh: 30, durationHours: 4, sortOrder: 0,
+            isSelected: true, isLastEv: true,
+            carSettings: {
+                capacityKwh: 80, initialStateOfCharge: 68, targetStateOfCharge: 80,
+                chargingLevel: 'level2', efficiencyMiPerKwh: 3, chargingEfficiency: .8,
+                comfortFloorPct: 20, dailyBaselineMiles: 0,
+            },
+        },
+        now: new Date('2026-12-08T10:00:00Z'), timeZone: 'UTC', billingCycleEndSec: 1800000000,
+        estimatedSoc: { socPct: 68, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-08T09:00:00Z' },
+        timing: null, intervals: null, context: null, visibleSubscriptionIds: new Set(['mine']),
+        trips: [{
+            id: 12, subscriptionId: 'mine', vehicleJobId: 'car', eventUidHash: 'secret-hash',
+            date: '2026-12-08', startAt: '2026-12-08T11:00:00Z', endAt: '2026-12-08T12:00:00Z',
+            departAt: '2026-12-08T10:30:00Z', returnAt: '2026-12-08T12:30:00Z',
+            displayTitle: 'Secret appointment', distanceMiles: 60, estimatedWallKwh: 20,
+            excluded: false, skipReason: null, chainedFromPrevious: false,
+        }],
+    };
+}
+
+function project(input: VehicleInputs, viewer = 'me') {
+    return buildTimeline({ inputs: [input], currencyCode: 'USD', basis: 'v1' }, 'home', viewer, 'car');
+}
+
+describe('timeline baseline', () => {
+    it('uses battery rather than wall energy, and changes revision only when the inputs change', () => {
+        const input = inputs();
+        const result = project(input);
+        expect(result?.points[0]).toMatchObject({ tripId: 12, beforePct: 68, afterPct: 48 });
+        expect(result?.points[0].startAt).toBe('2026-12-08T10:30:00.000Z');
+        expect(result?.revision).toBeTruthy();
+        expect(project(input)).toEqual(result);
+        expect(project(input, 'other')?.revision).not.toBe(result?.revision);
+        expect(project({ ...input, now: new Date(+input.now + 300) })?.revision).toBe(result?.revision);
+        expect(project({ ...input, trips: [] })?.revision).not.toBe(result?.revision);
+        expect(result?.validUntil).toBe('2026-12-08T10:05:00.000Z');
+    });
+
+    it('reserves shared demand at departure without disclosing appointment metadata', () => {
+        const result = project({ ...inputs(), visibleSubscriptionIds: new Set() });
+        expect(result?.points[0]).toMatchObject({ kind: 'other', startAt: '2026-12-08T10:30:00.000Z', afterPct: 48 });
+        expect(JSON.stringify(result)).not.toMatch(/Secret|secret-hash|tripId|subscriptionId|distance|11:00:00|12:30:00/);
+    });
+
+    it('charges only the remaining return leg after a manual correction and hides shared ongoing times', () => {
+        const input = inputs();
+        input.now = new Date('2026-12-08T11:15:00Z');
+        input.estimatedSoc.recordedAt = input.now.toISOString();
+        input.trips = [{ ...input.trips[0], returnWallKwh: 6 }];
+        expect(project(input)?.points[0].afterPct).toBe(62);
+        const shared = project({ ...input, visibleSubscriptionIds: new Set() });
+        expect(shared?.points[0]).toMatchObject({ startAt: input.now.toISOString(), afterPct: 62 });
+    });
+
+    it('distinguishes intermediate stops from the home return and ignores excluded trips', () => {
+        const input = inputs();
+        const trip = input.trips[0];
+        input.trips = [{ ...trip, returnAt: trip.endAt, returnWallKwh: 0 }, {
+            ...trip, id: 13, chainedFromPrevious: true, startAt: '2026-12-08T12:15:00Z',
+            endAt: '2026-12-08T14:00:00Z', returnAt: '2026-12-08T15:00:00Z',
+        }, { ...trip, id: 14, excluded: true }];
+        expect(project(input)?.points.map(p => [p.endpoint, p.afterPct])).toEqual([['stop', 48], ['home', 28]]);
+    });
+});
+
+it('ignores moving query edges but invalidates a change to rates or export credits', () => {
+    const input = inputs();
+    const start = +input.now / 1000;
+    input.timing = {
+        hasTariff: true, hasCycleData: true, activeIsCheapest: true,
+        periods: [{ name: 'Night', basis: 'buy', cycleNetExportKwh: 0, isActive: true, buyRate: .12, sellRate: .05 }],
+        pricingPeriods: [], nextCheaper: null, nextCheaperPhrase: null, nextStartPhraseByKey: {},
+        tariffTimeline: [{ start, end: start + 11 * 86400, name: 'Night', tariffName: 'Home',
+            periodKey: 'Night', buyRate: .12, sellRate: .05 }],
+    };
+    const revision = project(input)?.revision;
+    expect(revision).toBeTruthy();
+    input.now = new Date(+input.now + 1000);
+    const segment = input.timing.tariffTimeline[0];
+    segment.start++;
+    segment.end++;
+    expect(project(input)?.revision).toBe(revision);
+    input.timing.periods[0].cycleNetExportKwh++;
+    expect(project(input)?.revision).not.toBe(revision);
+    input.timing.periods[0].cycleNetExportKwh--;
+    segment.buyRate = .14;
+    expect(project(input)?.revision).not.toBe(revision);
+});
+
+it('does not label an unknown return as home or invent prices when charging is required', () => {
+    const input = inputs();
+    input.trips[0].returnAt = null;
+    expect(project(input)?.points[0].endpoint).toBe('unknown');
+    input.trips[0].estimatedWallKwh = 60;
+    expect(project(input)).toBeNull();
+});

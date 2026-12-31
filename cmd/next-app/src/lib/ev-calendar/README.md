@@ -185,6 +185,33 @@ per call). A 401 refreshes the access token once; 429 surfaces as `maps_rate_lim
 estimated charge reads `latest()`; v2 telemetry webhooks write `confidence: 'measured'` rows to the
 same table.
 
+## Timeline baseline
+
+With `EV_TIMELINE_ENABLED=1`, a signed-in site member can POST
+`{"vehicleJobId":"car-a","edits":[]}` as JSON to
+`/api/site/[id]/ev-calendar/timeline`. Nonempty edits are unsupported.
+The response is private and uncached. Disabled or unknown vehicles return 404.
+Unreconciled driving, unavailable inputs or a projection that fails the energy
+check return 503. Keep using the daily forecast in either case.
+
+- `timeline-inputs.ts` loads saved inputs without seeding jobs, pruning trips,
+  syncing calendars or requesting solar updates. Both forecast paths plan all
+  cars in order with one fresh household export cushion per pass.
+- `timeline-projection.ts` reconciles the selected car’s unrounded battery energy
+  against the planner. It credits overnight charging as time elapses and counts
+  usual driving once. Shared driving contributes anonymous demand. Only the
+  viewer’s trips carry trip IDs. Unknown levels after depletion or a required
+  charging stop are null.
+- `timeline-service.ts` returns v1 points, keyed sessions, local day totals and
+  stop warnings. `coverageEnd` is the last local date in the response. Check
+  level availability separately. Treat keys as local to the revision and refresh
+  by `validUntil` (at most five minutes after `asOf`). The endpoint logs outcomes,
+  counts and timings without logging trip payloads or raw errors.
+
+The [shared fixture](../../../../ios-app/Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/ev-timeline.json)
+pins the wire format for both apps. The headless forecast and saved snapshots
+continue to use their existing contracts.
+
 ## Tests
 
 Unit and fixture tests sit beside each module (`npm test -- --run src/lib/ev-calendar`). The storage

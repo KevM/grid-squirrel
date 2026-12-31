@@ -444,3 +444,58 @@ describe('ev-calendar site API routes', () => {
         expect(syncSiteCalendarsMock).toHaveBeenCalledWith('s1', expect.objectContaining({ repo: expect.anything() }), { force: true });
     });
 });
+
+const timeline = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/ev-calendar/timeline-service', () => ({ getTimeline: timeline }));
+import { POST as postTimeline } from './timeline/route';
+
+describe('read-only timeline', () => {
+    const request = (data: unknown = { vehicleJobId: 'car', edits: [] }) => postTimeline(new NextRequest(
+        'https://example.test/api/site/s1/ev-calendar/timeline',
+        { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) },
+    ), { params: Promise.resolve({ id: 's1' }) });
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        getCurrentUserMock.mockResolvedValue({ id: 'u1' });
+        isCrossOriginMock.mockReturnValue(false);
+        verifySiteAccessMock.mockResolvedValue(true);
+        vi.stubEnv('EV_TIMELINE_ENABLED', '1');
+        return () => vi.unstubAllEnvs();
+    });
+
+    it('scopes the v1 response to the member, without write-through or cache access', async () => {
+        const { readFile } = await import('node:fs/promises');
+        const wire = JSON.parse(await readFile('../ios-app/Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/ev-timeline.json', 'utf8'));
+        timeline.mockResolvedValueOnce(wire);
+        const response = await request();
+        expect(response.status).toBe(200);
+        expect(response.headers.get('cache-control')).toContain('private, no-store');
+        expect(await response.json()).toEqual(wire);
+        expect(timeline).toHaveBeenCalledWith('s1', 'u1', 'car');
+        expect(getForecastMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects writes, unknown fields, missing access and cross-origin requests before loading', async () => {
+        expect((await request({ vehicleJobId: 'car', edits: ['skip'] })).status).toBe(400);
+        expect((await request({ vehicleJobId: 'car', edits: [], memberId: 'other' })).status).toBe(400);
+        expect((await request(null)).status).toBe(400);
+        verifySiteAccessMock.mockResolvedValue(false);
+        expect((await request()).status).toBe(401);
+        isCrossOriginMock.mockReturnValue(true);
+        expect((await request()).status).toBe(403);
+        expect(timeline).not.toHaveBeenCalled();
+    });
+
+    it('fails closed on unknown cars, unavailable inputs, internal errors and a disabled route', async () => {
+        timeline.mockResolvedValueOnce('missing').mockResolvedValueOnce('unavailable').mockRejectedValueOnce(new Error('private'));
+        expect((await request()).status).toBe(404);
+        expect((await request()).status).toBe(503);
+        const failed = await request();
+        expect(failed.status).toBe(500);
+        expect(await failed.text()).not.toContain('private');
+        vi.stubEnv('EV_TIMELINE_ENABLED', '0');
+        expect((await request()).status).toBe(404);
+        expect(timeline).toHaveBeenCalledTimes(3);
+    });
+});

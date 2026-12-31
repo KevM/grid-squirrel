@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readCurrentBilling } from '../current-billing-service';
 import { loadHouseholdPatternForSite, toPlanningContextDTO } from '../household-pattern-service';
 import { SiteRepo } from '../site-repo';
@@ -80,12 +81,13 @@ export async function loadTimelineInputs(siteId: string, memberId: string, vehic
     const calendar = new EvCalendarRepo();
     const viewer = new EvCalendarRepo(undefined, undefined, memberId);
     const soc = new VehicleSocRepo();
-    const [site, jobs, feeds] = await Promise.all([
+    const [site, jobs, feeds, pending, location] = await Promise.all([
         new SiteRepo().getSite(siteId), new SmartShiftJobsRepo().list(siteId), calendar.listSubscriptions(siteId),
+        calendar.hasPendingDriving(siteId, now), calendar.getSiteContext(siteId, { includeMemberEmails: false }),
     ]);
     const cars = jobs.filter(job => job.kind === 'car' && job.carSettings);
     if (!site || !cars.some(car => car.id === vehicleJobId)) return 'missing';
-    if (!feeds.length) return 'unavailable';
+    if (pending || !feeds.length) return 'unavailable';
     const [visible, trips, unavailable, snapshots, anchors, bill, pattern, solar] = await Promise.all([
         viewer.listSubscriptions(siteId),
         calendar.listTripForecasts(siteId, undefined, now),
@@ -105,5 +107,11 @@ export async function loadTimelineInputs(siteId: string, memberId: string, vehic
         confirmedAnchor: anchors.get(car.id) ?? null,
         unavailableUntil: unavailable.get(car.id),
     }));
-    return { inputs, currencyCode };
+    const basis = createHash('sha256').update(JSON.stringify({
+        home: location?.home,
+        feeds: feeds.map(f => [f.id, f.updatedAt]),
+        snapshots: [...snapshots].sort(([a], [b]) => a.localeCompare(b)),
+        observed: bill.energyDataThrough,
+    })).digest('hex');
+    return { inputs, currencyCode, basis };
 }
