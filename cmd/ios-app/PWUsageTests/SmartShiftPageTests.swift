@@ -15,10 +15,13 @@ struct SmartShiftPageTests {
         #expect(anchor.update(["trip": 690], updating: true) == 490)
         anchor.offset = 490
         #expect(anchor.update(["trip": 590], updating: false) == 390)
-        #expect(anchor.update(["trip": 700], updating: false) == nil)
         anchor.offset = 390
+        #expect(anchor.update(["trip": 700], updating: false) == 500)
+        anchor.offset = 500
+        let later = ContinuousClock.now.advanced(by: .seconds(1))
+        #expect(anchor.update(["trip": 800], updating: false, now: later) == nil)
         anchor.pin("trip")
-        #expect(anchor.update(["trip": 710], updating: true) == 400)
+        #expect(anchor.update(["trip": 810], updating: true) == 510)
         anchor.cancel()
         #expect(anchor.update(["trip": 810], updating: false) == nil)
     }
@@ -40,6 +43,9 @@ struct SmartShiftPageTests {
         model.inserted = 20
         model.updating = false
         try await eventually { abs(model.offset - 20) < 1 }
+        // The final hero can lay out after the forecast has already reported completion.
+        model.inserted = 75
+        try await eventually(timeout: .seconds(2)) { abs(model.offset - 75) < 1 }
     }
     // MARK: - Width
 
