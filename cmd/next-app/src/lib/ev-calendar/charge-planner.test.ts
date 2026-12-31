@@ -1,5 +1,6 @@
+import { projectTimeline, type TimelineTrace } from './timeline-projection';
 import { Temporal } from '@js-temporal/polyfill';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SiteLoadProfile } from '../smart-shift-jobs';
 import type { SmartShiftLoadTimingDTO, SmartShiftTariffSegmentDTO } from '../smart-shift-wasm';
 import { needsSeparateStopWarning } from './forecast-presentation';
@@ -351,7 +352,9 @@ describe('planVehicleCharges', () => {
             recordedAt: now.toISOString(),
         };
         // 60 kWh car, 20% floor (12 kWh), 240 mi @ 3 mi/kWh = 80 kWh battery (88.9 wall kWh @ 90%).
+        const trace: TimelineTrace = { consumption: [], gains: new Map(), expectedKwh: 0 };
         const plan = planVehicleCharges({
+            trace, visibleSubscriptionIds: new Set(['sub-1']),
             car: makeCar({
                 capacityKwh: 60,
                 initialStateOfCharge: 40,
@@ -370,6 +373,9 @@ describe('planVehicleCharges', () => {
             billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
             timeZone: TZ,
         });
+        const projection = projectTimeline(plan, trace, now, TZ);
+        expect(projection?.points.map(p => p.afterPct)).toEqual([100, null]);
+        expect(projection?.firstShortfallAt).toBe(new Date(makeTrip(1, '2026-12-07', 8, 88.9).startAt).toISOString());
 
         expect(plan.status).toBe('planned');
         expect(plan.needsChargingStop).toBe(true);
@@ -665,13 +671,18 @@ describe('planVehicleCharges', () => {
 
     it('rolls through four separate driving days without spending any energy twice', () => {
         const now = new Date('2026-12-06T16:00:00Z');
+        const trace: TimelineTrace = { consumption: [], gains: new Map(), expectedKwh: 0 };
         const plan = planVehicleCharges({
+            trace, visibleSubscriptionIds: new Set(['sub-1']),
             car: makeCar({ capacityKwh: 60 }),
             estimatedSoc: { socPct: 20, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
             trips: ['07', '08', '09', '10'].map((day, i) => makeTrip(i + 1, `2026-12-${day}`, 9, 40)),
             timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
             billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400, timeZone: TZ,
         });
+        const projection = projectTimeline(plan, trace, now, TZ);
+        expect(projection?.sessions).toHaveLength(4);
+        expect(projection?.points.map(p => p.afterPct)).toEqual([80, 20, 80, 20, 80, 20, 80, 20]);
         const sessions = [plan.charge1!, plan.charge2!, ...plan.additionalCharges ?? []];
         expect(sessions).toHaveLength(4);
         for (const [i, session] of sessions.entries()) {
@@ -2154,6 +2165,99 @@ describe('planVehicleCharges — urgent charge split sizing', () => {
         expect(plan.charge2!.toSocPct).toBe(80);
     });
 
+    it('keeps reminders across telemetry and rate transitions but retires them after a tariff edit', () => {
+        const now = new Date('2026-12-11T15:20:00Z');
+        const trip = makeChicagoTrip(1, '2026-12-12', 16, 30, 11);
+        const timing = makeChicagoTouTiming(now.toISOString());
+        const versions = new Map([['2026-12-11', 7], ['2026-12-12', 7]]);
+        const revision = (clock = now, chargingLevel: 'level1' | 'level2' = 'level2') => planVehicleCharges({
+            car: makeCar({ capacityKwh: 77, targetStateOfCharge: 80, comfortFloorPct: 30, chargingLevel }),
+            estimatedSoc: { socPct: 38, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [trip], timing, tariffVersions: versions, context: null, intervals: null,
+            now: clock, billingCycleEndSec: +now / 1000 + 30 * 86_400, timeZone: CHICAGO_TZ,
+        }).availabilityRevision;
+        vi.stubEnv('EV_TIMELINE_ENABLED', '1');
+        try {
+            const saved = revision();
+            expect(saved).toBeTruthy();
+            Object.assign(timing.pricingPeriods[0], { cycleNetExportKwh: 3, basis: 'sell', isActive: false,
+                marginalCost: .03, nextStartPhrase: 'tomorrow' });
+            expect(revision(new Date(+now + 300000))).toBe(saved);
+            const evening = new Date('2026-12-12T02:05:00Z');
+            timing.tariffTimeline = timing.tariffTimeline.filter(t => t.end > +evening / 1000);
+            timing.tariffTimeline[0].start = +evening / 1000;
+            versions.set('2026-12-13', 7);
+            expect(revision(evening)).toBe(saved);
+            // An edit to rates, hours or coverage inserts a new immutable tariff.
+            versions.set('2026-12-12', 8);
+            expect(revision(evening)).not.toBe(saved);
+            versions.set('2026-12-12', 7);
+            expect(revision(evening, 'level1')).not.toBe(saved);
+            trip.returnAt = trip.endAt;
+            expect(revision(evening)).not.toBe(saved);
+            trip.returnAt = null;
+            vi.stubEnv('EV_TIMELINE_ENABLED', '0');
+            expect(revision(evening)).not.toBe(saved);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+
+    it('invalidates moved reminders for a new absence even when the deadline stays fixed', () => {
+        const now = new Date('2026-12-11T15:20:00Z');
+        const departure = makeChicagoTrip(1, '2026-12-12', 16, 30, 11);
+        const appointment = makeChicagoTrip(2, '2026-12-11', 15, 0, 0, 120);
+        const forecast = (trips: TripForecast[], clock = now) => planVehicleCharges({
+            car: makeCar({ capacityKwh: 77, initialStateOfCharge: 38, targetStateOfCharge: 80, comfortFloorPct: 30 }),
+            estimatedSoc: { socPct: 38, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips, timing: makeChicagoTouTiming(now.toISOString()), context: null, intervals: null,
+            now: clock, billingCycleEndSec: +now / 1000 + 30 * 86_400, timeZone: CHICAGO_TZ,
+        });
+        const before = forecast([departure]);
+        expect(before.charge1).toBeTruthy();
+        expect(forecast([departure], new Date(+now + 2000)).availabilityRevision).toBe(before.availabilityRevision);
+        const after = forecast([appointment, departure]);
+        expect(after.charge1?.deadlineAt).toBe(before.charge1?.deadlineAt);
+        expect(after.availabilityRevision).not.toBe(before.availabilityRevision);
+    });
+
+    it('compares the same energy across solar forecasts and available peak credits', () => {
+        const now = new Date('2026-12-11T15:20:00Z'); // 9:20 AM Chicago
+        const start = now.getTime() / 1000;
+        function charge(bankKwh: number, powerKw: number, clock = now) {
+            const plan = planVehicleCharges({
+                car: makeCar({ capacityKwh: 77, initialStateOfCharge: 38, targetStateOfCharge: 80,
+                    comfortFloorPct: 30, chargingLevel: 'level2', chargingEfficiency: 0.9 }),
+                estimatedSoc: { socPct: 38, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+                trips: [makeChicagoTrip(1, '2026-12-12', 16, 30, 11)],
+                timing: makeChicagoTouTiming(now.toISOString(), 12, bankKwh),
+                context: {
+                    timeZone: CHICAGO_TZ, asOf: start,
+                    slots: Array.from({ length: 48 }, (_, i) => ({
+                        localMinute: i * 30, gridNetExportKw: 0, homeKw: 1, batteryNetChargeKw: 0,
+                    })),
+                },
+                intervals: [{ periodStart: start, periodEnd: start + 6 * 3600, powerKw }],
+                now: clock, billingCycleEndSec: start + 30 * 86_400, timeZone: CHICAGO_TZ,
+            });
+            expect(plan.charge2).toBeNull();
+            expect(plan.charge1).toMatchObject({ wallKwh: 35.9, toSocPct: 80 });
+            return plan.charge1;
+        }
+
+        const later = new Date(+now + 2000);
+        const first = charge(50, 0)!;
+        expect(charge(50, 0, later)).toEqual({
+            ...first, startAt: later.toISOString(), endAt: new Date(Date.parse(first.endAt) + 2000).toISOString(),
+        });
+        for (const daytime of [charge(50, 0), charge(50, 8), charge(0, 8)]) {
+            expect(daytime).toMatchObject({ startAt: now.toISOString(), estimatedCost: 1.39, usesExportCushion: true });
+        }
+        expect(charge(0, 0)).toMatchObject({
+            startAt: '2026-12-12T02:00:00.000Z', estimatedCost: 3.69, usesExportCushion: false,
+        });
+    });
+
     it('keeps a single full daytime charge when banked On-Peak export makes daytime charging cheaper', () => {
         const now = new Date('2026-12-11T15:20:00Z'); // Fri 9:20 AM CST
         const soc: VehicleCurrentSoc = {
@@ -2626,5 +2730,29 @@ describe('solar energy credited to the EV export cushion', () => {
 
     it('uses history only in gaps and clips a partial billing window', () => {
         expect(charge([[-900, 900], [1800, 3600]], 2700, 2).exportCushionKwh).toBe(2.5);
+    });
+});
+
+describe('home charging after the last trip', () => {
+    it.each([
+        ['19:30', '20:00', '20:00'],
+        ['20:30', '20:00', '20:30'],
+        ['19:30', '20:15', '20:15'],
+    ])('returns at %s and starts at the first cheap opportunity (rate changes at %s)', (arrival, boundary, start) => {
+        const date = '2026-12-07';
+        const instant = (time: string) => new Date(date + 'T' + time + ':00-08:00');
+        const now = instant('17:00');
+        const timing = makeTiming(now.toISOString());
+        const change = instant(boundary).getTime() / 1000;
+        timing.tariffTimeline[1].end = change;
+        timing.tariffTimeline[2].start = change;
+        const plan = planVehicleCharges({
+            car: makeCar(), now, timing, timeZone: TZ, context: null, intervals: null,
+            estimatedSoc: { socPct: 40, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            billingCycleEndSec: now.getTime() / 1000 + 14 * 86400,
+            trips: [{ ...makeTrip(1, date, 18, 3), returnAt: instant(arrival).toISOString() },
+                makeTrip(2, '2026-12-08', 8, 24)],
+        });
+        expect(plan.charge1?.startAt).toBe(instant(start).toISOString());
     });
 });

@@ -8,13 +8,16 @@ extension LoadTimingView {
             .sheet(isPresented: $isProfileSheetPresented) {
                 LoadProfilesSheet(store: profileStore)
             }
-            .sheet(item: $carSheet, onDismiss: refreshCalendarForecast) { target in
+            .sheet(item: $carSheet, onDismiss: finishBatteryEdit) { target in
                 CarQuickEditSheet(store: profileStore, carID: target.id, shownCharge: target.shownCharge)
             }
             .sheet(isPresented: $isSolarForecastSheetPresented) {
                 SolarForecastSettingsSheet(coordinator: coordinator, site: site)
             }
             .sheet(isPresented: $isCalendarSettingsPresented) { calendarSettingsSheet }
+            .fullScreenCover(item: $weekMap, onDismiss: finishWeekMap) { route in
+                weekScreen(route)
+            }
             .fullScreenCover(item: $allTrips) { allTripsScreen($0) }
             // The full-screen trips go with the sign-in or home they opened for.
             .onChange(of: coordinator.selectedSiteID) { allTrips = nil }
@@ -33,6 +36,15 @@ extension LoadTimingView {
                         detailsSnapshot = nil
                     })
             }
+    }
+
+    private func finishBatteryEdit() {
+        let id = batteryEdit?.id
+        let siteID = site.id
+        Task {
+            await coordinator.refreshEvCalendarForecast(afterJobEditsIn: profileStore, siteID: siteID)
+            if batteryEdit?.id == id { batteryEdit?.refreshed = true }
+        }
     }
 
     private func openPendingSolarSettings() {
@@ -145,7 +157,8 @@ final class EvTripsPresentation: Identifiable {
     private let api: (any EvCalendarAPI)?
     private(set) var model: EvTripsModel
 
-    init(coordinator: DashboardCoordinator, siteID: String, jobID: String?, api: (any EvCalendarAPI)?) {
+    init(coordinator: DashboardCoordinator, siteID: String, jobID: String?,
+         api: (any EvCalendarAPI)?) {
         self.coordinator = coordinator
         self.siteID = siteID
         self.api = api

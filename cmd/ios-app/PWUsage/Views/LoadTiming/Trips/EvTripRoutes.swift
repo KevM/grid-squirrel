@@ -34,9 +34,7 @@ struct EvRouteLeg: Hashable {
     }
 }
 
-/// The routes Apple Maps suggests for the drives on the full-screen map. They are asked for only when a day or
-/// trip is picked, since Apple turns away an app that asks too often, and kept in memory until the screen
-/// closes: like the stops, they are Apple's map data and are never saved. A drive with no answer has no line.
+/// Apple Maps routes for the selected day or outing. Requests run serially and results stay in memory only.
 @MainActor @Observable
 final class EvTripRoutes {
     typealias Fetch = @MainActor (EvRouteLeg) async throws -> MKPolyline?
@@ -86,5 +84,15 @@ final class EvTripRoutes {
         request.destination = item(leg.toLatitude, leg.toLongitude)
         request.transportType = .automobile
         return try await MKDirections(request: request).calculate().routes.first?.polyline
+    }
+}
+
+extension MKPolyline {
+    var routeCorners: [EvLatLng] {
+        let bounds = boundingMapRect
+        guard !bounds.isNull else { return [] }
+        return [MKMapPoint(x: bounds.minX, y: bounds.minY), MKMapPoint(x: bounds.maxX, y: bounds.maxY)].map {
+            EvLatLng(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude)
+        }
     }
 }

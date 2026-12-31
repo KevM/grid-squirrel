@@ -1030,6 +1030,18 @@ export class EvCalendarRepo {
         return deletedRes.rowCount ?? 0;
     }
 
+    /** A read-only preview cannot fold completed trips into the saved charge anchor. */
+    async hasPendingDriving(siteId: string, now: Date): Promise<boolean> {
+        const result = await this.db.query(
+            `SELECT 1 FROM "SiteCalendarTripForecast"
+             WHERE site_id = $1 AND end_at <= $2 AND subscription_id IN (${activeFeeds()})
+             AND NOT excluded AND skip_reason IS NULL AND (estimated_wall_kwh IS NOT NULL OR distance_miles IS NOT NULL)
+             LIMIT 1`,
+            [siteId, now],
+        );
+        return result.rows.length > 0;
+    }
+
     /** Include returns not yet reconciled as well as those whose appointment has been removed. */
     async vehicleUnavailability(siteId: string, now: Date): Promise<Map<string, Date>> {
         const result = await this.db.query<{ job_id: string; available_at: Date }>(

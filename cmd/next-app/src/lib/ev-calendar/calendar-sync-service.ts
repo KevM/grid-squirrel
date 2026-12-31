@@ -13,7 +13,7 @@ import {
 import { fetchIcs, IcsFetchError, type IcsFetchErrorCode } from './ics-fetch';
 import { parseIcs } from './ics-parse';
 import { expandEvents, forecastWindow, type ExpansionStats } from './ics-recurrence';
-import { chainDailyTrips, tripKey, type LatLng, type PlannedTrip, type TripRouter } from './trip-chainer';
+import { chainDailyTrips, tripKey, type LatLng, type LocatedPlace, type PlannedTrip, type TripRouter } from './trip-chainer';
 
 // One site's calendar sync: fetch every subscription (conditional) → parse → expand the 10-day
 // window → filter and attribute to cars → chain each car's day across all calendars → replace each
@@ -81,13 +81,11 @@ export interface CalendarSyncDeps {
     now(): Temporal.Instant;
 }
 
-export interface TransientMapStop {
+export interface TransientMapStop extends LocatedPlace {
     eventUidHash: string;
     vehicleJobId: string;
     date: string;
     title: string;
-    latitude: number;
-    longitude: number;
 }
 
 export function clearTransientMapStops(siteId: string): void {
@@ -516,7 +514,7 @@ async function loadTransientMapStops(
     }
 
     const uniqueLocations = [...new Set(candidateTrips.map(item => item.trip.location))];
-    const coordsByLocation = new Map<string, LatLng | null>();
+    const coordsByLocation = new Map<string, LocatedPlace | null>();
     const MAP_GEOCODE_CONCURRENCY = 6;
     let locCursor = 0;
     await Promise.all(
@@ -542,6 +540,8 @@ async function loadTransientMapStops(
             title: trip.displayTitle,
             latitude: coords.latitude,
             longitude: coords.longitude,
+            ...(coords.applePlaceId ? { applePlaceId: coords.applePlaceId } : {}),
+            ...(coords.applePlaceName ? { applePlaceName: coords.applePlaceName } : {}),
         });
     }
     return { home: context.home, stops };

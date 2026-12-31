@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { Conflict, gaps, optionsFor, type Scenario } from './timeline-alternatives';
 import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
 import { Temporal } from '@js-temporal/polyfill';
 import { formatTouName } from '../format-utils';
@@ -8,6 +10,7 @@ import type {
     SmartShiftTariffSegmentDTO,
 } from '../smart-shift-wasm';
 import type { SolarForecastIntervalDTO } from '../solar-forecast-wasm';
+import type { TimelineTrace } from './timeline-projection';
 import type { TripForecast } from './ev-calendar-repo';
 import type { VehicleCurrentSoc } from './vehicle-soc-repo';
 
@@ -66,6 +69,7 @@ export type VehicleChargePlanStatus =
     | 'exceeds_capacity';
 
 export interface VehicleChargePlanDTO {
+    availabilityRevision?: string;
     vehicleJobId: string;
     vehicleName: string;
     capacityKwh: number;
@@ -261,6 +265,7 @@ function buildDailyDemands(params: {
     dailyBaselineMiles: number;
     /** Confirmed non-drift anchor (`source !== 'estimated_drift'`) so mid-trip corrections exclude the outbound leg. */
     confirmedAnchorMs?: number;
+    trace?: TimelineTrace;
 }): { coverage: Pick<DayDemand, 'date' | 'totalBatteryKwh'>[]; planningDemands: DayDemand[]; dailyTotals: DailyDrivingTotalDTO[] } {
     const nowZdt = params.now.toZonedDateTimeISO(params.timeZone);
     const today = nowZdt.toPlainDate();
@@ -332,6 +337,27 @@ function buildDailyDemands(params: {
         const dayTrips = [...(activeTripsByDate.get(date) ?? [])].sort(
             (a, b) => tripAwayStartSec(a) - tripAwayStartSec(b) || tripAwayEndSec(a) - tripAwayEndSec(b),
         );
+        // Trace once before block splitting. The planner still uses private
+        // return times internally, but the viewer can see only shared departures.
+        const trace = params.trace;
+        if (trace) {
+            const visible = dayTrips.filter(t => params.visibleSubscriptionIds?.has(t.subscriptionId));
+            let nextVisible = 0;
+            dayTrips.forEach(trip => {
+                const owned = params.visibleSubscriptionIds?.has(trip.subscriptionId);
+                const departure = Date.parse(trip.departAt ?? '');
+                const startsChain = owned && visible[++nextVisible]?.chainedFromPrevious;
+                const sharedAt = departure > nowMs && Date.parse(trip.endAt) > nowMs && trip.distanceMiles !== null
+                    ? departure : nowMs;
+                trace.consumption.push({
+                    tripId: owned ? trip.id : undefined,
+                    start: owned ? tripAwayStartSec(trip) * 1000 : sharedAt,
+                    end: owned ? tripAwayEndSec(trip) * 1000 : sharedAt,
+                    endpoint: owned && trip.returnAt ? (startsChain ? 'stop' : 'home') : 'unknown',
+                    batteryKwh: effectiveTripWallKwh(trip) * params.chargingEfficiency,
+                });
+            });
+        }
         const tripWallKwh = dayTrips.reduce((sum, t) => sum + effectiveTripWallKwh(t), 0);
         const tripBatteryKwh = tripWallKwh * params.chargingEfficiency;
 
@@ -342,6 +368,11 @@ function buildDailyDemands(params: {
             ? (params.dailyBaselineMiles * remainingDayFraction) / params.efficiencyMiPerKwh
             : 0;
         const baselineWallKwh = baselineBatteryKwh / params.chargingEfficiency;
+        if (baselineBatteryKwh > 0) {
+            params.trace?.consumption.push({
+                start: dayEndSec * 1000 - 1, end: dayEndSec * 1000 - 1, endpoint: 'unknown', batteryKwh: baselineBatteryKwh,
+            });
+        }
 
         let firstDepartureSec = dayStartSec + 8 * 3600;
         if (dayTrips.length > 0) {
@@ -535,7 +566,8 @@ function scoreWindow(params: {
     return {
         startSec: params.startSec,
         endSec,
-        cost: roundTwo(cost),
+        // Splitting a price across midnight can put an exact half-cent just below the tie.
+        cost: roundTwo(cost + 1e-10),
         exportCushionKwh: roundOne(exportCushionKwh),
         gridKwh: roundOne(gridKwh),
         periodName: formatTouName(dominantPeriod),
@@ -601,6 +633,10 @@ function findBestWindow(params: {
     for (let t = firstGrid; t <= latestStartSec; t += HALF_HOUR_SECONDS) {
         candidateSet.add(t);
     }
+    // Rate changes do not always coincide with the half-hour sampling grid.
+    for (const { start } of params.timeline) {
+        if (start >= params.earliestStartSec && start <= latestStartSec) candidateSet.add(start);
+    }
     for (const trip of away) {
         if (trip.endSec >= params.earliestStartSec && trip.endSec <= latestStartSec) {
             candidateSet.add(trip.endSec);
@@ -637,7 +673,7 @@ function findBestWindow(params: {
     return best && baseline ? { best, baseline } : null;
 }
 
-function buildChargeSessionDTO(params: {
+function formatChargeSession(params: {
     result: { best: ScoredWindow; baseline: ScoredWindow };
     deadlineSec: number;
     wallKwh: number;
@@ -727,12 +763,15 @@ export function planVehicleCharges(params: {
     trips: readonly TripForecast[];
     visibleSubscriptionIds?: ReadonlySet<string>;
     unavailableUntil?: Date;
+    tariffVersions?: ReadonlyMap<string, number | undefined>;
     timing: SmartShiftLoadTimingDTO | null;
     context: SmartShiftPlanningContextDTO | null;
     intervals: readonly SolarForecastIntervalDTO[] | null;
     now: Date;
     billingCycleEndSec: number;
     timeZone: string;
+    trace?: TimelineTrace;
+    scenario?: Scenario;
     /** Optional mutable ref carrying remaining site export-cushion banks across multiple cars. */
     sharedBanksRef?: { current: Map<string, number> | null };
     /** Latest confirmed non-drift anchor so mid-trip corrections survive intervening baseline drift. */
@@ -740,6 +779,13 @@ export function planVehicleCharges(params: {
 }): VehicleChargePlanDTO {
     const settings = params.car.carSettings!;
     const driving = resolveCarDrivingSettings(settings);
+    // Candidate sessions are rounded for the wire. Retain exact gains for
+    // the chosen objects only when the caller requested an event trace.
+    function buildChargeSessionDTO(window: Parameters<typeof formatChargeSession>[0]) {
+        const session = formatChargeSession(window);
+        params.trace?.gains.set(session, window.wallKwh * driving.chargingEfficiency);
+        return session;
+    }
     const basePlan: Omit<VehicleChargePlanDTO, 'status' | 'mode' | 'avoidedChargeNote' | 'charge1' | 'charge2' | 'dailyTotals' | 'total10DayWallKwh' | 'coveredDays'> = {
         vehicleJobId: params.car.id,
         vehicleName: params.car.name,
@@ -772,8 +818,12 @@ export function planVehicleCharges(params: {
         chargingEfficiency: driving.chargingEfficiency,
         dailyBaselineMiles: driving.dailyBaselineMiles,
         confirmedAnchorMs,
+        trace: params.trace,
     });
 
+    if (params.trace) {
+        params.trace.expectedKwh = demands.reduce((sum, demand) => sum + demand.totalBatteryKwh, 0);
+    }
     const total10DayWallKwh = roundOne(demands.reduce((sum, d) => sum + d.totalWallKwh, 0));
 
     const currentBatteryKwh = (params.estimatedSoc.socPct / 100) * settings.capacityKwh;
@@ -848,10 +898,26 @@ export function planVehicleCharges(params: {
         .map(t => ({
             startSec: tripAwayStartSec(t),
             endSec: tripAwayEndSec(t),
+            knownReturn: Boolean(t.returnAt),
             chainedFromPrevious: t.chainedFromPrevious,
         }))
         .filter(interval => Number.isFinite(interval.startSec) && Number.isFinite(interval.endSec) && interval.endSec > interval.startSec)
         .sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
+    // Tariff versions are immutable. Record the active version and actual switches,
+    // omitting rolling query edges, live export balances and relative time labels.
+    const today = nowInstant.toZonedDateTimeISO(params.timeZone).toPlainDate();
+    const lastDay = today.add({ days: FORECAST_HORIZON_DAYS - 1 }).toString();
+    const versions = [...params.tariffVersions ?? []]
+        .filter(([date]) => date >= today.toString() && date <= lastDay)
+        .sort(([a], [b]) => a.localeCompare(b));
+    const switches = versions.filter(([, id], i) => i > 0 && id !== versions[i - 1][1]);
+    // Bind local reminders to availability without sending other members' appointments.
+    // Use schedule inputs, never the moving "now" boundary of an active absence.
+    basePlan.availabilityRevision = createHash('sha256').update(JSON.stringify([
+        rawAway, params.unavailableUntil ?? null, settings.chargingLevel, driving.chargingEfficiency,
+        driving.efficiencyMiPerKwh, driving.dailyBaselineMiles, versions[0]?.[1], switches,
+        process.env.EV_TIMELINE_ENABLED === '1',
+    ])).digest('hex');
     const awayIntervals: AwayInterval[] = [];
     if (params.unavailableUntil && params.unavailableUntil > params.now) {
         awayIntervals.push({ startSec: nowSec, endSec: Math.ceil(params.unavailableUntil.getTime() / 1000) });
@@ -879,6 +945,109 @@ export function planVehicleCharges(params: {
     const maxWallForHomeDuration = (homeSec: number) => (
         homeSec >= 300 ? Math.floor(((homeSec / 3600) * powerKw) * 10000) / 10000 : 0
     );
+
+    if (params.trace) {
+        // An appointment end alone does not establish a safe return time.
+        const uncertain = params.trips.filter(t => t.vehicleJobId === params.car.id && !t.excluded
+            && t.skipReason === null && !t.returnAt);
+        params.trace.rateChanges = timeline.map(segment => segment.start);
+        params.trace.blocked = [...unavailable, ...uncertain.map(t => ({
+            startSec: tripAwayStartSec(t), endSec: horizonEndSec,
+        }))];
+    }
+    const scenario = params.scenario;
+    if (scenario && params.trace && scenario.edits.length) {
+        const trace = params.trace;
+        trace.keys = new Map();
+        const sessions: PlannedChargeSessionDTO[] = [];
+        let added = 0;
+        let originalAdded = 0;
+        let earliest = nowSec;
+        let changed = false;
+        let banks = initialBanks;
+        for (const [index, original] of scenario.sessions.entries()) {
+            const { key, charge, gain } = original;
+            const edit = scenario.edits.find((e) => e.sessionKey === key);
+            const start = Date.parse(charge.startAt) / 1000;
+            const end = Date.parse(charge.endAt) / 1000;
+            const deadline = Date.parse(charge.deadlineAt) / 1000;
+            // Recover the unrounded target at this opportunity, even after an earlier skip.
+            const originalLevel = batteryAtTime(demands, currentBatteryKwh + originalAdded, start);
+            originalAdded += gain;
+            if (edit?.kind === 'skip') {
+                earliest = Math.max(earliest, end);
+                changed = true;
+                continue;
+            }
+            const gap =
+                edit && optionsFor(scenario, index, nowSec, trace.blocked ?? []).find((g) => g.gapKey === edit.gapKey);
+            if (edit && !gap) throw new Conflict(key);
+            const fixed = !changed && !edit;
+            const lower = fixed ? start : Math.max(earliest, gap?.start ?? nowSec);
+            const upper = fixed ? end : (gap?.end ?? deadline);
+            const ceiling = Math.min(settings.capacityKwh, originalLevel + gain);
+            const windows = fixed ? [[start, end]] : gaps(lower, upper, trace.blocked ?? []);
+            const choices = windows
+                .flatMap(([from, to]) => {
+                    const level = batteryAtTime(demands, currentBatteryKwh + added, from);
+                    const amount = fixed
+                        ? gain
+                        : Math.min(
+                              Math.max(0, ceiling - level),
+                              maxWallForHomeDuration(to - from) * driving.chargingEfficiency,
+                          );
+                    if (amount < 1e-6) return [];
+                    const wallKwh = amount / driving.chargingEfficiency;
+                    const result = findBestWindow({
+                        earliestStartSec: from,
+                        deadlineSec: to,
+                        wallKwh,
+                        powerKw,
+                        timeline,
+                        initialBanks: banks,
+                        ratesByKey,
+                        billingCycleEndSec: params.billingCycleEndSec,
+                    });
+                    return result ? [{ result, amount, wallKwh }] : [];
+                })
+                .sort((a, b) => b.amount - a.amount || a.result.best.cost - b.result.best.cost);
+            if (!choices.length) throw new Conflict(key);
+            const { result, amount, wallKwh } = choices[0];
+            const before = batteryAtTime(demands, currentBatteryKwh + added, result.best.startSec);
+            added += amount;
+            const session = fixed
+                ? charge
+                : formatChargeSession({
+                      result,
+                      wallKwh,
+                      deadlineSec: deadline,
+                      fromSocPct: (before * 100) / settings.capacityKwh,
+                      toSocPct: ((before + amount) * 100) / settings.capacityKwh,
+                      coveredThroughDate: coveredThrough(added),
+                  });
+            if (charge.needsChargingStop) session.needsChargingStop = true;
+            trace.gains.set(session, amount);
+            trace.keys.set(session, key);
+            sessions.push(session);
+            banks = result.best.remainingBanks;
+            earliest = result.best.endSec;
+            changed ||= !!edit;
+        }
+        commitBanks(banks);
+        return {
+            ...basePlan,
+            dailyTotals,
+            total10DayWallKwh,
+            coveredDays,
+            status: 'planned',
+            mode: sessions.length > 1 ? 'two_charges' : sessions.length ? 'single_big_charge' : null,
+            charge1: sessions[0] ?? null,
+            charge2: sessions[1] ?? null,
+            additionalCharges: sessions.slice(2),
+            needsChargingStop: scenario.sessions.some((s) => s.charge.needsChargingStop),
+            avoidedChargeNote: null,
+        };
+    }
 
     // 1. Evaluate a full top-up up to targetStateOfCharge before D1.
     const recovering = d1Index === 0 && demands[0].tripCount === 0 && currentBatteryKwh < floorKwh;

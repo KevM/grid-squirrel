@@ -1,6 +1,8 @@
+import Foundation
+
 public struct EvPlannedChargeSession: Codable, Equatable, Sendable {
-    public let startAt: String
-    public let endAt: String
+    public private(set) var startAt: String
+    public private(set) var endAt: String
     public let deadlineAt: String
     public let wallKwh: Double
     public let fromSocPct: Double
@@ -14,6 +16,22 @@ public struct EvPlannedChargeSession: Codable, Equatable, Sendable {
     public let gridKwh: Double
     public let coveredThroughDate: String
     public let needsChargingStop: Bool?
+
+    // Independent reads can price the same immediate session a few seconds apart.
+    // Only the first session can follow the clock. Compare every other field exactly.
+    func matchesImmediate(_ earlier: Self, forecastAt: String, asOf: String) -> Bool {
+        guard let issued = EvTimeline.instant(forecastAt), let current = EvTimeline.instant(asOf),
+              (0 ... 300).contains(current.timeIntervalSince(issued)),
+              let start = EvTimeline.instant(startAt), let prior = EvTimeline.instant(earlier.startAt),
+              start.timeIntervalSince1970 == floor(current.timeIntervalSince1970),
+              prior.timeIntervalSince1970 == floor(issued.timeIntervalSince1970),
+              let end = EvTimeline.instant(endAt), let previousEnd = EvTimeline.instant(earlier.endAt),
+              end.timeIntervalSince(start) == previousEnd.timeIntervalSince(prior) else { return false }
+        var normalized = self
+        normalized.startAt = earlier.startAt
+        normalized.endAt = earlier.endAt
+        return normalized == earlier
+    }
 
     public init(
         startAt: String, endAt: String, deadlineAt: String, wallKwh: Double,
@@ -43,6 +61,7 @@ public struct EvPlannedChargeSession: Codable, Equatable, Sendable {
 public struct EvVehicleChargePlan: Codable, Equatable, Identifiable, Sendable {
     public let vehicleJobId: String
     public let vehicleName: String
+    public let availabilityRevision: String?
     public let capacityKwh: Double
     public let targetStateOfCharge: Double
     public let comfortFloorPct: Double
@@ -59,6 +78,7 @@ public struct EvVehicleChargePlan: Codable, Equatable, Identifiable, Sendable {
     public var charge1: EvPlannedChargeSession? { regularCharge ?? stopCharge }
 
     private enum CodingKeys: String, CodingKey {
+        case availabilityRevision
         case vehicleJobId, vehicleName, capacityKwh, targetStateOfCharge, comfortFloorPct
         case estimatedSoc, status, mode, avoidedChargeNote, total10DayWallKwh, coveredDays, dailyTotals
         case regularCharge = "charge1"
@@ -90,6 +110,7 @@ public struct EvVehicleChargePlan: Codable, Equatable, Identifiable, Sendable {
     ) {
         self.vehicleJobId = vehicleJobId
         self.vehicleName = vehicleName
+        availabilityRevision = nil
         self.capacityKwh = capacityKwh
         self.targetStateOfCharge = targetStateOfCharge
         self.comfortFloorPct = comfortFloorPct

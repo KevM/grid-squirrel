@@ -375,21 +375,4 @@ extension DashboardCoordinator {
            expired <= handled { evForecastRefreshFailed = true }
         await syncEvNotificationsIfNeeded()
     }
-
-    func syncEvNotificationsIfNeeded() async {
-        guard let scheduler = evChargeNotificationScheduler else { return }
-        let siteID = selectedSiteID
-        guard let forecast = loadedEvForecast, forecast.siteId == siteID else {
-            evNotificationStatus = await scheduler.authorizationStatus()
-            return
-        }
-        evNotificationStatus = await scheduler.sync(siteID: siteID, forecast: forecast, now: now())
-    }
-
-    func enableEvChargeNotifications() async {
-        guard let scheduler = evChargeNotificationScheduler else { return }
-        let status = await scheduler.requestAuthorization()
-        evNotificationStatus = status
-        await syncEvNotificationsIfNeeded()
-    }
 }

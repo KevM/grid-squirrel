@@ -1,11 +1,52 @@
 import Foundation
 @testable import PWUsage
 import PWUsageCore
+import SwiftUI
 import Testing
 
 /// The shared Smart Shift page's rules that don't need a screen: the width split, which notice wins,
 /// the detected-charge words, the battery line and the trips rows.
 struct SmartShiftPageTests {
+    @Test func tripStaysInPlaceThroughGroupingAndRepricing() {
+        let anchor = TimelineTripAnchor()
+        anchor.offset = 500
+        #expect(anchor.update(["trip": 700], updating: false) == nil)
+        anchor.pin("trip")
+        #expect(anchor.update(["trip": 690], updating: true) == 490)
+        anchor.offset = 490
+        #expect(anchor.update(["trip": 590], updating: false) == 390)
+        anchor.offset = 390
+        #expect(anchor.update(["trip": 700], updating: false) == 500)
+        anchor.offset = 500
+        let later = ContinuousClock.now.advanced(by: .seconds(1))
+        #expect(anchor.update(["trip": 800], updating: false, now: later) == nil)
+        anchor.pin("trip")
+        #expect(anchor.update(["trip": 810], updating: true) == 510)
+        anchor.cancel()
+        #expect(anchor.update(["trip": 810], updating: false) == nil)
+    }
+
+    @MainActor @Test func scrollFollowsEditedTripWhenChargeAppearsAndDisappears() async throws {
+        let model = TripScrollFixture.Model()
+        let host = UIHostingController(rootView: TripScrollFixture(model: model))
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        window.layoutIfNeeded()
+        try await eventually { model.pin != nil }
+        model.pin?("stop")
+        model.updating = true
+        model.inserted = 120
+        try await eventually { abs(model.offset - 120) < 1 }
+        model.inserted = 20
+        model.updating = false
+        try await eventually { abs(model.offset - 20) < 1 }
+        // The final hero can lay out after the forecast has already reported completion.
+        model.inserted = 75
+        try await eventually(timeout: .seconds(2)) { abs(model.offset - 75) < 1 }
+    }
     // MARK: - Width
 
     @Test func splitsAtSixHundredFortyPoints() {
@@ -18,6 +59,14 @@ struct SmartShiftPageTests {
     @Test func neverSplitsAtAccessibilitySizes() {
         #expect(!SmartShiftPageLayout.usesTwoColumns(width: 1000, isAccessibilitySize: true))
         #expect(!SmartShiftPageLayout.usesTwoColumns(width: 640, isAccessibilitySize: true))
+    }
+
+    @Test func gaugeGrowsOnlyWithRoomInTheOutlookColumn() {
+        #expect(SmartShiftPageLayout.gaugeWidth(outlookColumn: nil, isAccessibilitySize: false) == 54)
+        #expect(SmartShiftPageLayout.gaugeWidth(outlookColumn: 300, isAccessibilitySize: false) == 54)
+        #expect(SmartShiftPageLayout.gaugeWidth(outlookColumn: 456, isAccessibilitySize: false) == 68)
+        #expect(SmartShiftPageLayout.gaugeWidth(outlookColumn: 900, isAccessibilitySize: false) == 84)
+        #expect(SmartShiftPageLayout.gaugeWidth(outlookColumn: 900, isAccessibilitySize: true) == 30)
     }
 
     // MARK: - Out of date
@@ -168,18 +217,42 @@ struct SmartShiftPageTests {
         let level = try #require(SmartShiftBatteryLevel(profile: Self.car(level: 130), plan: nil))
         #expect(level.percent == 100)
     }
+}
 
-    // MARK: - Trips
-
-    @Test func seeAllRowCountsPlannedTrips() {
-        #expect(SmartShiftTripsCopy.seeAll(plannedCount: 7) == "See all 7 trips")
-        #expect(SmartShiftTripsCopy.seeAll(plannedCount: 1) == "See all trips")
-        #expect(SmartShiftTripsCopy.seeAll(plannedCount: 0) == "See all trips")
+@MainActor
+private struct TripScrollFixture: View {
+    @Observable final class Model {
+        var inserted: CGFloat = 0
+        var updating = false
+        @ObservationIgnored var pin: ((String) -> Void)?
+        @ObservationIgnored var offset: CGFloat = 0
+        func scrolled(_ value: Double) { offset = value }
     }
 
-    @Test func unlocatedLineAgreesWithTheCount() {
-        #expect(SmartShiftTripsCopy.unlocated(count: 1) == "1 trip has no location we could find")
-        #expect(SmartShiftTripsCopy.unlocated(count: 2) == "2 trips have no location we could find")
-        #expect(SmartShiftTripsCopy.unlocated(count: 0) == nil)
+    let model: Model
+
+    private struct Row: View {
+        @Environment(\.pinTimelineTrip) private var pin
+        let model: Model
+
+        var body: some View {
+            Color.blue.frame(height: 44)
+                .onAppear { model.pin = pin }
+                .timelineTripTop("stop")
+        }
+    }
+
+    var body: some View {
+        SmartShiftTimelinePage(onScrollOffsetChange: model.scrolled, updatingTrips: model.updating) {
+            Color.clear.frame(height: 40)
+        } battery: {
+            EmptyView()
+        } outlook: {
+            Color.clear.frame(height: model.inserted)
+            Row(model: model)
+            Color.clear.frame(height: 1600)
+        } footer: {
+            EmptyView()
+        }
     }
 }

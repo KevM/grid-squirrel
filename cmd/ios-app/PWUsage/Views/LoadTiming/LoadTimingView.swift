@@ -22,9 +22,17 @@ struct LoadTimingView: View {
     @ObservedObject var profileStore: LoadProfileStore
     @State var isProfileSheetPresented = false
     /// The car whose charge sheet is open, fixed when it opened so a switch of job can't change it.
+    @State var batteryEdit: TimelineSnapshot?
+    @State var previousTimeline: TimelineSnapshot?
     @State var carSheet: SmartShiftCarSheetTarget?
     @State var isSolarForecastSheetPresented = false
     @State var isCalendarSettingsPresented = false
+    @State var weekMap: WeekMapRoute?
+    @State var weekReturn: String?
+    @State var weekDestination: (ready: EvTimelineModel.Ready, key: String)?
+    @State var simulation = EvSimulationModel()
+    @State var checkedCharges: ChargePlanTask?
+    @State var timeline = EvTimelineModel()
     /// The full-screen trips map while it is open, opened by "See all trips" or a tap on the page's map. It is
     /// made when opened, so it holds the car, home and sign-in it was opened for.
     @State var allTrips: EvTripsPresentation?
@@ -50,9 +58,7 @@ struct LoadTimingView: View {
     /// Every job's short answer, kept for the title menu for the same reason.
     @State var menuAnswers: [String: SmartShiftAnswer] = [:]
 
-    /// The trip picked on the page and where the map looks, kept here because the page rebuilds its trips when the
-    /// width crosses the two-column line.
-    @State var tripMap = SmartShiftTripMapState()
+    @State var timelineRetry = 0
 
     /// What re-arms the page's refresh task: the next time one is due, and how many have fired.
     struct RefreshKey: Equatable {
@@ -121,6 +127,12 @@ struct LoadTimingView: View {
         )
         .environment(\.tripCalendars, coordinator.evCalendarForecast?.subscriptions ?? [])
         .task { await coordinator.loadTimingDetailAppeared() }
+        .onChange(of: isSelected) { _, active in
+            if !active {
+                checkedCharges = nil
+                simulation.reset()
+            }
+        }
         .task(id: isSelected) {
             if isSelected { await profileStore.refreshIfStale() }
         }
@@ -150,11 +162,12 @@ struct LoadTimingView: View {
             carSheet = carSheet?.staying(jobIDs: ids)
             if let sheet = allTrips, !sheet.model.isOpen(forJobs: ids) { allTrips = nil }
         }
-        // These are here and not on the page, which gives way to the loading page and takes its handlers with it:
-        // another job has other trips, so its pick and map position start over, and a trip that is gone can't
-        // stay picked.
-        .onChange(of: Self.shownJobID(store: profileStore)) { tripMap.reset() }
-        .onChange(of: coordinator.evTrips.map(\.stableKey)) { _, keys in tripMap.selection.reconcile(with: keys) }
+        .onChange(of: Self.shownJobID(store: profileStore)) {
+            batteryEdit = nil
+            previousTimeline = nil
+            weekReturn = nil
+            weekMap = nil
+        }
         .onChange(of: profileStore.lastLevelEdit) { _, edit in
             guard let edit else { return }
             forecastsBeforeEdit[edit.jobID] = coordinator.evForecastState.forecast?.generatedAt
@@ -292,7 +305,7 @@ struct LoadTimingView: View {
     /// waits (the store keeps its message) and appears when the last sheet closes.
     var isPresentingSheet: Bool {
         isProfileSheetPresented || carSheet != nil || isSolarForecastSheetPresented
-            || isCalendarSettingsPresented || allTrips != nil || editingJobDraft != nil
+            || isCalendarSettingsPresented || allTrips != nil || weekMap != nil || editingJobDraft != nil
             || detailsSnapshot != nil
     }
 

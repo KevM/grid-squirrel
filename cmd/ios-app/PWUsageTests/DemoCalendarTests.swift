@@ -1,6 +1,8 @@
 import Foundation
+import MapKit
 @testable import PWUsage
 import PWUsageCore
+import SwiftUI
 import Testing
 
 @MainActor
@@ -21,6 +23,128 @@ struct DemoCalendarTests {
 
     private func trips(_ carID: String = "car") async throws -> [EvTripForecast] {
         try await api.fetchEvCalendarTrips(siteID: "demo").trips.filter { $0.vehicleJobId == carID }
+    }
+
+    @Test("The demo timeline matches the open car until a real trip edit changes its inputs")
+    func activeTimeline() async throws {
+        let site = DemoFixtures.site.id
+        let baseline = try await api.fetchTimeline(siteID: site, jobID: "car")
+        let original = try await trips()
+        let car = try await plan()
+        let days = try #require(baseline.outlook)
+        #expect(days.count == 3)
+        #expect(days.flatMap(\.events).compactMap(\.tripId) == [1, 2, 3])
+        #expect(baseline.matches(car, trips: original))
+        let updated = try await api.setEvTripExcluded(siteID: site, tripID: 1, excluded: true)
+        #expect(!baseline.matches(car, trips: updated.trips))
+        let replacement = try await api.fetchTimeline(siteID: site, jobID: "car")
+        #expect(!replacement.points.contains { $0.tripId == 1 })
+        #expect(replacement.points.contains { $0.tripId == 2 })
+    }
+
+    @Test("Three-day cards fit phone and split-column widths", arguments: [300, 390, 520])
+    func timelineLayout(width: Int) async throws {
+        let site = DemoFixtures.site.id
+        let car = try await plan()
+        let request = EvTimelineModel.Request(
+            site: site, account: "demo", generation: 1, location: 0, forecast: "demo",
+            zone: DemoFixtures.timeZone.identifier, plan: car, trips: [])
+        let editor = EvTripsModel(api: api, siteID: site, jobID: car.id, isCurrent: { true }, onChanged: { _ in })
+        let model = EvTimelineModel()
+        _ = await model.load(request, api: api, editor: editor, now: { clock.date }, refresh: {})
+        let ready = try #require(model.current(request, now: clock.date))
+        let view = SmartShiftTimeline(ready: ready, stops: nil, reveal: { _ in }, openTrips: { _ in })
+            .frame(width: CGFloat(width)).background(Color(.systemGroupedBackground))
+            .environment(\.colorScheme, width == 390 ? .dark : .light)
+            .environment(\.dynamicTypeSize, width == 300 ? .accessibility2 : .large)
+        let subscriptions = try await api.fetchEvCalendarForecast(siteID: site, syncIfStale: false).subscriptions
+        let host = UIHostingController(rootView: view.environment(\.tripCalendars, subscriptions))
+        let size = host.sizeThatFits(in: CGSize(width: width, height: 5000))
+        #expect(size.width == CGFloat(width))
+        #expect(size.height > 300)
+        #expect(size.height < 5000)
+    }
+
+    @Test("The week excludes day eight and other cars, and only joins consecutive mapped stops")
+    func weekMap() async throws {
+        let items = try await trips()
+        let result = try await api.fetchEvTransientMapStops(siteID: "demo", date: nil)
+        let stops = EvMapStops(home: result.home, stops: result.stops, fetchedAt: clock.date, plannedKeys: [])
+        let week = SmartShiftWeek(now: clock.date, zone: DemoFixtures.timeZone, trips: items, map: stops, day: nil)
+        #expect(week.dates.count == 7)
+        #expect(week.trips.map(\.id) == [1, 2, 3, 4, 5])
+        #expect(week.links.count == 1)
+        #expect(week.pins.count == 5)
+        let day = SmartShiftWeek(now: clock.date, zone: DemoFixtures.timeZone, trips: items,
+                                 map: nil, day: week.dates[1])
+        #expect(day.trips.map(\.id) == [1, 2])
+        #expect(day.links.isEmpty)
+        #expect(day.pins.isEmpty)
+        var state = SmartShiftTimelineState()
+        state.folded = Set(week.dates)
+        state.restore(day: week.dates[1], key: "trip-2")
+        #expect(state.selected == "trip-2")
+        #expect(!state.folded.contains(week.dates[1]))
+        #expect(state.folded.count == 6)
+    }
+
+    @Test("The list and map share one week and day filter, with excluded rows available for editing")
+    func weekList() async throws {
+        let items = try await trips().map { $0.id == 1 ? $0.with(excluded: true) : $0 }
+        let week = SmartShiftWeek(now: clock.date, zone: DemoFixtures.timeZone, trips: items, map: nil, day: nil)
+        #expect(week.listTrips.map(\.id) == [1, 2, 3, 4, 5])
+        #expect(week.trips.map(\.id) == [2, 3, 4, 5])
+        let day = SmartShiftWeek(now: clock.date, zone: DemoFixtures.timeZone, trips: items,
+                                 map: nil, day: week.dates[1])
+        #expect(day.listTrips.map(\.id) == [1, 2])
+        #expect(day.keys == Array(week.keys.prefix(1)))
+    }
+
+    @Test("All Trips opens separately from the full-screen map", arguments: [390, 1024], [false, true])
+    func weekLayout(width: Int, list: Bool) async throws {
+        let site = DemoFixtures.site.id
+        let car = try await plan()
+        let request = EvTimelineModel.Request(
+            site: site, account: "demo", generation: 1, location: 0, forecast: "demo",
+            zone: DemoFixtures.timeZone.identifier, plan: car, trips: [])
+        let editor = EvTripsModel(api: api, siteID: site, jobID: car.id, isCurrent: { true }, onChanged: { _ in })
+        let model = EvTimelineModel()
+        _ = await model.load(request, api: api, editor: editor, now: { clock.date }, refresh: {})
+        let ready = try #require(model.current(request, now: clock.date))
+        let result = try await api.fetchEvTransientMapStops(siteID: site, date: nil)
+        let stops = EvMapStops(home: result.home, stops: result.stops, fetchedAt: clock.date, plannedKeys: [])
+        let trip = try #require(editor.trips.first { $0.id == 3 })
+        let route = WeekMapRoute(ready: ready, initialKey: trip.stableKey, showsList: list)
+        #expect(route.initialDay == (list ? nil : trip.date))
+        #expect(WeekMapRoute(ready: ready, initialKey: nil).initialDay == nil)
+        let host = UIHostingController(rootView: SmartShiftWeekMap(route: route, stops: stops, close: { _ in }))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 760))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        host.view.frame = window.bounds
+        host.view.layoutIfNeeded()
+        if list {
+            #expect(findMap(host.view) == nil)
+            #expect(findList(host.view) != nil)
+            return
+        }
+        let map = try #require(findMap(host.view))
+        #expect(map.bounds.height >= host.view.bounds.height - 1)
+        #expect(map.bounds.width >= host.view.bounds.width - 1)
+    }
+
+    private func findList(_ view: UIView) -> UICollectionView? {
+        if let list = view as? UICollectionView { return list }
+        return view.subviews.lazy.compactMap { findList($0) }.first
+    }
+
+    private func findMap(_ view: UIView) -> MKMapView? {
+        if let map = view as? MKMapView { return map }
+        for child in view.subviews {
+            if let map = findMap(child) { return map }
+        }
+        return nil
     }
 
     private func editCar(_ change: (inout CarLoadSettings) -> Void) async throws {

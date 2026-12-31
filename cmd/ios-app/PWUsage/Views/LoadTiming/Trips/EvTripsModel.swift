@@ -18,15 +18,7 @@ struct EvTripDay: Identifiable {
     var id: String { date }
 }
 
-private enum PendingTripMutation {
-    case setExcluded(Bool)
-    case setCombined(Bool)
-    case ignorePlace(label: String)
-}
-
-/// The trips of one car for the full-screen map: the list by day, what the map is focused on, and the queue that
-/// sends the person's changes. Stops are not held here: the map reads the page's in-memory stops
-/// (`EvMapStops`), so there is one way to fetch them.
+/// One car’s editor queue, shared by the timeline and All Trips. Map stops stay on the page.
 @MainActor @Observable
 final class EvTripsModel: Identifiable {
     enum Phase: Equatable {
@@ -42,7 +34,32 @@ final class EvTripsModel: Identifiable {
     private(set) var home: EvLatLng?
     /// Why the last change failed, until the next one.
     private(set) var mutationError: String?
+    private(set) var undo: TripUndo?
+    private var undoing = false
+    private(set) var isWriting = false
+    private(set) var editedForecast: String?
+
+    var undoDeadline: ContinuousClock.Instant? { undo?.deadline }
+
+    func expireUndo(at now: ContinuousClock.Instant) {
+        if let undo, now >= undo.deadline { self.undo = nil }
+    }
+
+    func updateUndo(from before: EvTimelineModel.Ready, to after: EvTimelineModel.Ready) {
+        guard let change = undo, change.deadline > .now, case .setCombined(false) = change.action,
+              change.impact == nil, !isWriting else { return }
+        undo?.impact = TripCombinationImpact(key: change.key, before: before, after: after)
+    }
+
+    func undoChange() {
+        guard let undo, undoMessage != nil, let trip = trips.first(where: { $0.stableKey == undo.key }) else { return }
+        undoing = true
+        enqueue(trip, undo.action)
+    }
+
     private(set) var focus: EvTripFocus = .all
+    /// Shared only for this car's open timeline and its full-screen map.
+    @ObservationIgnored let routes = EvTripRoutes()
 
     @ObservationIgnored private let api: (any EvCalendarAPI)?
     @ObservationIgnored private let siteID: String
@@ -66,7 +83,7 @@ final class EvTripsModel: Identifiable {
 
     init(
         api: (any EvCalendarAPI)?, siteID: String, jobID: String?,
-        isCurrent: @escaping @MainActor () -> Bool,
+        initialTrips: [EvTripForecast] = [], isCurrent: @escaping @MainActor () -> Bool,
         locationChanged: @escaping @MainActor () -> Bool = { false },
         onChanged: @escaping @MainActor (EvTripMutationResponse) -> Void
     ) {
@@ -79,10 +96,9 @@ final class EvTripsModel: Identifiable {
         sessionIsCurrent = { verifiedAtOpen && isCurrent() }
         self.locationChanged = locationChanged
         self.onChanged = onChanged
+        if verifiedAtOpen, !initialTrips.isEmpty { setTripsKeepingPending(initialTrips) }
         if !verifiedAtOpen { phase = .failed("Check your connection and try again.") }
     }
-
-    // MARK: - Reading
 
     var days: [EvTripDay] {
         var order: [String] = []
@@ -190,30 +206,33 @@ final class EvTripsModel: Identifiable {
         }
     }
 
-    // MARK: - Loading
-
     /// Loads the trips. A failure replaces a list not yet loaded with the failure, but leaves a list on screen
     /// alone and only says why. Changes still waiting stay applied over what the server answers.
-    func reload() async {
-        guard isCurrent() else { return }
+    func reload() async { _ = await reloadTrips() }
+
+    func reloadTrips() async -> Bool {
+        guard isCurrent() else { return false }
         guard let api else {
             phase = .ready
-            return
+            return true
         }
         do {
             let response = try await api.fetchEvCalendarTrips(siteID: siteID)
-            guard isCurrent() else { return }
+            guard isCurrent() else { return false }
+            editedForecast = nil
             setTripsKeepingPending(response.trips)
             home = response.home
             phase = .ready
+            return true
         } catch {
-            guard isCurrent() else { return }
+            guard isCurrent() else { return false }
             let message = (error as? PWUsageAPIError)?.errorDescription ?? "Could not load upcoming trips."
             if phase == .ready {
                 mutationError = message
             } else {
                 phase = .failed(message)
             }
+            return false
         }
     }
 
@@ -222,8 +241,6 @@ final class EvTripsModel: Identifiable {
             .sorted { ($0.date, $0.startAt) < ($1.date, $1.startAt) }
         reconcileFocus()
     }
-
-    // MARK: - Changes
 
     func toggleExcluded(_ trip: EvTripForecast) { enqueue(trip, .setExcluded(!trip.excluded)) }
 
@@ -270,6 +287,9 @@ final class EvTripsModel: Identifiable {
         guard isCurrent() else { return }
         let key = trip.stableKey
         mutationError = nil
+        undo = nil
+        editedForecast = nil
+        isWriting = true
         applyLocally(key: key, mutation)
         pendingMutations[key] = mutation
         if !mutationQueueOrder.contains(key) { mutationQueueOrder.append(key) }
@@ -278,7 +298,11 @@ final class EvTripsModel: Identifiable {
     }
 
     private func drainQueue() async {
-        defer { mutationTask = nil }
+        defer {
+            mutationTask = nil
+            isWriting = false
+            undoing = false
+        }
         guard let api else { return }
         var latestResult: EvTripMutationResponse?
         while !mutationQueueOrder.isEmpty {
@@ -295,7 +319,9 @@ final class EvTripsModel: Identifiable {
                 }
                 setTripsKeepingPending(result.trips)
                 latestResult = result
+                undo = undoing ? nil : TripUndo(key: key, reversing: mutation)
             } catch {
+                undo = nil
                 guard await recoverEditor(from: error) else { return }
                 // The failed write may have committed. Never publish an earlier
                 // forecast alongside the recovered list. Ask for a fresh pair.
@@ -304,7 +330,10 @@ final class EvTripsModel: Identifiable {
                 }
             }
         }
-        if let latestResult, isCurrent() { onChanged(latestResult) }
+        if let latestResult, isCurrent() {
+            editedForecast = latestResult.forecast?.generatedAt
+            onChanged(latestResult)
+        }
     }
 
     private static func mayHaveCommitted(_ error: any Error) -> Bool {

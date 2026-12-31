@@ -53,6 +53,7 @@ public enum EvChargeNotificationPlanner {
         forecast: EvCalendarForecast,
         now: Date,
         deliveredCycleKeys: Set<String>,
+        savedSessions: [String: [EvPlannedChargeSession]] = [:],
         quietStartHour: Int = defaultQuietStartHour,
         quietEndHour: Int = defaultQuietEndHour,
         locale: Locale = .current
@@ -74,7 +75,9 @@ public enum EvChargeNotificationPlanner {
                 deliveredCycleKeys: deliveredCycleKeys,
                 quietHours: (quietStartHour, quietEndHour)
             )
-            guard let request = makeRequest(vehicle: vehicle, context: ctx) else { continue }
+            let sessions = savedSessions[vehicle.id] ?? vehicle.sessions
+            guard let charge = sessions.first, let request = makeRequest(
+                vehicle: vehicle, charge: charge, context: ctx) else { continue }
             requests.append(request)
         }
         return requests
@@ -93,10 +96,10 @@ public enum EvChargeNotificationPlanner {
 
     private static func makeRequest(
         vehicle: EvVehicleChargePlan,
+        charge: EvPlannedChargeSession,
         context: PlanningContext
     ) -> EvChargeNotificationRequest? {
-        guard let charge = vehicle.charge1,
-              let startAt = parseISO(charge.startAt),
+        guard let startAt = parseISO(charge.startAt),
               let endAt = parseISO(charge.endAt),
               let deadlineAt = parseISO(charge.deadlineAt),
               let deepLink = smartShiftDeepLink(siteID: context.siteID, vehicleJobID: vehicle.vehicleJobId)

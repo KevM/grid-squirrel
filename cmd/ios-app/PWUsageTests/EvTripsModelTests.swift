@@ -6,7 +6,7 @@ import Testing
 @MainActor
 @Suite("EvTripsModel")
 struct EvTripsModelTests {
-    private static func trip(
+    static func trip(
         _ hash: String, id: Int, day: String = "2026-12-11", hour: Int = 15, job: String = "car-1",
         excluded: Bool = false, skip: String? = nil, chained: Bool = false
     ) -> EvTripForecast {
@@ -33,7 +33,7 @@ struct EvTripsModelTests {
     private let api = TripsAPIStub()
     private let session = TripsSession()
 
-    private func make(_ trips: [EvTripForecast], jobID: String? = "car-1") async -> EvTripsModel {
+    func make(_ trips: [EvTripForecast], jobID: String? = "car-1") async -> EvTripsModel {
         api.trips = trips
         api.home = Self.home
         let model = EvTripsModel(
@@ -363,5 +363,27 @@ struct EvTripsModelTests {
         #expect(session.changes.isEmpty)
         #expect(model.trips.count == 1)
         #expect(api.fetchCount == 1)
+    }
+
+    @Test("Undo sends the inverse for the same occurrence and never after access is lost")
+    func undoTrip() async {
+        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17)])
+        model.toggleExcluded(model.trips[0])
+        await model.waitUntilIdle()
+        #expect(model.undoMessage != nil)
+        model.undoChange()
+        await model.waitUntilIdle()
+        #expect(api.calls == [.excluded(tripID: 1, true), .excluded(tripID: 1, false)])
+        #expect(model.undoMessage == nil)
+        model.toggleCombined(model.trips[1])
+        await model.waitUntilIdle()
+        model.undoChange()
+        await model.waitUntilIdle()
+        #expect(!model.trips[1].chainedFromPrevious)
+        model.toggleExcluded(model.trips[1])
+        await model.waitUntilIdle()
+        session.isCurrent = false
+        model.undoChange()
+        #expect(api.calls.last == .excluded(tripID: 2, true))
     }
 }

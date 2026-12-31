@@ -63,14 +63,29 @@ describe('Apple Maps credentials and auth token', () => {
 });
 
 describe('createAppleMapsClient', () => {
+    it('retains the Apple place label alongside the optional ID', async () => {
+        const { fetchImpl } = fakeFetch(url => url.pathname === '/v1/token' ? tokenResponse()
+            : json({ results: [{ coordinate: HOME, id: 'place-123', name: 'Market' }] }));
+        const client = createAppleMapsClient({ credentials: CREDENTIALS, fetchImpl });
+        expect(await client.geocode('Shop', HOME)).toEqual({ ...HOME, applePlaceId: 'place-123', applePlaceName: 'Market' });
+    });
+
+
+    it('uses the geocoded street when Apple returns no name or identifier', async () => {
+        const { fetchImpl } = fakeFetch(url => url.pathname === '/v1/token' ? tokenResponse()
+            : json({ results: [{ coordinate: HOME, name: '  ', formattedAddressLines: ['123 Main St', 'Austin'] }] }));
+        const client = createAppleMapsClient({ credentials: CREDENTIALS, fetchImpl });
+        expect(await client.geocode('Private query', HOME)).toEqual({ ...HOME, applePlaceName: '123 Main St' });
+    });
+
     it('exchanges the auth token once, then geocodes near home', async () => {
         const { fetchImpl, calls } = fakeFetch(url => {
             if (url.pathname === '/v1/token') return tokenResponse();
             return json({ results: [{ coordinate: { latitude: 37.39, longitude: -122.08 }, name: 'Costco' }] });
         });
         const client = createAppleMapsClient({ credentials: CREDENTIALS, fetchImpl });
-        expect(await client.geocode('Costco', HOME)).toEqual({ latitude: 37.39, longitude: -122.08 });
-        expect(await client.geocode('YMCA', HOME)).toEqual({ latitude: 37.39, longitude: -122.08 });
+        expect(await client.geocode('Costco', HOME)).toEqual({ latitude: 37.39, longitude: -122.08, applePlaceName: 'Costco' });
+        expect(await client.geocode('YMCA', HOME)).toEqual({ latitude: 37.39, longitude: -122.08, applePlaceName: 'Costco' });
         expect(calls.map(c => c.url.pathname)).toEqual(['/v1/token', '/v1/geocode', '/v1/geocode']);
         expect(calls[0].authorization).toMatch(/^Bearer ey/);
         expect(calls[1].authorization).toBe('Bearer access-1');

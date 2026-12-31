@@ -38,6 +38,13 @@ struct SmartShiftTitleMenu: View {
         }
     }
 
+    @Environment(\.horizontalSizeClass) private var horizontalSize
+    @Environment(\.verticalSizeClass) private var verticalSize
+
+    private var roomy: Bool {
+        horizontalSize == .regular && verticalSize != .compact
+    }
+
     private var shown: Item? { jobs.first { $0.id == selectedID } ?? jobs.first }
 
     var body: some View {
@@ -84,11 +91,16 @@ struct SmartShiftTitleMenu: View {
 
     /// One line for the name, which truncates, and one for the answer. 44 pt tall so it is easy to hit.
     private func label(_ name: String, showsChevron: Bool) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                Text(name).font(.headline).lineLimit(1).truncationMode(.tail)
+        VStack(spacing: roomy ? -2 : 0) {
+            HStack(spacing: roomy ? 7 : 5) {
+                Text(name)
+                    .font((roomy ? Font.title2 : .title3).weight(.semibold))
+                    .lineLimit(1).minimumScaleFactor(0.85).truncationMode(.tail)
                 if showsChevron {
-                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.down")
+                        .font((roomy ? Font.body : .subheadline).weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
                 }
             }
             if let answerInBar {
@@ -97,6 +109,7 @@ struct SmartShiftTitleMenu: View {
         }
         // An explicit color: inside a Menu label the system re-tints `.primary` with the accent.
         .foregroundStyle(Color(uiColor: .label))
+        .padding(.horizontal, showsChevron ? (roomy ? 12 : 4) : 0)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityAddTraits(.isHeader)

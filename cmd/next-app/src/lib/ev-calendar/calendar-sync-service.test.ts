@@ -113,6 +113,15 @@ describe('syncSiteCalendars', () => {
         const trip = saved.get('family')![0];
         const active = { ...trip, endAt: trip.end.toInstant().toString() } as unknown as TripForecast;
         deps.repo.listTripForecasts = async () => [active];
+        deps.createRouter = () => ({
+            ...ROUTER,
+            locate: async location => ({ ...(await ROUTER.locate(location))!, applePlaceId: 'place-123', applePlaceName: 'Market' }),
+        });
+        expect((await getTransientMapStops('s1', null, deps)).stops[0]).toMatchObject({
+            applePlaceId: 'place-123', applePlaceName: 'Market',
+        });
+        expect(trip).not.toHaveProperty('applePlaceName');
+        expect(trip).not.toHaveProperty('applePlaceId');
         const load = async () => (await getTransientMapStops('s1', null, deps)).stops.length;
         expect(await load()).toBe(1);
         deps.repo.listTripForecasts = async () => [{ ...active, endAt: NOW.toString() }];

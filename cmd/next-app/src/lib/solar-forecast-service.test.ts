@@ -603,3 +603,20 @@ describe('solar-forecast-service', () => {
     );
   });
 });
+
+it('reads solar for a timeline without registering demand or scheduling a refresh', async () => {
+  const config = computeForecastConfiguration(site, makeLayoutRow())!;
+  const cached = makeCacheRow(config, { fetchedAt: new Date('2026-11-28T11:00:00Z') });
+  const touchForecastDemand = vi.fn();
+  const scheduleBackground = vi.fn();
+  const result = await getSolarForecastForSite(site, {
+    now: new Date('2026-11-28T12:00:00Z'), readOnly: true, scheduleBackground,
+    deps: { forecastRepo: {
+      getCacheWithDemand: async () => withDemand(cached, null),
+      touchForecastDemand,
+    } as unknown as SolarForecastRepo },
+  });
+  expect(result.status).toBe('ready');
+  expect(touchForecastDemand).not.toHaveBeenCalled();
+  expect(scheduleBackground).not.toHaveBeenCalled();
+});

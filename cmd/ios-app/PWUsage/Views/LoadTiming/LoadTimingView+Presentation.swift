@@ -38,22 +38,72 @@ extension LoadTimingView {
             SmartShiftPageContent.resolve(
                 $0.priced, refreshSettled: coordinator.refreshSettled, billUnavailable: coordinator.bill.isUnavailable)
         }
+        let request = pass.flatMap(timelineRequest)
+        let now = pass?.now ?? .now
+        let ready = timeline.current(request, now: now)
+        let check = ChargePlanTask(active: isSelected, request: request, issued: ready?.wire.asOf)
+        let checking = isSelected && ready != nil && checkedCharges != check
+        let waiting = checking || timeline.isPending(request, now: now)
+            || pass.map(waitingForTimelineForecast) == true
+        let scope = TimelineScope(job: pass?.job.id, site: coordinator.selectedSiteID,
+                                  account: coordinator.accountScopeID, generation: coordinator.siteGeneration,
+                                  location: coordinator.evLocationRevision)
+        let refreshing = waiting || content == .loading || profileStore.loadState == .loading
+        let canRetain = coordinator.canRequestAccountData && isSelected && !coordinator.awaitingLocationForecast
+            && (ready == nil || refreshing)
+        let retained = canRetain ? batteryEdit ?? previousTimeline : nil
+        let snapshot = retained?.snapshot(scope: scope, now: now, pending: refreshing)
+        let editing = snapshot ?? timeline.editingSnapshot(request, now: now, checking: checking)
+        let answer = snapshot == nil ? content?.answer.map { simulation.timelineAnswer($0, ready: editing ?? ready) }
+            : retained?.answer
+        var answers = pass?.answers
+        if let pass, let answer { answers?[pass.job.id] = answer }
         let route = SmartShiftScreenRoute.resolve(
             jobsUnavailable: SmartShiftJobsNotice.from(profileStore.loadState) == .unavailable,
-            jobsLoading: profileStore.loadState == .loading, hasJob: selectedProfile != nil,
-            pass: content.map { $0 == .loading ? .waiting : .answered } ?? .missing,
-            billUnavailable: coordinator.bill.isUnavailable)
-        return Group {
+            jobsLoading: profileStore.loadState == .loading && snapshot == nil,
+            hasJob: selectedProfile != nil,
+            pass: content.map { _ in answer == nil ? .waiting : .answered } ?? .missing,
+            billUnavailable: coordinator.bill.isUnavailable, timelinePending: waiting && editing == nil)
+        // Keep the request alive across the loading → page transition.
+        return ZStack {
             switch route {
             case .jobsUnavailable: scrolling { jobsUnavailableView }
             // One place for every wait, so the page's clock runs from the first wait to the answer.
-            case .loading: SmartShiftPageLoading(showsBattery: selectedProfile?.kind == .car)
+            case .loading:
+                SmartShiftPageLoading(showsBattery: selectedProfile?.kind == .car, isSelected: isSelected)
             case .noJobs: scrolling { noJobsCard }
-            case .page: if let pass, let answer = content?.answer { page(pass, answer: answer) }
+            case .page: if let pass, let answer { page(pass, answer: answer, ready: editing ?? ready) }
             case .noResponse: noResponsePage
             }
         }
-        .onChange(of: pass?.answers, initial: true) { _, answers in
+        .task(id: TimelineTask(active: isSelected, retry: timelineRetry, request: request)) {
+            guard isSelected else {
+                if let request, timeline.isLoaded(request) { return }
+                timeline.reset()
+                return
+            }
+            await loadTimeline(request)
+        }
+        .task(id: check) {
+            guard !Task.isCancelled, checkedCharges != check else { return }
+            await resumeCharges(ready)
+            if !Task.isCancelled { checkedCharges = check }
+        }
+        .onChange(of: refreshing || editing != nil ? nil : check, initial: true) { _, settled in
+            if settled != nil, let ready, let answer {
+                previousTimeline = TimelineSnapshot(baseline: ready, answer: answer)
+            }
+        }
+        // Keep the timeline visible while the matching trip list and plan arrive.
+        .task(id: !refreshing && ready == nil && snapshot != nil && batteryEdit == nil) {
+            guard !refreshing, ready == nil, snapshot != nil, batteryEdit == nil,
+                  await SmartShiftLoadingStory.waitForPlaceholder() else { return }
+            previousTimeline = nil
+        }
+        .onChange(of: batteryEdit?.refreshed == true && !waiting) { _, settled in
+            if settled { batteryEdit = nil }
+        }
+        .onChange(of: checking ? nil : answers, initial: true) { _, answers in
             if let answers { menuAnswers = answers }
         }
     }
@@ -85,18 +135,22 @@ extension LoadTimingView {
         }
     }
 
-    private var noResponsePage: some View {
+    @ViewBuilder private var noResponsePage: some View {
         let message = LoadTimingPresentation.noResponseRecommendationMessage
-        let summary = selectedProfile.flatMap { tripSummary(for: $0, now: Date(), hasPlan: false) }
-        let hasMap = summary.map(tripsHaveMap) ?? false
-        return SmartShiftPage(supportingScrolls: !hasMap) {
-            SmartShiftAnswerCard(answer: SmartShiftAnswer(headline: message.title, detail: message.detail))
-            if let job = selectedProfile, summary != nil { carPrompt(job) }
-        } wideLeading: {
-            if let summary, hasMap { tripsList(summary) }
-        } supporting: {
-            if let summary { tripMapView(summary) }
-        } footer: {
+        let hero = SmartShiftAnswerCard(answer: SmartShiftAnswer(headline: message.title, detail: message.detail))
+        if let job = selectedProfile, job.kind == .car {
+            SmartShiftTimelinePage {
+                hero
+            } battery: {
+                if let level = SmartShiftBatteryLevel(profile: job, plan: nil) {
+                    SmartShiftBatteryCard(level: level) { openCarSheet(for: job, shownCharge: nil) }
+                }
+            } outlook: {
+                missingOutlook()
+                carPrompt(job)
+            } footer: {}
+        } else {
+            scrolling { hero }
         }
     }
 

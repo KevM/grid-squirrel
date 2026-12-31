@@ -86,6 +86,16 @@ struct SmartShiftExpiryWatchTests {
 }
 
 struct SmartShiftScreenRouteTests {
+    @Test func timelineAndForecastWaitOnTheSamePage() {
+        func route(_ pass: SmartShiftScreenRoute.Pass, pending: Bool) -> SmartShiftScreenRoute {
+            SmartShiftScreenRoute.resolve(jobsUnavailable: false, jobsLoading: false, hasJob: true,
+                                          pass: pass, billUnavailable: false, timelinePending: pending)
+        }
+        #expect(route(.waiting, pending: false) == .loading)
+        #expect(route(.answered, pending: true) == .loading)
+        #expect(route(.answered, pending: false) == .page)
+    }
+
     @Test func theLoadingPageIsOnlyForWhatIsStillComing() {
         func route(bill: Bool, unavailable: Bool) -> SmartShiftScreenRoute {
             SmartShiftScreenRoute.resolve(
@@ -123,6 +133,18 @@ struct SmartShiftScreenRouteTests {
 
 struct SmartShiftLoadingStoryTests {
     let start = Date(timeIntervalSinceReferenceDate: 1000)
+
+    @Test func fastAnswerCancelsPlaceholder() async {
+        let wait = Task { await SmartShiftLoadingStory.waitForPlaceholder() }
+        wait.cancel()
+        #expect(await wait.value == false)
+    }
+
+    @Test func sustainedWaitShowsPlaceholderAfterGracePeriod() async {
+        let start = ContinuousClock.now
+        #expect(await SmartShiftLoadingStory.waitForPlaceholder())
+        #expect(start.duration(to: .now) >= .milliseconds(250))
+    }
 
     @Test func theStorySaysWhatItIsDoingThenThatItIsSlow() {
         let early = SmartShiftLoadingStory(since: start, now: start.addingTimeInterval(1))

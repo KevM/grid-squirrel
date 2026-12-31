@@ -202,3 +202,45 @@ private struct DismissChargeBody: Encodable {
     let action: String
     let chargeEndedAt: String
 }
+
+@MainActor
+protocol EvTimelineAPI: AnyObject {
+    func fetchTimeline(siteID: String, jobID: String) async throws -> EvTimeline
+}
+
+extension PWUsageAPI: EvTimelineAPI {
+    private struct BaselineRequest: Encodable {
+        let vehicleJobId: String
+        let edits: [String] = []
+    }
+
+    func fetchTimeline(siteID: String, jobID: String) async throws -> EvTimeline {
+        let url = try makeSiteURL(siteID: siteID, suffix: "ev-calendar/timeline")
+        return try await decodeJSON(jsonRequest(url: url, method: "POST", body: BaselineRequest(vehicleJobId: jobID)))
+    }
+}
+
+@MainActor
+protocol EvPreviewAPI: AnyObject {
+    func preview(site: String, baseline: EvTimeline, focus: String,
+                 edits: [EvChargeEdit]) async throws -> EvChargePreview
+}
+
+extension PWUsageAPI: EvPreviewAPI {
+    private struct PreviewBody: Encodable {
+        let vehicleJobId: String
+        let revision: String
+        let token: String
+        let sessionKey: String
+        let edits: [EvChargeEdit]
+    }
+
+    func preview(site: String, baseline: EvTimeline, focus: String,
+                 edits: [EvChargeEdit]) async throws -> EvChargePreview {
+        guard let token = baseline.previewToken else { throw PWUsageAPIError.invalidResponse }
+        let url = try makeSiteURL(siteID: site, suffix: "ev-calendar/timeline")
+        let body = PreviewBody(vehicleJobId: baseline.vehicleJobId, revision: baseline.revision,
+                               token: token, sessionKey: focus, edits: edits)
+        return try await decodeJSON(jsonRequest(url: url, method: "POST", body: body))
+    }
+}

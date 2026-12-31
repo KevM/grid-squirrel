@@ -1,0 +1,31 @@
+{
+  "version": 1, "vehicleJobId": "car", "timeZone": "UTC", "currencyCode": "USD",
+  "status": "planned", "needsChargingStop": false,
+  "anchorAt": "2026-12-08T10:00:00.000Z",
+  "revision": "baseline", "asOf": "2026-12-08T10:00:00.000Z",
+  "validUntil": "2026-12-08T10:05:00.000Z", "coverageEnd": "2026-12-09",
+  "firstShortfallAt": null, "currentPct": 68, "floorPct": 20,
+  "points": [
+    {
+      "key": "trip-1", "kind": "trip", "tripId": 1, "endpoint": "home",
+      "startAt": "2026-12-08T11:00:00.000Z", "endAt": "2026-12-08T12:00:00.000Z",
+      "beforePct": 68, "afterPct": 48, "quality": "estimated"
+    },
+    {
+      "key": "charge-0", "kind": "charge", "sessionKey": "charge-0", "endpoint": "home",
+      "startAt": "2026-12-08T22:00:00.000Z", "endAt": "2026-12-09T02:00:00.000Z",
+      "beforePct": 48, "afterPct": 80, "quality": "estimated"
+    }
+  ],
+  "days": [{"date": "2026-12-08", "endPct": 64}, {"date": "2026-12-09", "endPct": 80}],
+  "sessions": [{
+    "key": "charge-0",
+    "charge": {
+      "startAt": "2026-12-08T22:00:00.000Z", "endAt": "2026-12-09T02:00:00.000Z",
+      "deadlineAt": "2026-12-09T08:00:00.000Z", "wallKwh": 32,
+      "fromSocPct": 48, "toSocPct": 80, "periodName": "Night", "estimatedCost": 4,
+      "baselineCost": 6, "estimatedSavings": 2, "usesExportCushion": false,
+      "exportCushionKwh": 0, "gridKwh": 32, "coveredThroughDate": "2026-12-09"
+    }
+  }]
+}

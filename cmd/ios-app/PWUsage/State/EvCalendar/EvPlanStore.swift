@@ -25,6 +25,7 @@ struct EvPlanStore {
     func markLocationPending(for scope: SolarForecastSiteScope) throws {
         try prepareDirectory()
         try Data().write(to: marker(for: scope), options: [.atomic, .completeFileProtection])
+        try clearChoices(for: scope)
     }
 
     func save(_ snapshot: EvPlanSnapshot, for scope: SolarForecastSiteScope) throws {
@@ -39,6 +40,7 @@ struct EvPlanStore {
 
     func remove(for scope: SolarForecastSiteScope) throws {
         try clearLocationMarker(for: scope)
+        try clearChoices(for: scope)
         let url = file(for: scope)
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
     }
@@ -69,5 +71,42 @@ struct EvPlanStore {
 
     private func file(for scope: SolarForecastSiteScope) -> URL {
         directory.appendingPathComponent(scope.storageHash).appendingPathExtension("json")
+    }
+
+    private func choicesFile(_ scope: SolarForecastSiteScope) -> URL {
+        directory.appendingPathComponent(scope.storageHash).appendingPathExtension("choices")
+    }
+
+    private func clearChoices(for scope: SolarForecastSiteScope) throws {
+        let url = choicesFile(scope)
+        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+    }
+
+    func choices(for scope: SolarForecastSiteScope) throws -> [String: EvSavedChargePlan] {
+        let url = choicesFile(scope)
+        guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
+        return try JSONDecoder().decode([String: EvSavedChargePlan].self, from: Data(contentsOf: url))
+    }
+
+    func saveChoice(_ choice: EvSavedChargePlan?, job: String, for scope: SolarForecastSiteScope) throws {
+        var values = try choices(for: scope)
+        values[job] = choice
+        if values.isEmpty { return try clearChoices(for: scope) }
+        try prepareDirectory()
+        try JSONEncoder().encode(values).write(to: choicesFile(scope), options: [.atomic, .completeFileProtection])
+    }
+
+    func reminderSessions(for scope: SolarForecastSiteScope, forecast: EvCalendarForecast,
+                          now: Date) throws -> [String: [EvPlannedChargeSession]] {
+        guard forecast.siteId == scope.siteID, !needsLocationForecast(for: scope) else { return [:] }
+        let saved = try choices(for: scope)
+        var result: [String: [EvPlannedChargeSession]] = [:]
+        for plan in forecast.vehicles {
+            if let choice = saved[plan.id], choice.availabilityRevision == plan.availabilityRevision,
+               choice.applies(to: plan, timeZone: forecast.timeZone, now: now) {
+                result[plan.id] = choice.sessions
+            }
+        }
+        return result
     }
 }

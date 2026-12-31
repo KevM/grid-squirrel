@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// When the page splits in two. Width only: no size class, idiom or orientation, because most iPhones in
-/// landscape still report a compact width and a Mac window or an unfolded phone changes width live.
+/// A short window needs one scroll surface under the navigation bar, even on a wide phone.
 enum SmartShiftPageLayout {
     /// The content width, inside safe areas and any sidebar, at which the page becomes two columns.
     static let twoColumnMinimumWidth: Double = 640
@@ -9,65 +8,39 @@ enum SmartShiftPageLayout {
     /// The scrolling column's coordinate space, for an owner that tracks where a block sits in it.
     static let scrollSpace = "smartShiftPageScroll"
 
-    static func usesTwoColumns(width: Double, isAccessibilitySize: Bool) -> Bool {
-        !isAccessibilitySize && width >= twoColumnMinimumWidth
+    static func gaugeWidth(outlookColumn: CGFloat?, isAccessibilitySize: Bool) -> CGFloat {
+        if isAccessibilitySize { return 30 }
+        guard let outlookColumn else { return 54 }
+        return min(84, max(54, (outlookColumn * 0.15).rounded()))
     }
-}
 
-private struct SmartShiftTwoColumnsKey: EnvironmentKey {
-    static let defaultValue = false
+    static func usesTwoColumns(width: Double, isAccessibilitySize: Bool, compactHeight: Bool = false) -> Bool {
+        !compactHeight && !isAccessibilitySize && width >= twoColumnMinimumWidth
+    }
 }
 
 extension EnvironmentValues {
-    /// True inside `SmartShiftPage` while it shows two columns, so a block that draws differently there (the
-    /// trips with their map) can tell.
-    var smartShiftTwoColumns: Bool {
-        get { self[SmartShiftTwoColumnsKey.self] }
-        set { self[SmartShiftTwoColumnsKey.self] = newValue }
-    }
+    @Entry var smartShiftOutlookWidth: CGFloat?
 }
 
-/// Draws its content except in two columns while `isHidden`, for a block that moves to the left column there.
-struct SmartShiftHiddenInTwoColumns<Content: View>: View {
-    let isHidden: Bool
-    @ViewBuilder let content: Content
-    @Environment(\.smartShiftTwoColumns) private var isWide
-
-    var body: some View {
-        if !(isHidden && isWide) { content }
-    }
-}
-
-/// Order and width split only; the owner supplies the pieces. `primary` is the answer and battery;
-/// `supporting` is the trips or the start times; `footer` is the details row.
-///
-/// One column scrolls primary, supporting, footer in that order. Two columns scroll `primary` and `footer`
-/// on the left and show `supporting` on the right, which scrolls only when it doesn't fit. A map there
-/// passes `supportingScrolls: false` so dragging it doesn't fight a scroll view. `primary` and its scroll
-/// position survive a change of layout. `supporting` is rebuilt, so what the owner needs kept (the picked
-/// trip, the map's camera) belongs in the owner, not inside it.
-struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer: View>: View {
-    let supportingScrolls: Bool
+/// Start-time comparisons for non-car jobs.
+struct SmartShiftPage<Primary: View, Supporting: View, Footer: View>: View {
     let primary: Primary
-    /// Shown in the left column under `primary` in two columns only, for a block whose list moves there while
-    /// `supporting` keeps its map.
-    let wideLeading: WideLeading
     let supporting: Supporting
     let footer: Footer
     /// Told how far the scrolling column has moved under the bar, so the owner can hand a headline to the bar.
     let onScrollOffsetChange: (Double) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     init(
-        supportingScrolls: Bool = true, onScrollOffsetChange: @escaping (Double) -> Void = { _ in },
-        @ViewBuilder primary: () -> Primary, @ViewBuilder wideLeading: () -> WideLeading,
+        onScrollOffsetChange: @escaping (Double) -> Void = { _ in },
+        @ViewBuilder primary: () -> Primary,
         @ViewBuilder supporting: () -> Supporting, @ViewBuilder footer: () -> Footer
     ) {
-        self.supportingScrolls = supportingScrolls
         self.onScrollOffsetChange = onScrollOffsetChange
         self.primary = primary()
-        self.wideLeading = wideLeading()
         self.supporting = supporting()
         self.footer = footer()
     }
@@ -78,11 +51,9 @@ struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer
     var body: some View {
         GeometryReader { proxy in
             let isWide = SmartShiftPageLayout.usesTwoColumns(
-                width: proxy.size.width, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+                width: proxy.size.width, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                compactHeight: verticalSizeClass == .compact)
             layout(isWide: isWide)
-                .environment(\.smartShiftTwoColumns, isWide)
-                .frame(maxWidth: isWide ? .infinity : SectionTheme.maxContentWidth)
-                .frame(maxWidth: .infinity)
         }
     }
 
@@ -94,20 +65,16 @@ struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer
             ScrollView {
                 VStack(alignment: .leading, spacing: Self.spacing) {
                     primary
-                    if isWide { wideLeading } else { supporting }
+                    if !isWide { supporting }
                     footer
                 }
                 .padding(EdgeInsets(top: Self.inset, leading: Self.inset, bottom: Self.inset,
                                     trailing: isWide ? Self.inset / 2 : Self.inset))
+                .frame(maxWidth: isWide ? .infinity : SectionTheme.maxContentWidth)
+                .frame(maxWidth: .infinity)
                 .coordinateSpace(name: SmartShiftPageLayout.scrollSpace)
             }
-            // Measured against the edge below the bar: visibility APIs count content under the
-            // translucent bar as on screen, so a headline would seem visible too long.
-            .onScrollGeometryChange(for: Double.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top
-            } action: { _, visibleTop in
-                onScrollOffsetChange(visibleTop)
-            }
+            .trackSmartShiftScroll(onScrollOffsetChange)
             if isWide {
                 rightColumn
             }
@@ -118,23 +85,86 @@ struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer
         let padded = VStack(alignment: .leading, spacing: Self.spacing) { supporting }
             .padding(EdgeInsets(top: Self.inset, leading: Self.inset / 2, bottom: Self.inset, trailing: Self.inset))
             .frame(maxWidth: .infinity, alignment: .top)
-        if supportingScrolls {
-            ScrollView { padded }.scrollBounceBehavior(.basedOnSize)
-        } else {
-            padded.frame(maxHeight: .infinity, alignment: .top)
+        ScrollView { padded }.scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+extension View {
+    func trackSmartShiftScroll(_ onScrollOffsetChange: @escaping (Double) -> Void) -> some View {
+        // Measured against the edge below the bar: visibility APIs count content under the
+        // translucent bar as on screen, so a headline would seem visible too long.
+        onScrollGeometryChange(for: Double.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top
+        } action: { _, visibleTop in
+            onScrollOffsetChange(visibleTop)
         }
     }
 }
 
-extension SmartShiftPage where WideLeading == EmptyView {
-    init(
-        supportingScrolls: Bool = true, onScrollOffsetChange: @escaping (Double) -> Void = { _ in },
-        @ViewBuilder primary: () -> Primary, @ViewBuilder supporting: () -> Supporting,
-        @ViewBuilder footer: () -> Footer
-    ) {
-        self.init(
-            supportingScrolls: supportingScrolls, onScrollOffsetChange: onScrollOffsetChange, primary: primary,
-            wideLeading: { EmptyView() }, supporting: supporting, footer: footer)
+/// Keep the hero and both columns in one scroll view. The outlook stays mounted when the window resizes.
+struct SmartShiftTimelinePage<Hero: View, Battery: View, Outlook: View, Footer: View>: View {
+    var onScrollOffsetChange: (Double) -> Void = { _ in }
+    var updatingTrips = false
+    @State private var anchor = TimelineTripAnchor()
+    @State private var position = ScrollPosition()
+    @ViewBuilder let hero: Hero
+    @ViewBuilder let battery: Battery
+    @ViewBuilder let outlook: Outlook
+    @ViewBuilder let footer: Footer
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSize
+
+    var body: some View {
+        GeometryReader { proxy in
+            let wide = SmartShiftPageLayout.usesTwoColumns(
+                width: proxy.size.width, isAccessibilitySize: typeSize.isAccessibilitySize,
+                compactHeight: verticalSize == .compact)
+            let inset: CGFloat = 20
+            let gap: CGFloat = 20
+            let columns = wide
+                ? AnyLayout(HStackLayout(alignment: .top, spacing: gap))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+            let available = proxy.size.width - 2 * inset - gap
+            let sidebar = max(280, available * 0.4)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    hero
+                    columns {
+                        if !wide { battery }
+                        VStack(alignment: .leading, spacing: 14) { outlook }
+                            .environment(\.smartShiftOutlookWidth, wide ? available - sidebar : nil)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 14) {
+                            if wide { battery }
+                            footer
+                        }
+                        .frame(width: wide ? sidebar : nil, alignment: .leading)
+                    }
+                }
+                .padding(inset)
+                .frame(maxWidth: wide ? .infinity : SectionTheme.maxContentWidth)
+                .frame(maxWidth: .infinity)
+                .coordinateSpace(name: SmartShiftPageLayout.scrollSpace)
+            }
+            .scrollPosition($position)
+            .trackSmartShiftScroll { offset in
+                anchor.offset = offset
+                onScrollOffsetChange(offset)
+            }
+            .onScrollPhaseChange { _, phase in
+                if phase == .tracking || phase == .interacting { anchor.cancel() }
+            }
+            .environment(\.pinTimelineTrip, anchor.pin)
+            .backgroundPreferenceValue(TimelineTripTops.self) { tops in
+                let layout = TimelineTripAnchor.Layout(tops: tops, updating: updatingTrips)
+                Color.clear.onChange(of: layout, initial: true) {
+                    if let target = anchor.update(tops, updating: updatingTrips) {
+                        position.scrollTo(y: target)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -165,24 +195,51 @@ struct SmartShiftDetailsRow: View {
 /// other places are blank cards in the page's own card color, plainly there on any screen. The owner keeps the
 /// title and menu.
 struct SmartShiftPageLoading: View {
-    var showsBattery = true
-    /// When the wait began, kept while the page stays so a slow wait is noticed.
+    let showsBattery: Bool
+    let isSelected: Bool
+    @State private var showPlaceholder = false
     @State private var since: Date
 
-    init(showsBattery: Bool = true, since: Date = .now) {
+    init(showsBattery: Bool = true, isSelected: Bool = true, since: Date = .now) {
+        self.isSelected = isSelected
         self.showsBattery = showsBattery
         _since = State(initialValue: since)
     }
 
     var body: some View {
-        SmartShiftPage {
-            SmartShiftLoadingStoryCard(since: since)
-            if showsBattery { block(height: 96) }
-        } supporting: {
-            block(height: 190)
-        } footer: {
-            block(height: 44)
+        ZStack {
+            Color.clear
+            if isSelected, showPlaceholder {
+                if showsBattery {
+                    SmartShiftTimelinePage {
+                        SmartShiftLoadingStoryCard(since: since)
+                    } battery: {
+                        block(height: 96)
+                    } outlook: {
+                        block(height: 190)
+                    } footer: {
+                        block(height: 44)
+                    }
+                } else {
+                    SmartShiftPage {
+                        SmartShiftLoadingStoryCard(since: since)
+                    } supporting: {
+                        block(height: 190)
+                    } footer: {
+                        block(height: 44)
+                    }
+                }
+            }
         }
+        .task(id: isSelected) {
+            guard isSelected else {
+                showPlaceholder = false
+                since = .now
+                return
+            }
+            if await SmartShiftLoadingStory.waitForPlaceholder() { showPlaceholder = true }
+        }
+        .onDisappear { showPlaceholder = false }
     }
 
     private func block(height: CGFloat) -> some View {

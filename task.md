@@ -264,3 +264,10 @@ A disposable Postgres migration check verified RLS and service-role grants.
 The hosted cron is verified in Prod (see `TODO.md`, Server Solar Health, 2026-12-04).
 Vercel warm route timing and scheduling lag under concurrent site demand still need
 verification; Oakridge is the only site with a snapshot so far.
+
+## Smart Shift timeline release (#806)
+
+Follow [phase 5](docs/plans/2026-12-30-smart-shift-event-timeline.md#slice-5--release).
+- [x] Close gaps in outcome logging and active-preview rollback.
+- [x] Test the acceptance fixtures and document [release evidence](docs/operations/smart-shift-timeline-release.md).
+- [ ] Finish hands-on accessibility, navigation, older-version and Preview monitoring checks before wider rollout.

@@ -14,6 +14,12 @@ Suspending a home membership pauses that member’s feeds and excludes their tri
 planning, return times and energy deductions. With the [Home readers](../../../README.md#unmapped-home-reads) enabled, the feed owner also needs current Home access. The subscription remains in place. Ended trips
 still expire on schedule. Restoring access makes unexpired trips available again.
 
+The planner includes an opaque `availabilityRevision` on vehicle plans with charging windows.
+It tracks absences, known returns, charger settings, the timeline flag and the immutable tariff
+versions in effect over the planning horizon. Live export balances and changes of time-of-use
+period within one schedule leave it unchanged. A reminder can therefore
+fall back to the forecast when a moved time needs rechecking, without sharing event details.
+
 ## Pipeline
 
 `calendar-sync-service.ts` syncs the connecting member’s calendars together (`syncSiteCalendars`), with
@@ -165,7 +171,9 @@ The route reports aggregate counts only. Check for HTTP 503 and remaining due wo
   Never log it. Key rotation re-encrypts it (`calendar-secret-backfill.ts`, run by
   `scripts/encrypt-tesla-tokens.ts`; see `Authentication.md`).
 - **Apple Attachment 6:** never persist geocoded coordinates, place payloads, addresses or route
-  geometry. `apple-maps-client.ts` and its `TripRouter` keep them in memory for one sync. Stored
+  geometry. Optional `applePlaceId` and `applePlaceName` travel only with transient map stops.
+  The label comes from Apple’s name or the first available address line, never the calendar title.
+  `apple-maps-client.ts` and its `TripRouter` keep them in memory for one sync. Stored
   trips hold only a hashed UID (`eventUidHash`), a title of at most 60 characters with tags removed,
   distance, kWh, and a per-site salted location hash (for "ignore this place").
 - Deleting a subscription removes its trips; deleting a car job removes its trips and charge
@@ -184,6 +192,44 @@ per call). A 401 refreshes the access token once; 429 surfaces as `maps_rate_lim
 `vehicle-soc-repo.ts` stores `VehicleSocSnapshot` rows (manual, estimated or measured). Phase 2's
 estimated charge reads `latest()`; v2 telemetry webhooks write `confidence: 'measured'` rows to the
 same table.
+
+## Timeline baseline
+
+See the [release checks](../../../../../docs/operations/smart-shift-timeline-release.md)
+and [outcome monitoring and rollback](../../../../../docs/operations/observability.md#smart-shift-event-timeline-806).
+The route owns terminal outcome logging. The planner and projection must stay read-only.
+
+With `EV_TIMELINE_ENABLED=1`, a signed-in site member can POST
+`{"vehicleJobId":"car-a","edits":[]}` as JSON to
+`/api/site/[id]/ev-calendar/timeline`. To preview a session, send the vehicle ID, baseline revision, its
+`previewToken` as `token`, focused `sessionKey` and up to 12 unique session edits.
+A skip supplies kind and session key. A move also supplies a server-issued gap key.
+The response includes the current scenario and alternatives. Refresh on 409.
+The signed token pins the calculation time for at most five minutes.
+The response is private and uncached. Disabled or unknown vehicles return 404.
+Unreconciled driving or unavailable inputs return 503. Baseline projection invariant
+failures return 500 and log `projection_failed`. Keep the timeline shell and offer Retry.
+Preview can report `home_window_required` without disclosing any private absence times.
+
+- `timeline-inputs.ts` loads saved inputs without seeding jobs, pruning trips,
+  syncing calendars or requesting solar updates. Both forecast paths plan all
+  cars in order with one fresh household export cushion per pass.
+- `timeline-projection.ts` reconciles the selected car’s unrounded battery energy
+  against the planner. It credits overnight charging as time elapses and counts
+  usual driving once. Shared driving contributes anonymous demand. Only the
+  viewer’s trips carry trip IDs. Unknown levels after depletion or a required
+  charging stop are null.
+- `timeline-service.ts` returns v1 points, keyed sessions, local day totals and
+  stop warnings. `anchorAt` identifies the battery reading. `reasonTripId` is
+  present only when a visible charge window has a single later trip at its
+  deadline beyond the three displayed dates. `coverageEnd` is the last local date in the response. Check
+  level availability separately. Treat keys as local to the revision and refresh
+  by `validUntil` (at most five minutes after `asOf`). The endpoint logs outcomes,
+  counts and timings without logging trip payloads or raw errors.
+
+The [shared fixture](../../../../ios-app/Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/ev-timeline.json)
+pins the wire format for both apps. The headless forecast and saved snapshots
+continue to use their existing contracts.
 
 ## Tests
 

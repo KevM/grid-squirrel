@@ -534,3 +534,41 @@ a successful comparison. Verify shadow traffic before treating a quiet monitor a
 On warnings, return to legacy reads, confirm the migration and database grants, then compare
 SystemConnection and SiteMember by both system and account in a read-only snapshot.
 Check the mirror trigger and missing rows before retrying. Never log resource IDs or credentials.
+
+### Smart Shift event timeline (#806)
+
+The mobile timeline POST logs one `ev.timeline.*` outcome alongside the standard
+`request.completed`. Count only the former. Completed requests include point counts
+and previews include option counts. Failures use fixed reason codes. Never add raw
+payloads, identifiers, revisions, addresses, map data or exceptions to these fields.
+
+```apl
+['pwusage']
+| where environment == "preview" and event startswith "ev.timeline."
+| summarize requests=count(), failed=countif(event == "ev.timeline.failed"), unavailable=countif(event == "ev.timeline.unavailable" and reason != "disabled"), stale=countif(reason == "stale"), p95=percentile(durationMs, 95) by bin(_time, 15m), tostring(['data']['version']), tostring(['data']['mode'])
+```
+
+On December 31, 2026, all three monitor slots were occupied. The query ran successfully
+but there were no matching Axiom events in the preceding seven days. Leave the live
+monitors unchanged. Use Preview traffic to establish normal rates by mode and version.
+For the existing Service failures monitor, propose a breach on any projection failure,
+or when the unavailable share of enabled baseline requests or the stale share of preview
+requests exceeds its observed upper bound for two consecutive complete 15-minute windows.
+Exclude disabled requests from both sides of the baseline ratio. Require enough traffic
+to distinguish a single stale phone from a service problem. Record the measured minimum
+volume and upper bounds before enabling a rate rule. The local sandbox is not that baseline.
+
+Before activating, exercise a controlled projection failure in an isolated Preview
+with synthetic data. Confirm a single `ev.timeline.failed` with reason
+`projection_failed`, verify the trace and recovery, then review the proposed union
+branch against the monitor budget above. For triage, group by version, mode and
+reason, then check the request trace, billing and solar freshness, and the most recent
+deployment. A disabled route is expected during rollback.
+
+To roll back, unset `EV_TIMELINE_ENABLED` or set it to `0` in the affected deployment
+and redeploy. Confirm the endpoint returns 404 and the original forecast still loads.
+The app keeps the car timeline layout with an unavailable message and Retry when the baseline is disabled.
+The app drops an active simulation on a disabled preview response. An idle timeline
+is revalidated by its next expiry (at most five minutes). The demo uses local data.
+No database rollback or job edits are required. Re-enable only after the checks in
+the [release plan](../plans/2026-12-30-smart-shift-event-timeline.md#slice-5--release).

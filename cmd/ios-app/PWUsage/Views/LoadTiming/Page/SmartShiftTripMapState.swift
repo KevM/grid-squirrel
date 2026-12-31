@@ -51,11 +51,12 @@ struct SmartShiftTripMapState {
     /// map is refitted.
     mutating func nextFit(
         region: EvMapRegion?, layout: SmartShiftTripMapLayout, cameraMovedByUser: Bool,
-        keepsDraggedCamera: Bool = false, viewport: CGSize? = nil
+        keepsDraggedCamera: Bool = false, viewport: CGSize? = nil, preservePanOnRefresh: Bool = false
     ) -> SmartShiftTripFitStep? {
         let pickChanged = selection.tripKey != seenKey
         seenKey = selection.tripKey
         guard let region else { return nil }
+        if preservePanOnRefresh, cameraMovedByUser, !pickChanged, framed != nil { return nil }
         let sameLayout = framed?.layout == layout && framed?.viewport == viewport
         if let framed, framed.region == region, !(pickChanged && cameraMovedByUser) {
             if sameLayout { return nil }
