@@ -115,9 +115,12 @@ describe('syncSiteCalendars', () => {
         deps.repo.listTripForecasts = async () => [active];
         deps.createRouter = () => ({
             ...ROUTER,
-            locate: async location => ({ ...(await ROUTER.locate(location))!, applePlaceId: 'place-123' }),
+            locate: async location => ({ ...(await ROUTER.locate(location))!, applePlaceId: 'place-123', applePlaceName: 'Market' }),
         });
-        expect((await getTransientMapStops('s1', null, deps)).stops[0]?.applePlaceId).toBe('place-123');
+        expect((await getTransientMapStops('s1', null, deps)).stops[0]).toMatchObject({
+            applePlaceId: 'place-123', applePlaceName: 'Market',
+        });
+        expect(trip).not.toHaveProperty('applePlaceName');
         expect(trip).not.toHaveProperty('applePlaceId');
         const load = async () => (await getTransientMapStops('s1', null, deps)).stops.length;
         expect(await load()).toBe(1);

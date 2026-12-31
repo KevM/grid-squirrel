@@ -165,7 +165,8 @@ The route reports aggregate counts only. Check for HTTP 503 and remaining due wo
   Never log it. Key rotation re-encrypts it (`calendar-secret-backfill.ts`, run by
   `scripts/encrypt-tesla-tokens.ts`; see `Authentication.md`).
 - **Apple Attachment 6:** never persist geocoded coordinates, place payloads, addresses or route
-  geometry. The optional `applePlaceId` travels only with transient map stops for opening the place in Maps.
+  geometry. Optional `applePlaceId` and `applePlaceName` travel only with transient map stops.
+  The label comes from Apple’s name or the first available address line, never the calendar title.
   `apple-maps-client.ts` and its `TripRouter` keep them in memory for one sync. Stored
   trips hold only a hashed UID (`eventUidHash`), a title of at most 60 characters with tags removed,
   distance, kWh, and a per-site salted location hash (for "ignore this place").

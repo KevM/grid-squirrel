@@ -179,11 +179,18 @@ export function createAppleMapsClient(options: AppleMapsClientOptions): AppleMap
                 if (near) params.set('searchLocation', coordinate(near));
                 const body = await getJson(`/v1/geocode?${params}`) as { results?: unknown };
                 const first = Array.isArray(body.results)
-                    ? body.results[0] as { coordinate?: unknown; id?: unknown } | undefined
+                    ? body.results[0] as { coordinate?: unknown; id?: unknown; name?: unknown; formattedAddressLines?: unknown } | undefined
                     : undefined;
                 const point = readLatLng(first?.coordinate);
-                const id = typeof first?.id === 'string' ? first.id.trim() : '';
-                return point && id ? { ...point, applePlaceId: id } : point;
+                if (!point) return null;
+                // Retain just one provider label for the Maps pin, never the calendar query.
+                const lines = Array.isArray(first?.formattedAddressLines) ? first.formattedAddressLines : [];
+                const label = [first?.name, ...lines].find((value): value is string =>
+                    typeof value === 'string' && !!value.trim() && !/^unknown location$/i.test(value.trim()));
+                const place: LocatedPlace = point;
+                if (typeof first?.id === 'string' && first.id.trim()) place.applePlaceId = first.id.trim();
+                if (label) place.applePlaceName = label.trim();
+                return place;
             };
             const direct = await lookup(cleaned);
             if (direct) return direct;

@@ -12,22 +12,39 @@ enum TripMapPlace {
     func item() async -> MKMapItem {
         let coordinate: CLLocationCoordinate2D
         let request: MKMapItemRequest?
+        let label: String?
         switch self {
         case .resolved(let item): return item
         case .stop(let stop):
+            label = stop.applePlaceName
             coordinate = .init(latitude: stop.latitude, longitude: stop.longitude)
             request = stop.applePlaceId.flatMap { MKMapItem.Identifier(rawValue: $0) }
                 .map { MKMapItemRequest(mapItemIdentifier: $0) }
         case .feature(let feature):
+            label = feature.title
             coordinate = feature.coordinate
             request = MKMapItemRequest(feature: feature)
         }
-        if let request, let item = try? await request.mapItem { return item }
-        if #available(iOS 26, *) {
+        let item: MKMapItem
+        if let request, let resolved = try? await request.mapItem {
+            item = resolved
+        } else if #available(iOS 26, *) {
             let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
-            return MKMapItem(location: location, address: nil)
+            item = MKMapItem(location: location, address: nil)
+        } else {
+            item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
         }
-        return MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
+        // Maps displays an unnamed coordinate as “Unknown Location”, even at a known address.
+        if Self.usableName(item.name) == nil {
+            item.name = Self.usableName(label) ?? "Trip destination"
+        }
+        return item
+    }
+
+    private static func usableName(_ name: String?) -> String? {
+        guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty,
+              name.caseInsensitiveCompare("Unknown Location") != .orderedSame else { return nil }
+        return name
     }
 }
 

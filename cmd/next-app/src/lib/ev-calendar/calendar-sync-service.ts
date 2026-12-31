@@ -541,6 +541,7 @@ async function loadTransientMapStops(
             latitude: coords.latitude,
             longitude: coords.longitude,
             ...(coords.applePlaceId ? { applePlaceId: coords.applePlaceId } : {}),
+            ...(coords.applePlaceName ? { applePlaceName: coords.applePlaceName } : {}),
         });
     }
     return { home: context.home, stops };

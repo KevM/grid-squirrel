@@ -25,6 +25,7 @@ export interface LatLng {
 /** A provider identity is only for the transient map response. */
 export interface LocatedPlace extends LatLng {
     applePlaceId?: string;
+    applePlaceName?: string;
 }
 
 export interface DrivingLeg {
