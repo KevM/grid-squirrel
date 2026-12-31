@@ -109,6 +109,15 @@ describe('carsForEvent', () => {
 });
 
 describe('attributeTrips', () => {
+    it('reports only distinct configured tags in driving events, including notes', () => {
+        const result = attributeTrips([
+            instance({ summary: '#M3 #private', description: '#ioniq #m3' }),
+            instance({ summary: '#m3' }),
+            instance({ summary: '#other', location: '' }),
+        ], options([car('car', { calendarTags: ['m3', 'ioniq', 'other'] })]));
+        expect(result.matchedTags).toEqual(['ioniq', 'm3']);
+    });
+
     it('skips unmatched tags in titles and notes even with a single default car', () => {
         const onlyCar = car('ionic5', { calendarTags: ['ionic5'], isDefaultCalendarCar: true });
         const result = attributeTrips([

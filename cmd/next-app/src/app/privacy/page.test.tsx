@@ -98,6 +98,7 @@ describe('/privacy', () => {
         expect(html).toContain('directions between stops');
         expect(html).toContain('Details can remain if processing is delayed');
         expect(html).toContain('expected return time');
+        expect(html).toContain('tags that matched your cars at the last successful sync');
         expect(html).toContain('code made from the address stay after you remove a calendar');
         expect(html).toContain('Deleting your account removes the places you ignored');
         expect(html).toContain('Stop Ignoring');

@@ -138,7 +138,7 @@ describe('syncSiteCalendars', () => {
         expect(fetchIcs.mock.calls[0][1]).toEqual({});
         expect(records).toEqual([{
             id: 'family', status: 'ok', fetchedAt: new Date(NOW.epochMilliseconds), parsedAt: new Date(NOW.epochMilliseconds),
-            etag: '"new"', lastModified: null,
+            etag: '"new"', lastModified: null, matchedTags: ['ioniq5'],
         }]);
     });
 

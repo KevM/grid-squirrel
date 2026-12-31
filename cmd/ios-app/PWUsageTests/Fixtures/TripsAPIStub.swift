@@ -91,7 +91,7 @@ final class TripsAPIStub: EvCalendarAPI {
         siteID _: String, url _: String, label _: String, taggedOnly _: Bool, maxRoundTripMiles _: Double
     ) async throws -> EvSubscriptionMutationResponse { fatalError("unused") }
     func updateEvCalendarSubscription(
-        siteID _: String, subscriptionID _: String, label _: String, taggedOnly _: Bool, maxRoundTripMiles _: Double
+        siteID _: String, subscriptionID _: String, fields _: EvCalendarFields
     ) async throws -> EvSubscriptionMutationResponse { fatalError("unused") }
     func deleteEvCalendarSubscription(siteID _: String, subscriptionID _: String) async throws
         -> [EvCalendarSubscription] { fatalError("unused") }

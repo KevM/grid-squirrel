@@ -82,7 +82,10 @@ struct SmartShiftTripsSection: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         return arrangement {
-            Text(trip.title).font(.subheadline).lineLimit(2)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                EvCalendarMarker(subscriptionID: trip.subscriptionID)
+                Text(trip.title).font(.subheadline).lineLimit(2)
+            }
             if !stacked { Spacer(minLength: 8) }
             Text(EvCalendarDateFormatting.shortSessionTime(trip.startAt, timeZoneID: timeZoneID, locale: locale))
                 .font(.subheadline)

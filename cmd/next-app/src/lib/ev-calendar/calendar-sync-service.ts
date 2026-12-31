@@ -300,6 +300,7 @@ async function runSyncSiteCalendars(
     // unchanged at commit; otherwise re-plan. The router memoizes, so a retry costs no Maps calls.
     let stored: Map<string, TripForecast[]> | null = null;
 
+    const matchedTags = new Map<string, string[]>();
     const stats = new Map<string, CalendarSyncStats>();
     for (let attempt = 0; attempt < MAX_PLAN_ATTEMPTS && stored === null; attempt += 1) {
         const current = await deps.repo.forecastBasis(siteId);
@@ -321,6 +322,7 @@ async function runSyncSiteCalendars(
                     ? basis.ignoredBySubscription.get(subscription.id) ?? new Set() : basis.ignoredLocationHashes,
                 ownerEmails,
             });
+            matchedTags.set(subscription.id, attribution.matchedTags);
             trips.push(...attribution.trips);
             stats.set(subscription.id, {
                 events: parsed.events.length,
@@ -360,7 +362,11 @@ async function runSyncSiteCalendars(
                         && trip.end.epochMilliseconds > fetchedAt.getTime()),
                     // Stored with the trips, so a later edit's invalidation is never overwritten.
                     fetch: result.kind === 'body'
-                        ? { status: 'ok' as const, fetchedAt, parsedAt: fetchedAt, etag: result.etag, lastModified: result.lastModified }
+                        ? {
+                            status: 'ok' as const, fetchedAt, parsedAt: fetchedAt,
+                            etag: result.etag, lastModified: result.lastModified,
+                            matchedTags: matchedTags.get(subscription.id),
+                        }
                         : undefined,
                 };
             }),

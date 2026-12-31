@@ -71,6 +71,13 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         `);
         await applyMigration(pool, '_add_site_load_profile.sql');
         await applyMigration(pool, '_add_calendar_ev_forecast.sql');
+        await pool.query(`INSERT INTO "SiteCalendarSubscription"
+            (id, site_id, created_by_user_id, label, encrypted_url, url_host, tagged_only)
+            VALUES ('legacy', 's1', 'u1', 'Work', 'opaque', 'example.org', true)`);
+        await applyMigration(pool, '_calendar_color_and_matched_tags.sql');
+        const migrated = await pool.query(`SELECT label, tagged_only, color, matched_tags
+            FROM "SiteCalendarSubscription" WHERE id = 'legacy'`);
+        expect(migrated.rows).toEqual([{ label: 'Work', tagged_only: true, color: 'gray', matched_tags: null }]);
         await applyMigration(pool, '_add_ev_detected_charge_dismissal.sql');
         await applyMigration(pool, '_add_trip_travel_boundaries.sql');
         await applyMigration(pool, '_add_vehicle_soc_unclamped.sql');
@@ -104,6 +111,23 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
                    ('m3', 's1', 'Model 3', 'car', 30, 4, '{"capacityKwh":60}'),
                    ('dishes', 's1', 'Dishes', 'appliance', 5, 2, NULL)
         `);
+    });
+
+    it('preserves colors across old clients and replaces tags only on successful parses', async () => {
+        const sub = await repo.createSubscription('s1', { url: 'https://a.example/x.ics', label: 'A', createdByUserId: 'u1' });
+        expect(sub).toMatchObject({ color: 'gray', matchedTags: null });
+        await repo.updateSubscription('s1', sub.id, { color: 'pink' });
+        await repo.updateSubscription('s1', sub.id, { label: 'B' });
+        const other = new EvCalendarRepo(pool, undefined, 'u2');
+        expect(await other.updateSubscription('s1', sub.id, { color: 'gold' })).toBeNull();
+        const fetchedAt = new Date();
+        await repo.recordFetch(sub.id, { status: 'ok', fetchedAt, matchedTags: ['m3'] });
+        expect(await other.listSubscriptions('s1')).toEqual([]);
+        await repo.recordFetch(sub.id, { status: 'not_modified', fetchedAt });
+        await repo.recordFetch(sub.id, { status: 'fetch_failed', fetchedAt });
+        expect(await repo.listSubscriptions('s1')).toMatchObject([{ color: 'pink', label: 'B', matchedTags: ['m3'] }]);
+        await repo.recordFetch(sub.id, { status: 'ok', fetchedAt, matchedTags: [] });
+        expect(await repo.listSubscriptions('s1')).toMatchObject([{ matchedTags: [] }]);
     });
 
     it('pauses only the suspended owner, rejects stale work and still expires their trips', async () => {

@@ -36,6 +36,7 @@ struct EvCalendarEditView: View {
             Section {
                 TextField("Label", text: binding.label)
                     .onSubmit { Task { await save() } }
+                colorPicker(binding.color)
                 Toggle("Only events with a car #tag", isOn: binding.taggedOnly)
                     .onChange(of: binding.wrappedValue.taggedOnly) { _, _ in Task { await save() } }
                 EvCalendarRoundTripStepper(miles: binding.maxRoundTripMiles)
@@ -78,8 +79,30 @@ struct EvCalendarEditView: View {
         }
     }
 
+    private func colorPicker(_ color: Binding<EvCalendarColor>) -> some View {
+        Picker("Color", selection: color) {
+            ForEach(EvCalendarColor.allCases, id: \.self) { color in
+                Label {
+                    Text(color.rawValue.capitalized)
+                } icon: {
+                    Image(systemName: "circle.fill").foregroundStyle(color.tint)
+                }
+                .tag(color)
+            }
+        }
+        .onChange(of: color.wrappedValue) { _, _ in Task { await save() } }
+    }
+
     private func syncSection(for subscription: EvCalendarSubscription) -> some View {
         Section {
+            LabeledContent("Car tags found") {
+                if let tags = subscription.matchedTags {
+                    Text(tags.isEmpty ? "No matches" : tags.map { "#\($0)" }.joined(separator: " "))
+                        .multilineTextAlignment(.trailing)
+                } else {
+                    Text("Sync to check")
+                }
+            }
             LabeledContent("Provider", value: CalendarProviderGuide.name(forHost: subscription.urlHost))
             if coordinator.isUpdatingTrips {
                 TripUpdateStatus()

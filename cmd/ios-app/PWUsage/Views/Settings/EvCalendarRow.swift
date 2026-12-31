@@ -4,6 +4,7 @@ import SwiftUI
 /// One linked calendar in EV Calendars: where it's from and how many trips it brought. Sync status shows only
 /// when something is wrong.
 struct EvCalendarRow: View {
+    let color: EvCalendarColor
     let title: String
     let subtitle: String?
     let problem: EvCalendarSyncStatusPresentation.Summary?
@@ -11,6 +12,7 @@ struct EvCalendarRow: View {
     /// `tripCount` is nil until the trips are known.
     init(_ subscription: EvCalendarSubscription, tripCount: Int?) {
         let status = EvCalendarSyncStatusPresentation.summary(for: subscription.lastStatus)
+        color = EvCalendarColor(subscription)
         title = EvCalendarSettingsView.displayName(subscription)
         problem = status.isProblem ? status : nil
         let provider = CalendarProviderGuide.name(forHost: subscription.urlHost)
@@ -35,7 +37,13 @@ struct EvCalendarRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title)
+            HStack(spacing: 6) {
+                Image(systemName: "circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(color.tint)
+                    .accessibilityLabel(color.rawValue.capitalized)
+                Text(title)
+            }
             if let subtitle {
                 Text(subtitle)
                     .font(.subheadline)

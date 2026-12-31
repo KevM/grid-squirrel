@@ -2,8 +2,17 @@ import Foundation
 import Observation
 import PWUsageCore
 
+enum EvCalendarColor: String, CaseIterable, Encodable {
+    case gray, pink, brown, gold
+
+    init(_ subscription: EvCalendarSubscription) {
+        self = subscription.color.flatMap(Self.init(rawValue:)) ?? .gray
+    }
+}
+
 /// The editable settings of one linked calendar. The link itself is write-only, so it is not here.
-struct EvCalendarFields: Equatable {
+struct EvCalendarFields: Equatable, Encodable {
+    var color = EvCalendarColor.gray
     var label: String
     var taggedOnly: Bool
     var maxRoundTripMiles: Double
@@ -19,6 +28,7 @@ struct EvCalendarFields: Equatable {
             label: subscription.label, taggedOnly: subscription.taggedOnly,
             maxRoundTripMiles: subscription.maxRoundTripMiles
         )
+        color = EvCalendarColor(subscription)
     }
 
     var normalized: EvCalendarFields {
@@ -209,8 +219,7 @@ final class EvCalendarSettingsModel {
         guard fields != EvCalendarFields(current) else { return nil }
         do {
             let result = try await api.updateEvCalendarSubscription(
-                siteID: siteID, subscriptionID: id,
-                label: fields.label, taggedOnly: fields.taggedOnly, maxRoundTripMiles: fields.maxRoundTripMiles
+                siteID: siteID, subscriptionID: id, fields: fields
             )
             guard isCurrent() else { return nil }
             subscriptionRevision += 1

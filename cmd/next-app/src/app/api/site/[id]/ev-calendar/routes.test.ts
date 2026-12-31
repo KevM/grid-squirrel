@@ -230,12 +230,19 @@ describe('ev-calendar site API routes', () => {
             taggedOnly: true, maxRoundTripMiles: 200, lastFetchedAt: null, lastParsedAt: null, lastStatus: null,
             createdAt: '2026-12-07T00:00:00Z', updatedAt: '2026-12-07T00:00:00Z',
         });
+        const invalid = await PATCH_SUB(new NextRequest('https://example.test/api/site/s1/ev-calendar/subscriptions/sub1', {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ color: 'blue' }),
+        }), { params: Promise.resolve({ id: 's1', subscriptionId: 'sub1' }) });
+        expect(invalid.status).toBe(400);
         const patchRes = await PATCH_SUB(new NextRequest('https://example.test/api/site/s1/ev-calendar/subscriptions/sub1', {
             method: 'PATCH',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ label: 'Work', taggedOnly: true, maxRoundTripMiles: 200 }),
+            body: JSON.stringify({ label: 'Work', color: 'pink', taggedOnly: true, maxRoundTripMiles: 200 }),
         }), { params: Promise.resolve({ id: 's1', subscriptionId: 'sub1' }) });
         expect(patchRes.status).toBe(200);
+        expect(updateSubscriptionMock).toHaveBeenCalledWith('s1', 'sub1', expect.objectContaining({ color: 'pink' }));
 
         jobsListOrSeedMock.mockResolvedValue([{
             id: 'car1',

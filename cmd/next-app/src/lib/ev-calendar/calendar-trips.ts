@@ -53,6 +53,7 @@ export interface AttributionOptions {
 }
 
 export interface AttributionResult {
+    matchedTags: string[];
     trips: CalendarTrip[];
     excluded: Record<TripExclusionReason, number>;
 }
@@ -175,6 +176,7 @@ export function attributeTrips(instances: readonly EventInstance[], options: Att
         no_location: 0, virtual: 0, declined: 0, transparent: 0, ignored_location: 0, no_vehicle: 0,
     };
     const trips: CalendarTrip[] = [];
+    const matchedTags = new Set<string>();
     for (const instance of instances) {
         const { event } = instance;
         const location = event.location.trim();
@@ -188,6 +190,11 @@ export function attributeTrips(instances: readonly EventInstance[], options: Att
         const tags = extractTags(event.summary, calendarNoteText(event.description));
         const cars = carsForEvent(tags, options.cars, options.taggedOnly);
         if (cars.length === 0) { excluded.no_vehicle += 1; continue; }
+        for (const car of cars) {
+            for (const tag of car.driving.calendarTags) {
+                if (tags.includes(tag)) matchedTags.add(tag);
+            }
+        }
         const uidHash = eventUidHash(options.subscriptionId, event.uid, instance.recurrenceKey);
         for (const car of cars) {
             trips.push({
@@ -203,5 +210,5 @@ export function attributeTrips(instances: readonly EventInstance[], options: Att
             });
         }
     }
-    return { trips, excluded };
+    return { trips, excluded, matchedTags: [...matchedTags].sort() };
 }

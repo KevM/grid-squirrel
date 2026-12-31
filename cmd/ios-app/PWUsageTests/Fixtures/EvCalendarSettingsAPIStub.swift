@@ -45,11 +45,12 @@ final class EvCalendarSettingsAPIStub: EvCalendarSettingsAPI {
     }
 
     static func subscription(
-        id: String = "sub-1", label: String = "Personal", taggedOnly: Bool = false, miles: Double = 400
+        id: String = "sub-1", label: String = "Personal", taggedOnly: Bool = false, miles: Double = 400,
+        color: String? = nil
     ) -> EvCalendarSubscription {
         EvCalendarSubscription(
             id: id, siteId: "site-1", label: label, urlHost: "p1-caldav.icloud.com",
-            taggedOnly: taggedOnly, maxRoundTripMiles: miles, lastStatus: "ok"
+            taggedOnly: taggedOnly, maxRoundTripMiles: miles, lastStatus: "ok", color: color
         )
     }
 
@@ -78,16 +79,18 @@ final class EvCalendarSettingsAPIStub: EvCalendarSettingsAPI {
     }
 
     func updateEvCalendarSubscription(
-        siteID _: String, subscriptionID: String, label: String, taggedOnly: Bool, maxRoundTripMiles: Double
+        siteID _: String, subscriptionID: String, fields: EvCalendarFields
     ) async throws -> EvSubscriptionMutationResponse {
         try record(.update(
-            id: subscriptionID, Fields(label: label, taggedOnly: taggedOnly, maxRoundTripMiles: maxRoundTripMiles)))
+            id: subscriptionID, Fields(label: fields.label, taggedOnly: fields.taggedOnly,
+                                       maxRoundTripMiles: fields.maxRoundTripMiles)))
         if holdsNextUpdate {
             holdsNextUpdate = false
             await withCheckedContinuation { heldUpdate = $0 }
         }
         let updated = Self.subscription(
-            id: subscriptionID, label: label, taggedOnly: taggedOnly, miles: maxRoundTripMiles)
+            id: subscriptionID, label: fields.label, taggedOnly: fields.taggedOnly,
+            miles: fields.maxRoundTripMiles, color: fields.color.rawValue)
         subscriptions = subscriptions.map { $0.id == subscriptionID ? updated : $0 }
         return EvSubscriptionMutationResponse(subscription: updated, subscriptions: subscriptions)
     }

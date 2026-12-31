@@ -159,15 +159,10 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     ) async throws -> EvSubscriptionMutationResponse { fatalError("unused") }
 
     func updateEvCalendarSubscription(
-        siteID: String,
-        subscriptionID: String,
-        label: String,
-        taggedOnly: Bool,
-        maxRoundTripMiles: Double
+        siteID: String, subscriptionID: String, fields: EvCalendarFields
     ) async throws -> EvSubscriptionMutationResponse {
         try await settings.updateEvCalendarSubscription(
-            siteID: siteID, subscriptionID: subscriptionID, label: label,
-            taggedOnly: taggedOnly, maxRoundTripMiles: maxRoundTripMiles)
+            siteID: siteID, subscriptionID: subscriptionID, fields: fields)
     }
 
     func deleteEvCalendarSubscription(
