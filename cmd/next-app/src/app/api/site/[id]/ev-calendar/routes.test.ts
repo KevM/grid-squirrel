@@ -445,6 +445,11 @@ describe('ev-calendar site API routes', () => {
     });
 });
 
+const outcomeLog = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/observability', async importOriginal => ({
+    ...await importOriginal<typeof import('@/lib/observability')>(),
+    logEvent: outcomeLog,
+}));
 const timeline = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/ev-calendar/timeline-service', () => ({ getTimeline: timeline }));
 import { POST as postTimeline } from './timeline/route';
@@ -460,8 +465,43 @@ describe('read-only timeline', () => {
         getCurrentUserMock.mockResolvedValue({ id: 'u1' });
         isCrossOriginMock.mockReturnValue(false);
         verifySiteAccessMock.mockResolvedValue(true);
+        timeline.mockReset();
         vi.stubEnv('EV_TIMELINE_ENABLED', '1');
         return () => vi.unstubAllEnvs();
+    });
+
+    it('emits one allowlisted terminal outcome even on stale inputs, sensitive errors and serialization failure', async () => {
+        const { Conflict } = await import('@/lib/ev-calendar/timeline-alternatives');
+        const canary = 'Private visit, 123 Main St, 43.751,-87.713';
+        const baseline = { vehicleJobId: 'private-car', edits: [] };
+        const preview = { ...baseline, token: '123.' + 'b'.repeat(64), revision: 'a'.repeat(64), sessionKey: 'charge-0' };
+        const wire = { points: [{ title: canary, tripId: 1234 }] };
+        const check = async (body: unknown, status: number, outcome: string, fields: Record<string, unknown>) => {
+            outcomeLog.mockClear();
+            const response = await request(body);
+            expect(response.status).toBe(status);
+            expect(outcomeLog.mock.calls).toEqual([[status === 500 ? 'error' : 'info', 'ev.timeline.' + outcome, {
+                mode: body === preview ? 'preview' : 'baseline', version: 1, durationMs: expect.any(Number), ...fields,
+            }]]);
+            if (status >= 400) expect(await response.text()).not.toContain(canary);
+        };
+        timeline.mockResolvedValueOnce(wire).mockResolvedValueOnce({ timeline: wire, options: [canary] })
+            .mockRejectedValueOnce(new Conflict('charge-0')).mockRejectedValueOnce(new Conflict(canary))
+            .mockRejectedValueOnce(new Error(canary)).mockResolvedValueOnce({ ...wire, toJSON() { throw new Error(canary); } })
+            .mockResolvedValueOnce('unavailable');
+        await check(baseline, 200, 'completed', { pointCount: 1 });
+        await check(preview, 200, 'completed', { pointCount: 1, optionCount: 1 });
+        const stale = { reason: 'stale' };
+        await check(preview, 409, 'rejected', stale);
+        await check(preview, 409, 'rejected', stale);
+        await check(preview, 500, 'failed', { reason: 'projection_failed' });
+        await check(baseline, 500, 'failed', { reason: 'projection_failed' });
+        await check(baseline, 503, 'unavailable', { reason: 'inputs_unavailable' });
+        await check({ ...baseline, address: canary }, 400, 'rejected', { reason: 'invalid_request' });
+        verifySiteAccessMock.mockResolvedValue(false);
+        await check(baseline, 401, 'rejected', { reason: 'unauthorized' });
+        vi.stubEnv('EV_TIMELINE_ENABLED', '0');
+        await check(baseline, 404, 'unavailable', { reason: 'disabled' });
     });
 
     it('scopes the v1 response to the member, without write-through or cache access', async () => {
@@ -483,7 +523,7 @@ describe('read-only timeline', () => {
         expect((await request({ ...body, edits: [...body.edits, ...body.edits] })).status).toBe(400);
         expect((await request({ ...body, token: 'x'.repeat(4100) })).status).toBe(413);
         expect(timeline).not.toHaveBeenCalled();
-        timeline.mockResolvedValueOnce({ options: [] }).mockRejectedValueOnce(new Conflict('charge-1'));
+        timeline.mockResolvedValueOnce({ timeline: { points: [] }, options: [] }).mockRejectedValueOnce(new Conflict('charge-1'));
         expect((await request(body)).status).toBe(200);
         expect(timeline).toHaveBeenCalledWith('s1', 'u1', 'car', body);
         const stale = await request(body);

@@ -22,6 +22,7 @@ final class EvTimelineModel {
         let editor: EvTripsModel
         let expiry: Date
         let joined: [EvTripForecast]
+        var unavailable: @MainActor () -> Void = {}
     }
 
     private var ready: Ready?
@@ -41,6 +42,8 @@ final class EvTimelineModel {
         return ready.editor
     }
 
+    func isLoaded(_ request: Request) -> Bool { ready?.request == request }
+
     func reset() {
         token += 1
         ready = nil
@@ -52,6 +55,9 @@ final class EvTimelineModel {
         let generation = token
         func current() -> Bool { !Task.isCancelled && token == generation && editor.isCurrent() }
         guard current() else { return nil }
+        // An invalid or expired reply must also retire a previous answer for this request.
+        var installed = false
+        defer { if !installed, current() { ready = nil } }
         do {
             let wire = try await api.fetchTimeline(siteID: request.site, jobID: request.plan.id)
             guard current(), let expiry = EvTimeline.instant(wire.validUntil), expiry > now(),
@@ -71,10 +77,13 @@ final class EvTimelineModel {
             }
             refreshed = false
             ready = Ready(request: request, wire: wire, days: days, editor: editor,
-                          expiry: expiry, joined: editor.trips)
+                          expiry: expiry, joined: editor.trips, unavailable: { [weak self] in
+                              guard let self, token == generation else { return }
+                              reset()
+                          })
+            installed = true
             return expiry
         } catch {
-            if current() { ready = nil }
             return nil
         }
     }

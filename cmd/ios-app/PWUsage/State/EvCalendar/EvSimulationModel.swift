@@ -119,18 +119,27 @@ final class EvSimulationModel {
                 }
             } catch {
                 guard let self, generation == request, !Task.isCancelled, ready.editor.isCurrent() else { return }
-                undoing = false
-                loading = false
-                if case PWUsageAPIError.requestRejected(409, _) = error {
-                    reset()
-                    message = "The plan changed. Refreshing your recommendation."
-                    await refresh()
-                } else {
-                    message = "Couldn’t load alternative times. Try again."
-                }
+                await handle(error, ready: ready, refresh: refresh)
             }
         }
         return task
+    }
+
+    private func handle(_ error: Error, ready: EvTimelineModel.Ready, refresh: @MainActor () async -> Void) async {
+        task = nil
+        undoing = false
+        loading = false
+        switch error {
+        case PWUsageAPIError.requestRejected(404, _), PWUsageAPIError.requestRejected(405, _):
+            reset()
+            ready.unavailable()
+        case PWUsageAPIError.requestRejected(409, _):
+            reset()
+            message = "The plan changed. Refreshing your recommendation."
+            await refresh()
+        default:
+            message = "Couldn’t load alternative times. Try again."
+        }
     }
 
     private func valid(_ wire: EvTimeline, for baseline: EvTimeline) -> Bool {

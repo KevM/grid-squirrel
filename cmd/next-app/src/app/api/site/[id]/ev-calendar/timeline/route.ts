@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentUser } from '@/lib/auth-checks';
 import { Conflict, parseRequest } from '@/lib/ev-calendar/timeline-alternatives';
 import { getTimeline } from '@/lib/ev-calendar/timeline-service';
-import { logEvent, observeRoute, setLogContext } from '@/lib/observability';
+import { logEvent, observeRoute } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 
 export const dynamic = 'force-dynamic';
@@ -21,10 +21,10 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
         const start = Date.now();
         let mode = 'baseline';
         const fields = () => ({ mode, version: 1, durationMs: Date.now() - start });
-        function reject(status: number, reason: string) {
+        function reject(status: number, reason: string, sessionKey?: string) {
             const outcome = status === 500 ? 'failed' : status === 503 || reason === 'disabled' ? 'unavailable' : 'rejected';
             logEvent(status === 500 ? 'error' : 'info', 'ev.timeline.' + outcome, { ...fields(), reason });
-            return NextResponse.json({ error: reason }, { status, headers });
+            return NextResponse.json({ error: reason, sessionKey }, { status, headers });
         }
         try {
             if (process.env.EV_TIMELINE_ENABLED !== '1') return reject(404, 'disabled');
@@ -33,7 +33,6 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 return reject(415, 'content_type');
             }
             const { id: siteId } = await context.params;
-            setLogContext({ siteId });
             const user = await getCurrentUser();
             if (!user?.id || !(await getAuthorizedSiteIds()).includes(siteId)) return reject(401, 'unauthorized');
             const reader = req.body?.getReader();
@@ -56,17 +55,26 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 mode = 'preview';
                 const result = await getTimeline(siteId, user.id, preview.vehicleJobId, preview);
                 if (typeof result === 'string') return reject(409, 'stale');
-                logEvent('info', 'ev.timeline.completed', fields());
-                return NextResponse.json(result, { headers });
+                if (!('timeline' in result)) return reject(500, 'projection_failed');
+                const response = NextResponse.json(result, { headers });
+                logEvent('info', 'ev.timeline.completed', {
+                    ...fields(), pointCount: result.timeline.points.length, optionCount: result.options.length,
+                });
+                return response;
             }
             if (!validBaseline(body)) return reject(400, 'invalid_request');
             const result = await getTimeline(siteId, user.id, body.vehicleJobId);
             if (result === 'missing') return reject(404, 'not_found');
             if (result === 'unavailable') return reject(503, 'inputs_unavailable');
-            logEvent('info', 'ev.timeline.completed', { ...fields(), pointCount: 'points' in result ? result.points.length : 0 });
-            return NextResponse.json(result, { headers });
+            if (!('points' in result)) return reject(500, 'projection_failed');
+            const response = NextResponse.json(result, { headers });
+            logEvent('info', 'ev.timeline.completed', { ...fields(), pointCount: result.points.length });
+            return response;
         } catch (error) {
-            if (error instanceof Conflict) return NextResponse.json({error:'stale',sessionKey:error.message}, {status:409,headers});
+            if (error instanceof Conflict) {
+                const key = /^charge-\d{1,2}$/.test(error.message) ? error.message : undefined;
+                return reject(409, 'stale', key);
+            }
             return reject(500, 'projection_failed');
         }
     })(req);

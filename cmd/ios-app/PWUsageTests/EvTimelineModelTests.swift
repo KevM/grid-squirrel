@@ -7,10 +7,12 @@ import Testing
 struct EvTimelineModelTests {
     private final class Stub: EvTimelineAPI {
         let value: EvTimeline
+        var failure: Error?
         var beforeReply: () async -> Void = {}
         init(_ value: EvTimeline) { self.value = value }
         func fetchTimeline(siteID _: String, jobID _: String) async throws -> EvTimeline {
             await beforeReply()
+            if let failure { throw failure }
             return value
         }
     }
@@ -33,10 +35,10 @@ struct EvTimelineModelTests {
     }
 
     private final class PreviewFailure: EvPreviewAPI {
-        var conflict = false
+        var status = 0
         func preview(site _: String, baseline _: EvTimeline, focus _: String,
                      edits _: [EvChargeEdit]) async throws -> EvChargePreview {
-            if conflict { throw PWUsageAPIError.requestRejected(statusCode: 409, message: nil) }
+            if status > 0 { throw PWUsageAPIError.requestRejected(statusCode: status, message: nil) }
             throw URLError(.notConnectedToInternet)
         }
     }
@@ -54,11 +56,44 @@ struct EvTimelineModelTests {
         await scenario.fetch("B", ready: ready, api: service, refresh: { refreshed += 1 })?.value
         #expect(scenario.message != nil)
         #expect(refreshed == 0)
-        service.conflict = true
+        service.status = 409
         await scenario.fetch("B", ready: ready, api: service, refresh: { refreshed += 1 })?.value
         #expect(refreshed == 1)
         #expect(scenario.state.edits.isEmpty)
         #expect(scenario.display(ready) == ready.wire)
+    }
+
+    @Test(arguments: [404, 405, 503])
+    func unavailableBaselineFallsBackWithoutRefresh(_ status: Int) async {
+        let service = api
+        let trips = editor()
+        var refreshes = 0
+        _ = await model.load(request(), api: service, editor: trips, now: { now }, refresh: {})
+        #expect(model.isLoaded(request()))
+        service.failure = status == 503 ? PWUsageAPIError.recoverableServerError(statusCode: status)
+            : PWUsageAPIError.requestRejected(statusCode: status, message: nil)
+        let expiry = await model.load(request(), api: service, editor: trips, now: { now }, refresh: { refreshes += 1 })
+        #expect(expiry == nil)
+        #expect(model.current(request(), now: now) == nil)
+        #expect(refreshes == 0)
+    }
+
+    @Test func rollbackOnlyRetiresTheMatchingBaseline() async throws {
+        let trips = editor()
+        _ = await model.load(request(), api: api, editor: trips, now: { now }, refresh: {})
+        let old = try #require(model.current(request(), now: now))
+        _ = await model.load(request(2), api: api, editor: trips, now: { now }, refresh: {})
+        old.unavailable()
+        let active = try #require(model.current(request(2), now: now))
+        let scenario = EvSimulationModel()
+        let service = PreviewFailure()
+        service.status = 404
+        await scenario.fetch("charge-0", ready: active, api: service, refresh: {
+            Issue.record("Unexpected retry")
+        })?.value
+        #expect(!model.isLoaded(request(2)))
+        #expect(scenario.focus == nil)
+        #expect(trips.trips == active.joined)
     }
 
     @Test func newestRequestWins() async {

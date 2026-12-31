@@ -27,7 +27,7 @@ extension LoadTimingView {
             }) else { return }
             let delay = max(1, expiry.timeIntervalSince(coordinator.now()))
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, timeline.isLoaded(request) else { return }
             timeline.reset()
         }
     }
