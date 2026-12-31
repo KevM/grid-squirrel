@@ -1,54 +1,76 @@
 # Smart Shift timeline release check · December 31, 2026
 
-Internal candidate for [#806](../plans/2026-12-30-smart-shift-event-timeline.md#slice-5--release).
-Keep the switch off outside the internal sandbox. Follow the
-[monitor and rollback procedure](observability.md#smart-shift-event-timeline-806).
+Internal candidate for [#806](https://github.com/gridsquirrel/grid-squirrel/issues/806).
+Keep `EV_TIMELINE_ENABLED` off outside the internal sandbox until the remaining checks pass.
+See the [release plan](../plans/2026-12-30-smart-shift-event-timeline.md#slice-5--release)
+and [monitor and rollback procedure](observability.md#smart-shift-event-timeline-806).
 
-## Walkthrough evidence
+## Acceptance evidence
 
-1. **Busy week** — The December 8 UTC example starts at 68%. Thirteen displayed drives
+1. **Busy week** — The December 8 UTC fixture starts at 68%. Thirteen displayed drives
    include three linked pairs. The two home sessions start at 48% and 42% and end
    at 80%. Thursday ends at 57%. Friday's drive leaves 22% outside the three days.
-2. **Skip and move** — The simulation model reaches 10% on Wednesday after skipping
-   Tuesday, retains the second session key, undoes the skip, moves 20:00 to 16:00
-   and restores the recommendation. A disabled preview clears the change and retires its baseline.
-   The hero identifies moves and skips immediately, and the title bar retains the preview
-   label when scrolled. Check this on the phone with two adjacent drag targets when
-   available. Simulator tests cover late hover callbacks and stable row heights.
-   Service tests exclude chained absences from home windows. The demo bill, jobs,
-   forecast and notification requests matched during a candidate preview. The encoded
-   saved plan round-tripped without coordinates, place labels, tokens or edit keys.
-3. **Daytime** — Planner tests cover banked daytime exports, rate changes, shared
-   credits, depleted balances and a billing boundary. Projection tests cover midnight
-   and daylight saving time. The demo costs are illustrative. Repeat the paired
-   cloudy-day comparison with equal delivered energy on the release server.
-4. **Navigation** — Simulator tests cover map layout, repeated stops, day selection,
-   return state and trip edits. Anonymous driving uses six points without an event ID.
-   Still check the complete map swipe, return and edit sequence with a temporary
-   choice on hardware, including unavailable maps and an overnight absence.
-5. **Presentation** — Run the Debug TimelineReleaseTests suite on iPhone and iPad.
-   Its layouts test attaches eight full-content PNGs to the Xcode result bundle.
-   The iPhone 17e and iPad mini simulators ran the suite. At 375, 812, 820 and
-   1180 pt widths, the second charge is expanded. Wide layouts fold Tuesday.
-   Accessibility 2 dark captures fold Tuesday and Thursday to fit the render surface.
-   In the iPhone simulator renders, the largest vertical difference between a
-   trip card midpoint and its gauge dot was 0.5 pt across the four widths in
-   light and dark. These are static layout checks. Verify live rotation, VoiceOver,
-   Reduce Motion, drag and picker parity, and touch targets on a device.
+2. **Skip and move** — Skipping Tuesday entirely leaves 10% on Wednesday before the
+   next session. Tests also cover moving the 20:00 session to 16:00, restoring it,
+   stale hover callbacks, stable drag targets and a disabled preview. The planner
+   excludes chained absences from eligible windows. The skip action offers a later
+   feasible charge first. Hovering leaves the demo bill, jobs, forecast and reminders
+   unchanged. Completing an edit immediately saves the choice on this device and
+   updates enabled reminders. Saved-plan tests cover reopening, moving, skipping,
+   undoing and replacing reminders. The saved payload excludes map coordinates,
+   place labels, tokens and transient edit keys.
+3. **Daytime** — The Chicago planner regression holds demand constant at 35.9 kWh
+   delivered from the wall to reach 80%. A 50 kWh on-peak export cushion favors
+   9:20 AM at $1.39 with either 0 or 8 kW forecast solar. Without a cushion, 8 kW
+   still favors daytime and 0 kW shifts the charge to 8 PM at $3.69. Other tests
+   cover shared credits, tariff changes, midnight, DST and billing boundaries.
+   These are local planner fixtures, not deployed prices.
+4. **Navigation** — Simulator tests cover the separate All Trips list, full-screen
+   map, day selection, return state, repeated destinations, nearby pin spacing,
+   four drives fitting the default panel, immediate grouping during a pending edit
+   and expiration of trip undo. Anonymous driving has no personal event ID.
+5. **Presentation** — The iPhone 17e and iPad mini simulator runs each generated
+   eight PNGs from `TimelineReleaseTests/layouts` at 375, 812, 820 and 1180 points.
+   The light captures use Large text. Dark captures use Accessibility 2 with two
+   days folded. Review found a truncated savings explanation. After the fix, the
+   375- and 820-point large-text examples wrap the sentence. These are static
+   renders. The earlier 0.5-point maximum gauge offset measurement predates the
+   final styling changes.
 
-## Verification and rollout
+## Verification
 
-- The [phase 5 commands](../plans/2026-12-30-smart-shift-event-timeline.md#slice-5--release)
-  passed web lint, type checking, production build, iOS lint and optimized simulator build.
-  The web suite passed 5,677 tests with 1,012 skipped. The separate disposable PostgreSQL
-  run passed 408 with one skipped, including shared membership. Core passed 1,009.
-  The full iPhone simulator run passed 1,986. The iPad run passed all nine release tests.
-- Model tests exercise missing route responses (404 and 405), transient failure (503),
-  expiry, stale data and late requests. The loading cards wait 250 ms.
-  The battery chart waits for a fallback decision. Confirm a cold start on a
-  phone, then repeat with a pre-timeline binary and an actual older server before rollout.
-- The first 36 successful local baselines measured 29 ms median and 97 ms p95
-  in the route. Two previews took 61 and 136 ms. No rejected, failed or unavailable
-  outcomes were logged in that sample. This is too little traffic for alert thresholds.
-  Validate a controlled Preview failure and measure fallback and stale rates before
-  enabling alerts or expanding access. Keep #806 open through these checks.
+| Check | Result |
+| --- | --- |
+| Web lint, typecheck and production build | Passed. Built in an isolated copy to keep the device sandbox available. |
+| Web suite | 5,678 passed, 1,012 skipped |
+| Disposable PostgreSQL hold suite including related repositories | 408 passed, 1 skipped (local S3Mock erasure) |
+| Disposable PostgreSQL membership and isolation suite | 122 passed |
+| iOS lint and optimized simulator build | Passed |
+| PWUsageCore | 1,009 passed |
+| Full iPhone simulator suite | 2,000 passed |
+| iPad simulator release, itinerary and demo suites | 30 passed |
+
+The targeted suites overlap the broader suites. Do not sum these counts.
+The sandbox returned 404 with reason `disabled` and exposed the daily fallback on
+the phone. Re-enabling the flag and relaunching restored 200 responses.
+Automated cases cover 404, 405, 503, expiry, stale responses and rollback during
+a preview. The disabled flag does not require a database rollback.
+
+## Before wider rollout
+
+- [ ] On hardware, repeat cold launch, rotation with a card expanded, VoiceOver,
+      Reduce Motion, touch targets, adjacent drag targets and picker parity.
+      Check reminder delivery after relaunch and restoration.
+- [ ] Verify embedded POI sheets, swiping, day selection, map return and trip edits
+      with an applied choice. Include missing maps and an overnight absence.
+- [ ] Run an older client against the new service and the new client against an
+      actual pre-route service. Verify rollback with an active override and check
+      the local reminder state after recovery.
+- [ ] Repeat the pricing comparison on the release service. Exercise a controlled
+      projection failure in an isolated Preview with synthetic data and verify the
+      trace and recovery. The seven-day Axiom query returned no Preview timeline
+      events. All three monitors are in use. Leave monitoring unchanged until
+      representative latency, fallback and stale rates are available.
+
+Keep #806 open until this evidence is recorded. Destination weather is tracked
+separately in [#903](https://github.com/gridsquirrel/grid-squirrel/issues/903).

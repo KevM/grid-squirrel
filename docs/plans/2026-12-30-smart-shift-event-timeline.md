@@ -4,7 +4,7 @@
 
 **Goal:** Give the driver a three-day view of charging and driving, a week map and a reversible way to try different home charging times.
 
-**Architecture:** Keep the ten-day optimizer authoritative. Add a member-scoped, read-only timeline response alongside the existing forecast. PWUsageCore validates and groups events, while the iOS page owns selection, navigation and temporary previews.
+**Architecture:** Keep the ten-day optimizer authoritative. Add a member-scoped, read-only timeline response alongside the existing forecast. PWUsageCore validates and groups events, while the iOS page owns selection, navigation, transient previews and device-local charge choices.
 
 **Tech Stack:** TypeScript, Next.js App Router, Vitest, Swift, SwiftUI, MapKit, PWUsageCore and Swift Testing.
 
@@ -19,10 +19,10 @@
 | 1. Projection | 1–4 | A member can fetch a reconciled baseline. Existing forecast consumers are unchanged. |
 | 2. Read-only timeline | 5–7 | A developer can try the busy three days on iPhone and iPad, including day folds and trip edits. |
 | 3. Map | 8 | Week navigation round-trips through a selected trip without losing state. |
-| 4. Simulation | 9–12 | Move, skip, undo and reset operate on repriced alternatives. No preview writes leave the page. |
+| 4. Simulation | 9–12 | Move, skip, undo and reset operate on repriced alternatives. Only completed actions persist and update local reminders. |
 | 5. Release | 13–14 | Privacy, fallback, accessibility, observability and regression checks pass. |
 
-Start the observability and disable-switch tests in task 13 alongside task 4. The baseline can ship internally before simulation. Hide unavailable actions. Task 9 can start after task 4. Keep each wire change and its Swift decoder in the same change. Production enablement follows the release checks. The UI switches in the prototypes are experiments. Ship single selection and real forecast inputs. Leave live charging, charge commands, public rate optimization, persistent overrides and a new charger directory out of this work.
+Start the observability and disable-switch tests in task 13 alongside task 4. The baseline can ship internally before simulation. Hide unavailable actions. Task 9 can start after task 4. Keep each wire change and its Swift decoder in the same change. Production enablement follows the release checks. The UI switches in the prototypes are experiments. Ship single selection and real forecast inputs. Leave live charging, charge commands, public rate optimization, server-side overrides and a new charger directory out of this work.
 
 ## Working conventions
 
@@ -154,7 +154,7 @@ Files — +`L/Page/SmartShiftTripCard.swift`, `L/EvTripSwipeRow.swift`, `L/Trips
 
 - [ ] Verify exclusion of one occurrence versus ignoring a place, restoration, Combine and Separate eligibility, and retries after a failed mutation. Ensure a removed event safely clears selection.
 - [ ] Share the existing editor queue and actions. Keep the confirmation and accessible menu. If the timeline is inside a scroll view that lacks native swipe actions, implement and test the row gesture without stealing vertical scrolling or the charge handle. Preserve undo using existing inverse operations and refresh after uncertain outcomes.
-- [ ] Draw chain connectors. Show weather only for an available forecast. Keep distance inside the transient MapKit presentation and maintain clearance for Apple’s logo and legal link. Preserve missing-location messaging and anonymous household demand. Test a real trip edit invalidating a preview.
+- [ ] Draw chain connectors. Track destination weather separately in [#903](https://github.com/gridsquirrel/grid-squirrel/issues/903). Keep distance inside the transient MapKit presentation and maintain clearance for Apple’s logo and legal link. Preserve missing-location messaging and anonymous household demand. Test a real trip edit invalidating a preview.
 - [ ] Run simulator `EvTripsModelTests` and `SmartShiftTimelineTests`. Commit `feat(ios): preserve trip controls and chained stops in Smart Shift`.
 
 ## Slice 3 · Geography
@@ -204,7 +204,7 @@ Files — +`C/EvChargeSimulation.swift`, +`K/EvChargeSimulationTests.swift`, `A/
 
 - [ ] Test this sequence as a pure state transition. Baseline → move A → skip A → move B → undo A restores the moved A and retains B if feasible. Reset restores the latest baseline. Undo a moved session by restoring its prior constraint, not its original timestamp.
 - [ ] Separate baseline, chosen scenario, pending edits and transient drag candidate. Keep one request generation per input revision and edit set. Cancel abandoned work. On conflict refresh once and explain what changed. Never apply a late preview to a different vehicle or silently revert real trip edits.
-- [ ] Keep the scenario across map presentation. Clear it on genuine page exit, scope or revision change. Test expiry while dragging, an offline request, forecast refresh and edits to shared demand. Assert no change to saved plans, real jobs, notification schedules or vehicle control.
+- [ ] Keep completed choices across navigation and relaunch, scoped to the account, home and car. Revalidate on a new baseline. Clear transient drag state on exit. Test expiry while dragging, an offline request, forecast refresh and edits to shared demand. Assert hovering has no side effects. Completed changes update local reminders and leave real jobs and vehicle controls alone.
 - [ ] Run core `EvChargeSimulationTests` and simulator `EvTimelineModelTests`. Commit `feat(ios): keep reversible charging scenarios in memory`.
 
 ### 12. Connect charge details, dragging and skip
@@ -213,19 +213,21 @@ Files — +`L/Page/SmartShiftChargeCard.swift`, +`L/Page/SmartShiftChargeMove.sw
 
 - [ ] Test one shared expansion across trips and charges. Show the gain, cost, duration, energy, reason and a comparison through the next affected trips. Use a clear daylight cue and the existing three-day timeline palette. Report the server’s combined export cushion and grid amounts. Avoid fabricating a split between new solar and past exports.
 - [ ] Preload alternatives on selection or handle focus. Snapshot home-gap bounds before dragging and freeze them through reordering. Hit-test in scroll coordinates, including edge scrolling. Preview cached outcomes locally. Cancel on invalid drop, interrupted gesture or revision change. Tap and VoiceOver actions use the same eligible options. Never issue a request for each pointer movement.
-- [ ] Render a skipped session as a compact Undo row at the old gap. Remove its gain and marker. Update the hero, later trips and gauge from one scenario. Preserve a flat level through the gap absent other consumption. Apply the change immediately, mark it as a preview in the hero and offer Restore recommendation. Keep the daily fallback when alternatives are missing.
+- [ ] Render a skipped session as a compact Undo row at the old gap. Remove its gain and marker. Update the hero, later trips and gauge from one scenario. Preserve a flat level through the gap absent other consumption. Offer the best feasible later slot first. Apply completed changes immediately, identify the override in the hero and offer Restore recommendation. Keep the daily fallback when alternatives are missing.
 - [ ] Test drag versus map tap, swipe, day folding and scrolling on a device. Run simulator `SmartShiftTimelineTests` and `EvTimelineModelTests`. Commit `feat(ios): preview moves and skips from the charge card`.
 
 ## Slice 5 · Release
+
+See the [release evidence and remaining rollout checks](../operations/smart-shift-timeline-release.md) for current status.
 
 ### 13. Observability and fallback
 
 Files — `R/timeline/route.ts`, `R/routes.test.ts`, `W/timeline-service.ts`, `W/timeline-service.test.ts`, `A/State/EvCalendar/EvTimelineModel.swift`, `T/EvTimelineModelTests.swift`, `docs/operations/observability.md`.
 
-- [ ] Land basic outcome logging with task 4 and extend it with task 10. Wrap the route in `observeRoute`. Test one terminal `logEvent` per request. Use `ev.timeline.completed` for success, `ev.timeline.unavailable` for insufficient inputs or disabled capability, `ev.timeline.rejected` for access, validation or revision conflicts and `ev.timeline.failed` for unexpected failures.
-- [ ] Allowlist mode, outcome reason, version, duration and counts of points and options. Test against canary titles, IDs, coordinates, addresses and request bodies. None may appear in custom fields or thrown error text. Do not add raw revisions or calendar data to logs.
+- [x] Land basic outcome logging with task 4 and extend it with task 10. Wrap the route in `observeRoute`. Test one terminal `logEvent` per request. Use `ev.timeline.completed` for success, `ev.timeline.unavailable` for insufficient inputs or disabled capability, `ev.timeline.rejected` for access, validation or revision conflicts and `ev.timeline.failed` for unexpected failures.
+- [x] Allowlist mode, outcome reason, version, duration and counts of points and options. Test against canary titles, IDs, coordinates, addresses and request bodies. None may appear in custom fields or thrown error text. Do not add raw revisions or calendar data to logs.
 - [ ] Document an Axiom monitor for failed requests and sustained increases in unavailable or stale outcomes. Check existing monitor capacity before adding one. Establish thresholds from internal traffic, record the query and verify it with a known failure in preview. Triage by version and reason, then inspect request traces, freshness of billing and solar data and the most recent deployment.
-- [ ] Provide one server capability switch to disable timeline responses without changing existing forecasts. Test disabled, older-server and transient-error behavior. Restore the daily UI and preserve real user edits. Avoid refresh loops. Run route, library and `EvTimelineModelTests` checks. Commit `feat(ev): observe timeline outcomes and support rollback`.
+- [x] Provide one server capability switch to disable timeline responses without changing existing forecasts. Test disabled, older-server and transient-error behavior. Restore the daily UI and preserve real user edits. Avoid refresh loops. Run route, library and `EvTimelineModelTests` checks. Commit `feat(ev): observe timeline outcomes and support rollback`.
 
 ### 14. Prove the release candidate
 
@@ -233,7 +235,7 @@ Files — `A/Demo/DemoAPI+EvCalendar.swift`, `L/Page/SmartShiftPagePreviews.swif
 
 - [ ] Ship deterministic demo fixtures for busy days, no charge needed, shared demand, a chained absence, a required charging stop and stale data. Run the five [design walkthroughs](2026-12-30-smart-shift-event-timeline-design.md#acceptance-walkthrough). Record results and screenshots for phone and iPad, both appearances, accessibility text sizes, VoiceOver and reduced motion. Measure marker alignment after folding and after rotating with a card open.
 - [ ] Verify an older iOS build against the new server and the new client against a server without the route. Compare bill summary, notification decisions and other jobs before and after previewing. Inspect persisted snapshots for accidental map or simulation content. Verify rollback with an active preview.
-- [ ] Run the following from the repo root with the documented development database. Require passing builds, lint and nonempty test suites. Record skipped environment-dependent cases separately. Exercise the database-backed shared-member tests against a disposable test database before enabling the feature.
+- [x] Run the following from the repo root with the documented development database. Require passing builds, lint and nonempty test suites. Record skipped environment-dependent cases separately. Exercise the database-backed shared-member tests against a disposable test database before enabling the feature.
 
 ```sh
 (cd cmd/next-app && npm run lint && npm run typecheck && npm test -- --run && npm run build)
