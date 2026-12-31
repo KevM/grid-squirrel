@@ -535,7 +535,8 @@ function scoreWindow(params: {
     return {
         startSec: params.startSec,
         endSec,
-        cost: roundTwo(cost),
+        // Splitting a price across midnight can put an exact half-cent just below the tie.
+        cost: roundTwo(cost + 1e-10),
         exportCushionKwh: roundOne(exportCushionKwh),
         gridKwh: roundOne(gridKwh),
         periodName: formatTouName(dominantPeriod),
@@ -600,6 +601,10 @@ function findBestWindow(params: {
     const candidateSet = new Set<number>([params.earliestStartSec, latestStartSec]);
     for (let t = firstGrid; t <= latestStartSec; t += HALF_HOUR_SECONDS) {
         candidateSet.add(t);
+    }
+    // Rate changes do not always coincide with the half-hour sampling grid.
+    for (const { start } of params.timeline) {
+        if (start >= params.earliestStartSec && start <= latestStartSec) candidateSet.add(start);
     }
     for (const trip of away) {
         if (trip.endSec >= params.earliestStartSec && trip.endSec <= latestStartSec) {

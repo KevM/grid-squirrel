@@ -2628,3 +2628,27 @@ describe('solar energy credited to the EV export cushion', () => {
         expect(charge([[-900, 900], [1800, 3600]], 2700, 2).exportCushionKwh).toBe(2.5);
     });
 });
+
+describe('home charging after the last trip', () => {
+    it.each([
+        ['19:30', '20:00', '20:00'],
+        ['20:30', '20:00', '20:30'],
+        ['19:30', '20:15', '20:15'],
+    ])('returns at %s and starts at the first cheap opportunity (rate changes at %s)', (arrival, boundary, start) => {
+        const date = '2026-12-07';
+        const instant = (time: string) => new Date(date + 'T' + time + ':00-08:00');
+        const now = instant('17:00');
+        const timing = makeTiming(now.toISOString());
+        const change = instant(boundary).getTime() / 1000;
+        timing.tariffTimeline[1].end = change;
+        timing.tariffTimeline[2].start = change;
+        const plan = planVehicleCharges({
+            car: makeCar(), now, timing, timeZone: TZ, context: null, intervals: null,
+            estimatedSoc: { socPct: 40, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            billingCycleEndSec: now.getTime() / 1000 + 14 * 86400,
+            trips: [{ ...makeTrip(1, date, 18, 3), returnAt: instant(arrival).toISOString() },
+                makeTrip(2, '2026-12-08', 8, 24)],
+        });
+        expect(plan.charge1?.startAt).toBe(instant(start).toISOString());
+    });
+});
