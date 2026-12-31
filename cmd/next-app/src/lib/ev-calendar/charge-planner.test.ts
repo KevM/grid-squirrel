@@ -1,3 +1,4 @@
+import { projectTimeline, type TimelineTrace } from './timeline-projection';
 import { Temporal } from '@js-temporal/polyfill';
 import { describe, expect, it } from 'vitest';
 import type { SiteLoadProfile } from '../smart-shift-jobs';
@@ -351,7 +352,9 @@ describe('planVehicleCharges', () => {
             recordedAt: now.toISOString(),
         };
         // 60 kWh car, 20% floor (12 kWh), 240 mi @ 3 mi/kWh = 80 kWh battery (88.9 wall kWh @ 90%).
+        const trace: TimelineTrace = { consumption: [], gains: new Map(), expectedKwh: 0 };
         const plan = planVehicleCharges({
+            trace, visibleSubscriptionIds: new Set(['sub-1']),
             car: makeCar({
                 capacityKwh: 60,
                 initialStateOfCharge: 40,
@@ -370,6 +373,9 @@ describe('planVehicleCharges', () => {
             billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
             timeZone: TZ,
         });
+        const projection = projectTimeline(plan, trace, now, TZ);
+        expect(projection?.points.map(p => p.afterPct)).toEqual([100, null]);
+        expect(projection?.firstShortfallAt).toBe(new Date(makeTrip(1, '2026-12-07', 8, 88.9).startAt).toISOString());
 
         expect(plan.status).toBe('planned');
         expect(plan.needsChargingStop).toBe(true);
@@ -665,13 +671,18 @@ describe('planVehicleCharges', () => {
 
     it('rolls through four separate driving days without spending any energy twice', () => {
         const now = new Date('2026-12-06T16:00:00Z');
+        const trace: TimelineTrace = { consumption: [], gains: new Map(), expectedKwh: 0 };
         const plan = planVehicleCharges({
+            trace, visibleSubscriptionIds: new Set(['sub-1']),
             car: makeCar({ capacityKwh: 60 }),
             estimatedSoc: { socPct: 20, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
             trips: ['07', '08', '09', '10'].map((day, i) => makeTrip(i + 1, `2026-12-${day}`, 9, 40)),
             timing: makeTiming(now.toISOString()), context: null, intervals: null, now,
             billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400, timeZone: TZ,
         });
+        const projection = projectTimeline(plan, trace, now, TZ);
+        expect(projection?.sessions).toHaveLength(4);
+        expect(projection?.points.map(p => p.afterPct)).toEqual([80, 20, 80, 20, 80, 20, 80, 20]);
         const sessions = [plan.charge1!, plan.charge2!, ...plan.additionalCharges ?? []];
         expect(sessions).toHaveLength(4);
         for (const [i, session] of sessions.entries()) {

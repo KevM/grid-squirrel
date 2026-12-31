@@ -8,6 +8,7 @@ import type {
     SmartShiftTariffSegmentDTO,
 } from '../smart-shift-wasm';
 import type { SolarForecastIntervalDTO } from '../solar-forecast-wasm';
+import type { TimelineTrace } from './timeline-projection';
 import type { TripForecast } from './ev-calendar-repo';
 import type { VehicleCurrentSoc } from './vehicle-soc-repo';
 
@@ -261,6 +262,7 @@ function buildDailyDemands(params: {
     dailyBaselineMiles: number;
     /** Confirmed non-drift anchor (`source !== 'estimated_drift'`) so mid-trip corrections exclude the outbound leg. */
     confirmedAnchorMs?: number;
+    trace?: TimelineTrace;
 }): { coverage: Pick<DayDemand, 'date' | 'totalBatteryKwh'>[]; planningDemands: DayDemand[]; dailyTotals: DailyDrivingTotalDTO[] } {
     const nowZdt = params.now.toZonedDateTimeISO(params.timeZone);
     const today = nowZdt.toPlainDate();
@@ -332,6 +334,25 @@ function buildDailyDemands(params: {
         const dayTrips = [...(activeTripsByDate.get(date) ?? [])].sort(
             (a, b) => tripAwayStartSec(a) - tripAwayStartSec(b) || tripAwayEndSec(a) - tripAwayEndSec(b),
         );
+        // Trace once before block splitting. The planner still uses private
+        // return times internally, but the viewer can see only shared departures.
+        const trace = params.trace;
+        if (trace) {
+            dayTrips.forEach((trip, index) => {
+                const owned = params.visibleSubscriptionIds?.has(trip.subscriptionId);
+                const departure = Date.parse(trip.departAt ?? '');
+                const startsChain = dayTrips[index + 1]?.chainedFromPrevious;
+                const sharedAt = departure > nowMs && Date.parse(trip.endAt) > nowMs && trip.distanceMiles !== null
+                    ? departure : nowMs;
+                trace.consumption.push({
+                    tripId: owned ? trip.id : undefined,
+                    start: owned ? tripAwayStartSec(trip) * 1000 : sharedAt,
+                    end: owned ? tripAwayEndSec(trip) * 1000 : sharedAt,
+                    endpoint: owned && trip.returnAt ? (startsChain ? 'stop' : 'home') : 'unknown',
+                    batteryKwh: effectiveTripWallKwh(trip) * params.chargingEfficiency,
+                });
+            });
+        }
         const tripWallKwh = dayTrips.reduce((sum, t) => sum + effectiveTripWallKwh(t), 0);
         const tripBatteryKwh = tripWallKwh * params.chargingEfficiency;
 
@@ -342,6 +363,11 @@ function buildDailyDemands(params: {
             ? (params.dailyBaselineMiles * remainingDayFraction) / params.efficiencyMiPerKwh
             : 0;
         const baselineWallKwh = baselineBatteryKwh / params.chargingEfficiency;
+        if (baselineBatteryKwh > 0) {
+            params.trace?.consumption.push({
+                start: dayEndSec * 1000, end: dayEndSec * 1000, endpoint: 'unknown', batteryKwh: baselineBatteryKwh,
+            });
+        }
 
         let firstDepartureSec = dayStartSec + 8 * 3600;
         if (dayTrips.length > 0) {
@@ -642,7 +668,7 @@ function findBestWindow(params: {
     return best && baseline ? { best, baseline } : null;
 }
 
-function buildChargeSessionDTO(params: {
+function formatChargeSession(params: {
     result: { best: ScoredWindow; baseline: ScoredWindow };
     deadlineSec: number;
     wallKwh: number;
@@ -738,6 +764,7 @@ export function planVehicleCharges(params: {
     now: Date;
     billingCycleEndSec: number;
     timeZone: string;
+    trace?: TimelineTrace;
     /** Optional mutable ref carrying remaining site export-cushion banks across multiple cars. */
     sharedBanksRef?: { current: Map<string, number> | null };
     /** Latest confirmed non-drift anchor so mid-trip corrections survive intervening baseline drift. */
@@ -745,6 +772,13 @@ export function planVehicleCharges(params: {
 }): VehicleChargePlanDTO {
     const settings = params.car.carSettings!;
     const driving = resolveCarDrivingSettings(settings);
+    // Candidate sessions are rounded for the wire. Retain exact gains for
+    // the chosen objects only when the caller requested an event trace.
+    function buildChargeSessionDTO(window: Parameters<typeof formatChargeSession>[0]) {
+        const session = formatChargeSession(window);
+        params.trace?.gains.set(session, window.wallKwh * driving.chargingEfficiency);
+        return session;
+    }
     const basePlan: Omit<VehicleChargePlanDTO, 'status' | 'mode' | 'avoidedChargeNote' | 'charge1' | 'charge2' | 'dailyTotals' | 'total10DayWallKwh' | 'coveredDays'> = {
         vehicleJobId: params.car.id,
         vehicleName: params.car.name,
@@ -777,8 +811,12 @@ export function planVehicleCharges(params: {
         chargingEfficiency: driving.chargingEfficiency,
         dailyBaselineMiles: driving.dailyBaselineMiles,
         confirmedAnchorMs,
+        trace: params.trace,
     });
 
+    if (params.trace) {
+        params.trace.expectedKwh = demands.reduce((sum, demand) => sum + demand.totalBatteryKwh, 0);
+    }
     const total10DayWallKwh = roundOne(demands.reduce((sum, d) => sum + d.totalWallKwh, 0));
 
     const currentBatteryKwh = (params.estimatedSoc.socPct / 100) * settings.capacityKwh;
