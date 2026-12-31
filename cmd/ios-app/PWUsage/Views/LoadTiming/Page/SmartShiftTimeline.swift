@@ -49,6 +49,7 @@ struct SmartShiftTimeline: View {
                 Text("No trips planned in the next three days.").font(.subheadline).foregroundStyle(.secondary)
             }
             track(sections)
+                .modifier(TimelineWeather(ready: ready, sections: sections, folded: state.folded, stops: stops))
             footer(days)
         }
         .sheet(isPresented: $adjusting) {

@@ -107,6 +107,23 @@ const tripsOf = (trips: PlannedTrip[] | null | undefined) => (trips ?? []).map(t
 vi.mock('@/lib/db', () => ({ pool: {} }));
 vi.mock('@/lib/emergency-controls', () => ({ isPaused: vi.fn(async () => false) }));
 describe('syncSiteCalendars', () => {
+    it.each([
+        ['GEO:30.267;-97.743', { latitude: 30.27, longitude: -97.74 }],
+        ['X-APPLE-STRUCTURED-LOCATION;VALUE=URI:geo:30.267,-97.743', { latitude: 30.27, longitude: -97.74 }],
+        ['GEO:91;0', undefined],
+        ['GEO:;0', undefined],
+        ['DESCRIPTION:No coordinates', undefined],
+    ] as const)('uses only calendar coordinates for weather (%s)', async (property, expected) => {
+        const body = FAMILY_ICS.replace('LOCATION:Field', `LOCATION:Field\r\n${property}`);
+        const { deps, saved } = setup([subscription('family', { maxRoundTripMiles: 2000 })], () => ok(body));
+        await syncSiteCalendars('s1', deps);
+        const trip = saved.get('family')![0];
+        expect(trip).not.toHaveProperty('weatherLocation');
+        const active = { ...trip, endAt: trip.end.toInstant().toString() } as unknown as TripForecast;
+        deps.repo.listTripForecasts = async () => [active];
+        expect((await getTransientMapStops('s1', null, deps)).stops[0].weatherLocation).toEqual(expected);
+    });
+
     it('drops map pins at event end and rechecks unsubscribe during lookup', async () => {
         const { deps, saved } = setup([subscription('family', { maxRoundTripMiles: 2000 })], () => ok(FAMILY_ICS));
         await syncSiteCalendars('s1', deps);

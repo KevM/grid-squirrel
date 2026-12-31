@@ -170,6 +170,7 @@ The route reports aggregate counts only. Check for HTTP 503 and remaining due wo
   with its row id as AAD. Only `listSubscriptionsForSync` decrypts it; responses show `urlHost`.
   Never log it. Key rotation re-encrypts it (`calendar-secret-backfill.ts`, run by
   `scripts/encrypt-tesla-tokens.ts`; see `Authentication.md`).
+- Only calendar `GEO` or structured `geo:` coordinates can supply `weatherLocation`. Round them to hundredths of a degree before passing them through member-scoped transient stops. Keep them out of planned trips, storage and logs. Never use Maps results as a weather fallback.
 - **Apple Attachment 6:** never persist geocoded coordinates, place payloads, addresses or route
   geometry. Optional `applePlaceId` and `applePlaceName` travel only with transient map stops.
   The label comes from Apple’s name or the first available address line, never the calendar title.

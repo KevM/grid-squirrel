@@ -22,7 +22,7 @@ const COMPANIES = [
     { name: 'Cloudflare', receives: 'Carries traffic between you and our website, and stores older energy history in its R2 storage service.' },
     { name: 'Axiom', receives: 'Stores logs we use to find and fix problems. They can include home identifiers, response times and errors.' },
     { name: 'Resend', receives: 'Sends our email. It gets your address, the message and whether you’ve unsubscribed, and it tells us whether the message was delivered.' },
-    { name: 'Apple', receives: 'Apple Maps gets the places you search for in the iOS app, plus trip destinations and your home’s saved location if you use EV Calendars. Apple also delivers Live Activity updates.' },
+    { name: 'Apple', receives: 'Apple Maps gets the places you search for in the iOS app, plus trip destinations and your home’s saved location if you use EV Calendars. If you turn on destination weather, Apple Weather gets approximate trip destinations from your calendar. Apple also delivers Live Activity updates.' },
     { name: 'Open-Meteo', receives: 'Gets your home’s rounded location for weather, and the places you search for on our website.' },
     { name: 'Zippopotam.us', receives: 'May get a 5-digit US ZIP code you search for on our website, if Open-Meteo finds no match.' },
     { name: 'Your calendar provider', receives: 'Gets our requests for events, if you add a calendar.' },
@@ -80,6 +80,7 @@ export default function PrivacyPage() {
                     <p>EV Calendars is optional. You give us a private calendar link, and we use event titles, times and locations to plan charging. We encrypt the link when we save it. We don’t ask for access to the calendars on your phone.</p>
                     <p>{CALENDAR_SHARING_NOTICE}</p>
                     <p>Apple Maps receives your destinations and your home’s saved location so we can estimate drives. The iOS app also asks Apple Maps for directions between stops to draw your route. On our website, your browser loads the trip map from Apple.</p>
+                    <p>Show destination weather is off by default in EV Calendars on iOS. When it’s on, your phone requests hourly forecasts from Apple Weather using calendar coordinates rounded to two decimal places. It matches the forecast to the event time on your phone. We don’t send Apple Weather event titles, addresses, times or calendar identifiers. Forecasts stay in memory for up to an hour.</p>
                     <p>We check event titles and notes for car tags. For each calendar, we keep the list of tags that matched your cars at the last successful sync. We replace that list on the next successful sync and delete it when you remove the calendar.</p>
                     <p>We save shortened event titles, trip times, estimated distance and energy, and codes that stand for each event and place. After a trip ends, we update your car’s estimated charge and delete the trip. Details can remain if processing is delayed. We may keep the expected return time to tell when the car is available again.</p>
                     <p>When you remove a calendar, we stop fetching it and delete its upcoming trips. This doesn’t delete anything from your original calendar.</p>

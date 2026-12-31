@@ -82,6 +82,7 @@ export interface CalendarSyncDeps {
 }
 
 export interface TransientMapStop extends LocatedPlace {
+    weatherLocation?: LatLng;
     eventUidHash: string;
     vehicleJobId: string;
     date: string;
@@ -538,6 +539,7 @@ async function loadTransientMapStops(
             vehicleJobId: trip.vehicleJobId,
             date: trip.localDate,
             title: trip.displayTitle,
+            ...(trip.weatherLocation ? { weatherLocation: trip.weatherLocation } : {}),
             latitude: coords.latitude,
             longitude: coords.longitude,
             ...(coords.applePlaceId ? { applePlaceId: coords.applePlaceId } : {}),

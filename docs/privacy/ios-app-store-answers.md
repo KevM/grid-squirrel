@@ -7,6 +7,18 @@ Use this worksheet with the [feature and recipient matrix](ios-disclosure-audit.
 extensions together. These are source-based proposals. Nobody has compared them here with a
 signed build, live traffic, provider records, published policy or App Store Connect.
 
+## Destination weather review (2026-12-31)
+
+EV Calendars parses optional coordinates from the same subscribed feed as the event address.
+The member’s transient map response can include a separate point rounded to hundredths of a degree.
+Only after opt-in does iOS request hourly forecasts from Apple Weather for those points.
+The app matches times locally and retains forecasts in memory. It sends no event text, event
+time, user ID or calendar ID with the request. No GPS access, tracking or advertising use.
+
+Keep Coarse Location for App Functionality. Under [Apple’s collection definition](https://developer.apple.com/app-store/app-privacy-details/),
+the transient lookup alone adds no proposed category. Verify provider retention and the signed
+build before submission. The separate precise-location review for imported calendars and Maps remains open.
+
 ## Proposed selections
 
 **Does the app collect data? Yes.** For each row below select **linked to the user** and

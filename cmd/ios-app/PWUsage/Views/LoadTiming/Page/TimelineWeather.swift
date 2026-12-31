@@ -1,0 +1,99 @@
+import PWUsageCore
+import SwiftUI
+import WeatherKit
+
+extension EnvironmentValues {
+    @Entry var tripWeather: [String: DestinationHour] = [:]
+}
+
+struct DestinationWeatherSetting: View {
+    @AppStorage private var enabled: Bool
+
+    static func key(_ account: String, _ site: String) -> String {
+        "destinationWeather.\(account).\(site)"
+    }
+
+    init(account: String, site: String) {
+        _enabled = AppStorage(wrappedValue: false, Self.key(account, site))
+    }
+
+    var body: some View {
+        Section {
+            Toggle("Show destination weather", isOn: $enabled)
+        } footer: {
+            Text("For trips with calendar coordinates, this device sends the approximate destination to "
+                + "Apple Weather. Event names, addresses, times and calendar IDs stay out of the request.")
+        }
+    }
+}
+
+struct TimelineWeather: ViewModifier {
+    @AppStorage private var enabled: Bool
+    @Environment(\.colorScheme) private var scheme
+    @State private var service = DestinationWeather()
+    @State private var loaded: Request?
+    @State private var hours: [String: DestinationHour] = [:]
+    @State private var attribution: WeatherAttribution?
+    private let request: Request
+    private let current: @MainActor () -> Bool
+
+    private struct Request: Equatable {
+        let scope: String
+        let generation: Int
+        let stops: [WeatherStop]
+    }
+
+    init(ready: EvTimelineModel.Ready, sections: [TimelineDaySection], folded: Set<String>, stops: EvMapStops?) {
+        let account = ready.request.account
+        let scope = DestinationWeatherSetting.key(account ?? "", ready.request.site)
+        _enabled = AppStorage(wrappedValue: false, scope)
+        current = ready.editor.isCurrent
+        let ids = Set(sections.filter { !folded.contains($0.id) }.flatMap { $0.day.events.compactMap(\.tripId) })
+        let visible = ready.editor.trips.filter { ids.contains($0.id) }
+        let targets = visible.compactMap { WeatherStop(trip: $0, stops: stops?.stops ?? []) }
+        request = Request(scope: scope, generation: ready.request.generation,
+                          stops: account == nil || account == DemoSession.accountScopeID ? [] : targets)
+    }
+
+    func body(content: Content) -> some View {
+        let active = enabled && current() && !request.stops.isEmpty ? request : nil
+        let showing = active != nil && active == loaded && !hours.isEmpty
+        content.environment(\.tripWeather, showing ? hours : [:])
+            .task(id: active) { await refresh(active) }
+        if showing, let attribution {
+            Link(destination: attribution.legalPageURL) {
+                HStack {
+                    let mark = scheme == .dark ? attribution.combinedMarkDarkURL : attribution.combinedMarkLightURL
+                    AsyncImage(url: mark) {
+                        if let image = $0.image {
+                            image.resizable().scaledToFit().frame(height: 15).accessibilityLabel("Apple Weather")
+                        } else {
+                            Text("Apple Weather")
+                        }
+                    }
+                    Text("Data sources")
+                }.font(.caption)
+            }
+        }
+    }
+
+    private func refresh(_ active: Request?) async {
+        if loaded?.scope != active?.scope || loaded?.generation != active?.generation || !enabled {
+            service = DestinationWeather()
+        }
+        loaded = nil
+        hours = [:]
+        guard let active, current() else { return }
+        if attribution == nil { attribution = try? await WeatherService.shared.attribution }
+        guard attribution != nil else { return }
+        while !Task.isCancelled, current() {
+            let result = await service.load(active.stops)
+            guard !Task.isCancelled, current() else { return }
+            loaded = active
+            hours = result
+            let delay = await service.refreshDelay()
+            do { try await Task.sleep(for: delay) } catch { return }
+            hours = [:]
+        }
+    }
+}

@@ -83,6 +83,7 @@ targets:
     entitlements:
       path: PWUsage/PWUsage.entitlements
       properties:
+        com.apple.developer.weatherkit: true
         com.apple.security.application-groups:
           - "$(PWUSAGE_APP_GROUP)"
         aps-environment: "$(PWUSAGE_APS_ENVIRONMENT)"

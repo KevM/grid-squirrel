@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SmartShiftTripCard: View {
     @Environment(\.pinTimelineTrip) private var pinTrip
+    @Environment(\.tripWeather) private var weather
     let trip: EvTripForecast
     let editor: EvTripsModel
     let point: EvTimeline.Point
@@ -86,6 +87,11 @@ struct SmartShiftTripCard: View {
             if let start = EvTimeline.instant(trip.startAt) {
                 Text(start, style: .time).font(.caption).foregroundStyle(.secondary)
             }
+            if let hour = weather[trip.stableKey] {
+                Image(systemName: hour.symbol)
+                    .symbolRenderingMode(.monochrome).font(.caption2).foregroundStyle(.secondary)
+                    .accessibilityLabel(hour.condition)
+            }
             if !chain.linked {
                 Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
             }
@@ -141,6 +147,7 @@ struct SmartShiftTripCard: View {
 }
 
 struct TimelineOutingCard: View {
+    @Environment(\.tripWeather) private var weather
     let points: [EvTimeline.Point]
     let editor: EvTripsModel
     let minimum: Double
@@ -187,6 +194,11 @@ struct TimelineOutingCard: View {
     private func destination(_ trip: EvTripForecast, point: EvTimeline.Point) -> some View {
         let chain = TimelineTripChain(trip: trip, ordered: editor.trips)
         return VStack(alignment: .leading, spacing: 6) {
+            if let hour = weather[trip.stableKey] {
+                Text("\(hour.temperature.formatted(.measurement(width: .abbreviated, usage: .weather))) · "
+                    + "\(hour.chance.formatted(.percent.precision(.fractionLength(0)))) chance of precipitation")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if stops.contains(where: { $0.id == trip.stableKey }),
                let distance = chain.distance(returnsHome: point.endpoint == .home) {
                 Text(distance).font(.caption)

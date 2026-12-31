@@ -30,6 +30,7 @@ export interface IcsEvent {
     summary: string;
     description: string;
     location: string;
+    weatherLocation?: { latitude: number; longitude: number };
     /** Uppercase STATUS (CONFIRMED, TENTATIVE, CANCELLED), or null. */
     status: string | null;
     /** Uppercase TRANSP (OPAQUE, TRANSPARENT), or null. */
@@ -167,6 +168,19 @@ function normalizeLocationText(raw: string): string {
         .trim();
 }
 
+// Calendar-supplied coordinates only. Never reuse Apple Maps geocoding results for weather.
+function weatherLocation(properties: IcsProperty[]): IcsEvent['weatherLocation'] {
+    const geo = properties.find(p => p.name === 'GEO')?.value.trim();
+    const uri = properties.find(p => p.name === 'X-APPLE-STRUCTURED-LOCATION')?.value.trim();
+    const match = geo?.match(/^([+-]?\d+(?:\.\d+)?);([+-]?\d+(?:\.\d+)?)$/)
+        ?? uri?.match(/^geo:([+-]?\d+(?:\.\d+)?),([+-]?\d+(?:\.\d+)?)(?:,[+-]?\d+(?:\.\d+)?)?$/i);
+    if (!match) return;
+    const latitude = Number(match[1]);
+    const longitude = Number(match[2]);
+    if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return;
+    return { latitude: Number(latitude.toFixed(2)), longitude: Number(longitude.toFixed(2)) };
+}
+
 function extractLocation(properties: IcsProperty[]): string {
     const locProp = properties.find(p => p.name === 'LOCATION');
     const direct = locProp ? normalizeLocationText(unescapeText(locProp.value)) : '';
@@ -210,6 +224,7 @@ function buildEvent(properties: IcsProperty[]): IcsEvent | null {
         summary: text('SUMMARY'),
         description: text('DESCRIPTION'),
         location: extractLocation(properties),
+        weatherLocation: weatherLocation(properties),
         status: first('STATUS')?.value.trim().toUpperCase() ?? null,
         transp: first('TRANSP')?.value.trim().toUpperCase() ?? null,
         dtstart,
