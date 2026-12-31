@@ -102,13 +102,7 @@ struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer
                 .frame(maxWidth: .infinity)
                 .coordinateSpace(name: SmartShiftPageLayout.scrollSpace)
             }
-            // Measured against the edge below the bar: visibility APIs count content under the
-            // translucent bar as on screen, so a headline would seem visible too long.
-            .onScrollGeometryChange(for: Double.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top
-            } action: { _, visibleTop in
-                onScrollOffsetChange(visibleTop)
-            }
+            .trackSmartShiftScroll(onScrollOffsetChange)
             if isWide {
                 rightColumn
             }
@@ -123,6 +117,63 @@ struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer
             ScrollView { padded }.scrollBounceBehavior(.basedOnSize)
         } else {
             padded.frame(maxHeight: .infinity, alignment: .top)
+        }
+    }
+}
+
+extension View {
+    func trackSmartShiftScroll(_ onScrollOffsetChange: @escaping (Double) -> Void) -> some View {
+        // Measured against the edge below the bar: visibility APIs count content under the
+        // translucent bar as on screen, so a headline would seem visible too long.
+        onScrollGeometryChange(for: Double.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top
+        } action: { _, visibleTop in
+            onScrollOffsetChange(visibleTop)
+        }
+    }
+}
+
+/// Keep the hero and both columns in one scroll view. The outlook stays mounted when the window resizes.
+struct SmartShiftTimelinePage<Hero: View, Battery: View, Outlook: View, Footer: View>: View {
+    var onScrollOffsetChange: (Double) -> Void = { _ in }
+    @ViewBuilder let hero: Hero
+    @ViewBuilder let battery: Battery
+    @ViewBuilder let outlook: Outlook
+    @ViewBuilder let footer: Footer
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSize
+
+    var body: some View {
+        GeometryReader { proxy in
+            let wide = SmartShiftPageLayout.usesTwoColumns(
+                width: proxy.size.width, isAccessibilitySize: typeSize.isAccessibilitySize,
+                compactHeight: verticalSize == .compact)
+            let columns = wide
+                ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+            let sidebar = max(280, (proxy.size.width - 60) * 0.4)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    hero
+                    columns {
+                        if !wide { battery }
+                        VStack(alignment: .leading, spacing: 14) { outlook }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 14) {
+                            if wide { battery }
+                            footer
+                        }
+                        .frame(width: wide ? sidebar : nil, alignment: .leading)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: wide ? .infinity : SectionTheme.maxContentWidth)
+                .frame(maxWidth: .infinity)
+                .coordinateSpace(name: SmartShiftPageLayout.scrollSpace)
+            }
+            .trackSmartShiftScroll(onScrollOffsetChange)
+            .environment(\.smartShiftTwoColumns, wide)
         }
     }
 }
@@ -181,13 +232,24 @@ struct SmartShiftPageLoading: View {
         ZStack {
             Color.clear
             if isSelected, showPlaceholder {
-                SmartShiftPage {
-                    SmartShiftLoadingStoryCard(since: since)
-                    if showsBattery { block(height: 96) }
-                } supporting: {
-                    block(height: 190)
-                } footer: {
-                    block(height: 44)
+                if showsBattery {
+                    SmartShiftTimelinePage {
+                        SmartShiftLoadingStoryCard(since: since)
+                    } battery: {
+                        block(height: 96)
+                    } outlook: {
+                        block(height: 190)
+                    } footer: {
+                        block(height: 44)
+                    }
+                } else {
+                    SmartShiftPage {
+                        SmartShiftLoadingStoryCard(since: since)
+                    } supporting: {
+                        block(height: 190)
+                    } footer: {
+                        block(height: 44)
+                    }
                 }
             }
         }

@@ -16,34 +16,26 @@ extension LoadTimingView {
             plan: pass.priced.plan, planExpiry: coordinator.evForecastState.nextPlanExpiry(now: pass.now),
             now: pass.now)
         let summary = tripSummary(for: pass.job, now: pass.now, hasPlan: pass.priced.plan != nil)
-        let hasMap = ready == nil && (summary.map(tripsHaveMap) ?? false)
-        return SmartShiftPage(supportingScrolls: !hasMap, onScrollOffsetChange: scrollOffsetChanged) {
-            primary(pass, answer: answer, ready: ready)
-        } wideLeading: {
-            // In two columns the list and the other cards sit on the left and the map alone fills the right.
-            if let summary, hasMap {
-                tripsList(summary)
-                supportingCards(pass, summary: summary)
-            }
-        } supporting: {
+        return Group {
             if let ready {
-                SmartShiftTimeline(ready: ready, stops: coordinator.evMapStops, reveal: {
-                    reader.scrollTo($0, anchor: .top)
-                }, openTrips: { key in
-                    weekMap = WeekMapRoute(ready: ready, initialKey: key, showsList: true)
-                }, openWeek: { key in
-                    weekMap = WeekMapRoute(ready: ready, initialKey: key)
-                }, returning: $weekReturn, simulation: simulation,
-                previewAPI: coordinator.evCalendarAPI as? any EvPreviewAPI,
-                refresh: { await coordinator.refreshAfterTripEdit() })
-                carPrompt(pass.job)
-                SolarLocationInvitationCard(coordinator: coordinator)
+                timelinePage(pass, answer: answer, reader: reader, ready: ready)
             } else {
-                supporting(pass, summary: summary, hasMap: hasMap)
+                let hasMap = summary.map(tripsHaveMap) ?? false
+                SmartShiftPage(supportingScrolls: !hasMap, onScrollOffsetChange: scrollOffsetChanged) {
+                    hero(pass, answer: answer, ready: nil)
+                    if !usesHouseholdPlanOnly(pass) { batteryCard(pass) }
+                    SmartShiftJobsOfflineNote(store: profileStore)
+                } wideLeading: {
+                    if let summary, hasMap {
+                        tripsList(summary)
+                        supportingCards(pass, summary: summary)
+                    }
+                } supporting: {
+                    supporting(pass, summary: summary, hasMap: hasMap)
+                } footer: {
+                    detailsRow(pass)
+                }
             }
-        } footer: {
-            let snapshot = detailsSnapshotBuilder(pass)
-            SmartShiftDetailsRow { detailsSnapshot = snapshot() }
         }
         // A new job starts at the top, with a headline to track.
         .id(pass.job.id)
@@ -61,11 +53,39 @@ extension LoadTimingView {
         }
     }
 
+    private func timelinePage(_ pass: SmartShiftPass, answer: SmartShiftAnswer, reader: ScrollViewProxy,
+                              ready: EvTimelineModel.Ready) -> some View {
+        SmartShiftTimelinePage(onScrollOffsetChange: scrollOffsetChanged) {
+            hero(pass, answer: answer, ready: ready)
+        } battery: {
+            batteryCard(pass, hideChart: true)
+            SmartShiftJobsOfflineNote(store: profileStore)
+        } outlook: {
+            SmartShiftTimeline(ready: ready, stops: coordinator.evMapStops, reveal: {
+                reader.scrollTo($0, anchor: .top)
+            }, openTrips: { key in
+                weekMap = WeekMapRoute(ready: ready, initialKey: key, showsList: true)
+            }, openWeek: { key in
+                weekMap = WeekMapRoute(ready: ready, initialKey: key)
+            }, returning: $weekReturn, simulation: simulation,
+            previewAPI: coordinator.evCalendarAPI as? any EvPreviewAPI,
+            refresh: { await coordinator.refreshAfterTripEdit() })
+            carPrompt(pass.job)
+            SolarLocationInvitationCard(coordinator: coordinator)
+        } footer: {
+            detailsRow(pass)
+        }
+    }
+
+    private func detailsRow(_ pass: SmartShiftPass) -> some View {
+        let snapshot = detailsSnapshotBuilder(pass)
+        return SmartShiftDetailsRow { detailsSnapshot = snapshot() }
+    }
+
     // MARK: - Primary
 
     @ViewBuilder
-    private func primary(_ pass: SmartShiftPass, answer: SmartShiftAnswer, ready: EvTimelineModel.Ready?) -> some View {
-        let showingTimeline = ready != nil
+    private func hero(_ pass: SmartShiftPass, answer: SmartShiftAnswer, ready: EvTimelineModel.Ready?) -> some View {
         if let notice = notice(for: pass) {
             SmartShiftNoticeView(
                 notice: notice,
@@ -92,8 +112,6 @@ extension LoadTimingView {
                 // After a switch the new page may have set these first; only the leaving job's own go.
                 if barAnswer.release(for: pass.job.id) { heroTracking.frame = .zero }
             }
-        if showingTimeline || !usesHouseholdPlanOnly(pass) { batteryCard(pass, hideChart: showingTimeline) }
-        SmartShiftJobsOfflineNote(store: profileStore)
     }
 
     // Without a personal calendar the forecast takes the place of the trips panel on iPad.

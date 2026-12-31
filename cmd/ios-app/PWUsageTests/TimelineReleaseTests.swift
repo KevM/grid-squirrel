@@ -250,10 +250,11 @@
         func landscapePhone() throws {
             let sample = TimelineExample.busy.ready
             let page = NavigationStack {
-                SmartShiftPage {
+                SmartShiftTimelinePage {
                     SmartShiftAnswerCard(answer: SmartShiftAnswer(headline: "Plug in after practice"))
+                } battery: {
                     Text("Battery now").frame(height: 180)
-                } supporting: {
+                } outlook: {
                     SmartShiftTimeline(ready: sample, stops: nil, reveal: { _ in }, openTrips: { _ in })
                 } footer: {
                     SmartShiftDetailsRow {}
@@ -280,6 +281,48 @@
             let column = try #require(columns.first)
             #expect(column.bounds.width > 640)
             #expect(column.contentSize.height > 1000)
+        }
+
+        @Test("The hero spans the outlook and battery columns", arguments: [640, 820, 1180])
+        func wideTimeline(width: Int) async throws {
+            var frames: [String: CGRect] = [:]
+            func block(_ name: String) -> some View {
+                Color.gray.frame(height: 90)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames[name] = $0 }
+            }
+            let view = SmartShiftTimelinePage {
+                block("hero")
+            } battery: {
+                block("battery")
+            } outlook: {
+                block("outlook")
+            } footer: {
+                block("footer")
+            }
+            .environment(\.verticalSizeClass, .regular)
+            .environment(\.dynamicTypeSize, .large)
+            .frame(width: CGFloat(width), height: 900)
+            let host = UIHostingController(rootView: view)
+            host.safeAreaRegions = []
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = host
+            window.isHidden = false
+            defer { window.isHidden = true; window.rootViewController = nil }
+            window.layoutIfNeeded()
+            try await eventually(timeout: .seconds(5)) { frames.count == 4 }
+            let hero = try #require(frames["hero"])
+            let outlook = try #require(frames["outlook"])
+            let battery = try #require(frames["battery"])
+            let footer = try #require(frames["footer"])
+            #expect(hero.minX == outlook.minX)
+            #expect(hero.maxX == battery.maxX)
+            #expect(hero.maxY < outlook.minY)
+            #expect(outlook.maxX < battery.minX)
+            #expect(outlook.width > battery.width)
+            #expect(outlook.minY == battery.minY)
+            #expect(footer.minX == battery.minX)
+            #expect(footer.minY > battery.maxY)
         }
 
         @Test func layouts() throws {
