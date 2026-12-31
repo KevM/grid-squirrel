@@ -65,8 +65,8 @@
             defer { window.isHidden = true; window.rootViewController = nil }
             window.layoutIfNeeded()
             try await eventually { routes.lines[leg] != nil }
-            let map = try #require(map(in: host.view))
-            try await eventually { abs(map.centerCoordinate.longitude + 86.95) < 0.002 }
+            let mapView = try #require(map(in: host.view))
+            try await eventually { abs(mapView.centerCoordinate.longitude + 86.95) < 0.002 }
             await routes.load(legs)
             #expect(requests == [leg])
         }
