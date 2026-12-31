@@ -62,6 +62,23 @@ keeps the timeline layout and offers Retry when the endpoint is disabled.
 Automated cases cover 404, 405, 503, expiry, stale responses and rollback during
 a preview. The disabled flag does not require a database rollback.
 
+## Phase 5 beta review · December 31, 2026
+
+On `e084e98`, the tester confirmed on iPhone that combining and separating
+trips preserved scroll position and the timeline no longer flashed after
+recalculation.
+
+The final targeted rerun passed 82 tests each on iPhone 17e and iPad mini
+simulators. Coverage included reminder replacement and restoration, missing
+map coordinates, trip edits, charge adjustments, Reduce Motion, accessibility
+labels and recovery after an unavailable forecast. These checks overlap the
+suites above. VoiceOver speech and lock-screen delivery still need hardware.
+
+The local web rerun passed 105 planner and timeline tests and 11 route tests,
+including a simulated projection failure. The seven-day Axiom query ending
+December 31 at 21:27 UTC found no Preview `ev.timeline.*` events, so there
+was no latency or error-rate baseline for alert tuning.
+
 ## Before wider rollout
 
 - [ ] On hardware, repeat cold launch, rotation with a card expanded, VoiceOver,
