@@ -44,6 +44,7 @@ public struct EvTimeline: Decodable, Equatable, Sendable {
     public let timeZone: String
     public let currencyCode: String
     public let revision: String
+    public let previewToken: String?
     public let asOf: String
     public let validUntil: String
     public let coverageEnd: String

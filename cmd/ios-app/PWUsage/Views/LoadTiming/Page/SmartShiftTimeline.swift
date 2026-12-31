@@ -8,19 +8,35 @@ struct SmartShiftTimeline: View {
     let openTrips: (String?) -> Void
     var openWeek: (String?) -> Void = { _ in }
     var returning: Binding<String?> = .constant(nil)
+    var simulation = EvSimulationModel()
+    var previewAPI: (any EvPreviewAPI)?
+    var refresh: @MainActor () async -> Void = {}
     @State private var state = SmartShiftTimelineState()
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var wire: EvTimeline { ready.wire }
+    private var wire: EvTimeline { simulation.display(ready) }
+    private var days: [EvTimeline.OutlookDay] { simulation.chosen?.outlook ?? ready.days }
     private var editor: EvTripsModel { ready.editor }
-    private var keys: [String] { ready.days.flatMap { $0.events.map(\.key) } }
+    private var keys: [String] { days.flatMap { $0.events.map(\.key) } }
     private var zone: TimeZone { TimeZone(identifier: wire.timeZone) ?? .gmt }
     private var width: CGFloat { typeSize.isAccessibilitySize ? 30 : 54 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             heading
-            if wire.needsChargingStop, !ready.days.contains(where: \.needsStop) {
+            if let message = simulation.message { Text(message).font(.callout) }
+            if simulation.chosen != nil {
+                VStack(alignment: .leading) {
+                    Text(simulation.accepted ? "Using this plan for this visit" : "Simulation · Temporary")
+                    HStack {
+                        if !simulation.accepted {
+                            Button("Use This Plan") { simulation.accepted = true }
+                        }
+                        Button("Reset") { simulation.reset(); state.selected = nil }
+                    }.frame(minHeight: 44)
+                }.font(.callout)
+            }
+            if wire.needsChargingStop, !days.contains(where: \.needsStop) {
                 Label("A later drive needs a charging stop.", systemImage: "exclamationmark.triangle")
                     .font(.callout)
             }
@@ -40,6 +56,11 @@ struct SmartShiftTimeline: View {
         }
         .environment(\.timeZone, zone)
         .onChange(of: state.selected) { old, new in
+            if new != nil || !simulation.undoing { simulation.cancel() }
+            if let point = wire.points.first(where: { $0.key == new }), let key = point.sessionKey,
+               ready.wire.previewToken != nil, (EvTimeline.instant(point.startAt) ?? .distantPast) > .now {
+                fetch(key)
+            }
             if let old, let new, let first = keys.firstIndex(of: old), let next = keys.firstIndex(of: new),
                first < next { reveal(new) }
         }
@@ -47,12 +68,13 @@ struct SmartShiftTimeline: View {
             guard let key = returning.wrappedValue else { return }
             defer { returning.wrappedValue = nil }
             guard let trip = editor.trips.first(where: { $0.stableKey == key }),
-                  let day = ready.days.first(where: { $0.events.contains { $0.tripId == trip.id } }),
+                  let day = days.first(where: { $0.events.contains { $0.tripId == trip.id } }),
                   let point = day.events.first(where: { $0.tripId == trip.id }) else { return }
             state.restore(day: day.id, key: point.key)
             await Task.yield()
             reveal(point.key)
         }
+        .onChange(of: editor.isWriting) { _, writing in if writing { simulation.reset() } }
         .onChange(of: keys) { _, values in state.reconcile(keys: values) }
     }
 
@@ -61,7 +83,7 @@ struct SmartShiftTimeline: View {
             Text("Now · \(Int(wire.currentPct.rounded()))%")
                 .font(.subheadline.bold())
                 .gaugeMark("now", wire.currentPct)
-            ForEach(ready.days) { day in
+            ForEach(days) { day in
                 section(day)
             }
         }
@@ -80,10 +102,10 @@ struct SmartShiftTimeline: View {
                 Image(systemName: "map").frame(minWidth: 44, minHeight: 44)
             }
             .accessibilityLabel("Show week map")
-            let collapse = state.folded.count != ready.days.count
+            let collapse = state.folded.count != days.count
             Button(collapse ? "Collapse all" : "Expand all") {
                 state.selected = nil
-                state.folded = collapse ? Set(ready.days.map(\.id)) : []
+                state.folded = collapse ? Set(days.map(\.id)) : []
             }
             .font(.subheadline).frame(minHeight: 44)
         }
@@ -110,7 +132,7 @@ struct SmartShiftTimeline: View {
         Button { state.fold(day.id, keys: day.events.map(\.key)) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text(day.id == ready.days.first?.id ? "Today" : day.date.formatted(
+                    Text(day.id == days.first?.id ? "Today" : day.date.formatted(
                         Date.FormatStyle(timeZone: zone).weekday(.wide)))
                     Spacer()
                     Text(day.end.map { "Ends at \(Int($0.rounded()))%" } ?? "End unknown")
@@ -132,12 +154,83 @@ struct SmartShiftTimeline: View {
             .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        if folded || day.events.isEmpty {
+        let rows = rows(day)
+        if folded || rows.isEmpty {
             Color.clear.frame(height: 1).gaugeMark(day.id, day.end)
         } else {
-            ForEach(day.events, id: \.key) { point in
-                event(point).id(point.key)
+            ForEach(rows) { row in
+                switch row {
+                case .event(let point):
+                    let preview = simulation.candidate?.timeline?.points.first { $0.key == point.key }
+                    event(point.kind == .trip ? preview ?? point : point).id(point.key)
+                case .skipped(let point):
+                    if let key = point.sessionKey {
+                        Button("Charge skipped · Undo") { undo(key) }
+                            .disabled(simulation.loading).font(.callout).frame(minHeight: 44)
+                    }
+                case .move(let option):
+                    SmartShiftChargeMove(option: option, simulation: simulation, zone: zone,
+                                         currency: wire.currencyCode) { apply(option) }
+                }
             }
+        }
+    }
+
+    private func undo(_ key: String) {
+        state.selected = nil
+        fetch(key, undo: true)
+    }
+
+    private func fetch(_ key: String, undo: Bool = false) {
+        guard let previewAPI else { return }
+        simulation.fetch(key, ready: ready, api: previewAPI, undo: undo, refresh: refresh)
+    }
+
+    private func apply(_ option: EvChargeOption) {
+        simulation.use(option, ready: ready)
+        state.selected = nil
+    }
+
+    private func rows(_ day: EvTimeline.OutlookDay) -> [ChargeRow] {
+        var rows = day.events.map(ChargeRow.event)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        for point in simulation.skippedPoints.values {
+            if let start = EvTimeline.instant(point.startAt), calendar.isDate(day.date, inSameDayAs: start) {
+                rows.append(.skipped(point))
+            }
+        }
+        for option in simulation.moves {
+            guard let time = option.charge?.startAt, let start = EvTimeline.instant(time) else { continue }
+            if calendar.isDate(day.date, inSameDayAs: start) { rows.append(.move(option)) }
+        }
+        return rows.sorted { $0.start < $1.start }
+    }
+
+    @ViewBuilder
+    private func controls(_ key: String) -> some View {
+        if simulation.loading {
+            ProgressView("Checking home charging times…")
+        } else if simulation.focus == key {
+            VStack(alignment: .leading, spacing: 4) {
+                if !simulation.moves.isEmpty {
+                    Label("Drag to a time or tap it", systemImage: "line.3.horizontal")
+                        .frame(minHeight: 44).draggable(simulation.dragID)
+                }
+                if let skip = simulation.options.first(where: { $0.edit.kind == "skip" && $0.timeline != nil }) {
+                    Text(simulation.effect(skip, baseline: ready.wire))
+                    Button("Skip charge") { apply(skip) }.frame(minHeight: 44)
+                }
+                if simulation.state.edits.contains(where: { $0.sessionKey == key }) {
+                    Button("Undo move") { undo(key) }.frame(minHeight: 44)
+                }
+                if simulation.options.isEmpty, simulation.message == nil {
+                    Text("No other charging times are available.")
+                }
+                if simulation.message != nil {
+                    Button("Retry") { fetch(key) }.frame(minHeight: 44)
+                }
+            }.font(.callout)
         }
     }
 
@@ -162,9 +255,13 @@ struct SmartShiftTimeline: View {
                                    toggle: toggle, openMap: { openWeek(trip.stableKey) })
             }
         case .charge:
-            if let charge = wire.sessions.first(where: { $0.key == point.sessionKey })?.charge {
+            let stable = simulation.chosen ?? ready.wire
+            if let charge = stable.sessions.first(where: { $0.key == point.sessionKey })?.charge {
                 TimelineChargeCard(charge: charge, point: point, level: level, currency: wire.currencyCode,
                                    expanded: expanded, toggle: toggle)
+                if expanded, let key = point.sessionKey {
+                    controls(key)
+                }
             }
         case .other:
             VStack(alignment: .leading, spacing: 3) {

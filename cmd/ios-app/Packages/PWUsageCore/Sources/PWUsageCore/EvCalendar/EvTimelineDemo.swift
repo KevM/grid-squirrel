@@ -30,7 +30,8 @@ extension EvTimeline {
         let points = changes.map { $0.apply(to: &level) }
         let dates = demoDays(changes: changes, initial: initial, zone: zone, now: now)
         return Self(version: .first, vehicleJobId: plan.vehicleJobId, timeZone: zone.identifier,
-                    currencyCode: "USD", revision: "demo-" + now.ISO8601Format(), asOf: now.ISO8601Format(),
+                    currencyCode: "USD", revision: "demo-" + now.ISO8601Format(),
+                    previewToken: nil, asOf: now.ISO8601Format(),
                     validUntil: now.addingTimeInterval(300).ISO8601Format(), coverageEnd: dates.last?.date ?? "",
                     status: plan.status, needsChargingStop: false, anchorAt: nil,
                     currentPct: initial, floorPct: plan.comfortFloorPct,

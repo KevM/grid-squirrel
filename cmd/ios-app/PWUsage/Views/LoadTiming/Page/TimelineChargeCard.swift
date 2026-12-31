@@ -61,6 +61,10 @@ struct TimelineChargeCard: View {
                 let cushion = charge.exportCushionKwh.formatted(.number.precision(.fractionLength(1)))
                 Text("Uses \(cushion) kWh of your export cushion.")
             }
+            if charge.gridKwh > 0 {
+                let grid = charge.gridKwh.formatted(.number.precision(.fractionLength(1)))
+                Text("Uses \(grid) kWh from the grid.")
+            }
             if charge.estimatedSavings >= SmartShiftAnswer.minimumSavings {
                 let savings = charge.estimatedSavings.formatted(.currency(code: currency))
                 Text("Save about \(savings) compared with charging just before departure.")

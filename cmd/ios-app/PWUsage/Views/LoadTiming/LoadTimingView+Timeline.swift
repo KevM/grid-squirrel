@@ -33,13 +33,19 @@ extension LoadTimingView {
     }
 
     func timelineAnswer(_ answer: SmartShiftAnswer, ready: EvTimelineModel.Ready?) -> SmartShiftAnswer {
-        guard let ready, let session = ready.wire.sessions.first?.charge,
-              let zone = TimeZone(identifier: ready.wire.timeZone) else { return answer }
+        guard let ready else { return answer }
+        let wire = simulation.display(ready)
+        let changed = wire != ready.wire
+        if changed, wire.sessions.isEmpty {
+            return SmartShiftAnswer(headline: "Charge skipped", detail: "Temporary plan for this visit.")
+        }
+        guard let session = wire.sessions.first?.charge,
+              let zone = TimeZone(identifier: wire.timeZone) else { return answer }
         guard let start = EvTimeline.instant(session.startAt),
-              let now = EvTimeline.instant(ready.wire.asOf) else { return answer }
+              let now = EvTimeline.instant(wire.asOf) else { return answer }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
-        let returned = ready.wire.points.last { point in
+        let returned = wire.points.last { point in
             guard point.endpoint == .home, point.tripId != nil,
                   let arrival = point.endAt.flatMap(EvTimeline.instant) else { return false }
             return arrival <= start && start.timeIntervalSince(arrival) < 12 * 3600
@@ -51,7 +57,7 @@ extension LoadTimingView {
         let interval = session.interval(zone: zone)
         let target = Int(session.toSocPct.rounded())
         let reason = session.needsChargingStop == true ? " Plan a charging stop along the way." : ""
-        return SmartShiftAnswer(headline: cue, savings: answer.savings,
+        return SmartShiftAnswer(headline: cue, savings: changed ? nil : answer.savings,
                                 detail: "\(day) · \(interval) to \(target)%.\(reason)",
                                 menuLine: answer.menuLine)
     }

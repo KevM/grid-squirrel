@@ -10,6 +10,18 @@ struct EvTimelineTests {
         return try Data(contentsOf: url)
     }
 
+    @Test func malformedOptionDoesNotHideTheRecommendation() throws {
+        let wire = try JSONSerialization.jsonObject(with: fixture())
+        let body: [String: Any] = ["timeline": wire, "options": [
+            ["edit": ["kind": "skip", "sessionKey": "charge-0"], "timeline": wire],
+            ["invalid": "option"]
+        ]]
+        let data = try JSONSerialization.data(withJSONObject: body)
+        let preview = try JSONDecoder().decode(EvChargePreview.self, from: data)
+        #expect(preview.options.count == 1)
+        #expect(preview.options.first?.timeline == preview.timeline)
+    }
+
     @Test("One overnight session credits only elapsed charging at local midnight")
     func overnight() throws {
         let timeline = try JSONDecoder().decode(EvTimeline.self, from: fixture())

@@ -32,7 +32,9 @@ extension LoadTimingView {
                     reader.scrollTo($0, anchor: .top)
                 }, openTrips: { _ in openAllTrips(editor: ready.editor) }, openWeek: { key in
                     weekMap = WeekMapRoute(ready: ready, initialKey: key)
-                }, returning: $weekReturn)
+                }, returning: $weekReturn, simulation: simulation,
+                previewAPI: coordinator.evCalendarAPI as? any EvPreviewAPI,
+                refresh: { await coordinator.refreshAfterTripEdit() })
                 carPrompt(pass.job)
                 SolarLocationInvitationCard(coordinator: coordinator)
             } else {
@@ -44,6 +46,8 @@ extension LoadTimingView {
         }
         // A new job starts at the top, with a headline to track.
         .id(pass.job.id)
+        .onChange(of: ready?.wire.asOf) { _, _ in simulation.reset() }
+        .onChange(of: request) { _, _ in simulation.reset() }
         .task(id: request) { await loadTimeline(request) }
         // A trip that leaves the list can't stay picked. (Another job's pick and a pick whose trip is gone are
         // also dealt with in the body, which stays while the loading page replaces this one.)

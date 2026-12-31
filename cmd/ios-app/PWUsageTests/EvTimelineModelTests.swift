@@ -32,6 +32,35 @@ struct EvTimelineModelTests {
         EvTripsModel(api: TripsAPIStub(), siteID: "home", jobID: "car", isCurrent: { true }, onChanged: { _ in })
     }
 
+    private final class PreviewFailure: EvPreviewAPI {
+        var conflict = false
+        func preview(site _: String, baseline _: EvTimeline, focus _: String,
+                     edits _: [EvChargeEdit]) async throws -> EvChargePreview {
+            if conflict { throw PWUsageAPIError.requestRejected(statusCode: 409, message: nil) }
+            throw URLError(.notConnectedToInternet)
+        }
+    }
+
+    @Test func cancelledOfflineAndStalePreviews() async throws {
+        _ = await model.load(request(), api: api, editor: editor(), now: { now }, refresh: {})
+        let ready = try #require(model.current(request(), now: now))
+        let scenario = EvSimulationModel()
+        let service = PreviewFailure()
+        var refreshed = 0
+        let abandoned = scenario.fetch("A", ready: ready, api: service, refresh: { refreshed += 1 })
+        scenario.reset()
+        await abandoned?.value
+        #expect(scenario.message == nil)
+        await scenario.fetch("B", ready: ready, api: service, refresh: { refreshed += 1 })?.value
+        #expect(scenario.message != nil)
+        #expect(refreshed == 0)
+        service.conflict = true
+        await scenario.fetch("B", ready: ready, api: service, refresh: { refreshed += 1 })?.value
+        #expect(refreshed == 1)
+        #expect(scenario.state.edits.isEmpty)
+        #expect(scenario.display(ready) == ready.wire)
+    }
+
     @Test func newestRequestWins() async {
         let slow = api
         slow.beforeReply = {
