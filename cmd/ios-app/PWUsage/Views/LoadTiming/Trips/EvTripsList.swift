@@ -61,6 +61,9 @@ struct EvTripsList: View {
 
     private var list: some View {
         List {
+            if let title = model.undoTitle {
+                Button("Undo change to " + title) { model.undoChange() }
+            }
             if let error = model.mutationError {
                 Text(error).font(.footnote).foregroundStyle(.red)
             }

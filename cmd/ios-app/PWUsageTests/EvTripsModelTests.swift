@@ -364,4 +364,26 @@ struct EvTripsModelTests {
         #expect(model.trips.count == 1)
         #expect(api.fetchCount == 1)
     }
+
+    @Test("Undo sends the inverse for the same occurrence and never after access is lost")
+    func undoTrip() async {
+        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17)])
+        model.toggleExcluded(model.trips[0])
+        await model.waitUntilIdle()
+        #expect(model.undoTitle != nil)
+        model.undoChange()
+        await model.waitUntilIdle()
+        #expect(api.calls == [.excluded(tripID: 1, true), .excluded(tripID: 1, false)])
+        #expect(model.undoTitle == nil)
+        model.toggleCombined(model.trips[1])
+        await model.waitUntilIdle()
+        model.undoChange()
+        await model.waitUntilIdle()
+        #expect(!model.trips[1].chainedFromPrevious)
+        model.toggleExcluded(model.trips[1])
+        await model.waitUntilIdle()
+        session.isCurrent = false
+        model.undoChange()
+        #expect(api.calls.last == .excluded(tripID: 2, true))
+    }
 }
