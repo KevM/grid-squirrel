@@ -130,6 +130,7 @@
             model.use(move, ready: ready)
             let moved = hero()
             #expect(moved.barHeadline == "Charge moved")
+            #expect(moved.headline.hasPrefix("Charge at home today at "))
             #expect(moved.menuLine == moved.barHeadline)
             #expect(moved.savings == nil)
             #expect(moved.detail != baseline.detail)
@@ -141,6 +142,10 @@
             await model.fetch("charge-0", ready: ready, api: Preview(), refresh: {})?.value
             model.use(try #require(model.options.first), ready: ready)
             #expect(hero().barHeadline == "Charge skipped")
+            let next = TimelineExample.now.addingTimeInterval(44 * 3600)
+            let weekday = next.formatted(Date.FormatStyle(timeZone: .gmt).weekday(.wide))
+            let time = next.formatted(Date.FormatStyle(timeZone: .gmt).hour().minute())
+            #expect(hero().headline == "Charge at home \(weekday) at \(time)")
             #expect(hero().savings == nil)
             await model.fetch("charge-0", ready: ready, api: Preview(), undo: true, refresh: {})?.value
             #expect(hero() == baseline)

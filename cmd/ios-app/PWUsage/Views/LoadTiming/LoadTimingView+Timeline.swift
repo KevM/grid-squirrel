@@ -80,16 +80,22 @@ extension EvSimulationModel {
         }
         let trip = ready.editor.trips.first { $0.id == returned?.tripId }
         let cue = trip.map { "Plug in after \($0.displayTitle)" } ?? "Plug in when you’re home"
-        let day = calendar.isDate(start, inSameDayAs: now) ? "Today" :
+        let today = calendar.isDate(start, inSameDayAs: now)
+        let day = today ? "Today" :
             start.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide))
-        let interval = session.interval(zone: zone)
         let target = Int(session.toSocPct.rounded())
         let reason = session.needsChargingStop == true ? " Plan a charging stop along the way." : ""
-        let time = start.formatted(Date.FormatStyle(timeZone: zone).hour().minute())
-        let headline = adjustment == nil ? cue : "Charge at home at \(time)"
-        return SmartShiftAnswer(headline: headline, savings: adjustment == nil ? answer.savings : nil,
-                                detail: "\(day) · \(interval) to \(target)%.\(reason)",
-                                menuLine: adjustment?.title ?? answer.menuLine, adjustment: adjustment)
+        if let adjustment, let end = EvTimeline.instant(session.endAt) {
+            let style = Date.FormatStyle(timeZone: zone).hour().minute()
+            let finish = calendar.isDate(start, inSameDayAs: end) ? style : style.weekday(.wide)
+            let when = today ? "today" : day
+            return SmartShiftAnswer(headline: "Charge at home \(when) at \(start.formatted(style))",
+                                    detail: "Reach \(target)% by \(end.formatted(finish)).\(reason)",
+                                    menuLine: adjustment.title, adjustment: adjustment)
+        }
+        return SmartShiftAnswer(headline: cue, savings: answer.savings,
+                                detail: "\(day) · \(session.interval(zone: zone)) to \(target)%.\(reason)",
+                                menuLine: answer.menuLine)
     }
 
     private func adjustment(from baseline: EvTimeline, to wire: EvTimeline) -> SmartShiftAnswer.Adjustment? {
