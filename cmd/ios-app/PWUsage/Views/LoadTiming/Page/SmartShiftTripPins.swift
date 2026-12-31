@@ -46,14 +46,29 @@ enum SmartShiftTripPins {
         }
     }
 
+    static func colors(
+        calendars: [EvCalendarSubscription], trips: [(key: String, calendarID: String?)]
+    ) -> [String: Color] {
+        var result: [String: Color] = [:]
+        for trip in trips {
+            if let calendar = calendars.first(where: { $0.id == trip.calendarID }) {
+                result[trip.key] = EvCalendarColor(calendar).tint
+            }
+        }
+        return result
+    }
+
     @MapContentBuilder
     static func content(
-        stops: [EvTransientMapStop], home: EvLatLng?, focus: Set<String>?, pick: String?
+        stops: [EvTransientMapStop], home: EvLatLng?, focus: Set<String>?, pick: String?,
+        colors: [String: Color]
     ) -> some MapContent {
         let layers = Layers(stops: stops, home: home, focus: focus, pick: pick)
         ForEach(layers.dots) { stop in
-            Annotation(stop.title, coordinate: coordinate(stop.latitude, stop.longitude)) { OtherTripDot() }
-                .annotationTitles(.hidden)
+            Annotation(stop.title, coordinate: coordinate(stop.latitude, stop.longitude)) {
+                OtherTripDot(color: colors[stop.id] ?? .gray)
+            }
+            .annotationTitles(.hidden)
         }
         if let home, layers.showsHome {
             Marker("Home", systemImage: "house.fill", coordinate: coordinate(home.latitude, home.longitude))
@@ -61,11 +76,11 @@ enum SmartShiftTripPins {
         }
         ForEach(layers.pins) { stop in
             Marker(stop.title, systemImage: "car.fill", coordinate: coordinate(stop.latitude, stop.longitude))
-                .tint(Color.emphasis)
+                .tint(colors[stop.id] ?? Color.emphasis)
         }
         if let stop = layers.picked {
             Annotation(stop.title, coordinate: coordinate(stop.latitude, stop.longitude), anchor: .bottom) {
-                PickedPin()
+                SelectedTripPin(calendarColor: colors[stop.id])
             }
             .annotationTitles(.visible)
         }
@@ -76,15 +91,20 @@ enum SmartShiftTripPins {
     }
 }
 
-/// The picked trip's pin: the emphasis color with a white ring, a little larger than the others.
-private struct PickedPin: View {
+/// The picked trip's pin: the calendar color with a white ring, a little larger than the others.
+struct SelectedTripPin: View {
+    let calendarColor: Color?
+
+    var fill: Color { calendarColor ?? .emphasis }
+    var glyph: Color { calendarColor == nil ? .onEmphasis : .black }
+
     var body: some View {
         Image(systemName: "car.fill")
             // A fixed size: the circle doesn't grow with text, so the glyph mustn't either.
             .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(Color.onEmphasis)
+            .foregroundStyle(glyph)
             .frame(width: 36, height: 36)
-            .background(Color.emphasis, in: Circle())
+            .background(fill, in: Circle())
             .overlay(Circle().stroke(.white, lineWidth: 2))
             .shadow(radius: 2)
     }
@@ -92,11 +112,13 @@ private struct PickedPin: View {
 
 /// A trip outside the day or trip in focus: still on the map, but quiet.
 private struct OtherTripDot: View {
+    let color: Color
+
     var body: some View {
         Circle()
-            .fill(.gray)
+            .fill(color)
             .frame(width: 10, height: 10)
             .overlay(Circle().stroke(.white, lineWidth: 1.5))
-            .opacity(0.75)
+            .shadow(radius: 1)
     }
 }

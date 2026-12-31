@@ -30,3 +30,33 @@ struct EvCalendarMarker: View {
         }
     }
 }
+
+/// A system picker menu tints every symbol with the app accent. Draw the choices directly in the form.
+struct EvCalendarSwatches: View {
+    @Binding var selection: EvCalendarColor
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(EvCalendarColor.allCases, id: \.self) { color in
+                Button {
+                    selection = color
+                } label: {
+                    Circle()
+                        .fill(color.tint)
+                        .frame(width: 24, height: 24)
+                        .padding(4)
+                        .overlay {
+                            if selection == color {
+                                Circle().stroke(.primary, lineWidth: 2)
+                            }
+                        }
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(color.rawValue.capitalized)
+                .accessibilityAddTraits(selection == color ? .isSelected : [])
+            }
+        }
+    }
+}
