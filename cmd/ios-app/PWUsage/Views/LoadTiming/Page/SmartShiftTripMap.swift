@@ -24,6 +24,7 @@ struct SmartShiftTripMap: View {
     @Environment(\.tripCalendars) private var calendars
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var feature: MapFeature?
     @State private var listHeight: CGFloat = 0
 
     private static let cardHeight: CGFloat = 400
@@ -108,7 +109,9 @@ struct SmartShiftTripMap: View {
     }
 
     private func map(isInteractive: Bool) -> some View {
-        Map(position: $state.camera, interactionModes: isInteractive ? .all : []) { mapContent }
+        Map(position: $state.camera, interactionModes: isInteractive ? .all : [],
+            selection: isInteractive ? $feature : .constant(nil)) { mapContent }
+            .tripPlaceCallouts()
             .mapStyle(.standard)
             // A pin stands above its point, so the top needs room that the bottom, with its labels, doesn't.
             .safeAreaPadding(.top, Self.pinHeadroom)

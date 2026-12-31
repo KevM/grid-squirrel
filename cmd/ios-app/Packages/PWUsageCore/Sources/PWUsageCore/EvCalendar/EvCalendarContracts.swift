@@ -131,12 +131,13 @@ public struct EvTransientMapStop: Codable, Equatable, Identifiable, Sendable {
     public let title: String
     public let latitude: Double
     public let longitude: Double
+    public let applePlaceId: String?
 
     public var id: String { EvTripForecast.stableKey(eventUidHash: eventUidHash, vehicleJobId: vehicleJobId) }
 
     public init(
         eventUidHash: String, vehicleJobId: String, date: String,
-        title: String, latitude: Double, longitude: Double
+        title: String, latitude: Double, longitude: Double, applePlaceId: String? = nil
     ) {
         self.eventUidHash = eventUidHash
         self.vehicleJobId = vehicleJobId
@@ -144,6 +145,7 @@ public struct EvTransientMapStop: Codable, Equatable, Identifiable, Sendable {
         self.title = title
         self.latitude = latitude
         self.longitude = longitude
+        self.applePlaceId = applePlaceId
     }
 }
 

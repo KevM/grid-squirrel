@@ -10,6 +10,7 @@ struct EvTripsList: View {
     var noMapNote: String?
     /// False with no map: tapping a trip or a day then has nothing to show, so they are plain rows.
     var selectsOnMap = true
+    var stops: [EvTransientMapStop] = []
 
     @Environment(\.verifyHomeRefresh) var verifyHomeRefresh
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -154,10 +155,10 @@ struct EvTripsList: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func row(_ trip: EvTripForecast, connector: (isFirst: Bool, isLast: Bool)?) -> some View {
-        let isSelected = selectsOnMap && model.focus == .trip(trip.stableKey)
+    private func tripLabel(_ trip: EvTripForecast, connector: (isFirst: Bool, isLast: Bool)?,
+                           isSelected: Bool) -> some View {
         let isPlanned = model.isPlanned(trip)
-        let content = HStack(spacing: 10) {
+        return HStack(spacing: 10) {
             if let connector {
                 EvTripRouteConnector(isFirst: connector.isFirst, isLast: connector.isLast)
             }
@@ -178,22 +179,33 @@ struct EvTripsList: View {
         .foregroundStyle(isSelected ? Color.emphasis : (isPlanned ? Color.primary : Color.secondary))
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
-        return HStack(spacing: 4) {
-            if selectsOnMap {
-                Button { model.tapTrip(trip.stableKey) } label: { content }
+    }
+
+    private func row(_ trip: EvTripForecast, connector: (isFirst: Bool, isLast: Bool)?) -> some View {
+        let isSelected = selectsOnMap && model.focus == .trip(trip.stableKey)
+        let content = tripLabel(trip, connector: connector, isSelected: isSelected)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                if selectsOnMap {
+                    Button { model.tapTrip(trip.stableKey) } label: { content }
+                        .buttonStyle(.borderless)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        .accessibilityHint("Shows this trip on the map")
+                } else {
+                    content.accessibilityElement(children: .combine)
+                }
+                EvTripActionMenu(
+                    trip: trip, previousTripTitle: model.previousActiveTrip(before: trip)?.displayTitle,
+                    onToggleExcluded: { model.toggleExcluded(trip) },
+                    onToggleCombined: { model.toggleCombined(trip) },
+                    onIgnorePlace: { ignoring = trip })
                     .buttonStyle(.borderless)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    .accessibilityHint("Shows this trip on the map")
-            } else {
-                content.accessibilityElement(children: .combine)
             }
-            EvTripActionMenu(
-                trip: trip, previousTripTitle: model.previousActiveTrip(before: trip)?.displayTitle,
-                onToggleExcluded: { model.toggleExcluded(trip) },
-                onToggleCombined: { model.toggleCombined(trip) },
-                onIgnorePlace: { ignoring = trip })
-                .buttonStyle(.borderless)
+            if isSelected, let stop = stops.first(where: { $0.id == trip.stableKey }) {
+                OpenInMapsButton(place: .stop(stop))
+                    .font(.caption)
+            }
         }
         .modifier(EvTripRowActionsModifier(
             trip: trip, previousTripTitle: model.previousActiveTrip(before: trip)?.displayTitle,

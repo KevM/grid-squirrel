@@ -22,6 +22,11 @@ export interface LatLng {
     longitude: number;
 }
 
+/** A provider identity is only for the transient map response. */
+export interface LocatedPlace extends LatLng {
+    applePlaceId?: string;
+}
+
 export interface DrivingLeg {
     distanceMeters: number;
     durationSeconds: number;
@@ -29,7 +34,7 @@ export interface DrivingLeg {
 
 /** Geocoding and driving distance. Implementations must not persist what they return. */
 export interface TripRouter {
-    locate(location: string): Promise<LatLng | null>;
+    locate(location: string): Promise<LocatedPlace | null>;
     leg(from: LatLng, to: LatLng): Promise<DrivingLeg | null>;
     /** Optional batched leg lookup from one origin to many destinations (e.g. Apple Maps /v1/etas). */
     legsFrom?(from: LatLng, destinations: readonly LatLng[]): Promise<(DrivingLeg | null)[]>;

@@ -1,6 +1,6 @@
 import { createPrivateKey, type KeyObject } from 'node:crypto';
 import { signEs256Jwt } from '../es256-jwt';
-import type { DrivingLeg, LatLng, TripRouter } from './trip-chainer';
+import type { DrivingLeg, LatLng, LocatedPlace, TripRouter } from './trip-chainer';
 
 // Server-only Apple Maps Server API client (geocode + driving ETAs). A signed ES256 auth token is
 // exchanged at /v1/token for a short-lived access token, cached per instance.
@@ -95,7 +95,7 @@ export function appleMapsJsToken(credentials: AppleMapsCredentials, origin?: str
 
 export interface AppleMapsClient {
     /** Best match for a free-form place, biased toward `near`; null when nothing matches. */
-    geocode(query: string, near?: LatLng): Promise<LatLng | null>;
+    geocode(query: string, near?: LatLng): Promise<LocatedPlace | null>;
     /** Driving distance and time from `origin` to each destination (null where Apple has no route). */
     etas(origin: LatLng, destinations: readonly LatLng[]): Promise<(DrivingLeg | null)[]>;
 }
@@ -174,14 +174,16 @@ export function createAppleMapsClient(options: AppleMapsClientOptions): AppleMap
                 .replace(/\s+/g, ' ')
                 .trim();
             if (!cleaned) return null;
-            const lookup = async (q: string): Promise<LatLng | null> => {
+            const lookup = async (q: string): Promise<LocatedPlace | null> => {
                 const params = new URLSearchParams({ q, lang: 'en-US' });
                 if (near) params.set('searchLocation', coordinate(near));
                 const body = await getJson(`/v1/geocode?${params}`) as { results?: unknown };
                 const first = Array.isArray(body.results)
-                    ? body.results[0] as { coordinate?: unknown } | undefined
+                    ? body.results[0] as { coordinate?: unknown; id?: unknown } | undefined
                     : undefined;
-                return first ? readLatLng(first.coordinate) : null;
+                const point = readLatLng(first?.coordinate);
+                const id = typeof first?.id === 'string' ? first.id.trim() : '';
+                return point && id ? { ...point, applePlaceId: id } : point;
             };
             const direct = await lookup(cleaned);
             if (direct) return direct;
@@ -236,7 +238,7 @@ export function createAppleMapsClient(options: AppleMapsClientOptions): AppleMap
  * memory only, so a location or leg repeated across events costs one call. Discard it after the sync.
  */
 export function createAppleMapsTripRouter(client: AppleMapsClient, home: LatLng): TripRouter {
-    const places = new Map<string, Promise<LatLng | null>>();
+    const places = new Map<string, Promise<LocatedPlace | null>>();
     const legs = new Map<string, Promise<DrivingLeg | null>>();
     return {
         locate(location) {

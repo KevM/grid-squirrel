@@ -12,6 +12,7 @@ struct SmartShiftWeekMap: View {
     let route: WeekMapRoute
     let stops: EvMapStops?
     let close: (String?) -> Void
+    @State private var feature: MapFeature?
     @State private var day: String?
     @State private var selected: String?
     @State private var map = SmartShiftTripMapState()
@@ -41,7 +42,7 @@ struct SmartShiftWeekMap: View {
                 filters(data)
                 GeometryReader { proxy in
                     let wide = proxy.size.width >= 680 || proxy.size.height < 320
-                    let height: CGFloat = typeSize.isAccessibilitySize ? 270 : 182
+                    let height: CGFloat = typeSize.isAccessibilitySize ? 300 : 214
                     let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
                     layout {
                         if data.stops.isEmpty {
@@ -60,6 +61,7 @@ struct SmartShiftWeekMap: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Fit", systemImage: "scope") {
+                        feature = nil
                         selected = nil
                         refits += 1
                     }
@@ -70,6 +72,7 @@ struct SmartShiftWeekMap: View {
                 }
             }
         }
+        .onChange(of: selected) { feature = nil }
         .onChange(of: data.keys, initial: true) { _, keys in
             if let selected, !keys.contains(selected) { self.selected = nil }
         }
@@ -90,6 +93,7 @@ struct SmartShiftWeekMap: View {
     private func filter(_ date: String?, title: String) -> some View {
         Button(title) {
             guard day != date else { return }
+            feature = nil
             day = date
             if let selected, !week.keys.contains(selected) { self.selected = nil }
         }
@@ -103,7 +107,7 @@ struct SmartShiftWeekMap: View {
         let colors = SmartShiftTripPins.colors(
             calendars: calendars, trips: data.trips.map { ($0.stableKey, $0.subscriptionId) })
         return GeometryReader { proxy in
-            Map(position: $map.camera) {
+            Map(position: $map.camera, selection: $feature) {
                 ForEach(Array(data.links.enumerated()), id: \.offset) { _, link in
                     MapPolyline(coordinates: [
                         SmartShiftTripPins.coordinate(link.fromLatitude, link.fromLongitude),
@@ -123,6 +127,7 @@ struct SmartShiftWeekMap: View {
                     .annotationTitles(.hidden)
                 }
             }
+            .tripPlaceCallouts()
             .mapControls { MapCompass() }
             .safeAreaPadding(.vertical, 24)
             .task(id: fit(data, wide: wide, size: proxy.size)) {
@@ -224,9 +229,9 @@ struct SmartShiftWeekMap: View {
                     Text("Plan a charging stop before departure.").font(.caption.bold())
                 }
                 if let stop {
-                    if let url = mapsURL(stop, charging: charging) {
-                        Link(charging ? "Search Maps for fast charging" : "Directions in Maps",
-                             destination: url).frame(minHeight: 44)
+                    OpenInMapsButton(place: .stop(stop))
+                    if charging, let url = chargingSearch(stop) {
+                        Link("Search Maps for fast charging", destination: url).frame(minHeight: 44)
                     }
                 } else {
                     Text("No map location for this trip.").foregroundStyle(.secondary)
@@ -236,12 +241,13 @@ struct SmartShiftWeekMap: View {
         }.scrollBounceBehavior(.basedOnSize)
     }
 
-    private func mapsURL(_ stop: EvTransientMapStop, charging: Bool) -> URL? {
+    private func chargingSearch(_ stop: EvTransientMapStop) -> URL? {
         let coordinates = "\(stop.latitude),\(stop.longitude)"
         var url = URLComponents(string: "https://maps.apple.com/")
-        url?.queryItems = charging
-            ? [URLQueryItem(name: "ll", value: coordinates), URLQueryItem(name: "q", value: "EV fast charging")]
-            : [URLQueryItem(name: "daddr", value: coordinates)]
+        url?.queryItems = [
+            URLQueryItem(name: "ll", value: coordinates),
+            URLQueryItem(name: "q", value: "EV fast charging")
+        ]
         return url?.url
     }
 }

@@ -27,6 +27,7 @@ struct EvTripsScreen: View {
     /// False until the request for stops has answered, so "no locations" isn't said while they are on the way.
     @State private var stopsSettled = false
 
+    @State private var feature: MapFeature?
     @State private var mapState = SmartShiftTripMapState()
     @State private var routes = EvTripRoutes()
     @State private var detent: PresentationDetent = .medium
@@ -133,7 +134,7 @@ struct EvTripsScreen: View {
                 .padding(.bottom, stacked ? panel.height : 0)
             NavigationStack {
                 ScrollViewReader { scroller in
-                    EvTripsList(model: model, timeZoneID: timeZoneID)
+                    EvTripsList(model: model, timeZoneID: timeZoneID, stops: pinned)
                         .onChange(of: panel) {
                             if let key = model.focusedRowKey { scroller.scrollTo(key, anchor: .center) }
                         }
@@ -161,7 +162,7 @@ struct EvTripsScreen: View {
     private var sheetList: some View {
         NavigationStack {
             ScrollViewReader { scroller in
-                EvTripsList(model: model, timeZoneID: timeZoneID)
+                EvTripsList(model: model, timeZoneID: timeZoneID, stops: pinned)
                     .onChange(of: model.focus) { uncoverMap(scroller) }
             }
             .navigationTitle("Upcoming Trips")
@@ -235,13 +236,15 @@ struct EvTripsScreen: View {
         let legs = model.routeLegs(stops: stops, home: home)
         let colors = SmartShiftTripPins.colors(
             calendars: calendars, trips: model.trips.map { ($0.stableKey, $0.subscriptionId) })
-        return Map(position: $mapState.camera) {
+        return Map(position: $mapState.camera, selection: $feature) {
             ForEach(routes.drawn(legs), id: \.leg) { route in
                 MapPolyline(route.line)
                     .stroke(Color.emphasis, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
             }
             SmartShiftTripPins.content(stops: pinned, home: home, focus: focusedPins, pick: pick, colors: colors)
         }
+        .tripPlaceCallouts()
+        .onChange(of: model.focus) { feature = nil }
         .mapStyle(.standard)
         .safeAreaPadding(.top, Self.pinHeadroom)
         .safeAreaPadding(.bottom, viewport == nil ? inset : Self.legalLinkClearance)

@@ -63,6 +63,14 @@ describe('Apple Maps credentials and auth token', () => {
 });
 
 describe('createAppleMapsClient', () => {
+    it('retains a place ID for the map without forwarding the address or business name', async () => {
+        const { fetchImpl } = fakeFetch(url => url.pathname === '/v1/token' ? tokenResponse()
+            : json({ results: [{ coordinate: HOME, id: 'place-123', name: 'Private' }] }));
+        const client = createAppleMapsClient({ credentials: CREDENTIALS, fetchImpl });
+        expect(await client.geocode('Shop', HOME)).toEqual({ ...HOME, applePlaceId: 'place-123' });
+    });
+
+
     it('exchanges the auth token once, then geocodes near home', async () => {
         const { fetchImpl, calls } = fakeFetch(url => {
             if (url.pathname === '/v1/token') return tokenResponse();
