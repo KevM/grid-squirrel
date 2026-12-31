@@ -16,6 +16,10 @@
             #expect(groups[1].rest.map(\.key) == ["trip-2"])
             let interrupted = TimelineGroup.rows([rows[1], rows[4], rows[2]], trips: busy.joined)
             #expect(interrupted.count == 3)
+            #expect(!TimelineGroup.shouldReveal(from: "trip-1", to: "trip-2", in: groups))
+            #expect(!TimelineGroup.shouldReveal(from: "trip-2", to: "trip-1", in: groups))
+            #expect(TimelineGroup.shouldReveal(from: "trip-2", to: "trip-3", in: groups))
+            #expect(TimelineGroup.shouldReveal(from: "trip-1", to: "trip-2", in: interrupted))
         }
 
         @Test func outlook() throws {

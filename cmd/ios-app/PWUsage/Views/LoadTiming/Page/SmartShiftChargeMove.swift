@@ -28,6 +28,17 @@ struct TimelineGroup: Identifiable {
     var rest: [EvTimeline.Point] = []
     var id: String { first.id }
 
+    private func contains(_ key: String) -> Bool {
+        id == key || rest.contains { $0.key == key }
+    }
+
+    /// Only a different card collapsing above the new selection can displace its header.
+    static func shouldReveal(from old: String, to new: String, in groups: [Self]) -> Bool {
+        guard let first = groups.firstIndex(where: { $0.contains(old) }),
+              let next = groups.firstIndex(where: { $0.contains(new) }) else { return false }
+        return first < next
+    }
+
     static func rows(_ rows: [ChargeRow], trips: [EvTripForecast]) -> [Self] {
         var result: [Self] = []
         var previous: Int?

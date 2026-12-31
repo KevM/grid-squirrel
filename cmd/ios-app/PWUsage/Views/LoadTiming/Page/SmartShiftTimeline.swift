@@ -66,8 +66,10 @@ struct SmartShiftTimeline: View {
                ready.wire.previewToken != nil, (EvTimeline.instant(point.startAt) ?? .distantPast) > .now {
                 fetch(key)
             }
-            if let old, let new, let first = keys.firstIndex(of: old), let next = keys.firstIndex(of: new),
-               first < next { reveal(new) }
+            if let old, let new {
+                let groups = days.flatMap { TimelineGroup.rows(rows($0), trips: editor.trips) }
+                if TimelineGroup.shouldReveal(from: old, to: new, in: groups) { reveal(new) }
+            }
         }
         .task(id: returning.wrappedValue) {
             guard let key = returning.wrappedValue else { return }

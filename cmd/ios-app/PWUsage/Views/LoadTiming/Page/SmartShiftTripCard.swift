@@ -36,6 +36,12 @@ struct SmartShiftTripCard: View {
             }
         }
         .padding(.vertical, 12)
+        .background {
+            if chain.linked, expanded {
+                RoundedRectangle(cornerRadius: 10).fill(Color.blue.opacity(0.08)).padding(.horizontal, -6)
+                    .padding(.vertical, 3)
+            }
+        }
         .overlay(alignment: .bottom) {
             if !last { Divider().padding(.leading, 32) }
         }
@@ -77,7 +83,9 @@ struct SmartShiftTripCard: View {
             if let start = EvTimeline.instant(trip.startAt) {
                 Text(start, style: .time).font(.caption).foregroundStyle(.secondary)
             }
-            Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
+            if !chain.linked {
+                Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
+            }
         }
     }
 
@@ -87,10 +95,9 @@ struct SmartShiftTripCard: View {
 
     private var badge: some View {
         Text("\(chain.index + 1)")
-            .font(.system(size: 14, weight: .bold)).foregroundStyle(.black)
+            .font(.system(size: 14, weight: .bold)).foregroundStyle(expanded ? Color.white : .black)
             .frame(width: 24, height: 24)
-            .background(tint, in: Circle())
-            .overlay { if expanded { Circle().stroke(.primary, lineWidth: 2).padding(-3) } }
+            .background(expanded ? Color.blue : tint, in: Circle())
             .accessibilityLabel(chain.position)
     }
 
@@ -123,6 +130,7 @@ struct SmartShiftTripCard: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(expanded ? .isSelected : [])
+            .accessibilityHint(expanded ? "Hide trip details" : "Show trip details")
             EvTripActionMenu(trip: trip, previousTripTitle: previous, onToggleExcluded: exclude,
                              onToggleCombined: combine, onIgnorePlace: { ignoring = true })
         }
@@ -172,6 +180,21 @@ struct TimelineOutingCard: View {
     private func destination(_ trip: EvTripForecast, point: EvTimeline.Point) -> some View {
         let chain = TimelineTripChain(trip: trip, ordered: editor.trips)
         return VStack(alignment: .leading, spacing: 6) {
+            if chain.linked {
+                Button { toggle(point.key) } label: {
+                    HStack(spacing: 8) {
+                        Text("\(chain.index + 1)")
+                            .font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 24, height: 24).background(Color.blue, in: Circle())
+                        Text(trip.displayTitle).font(.subheadline.bold()).lineLimit(1)
+                        Spacer()
+                        Image(systemName: "chevron.up").font(.caption)
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hide details for \(trip.displayTitle), \(chain.position)")
+            }
             if stops.contains(where: { $0.id == trip.stableKey }),
                let distance = chain.distance(returnsHome: point.endpoint == .home) {
                 Text(distance).font(.caption)
