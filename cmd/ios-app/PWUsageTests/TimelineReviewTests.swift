@@ -38,9 +38,10 @@
             #expect(rows.last?.id == "charge-0")
         }
 
-        @Test func unavailableOutlookStillOffersRetryWithAnEfficiencyPrompt() {
-            #expect(LoadTimingView.offersRetry(hasCalendars: true, needsEfficiency: true, requested: true))
-            #expect(!LoadTimingView.offersRetry(hasCalendars: false, needsEfficiency: true, requested: false))
+        @Test func retryDependsOnlyOnCalendarAvailabilityEvenWithoutALiveRequest() {
+            #expect(LoadTimingView.offersRetry(hasCalendars: true))
+            #expect(LoadTimingView.offersRetry(hasCalendars: nil))
+            #expect(!LoadTimingView.offersRetry(hasCalendars: false))
         }
 
         private final class Mixed: EvPreviewAPI {

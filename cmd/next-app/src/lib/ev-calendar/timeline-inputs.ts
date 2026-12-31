@@ -60,7 +60,8 @@ export function planningRates(
         ? forecastResult.intervals
         : null;
 
-    return { currencyCode, timing, context: planningContext, intervals, billingCycleEndSec };
+    const tariffVersions = billingResult.status === 'current' ? billingResult.tariffVersions : undefined;
+    return { currencyCode, timing, context: planningContext, intervals, billingCycleEndSec, tariffVersions };
 }
 
 /**

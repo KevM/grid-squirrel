@@ -1,6 +1,6 @@
 import { projectTimeline, type TimelineTrace } from './timeline-projection';
 import { Temporal } from '@js-temporal/polyfill';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SiteLoadProfile } from '../smart-shift-jobs';
 import type { SmartShiftLoadTimingDTO, SmartShiftTariffSegmentDTO } from '../smart-shift-wasm';
 import { needsSeparateStopWarning } from './forecast-presentation';
@@ -2163,6 +2163,44 @@ describe('planVehicleCharges — urgent charge split sizing', () => {
         expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(offPeakStartMs);
         expect(plan.charge2!.periodName).toBe('Off-Peak');
         expect(plan.charge2!.toSocPct).toBe(80);
+    });
+
+    it('keeps reminders across telemetry and rate transitions but retires them after a tariff edit', () => {
+        const now = new Date('2026-12-11T15:20:00Z');
+        const trip = makeChicagoTrip(1, '2026-12-12', 16, 30, 11);
+        const timing = makeChicagoTouTiming(now.toISOString());
+        const versions = new Map([['2026-12-11', 7], ['2026-12-12', 7]]);
+        const revision = (clock = now, chargingLevel: 'level1' | 'level2' = 'level2') => planVehicleCharges({
+            car: makeCar({ capacityKwh: 77, targetStateOfCharge: 80, comfortFloorPct: 30, chargingLevel }),
+            estimatedSoc: { socPct: 38, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips: [trip], timing, tariffVersions: versions, context: null, intervals: null,
+            now: clock, billingCycleEndSec: +now / 1000 + 30 * 86_400, timeZone: CHICAGO_TZ,
+        }).availabilityRevision;
+        vi.stubEnv('EV_TIMELINE_ENABLED', '1');
+        try {
+            const saved = revision();
+            expect(saved).toBeTruthy();
+            Object.assign(timing.pricingPeriods[0], { cycleNetExportKwh: 3, basis: 'sell', isActive: false,
+                marginalCost: .03, nextStartPhrase: 'tomorrow' });
+            expect(revision(new Date(+now + 300000))).toBe(saved);
+            const evening = new Date('2026-12-12T02:05:00Z');
+            timing.tariffTimeline = timing.tariffTimeline.filter(t => t.end > +evening / 1000);
+            timing.tariffTimeline[0].start = +evening / 1000;
+            versions.set('2026-12-13', 7);
+            expect(revision(evening)).toBe(saved);
+            // An edit to rates, hours or coverage inserts a new immutable tariff.
+            versions.set('2026-12-12', 8);
+            expect(revision(evening)).not.toBe(saved);
+            versions.set('2026-12-12', 7);
+            expect(revision(evening, 'level1')).not.toBe(saved);
+            trip.returnAt = trip.endAt;
+            expect(revision(evening)).not.toBe(saved);
+            trip.returnAt = null;
+            vi.stubEnv('EV_TIMELINE_ENABLED', '0');
+            expect(revision(evening)).not.toBe(saved);
+        } finally {
+            vi.unstubAllEnvs();
+        }
     });
 
     it('invalidates moved reminders for a new absence even when the deadline stays fixed', () => {

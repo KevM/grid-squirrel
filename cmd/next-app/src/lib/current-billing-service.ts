@@ -25,12 +25,12 @@ const BILLING_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 type CurrentBillingResult =
     | { status: 'not-found' }
     | { status: 'unchanged'; revision: string; energyDataThrough: Date | null }
-    | { status: 'current'; summary: MobileBillSummary; revision?: string; energyDataThrough: Date | null };
+    | { status: 'current'; summary: MobileBillSummary; tariffVersions?: ReadonlyMap<string, number | undefined>; revision?: string; energyDataThrough: Date | null };
 
 type CurrentBillingInternalResult =
     | { status: 'not-found' }
     | { status: 'unchanged'; revision: string; energyDataThrough: Date | null }
-    | { status: 'current'; summary: MobileBillSummary; usage: UsageData[]; revision?: string; energyDataThrough: Date | null };
+    | { status: 'current'; summary: MobileBillSummary; usage: UsageData[]; tariffVersions: ReadonlyMap<string, number | undefined>; revision?: string; energyDataThrough: Date | null };
 
 export function buildMobileBillOutlook(
     outlook: BillOutlookHistory,
@@ -190,7 +190,8 @@ async function readCurrentBillingInternal(siteId: string, {
             energyDataThrough: effectiveThrough?.toISOString() ?? null,
         },
     };
-    return { status: 'current', summary, usage, revision, energyDataThrough: effectiveThrough };
+    return { status: 'current', summary, usage, revision, energyDataThrough: effectiveThrough,
+        tariffVersions: projection.selections };
 }
 
 export async function readCurrentBilling(siteId: string, options: {
@@ -205,6 +206,8 @@ export async function readCurrentBilling(siteId: string, options: {
     return {
         status: 'current',
         summary: result.summary,
+        // Internal planning input only. Never add tariff IDs to the mobile summary.
+        tariffVersions: result.tariffVersions,
         revision: result.revision,
         energyDataThrough: result.energyDataThrough,
     };

@@ -15,7 +15,9 @@ planning, return times and energy deductions. With the [Home readers](../../../R
 still expire on schedule. Restoring access makes unexpired trips available again.
 
 The planner includes an opaque `availabilityRevision` on vehicle plans with charging windows.
-It changes with the car’s absences, charging level or efficiency. A reminder can therefore
+It tracks absences, known returns, charger settings, the timeline flag and the immutable tariff
+versions in effect over the planning horizon. Live export balances and changes of time-of-use
+period within one schedule leave it unchanged. A reminder can therefore
 fall back to the forecast when a moved time needs rechecking, without sharing event details.
 
 ## Pipeline

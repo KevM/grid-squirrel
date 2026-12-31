@@ -763,6 +763,7 @@ export function planVehicleCharges(params: {
     trips: readonly TripForecast[];
     visibleSubscriptionIds?: ReadonlySet<string>;
     unavailableUntil?: Date;
+    tariffVersions?: ReadonlyMap<string, number | undefined>;
     timing: SmartShiftLoadTimingDTO | null;
     context: SmartShiftPlanningContextDTO | null;
     intervals: readonly SolarForecastIntervalDTO[] | null;
@@ -897,16 +898,24 @@ export function planVehicleCharges(params: {
         .map(t => ({
             startSec: tripAwayStartSec(t),
             endSec: tripAwayEndSec(t),
+            knownReturn: Boolean(t.returnAt),
             chainedFromPrevious: t.chainedFromPrevious,
         }))
         .filter(interval => Number.isFinite(interval.startSec) && Number.isFinite(interval.endSec) && interval.endSec > interval.startSec)
         .sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
+    // Tariff versions are immutable. Record the active version and actual switches,
+    // omitting rolling query edges, live export balances and relative time labels.
+    const today = nowInstant.toZonedDateTimeISO(params.timeZone).toPlainDate();
+    const lastDay = today.add({ days: FORECAST_HORIZON_DAYS - 1 }).toString();
+    const versions = [...params.tariffVersions ?? []]
+        .filter(([date]) => date >= today.toString() && date <= lastDay)
+        .sort(([a], [b]) => a.localeCompare(b));
+    const switches = versions.filter(([, id], i) => i > 0 && id !== versions[i - 1][1]);
     // Bind local reminders to availability without sending other members' appointments.
     // Use schedule inputs, never the moving "now" boundary of an active absence.
     basePlan.availabilityRevision = createHash('sha256').update(JSON.stringify([
         rawAway, params.unavailableUntil ?? null, settings.chargingLevel, driving.chargingEfficiency,
-        driving.efficiencyMiPerKwh, driving.dailyBaselineMiles, params.timing?.pricingPeriods,
-        params.timing?.tariffTimeline?.map(t => [t.periodKey, t.buyRate, t.sellRate]),
+        driving.efficiencyMiPerKwh, driving.dailyBaselineMiles, versions[0]?.[1], switches,
         process.env.EV_TIMELINE_ENABLED === '1',
     ])).digest('hex');
     const awayIntervals: AwayInterval[] = [];

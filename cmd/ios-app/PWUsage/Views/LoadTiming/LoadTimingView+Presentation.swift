@@ -146,7 +146,7 @@ extension LoadTimingView {
                     SmartShiftBatteryCard(level: level) { openCarSheet(for: job, shownCharge: nil) }
                 }
             } outlook: {
-                missingOutlook(for: job)
+                missingOutlook()
                 carPrompt(job)
             } footer: {}
         } else {
