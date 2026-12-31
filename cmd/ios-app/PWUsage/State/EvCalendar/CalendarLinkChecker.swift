@@ -53,6 +53,16 @@ final class CalendarLinkChecker {
         didSet { if state != oldValue { onStateChange?(state) } }
     }
 
+    // Public Google feeds can pass the iCal check even when they only show busy times.
+    private(set) var isPublicGoogleLink = false
+
+    private static func isPublicGoogleFeed(_ text: String) -> Bool {
+        guard case .success(let url) = CalendarLinkRules.normalize(text),
+              url.host()?.lowercased() == "calendar.google.com" else { return false }
+        let path = url.path().lowercased().split(separator: "/")
+        return path.count == 5 && path.starts(with: ["calendar", "ical"]) && path[3] == "public"
+    }
+
     /// Test hook: every state the checker shows, in order.
     @ObservationIgnored var onStateChange: ((State) -> Void)?
 
@@ -72,6 +82,7 @@ final class CalendarLinkChecker {
 
     func linkChanged(_ text: String) {
         lastText = text
+        isPublicGoogleLink = Self.isPublicGoogleFeed(text)
         task?.cancel()
         generation += 1
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

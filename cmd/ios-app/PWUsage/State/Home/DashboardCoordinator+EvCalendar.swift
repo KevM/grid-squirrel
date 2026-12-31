@@ -206,24 +206,24 @@ extension DashboardCoordinator {
         Task { await refreshEvCalendarForecast(bypassCooldown: true) }
     }
 
-    /// The edit already synced on the server. Reload even if the forecast timestamp is unchanged.
-    func refreshAfterCalendarEdit() async {
-        _ = await reloadCalendarTrips(forceSync: false, afterEdit: true, afterLocationSave: false)
+    /// Subscription writes already attempted a sync. Don't retry a slow feed while the editor waits.
+    func refreshAfterCalendarEdit(syncIfStale: Bool = true) async {
+        _ = await reloadCalendarTrips(mode: syncIfStale ? .forecast : .saved, afterEdit: true, afterLocationSave: false)
     }
 
     /// Settings and Home Location need trips even when Smart Shift isn't on screen.
     func syncLinkedCalendars(afterLocationSave: Bool = false, afterEdit: Bool = false) async -> Bool {
-        await reloadCalendarTrips(forceSync: true, afterEdit: afterEdit, afterLocationSave: afterLocationSave)
+        await reloadCalendarTrips(mode: .sync, afterEdit: afterEdit, afterLocationSave: afterLocationSave)
     }
 
-    private func reloadCalendarTrips(forceSync: Bool, afterEdit: Bool, afterLocationSave: Bool) async -> Bool {
+    private func reloadCalendarTrips(mode: ForecastRead, afterEdit: Bool, afterLocationSave: Bool) async -> Bool {
         evCalendarReloads.begin()
         defer { evCalendarReloads.end() }
         let siteID = selectedSiteID
         let generation = siteGeneration
         if !afterLocationSave, !(await waitForLocationSync()) { return false }
         if afterEdit { dropEvTrips() }
-        guard await requestCalendarForecast(forceSync: forceSync, bypassCooldown: true),
+        guard await requestCalendarForecast(mode: mode, bypassCooldown: true),
               canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
         // A dismissed sheet still owes the verified home its status update.
         defer {
@@ -248,25 +248,23 @@ extension DashboardCoordinator {
     @discardableResult
     func refreshEvCalendarForecast(forceSync: Bool = false, bypassCooldown: Bool = false) async -> Bool {
         guard await waitForLocationSync() else { return false }
-        return await requestCalendarForecast(forceSync: forceSync, bypassCooldown: bypassCooldown)
+        return await requestCalendarForecast(mode: forceSync ? .sync : .forecast, bypassCooldown: bypassCooldown)
     }
 
     /// After an uncertain write, keep the last complete plan until both reads succeed.
     func refreshAfterTripEdit() async {
         guard await waitForLocationSync() else { return }
         evTripsRequest.reset()
-        _ = await requestCalendarForecast(forceSync: false, bypassCooldown: true, includeTrips: true)
+        _ = await requestCalendarForecast(mode: .withTrips, bypassCooldown: true)
     }
 
-    private func requestCalendarForecast(
-        forceSync: Bool, bypassCooldown: Bool, includeTrips: Bool = false
-    ) async -> Bool {
+    private func requestCalendarForecast(mode: ForecastRead, bypassCooldown: Bool) async -> Bool {
         guard canRequestAccountData, let evCalendarAPI, !Task.isCancelled else { return false }
         if evCalendarForceSync, let running = evCalendarTask, !bypassCooldown {
             let answered = await running.value
             return !Task.isCancelled && answered
         }
-        if !forceSync, !bypassCooldown {
+        if mode != .sync, !bypassCooldown {
             if let lastLoaded = evCalendarLastLoadedAt, now().timeIntervalSince(lastLoaded) < 20 {
                 await syncEvNotificationsIfNeeded()
                 return false
@@ -284,16 +282,15 @@ extension DashboardCoordinator {
         let token = evCalendarRequestToken
         let task = Task<Bool, Never> {
             await performEvCalendarForecast(
-                api: evCalendarAPI, siteID: siteID, generation: generation, token: token,
-                mode: forceSync ? .sync : (includeTrips ? .withTrips : .forecast))
+                api: evCalendarAPI, siteID: siteID, generation: generation, token: token, mode: mode)
         }
-        evCalendarForceSync = forceSync
+        evCalendarForceSync = mode == .sync
         evCalendarTask = task
         let answered = await task.value
         return !Task.isCancelled && answered
     }
 
-    private enum ForecastRead { case forecast, sync, withTrips }
+    private enum ForecastRead { case forecast, saved, sync, withTrips }
 
     private func prepareForecast(
         _ forecast: EvCalendarForecast, siteID: String, trips: [EvTripForecast]?, mode: ForecastRead
@@ -323,7 +320,7 @@ extension DashboardCoordinator {
         do {
             let forecast = mode == .sync
                 ? try await api.syncEvCalendar(siteID: siteID, force: true)
-                : try await api.fetchEvCalendarForecast(siteID: siteID, syncIfStale: true)
+                : try await api.fetchEvCalendarForecast(siteID: siteID, syncIfStale: mode != .saved)
             guard canApplyEvAnswer(siteID: siteID, generation: generation), token == evCalendarRequestToken else {
                 return false
             }

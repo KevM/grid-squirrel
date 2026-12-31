@@ -15,6 +15,7 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     var forecast: EvCalendarForecast
     private(set) var confirmCalls: [ConfirmCall] = []
     private(set) var dismissCalls = 0
+    private(set) var staleSyncRequests: [Bool] = []
     private(set) var fetchCount = 0
     private(set) var forcedSyncCount = 0
     private(set) var taggedOnlyAtSync: [Bool] = []
@@ -87,8 +88,9 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
         try await demo.fetchBill(siteID: siteID)
     }
 
-    func fetchEvCalendarForecast(siteID _: String, syncIfStale _: Bool) async throws -> EvCalendarForecast {
-        try await answerForecast()
+    func fetchEvCalendarForecast(siteID _: String, syncIfStale: Bool) async throws -> EvCalendarForecast {
+        staleSyncRequests.append(syncIfStale)
+        return try await answerForecast()
     }
 
     func syncEvCalendar(siteID _: String, force: Bool) async throws -> EvCalendarForecast {
@@ -151,12 +153,11 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     }
 
     func createEvCalendarSubscription(
-        siteID _: String,
-        url _: String,
-        label _: String,
-        taggedOnly _: Bool,
-        maxRoundTripMiles _: Double
-    ) async throws -> EvSubscriptionMutationResponse { fatalError("unused") }
+        siteID: String, url: String, label: String, taggedOnly: Bool, maxRoundTripMiles: Double
+    ) async throws -> EvSubscriptionMutationResponse {
+        try await settings.createEvCalendarSubscription(
+            siteID: siteID, url: url, label: label, taggedOnly: taggedOnly, maxRoundTripMiles: maxRoundTripMiles)
+    }
 
     func updateEvCalendarSubscription(
         siteID: String, subscriptionID: String, fields: EvCalendarFields
@@ -208,6 +209,26 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
 @MainActor
 @Suite("EV calendar coordinator integration")
 struct EvCalendarCoordinatorTests {
+    @Test("Adding a calendar reads saved trips without retrying the server sync")
+    func addReadsSavedTrips() async {
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast(siteID: "site-a"))
+        let coordinator = DashboardCoordinator(siteID: "site-a", api: api, timerInterval: nil)
+        coordinator.evChargeNotificationScheduler = nil
+        let model = EvCalendarSettingsView(coordinator: coordinator, siteID: "site-a")
+            .makeModel(generation: coordinator.siteGeneration)
+        let error = await model.add(url: "https://example.org/calendar.ics", fields: .init())
+        #expect(error == nil)
+        #expect(api.staleSyncRequests == [false])
+        #expect(api.forcedSyncCount == 0)
+        #expect(api.tripsFetchCount == 1)
+        #expect(coordinator.evTripsAreKnown)
+
+        await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
+        #expect(api.staleSyncRequests == [false, true])
+        await model.syncNow()
+        #expect(api.forcedSyncCount == 1)
+    }
+
     @Test("Loads EV calendar forecast on Smart Shift appearance and confirms detected charges")
     func loadsForecastAndConfirmsCharge() async throws {
         let prompt = EvDetectedChargePrompt(
