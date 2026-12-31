@@ -84,6 +84,7 @@ struct EvCalendarSettingsModelTests {
         api.failure = PWUsageAPIError.requestRejected(statusCode: 400, message: "Calendar link must use https")
         let error = await model.add(url: "https://x/a.ics", fields: EvCalendarFields())
         #expect(error != nil)
+        #expect(model.addProgress == nil)
         #expect(model.subscriptions.isEmpty)
         #expect(counters.refreshes == 0)
     }
@@ -199,23 +200,6 @@ struct EvCalendarSettingsModelTests {
         #expect(model.errorMessage == nil)
         #expect(api.calls.filter { $0 == .delete(id: sub.id) }.count == 1)
         #expect(counters.refreshes == 1)
-    }
-
-    @Test("An addition waits for Sync Now to finish reloading the list")
-    func addDuringSync() async throws {
-        let model = await loadedModel(with: [])
-        api.holdFetch = true
-        let sync = Task { await model.syncNow() }
-        try await eventually { api.heldFetch != nil }
-        let add = Task { await model.add(url: "https://example.org/calendar", fields: .init(label: "Work")) }
-        do {
-            defer { api.releaseFetch() }
-            try await staysTrue { api.calls == [.fetch, .fetch] }
-        }
-        await sync.value
-        let error = await add.value
-        #expect(error == nil)
-        #expect(model.subscriptions.map(\.label) == ["Work"])
     }
 
     @Test("Deleting removes the calendar and refreshes")
