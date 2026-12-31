@@ -26,7 +26,7 @@ enum TripMapPlace {
             request = MKMapItemRequest(feature: feature)
         }
         let item: MKMapItem
-        if let request, let resolved = try? await request.mapItem {
+        if let request, let resolved = await Self.resolve(request) {
             item = resolved
         } else if #available(iOS 26, *) {
             let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
@@ -39,6 +39,20 @@ enum TripMapPlace {
             item.name = Self.usableName(label) ?? "Trip destination"
         }
         return item
+    }
+
+    // The iOS 26.2 SDK imports the async getter as nonisolated. Keep both MapKit
+    // objects on the main actor and use the continuation only to signal completion.
+    @MainActor
+    private static func resolve(_ request: MKMapItemRequest) async -> MKMapItem? {
+        var result: MKMapItem?
+        await withCheckedContinuation { continuation in
+            request.getMapItem { item, _ in
+                result = item
+                continuation.resume()
+            }
+        }
+        return result
     }
 
     private static func usableName(_ name: String?) -> String? {
