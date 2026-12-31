@@ -100,7 +100,7 @@ struct DemoCalendarTests {
         #expect(day.keys == Array(week.keys.prefix(1)))
     }
 
-    @Test("Week map fills the screen behind the floating carousel", arguments: [390, 1024], [false, true])
+    @Test("All Trips opens separately from the full-screen map", arguments: [390, 1024], [false, true])
     func weekLayout(width: Int, list: Bool) async throws {
         let site = DemoFixtures.site.id
         let car = try await plan()
@@ -124,9 +124,19 @@ struct DemoCalendarTests {
         defer { window.isHidden = true }
         host.view.frame = window.bounds
         host.view.layoutIfNeeded()
+        if list {
+            #expect(findMap(host.view) == nil)
+            #expect(findList(host.view) != nil)
+            return
+        }
         let map = try #require(findMap(host.view))
         #expect(map.bounds.height >= host.view.bounds.height - 1)
         #expect(map.bounds.width >= host.view.bounds.width - 1)
+    }
+
+    private func findList(_ view: UIView) -> UICollectionView? {
+        if let list = view as? UICollectionView { return list }
+        return view.subviews.lazy.compactMap { findList($0) }.first
     }
 
     private func findMap(_ view: UIView) -> MKMapView? {

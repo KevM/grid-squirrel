@@ -1,15 +1,16 @@
 import SwiftUI
 
 enum WeekPanelSize: CaseIterable {
-    case card, half, list
+    case compact, card, details
+
+    var tapped: Self { self == .details ? .card : .details }
 
     func height(available: CGFloat, accessible: Bool) -> CGFloat {
-        let compact = min(available * 0.75, accessible ? 330 : 250)
-        let expanded = min(available, max(compact + 150, available * 0.82))
+        let card = min(available * 0.76, accessible ? 370 : 304)
         switch self {
-        case .card: return compact
-        case .half: return (compact + expanded) / 2
-        case .list: return expanded
+        case .compact: return min(card * 0.8, accessible ? 178 : 144)
+        case .card: return card
+        case .details: return min(available, card + (accessible ? 240 : 182))
         }
     }
 
@@ -26,7 +27,7 @@ enum WeekPanelSize: CaseIterable {
 struct WeekTripPanel<Content: View>: View {
     @Binding var size: WeekPanelSize
     let available: CGFloat
-    @ViewBuilder let content: (Bool) -> Content
+    @ViewBuilder let content: () -> Content
     @GestureState private var drag: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -34,9 +35,8 @@ struct WeekTripPanel<Content: View>: View {
     var body: some View {
         let accessible = typeSize.isAccessibilitySize
         let height = size.height(available: available, accessible: accessible)
-        let minimum = WeekPanelSize.card.height(available: available, accessible: accessible)
-        let maximum = WeekPanelSize.list.height(available: available, accessible: accessible)
-        let compact = size.snap(translation: drag, available: available, accessible: accessible) == .card
+        let minimum = WeekPanelSize.compact.height(available: available, accessible: accessible)
+        let maximum = WeekPanelSize.details.height(available: available, accessible: accessible)
         VStack(spacing: 0) {
             Capsule().fill(.secondary.opacity(0.55)).frame(width: 40, height: 5)
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -47,12 +47,19 @@ struct WeekTripPanel<Content: View>: View {
                         size = size.snap(translation: value.predictedEndTranslation.height,
                                          available: available, accessible: accessible)
                     })
-                .onTapGesture { size = size == .card ? .list : .card }
+                .onTapGesture { size = size.tapped }
                 .accessibilityElement()
-                .accessibilityLabel(size == .card ? "Expand trip list" : "Collapse to map")
+                .accessibilityLabel(size == .details ? "Show less" : "Show details")
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: size = size == .compact ? .card : .details
+                    case .decrement: size = size == .details ? .card : .compact
+                    @unknown default: break
+                    }
+                }
                 .accessibilityAddTraits(.isButton)
-                .accessibilityAction { size = size == .card ? .list : .card }
-            content(compact).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityAction { size = size.tapped }
+            content().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(height: min(maximum, max(minimum, height - drag)))
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))

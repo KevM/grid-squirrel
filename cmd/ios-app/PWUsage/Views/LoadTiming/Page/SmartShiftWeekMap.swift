@@ -18,7 +18,8 @@ struct SmartShiftWeekMap: View {
     let route: WeekMapRoute
     let stops: EvMapStops?
     let close: (String?) -> Void
-    @State private var panel: WeekPanelSize
+    @State private var panel = WeekPanelSize.card
+    @State private var showsList: Bool
     @State private var feature: MapFeature?
     @State private var day: String?
     @State private var selected: String?
@@ -35,12 +36,12 @@ struct SmartShiftWeekMap: View {
         self.route = route
         self.stops = stops
         self.close = close
-        _panel = State(initialValue: route.showsList ? .list : .card)
+        _showsList = State(initialValue: route.showsList)
         _day = State(initialValue: route.initialDay)
         _selected = State(initialValue: route.initialKey)
     }
 
-    private var week: SmartShiftWeek {
+    private func week(for day: String?) -> SmartShiftWeek {
         let wire = route.ready.wire
         return SmartShiftWeek(now: EvTimeline.instant(wire.asOf) ?? .now,
                               zone: TimeZone(identifier: wire.timeZone) ?? .gmt,
@@ -48,9 +49,16 @@ struct SmartShiftWeekMap: View {
     }
 
     var body: some View {
-        let data = week
+        if showsList {
+            tripList(week(for: nil))
+        } else {
+            tripMap(week(for: day))
+        }
+    }
+
+    private func tripMap(_ data: SmartShiftWeek) -> some View {
         let itinerary = WeekItinerary(week: data, day: day, selected: selected)
-        GeometryReader { proxy in
+        return GeometryReader { proxy in
             let wide = proxy.size.width >= 680 || proxy.size.height < 390
             let width = wide ? min(340, proxy.size.width * 0.44) : proxy.size.width - 24
             let available = max(120, proxy.size.height - 84)
@@ -75,12 +83,10 @@ struct SmartShiftWeekMap: View {
                 }
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .padding(.horizontal, 12).padding(.top, 8)
-                WeekTripPanel(size: $panel, available: available) { compact in
-                    if compact {
-                        carousel(data, itinerary: itinerary)
-                    } else {
-                        tripList(data)
-                    }
+                WeekTripPanel(size: $panel, available: available) {
+                    WeekTripCards(ready: route.ready, data: data, itinerary: itinerary, lines: routes.lines,
+                                  loading: loading, day: day, selected: $selected, size: panel,
+                                  showTrips: { showsList = true })
                 }
                 .frame(width: width)
                 .padding(12)
@@ -251,32 +257,30 @@ struct SmartShiftWeekMap: View {
     }
 
     private func tripList(_ data: SmartShiftWeek) -> some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(day.flatMap { EvCalendarDateFormatting.coveredThrough($0, locale: .current) } ?? "All Trips")
-                    .font(.headline)
-                Spacer()
-                Button("Map", systemImage: "chevron.down") { panel = .card }
-                    .frame(minHeight: 44)
-            }
-            .padding(.horizontal)
+        NavigationStack {
             EvTripsList(model: route.ready.editor, timeZoneID: route.ready.wire.timeZone,
                         browsing: TripListSelection(
-                            day: day, key: selected, week: data,
-                            selectDay: { date in
-                                day = date
-                                panel = .card
-                            },
-                            selectTrip: { trip in
-                                selected = trip.stableKey
-                                panel = .card
-                            }))
-                            .scrollContentBackground(.hidden)
+                            day: nil, key: selected, week: data,
+                            selectDay: { showDay($0, key: nil) },
+                            selectTrip: { showDay($0.date, key: $0.stableKey) }))
+                .navigationTitle("All Trips")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Map", systemImage: "map") { showsList = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { close(selected) }
+                    }
+                }
         }
     }
 
-    private func carousel(_ data: SmartShiftWeek, itinerary: WeekItinerary) -> some View {
-        WeekTripCards(ready: route.ready, data: data, itinerary: itinerary, lines: routes.lines,
-                      loading: loading, day: day, selected: $selected, expand: { panel = .list })
+    private func showDay(_ date: String, key: String?) {
+        day = date
+        selected = key
+        panel = .card
+        feature = nil
+        showsList = false
     }
 }

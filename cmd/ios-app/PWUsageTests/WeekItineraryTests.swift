@@ -44,18 +44,18 @@ struct WeekItineraryTests {
 
     @Test("Panel snaps in both directions and stays in bounds", arguments: [false, true])
     func panel(accessible: Bool) {
-        let compact = WeekPanelSize.card
-        let half = WeekPanelSize.half
-        let list = WeekPanelSize.list
+        let compact = WeekPanelSize.compact
+        let card = WeekPanelSize.card
+        let details = WeekPanelSize.details
         for height: CGFloat in [230, 600, 850] {
-            let distance = half.height(available: height, accessible: accessible)
-                - compact.height(available: height, accessible: accessible)
-            #expect(distance > 0)
-            #expect(list.height(available: height, accessible: accessible) <= height)
-            #expect(compact.snap(translation: -distance, available: height, accessible: accessible) == half)
-            #expect(list.snap(translation: distance, available: height, accessible: accessible) == half)
-            #expect(half.snap(translation: 900, available: height, accessible: accessible) == compact)
-            #expect(half.snap(translation: -900, available: height, accessible: accessible) == list)
+            let middle = card.height(available: height, accessible: accessible)
+            let low = compact.height(available: height, accessible: accessible)
+            let high = details.height(available: height, accessible: accessible)
+            #expect(low < middle && middle < high && high <= height)
+            #expect(compact.snap(translation: low - middle, available: height, accessible: accessible) == card)
+            #expect(details.snap(translation: high - middle, available: height, accessible: accessible) == card)
+            #expect(card.snap(translation: 900, available: height, accessible: accessible) == compact)
+            #expect(card.snap(translation: -900, available: height, accessible: accessible) == details)
         }
     }
 
