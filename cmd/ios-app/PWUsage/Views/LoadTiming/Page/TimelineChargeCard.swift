@@ -42,7 +42,25 @@ struct TimelineChargeCard<Controls: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
+            header.gaugeMark(point.key, point.afterPct)
+            if expanded {
+                VStack(alignment: .leading, spacing: 10) {
+                    details
+                    controls()
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
+                .transition(.opacity)
+                .gaugeMark(point.key, point.afterPct, tail: true)
+            }
+        }
+        .clipped()
+        .background(cardFill, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var header: some View {
+        HStack(spacing: 0) {
             Button(action: toggle) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
@@ -56,37 +74,28 @@ struct TimelineChargeCard<Controls: View>: View {
                         Spacer()
                         Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
                     }
-                    .padding(.trailing, handle == nil ? 0 : 36)
                     Text(charge.interval(zone: zone)).font(.subheadline)
-                        .padding(.trailing, handle == nil ? 0 : 36)
                     HStack {
                         level
                         Spacer()
                         Text(charge.estimatedCost, format: .currency(code: currency)).font(.caption)
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(12)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .overlay(alignment: .topTrailing) {
-                if let handle {
-                    handle.frame(width: 44, height: 44)
-                        .padding(.top, -10).padding(.trailing, -8)
-                }
-            }
-            .gaugeMark(point.key, point.afterPct)
-            if expanded {
-                VStack(alignment: .leading, spacing: 10) {
-                    details
-                    controls()
-                }
-                .transition(.opacity)
-                .gaugeMark(point.key, point.afterPct, tail: true)
+            if let handle {
+                handle
+                    .frame(width: 44)
+                    .frame(maxHeight: .infinity)
+                    .overlay(alignment: .leading) {
+                        Divider().padding(.vertical, 10).allowsHitTesting(false)
+                    }
             }
         }
-        .padding(12)
-        .clipped()
-        .background(cardFill, in: RoundedRectangle(cornerRadius: 14))
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var details: some View {

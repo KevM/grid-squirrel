@@ -7,6 +7,50 @@
 
     @MainActor
     struct TimelineChargeAppearanceTests {
+        private func grabber(in view: UIView) -> UIButton? {
+            if let button = view as? UIButton, button.accessibilityLabel == "Adjust charge time" { return button }
+            return view.subviews.lazy.compactMap { grabber(in: $0) }.first
+        }
+
+        @Test("The grabber has its own full-height column", arguments: [256, 420])
+        func grabberColumn(width: Int) throws {
+            let wire = TimelineExample.moved.ready.wire
+            let point = try #require(wire.points.first { $0.kind == .charge })
+            let charge = try #require(wire.sessions.first?.charge)
+            var picked = false
+            var toggled = false
+            let handle = ChargeHandle(interval: "4 PM – 8 PM", pick: { picked = true }, begin: { "drag" },
+                                      cancel: { _ in })
+            let card = TimelineChargeCard(charge: charge, point: point,
+                                          level: TimelineLevel(point: point, minimum: wire.floorPct),
+                                          currency: wire.currencyCode, expanded: false, toggle: { toggled = true },
+                                          handle: handle, controls: { EmptyView() })
+                .environment(\.timeZone, .gmt)
+                .environment(\.dynamicTypeSize, .large)
+                .environment(\.colorScheme, .light)
+            let host = UIHostingController(rootView: card)
+            host.safeAreaRegions = []
+            let size = host.sizeThatFits(in: CGSize(width: width, height: 1000))
+            let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+            window.rootViewController = host
+            window.isHidden = false
+            defer { window.isHidden = true }
+            host.view.frame = window.bounds
+            host.view.layoutIfNeeded()
+            let button = try #require(grabber(in: host.view))
+            let frame = button.convert(button.bounds, to: host.view)
+            #expect(abs(frame.maxX - size.width) < 1)
+            #expect(frame.width >= 44)
+            #expect(abs(frame.height - size.height) < 1)
+            #expect(button.interactions.contains { ($0 as? UIDragInteraction)?.isEnabled == true })
+            button.sendActions(for: .touchUpInside)
+            #expect(picked && !toggled)
+            let image = UIGraphicsImageRenderer(size: size).image { _ in
+                host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+            }
+            Attachment.record(try #require(image.pngData()), named: "grabber-\(width).png")
+        }
+
         @Test("Daytime and overnight charges in the same timeline", arguments: [false, true])
         func pairedCharges(dark: Bool) throws {
             let wire = TimelineExample.moved.ready.wire
