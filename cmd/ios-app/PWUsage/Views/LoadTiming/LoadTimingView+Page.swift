@@ -4,14 +4,22 @@ import SwiftUI
 /// The shared page for the open job: notice, answer, battery, then its trips or start times.
 extension LoadTimingView {
     func page(_ pass: SmartShiftPass, answer: SmartShiftAnswer) -> some View {
+        ScrollViewReader { reader in
+            jobPage(pass, answer: answer, reader: reader)
+        }
+    }
+
+    private func jobPage(_ pass: SmartShiftPass, answer: SmartShiftAnswer, reader: ScrollViewProxy) -> some View {
         let refresh = SmartShiftRefreshTimes.next(
             comparison: pass.priced.plan == nil ? pass.priced.evaluation?.result.comparison : nil,
             plan: pass.priced.plan, planExpiry: coordinator.evForecastState.nextPlanExpiry(now: pass.now),
             now: pass.now)
         let summary = tripSummary(for: pass.job, now: pass.now, hasPlan: pass.priced.plan != nil)
-        let hasMap = summary.map(tripsHaveMap) ?? false
+        let request = timelineRequest(pass)
+        let ready = timeline.current(request, now: pass.now)
+        let hasMap = ready == nil && (summary.map(tripsHaveMap) ?? false)
         return SmartShiftPage(supportingScrolls: !hasMap, onScrollOffsetChange: scrollOffsetChanged) {
-            primary(pass, answer: answer)
+            primary(pass, answer: timelineAnswer(answer, ready: ready), showingTimeline: ready != nil)
         } wideLeading: {
             // In two columns the list and the other cards sit on the left and the map alone fills the right.
             if let summary, hasMap {
@@ -19,13 +27,25 @@ extension LoadTimingView {
                 supportingCards(pass, summary: summary)
             }
         } supporting: {
-            supporting(pass, summary: summary, hasMap: hasMap)
+            if let ready {
+                SmartShiftTimeline(ready: ready, stops: coordinator.evMapStops, reveal: {
+                    reader.scrollTo($0, anchor: .top)
+                }, openTrips: { key in
+                    openAllTrips(editor: ready.editor)
+                    if let key { allTrips?.model.tapTrip(key) }
+                })
+                carPrompt(pass.job)
+                SolarLocationInvitationCard(coordinator: coordinator)
+            } else {
+                supporting(pass, summary: summary, hasMap: hasMap)
+            }
         } footer: {
             let snapshot = detailsSnapshotBuilder(pass)
             SmartShiftDetailsRow { detailsSnapshot = snapshot() }
         }
         // A new job starts at the top, with a headline to track.
         .id(pass.job.id)
+        .task(id: request) { await loadTimeline(request) }
         // A trip that leaves the list can't stay picked. (Another job's pick and a pick whose trip is gone are
         // also dealt with in the body, which stays while the loading page replaces this one.)
         .onChange(of: summary?.next.map(\.stableKey) ?? []) { _, keys in tripMap.selection.reconcile(with: keys) }
@@ -42,7 +62,7 @@ extension LoadTimingView {
     // MARK: - Primary
 
     @ViewBuilder
-    private func primary(_ pass: SmartShiftPass, answer: SmartShiftAnswer) -> some View {
+    private func primary(_ pass: SmartShiftPass, answer: SmartShiftAnswer, showingTimeline: Bool) -> some View {
         if let notice = notice(for: pass) {
             SmartShiftNoticeView(
                 notice: notice,
@@ -67,7 +87,7 @@ extension LoadTimingView {
                 // After a switch the new page may have set these first; only the leaving job's own go.
                 if barAnswer.release(for: pass.job.id) { heroTracking.frame = .zero }
             }
-        if !usesHouseholdPlanOnly(pass) { batteryCard(pass) }
+        if showingTimeline || !usesHouseholdPlanOnly(pass) { batteryCard(pass, hideChart: showingTimeline) }
         SmartShiftJobsOfflineNote(store: profileStore)
     }
 
@@ -82,10 +102,10 @@ extension LoadTimingView {
     }
 
     @ViewBuilder
-    private func batteryCard(_ pass: SmartShiftPass) -> some View {
+    private func batteryCard(_ pass: SmartShiftPass, hideChart: Bool = false) -> some View {
         let plan = batteryPlan(for: pass)
         if let level = SmartShiftBatteryLevel(profile: pass.job, plan: plan) {
-            let projection = pass.priced.plan == nil ? nil : plan.flatMap {
+            let projection = hideChart || pass.priced.plan == nil ? nil : plan.flatMap {
                 EvBatteryProjection(
                     plan: $0,
                     efficiency: pass.job.carSettings?.chargingEfficiency ?? CarLoadSettings.defaultChargingEfficiency,

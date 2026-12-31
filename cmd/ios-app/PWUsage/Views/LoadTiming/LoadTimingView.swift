@@ -25,6 +25,7 @@ struct LoadTimingView: View {
     @State var carSheet: SmartShiftCarSheetTarget?
     @State var isSolarForecastSheetPresented = false
     @State var isCalendarSettingsPresented = false
+    @State var timeline = EvTimelineModel()
     /// The full-screen trips map while it is open, opened by "See all trips" or a tap on the page's map. It is
     /// made when opened, so it holds the car, home and sign-in it was opened for.
     @State var allTrips: EvTripsPresentation?

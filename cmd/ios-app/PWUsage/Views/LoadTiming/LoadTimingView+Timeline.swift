@@ -1,0 +1,58 @@
+import PWUsageCore
+import SwiftUI
+
+extension LoadTimingView {
+    func timelineRequest(_ pass: SmartShiftPass) -> EvTimelineModel.Request? {
+        guard isSelected, coordinator.canRequestAccountData, coordinator.selectedSiteID == site.id,
+              !coordinator.awaitingLocationForecast, let plan = pass.priced.plan,
+              let forecast = coordinator.loadedEvForecast, forecast.siteId == site.id,
+              forecast.hasCalendars, forecast.hasStaleTripEstimates != true,
+              forecastsBeforeEdit[plan.id] != forecast.generatedAt,
+              forecast.vehicles.contains(plan) else { return nil }
+        return .init(site: site.id, account: coordinator.accountScopeID, generation: coordinator.siteGeneration,
+                     location: coordinator.evLocationRevision, forecast: forecast.generatedAt,
+                     zone: forecast.timeZone, plan: plan, trips: coordinator.evTrips)
+    }
+
+    func loadTimeline(_ request: EvTimelineModel.Request?) async {
+        guard let request, let api = coordinator.evCalendarAPI as? any EvTimelineAPI else {
+            timeline.reset()
+            return
+        }
+        let editor = timeline.retainedEditor(for: request) ?? EvTripsPresentation(
+            coordinator: coordinator, siteID: site.id, jobID: request.plan.id, api: coordinator.evCalendarAPI).model
+        while !Task.isCancelled, editor.isCurrent() {
+            guard let expiry = await timeline.load(request, api: api, editor: editor, now: coordinator.now, refresh: {
+                await coordinator.refreshAfterTripEdit()
+            }) else { return }
+            let delay = max(1, expiry.timeIntervalSince(coordinator.now()))
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard !Task.isCancelled else { return }
+            timeline.reset()
+        }
+    }
+
+    func timelineAnswer(_ answer: SmartShiftAnswer, ready: EvTimelineModel.Ready?) -> SmartShiftAnswer {
+        guard let ready, let session = ready.wire.sessions.first?.charge,
+              let zone = TimeZone(identifier: ready.wire.timeZone) else { return answer }
+        guard let start = EvTimeline.instant(session.startAt),
+              let now = EvTimeline.instant(ready.wire.asOf) else { return answer }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let returned = ready.wire.points.last { point in
+            guard point.endpoint == .home, point.tripId != nil,
+                  let arrival = point.endAt.flatMap(EvTimeline.instant) else { return false }
+            return arrival <= start && start.timeIntervalSince(arrival) < 12 * 3600
+        }
+        let trip = ready.editor.trips.first { $0.id == returned?.tripId }
+        let cue = trip.map { "Plug in after \($0.displayTitle)" } ?? "Plug in when you’re home"
+        let day = calendar.isDate(start, inSameDayAs: now) ? "Today" :
+            start.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide))
+        let interval = session.interval(zone: zone)
+        let target = Int(session.toSocPct.rounded())
+        let reason = session.needsChargingStop == true ? " Plan a charging stop along the way." : ""
+        return SmartShiftAnswer(headline: cue, savings: answer.savings,
+                                detail: "\(day) · \(interval) to \(target)%.\(reason)",
+                                menuLine: answer.menuLine)
+    }
+}

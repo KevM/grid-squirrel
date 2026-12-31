@@ -1,6 +1,7 @@
 import Foundation
 @testable import PWUsage
 import PWUsageCore
+import SwiftUI
 import Testing
 
 @MainActor
@@ -21,6 +22,45 @@ struct DemoCalendarTests {
 
     private func trips(_ carID: String = "car") async throws -> [EvTripForecast] {
         try await api.fetchEvCalendarTrips(siteID: "demo").trips.filter { $0.vehicleJobId == carID }
+    }
+
+    @Test("The demo timeline matches the open car until a real trip edit changes its inputs")
+    func activeTimeline() async throws {
+        let site = DemoFixtures.site.id
+        let baseline = try await api.fetchTimeline(siteID: site, jobID: "car")
+        let original = try await trips()
+        let car = try await plan()
+        let days = try #require(baseline.outlook)
+        #expect(days.count == 3)
+        #expect(days.flatMap(\.events).compactMap(\.tripId) == [1, 2, 3])
+        #expect(baseline.matches(car, trips: original))
+        let updated = try await api.setEvTripExcluded(siteID: site, tripID: 1, excluded: true)
+        #expect(!baseline.matches(car, trips: updated.trips))
+        let replacement = try await api.fetchTimeline(siteID: site, jobID: "car")
+        #expect(!replacement.points.contains { $0.tripId == 1 })
+        #expect(replacement.points.contains { $0.tripId == 2 })
+    }
+
+    @Test("Three-day cards fit phone and split-column widths", arguments: [300, 390, 520])
+    func timelineLayout(width: Int) async throws {
+        let site = DemoFixtures.site.id
+        let car = try await plan()
+        let request = EvTimelineModel.Request(
+            site: site, account: "demo", generation: 1, location: 0, forecast: "demo",
+            zone: DemoFixtures.timeZone.identifier, plan: car, trips: [])
+        let editor = EvTripsModel(api: api, siteID: site, jobID: car.id, isCurrent: { true }, onChanged: { _ in })
+        let model = EvTimelineModel()
+        _ = await model.load(request, api: api, editor: editor, now: { clock.date }, refresh: {})
+        let ready = try #require(model.current(request, now: clock.date))
+        let view = SmartShiftTimeline(ready: ready, stops: nil, reveal: { _ in }, openTrips: { _ in })
+            .frame(width: CGFloat(width)).background(Color(.systemGroupedBackground))
+            .environment(\.colorScheme, width == 390 ? .dark : .light)
+        let subscriptions = try await api.fetchEvCalendarForecast(siteID: site, syncIfStale: false).subscriptions
+        let host = UIHostingController(rootView: view.environment(\.tripCalendars, subscriptions))
+        let size = host.sizeThatFits(in: CGSize(width: width, height: 5000))
+        #expect(size.width == CGFloat(width))
+        #expect(size.height > 300)
+        #expect(size.height < 5000)
     }
 
     private func editCar(_ change: (inout CarLoadSettings) -> Void) async throws {
