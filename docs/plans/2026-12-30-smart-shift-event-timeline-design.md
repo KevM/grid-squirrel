@@ -45,12 +45,12 @@ The recommended plan remains the baseline. There is no global skip toggle.
 | Tap the handle or Adjust Time | Offer the same windows, prices, outcomes and unavailable reasons without dragging. Keep trip swipes separate from the handle. |
 | Skip Charge | Remove the charging gain, marker and expanded card. Leave a quiet “Charge skipped · Undo” row in its original gap. Keep the gauge flat there. Show the revised trip levels and first shortfall. |
 | Undo | Restore that session at its previous simulated time. Recompute dependent sessions. |
-| Use This Plan | Keep the preview as the chosen scenario for this visit. Label it clearly as a simulation. |
-| Reset | Restore the latest recommendation and clear all simulated changes. |
+| Apply a move or skip | Update the temporary preview immediately. Identify the change in the hero and compact title. For a single change, show the recommended start in the hero. |
+| Restore recommendation | Clear every simulated change from the hero in one tap. |
 
 Preview the effect on **all** later sessions, including cost, coverage and first shortfall. Hold a skipped window out of the plan so automatic recalculation cannot silently recreate it. Stop projecting after depletion or an unknown required charging stop. Never display negative charge. A short window may offer a partial charge if the planner can quantify it. Show when it still leaves a shortfall.
 
-Proposed scope for the first release is a simulation held in memory per car and plan revision. Keep it across map navigation. Clear it on leaving the experience or changing home or car. If a calendar edit, new reading, elapsed window or revised tariff invalidates the inputs, discard stale results and explain the refresh. No vehicle commands, schedule changes, Battery Saver changes, billing writes or notifications follow from a preview or confirmation.
+Proposed scope for the first release is a simulation held in memory per car and plan revision. Keep it across map navigation. Clear it on leaving the experience or changing home or car. If a calendar edit, new reading, elapsed window or revised tariff invalidates the inputs, discard stale results and explain the refresh. No vehicle commands, schedule changes, Battery Saver changes, billing writes or notifications follow from a preview.
 
 ## How the recommendation is explained
 

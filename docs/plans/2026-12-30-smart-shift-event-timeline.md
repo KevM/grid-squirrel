@@ -213,7 +213,7 @@ Files — +`L/Page/SmartShiftChargeCard.swift`, +`L/Page/SmartShiftChargeMove.sw
 
 - [ ] Test one shared expansion across trips and charges. Show the gain, cost, duration, energy, reason and a comparison through the next affected trips. Use a clear daylight cue and the existing three-day timeline palette. Report the server’s combined export cushion and grid amounts. Avoid fabricating a split between new solar and past exports.
 - [ ] Preload alternatives on selection or handle focus. Snapshot home-gap bounds before dragging and freeze them through reordering. Hit-test in scroll coordinates, including edge scrolling. Preview cached outcomes locally. Cancel on invalid drop, interrupted gesture or revision change. Tap and VoiceOver actions use the same eligible options. Never issue a request for each pointer movement.
-- [ ] Render a skipped session as a compact Undo row at the old gap. Remove its gain and marker. Update the hero, later trips and gauge from one scenario. Preserve a flat level through the gap absent other consumption. Label Use This Plan as temporary and offer Reset. Keep the daily fallback when alternatives are missing.
+- [ ] Render a skipped session as a compact Undo row at the old gap. Remove its gain and marker. Update the hero, later trips and gauge from one scenario. Preserve a flat level through the gap absent other consumption. Apply the change immediately, mark it as a preview in the hero and offer Restore recommendation. Keep the daily fallback when alternatives are missing.
 - [ ] Test drag versus map tap, swipe, day folding and scrolling on a device. Run simulator `SmartShiftTimelineTests` and `EvTimelineModelTests`. Commit `feat(ios): preview moves and skips from the charge card`.
 
 ## Slice 5 · Release

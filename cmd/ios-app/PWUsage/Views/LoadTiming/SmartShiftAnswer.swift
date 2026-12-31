@@ -10,6 +10,14 @@ struct SmartShiftAnswer: Equatable {
     var nextCharge: String?
     /// The title menu's second line; nil when there is no answer.
     var menuLine: String?
+    var adjustment: Adjustment?
+
+    var barHeadline: String { adjustment?.title ?? headline }
+
+    struct Adjustment: Equatable {
+        let title: String
+        let comparison: String?
+    }
 
     static let cannotCompareHeadline = "Can't compare times right now"
     static let alreadyChargedHeadline = "Already charged"

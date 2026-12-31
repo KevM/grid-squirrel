@@ -12,7 +12,6 @@ final class EvSimulationModel {
     private(set) var undoing = false
     private(set) var loading = false
     var message: String?
-    var accepted = false
     var candidate: EvChargeOption?
     private(set) var dragging = false
     private(set) var dragID = UUID().uuidString
@@ -51,7 +50,6 @@ final class EvSimulationModel {
         skippedPoints = [:]
         chosen = nil
         message = nil
-        accepted = false
     }
 
     func target(_ option: EvChargeOption, active: Bool) {
@@ -99,7 +97,6 @@ final class EvSimulationModel {
         }
         state.apply(option.edit)
         chosen = wire
-        accepted = false
         cancel()
     }
 
@@ -131,7 +128,6 @@ final class EvSimulationModel {
                     skippedPoints[key] = nil
                     state = proposed
                     chosen = response.timeline
-                    accepted = false
                     cancel()
                     return
                 }

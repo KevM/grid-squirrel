@@ -11,7 +11,10 @@ Keep the switch off outside the internal sandbox. Follow the
    at 80%. Thursday ends at 57%. Friday's drive leaves 22% outside the three days.
 2. **Skip and move** — The simulation model reaches 10% on Wednesday after skipping
    Tuesday, retains the second session key, undoes the skip, moves 20:00 to 16:00
-   and resets. A disabled preview clears an accepted choice and retires its baseline.
+   and restores the recommendation. A disabled preview clears the change and retires its baseline.
+   The hero identifies moves and skips immediately, and the title bar retains the preview
+   label when scrolled. Check this on the phone with two adjacent drag targets when
+   available. Simulator tests cover late hover callbacks and stable row heights.
    Service tests exclude chained absences from home windows. The demo bill, jobs,
    forecast and notification requests matched during a candidate preview. The encoded
    saved plan round-tripped without coordinates, place labels, tokens or edit keys.
@@ -39,10 +42,10 @@ Keep the switch off outside the internal sandbox. Follow the
   passed web lint, type checking, production build, iOS lint and optimized simulator build.
   The web suite passed 5,677 tests with 1,012 skipped. The separate disposable PostgreSQL
   run passed 408 with one skipped, including shared membership. Core passed 1,009.
-  The full iPhone simulator run passed 1,978. The iPad run covered the four release tests.
+  The full iPhone simulator run passed 1,986. The iPad run passed all nine release tests.
 - Model tests exercise missing route responses (404 and 405), transient failure (503),
-  expiry, stale data and late requests. A saved plan can answer while the live forecast
-  loads. The battery chart waits for a fallback decision. Confirm a cold start on a
+  expiry, stale data and late requests. The loading cards wait 250 ms.
+  The battery chart waits for a fallback decision. Confirm a cold start on a
   phone, then repeat with a pre-timeline binary and an actual older server before rollout.
 - The first 36 successful local baselines measured 29 ms median and 97 ms p95
   in the route. Two previews took 61 and 136 ms. No rejected, failed or unavailable

@@ -1,12 +1,17 @@
 import SwiftUI
 
-/// The first thing on the page: when to start, what that saves and one line why. Nothing else.
+/// A temporary change stays with the answer it affects.
 struct SmartShiftAnswerCard: View {
     let answer: SmartShiftAnswer
+    var restore: (() -> Void)?
 
     var body: some View {
         LoadTimingCard {
             VStack(alignment: .leading, spacing: 6) {
+                if let change = answer.adjustment {
+                    Label(change.title, systemImage: "clock.arrow.2.circlepath")
+                        .font(.subheadline.bold()).foregroundStyle(Color.emphasis)
+                }
                 Text(answer.headline)
                     .font(.title2.weight(.bold))
                     .accessibilityAddTraits(.isHeader)
@@ -19,9 +24,19 @@ struct SmartShiftAnswerCard: View {
                 if let nextCharge = answer.nextCharge {
                     Text(nextCharge).font(.footnote).foregroundStyle(.secondary).padding(.top, 2)
                 }
+                if let comparison = answer.adjustment?.comparison {
+                    Text(comparison).font(.footnote).foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            if answer.adjustment != nil, let restore {
+                Button(action: restore) {
+                    Label("Restore recommendation", systemImage: "arrow.uturn.backward")
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }
+                .accessibilityHint("Discards all charge moves and skips in this preview.")
+            }
         }
     }
 }

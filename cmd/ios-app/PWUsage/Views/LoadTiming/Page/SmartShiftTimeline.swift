@@ -26,17 +26,6 @@ struct SmartShiftTimeline: View {
         VStack(alignment: .leading, spacing: 12) {
             heading
             if let message = simulation.message { Text(message).font(.callout) }
-            if simulation.chosen != nil {
-                VStack(alignment: .leading) {
-                    Text(simulation.accepted ? "Using this plan for this visit" : "Simulation · Temporary")
-                    HStack {
-                        if !simulation.accepted {
-                            Button("Use This Plan") { simulation.accepted = true }
-                        }
-                        Button("Reset") { simulation.reset(); state.selected = nil }
-                    }.frame(minHeight: 44)
-                }.font(.callout)
-            }
             if wire.needsChargingStop, !days.contains(where: \.needsStop) {
                 Label("A later drive needs a charging stop.", systemImage: "exclamationmark.triangle")
                     .font(.callout)
@@ -82,6 +71,9 @@ struct SmartShiftTimeline: View {
             reveal(point.key)
         }
         .onChange(of: editor.isWriting) { _, writing in if writing { simulation.reset() } }
+        .onChange(of: simulation.chosen == nil) { _, restored in
+            if restored { state.selected = nil }
+        }
         .onChange(of: keys) { _, values in state.reconcile(keys: values) }
     }
 

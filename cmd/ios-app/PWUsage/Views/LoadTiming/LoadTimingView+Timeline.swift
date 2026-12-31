@@ -51,13 +51,16 @@ extension LoadTimingView {
             timeline.reset()
         }
     }
+}
 
+extension EvSimulationModel {
     func timelineAnswer(_ answer: SmartShiftAnswer, ready: EvTimelineModel.Ready?) -> SmartShiftAnswer {
         guard let ready else { return answer }
-        let wire = simulation.display(ready)
-        let changed = wire != ready.wire
-        if changed, wire.sessions.isEmpty {
-            return SmartShiftAnswer(headline: "Charge skipped", detail: "Temporary plan for this visit.")
+        let wire = display(ready)
+        let adjustment = wire == ready.wire ? nil : adjustment(from: ready.wire, to: wire)
+        if let adjustment, wire.sessions.isEmpty {
+            return SmartShiftAnswer(headline: "No home charge planned", menuLine: adjustment.title,
+                                    adjustment: adjustment)
         }
         guard let session = wire.sessions.first?.charge,
               let zone = TimeZone(identifier: wire.timeZone) else { return answer }
@@ -77,8 +80,29 @@ extension LoadTimingView {
         let interval = session.interval(zone: zone)
         let target = Int(session.toSocPct.rounded())
         let reason = session.needsChargingStop == true ? " Plan a charging stop along the way." : ""
-        return SmartShiftAnswer(headline: cue, savings: changed ? nil : answer.savings,
+        return SmartShiftAnswer(headline: cue, savings: adjustment == nil ? answer.savings : nil,
                                 detail: "\(day) · \(interval) to \(target)%.\(reason)",
-                                menuLine: answer.menuLine)
+                                menuLine: adjustment?.title ?? answer.menuLine, adjustment: adjustment)
+    }
+
+    private func adjustment(from baseline: EvTimeline, to wire: EvTimeline) -> SmartShiftAnswer.Adjustment? {
+        let edits = state.edits
+        guard let edit = edits.first else { return nil }
+        guard edits.count == 1 else {
+            return .init(title: "\(edits.count) charges changed · Preview", comparison: nil)
+        }
+        let title = edit.kind == "skip" ? "Charge skipped · Preview" : "Charge moved · Preview"
+        guard let original = baseline.sessions.first(where: { $0.key == edit.sessionKey }),
+              let start = EvTimeline.instant(original.charge.startAt),
+              let zone = TimeZone(identifier: baseline.timeZone) else {
+            return .init(title: title, comparison: nil)
+        }
+        let style = Date.FormatStyle(timeZone: zone).weekday(.abbreviated).hour().minute()
+        let before = start.formatted(style)
+        if let moved = wire.sessions.first(where: { $0.key == edit.sessionKey }),
+           moved.key != wire.sessions.first?.key, let after = EvTimeline.instant(moved.charge.startAt) {
+            return .init(title: title, comparison: "Later charge · \(before) → \(after.formatted(style))")
+        }
+        return .init(title: title, comparison: "Recommended start · \(before)")
     }
 }

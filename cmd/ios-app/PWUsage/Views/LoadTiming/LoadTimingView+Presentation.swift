@@ -41,6 +41,9 @@ extension LoadTimingView {
         let request = pass.flatMap(timelineRequest)
         let now = pass?.now ?? .now
         let ready = timeline.current(request, now: now)
+        let answer = content?.answer.map { simulation.timelineAnswer($0, ready: ready) }
+        var answers = pass?.answers
+        if let pass, let answer { answers?[pass.job.id] = answer }
         let waiting = timeline.isPending(request, now: now)
             || pass.map(waitingForTimelineForecast) == true
         let route = SmartShiftScreenRoute.resolve(
@@ -56,7 +59,7 @@ extension LoadTimingView {
             case .loading:
                 SmartShiftPageLoading(showsBattery: selectedProfile?.kind == .car, isSelected: isSelected)
             case .noJobs: scrolling { noJobsCard }
-            case .page: if let pass, let answer = content?.answer { page(pass, answer: answer, ready: ready) }
+            case .page: if let pass, let answer { page(pass, answer: answer, ready: ready) }
             case .noResponse: noResponsePage
             }
         }
@@ -70,7 +73,7 @@ extension LoadTimingView {
         }
         .onChange(of: ready?.wire.asOf) { _, _ in simulation.reset() }
         .onChange(of: request) { _, _ in simulation.reset() }
-        .onChange(of: pass?.answers, initial: true) { _, answers in
+        .onChange(of: answers, initial: true) { _, answers in
             if let answers { menuAnswers = answers }
         }
     }

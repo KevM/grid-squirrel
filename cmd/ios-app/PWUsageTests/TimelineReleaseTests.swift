@@ -106,12 +106,44 @@
             #expect(model.display(ready) == ready.wire)
             await model.fetch(key, ready: ready, api: api, refresh: {})?.value
             model.use(move, ready: ready)
-            model.accepted = true
             #expect(model.chosen != nil)
             api.disabled = true
             await model.fetch(key, ready: ready, api: api, refresh: {})?.value
-            #expect(retired && !model.accepted)
+            #expect(retired)
             #expect(model.chosen == nil && model.state.edits.isEmpty)
+        }
+
+        @Test func heroShowsAppliedChangesAndRestoresTheRecommendation() async throws {
+            let sample = TimelineExample.busy.ready
+            let ready = EvTimelineModel.Ready(request: sample.request, wire: sample.wire, days: sample.days,
+                                              editor: sample.editor, expiry: .distantFuture, joined: sample.joined)
+            let model = EvSimulationModel()
+            let answer = SmartShiftAnswer(headline: "Plug in tonight", savings: "Save about $3", menuLine: "Tonight")
+            func hero() -> SmartShiftAnswer { model.timelineAnswer(answer, ready: ready) }
+            let baseline = hero()
+            #expect(baseline.adjustment == nil)
+            await model.fetch("charge-0", ready: ready, api: Preview(), refresh: {})?.value
+            let move = try #require(model.moves.first)
+            _ = model.beginDrag()
+            model.target(move, active: true)
+            #expect(hero() == baseline)
+            model.use(move, ready: ready)
+            let moved = hero()
+            #expect(moved.barHeadline == "Charge moved · Preview")
+            #expect(moved.menuLine == moved.barHeadline)
+            #expect(moved.savings == nil)
+            #expect(moved.detail != baseline.detail)
+            let style = Date.FormatStyle(timeZone: .gmt).weekday(.abbreviated).hour().minute()
+            let original = TimelineExample.now.addingTimeInterval(20 * 3600).formatted(style)
+            #expect(moved.adjustment?.comparison == "Recommended start · \(original)")
+            model.reset()
+            #expect(hero() == baseline)
+            await model.fetch("charge-0", ready: ready, api: Preview(), refresh: {})?.value
+            model.use(try #require(model.options.first), ready: ready)
+            #expect(hero().barHeadline == "Charge skipped · Preview")
+            #expect(hero().savings == nil)
+            await model.fetch("charge-0", ready: ready, api: Preview(), undo: true, refresh: {})?.value
+            #expect(hero() == baseline)
         }
 
         @Test func leavingThePreviousTargetCannotClearTheNextPreview() async throws {

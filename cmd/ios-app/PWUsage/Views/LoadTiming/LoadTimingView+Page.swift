@@ -18,7 +18,7 @@ extension LoadTimingView {
         let summary = tripSummary(for: pass.job, now: pass.now, hasPlan: pass.priced.plan != nil)
         let hasMap = ready == nil && (summary.map(tripsHaveMap) ?? false)
         return SmartShiftPage(supportingScrolls: !hasMap, onScrollOffsetChange: scrollOffsetChanged) {
-            primary(pass, answer: timelineAnswer(answer, ready: ready), showingTimeline: ready != nil)
+            primary(pass, answer: answer, showingTimeline: ready != nil)
         } wideLeading: {
             // In two columns the list and the other cards sit on the left and the map alone fills the right.
             if let summary, hasMap {
@@ -71,7 +71,7 @@ extension LoadTimingView {
                     Task { await coordinator.dismissDetectedEvCharge(chargeEndedAt: prompt.chargeEndedAt) }
                 })
         }
-        SmartShiftAnswerCard(answer: answer)
+        SmartShiftAnswerCard(answer: answer, restore: { simulation.reset() })
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .named(SmartShiftPageLayout.scrollSpace))
             } action: {
@@ -79,7 +79,7 @@ extension LoadTimingView {
                 if barAnswer.ownerJobID != pass.job.id { barAnswer.claim(for: pass.job.id) }
                 heroFrameChanged($0)
             }
-            .onChange(of: answer.headline, initial: true) { _, headline in
+            .onChange(of: answer.barHeadline, initial: true) { _, headline in
                 barAnswer.show(headline, for: pass.job.id)
             }
             .onDisappear {
