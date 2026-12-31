@@ -63,13 +63,21 @@ struct TimelineTripChainTests {
         let region = try #require(SmartShiftStopMap.region(pins))
         #expect(region.span.latitudeDelta > 0.014)
         #expect(region.span.latitudeDelta < 0.02)
-        let markers = SmartShiftStopMap.markers(pins, in: region)
-        #expect(markers.count == 1)
-        #expect(markers.first?.visits.map(\.number) == [1, 2])
         let far = returning.pins(in: [stop(1, latitude: 43.75), stop(4, latitude: 43.81)])
         let wide = try #require(SmartShiftStopMap.region(far))
         #expect(wide.span.latitudeDelta > 0.06)
-        #expect(SmartShiftStopMap.markers(far, in: wide).count == 2)
+        #expect(far.count == 2)
+    }
+
+    @Test func nearbyStopsSpreadOutFromTheirAddresses() {
+        let anchors = [CGPoint(x: 110, y: 100), CGPoint(x: 125, y: 90)]
+        let size = CGSize(width: 260, height: 190)
+        let layout = StopPinLayout(anchors: anchors, widths: [32, 32], size: size)
+        #expect(layout.centers[0].x < anchors[0].x)
+        #expect(layout.centers[1].x > anchors[1].x)
+        #expect(layout.centers[1].x - layout.centers[0].x > 36)
+        let far = [CGPoint(x: 60, y: 90), CGPoint(x: 190, y: 90)]
+        #expect(StopPinLayout(anchors: far, widths: [32, 32], size: size).centers == far)
     }
 
     @Test func proximityAloneNeverCreatesALink() throws {
@@ -82,8 +90,10 @@ struct TimelineTripChainTests {
         #expect(region.span.latitudeDelta > 0.014)
         let grouped = TimelineTripChain(trip: first, ordered: [first, trip(2, linked: true)])
         let pins = grouped.pins(in: stops)
-        #expect(pins.count == 1)
-        #expect(pins.first?.visits.map(\.number) == [1, 2])
+        #expect(pins.count == 2)
+        let shared = grouped.pins(in: [stops[0], stop(2, latitude: 43.750)])
+        #expect(shared.count == 1)
+        #expect(shared.first?.visits.map(\.number) == [1, 2])
         #expect(grouped.pins(in: [stops[1]]).first?.visits.first?.number == 2)
     }
 }

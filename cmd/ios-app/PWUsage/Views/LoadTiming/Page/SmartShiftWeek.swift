@@ -16,13 +16,14 @@ struct WeekPin: Identifiable {
         return visits[(index + 1) % visits.count].stop.id
     }
 
-    static func groups(keys: [String], stops: [EvTransientMapStop]) -> [WeekPin] {
+    static func groups(keys: [String], stops: [EvTransientMapStop],
+                       samePlace: (EvLatLng, EvLatLng) -> Bool = SmartShiftTripFraming.sharePlace) -> [WeekPin] {
         var pins: [WeekPin] = []
         for (offset, key) in keys.enumerated() {
             guard let stop = stops.first(where: { $0.id == key }) else { continue }
             let place = EvLatLng(latitude: stop.latitude, longitude: stop.longitude)
             let visit = Visit(number: offset + 1, stop: stop)
-            if let index = pins.firstIndex(where: { SmartShiftTripFraming.sharePlace(place, $0.location) }) {
+            if let index = pins.firstIndex(where: { samePlace(place, $0.location) }) {
                 pins[index].visits.append(visit)
             } else {
                 pins.append(WeekPin(id: key, location: place, visits: [visit]))

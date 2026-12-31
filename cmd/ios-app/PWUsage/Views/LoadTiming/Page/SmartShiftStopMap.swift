@@ -28,7 +28,7 @@ struct TimelineTripChain {
     var position: String { "Stop \(index + 1) of \(trips.count)" }
 
     func pins(in stops: [EvTransientMapStop]) -> [WeekPin] {
-        WeekPin.groups(keys: trips.map(\.stableKey), stops: stops)
+        WeekPin.groups(keys: trips.map(\.stableKey), stops: stops, samePlace: { $0 == $1 })
     }
 
     func distance(returnsHome: Bool) -> String? {
@@ -45,6 +45,9 @@ struct SmartShiftStopMap: View {
     let chain: TimelineTripChain
     let stops: [EvTransientMapStop]
     let openMap: () -> Void
+
+    @Environment(\.tripCalendars) private var calendars
+    @State private var visibleRect: MKMapRect?
 
     private var selected: EvTripForecast { chain.trips[chain.index] }
 
@@ -82,32 +85,14 @@ struct SmartShiftStopMap: View {
         return MKCoordinateRegion(center: center.coordinate, latitudinalMeters: width, longitudinalMeters: width)
     }
 
-    /// Combine only the card's annotations. Keep the original places and route for the week map.
-    static func markers(_ pins: [WeekPin], in region: MKCoordinateRegion) -> [WeekPin] {
-        var groups: [WeekPin] = []
-        for pin in pins {
-            let point = pin.location
-            if let index = groups.firstIndex(where: { group in
-                let latitude = abs(point.latitude - group.location.latitude) / region.span.latitudeDelta
-                let longitude = abs(point.longitude - group.location.longitude)
-                let width = 36 + 15 * (group.visits.count + pin.visits.count - 2)
-                let horizontal = min(longitude, 360 - longitude) / region.span.longitudeDelta
-                return latitude * 190 < 36 && horizontal * 190 < Double(width)
-            }) {
-                groups[index].visits += pin.visits
-                groups[index].visits.sort { $0.number < $1.number }
-            } else {
-                groups.append(pin)
-            }
-        }
-        return groups
-    }
-
     private func preview(_ pins: [WeekPin]) -> some View {
         let region = Self.region(pins)
         let position = region.map { MapCameraPosition.region($0) } ?? .automatic
-        let markers = region.map { Self.markers(pins, in: $0) } ?? pins
         return Map(position: .constant(position), interactionModes: []) {
+            if !chain.linked, let pin = pins.first {
+                Annotation("", coordinate: coordinate(pin)) { marker(pin) }
+                    .annotationTitles(.hidden)
+            }
             ForEach(chain.trips.indices.dropFirst(), id: \.self) { index in
                 if let from = pins.first(where: { $0.visits.contains { $0.number == index } }),
                    let to = pins.first(where: { $0.visits.contains { $0.number == index + 1 } }),
@@ -116,16 +101,57 @@ struct SmartShiftStopMap: View {
                         .stroke(Color.emphasis, style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [1, 6]))
                 }
             }
-            ForEach(markers) { pin in
-                let active = pin.visits.first { $0.stop.id == selected.stableKey }?.stop
-                let location = active.map { SmartShiftTripPins.coordinate($0.latitude, $0.longitude) }
-                Annotation("", coordinate: location ?? coordinate(pin)) {
-                    marker(pin)
-                }
-                .annotationTitles(.hidden)
-            }
         }
         .mapStyle(.standard(elevation: .flat))
+        .onMapCameraChange { visibleRect = $0.rect }
+        .overlay {
+            if chain.linked, let visibleRect {
+                GeometryReader { proxy in
+                    badges(pins, rect: visibleRect, size: proxy.size)
+                }
+            }
+        }
+    }
+
+    private func badges(_ pins: [WeekPin], rect: MKMapRect, size: CGSize) -> some View {
+        let anchors = pins.map { pin in
+            let point = MKMapPoint(coordinate(pin))
+            var offsetX = point.x - rect.midX
+            offsetX -= (offsetX / MKMapSize.world.width).rounded() * MKMapSize.world.width
+            return CGPoint(x: (0.5 + offsetX / rect.width) * size.width,
+                           y: (point.y - rect.minY) / rect.height * size.height)
+        }
+        let layout = StopPinLayout(anchors: anchors, widths: pins.map { CGFloat($0.visits.count * 30 + 2) },
+                                   size: size)
+        return ZStack {
+            ForEach(pins.indices, id: \.self) { index in
+                let anchor = anchors[index]
+                let center = layout.centers[index]
+                if center != anchor {
+                    let color = tint(pins[index])
+                    Path { path in
+                        path.move(to: anchor)
+                        path.addLine(to: center)
+                    }
+                    .stroke(color, lineWidth: 1.5)
+                    Circle().fill(color).stroke(.white, lineWidth: 1.5)
+                        .frame(width: 8, height: 8).position(anchor)
+                }
+            }
+            ForEach(pins.indices, id: \.self) { index in
+                marker(pins[index]).position(layout.centers[index])
+            }
+        }
+    }
+
+    private func tint(_ pin: WeekPin) -> Color {
+        if pin.visits.contains(where: { $0.stop.id == selected.stableKey }) { return .blue }
+        return tintForVisit(pin.visits[0])
+    }
+
+    private func tintForVisit(_ visit: WeekPin.Visit) -> Color {
+        let id = chain.trips[visit.number - 1].subscriptionId
+        return calendars.first { $0.id == id }.map { EvCalendarColor($0).tint } ?? .mint
     }
 
     private func coordinate(_ pin: WeekPin) -> CLLocationCoordinate2D {
@@ -137,10 +163,11 @@ struct SmartShiftStopMap: View {
         return HStack(spacing: 2) {
             if chain.linked {
                 ForEach(pin.visits, id: \.number) { visit in
-                    Text("\(visit.number)").font(.subheadline.bold())
+                    let active = visit.stop.id == selected.stableKey
+                    Text("\(visit.number)").font(.system(size: 15, weight: .bold))
                         .frame(width: 28, height: 28)
-                        .foregroundStyle(visit.stop.id == selected.stableKey ? Color.white : Color.primary)
-                        .background(visit.stop.id == selected.stableKey ? Color.blue : Color.clear, in: Circle())
+                        .foregroundStyle(active ? Color.white : Color.black)
+                        .background(active ? Color.blue : tintForVisit(visit), in: Circle())
                 }
             } else {
                 Image(systemName: "mappin.circle.fill").font(.title).foregroundStyle(.blue)
