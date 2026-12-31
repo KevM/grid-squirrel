@@ -62,11 +62,6 @@ extension EvSimulationModel {
             original.adjustment = .init(title: "Showing recommendation", comparison: recovery)
             return original
         }
-        if hasChanges, state.edits.isEmpty {
-            var original = answer
-            original.adjustment = .init(title: "Recommendation · Unsaved", comparison: nil)
-            return original
-        }
         let adjustment = wire == ready.wire ? nil : adjustment(from: ready.wire, to: wire)
         if let adjustment, wire.sessions.isEmpty {
             return SmartShiftAnswer(headline: "No home charge planned", menuLine: adjustment.title,
@@ -100,11 +95,10 @@ extension EvSimulationModel {
     private func adjustment(from baseline: EvTimeline, to wire: EvTimeline) -> SmartShiftAnswer.Adjustment? {
         let edits = state.edits
         guard let edit = edits.first else { return nil }
-        let status = isSaved ? "Saved" : "Unsaved"
         guard edits.count == 1 else {
-            return .init(title: "\(edits.count) charges changed · \(status)", comparison: nil)
+            return .init(title: "\(edits.count) charges changed", comparison: nil)
         }
-        let title = edit.kind == "skip" ? "Charge skipped · \(status)" : "Charge moved · \(status)"
+        let title = edit.kind == "skip" ? "Charge skipped" : "Charge moved"
         guard let original = baseline.sessions.first(where: { $0.key == edit.sessionKey }),
               let start = EvTimeline.instant(original.charge.startAt),
               let zone = TimeZone(identifier: baseline.timeZone) else {

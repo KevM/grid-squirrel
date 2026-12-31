@@ -63,3 +63,29 @@ public struct EvChargePreview: Decodable, Sendable {
         }
     #endif
 }
+
+extension EvTimeline {
+    /// Skip this window without losing the planned charge. The planner supplies feasible home windows.
+    public func nextCharge(for key: String, among options: [EvChargeOption]) -> EvChargeOption? {
+        guard let current = sessions.first(where: { $0.key == key })?.charge,
+              let end = Self.instant(current.endAt), let deadline = Self.instant(current.deadlineAt) else { return nil }
+        let candidates = options.filter { option in
+            guard option.edit.sessionKey == key, option.edit.kind == "move", option.partial != true,
+                  let charge = option.charge, charge.toSocPct >= current.toSocPct,
+                  let start = Self.instant(charge.startAt), start >= end,
+                  let finish = Self.instant(charge.endAt), finish > start, finish <= deadline,
+                  let result = option.timeline, !result.needsChargingStop, result.firstShortfallAt == nil
+            else { return false }
+            return result.points.allSatisfy { point in
+                guard point.kind != .charge, let time = Self.instant(point.startAt), time < finish else { return true }
+                return point.afterPct.map { $0 >= floorPct } ?? false
+            }
+        }
+        return candidates.min { first, second in
+            guard let left = first.charge, let right = second.charge else { return false }
+            if left.estimatedCost != right.estimatedCost { return left.estimatedCost < right.estimatedCost }
+            guard let lhs = Self.instant(left.startAt), let rhs = Self.instant(right.startAt) else { return false }
+            return lhs < rhs
+        }
+    }
+}

@@ -4,10 +4,8 @@ import PWUsageCore
 
 @MainActor @Observable
 final class EvSimulationModel {
-    private(set) var savedEdits: [EvChargeEdit] = []
+    @ObservationIgnored private var write: ((EvTimelineModel.Ready, EvSavedChargePlan?) throws -> Void)?
     private(set) var restoring = false
-    var isSaved: Bool { !savedEdits.isEmpty && state.edits == savedEdits }
-    var hasChanges: Bool { state.edits != savedEdits }
     var saveError: String?
     var recovery: String?
 
@@ -53,7 +51,6 @@ final class EvSimulationModel {
 
     func reset() {
         cancel()
-        savedEdits = []
         saveError = nil
         recovery = nil
         restoring = false
@@ -101,17 +98,20 @@ final class EvSimulationModel {
         guard !restoring, ready.editor.isCurrent(), !ready.editor.isWriting, ready.editor.trips == ready.joined,
               ready.expiry > .now, options.contains(where: { $0.edit == option.edit }),
               let wire = option.timeline, valid(wire, for: ready.wire) else { return }
+        let previous = chosen ?? ready.wire
+        var proposed = state
+        proposed.apply(option.edit)
+        guard commit(proposed, wire: wire, ready: ready) else {
+            cancel()
+            return
+        }
         if option.edit.kind == "skip" {
-            skippedPoints[option.edit.sessionKey] = (chosen ?? ready.wire).points.first {
+            skippedPoints[option.edit.sessionKey] = previous.points.first {
                 $0.sessionKey == option.edit.sessionKey
             }
         } else {
             skippedPoints[option.edit.sessionKey] = nil
         }
-        recovery = nil
-        saveError = nil
-        state.apply(option.edit)
-        chosen = wire
         cancel()
     }
 
@@ -124,9 +124,7 @@ final class EvSimulationModel {
         var proposed = state
         if undo { proposed.undo(key) }
         if undo, proposed.edits.isEmpty {
-            state = proposed
-            chosen = nil
-            skippedPoints = [:]
+            restoreRecommendation(ready)
             return nil
         }
         let request = generation
@@ -143,9 +141,9 @@ final class EvSimulationModel {
                 guard ready.editor.isCurrent(), ready.editor.trips == ready.joined, ready.expiry > .now,
                       valid(response.timeline, for: ready.wire) else { return }
                 if undo {
-                    skippedPoints[key] = nil
-                    state = proposed
-                    chosen = response.timeline
+                    if commit(proposed, wire: response.timeline, ready: ready) {
+                        skippedPoints[key] = nil
+                    }
                     cancel()
                     return
                 }
@@ -187,24 +185,49 @@ final class EvSimulationModel {
 
     enum SaveError: Error { case expired, unavailable }
 
-    func save(_ ready: EvTimelineModel.Ready, store: EvPlanStore, scope: SolarForecastSiteScope,
-              now: Date, restore: Bool) throws {
-        guard !restoring, ready.editor.isCurrent(), !ready.editor.isWriting, ready.editor.trips == ready.joined,
-              ready.request.site == scope.siteID, ready.request.account == scope.accountScopeID,
-              ready.expiry > now else { throw SaveError.expired }
-        if restore || state.edits.isEmpty {
-            try store.saveChoice(nil, job: ready.request.plan.id, for: scope)
-            reset()
-            return
+    func persistChanges(store: EvPlanStore, scope: SolarForecastSiteScope,
+                        now: @escaping () -> Date, onChange: @escaping () -> Void) {
+        write = { ready, plan in
+            let date = now()
+            guard ready.editor.isCurrent(), !ready.editor.isWriting, ready.editor.trips == ready.joined,
+                  ready.request.site == scope.siteID, ready.request.account == scope.accountScopeID,
+                  ready.expiry > date else { throw SaveError.expired }
+            if let plan, !plan.applies(to: ready.request.plan, timeZone: ready.wire.timeZone, now: date) {
+                throw SaveError.unavailable
+            }
+            try store.saveChoice(plan, job: ready.request.plan.id, for: scope)
+            onChange()
         }
-        guard let chosen, valid(chosen, for: ready.wire),
-              let plan = EvSavedChargePlan(plan: ready.request.plan, baseline: ready.wire,
-                                           adjusted: chosen, edits: state.edits),
-              plan.applies(to: ready.request.plan, timeZone: ready.wire.timeZone, now: now)
-        else { throw SaveError.unavailable }
-        try store.saveChoice(plan, job: ready.request.plan.id, for: scope)
-        savedEdits = state.edits
-        saveError = nil
+    }
+
+    /// Only publish an edit once the device has accepted it. Hover and cancellation never come here.
+    private func commit(_ proposed: EvChargeSimulation, wire: EvTimeline, ready: EvTimelineModel.Ready) -> Bool {
+        do {
+            if let write {
+                guard let plan = EvSavedChargePlan(plan: ready.request.plan, baseline: ready.wire,
+                                                   adjusted: wire, edits: proposed.edits) else {
+                    throw SaveError.unavailable
+                }
+                try write(ready, plan)
+            }
+            state = proposed
+            chosen = wire
+            recovery = nil
+            saveError = nil
+            return true
+        } catch {
+            saveError = "Couldn’t apply that change. Your previous plan is still active."
+            return false
+        }
+    }
+
+    func restoreRecommendation(_ ready: EvTimelineModel.Ready) {
+        do {
+            try write?(ready, nil)
+            reset()
+        } catch {
+            saveError = "Couldn’t restore the recommendation. Try again."
+        }
     }
 
     /// The server issues new gap identifiers for each forecast. Resolve saved times against fresh options.
@@ -239,8 +262,8 @@ final class EvSimulationModel {
         guard let updated = EvSavedChargePlan(plan: ready.request.plan, baseline: ready.wire,
                                               adjusted: result, edits: proposed.edits),
             updated.choices == plan.choices else { throw SaveError.unavailable }
+        if updated.sessions != plan.sessions { try write?(ready, updated) }
         state = proposed
-        savedEdits = proposed.edits
         skippedPoints = skipped
         chosen = result
     }

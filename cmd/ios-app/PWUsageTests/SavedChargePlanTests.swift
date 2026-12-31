@@ -34,19 +34,21 @@
                          expiry: .distantFuture, joined: sample.joined)
         }
 
-        @Test("Only Save persists and a fresh forecast resolves the chosen time with a new gap ID")
+        @Test("Only a completed change persists and a fresh forecast resolves it with a new gap ID")
         func saveAndRestore() async throws {
             let store = EvPlanFixtures.makeStore()
             defer { try? store.removeAll() }
             let model = EvSimulationModel()
+            model.persistChanges(store: store, scope: scope, now: { date }, onChange: {})
             let api = Preview()
             let ready = ready
             await model.fetch("charge-0", ready: ready, api: api, refresh: {})?.value
-            model.use(try #require(model.moves.first), ready: ready)
-            #expect(model.hasChanges && !model.isSaved)
+            let move = try #require(model.moves.first)
+            let drag = model.beginDrag()
+            model.target(move, active: true)
+            model.endDrag(drag)
             #expect(try store.choices(for: scope).isEmpty)
-            try model.save(ready, store: store, scope: scope, now: date, restore: false)
-            #expect(model.isSaved && !model.hasChanges)
+            model.use(move, ready: ready)
             let saved = try #require(try store.choices(for: scope)["car"])
             let encoded = try #require(String(data: try JSONEncoder().encode(saved), encoding: .utf8))
             for field in ["gapKey", "sessionKey", "previewToken", "tripId", "latitude", "original-gap"] {
@@ -54,45 +56,62 @@
             }
             let other = SolarForecastSiteScope(accountScopeID: "another", siteID: scope.siteID)
             #expect(try store.choices(for: other).isEmpty)
-            #expect(throws: EvSimulationModel.SaveError.expired) {
-                try model.save(ready, store: store, scope: other, now: date, restore: true)
-            }
+            model.persistChanges(store: store, scope: other, now: { date }, onChange: {})
+            model.restoreRecommendation(ready)
+            #expect(model.saveError != nil && model.chosen != nil)
             #expect(try store.choices(for: scope)["car"] == saved)
             let reopened = EvSimulationModel()
+            reopened.persistChanges(store: store, scope: scope, now: { date }, onChange: {})
             api.gap = "new-gap"
             try await reopened.resume(saved, ready: ready, api: api, now: { date })
             #expect(reopened.state.edits.first?.gapKey == "new-gap")
             #expect(reopened.display(ready).sessions.first?.charge.startAt == TimelineExample.time(0, 16))
             let answer = SmartShiftAnswer(headline: "Tonight")
-            #expect(reopened.timelineAnswer(answer, ready: ready).barHeadline == "Charge moved · Saved")
-            try reopened.save(ready, store: store, scope: scope, now: date, restore: true)
+            #expect(reopened.timelineAnswer(answer, ready: ready).barHeadline == "Charge moved")
+            reopened.restoreRecommendation(ready)
             #expect(try store.choices(for: scope).isEmpty)
             #expect(reopened.display(ready) == ready.wire)
         }
 
-        @Test("A saved skip survives reopening and an unsaved move leaves it intact")
+        @Test("A skip survives reopening and the next move replaces it immediately")
         func savedSkip() async throws {
             let ready = ready
             let store = EvPlanFixtures.makeStore()
             defer { try? store.removeAll() }
             let model = EvSimulationModel()
+            model.persistChanges(store: store, scope: scope, now: { date }, onChange: {})
             let api = Preview()
             await model.fetch("charge-0", ready: ready, api: api, refresh: {})?.value
             model.use(try #require(model.options.first), ready: ready)
-            try model.save(ready, store: store, scope: scope, now: date, restore: false)
             let saved = try #require(try store.choices(for: scope)["car"])
             model.reset()
             try await model.resume(saved, ready: ready, api: api, now: { date })
-            #expect(model.isSaved && model.skippedPoints["charge-0"] != nil)
+            #expect(model.skippedPoints["charge-0"] != nil)
             #expect(model.display(ready).sessions.map(\.key) == ["charge-1"])
             await model.fetch("charge-0", ready: ready, api: api, refresh: {})?.value
             model.use(try #require(model.moves.first), ready: ready)
-            #expect(model.hasChanges)
             #expect(model.skippedPoints.isEmpty)
             model.reset()
-            #expect(try store.choices(for: scope)["car"] == saved)
+            #expect(try store.choices(for: scope)["car"]?.choices.first?.start == TimelineExample.time(0, 16))
             try store.markLocationPending(for: scope)
             #expect(try store.choices(for: scope).isEmpty)
+        }
+
+        @Test("Undo removes the last persisted move and requests a reminder update")
+        func undo() async throws {
+            let store = EvPlanFixtures.makeStore()
+            defer { try? store.removeAll() }
+            let model = EvSimulationModel()
+            var updates = 0
+            model.persistChanges(store: store, scope: scope, now: { date }, onChange: { updates += 1 })
+            let ready = ready
+            await model.fetch("charge-0", ready: ready, api: Preview(), refresh: {})?.value
+            model.use(try #require(model.moves.first), ready: ready)
+            #expect(updates == 1)
+            await model.fetch("charge-0", ready: ready, api: Preview(), undo: true, refresh: {})?.value
+            #expect(updates == 2)
+            #expect(try store.choices(for: scope).isEmpty)
+            #expect(model.chosen == nil)
         }
 
         @Test("A missing time cannot turn into a skip or an unrelated charge")
@@ -123,6 +142,7 @@
             let scheduler = EvChargeNotificationScheduler(center: center, userDefaults: defaults)
             let forecast = EvPlanFixtures.forecast(siteID: scope.siteID, vehicles: [ready.request.plan])
             let model = EvSimulationModel()
+            model.persistChanges(store: store, scope: scope, now: { date }, onChange: {})
             func sync() async throws {
                 let sessions = try store.reminderSessions(for: scope, forecast: forecast, now: date)
                 _ = await scheduler.sync(siteID: scope.siteID, forecast: forecast, now: date, savedSessions: sessions)
@@ -131,16 +151,14 @@
             let original = try #require(center.addedRequests.last)
             await model.fetch("charge-0", ready: ready, api: Preview(), refresh: {})?.value
             model.use(try #require(model.moves.first), ready: ready)
-            try model.save(ready, store: store, scope: scope, now: date, restore: false)
             try await sync()
             #expect(center.addedRequests.count == 2)
             #expect(center.addedRequests.last?.content.body != original.content.body)
             await model.fetch("charge-0", ready: ready, api: Preview(), refresh: {})?.value
             model.use(try #require(model.options.first), ready: ready)
-            try model.save(ready, store: store, scope: scope, now: date, restore: false)
             try await sync()
             #expect(center.pendingIDs.isEmpty)
-            try model.save(ready, store: store, scope: scope, now: date, restore: true)
+            model.restoreRecommendation(ready)
             try await sync()
             #expect(center.addedRequests.last?.content.body == original.content.body)
         }

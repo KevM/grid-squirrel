@@ -242,10 +242,7 @@ struct SmartShiftTimeline: View {
                 if !simulation.moves.isEmpty {
                     Button("Adjust time") { adjusting = true }.frame(minHeight: 44)
                 }
-                if let skip = simulation.options.first(where: { $0.edit.kind == "skip" && $0.timeline != nil }) {
-                    Text(simulation.effect(skip, baseline: ready.wire))
-                    Button("Skip charge") { apply(skip) }.frame(minHeight: 44)
-                }
+                skipControls(key)
                 if simulation.state.edits.contains(where: { $0.sessionKey == key }) {
                     Button("Undo move") { undo(key) }.frame(minHeight: 44)
                 }
@@ -257,6 +254,30 @@ struct SmartShiftTimeline: View {
                 }
             }.font(.subheadline)
         }
+    }
+
+    @ViewBuilder
+    private func skipControls(_ key: String) -> some View {
+        let skip = simulation.options.first { $0.edit.kind == "skip" && $0.timeline != nil }
+        if let next = wire.nextCharge(for: key, among: simulation.options),
+           let charge = next.charge, let start = EvTimeline.instant(charge.startAt) {
+            let time = start.formatted(Date.FormatStyle(timeZone: zone).weekday(.abbreviated).hour().minute())
+            Button("Skip to \(time)") { apply(next) }.frame(minHeight: 44)
+            if let skip {
+                DisclosureGroup("Skip entirely") { skipEffect(skip) }
+                    .id(key)
+            }
+        } else if let skip {
+            Text("No later window fits this charge.").foregroundStyle(.secondary)
+            skipEffect(skip)
+        }
+    }
+
+    private func skipEffect(_ skip: EvChargeOption) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(simulation.effect(skip, baseline: ready.wire))
+            Button("Skip without rescheduling") { apply(skip) }.frame(minHeight: 44)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func summary(_ day: EvTimeline.OutlookDay) -> String {

@@ -129,7 +129,7 @@
             #expect(hero() == baseline)
             model.use(move, ready: ready)
             let moved = hero()
-            #expect(moved.barHeadline == "Charge moved · Unsaved")
+            #expect(moved.barHeadline == "Charge moved")
             #expect(moved.menuLine == moved.barHeadline)
             #expect(moved.savings == nil)
             #expect(moved.detail != baseline.detail)
@@ -140,7 +140,7 @@
             #expect(hero() == baseline)
             await model.fetch("charge-0", ready: ready, api: Preview(), refresh: {})?.value
             model.use(try #require(model.options.first), ready: ready)
-            #expect(hero().barHeadline == "Charge skipped · Unsaved")
+            #expect(hero().barHeadline == "Charge skipped")
             #expect(hero().savings == nil)
             await model.fetch("charge-0", ready: ready, api: Preview(), undo: true, refresh: {})?.value
             #expect(hero() == baseline)

@@ -74,8 +74,9 @@ extension LoadTimingView {
                     Task { await coordinator.dismissDetectedEvCharge(chargeEndedAt: prompt.chargeEndedAt) }
                 })
         }
-        SmartShiftAnswerCard(answer: answer, save: simulation.hasChanges ? { saveCharges(ready, restore: false) } : nil,
-                             restore: { saveCharges(ready, restore: true) }, error: simulation.saveError)
+        SmartShiftAnswerCard(answer: answer, restore: {
+            if let ready { simulation.restoreRecommendation(ready) }
+        }, error: simulation.saveError)
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .named(SmartShiftPageLayout.scrollSpace))
             } action: {

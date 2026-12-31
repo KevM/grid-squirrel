@@ -3,7 +3,6 @@ import SwiftUI
 /// Charge changes stay with the answer they affect.
 struct SmartShiftAnswerCard: View {
     let answer: SmartShiftAnswer
-    var save: (() -> Void)?
     var restore: (() -> Void)?
     var error: String?
 
@@ -32,23 +31,12 @@ struct SmartShiftAnswerCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            if let error { Text(error).font(.callout).foregroundStyle(.red) }
             if answer.adjustment != nil, let restore {
-                if let error { Text(error).font(.callout).foregroundStyle(.red) }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { actions(restore) }.fixedSize(horizontal: true, vertical: false)
-                    VStack(alignment: .leading) { actions(restore) }
-                }
+                Button("Restore recommendation", action: restore)
+                    .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                    .accessibilityHint("Removes all charge changes for this car and updates enabled reminders.")
             }
         }
-    }
-
-    @ViewBuilder private func actions(_ restore: @escaping () -> Void) -> some View {
-        if let save {
-            Button("Save", action: save).buttonStyle(.borderedProminent).frame(minHeight: 44)
-                .accessibilityHint("Saves charge changes and updates enabled reminders on this device.")
-        }
-        Button("Restore recommendation", action: restore)
-            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-            .accessibilityHint("Removes all saved and unsaved charge changes for this car.")
     }
 }
