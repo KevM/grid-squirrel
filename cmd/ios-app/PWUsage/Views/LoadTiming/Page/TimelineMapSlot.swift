@@ -33,20 +33,25 @@ private struct TimelineMapHost: View {
     var body: some View {
         GeometryReader { proxy in
             let frame = slot.map { proxy[$0.bounds] } ?? lastFrame
-            if let lastKey, let trip = trips.first(where: { $0.stableKey == (slot?.key ?? lastKey) }),
-               let stop = stops.first(where: { $0.id == trip.stableKey }) {
-                SmartShiftStopMap(chain: TimelineTripChain(trip: trip, ordered: trips), stops: stops,
-                                  stop: stop, active: slot != nil, selectStop: { slot?.select($0) },
-                                  openMap: { slot?.open() })
-                    .frame(width: frame.width, height: frame.height)
-                    .position(x: frame.midX, y: frame.midY)
-                    .opacity(slot == nil ? 0 : 1)
-                    .allowsHitTesting(slot != nil)
-                    .accessibilityHidden(slot == nil)
-            } else if slot != nil {
-                ProgressView().position(x: frame.midX, y: frame.midY)
-                    .accessibilityLabel("Loading map")
+            // Reveal the map with the card without resizing MapKit or flying it between rows.
+            ZStack {
+                if let lastKey, let trip = trips.first(where: { $0.stableKey == (slot?.key ?? lastKey) }),
+                   let stop = stops.first(where: { $0.id == trip.stableKey }) {
+                    SmartShiftStopMap(chain: TimelineTripChain(trip: trip, ordered: trips), stops: stops,
+                                      stop: stop, active: slot != nil, selectStop: { slot?.select($0) },
+                                      openMap: { slot?.open() })
+                } else if slot != nil {
+                    ProgressView().accessibilityLabel("Loading map")
+                }
             }
+            .frame(width: frame.width, height: frame.height)
+            .transaction { $0.animation = nil }
+            .frame(height: slot == nil ? 0 : frame.height, alignment: .top)
+            .clipped()
+            .opacity(slot == nil ? 0 : 1)
+            .animation(nil) { $0.offset(x: frame.minX, y: frame.minY) }
+            .allowsHitTesting(slot != nil)
+            .accessibilityHidden(slot == nil)
             Color.clear.allowsHitTesting(false)
                 .onChange(of: frame, initial: true) { if slot != nil { lastFrame = frame } }
                 .task(id: slot?.key) {

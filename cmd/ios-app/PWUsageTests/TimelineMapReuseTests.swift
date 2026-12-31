@@ -39,8 +39,15 @@
             return view.subviews.lazy.compactMap { map(in: $0) }.first
         }
 
-        @Test func reusesMapAcrossCollapseAndDifferentDestinations() async throws {
+        @Test(arguments: [false, true])
+        func reusesMapAcrossCollapseAndDifferentDestinations(reduceMotion: Bool) async throws {
             let selection = Selection()
+            func tap(_ key: String) {
+                let motion = SmartShiftTimeline.disclosureMotion(from: selection.key, tapping: key,
+                                                                 reduceMotion: reduceMotion)
+                #expect((motion == nil) == reduceMotion)
+                withAnimation(motion) { selection.key = selection.key == key ? nil : key }
+            }
             let cards = Cards(selection: selection)
             let host = UIHostingController(rootView: cards)
             let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -53,16 +60,16 @@
             }
             window.layoutIfNeeded()
             #expect(map(in: host.view) == nil)
-            selection.key = "trip-0"
+            tap("trip-0")
             try await eventually { map(in: host.view) != nil }
             let first = try #require(map(in: host.view))
             try await eventually { abs(first.centerCoordinate.latitude - 43) < 0.001 }
             let point = first.convert(CGPoint(x: 50, y: 50), to: window)
-            #expect(window.hitTest(point, with: nil)?.isDescendant(of: first) == true)
-            selection.key = nil
+            try await eventually { window.hitTest(point, with: nil)?.isDescendant(of: first) == true }
+            tap("trip-0")
             try await eventually { window.hitTest(point, with: nil)?.isDescendant(of: first) != true }
             #expect(map(in: host.view) === first)
-            selection.key = "trip-3"
+            tap("trip-3")
             try await eventually { abs(first.centerCoordinate.latitude - 43.03) < 0.001 }
             #expect(map(in: host.view) === first)
             try await eventually { abs(first.bounds.height - 190) < 1 }

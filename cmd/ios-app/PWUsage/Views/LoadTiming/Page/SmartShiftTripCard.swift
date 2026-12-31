@@ -181,11 +181,13 @@ struct TimelineOutingCard: View {
                 let last = points.last ?? point
                 destination(trip, point: point)
                     .padding(.bottom, 12)
+                    .transition(.opacity)
                     .gaugeMark(last.key, (preview(last) ?? last).afterPct, tail: true)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 12)
+        .clipped()
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
     }
 

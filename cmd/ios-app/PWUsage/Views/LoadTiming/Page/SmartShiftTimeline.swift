@@ -13,6 +13,7 @@ struct SmartShiftTimeline: View {
     var refresh: @MainActor () async -> Void = {}
     @State private var adjusting = false
     @State var state = SmartShiftTimelineState()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var wire: EvTimeline { simulation.display(ready) }
@@ -187,16 +188,22 @@ struct SmartShiftTimeline: View {
         }
     }
 
-    private func selectTrip(_ key: String) {
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { state.select(key) }
+    // A direct selection change repositions the shared map and may also scroll to the new card.
+    static func disclosureMotion(from selected: String?, tapping key: String, reduceMotion: Bool) -> Animation? {
+        guard !reduceMotion, selected == nil || selected == key else { return nil }
+        return .smooth(duration: 0.26)
+    }
+
+    private func toggleEvent(_ key: String) {
+        withAnimation(Self.disclosureMotion(from: state.selected, tapping: key, reduceMotion: reduceMotion)) {
+            state.select(key)
+        }
     }
 
     private func outing(_ points: [EvTimeline.Point]) -> some View {
         TimelineOutingCard(points: points, editor: editor, minimum: wire.floorPct, simulation: simulation,
                            selected: state.selected, stops: stops?.stops ?? [],
-                           toggle: selectTrip, openMap: { openWeek($0) })
+                           toggle: toggleEvent, openMap: { openWeek($0) })
             .environment(\.updatingTripEstimates, ready.updatingTrips)
     }
 
@@ -307,7 +314,7 @@ struct SmartShiftTimeline: View {
     @ViewBuilder
     private func event(_ point: EvTimeline.Point) -> some View {
         let expanded = state.selected == point.key
-        let toggle = { state.select(point.key) }
+        let toggle = { toggleEvent(point.key) }
         let level = TimelineLevel(point: point, minimum: wire.floorPct)
         switch point.kind {
         case .trip: EmptyView() // Rendered together in TimelineOutingCard.

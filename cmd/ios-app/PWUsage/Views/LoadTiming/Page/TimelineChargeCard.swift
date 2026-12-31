@@ -53,10 +53,12 @@ struct TimelineChargeCard<Controls: View>: View {
                     details
                     controls()
                 }
+                .transition(.opacity)
                 .gaugeMark(point.key, point.afterPct, tail: true)
             }
         }
         .padding(12)
+        .clipped()
         .background((daylight ? Color.orange : Color.mint).opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
     }
 
