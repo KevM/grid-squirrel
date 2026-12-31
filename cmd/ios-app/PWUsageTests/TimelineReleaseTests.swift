@@ -80,10 +80,13 @@
             await model.fetch(key, ready: ready, api: api, refresh: {})?.value
             let move = try #require(model.moves.first)
             let drag = model.beginDrag()
-            model.candidate = move
+            model.target(move, active: true)
             #expect(model.dragging)
-            #expect(model.display(ready) == move.timeline)
+            #expect(model.display(ready) == ready.wire)
+            #expect(model.candidate?.timeline == move.timeline)
             model.endDrag(drag)
+            model.target(move, active: true)
+            #expect(model.candidate == nil)
             #expect(!model.dragging)
             #expect(model.display(ready) == ready.wire)
             #expect(model.state.edits.isEmpty)
@@ -105,6 +108,50 @@
             await model.fetch(key, ready: ready, api: api, refresh: {})?.value
             #expect(retired && !model.accepted)
             #expect(model.chosen == nil && model.state.edits.isEmpty)
+        }
+
+        @Test func leavingThePreviousTargetCannotClearTheNextPreview() async throws {
+            let sample = TimelineExample.busy.ready
+            let ready = EvTimelineModel.Ready(request: sample.request, wire: sample.wire, days: sample.days,
+                                              editor: sample.editor, expiry: .distantFuture, joined: sample.joined)
+            let model = EvSimulationModel()
+            let key = "charge-0"
+            await model.fetch(key, ready: ready, api: Preview(), refresh: {})?.value
+            let move = try #require(model.moves.first)
+            let drag = model.beginDrag()
+            model.target(move, active: true)
+            let adjacent = EvChargeEdit(sessionKey: key, gapKey: "next")
+            let other = EvChargePreview(sample: ready.wire, alternatives: [(adjacent, ready.wire)])
+            let second = try #require(other.options.first)
+            model.target(second, active: true)
+            model.target(move, active: false)
+            #expect(model.candidate?.id == second.id)
+            model.target(second, active: false)
+            #expect(model.candidate == nil)
+            model.endDrag(drag)
+        }
+
+        @Test func hoveringCannotResizeTheTimeline() throws {
+            let ready = TimelineExample.busy.ready
+            let model = EvSimulationModel()
+            let low = TimelineExample.skipped.ready.wire
+            let move = EvChargeEdit(sessionKey: "charge-0", gapKey: "late")
+            let preview = EvChargePreview(sample: ready.wire, alternatives: [(move, low)])
+            let option = try #require(preview.options.first)
+            let drag = model.beginDrag()
+            func height() -> CGFloat {
+                let view = SmartShiftTimeline(ready: ready, stops: nil, reveal: { _ in }, openTrips: { _ in },
+                                              simulation: model)
+                    .frame(width: 320)
+                    .environment(\.dynamicTypeSize, .accessibility2)
+                return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 320, height: 10000)).height
+            }
+            let baseline = height()
+            model.candidate = option
+            #expect(model.display(ready) == ready.wire)
+            #expect(height() == baseline)
+            model.endDrag(drag)
+            #expect(height() == baseline)
         }
 
         @Test func savedPlan() async throws {

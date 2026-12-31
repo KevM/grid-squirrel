@@ -70,8 +70,7 @@ struct SmartShiftChargeMove: View {
                 }
                 .font(.caption).padding(8)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .background(.tint.opacity(simulation.candidate?.id == option.id ? 0.22 : 0.05),
-                            in: RoundedRectangle(cornerRadius: 10))
+                .background { ChargeTargetFill(simulation: simulation, id: option.id) }
                 .overlay {
                     RoundedRectangle(cornerRadius: 10).stroke(.tint, style: StrokeStyle(dash: [5, 4]))
                 }
@@ -81,13 +80,19 @@ struct SmartShiftChargeMove: View {
                 apply()
                 return true
             } isTargeted: { active in
-                if active, simulation.dragging {
-                    simulation.candidate = option
-                } else if simulation.candidate?.id == option.id {
-                    simulation.candidate = nil
-                }
+                simulation.target(option, active: active)
             }
         }
+    }
+}
+
+// Keep hover observation below the drop destination so the target itself stays mounted.
+private struct ChargeTargetFill: View {
+    let simulation: EvSimulationModel
+    let id: String
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 10).fill(.tint.opacity(simulation.candidate?.id == id ? 0.22 : 0.05))
     }
 }
 

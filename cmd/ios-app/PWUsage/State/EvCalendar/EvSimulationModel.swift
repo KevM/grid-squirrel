@@ -19,8 +19,9 @@ final class EvSimulationModel {
     private var generation = 0
     @ObservationIgnored private var task: Task<Void, Never>?
 
+    // Hover can update the gauge and fixed-size overlays, never the page's layout or answer.
     func display(_ ready: EvTimelineModel.Ready) -> EvTimeline {
-        guard !ready.editor.isWriting, let wire = candidate?.timeline ?? chosen,
+        guard !ready.editor.isWriting, let wire = chosen,
               wire.revision == ready.wire.revision, wire.asOf == ready.wire.asOf else { return ready.wire }
         return wire
     }
@@ -51,6 +52,15 @@ final class EvSimulationModel {
         chosen = nil
         message = nil
         accepted = false
+    }
+
+    func target(_ option: EvChargeOption, active: Bool) {
+        guard dragging, focus == option.edit.sessionKey else { return }
+        if active {
+            if candidate?.id != option.id { candidate = option }
+        } else if candidate?.id == option.id {
+            candidate = nil
+        }
     }
 
     func beginDrag() -> String {

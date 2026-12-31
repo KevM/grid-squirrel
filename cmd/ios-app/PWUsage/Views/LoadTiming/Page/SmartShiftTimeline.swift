@@ -185,12 +185,9 @@ struct SmartShiftTimeline: View {
     }
 
     private func outing(_ points: [EvTimeline.Point]) -> some View {
-        let displayed = points.map { original in
-            simulation.candidate?.timeline?.points.first { $0.key == original.key } ?? original
-        }
-        return TimelineOutingCard(points: displayed, editor: editor, minimum: wire.floorPct,
-                                  selected: state.selected, stops: stops?.stops ?? [],
-                                  toggle: { state.select($0) }, openMap: { openWeek($0) })
+        TimelineOutingCard(points: points, editor: editor, minimum: wire.floorPct, simulation: simulation,
+                           selected: state.selected, stops: stops?.stops ?? [],
+                           toggle: { state.select($0) }, openMap: { openWeek($0) })
     }
 
     private func undo(_ key: String) {

@@ -5,7 +5,8 @@ struct SmartShiftTripCard: View {
     let trip: EvTripForecast
     let editor: EvTripsModel
     let point: EvTimeline.Point
-    let level: TimelineLevel
+    let minimum: Double
+    let preview: EvTimeline.Point?
     let expanded: Bool
     let chain: TimelineTripChain
     @Environment(\.tripCalendars) private var calendars
@@ -24,7 +25,7 @@ struct SmartShiftTripCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
-                .gaugeMark(point.key, point.afterPct)
+                .gaugeMark(point.key, (preview ?? point).afterPct)
                 .contextMenu { actions }
                 .simultaneousGesture(DragGesture(minimumDistance: 26).onEnded { value in
                     if Self.isSwipe(value.translation) { actionsVisible = value.translation.width < 0 }
@@ -93,6 +94,20 @@ struct SmartShiftTripCard: View {
             .accessibilityLabel(chain.position)
     }
 
+    // The original label owns the row height even when a preview adds a low-battery warning.
+    private var battery: some View {
+        TimelineLevel(point: point, minimum: minimum)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(preview == nil ? 1 : 0)
+            .overlay(alignment: .leading) {
+                if let preview {
+                    TimelineLevel(point: preview, minimum: minimum)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .foregroundStyle((preview.afterPct ?? 100) < minimum ? Color.red : Color.primary)
+                }
+            }
+    }
+
     private var header: some View {
         HStack(alignment: .top, spacing: 0) {
             Button(action: toggle) {
@@ -101,7 +116,7 @@ struct SmartShiftTripCard: View {
                     VStack(alignment: .leading, spacing: 5) {
                         time
                         Text(trip.displayTitle).font(.subheadline.bold()).multilineTextAlignment(.leading)
-                        level
+                        battery
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
@@ -118,17 +133,22 @@ struct TimelineOutingCard: View {
     let points: [EvTimeline.Point]
     let editor: EvTripsModel
     let minimum: Double
+    let simulation: EvSimulationModel
     let selected: String?
     let stops: [EvTransientMapStop]
     let toggle: (String) -> Void
     let openMap: (String) -> Void
+
+    private func preview(_ point: EvTimeline.Point) -> EvTimeline.Point? {
+        simulation.candidate?.timeline?.points.first { $0.key == point.key && $0 != point }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(points, id: \.key) { point in
                 if let trip = editor.trips.first(where: { $0.id == point.tripId }) {
                     SmartShiftTripCard(trip: trip, editor: editor, point: point,
-                                       level: TimelineLevel(point: point, minimum: minimum),
+                                       minimum: minimum, preview: preview(point),
                                        expanded: selected == point.key,
                                        chain: TimelineTripChain(trip: trip, ordered: editor.trips),
                                        first: point.key == points.first?.key, last: point.key == points.last?.key,
@@ -138,9 +158,10 @@ struct TimelineOutingCard: View {
             }
             if let point = points.first(where: { $0.key == selected }),
                let trip = editor.trips.first(where: { $0.id == point.tripId }) {
+                let last = points.last ?? point
                 destination(trip, point: point)
                     .padding(.bottom, 12)
-                    .gaugeMark(points.last?.key ?? point.key, points.last?.afterPct, tail: true)
+                    .gaugeMark(last.key, (preview(last) ?? last).afterPct, tail: true)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
