@@ -13,6 +13,9 @@ interface Consumption {
 export interface TimelineTrace {
     consumption: Consumption[];
     expectedKwh: number;
+    rateChanges?: number[];
+    blocked?: { startSec: number; endSec: number }[];
+    keys?: Map<PlannedChargeSessionDTO, string>;
     gains: Map<PlannedChargeSessionDTO, number>;
 }
 
@@ -26,7 +29,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 export function projectTimeline(plan: VehicleChargePlanDTO, trace: TimelineTrace, now: Date, timeZone: string) {
     const sessions = [plan.charge1, plan.charge2, ...plan.additionalCharges ?? []]
         .filter((charge): charge is PlannedChargeSessionDTO => charge !== null)
-        .map((charge, i) => ({ key: 'charge-' + i, charge }));
+        .map((charge, i) => ({ key: trace.keys?.get(charge) ?? 'charge-' + i, charge }));
     const consumed = trace.consumption.reduce((sum, event) => sum + event.batteryKwh, 0);
     if (Math.abs(consumed - trace.expectedKwh) > 1e-6) return null;
     // Combine unassigned consumption at the same instant, especially private

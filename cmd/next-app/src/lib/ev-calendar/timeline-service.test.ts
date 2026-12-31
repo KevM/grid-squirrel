@@ -116,3 +116,126 @@ it('attributes a later deadline only to a single visible departure', async () =>
     expect(laterTrip([session], [{ startAt: later }], cutoff)).toBeUndefined();
     expect(laterTrip([session], [trip], cutoff + 86400000)).toBeUndefined();
 });
+
+it('replays a constrained household without mutating the recommendation', async () => {
+    const { preview } = await import('./timeline-service');
+    const input = inputs();
+    const start = +input.now / 1000;
+    input.timing = {
+        hasTariff: true,
+        hasCycleData: true,
+        activeIsCheapest: true,
+        periods: [],
+        pricingPeriods: [],
+        nextCheaper: null,
+        nextCheaperPhrase: null,
+        nextStartPhraseByKey: {},
+        tariffTimeline: [
+            {
+                start,
+                end: start + 11 * 86400,
+                name: 'Cheap',
+                periodKey: 'low',
+                tariffName: 'T',
+                buyRate: 0.1,
+                sellRate: 0.02,
+            },
+        ],
+    };
+    input.trips = [
+        ...input.trips,
+        {
+            ...input.trips[0],
+            id: 13,
+            date: '2026-12-09',
+            estimatedWallKwh: 45,
+            startAt: '2026-12-09T11:00Z',
+            endAt: '2026-12-09T14:00Z',
+            departAt: '2026-12-09T10:00Z',
+            returnAt: '2026-12-09T15:00Z',
+        },
+    ];
+    const baseline = project(input)!;
+    expect(baseline.sessions.length).toBeGreaterThan(0);
+    const request = { vehicleJobId: 'car', revision: baseline.revision, sessionKey: 'charge-0', token: '', edits: [] };
+    const household = { inputs: [input], basis: 'v1', currencyCode: 'USD' };
+    const result = preview(household, 'home', 'me', request, +input.now);
+    expect(result.timeline).toEqual(baseline);
+    expect(result.options[0].timeline?.sessions).toHaveLength(0);
+    expect(result.options[0].timeline?.firstShortfallAt).toBeTruthy();
+    expect(result.options.some((o) => o.partial)).toBe(true);
+    const move = result.options.find((o) => o.partial)!;
+    const replay = preview(household, 'home', 'me', { ...request, edits: [move.edit] }, +input.now);
+    expect(replay.timeline).toEqual(move.timeline);
+    expect(project(input)).toEqual(baseline);
+    expect(() => preview(household, 'home', 'me', { ...request, revision: 'wrong' }, +input.now)).toThrow();
+});
+
+it('offers priced windows across rates without treating chained stops as home', async () => {
+    const { preview } = await import('./timeline-service');
+    const input = inputs();
+    const start = +input.now / 1000;
+    const segment = { name: 'Peak', periodKey: 'peak', tariffName: 'T', buyRate: 0.4, sellRate: 0.02 };
+    input.timing = {
+        hasTariff: true,
+        hasCycleData: true,
+        activeIsCheapest: false,
+        periods: [],
+        pricingPeriods: [],
+        nextCheaper: null,
+        nextCheaperPhrase: null,
+        nextStartPhraseByKey: {},
+        tariffTimeline: [
+            { ...segment, start, end: start + 36000 },
+            {
+                ...segment,
+                start: start + 36000,
+                end: start + 11 * 86400,
+                name: 'Night',
+                periodKey: 'night',
+                buyRate: 0.1,
+            },
+        ],
+    };
+    input.billingCycleEndSec = start + 36000;
+    const first = input.trips[0];
+    input.trips = [
+        first,
+        {
+            ...first,
+            id: 13,
+            chainedFromPrevious: true,
+            estimatedWallKwh: 1,
+            startAt: '2026-12-08T14:00Z',
+            endAt: '2026-12-08T14:30Z',
+            departAt: '2026-12-08T13:45Z',
+            returnAt: '2026-12-08T15:00Z',
+        },
+        {
+            ...first,
+            id: 14,
+            date: '2026-12-09',
+            estimatedWallKwh: 45,
+            startAt: '2026-12-09T11:00Z',
+            endAt: '2026-12-09T14:00Z',
+            departAt: '2026-12-09T10:00Z',
+            returnAt: '2026-12-09T15:00Z',
+        },
+    ];
+    const second = {
+        ...input,
+        car: { ...input.car, id: 'second' },
+        trips: input.trips.map((t) => ({ ...t, vehicleJobId: 'second' })),
+    };
+    const household = { inputs: [second, input], basis: 'v1', currencyCode: 'USD' };
+    const baseline = buildTimeline(household, 'home', 'me', 'car')!;
+    const request = { vehicleJobId: 'car', revision: baseline.revision, sessionKey: 'charge-0', token: '', edits: [] };
+    const result = preview(household, 'home', 'me', request, +input.now);
+    const windows = result.options.flatMap((o) => o.timeline?.sessions.map((s) => s.charge) ?? []);
+    expect(windows.some((c) => c.periodName === 'Peak')).toBe(true);
+    expect(windows.some((c) => c.periodName === 'Night')).toBe(true);
+    expect(windows.every((c) => c.endAt <= '2026-12-08T10:30:00.000Z' || c.startAt >= '2026-12-08T15:00:00.000Z')).toBe(
+        true,
+    );
+    expect(buildTimeline(household, 'home', 'me', 'car')).toEqual(baseline);
+});

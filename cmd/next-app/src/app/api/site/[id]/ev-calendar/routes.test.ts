@@ -476,6 +476,22 @@ describe('read-only timeline', () => {
         expect(getForecastMock).not.toHaveBeenCalled();
     });
 
+    it('bounds previews, checks member scope and reports stale constraints', async () => {
+        const { Conflict } = await import('@/lib/ev-calendar/timeline-alternatives');
+        const body = { vehicleJobId: 'car', token: '123.' + 'b'.repeat(64), revision: 'a'.repeat(64),
+            sessionKey: 'charge-0', edits: [{ kind: 'skip', sessionKey: 'charge-1' }] };
+        expect((await request({ ...body, edits: [...body.edits, ...body.edits] })).status).toBe(400);
+        expect((await request({ ...body, token: 'x'.repeat(4100) })).status).toBe(413);
+        expect(timeline).not.toHaveBeenCalled();
+        timeline.mockResolvedValueOnce({ options: [] }).mockRejectedValueOnce(new Conflict('charge-1'));
+        expect((await request(body)).status).toBe(200);
+        expect(timeline).toHaveBeenCalledWith('s1', 'u1', 'car', body);
+        const stale = await request(body);
+        expect(stale.status).toBe(409);
+        expect(await stale.json()).toEqual({ error: 'stale', sessionKey: 'charge-1' });
+        expect(getForecastMock).not.toHaveBeenCalled();
+    });
+
     it('rejects writes, unknown fields, missing access and cross-origin requests before loading', async () => {
         expect((await request({ vehicleJobId: 'car', edits: ['skip'] })).status).toBe(400);
         expect((await request({ vehicleJobId: 'car', edits: [], memberId: 'other' })).status).toBe(400);

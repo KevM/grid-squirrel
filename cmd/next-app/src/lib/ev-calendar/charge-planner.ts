@@ -1,3 +1,4 @@
+import { Conflict, gaps, optionsFor, type Scenario } from './timeline-alternatives';
 import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
 import { Temporal } from '@js-temporal/polyfill';
 import { formatTouName } from '../format-utils';
@@ -765,6 +766,7 @@ export function planVehicleCharges(params: {
     billingCycleEndSec: number;
     timeZone: string;
     trace?: TimelineTrace;
+    scenario?: Scenario;
     /** Optional mutable ref carrying remaining site export-cushion banks across multiple cars. */
     sharedBanksRef?: { current: Map<string, number> | null };
     /** Latest confirmed non-drift anchor so mid-trip corrections survive intervening baseline drift. */
@@ -922,6 +924,109 @@ export function planVehicleCharges(params: {
     const maxWallForHomeDuration = (homeSec: number) => (
         homeSec >= 300 ? Math.floor(((homeSec / 3600) * powerKw) * 10000) / 10000 : 0
     );
+
+    if (params.trace) {
+        // An appointment end alone does not establish a safe return time.
+        const uncertain = params.trips.filter(t => t.vehicleJobId === params.car.id && !t.excluded
+            && t.skipReason === null && !t.returnAt);
+        params.trace.rateChanges = timeline.map(segment => segment.start);
+        params.trace.blocked = [...unavailable, ...uncertain.map(t => ({
+            startSec: tripAwayStartSec(t), endSec: horizonEndSec,
+        }))];
+    }
+    const scenario = params.scenario;
+    if (scenario && params.trace && scenario.edits.length) {
+        const trace = params.trace;
+        trace.keys = new Map();
+        const sessions: PlannedChargeSessionDTO[] = [];
+        let added = 0;
+        let originalAdded = 0;
+        let earliest = nowSec;
+        let changed = false;
+        let banks = initialBanks;
+        for (const [index, original] of scenario.sessions.entries()) {
+            const { key, charge, gain } = original;
+            const edit = scenario.edits.find((e) => e.sessionKey === key);
+            const start = Date.parse(charge.startAt) / 1000;
+            const end = Date.parse(charge.endAt) / 1000;
+            const deadline = Date.parse(charge.deadlineAt) / 1000;
+            // Recover the unrounded target at this opportunity, even after an earlier skip.
+            const originalLevel = batteryAtTime(demands, currentBatteryKwh + originalAdded, start);
+            originalAdded += gain;
+            if (edit?.kind === 'skip') {
+                earliest = Math.max(earliest, end);
+                changed = true;
+                continue;
+            }
+            const gap =
+                edit && optionsFor(scenario, index, nowSec, trace.blocked ?? []).find((g) => g.gapKey === edit.gapKey);
+            if (edit && !gap) throw new Conflict(key);
+            const fixed = !changed && !edit;
+            const lower = fixed ? start : Math.max(earliest, gap?.start ?? nowSec);
+            const upper = fixed ? end : (gap?.end ?? deadline);
+            const ceiling = Math.min(settings.capacityKwh, originalLevel + gain);
+            const windows = fixed ? [[start, end]] : gaps(lower, upper, trace.blocked ?? []);
+            const choices = windows
+                .flatMap(([from, to]) => {
+                    const level = batteryAtTime(demands, currentBatteryKwh + added, from);
+                    const amount = fixed
+                        ? gain
+                        : Math.min(
+                              Math.max(0, ceiling - level),
+                              maxWallForHomeDuration(to - from) * driving.chargingEfficiency,
+                          );
+                    if (amount < 1e-6) return [];
+                    const wallKwh = amount / driving.chargingEfficiency;
+                    const result = findBestWindow({
+                        earliestStartSec: from,
+                        deadlineSec: to,
+                        wallKwh,
+                        powerKw,
+                        timeline,
+                        initialBanks: banks,
+                        ratesByKey,
+                        billingCycleEndSec: params.billingCycleEndSec,
+                    });
+                    return result ? [{ result, amount, wallKwh }] : [];
+                })
+                .sort((a, b) => b.amount - a.amount || a.result.best.cost - b.result.best.cost);
+            if (!choices.length) throw new Conflict(key);
+            const { result, amount, wallKwh } = choices[0];
+            const before = batteryAtTime(demands, currentBatteryKwh + added, result.best.startSec);
+            added += amount;
+            const session = fixed
+                ? charge
+                : formatChargeSession({
+                      result,
+                      wallKwh,
+                      deadlineSec: deadline,
+                      fromSocPct: (before * 100) / settings.capacityKwh,
+                      toSocPct: ((before + amount) * 100) / settings.capacityKwh,
+                      coveredThroughDate: coveredThrough(added),
+                  });
+            if (charge.needsChargingStop) session.needsChargingStop = true;
+            trace.gains.set(session, amount);
+            trace.keys.set(session, key);
+            sessions.push(session);
+            banks = result.best.remainingBanks;
+            earliest = result.best.endSec;
+            changed ||= !!edit;
+        }
+        commitBanks(banks);
+        return {
+            ...basePlan,
+            dailyTotals,
+            total10DayWallKwh,
+            coveredDays,
+            status: 'planned',
+            mode: sessions.length > 1 ? 'two_charges' : sessions.length ? 'single_big_charge' : null,
+            charge1: sessions[0] ?? null,
+            charge2: sessions[1] ?? null,
+            additionalCharges: sessions.slice(2),
+            needsChargingStop: scenario.sessions.some((s) => s.charge.needsChargingStop),
+            avoidedChargeNote: null,
+        };
+    }
 
     // 1. Evaluate a full top-up up to targetStateOfCharge before D1.
     const recovering = d1Index === 0 && demands[0].tripCount === 0 && currentBatteryKwh < floorKwh;

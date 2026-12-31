@@ -3,6 +3,8 @@ import { Temporal } from '@js-temporal/polyfill';
 import { loadTimelineInputs, planHousehold, type VehicleInputs } from './timeline-inputs';
 import { projectTimeline, type TimelineTrace } from './timeline-projection';
 
+import { Conflict, optionsFor, ticket, type Edit, type PreviewRequest, type Scenario } from './timeline-alternatives';
+
 interface Household {
     inputs: VehicleInputs[];
     currencyCode: string;
@@ -22,16 +24,18 @@ export function laterTrip(
     return candidates.length === 1 ? candidates[0].tripId : undefined;
 }
 
-export function buildTimeline(household: Household, siteId: string, memberId: string, jobId: string) {
+export function buildTimeline(household: Household, siteId: string, memberId: string, jobId: string,
+    scenario?: Scenario, capture?: (trace: TimelineTrace) => void) {
     const { inputs, currencyCode, basis } = household;
     const index = inputs.findIndex(input => input.car.id === jobId);
     if (index < 0) return null;
     const { now, timeZone, timing, trips, visibleSubscriptionIds, intervals, context, billingCycleEndSec } = inputs[index];
     const trace: TimelineTrace = { consumption: [], gains: new Map(), expectedKwh: 0 };
-    const plan = planHousehold(inputs.map((input, i) => i === index ? { ...input, trace } : input))[index];
+    const plan = planHousehold(inputs.map((input, i) => i === index ? { ...input, trace, scenario } : input))[index];
     if (plan.status === 'missing_tariff' || plan.status === 'missing_efficiency') return null;
     const projection = projectTimeline(plan, trace, now, timeZone);
     if (!projection) return null;
+    capture?.(trace);
 
     const midnight = Temporal.Instant.fromEpochMilliseconds(+now).toZonedDateTimeISO(timeZone)
         .toPlainDate().add({ days: 1 }).toZonedDateTime({ timeZone }).epochMilliseconds;
@@ -80,8 +84,79 @@ export function buildTimeline(household: Household, siteId: string, memberId: st
     };
 }
 
-export async function getTimeline(siteId: string, memberId: string, jobId: string) {
-    const household = await loadTimelineInputs(siteId, memberId, jobId, new Date());
+export function preview(household: Household, site: string, member: string, request: PreviewRequest, actual: number) {
+    const { vehicleJobId: job, revision, sessionKey, edits } = request;
+    const input = household.inputs.find((i) => i.car.id === job);
+    if (!input) throw new Conflict(sessionKey);
+    let trace: TimelineTrace | undefined;
+    const original = buildTimeline(household, site, member, job, undefined, (t) => {
+        trace = t;
+    });
+    if (!original || original.revision !== revision || Date.parse(original.validUntil) <= actual || !trace) {
+        throw new Conflict(sessionKey);
+    }
+    const now = +input.now;
+    const baseline = original;
+    const cutoff =
+        Temporal.Instant.fromEpochMilliseconds(now).toZonedDateTimeISO(input.timeZone).startOfDay().add({ days: 3 })
+            .epochMilliseconds / 1000;
+    const sessions = original.sessions.map((s) => ({ ...s, gain: trace?.gains.get(s.charge) ?? 0 }));
+    const available = sessions
+        .filter((s) => Date.parse(s.charge.startAt) > actual && Date.parse(s.charge.startAt) < cutoff * 1000)
+        .slice(0, 12);
+    for (const key of [sessionKey, ...edits.map((e) => e.sessionKey)]) {
+        if (!available.some((s) => s.key === key)) throw new Conflict(key);
+    }
+    const scenario = { sessions, revision, cutoff, edits, rateChanges: trace.rateChanges ?? [] };
+    function calculate(changes: Edit[]) {
+        if (!changes.length) return baseline;
+        const value = buildTimeline(household, site, member, job, { ...scenario, edits: changes });
+        if (
+            !value ||
+            value.sessions.some((s) => Date.parse(s.charge.startAt) < actual && Date.parse(s.charge.startAt) >= now)
+        )
+            throw new Conflict(sessionKey);
+        if (value.points.some((point) => point.afterPct === null && point.kind !== 'charge')) {
+            value.needsChargingStop = true;
+        }
+        return value;
+    }
+    const timeline = calculate(edits);
+    const index = sessions.findIndex((s) => s.key === sessionKey);
+    const candidates: Edit[] = [
+        { kind: 'skip', sessionKey },
+        ...optionsFor(scenario, index, Math.floor(now / 1000), trace.blocked ?? []).map((g) => ({
+            kind: 'move' as const,
+            sessionKey,
+            gapKey: g.gapKey,
+        })),
+    ];
+    const options = candidates.map((edit) => {
+        try {
+            const result = calculate([...edits.filter((e) => e.sessionKey !== sessionKey), edit]);
+            const charge = result.sessions.find((s) => s.key === sessionKey)?.charge;
+            return {
+                edit,
+                timeline: result,
+                partial: charge ? charge.wallKwh < sessions[index].charge.wallKwh : false,
+            };
+        } catch (error) {
+            if (!(error instanceof Conflict)) throw error;
+            return { edit, reason: 'unavailable' };
+        }
+    });
+    return { timeline, options };
+}
+
+export async function getTimeline(siteId: string, memberId: string, jobId: string, request?: PreviewRequest) {
+    const actual = Date.now();
+    const ms = request ? Number(request.token.split('.')[0]) : actual;
+    if (request && (ms > actual || ms + 300000 <= actual || ticket(request.revision, ms) !== request.token)) {
+        throw new Conflict(request.sessionKey);
+    }
+    const household = await loadTimelineInputs(siteId, memberId, jobId, new Date(ms));
     if (typeof household === 'string') return household;
-    return buildTimeline(household, siteId, memberId, jobId) ?? 'unavailable';
+    if (request) return preview(household, siteId, memberId, request, Date.now());
+    const value = buildTimeline(household, siteId, memberId, jobId);
+    return value ? { ...value, previewToken: ticket(value.revision, ms) } : 'unavailable';
 }

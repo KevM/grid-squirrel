@@ -189,7 +189,11 @@ same table.
 
 With `EV_TIMELINE_ENABLED=1`, a signed-in site member can POST
 `{"vehicleJobId":"car-a","edits":[]}` as JSON to
-`/api/site/[id]/ev-calendar/timeline`. Nonempty edits are unsupported.
+`/api/site/[id]/ev-calendar/timeline`. To preview a session, send the vehicle ID, baseline revision, its
+`previewToken` as `token`, focused `sessionKey` and up to 12 unique session edits.
+A skip supplies kind and session key. A move also supplies a server-issued gap key.
+The response includes the current scenario and alternatives. Refresh on 409.
+The signed token pins the calculation time for at most five minutes.
 The response is private and uncached. Disabled or unknown vehicles return 404.
 Unreconciled driving, unavailable inputs or a projection that fails the energy
 check return 503. Keep using the daily forecast in either case.
