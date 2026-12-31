@@ -29,6 +29,7 @@ struct LoadTimingView: View {
     @State var weekReturn: String?
     @State var weekDestination: (ready: EvTimelineModel.Ready, key: String)?
     @State var simulation = EvSimulationModel()
+    @State var checkedCharges: ChargePlanTask?
     @State var timeline = EvTimelineModel()
     /// The full-screen trips map while it is open, opened by "See all trips" or a tap on the page's map. It is
     /// made when opened, so it holds the car, home and sign-in it was opened for.
@@ -126,7 +127,12 @@ struct LoadTimingView: View {
         )
         .environment(\.tripCalendars, coordinator.evCalendarForecast?.subscriptions ?? [])
         .task { await coordinator.loadTimingDetailAppeared() }
-        .onChange(of: isSelected) { _, active in if !active { simulation.reset() } }
+        .onChange(of: isSelected) { _, active in
+            if !active {
+                checkedCharges = nil
+                simulation.reset()
+            }
+        }
         .task(id: isSelected) {
             if isSelected { await profileStore.refreshIfStale() }
         }

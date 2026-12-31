@@ -41,10 +41,12 @@ extension LoadTimingView {
         let request = pass.flatMap(timelineRequest)
         let now = pass?.now ?? .now
         let ready = timeline.current(request, now: now)
+        let check = ChargePlanTask(active: isSelected, request: request, issued: ready?.wire.asOf)
+        let checking = isSelected && ready != nil && checkedCharges != check
         let answer = content?.answer.map { simulation.timelineAnswer($0, ready: ready) }
         var answers = pass?.answers
         if let pass, let answer { answers?[pass.job.id] = answer }
-        let waiting = timeline.isPending(request, now: now)
+        let waiting = checking || timeline.isPending(request, now: now)
             || pass.map(waitingForTimelineForecast) == true
         let route = SmartShiftScreenRoute.resolve(
             jobsUnavailable: SmartShiftJobsNotice.from(profileStore.loadState) == .unavailable,
@@ -71,9 +73,12 @@ extension LoadTimingView {
             }
             await loadTimeline(request)
         }
-        .onChange(of: ready?.wire.asOf) { _, _ in simulation.reset() }
-        .onChange(of: request) { _, _ in simulation.reset() }
-        .onChange(of: answers, initial: true) { _, answers in
+        .task(id: check) {
+            guard !Task.isCancelled, checkedCharges != check else { return }
+            await resumeCharges(ready)
+            if !Task.isCancelled { checkedCharges = check }
+        }
+        .onChange(of: checking ? nil : answers, initial: true) { _, answers in
             if let answers { menuAnswers = answers }
         }
     }

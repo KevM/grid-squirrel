@@ -4,6 +4,13 @@ import PWUsageCore
 
 @MainActor @Observable
 final class EvSimulationModel {
+    private(set) var savedEdits: [EvChargeEdit] = []
+    private(set) var restoring = false
+    var isSaved: Bool { !savedEdits.isEmpty && state.edits == savedEdits }
+    var hasChanges: Bool { state.edits != savedEdits }
+    var saveError: String?
+    var recovery: String?
+
     private(set) var state = EvChargeSimulation()
     private(set) var skippedPoints: [String: EvTimeline.Point] = [:]
     private(set) var chosen: EvTimeline?
@@ -46,6 +53,10 @@ final class EvSimulationModel {
 
     func reset() {
         cancel()
+        savedEdits = []
+        saveError = nil
+        recovery = nil
+        restoring = false
         state = EvChargeSimulation()
         skippedPoints = [:]
         chosen = nil
@@ -87,14 +98,18 @@ final class EvSimulationModel {
     }
 
     func use(_ option: EvChargeOption, ready: EvTimelineModel.Ready) {
-        guard ready.editor.isCurrent(), !ready.editor.isWriting, ready.editor.trips == ready.joined,
+        guard !restoring, ready.editor.isCurrent(), !ready.editor.isWriting, ready.editor.trips == ready.joined,
               ready.expiry > .now, options.contains(where: { $0.edit == option.edit }),
               let wire = option.timeline, valid(wire, for: ready.wire) else { return }
         if option.edit.kind == "skip" {
             skippedPoints[option.edit.sessionKey] = (chosen ?? ready.wire).points.first {
                 $0.sessionKey == option.edit.sessionKey
             }
+        } else {
+            skippedPoints[option.edit.sessionKey] = nil
         }
+        recovery = nil
+        saveError = nil
         state.apply(option.edit)
         chosen = wire
         cancel()
@@ -103,12 +118,15 @@ final class EvSimulationModel {
     @discardableResult
     func fetch(_ key: String, ready: EvTimelineModel.Ready, api: any EvPreviewAPI,
                undo: Bool = false, refresh: @escaping @MainActor () async -> Void) -> Task<Void, Never>? {
+        guard !restoring else { return nil }
         cancel()
         message = nil
         var proposed = state
         if undo { proposed.undo(key) }
         if undo, proposed.edits.isEmpty {
-            reset()
+            state = proposed
+            chosen = nil
+            skippedPoints = [:]
             return nil
         }
         let request = generation
@@ -165,5 +183,65 @@ final class EvSimulationModel {
     private func valid(_ wire: EvTimeline, for baseline: EvTimeline) -> Bool {
         wire.vehicleJobId == baseline.vehicleJobId && wire.revision == baseline.revision
             && wire.asOf == baseline.asOf && wire.outlook != nil
+    }
+
+    enum SaveError: Error { case expired, unavailable }
+
+    func save(_ ready: EvTimelineModel.Ready, store: EvPlanStore, scope: SolarForecastSiteScope,
+              now: Date, restore: Bool) throws {
+        guard !restoring, ready.editor.isCurrent(), !ready.editor.isWriting, ready.editor.trips == ready.joined,
+              ready.request.site == scope.siteID, ready.request.account == scope.accountScopeID,
+              ready.expiry > now else { throw SaveError.expired }
+        if restore || state.edits.isEmpty {
+            try store.saveChoice(nil, job: ready.request.plan.id, for: scope)
+            reset()
+            return
+        }
+        guard let chosen, valid(chosen, for: ready.wire),
+              let plan = EvSavedChargePlan(plan: ready.request.plan, baseline: ready.wire,
+                                           adjusted: chosen, edits: state.edits),
+              plan.applies(to: ready.request.plan, timeZone: ready.wire.timeZone, now: now)
+        else { throw SaveError.unavailable }
+        try store.saveChoice(plan, job: ready.request.plan.id, for: scope)
+        savedEdits = state.edits
+        saveError = nil
+    }
+
+    /// The server issues new gap identifiers for each forecast. Resolve saved times against fresh options.
+    func resume(_ plan: EvSavedChargePlan, ready: EvTimelineModel.Ready, api: any EvPreviewAPI,
+                now: () -> Date) async throws {
+        reset()
+        restoring = true
+        let token = generation
+        defer { if generation == token { restoring = false } }
+        guard plan.applies(to: ready.request.plan, timeZone: ready.wire.timeZone, now: now()) else {
+            throw SaveError.unavailable
+        }
+        var proposed = EvChargeSimulation()
+        var skipped: [String: EvTimeline.Point] = [:]
+        var result = ready.wire
+        for choice in plan.choices {
+            guard let key = ready.wire.sessions.first(where: { $0.charge.deadlineAt == choice.deadline })?.key
+            else { throw SaveError.unavailable }
+            let response = try await api.preview(site: ready.request.site, baseline: ready.wire,
+                                                 focus: key, edits: proposed.edits)
+            try Task.checkCancellation()
+            guard token == generation, ready.editor.isCurrent(), !ready.editor.isWriting,
+                  ready.editor.trips == ready.joined, ready.expiry > now() else { throw SaveError.expired }
+            guard let option = choice.option(in: response, key: key),
+                  let wire = option.timeline, valid(wire, for: ready.wire) else { throw SaveError.unavailable }
+            if option.edit.kind == "skip" {
+                skipped[key] = result.points.first { $0.sessionKey == key }
+            }
+            proposed.apply(option.edit)
+            result = wire
+        }
+        guard let updated = EvSavedChargePlan(plan: ready.request.plan, baseline: ready.wire,
+                                              adjusted: result, edits: proposed.edits),
+            updated.choices == plan.choices else { throw SaveError.unavailable }
+        state = proposed
+        savedEdits = proposed.edits
+        skippedPoints = skipped
+        chosen = result
     }
 }

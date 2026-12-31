@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// A temporary change stays with the answer it affects.
+/// Charge changes stay with the answer they affect.
 struct SmartShiftAnswerCard: View {
     let answer: SmartShiftAnswer
+    var save: (() -> Void)?
     var restore: (() -> Void)?
+    var error: String?
 
     var body: some View {
         LoadTimingCard {
@@ -31,12 +33,22 @@ struct SmartShiftAnswerCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             if answer.adjustment != nil, let restore {
-                Button(action: restore) {
-                    Label("Restore recommendation", systemImage: "arrow.uturn.backward")
-                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                if let error { Text(error).font(.callout).foregroundStyle(.red) }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { actions(restore) }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading) { actions(restore) }
                 }
-                .accessibilityHint("Discards all charge moves and skips in this preview.")
             }
         }
+    }
+
+    @ViewBuilder private func actions(_ restore: @escaping () -> Void) -> some View {
+        if let save {
+            Button("Save", action: save).buttonStyle(.borderedProminent).frame(minHeight: 44)
+                .accessibilityHint("Saves charge changes and updates enabled reminders on this device.")
+        }
+        Button("Restore recommendation", action: restore)
+            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            .accessibilityHint("Removes all saved and unsaved charge changes for this car.")
     }
 }

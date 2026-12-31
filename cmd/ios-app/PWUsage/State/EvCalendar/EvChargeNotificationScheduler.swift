@@ -84,15 +84,18 @@ final class EvChargeNotificationScheduler {
         return await center.authorizationStatus()
     }
 
-    func sync(siteID: String, forecast: EvCalendarForecast, now: Date) async -> UNAuthorizationStatus {
+    func sync(siteID: String, forecast: EvCalendarForecast, now: Date,
+              savedSessions: [String: [EvPlannedChargeSession]] = [:]) async -> UNAuthorizationStatus {
         let currentGeneration = generation
         return await enqueue {
-            await self.reconcile(siteID: siteID, forecast: forecast, now: now, generation: currentGeneration)
+            await self.reconcile(siteID: siteID, forecast: forecast, now: now, generation: currentGeneration,
+                                 savedSessions: savedSessions)
         }.value
     }
 
     private func reconcile(
-        siteID: String, forecast: EvCalendarForecast, now: Date, generation currentGeneration: Int
+        siteID: String, forecast: EvCalendarForecast, now: Date, generation currentGeneration: Int,
+        savedSessions: [String: [EvPlannedChargeSession]]
     ) async -> UNAuthorizationStatus {
         let status = await center.authorizationStatus()
         guard currentGeneration == generation else { return status }
@@ -115,7 +118,7 @@ final class EvChargeNotificationScheduler {
             siteID: siteID,
             forecast: forecast,
             now: now,
-            deliveredCycleKeys: deliveredCycles
+            deliveredCycleKeys: deliveredCycles, savedSessions: savedSessions
         )
         removeStale(pendingIDs, prefix: prefix, plans: activePlans, cycles: &pendingCycles)
 
