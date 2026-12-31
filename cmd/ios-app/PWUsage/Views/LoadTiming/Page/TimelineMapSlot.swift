@@ -1,0 +1,60 @@
+import PWUsageCore
+import SwiftUI
+
+/// The card owns its layout. Only the expanded stop supplies a location for the timeline's map.
+struct TimelineMapSlot: PreferenceKey {
+    let key: String
+    let bounds: Anchor<CGRect>
+    let select: (EvTripForecast) -> Void
+    let open: () -> Void
+
+    static var defaultValue: TimelineMapSlot? { nil }
+
+    static func reduce(value: inout TimelineMapSlot?, nextValue: () -> TimelineMapSlot?) {
+        value = nextValue() ?? value
+    }
+}
+
+extension View {
+    func timelineMap(trips: [EvTripForecast], stops: [EvTransientMapStop]) -> some View {
+        overlayPreferenceValue(TimelineMapSlot.self) { slot in
+            TimelineMapHost(slot: slot, trips: trips, stops: stops)
+        }
+    }
+}
+
+private struct TimelineMapHost: View {
+    let slot: TimelineMapSlot?
+    let trips: [EvTripForecast]
+    let stops: [EvTransientMapStop]
+    @State private var lastKey: String?
+    @State private var lastFrame = CGRect.zero
+
+    var body: some View {
+        GeometryReader { proxy in
+            let frame = slot.map { proxy[$0.bounds] } ?? lastFrame
+            if let lastKey, let trip = trips.first(where: { $0.stableKey == (slot?.key ?? lastKey) }),
+               let stop = stops.first(where: { $0.id == trip.stableKey }) {
+                SmartShiftStopMap(chain: TimelineTripChain(trip: trip, ordered: trips), stops: stops,
+                                  stop: stop, active: slot != nil, selectStop: { slot?.select($0) },
+                                  openMap: { slot?.open() })
+                    .frame(width: frame.width, height: frame.height)
+                    .position(x: frame.midX, y: frame.midY)
+                    .opacity(slot == nil ? 0 : 1)
+                    .allowsHitTesting(slot != nil)
+                    .accessibilityHidden(slot == nil)
+            } else if slot != nil {
+                ProgressView().position(x: frame.midX, y: frame.midY)
+                    .accessibilityLabel("Loading map")
+            }
+            Color.clear.allowsHitTesting(false)
+                .onChange(of: frame, initial: true) { if slot != nil { lastFrame = frame } }
+                .task(id: slot?.key) {
+                    guard let key = slot?.key else { return }
+                    // Let the details lay out before paying MapKit's first-use cost.
+                    if lastKey == nil { await Task.yield() }
+                    if !Task.isCancelled { lastKey = key }
+                }
+        }
+    }
+}

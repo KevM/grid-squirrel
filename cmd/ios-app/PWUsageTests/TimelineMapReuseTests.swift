@@ -1,0 +1,71 @@
+#if DEBUG
+    import Foundation
+    import MapKit
+    @testable import PWUsage
+    import PWUsageCore
+    import SwiftUI
+    import Testing
+
+    @MainActor
+    struct TimelineMapReuseTests {
+        @Observable final class Selection {
+            var key: String?
+        }
+
+        private struct Cards: View {
+            let selection: Selection
+            let ready = TimelineExample.busy.ready
+            let stops = TimelineExample.trips.map { trip in
+                EvTransientMapStop(eventUidHash: trip.eventUidHash, vehicleJobId: trip.vehicleJobId,
+                                   date: trip.date, title: trip.displayTitle, latitude: 43 + Double(trip.id) / 100,
+                                   longitude: -87)
+            }
+
+            var body: some View {
+                VStack {
+                    ForEach([0, 3], id: \.self) { id in
+                        let points = ready.wire.points.filter { $0.tripId == id }
+                        TimelineOutingCard(points: points, editor: ready.editor, minimum: 10,
+                                           simulation: EvSimulationModel(), selected: selection.key,
+                                           stops: stops, toggle: { _ in }, openMap: { _ in })
+                    }
+                }
+                .timelineMap(trips: ready.editor.trips, stops: stops)
+            }
+        }
+
+        private func map(in view: UIView) -> MKMapView? {
+            if let map = view as? MKMapView { return map }
+            return view.subviews.lazy.compactMap { map(in: $0) }.first
+        }
+
+        @Test func reusesMapAcrossCollapseAndDifferentDestinations() async throws {
+            let selection = Selection()
+            let cards = Cards(selection: selection)
+            let host = UIHostingController(rootView: cards)
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = host
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            window.layoutIfNeeded()
+            #expect(map(in: host.view) == nil)
+            selection.key = "trip-0"
+            try await eventually { map(in: host.view) != nil }
+            let first = try #require(map(in: host.view))
+            try await eventually { abs(first.centerCoordinate.latitude - 43) < 0.001 }
+            let point = first.convert(CGPoint(x: 50, y: 50), to: window)
+            #expect(window.hitTest(point, with: nil)?.isDescendant(of: first) == true)
+            selection.key = nil
+            try await eventually { window.hitTest(point, with: nil)?.isDescendant(of: first) != true }
+            #expect(map(in: host.view) === first)
+            selection.key = "trip-3"
+            try await eventually { abs(first.centerCoordinate.latitude - 43.03) < 0.001 }
+            #expect(map(in: host.view) === first)
+            try await eventually { abs(first.bounds.height - 190) < 1 }
+        }
+    }
+#endif

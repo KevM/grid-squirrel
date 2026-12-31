@@ -201,14 +201,25 @@ struct TimelineOutingCard: View {
                     .font(.caption).foregroundStyle(.secondary)
                     .hiddenWhileUpdating(updating)
             }
-            SmartShiftStopMap(chain: chain, stops: stops, selectStop: { stop in
-                guard stop.id != trip.id else { return }
-                if let target = points.first(where: { $0.tripId == stop.id }) {
-                    toggle(target.key)
-                } else {
-                    openMap(stop.stableKey)
+            if let stop = stops.first(where: { $0.id == trip.stableKey }) {
+                if let name = stop.applePlaceName, name != trip.displayTitle {
+                    Label(name, systemImage: "mappin").font(.caption)
                 }
-            }, openMap: { openMap(trip.stableKey) })
+                RoundedRectangle(cornerRadius: 10).fill(.quaternary)
+                    .frame(height: 190)
+                    .anchorPreference(key: TimelineMapSlot.self, value: .bounds) { bounds in
+                        TimelineMapSlot(key: trip.stableKey, bounds: bounds, select: { stop in
+                            guard stop.id != trip.id else { return }
+                            if let target = points.first(where: { $0.tripId == stop.id }) {
+                                toggle(target.key)
+                            } else {
+                                openMap(stop.stableKey)
+                            }
+                        }, open: { openMap(trip.stableKey) })
+                    }
+            } else {
+                Text("No map available for this trip.").font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }

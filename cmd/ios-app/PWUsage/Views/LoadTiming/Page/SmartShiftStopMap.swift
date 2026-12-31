@@ -44,6 +44,8 @@ struct TimelineTripChain {
 struct SmartShiftStopMap: View {
     let chain: TimelineTripChain
     let stops: [EvTransientMapStop]
+    let stop: EvTransientMapStop
+    let active: Bool
     let selectStop: (EvTripForecast) -> Void
     let openMap: () -> Void
 
@@ -57,35 +59,31 @@ struct SmartShiftStopMap: View {
 
     var body: some View {
         let pins = chain.pins(in: stops)
-        if let stop = stops.first(where: { $0.id == selected.stableKey }) {
-            if let name = stop.applePlaceName, name != selected.displayTitle {
-                Label(name, systemImage: "mappin").font(.caption)
+        preview(pins)
+            .overlay(alignment: .topTrailing) {
+                Button(action: openMap) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .padding(9).background(.regularMaterial, in: Circle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(6)
+                .accessibilityLabel("Show \(selected.displayTitle) on the day map")
             }
-            preview(pins)
-                .frame(height: 190)
-                .overlay(alignment: .topTrailing) {
-                    Button(action: openMap) {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .padding(9).background(.regularMaterial, in: Circle())
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(6)
-                    .accessibilityLabel("Show \(selected.displayTitle) on the day map")
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .mapItemDetailSheet(item: $destination)
-                .task(id: resolving) {
-                    guard resolving else { return }
-                    defer { resolving = false }
-                    let item = await TripMapPlace.stop(stop).item()
-                    guard !Task.isCancelled, feature == nil else { return }
-                    destination = item
-                }
-                .onChange(of: selected.stableKey) { feature = nil; resolving = false; destination = nil }
-        } else {
-            Text("No map available for this trip.").font(.caption).foregroundStyle(.secondary)
-        }
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .mapItemDetailSheet(item: $destination)
+            .task(id: resolving) {
+                guard resolving else { return }
+                defer { resolving = false }
+                let item = await TripMapPlace.stop(stop).item()
+                guard !Task.isCancelled, feature == nil else { return }
+                destination = item
+            }
+            .onChange(of: active ? selected.stableKey : nil) {
+                feature = nil
+                resolving = false
+                destination = nil
+            }
     }
 
     /// Frame destinations only. Including home can hide the difference between two nearby stops.

@@ -80,6 +80,7 @@ struct SmartShiftTimeline: View {
         }
         .padding(.leading, width + 10)
         .padding(.bottom, 5) // Keep the last folded day’s marker inside the rounded track.
+        .timelineMap(trips: editor.trips, stops: stops?.stops ?? [])
         .backgroundPreferenceValue(GaugeMarks.self) { marks in
             SmartShiftGauge(marks: marks, floor: wire.floorPct, selected: state.selected)
                 .opacity(ready.updatingTrips ? 0.25 : 1)
@@ -186,10 +187,16 @@ struct SmartShiftTimeline: View {
         }
     }
 
+    private func selectTrip(_ key: String) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { state.select(key) }
+    }
+
     private func outing(_ points: [EvTimeline.Point]) -> some View {
         TimelineOutingCard(points: points, editor: editor, minimum: wire.floorPct, simulation: simulation,
                            selected: state.selected, stops: stops?.stops ?? [],
-                           toggle: { state.select($0) }, openMap: { openWeek($0) })
+                           toggle: selectTrip, openMap: { openWeek($0) })
             .environment(\.updatingTripEstimates, ready.updatingTrips)
     }
 
