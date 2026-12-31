@@ -1,7 +1,18 @@
 import PWUsageCore
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var updatingTripEstimates = false
+}
+
+extension View {
+    func hiddenWhileUpdating(_ updating: Bool) -> some View {
+        redacted(reason: updating ? .placeholder : []).accessibilityHidden(updating)
+    }
+}
+
 struct SmartShiftTripCard: View {
+    @Environment(\.updatingTripEstimates) private var updating
     let trip: EvTripForecast
     let editor: EvTripsModel
     let point: EvTimeline.Point
@@ -123,7 +134,7 @@ struct SmartShiftTripCard: View {
                     VStack(alignment: .leading, spacing: 5) {
                         time
                         Text(trip.displayTitle).font(.subheadline.bold()).multilineTextAlignment(.leading)
-                        battery
+                        battery.hiddenWhileUpdating(updating)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
@@ -138,6 +149,7 @@ struct SmartShiftTripCard: View {
 }
 
 struct TimelineOutingCard: View {
+    @Environment(\.updatingTripEstimates) private var updating
     let points: [EvTimeline.Point]
     let editor: EvTripsModel
     let minimum: Double
@@ -182,11 +194,12 @@ struct TimelineOutingCard: View {
         return VStack(alignment: .leading, spacing: 6) {
             if stops.contains(where: { $0.id == trip.stableKey }),
                let distance = chain.distance(returnsHome: point.endpoint == .home) {
-                Text(distance).font(.caption)
+                Text(distance).font(.caption).hiddenWhileUpdating(updating)
             }
             if point.endpoint != .unknown, let time = point.endAt.flatMap(EvTimeline.instant) {
                 Text("\(point.endpoint == .home ? "Back home" : "At this stop") · \(time, style: .time)")
                     .font(.caption).foregroundStyle(.secondary)
+                    .hiddenWhileUpdating(updating)
             }
             SmartShiftStopMap(chain: chain, stops: stops, openMap: { openMap(trip.stableKey) })
         }

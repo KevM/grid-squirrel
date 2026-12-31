@@ -37,6 +37,7 @@ final class EvTripsModel: Identifiable {
     private var undo: TripUndo?
     private var undoing = false
     private(set) var isWriting = false
+    private(set) var editedForecast: String?
 
     var undoDeadline: ContinuousClock.Instant? { undo?.deadline }
 
@@ -222,6 +223,7 @@ final class EvTripsModel: Identifiable {
         do {
             let response = try await api.fetchEvCalendarTrips(siteID: siteID)
             guard isCurrent() else { return false }
+            editedForecast = nil
             setTripsKeepingPending(response.trips)
             home = response.home
             phase = .ready
@@ -290,6 +292,7 @@ final class EvTripsModel: Identifiable {
         let key = trip.stableKey
         mutationError = nil
         undo = nil
+        editedForecast = nil
         isWriting = true
         applyLocally(key: key, mutation)
         pendingMutations[key] = mutation
@@ -331,7 +334,10 @@ final class EvTripsModel: Identifiable {
                 }
             }
         }
-        if let latestResult, isCurrent() { onChanged(latestResult) }
+        if let latestResult, isCurrent() {
+            editedForecast = latestResult.forecast?.generatedAt
+            onChanged(latestResult)
+        }
     }
 
     private static func mayHaveCommitted(_ error: any Error) -> Bool {

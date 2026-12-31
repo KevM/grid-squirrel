@@ -22,6 +22,7 @@ final class EvTimelineModel {
         let editor: EvTripsModel
         let expiry: Date
         let joined: [EvTripForecast]
+        var updatingTrips = false
         var unavailable: @MainActor () -> Void = {}
     }
 
@@ -44,6 +45,19 @@ final class EvTimelineModel {
         return ready
     }
 
+    /// Only the view can reuse the old structure while an edit is being priced.
+    /// Saved charges and new edits must still use a validated baseline.
+    func editingSnapshot(_ request: Request?, now: Date, checking: Bool) -> Ready? {
+        guard let request, var ready, ready.expiry > now, retainedEditor(for: request) != nil,
+              ready.request.zone == request.zone else { return nil }
+        let editor = ready.editor
+        let changed = editor.trips != ready.joined
+        let validatingEdit = checking && editor.editedForecast == request.forecast
+        guard editor.isWriting || changed || validatingEdit else { return nil }
+        ready.updatingTrips = true
+        return ready
+    }
+
     func retainedEditor(for request: Request) -> EvTripsModel? {
         guard let ready, ready.editor.isCurrent(), ready.request.account == request.account,
               ready.request.generation == request.generation, ready.request.site == request.site,
@@ -57,6 +71,14 @@ final class EvTimelineModel {
         token += 1
         ready = nil
         fallback = nil
+    }
+
+    private func prepareTrips(_ editor: EvTripsModel, request: Request, wire: EvTimeline) async -> Bool {
+        // Only reuse the trips that came with this exact mutation forecast.
+        if editor.editedForecast == request.forecast, wire.matches(request.plan, trips: editor.trips) {
+            return true
+        }
+        return await editor.reloadTrips()
     }
 
     func load(_ request: Request, api: any EvTimelineAPI, editor: EvTripsModel,
@@ -82,7 +104,8 @@ final class EvTimelineModel {
                   let days = wire.outlook else { return nil }
             await editor.waitUntilIdle()
             guard current() else { return nil }
-            guard await editor.reloadTrips(), current(), expiry > now() else { return nil }
+            guard await prepareTrips(editor, request: request, wire: wire) else { return nil }
+            guard current(), !editor.isWriting, expiry > now() else { return nil }
             guard wire.matches(request.plan, trips: editor.trips) else {
                 ready = nil
                 if !refreshed {

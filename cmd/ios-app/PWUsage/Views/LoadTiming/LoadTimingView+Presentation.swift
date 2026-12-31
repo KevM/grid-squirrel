@@ -43,7 +43,8 @@ extension LoadTimingView {
         let ready = timeline.current(request, now: now)
         let check = ChargePlanTask(active: isSelected, request: request, issued: ready?.wire.asOf)
         let checking = isSelected && ready != nil && checkedCharges != check
-        let answer = content?.answer.map { simulation.timelineAnswer($0, ready: ready) }
+        let editing = timeline.editingSnapshot(request, now: now, checking: checking)
+        let answer = content?.answer.map { simulation.timelineAnswer($0, ready: editing ?? ready) }
         var answers = pass?.answers
         if let pass, let answer { answers?[pass.job.id] = answer }
         let waiting = checking || timeline.isPending(request, now: now)
@@ -52,7 +53,7 @@ extension LoadTimingView {
             jobsUnavailable: SmartShiftJobsNotice.from(profileStore.loadState) == .unavailable,
             jobsLoading: profileStore.loadState == .loading, hasJob: selectedProfile != nil,
             pass: content.map { $0 == .loading ? .waiting : .answered } ?? .missing,
-            billUnavailable: coordinator.bill.isUnavailable, timelinePending: waiting)
+            billUnavailable: coordinator.bill.isUnavailable, timelinePending: waiting && editing == nil)
         // Keep the request alive across the loading → page transition.
         return ZStack {
             switch route {
@@ -61,7 +62,7 @@ extension LoadTimingView {
             case .loading:
                 SmartShiftPageLoading(showsBattery: selectedProfile?.kind == .car, isSelected: isSelected)
             case .noJobs: scrolling { noJobsCard }
-            case .page: if let pass, let answer { page(pass, answer: answer, ready: ready) }
+            case .page: if let pass, let answer { page(pass, answer: answer, ready: editing ?? ready) }
             case .noResponse: noResponsePage
             }
         }

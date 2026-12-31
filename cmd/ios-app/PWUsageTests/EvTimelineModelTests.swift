@@ -63,6 +63,38 @@ struct EvTimelineModelTests {
         #expect(scenario.display(ready) == ready.wire)
     }
 
+    @Test func joinShowsImmediatelyAndReusesOnlyMatchingMutationTrips() async throws {
+        let service = TripsAPIStub()
+        service.trips = [EvTripsModelTests.trip("first", id: 1, day: "2026-12-18", job: "car"),
+                         EvTripsModelTests.trip("second", id: 2, day: "2026-12-18", hour: 17, job: "car")]
+        let editor = EvTripsModel(api: service, siteID: "home", jobID: "car", isCurrent: { true }, onChanged: { _ in })
+        let wire = Stub(.demo(plan: plan, trips: service.trips, efficiency: 0.9, zone: .gmt, now: now))
+        _ = await model.load(request(), api: wire, editor: editor, now: { now }, refresh: {})
+        let original = try #require(model.current(request(), now: now))
+        editor.toggleCombined(editor.trips[1])
+        let editing = try #require(model.editingSnapshot(request(), now: now, checking: false))
+        let rows = editing.days.flatMap(\.events).map(ChargeRow.event)
+        #expect(TimelineGroup.rows(rows, trips: original.joined).count == 2)
+        #expect(TimelineGroup.rows(rows, trips: editing.editor.trips).count == 1)
+        #expect(editing.updatingTrips)
+        #expect(editing.editor.trips[1].chainedFromPrevious)
+        #expect(!original.joined[1].chainedFromPrevious)
+        #expect(model.editingSnapshot(request(2), now: now, checking: false) == nil)
+        #expect(model.editingSnapshot(request(), now: original.expiry, checking: false) == nil)
+        await editor.waitUntilIdle()
+        let next = EvTimelineModel.Request(site: "home", account: "me", generation: 1, location: 0,
+                                           forecast: EvPlanFixtures.forecast().generatedAt,
+                                           zone: TimeZone.gmt.identifier, plan: plan, trips: [])
+        #expect(model.editingSnapshot(next, now: now, checking: false) != nil)
+        let updated = Stub(.demo(plan: plan, trips: editor.trips, efficiency: 0.9, zone: .gmt, now: now))
+        _ = await model.load(next, api: updated, editor: editor, now: { now }, refresh: {})
+        #expect(service.fetchCount == 1)
+        #expect(model.current(next, now: now)?.joined == editor.trips)
+        #expect(model.editingSnapshot(next, now: now, checking: false) == nil)
+        _ = await model.load(request(), api: updated, editor: editor, now: { now }, refresh: {})
+        #expect(service.fetchCount == 2)
+    }
+
     @Test func loadingDoesNotFlashTheDailyChart() async {
         let service = api
         #expect(!model.isPending(nil, now: now))

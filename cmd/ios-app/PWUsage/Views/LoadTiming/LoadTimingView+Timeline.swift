@@ -56,6 +56,9 @@ extension LoadTimingView {
 extension EvSimulationModel {
     func timelineAnswer(_ answer: SmartShiftAnswer, ready: EvTimelineModel.Ready?) -> SmartShiftAnswer {
         guard let ready else { return answer }
+        if ready.updatingTrips {
+            return SmartShiftAnswer(headline: "Updating battery outlook…")
+        }
         let wire = display(ready)
         if let recovery {
             var original = answer

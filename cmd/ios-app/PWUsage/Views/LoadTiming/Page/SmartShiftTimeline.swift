@@ -26,18 +26,14 @@ struct SmartShiftTimeline: View {
         VStack(alignment: .leading, spacing: 12) {
             heading
             if let message = simulation.message { Text(message).font(.callout) }
-            if wire.needsChargingStop, !days.contains(where: \.needsStop) {
+            if !ready.updatingTrips, wire.needsChargingStop, !days.contains(where: \.needsStop) {
                 Label("A later drive needs a charging stop.", systemImage: "exclamationmark.triangle")
                     .font(.callout)
             }
             if let error = editor.mutationError {
                 Text(error).font(.callout).foregroundStyle(.secondary)
             }
-            if editor.isWriting {
-                ProgressView("Updating trips…")
-            } else {
-                track
-            }
+            track
             footer
         }
         .sheet(isPresented: $adjusting) {
@@ -86,6 +82,7 @@ struct SmartShiftTimeline: View {
         .padding(.bottom, 5) // Keep the last folded day’s marker inside the rounded track.
         .backgroundPreferenceValue(GaugeMarks.self) { marks in
             SmartShiftGauge(marks: marks, floor: wire.floorPct, selected: state.selected)
+                .opacity(ready.updatingTrips ? 0.25 : 1)
                 .frame(width: width).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -93,6 +90,9 @@ struct SmartShiftTimeline: View {
     private var heading: some View {
         HStack {
             Text("Battery outlook").font(.headline)
+            if ready.updatingTrips {
+                ProgressView().controlSize(.small).accessibilityLabel("Updating battery outlook")
+            }
             Spacer()
             Button { openWeek(nil) } label: {
                 Image(systemName: "map").frame(minWidth: 44, minHeight: 44)
@@ -108,7 +108,7 @@ struct SmartShiftTimeline: View {
     }
 
     @ViewBuilder private var footer: some View {
-        if let id = wire.reasonTripId, let trip = editor.trips.first(where: { $0.id == id }),
+        if !ready.updatingTrips, let id = wire.reasonTripId, let trip = editor.trips.first(where: { $0.id == id }),
            !wire.points.contains(where: { $0.tripId == id && keys.contains($0.key) }) {
             let date = EvCalendarDateFormatting.coveredThrough(trip.date, locale: .current) ?? trip.date
             Text("This charge also helps with \(trip.displayTitle) on \(date).")
@@ -136,16 +136,17 @@ struct SmartShiftTimeline: View {
                     Spacer()
                     Text(day.end.map { "Ends at \(Int($0.rounded()))%" } ?? "End unknown")
                         .font(.caption).foregroundStyle(.secondary)
+                        .hiddenWhileUpdating(ready.updatingTrips)
                     Image(systemName: folded ? "chevron.right" : "chevron.down").font(.caption)
                 }
                 .font(.subheadline.bold())
-                if folded {
+                if folded, !ready.updatingTrips {
                     Text(summary(day)).font(.caption).foregroundStyle(.secondary)
                     if let low = day.low, low <= wire.floorPct + 5 {
                         Text("Low of \(Int(low.rounded()))%").font(.caption.bold()).gaugeMark(day.id + "-low", low)
                     }
                 }
-                if day.needsStop {
+                if day.needsStop, !ready.updatingTrips {
                     Label("Plan a charging stop before you leave.", systemImage: "exclamationmark.triangle")
                         .font(.callout)
                 }
@@ -153,6 +154,11 @@ struct SmartShiftTimeline: View {
             .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        sectionRows(day, folded: folded)
+    }
+
+    @ViewBuilder
+    private func sectionRows(_ day: EvTimeline.OutlookDay, folded: Bool) -> some View {
         let rows = rows(day)
         if (folded && !simulation.dragging) || rows.isEmpty {
             Color.clear.frame(height: 1).gaugeMark(day.id, day.end)
@@ -164,6 +170,8 @@ struct SmartShiftTimeline: View {
                         outing([point] + group.rest)
                     } else {
                         event(point).id(point.key)
+                            .disabled(ready.updatingTrips)
+                            .hiddenWhileUpdating(ready.updatingTrips)
                     }
                 case .skipped(let point):
                     if let key = point.sessionKey {
@@ -182,6 +190,7 @@ struct SmartShiftTimeline: View {
         TimelineOutingCard(points: points, editor: editor, minimum: wire.floorPct, simulation: simulation,
                            selected: state.selected, stops: stops?.stops ?? [],
                            toggle: { state.select($0) }, openMap: { openWeek($0) })
+            .environment(\.updatingTripEstimates, ready.updatingTrips)
     }
 
     private func undo(_ key: String) {
@@ -190,12 +199,12 @@ struct SmartShiftTimeline: View {
     }
 
     private func fetch(_ key: String, undo: Bool = false) {
-        guard let previewAPI else { return }
+        guard !ready.updatingTrips, let previewAPI else { return }
         simulation.fetch(key, ready: ready, api: previewAPI, undo: undo, refresh: refresh)
     }
 
     private func handle(_ point: EvTimeline.Point, _ charge: EvPlannedChargeSession) -> ChargeHandle? {
-        guard let key = point.sessionKey, ready.wire.previewToken != nil, previewAPI != nil,
+        guard !ready.updatingTrips, let key = point.sessionKey, ready.wire.previewToken != nil, previewAPI != nil,
               (EvTimeline.instant(point.startAt) ?? .distantPast) > .now else { return nil }
         func prepare() {
             if simulation.focus != key || simulation.message != nil { fetch(key) }
@@ -215,7 +224,10 @@ struct SmartShiftTimeline: View {
     }
 
     private func rows(_ day: EvTimeline.OutlookDay) -> [ChargeRow] {
-        var rows = day.events.map(ChargeRow.event)
+        var rows = day.events.filter { point in
+            guard ready.updatingTrips, let id = point.tripId else { return true }
+            return editor.trips.contains { $0.id == id && !$0.excluded && $0.skipReason == nil }
+        }.map(ChargeRow.event)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
         for point in simulation.skippedPoints.values {
