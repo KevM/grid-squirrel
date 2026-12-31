@@ -58,6 +58,8 @@ final class EvTripsModel: Identifiable {
     }
 
     private(set) var focus: EvTripFocus = .all
+    /// Shared only for this car's open timeline and its full-screen map.
+    @ObservationIgnored let routes = EvTripRoutes()
 
     @ObservationIgnored private let api: (any EvCalendarAPI)?
     @ObservationIgnored private let siteID: String

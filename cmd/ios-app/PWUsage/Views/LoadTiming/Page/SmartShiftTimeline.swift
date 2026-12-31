@@ -27,8 +27,9 @@ struct SmartShiftTimeline: View {
     }
 
     var body: some View {
+        let sections = TimelineDaySection.visible(days, rows: rows)
         VStack(alignment: .leading, spacing: 12) {
-            heading
+            heading(expandable: Set(sections.filter { !$0.compact }.map(\.id)))
             if let message = simulation.message { Text(message).font(.callout) }
             if !ready.updatingTrips, wire.needsChargingStop, !days.contains(where: \.needsStop) {
                 Label("A later drive needs a charging stop.", systemImage: "exclamationmark.triangle")
@@ -37,7 +38,7 @@ struct SmartShiftTimeline: View {
             if let error = editor.mutationError {
                 Text(error).font(.callout).foregroundStyle(.secondary)
             }
-            track
+            track(sections)
             footer
         }
         .sheet(isPresented: $adjusting) {
@@ -73,18 +74,16 @@ struct SmartShiftTimeline: View {
         .onChange(of: keys) { _, values in state.reconcile(keys: values) }
     }
 
-    private var track: some View {
+    private func track(_ sections: [TimelineDaySection]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Now · \(Int(wire.currentPct.rounded()))%")
                 .font(.subheadline.bold())
                 .gaugeMark("now", wire.currentPct)
-            ForEach(days) { day in
-                section(day)
-            }
+            ForEach(sections) { section($0) }
         }
         .padding(.leading, gaugeWidth + 10)
         .padding(.bottom, 5) // Keep the last folded day’s marker inside the rounded track.
-        .timelineMap(trips: editor.trips, stops: stops?.stops ?? [])
+        .timelineMap(editor: editor, stops: stops?.stops ?? [])
         .backgroundPreferenceValue(GaugeMarks.self) { marks in
             SmartShiftGauge(marks: marks, floor: wire.floorPct, selected: state.selected)
                 .opacity(ready.updatingTrips ? 0.25 : 1)
@@ -92,7 +91,7 @@ struct SmartShiftTimeline: View {
         }
     }
 
-    private var heading: some View {
+    private func heading(expandable: Set<String>) -> some View {
         HStack {
             Text("Battery outlook").font(.headline)
             if ready.updatingTrips {
@@ -103,12 +102,14 @@ struct SmartShiftTimeline: View {
                 Image(systemName: "map").frame(minWidth: 44, minHeight: 44)
             }
             .accessibilityLabel("Show week map")
-            let collapse = state.folded.count != days.count
-            Button(collapse ? "Collapse all" : "Expand all") {
-                state.selected = nil
-                state.folded = collapse ? Set(days.map(\.id)) : []
+            if !expandable.isEmpty {
+                let collapse = !expandable.isSubset(of: state.folded)
+                Button(collapse ? "Collapse all" : "Expand all") {
+                    state.selected = nil
+                    state.folded = collapse ? expandable : []
+                }
+                .font(.subheadline).frame(minHeight: 44)
             }
-            .font(.subheadline).frame(minHeight: 44)
         }
     }
 
@@ -131,40 +132,24 @@ struct SmartShiftTimeline: View {
     }
 
     @ViewBuilder
-    private func section(_ day: EvTimeline.OutlookDay) -> some View {
+    private func section(_ section: TimelineDaySection) -> some View {
+        let day = section.day
         let folded = state.folded.contains(day.id)
-        Button { state.fold(day.id, keys: day.events.map(\.key)) } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(day.id == days.first?.id ? "Today" : day.date.formatted(
-                        Date.FormatStyle(timeZone: zone).weekday(.wide)))
-                    Spacer()
-                    Text(day.end.map { "Ends at \(Int($0.rounded()))%" } ?? "End unknown")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .hiddenWhileUpdating(ready.updatingTrips)
-                    Image(systemName: folded ? "chevron.right" : "chevron.down").font(.caption)
-                }
-                .font(.subheadline.bold())
-                if folded, !ready.updatingTrips {
-                    Text(summary(day)).font(.caption).foregroundStyle(.secondary)
-                    if let low = day.low, low <= wire.floorPct + 5 {
-                        Text("Low of \(Int(low.rounded()))%").font(.caption.bold()).gaugeMark(day.id + "-low", low)
-                    }
-                }
-                if day.needsStop, !ready.updatingTrips {
-                    Label("Plan a charging stop before you leave.", systemImage: "exclamationmark.triangle")
-                        .font(.callout)
-                }
+        let label = TimelineDayHeading(section: section, today: day.id == days.first?.id, folded: folded,
+                                       floor: wire.floorPct, updating: ready.updatingTrips)
+        if section.compact {
+            label.gaugeMark(day.id, day.end)
+        } else {
+            Button { state.fold(day.id, keys: day.events.map(\.key)) } label: {
+                label.frame(minHeight: 44).contentShape(Rectangle())
             }
-            .frame(minHeight: 44).contentShape(Rectangle())
+            .buttonStyle(.plain)
+            sectionRows(day, rows: section.rows, folded: folded)
         }
-        .buttonStyle(.plain)
-        sectionRows(day, folded: folded)
     }
 
     @ViewBuilder
-    private func sectionRows(_ day: EvTimeline.OutlookDay, folded: Bool) -> some View {
-        let rows = rows(day)
+    private func sectionRows(_ day: EvTimeline.OutlookDay, rows: [ChargeRow], folded: Bool) -> some View {
         if (folded && !simulation.dragging) || rows.isEmpty {
             Color.clear.frame(height: 1).gaugeMark(day.id, day.end)
         } else {
@@ -304,14 +289,6 @@ struct SmartShiftTimeline: View {
             Text(simulation.effect(skip, baseline: ready.wire))
             Button("Skip without rescheduling") { apply(skip) }.frame(minHeight: 44)
         }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func summary(_ day: EvTimeline.OutlookDay) -> String {
-        let count = day.events.count { $0.kind == .trip }
-        let charges = day.events.count { $0.kind == .charge }
-        let trips = count == 1 ? "1 trip" : "\(count) trips"
-        let home = charges == 1 ? "1 charge" : "\(charges) charges"
-        return trips + " · " + home
     }
 
     @ViewBuilder

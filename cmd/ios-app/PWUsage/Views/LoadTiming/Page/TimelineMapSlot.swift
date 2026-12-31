@@ -16,9 +16,9 @@ struct TimelineMapSlot: PreferenceKey {
 }
 
 extension View {
-    func timelineMap(trips: [EvTripForecast], stops: [EvTransientMapStop]) -> some View {
+    func timelineMap(editor: EvTripsModel, stops: [EvTransientMapStop]) -> some View {
         overlayPreferenceValue(TimelineMapSlot.self) { slot in
-            TimelineMapHost(slot: slot, trips: trips, stops: stops)
+            TimelineMapHost(slot: slot, trips: editor.trips, stops: stops, routes: editor.routes)
         }
     }
 }
@@ -27,6 +27,7 @@ private struct TimelineMapHost: View {
     let slot: TimelineMapSlot?
     let trips: [EvTripForecast]
     let stops: [EvTransientMapStop]
+    let routes: EvTripRoutes
     @State private var lastKey: String?
     @State private var lastFrame = CGRect.zero
 
@@ -38,7 +39,8 @@ private struct TimelineMapHost: View {
                 if let lastKey, let trip = trips.first(where: { $0.stableKey == (slot?.key ?? lastKey) }),
                    let stop = stops.first(where: { $0.id == trip.stableKey }) {
                     SmartShiftStopMap(chain: TimelineTripChain(trip: trip, ordered: trips), stops: stops,
-                                      stop: stop, active: slot != nil, selectStop: { slot?.select($0) },
+                                      stop: stop, active: slot != nil, routes: routes,
+                                      selectStop: { slot?.select($0) },
                                       openMap: { slot?.open() })
                 } else if slot != nil {
                     ProgressView().accessibilityLabel("Loading map")

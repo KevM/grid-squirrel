@@ -69,6 +69,26 @@ struct TimelineTripChainTests {
         #expect(far.count == 2)
     }
 
+    @Test func chainedRouteFitsDetoursAndNeverBridgesMissingStops() throws {
+        let trips = [trip(1), trip(2, linked: true), trip(3, linked: true)]
+        let chain = TimelineTripChain(trip: trips[1], ordered: trips)
+        let ends = [stop(1, latitude: 43.750), stop(3, latitude: 43.752)]
+        #expect(TimelineTripChain.legs(chain.pins(in: ends)).isEmpty)
+        let pins = chain.pins(in: ends + [stop(2, latitude: 43.751)])
+        let legs = TimelineTripChain.legs(pins)
+        #expect(legs == [EvRouteLeg(from: pins[0].location, to: pins[1].location),
+                         EvRouteLeg(from: pins[1].location, to: pins[2].location)])
+        let bend = CLLocationCoordinate2D(latitude: 43.76, longitude: -87.65)
+        let points = [CLLocationCoordinate2D(latitude: 43.750, longitude: -87.71), bend,
+                      CLLocationCoordinate2D(latitude: 43.751, longitude: -87.71)]
+        let line = MKPolyline(coordinates: points, count: points.count)
+        let fitted = try #require(SmartShiftStopMap.region(pins, lines: [line]))
+        #expect(abs(fitted.center.longitude - bend.longitude) < fitted.span.longitudeDelta / 2)
+        #expect(abs(fitted.center.latitude - bend.latitude) < fitted.span.latitudeDelta / 2)
+        let samePlace = chain.pins(in: ends + [stop(2, latitude: 43.750)])
+        #expect(TimelineTripChain.legs(samePlace).count == 1)
+    }
+
     @Test func nearbyStopsSpreadOutFromTheirAddresses() {
         let anchors = [CGPoint(x: 110, y: 100), CGPoint(x: 125, y: 90)]
         let size = CGSize(width: 260, height: 190)
@@ -97,3 +117,34 @@ struct TimelineTripChainTests {
         #expect(grouped.pins(in: [stops[1]]).first?.visits.first?.number == 2)
     }
 }
+
+#if DEBUG
+    @MainActor
+    struct TimelineDaySectionTests {
+        @Test func todayAndSharedDrivingRemainWithoutEmptyFutureDays() throws {
+            let plan = TimelineExample.covered.ready.request.plan
+            let now = TimelineExample.now.addingTimeInterval(6 * 3600)
+            let wire = EvTimeline.demo(plan: plan, trips: [], efficiency: 0.8, zone: .gmt, now: now,
+                                       sharedDrive: (now.addingTimeInterval(48 * 3600), 6))
+            let days = try #require(wire.outlook)
+            let visible = TimelineDaySection.visible(days) { $0.events.map(ChargeRow.event) }
+            #expect(days.count == 3)
+            #expect(visible.map(\.id) == [days[0].id, days[2].id])
+            #expect(visible.map(\.compact) == [true, true])
+            #expect(visible.last?.day.end == 62)
+        }
+
+        @Test func chargesAndUndoKeepOtherwiseEmptyDaysExpandable() throws {
+            let plan = TimelineExample.busy.ready.request.plan
+            let wire = EvTimeline.demo(plan: plan, trips: [], efficiency: 0.8, zone: .gmt,
+                                       now: TimelineExample.now.addingTimeInterval(6 * 3600))
+            let days = try #require(wire.outlook)
+            let charge = try #require(days.first?.events.first)
+            let visible = TimelineDaySection.visible(days) { day in
+                day.id == days.last?.id ? [.skipped(charge)] : day.events.map(ChargeRow.event)
+            }
+            #expect(visible.count == 3)
+            #expect(visible.allSatisfy { !$0.compact })
+        }
+    }
+#endif

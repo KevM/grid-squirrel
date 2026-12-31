@@ -30,13 +30,45 @@
                                            stops: stops, toggle: { _ in }, openMap: { _ in })
                     }
                 }
-                .timelineMap(trips: ready.editor.trips, stops: stops)
+                .timelineMap(editor: ready.editor, stops: stops)
             }
         }
 
         private func map(in view: UIView) -> MKMapView? {
             if let map = view as? MKMapView { return map }
             return view.subviews.lazy.compactMap { map(in: $0) }.first
+        }
+
+        @Test func expandedChainFitsTheLoadedRoadAndReusesIt() async throws {
+            let trips = TimelineExample.trips
+            let chain = TimelineTripChain(trip: trips[1], ordered: trips)
+            let stops = Cards(selection: Selection()).stops
+            let stop = try #require(stops.first { $0.id == trips[1].stableKey })
+            let legs = TimelineTripChain.legs(chain.pins(in: stops))
+            let leg = try #require(legs.first)
+            var requests: [EvRouteLeg] = []
+            let routes = EvTripRoutes { drive in
+                requests.append(drive)
+                let path = [CLLocationCoordinate2D(latitude: drive.fromLatitude, longitude: drive.fromLongitude),
+                            CLLocationCoordinate2D(latitude: 43.015, longitude: -86.90),
+                            CLLocationCoordinate2D(latitude: drive.toLatitude, longitude: drive.toLongitude)]
+                return MKPolyline(coordinates: path, count: path.count)
+            }
+            let view = SmartShiftStopMap(chain: chain, stops: stops, stop: stop, active: true, routes: routes,
+                                         selectStop: { _ in }, openMap: {})
+                .frame(width: 280, height: 190)
+            let host = UIHostingController(rootView: view)
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = host
+            window.isHidden = false
+            defer { window.isHidden = true; window.rootViewController = nil }
+            window.layoutIfNeeded()
+            try await eventually { routes.lines[leg] != nil }
+            let map = try #require(map(in: host.view))
+            try await eventually { abs(map.centerCoordinate.longitude + 86.95) < 0.002 }
+            await routes.load(legs)
+            #expect(requests == [leg])
         }
 
         @Test(arguments: [false, true])

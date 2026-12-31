@@ -24,7 +24,7 @@ struct SmartShiftWeekMap: View {
     @State private var day: String?
     @State private var selected: String?
     @State private var map = SmartShiftTripMapState()
-    @State private var routes = EvTripRoutes()
+    private var routes: EvTripRoutes { route.ready.editor.routes }
     @State private var heading = 0.0
     @State private var loading = false
     @State private var refits = 0
@@ -233,10 +233,8 @@ struct SmartShiftWeekMap: View {
         var places = data.stops.filter { selected == nil || itinerary.focusedKeys.contains($0.id) }
             .map { EvLatLng(latitude: $0.latitude, longitude: $0.longitude) }
         for drive in itinerary.drives where drive.highlighted {
-            guard let leg = drive.leg, let bounds = routes.lines[leg]?.boundingMapRect else { continue }
-            for corner in [MKMapPoint(x: bounds.minX, y: bounds.minY), MKMapPoint(x: bounds.maxX, y: bounds.maxY)] {
-                places.append(EvLatLng(latitude: corner.coordinate.latitude, longitude: corner.coordinate.longitude))
-            }
+            guard let leg = drive.leg, let line = routes.lines[leg] else { continue }
+            places += line.routeCorners
         }
         let region = places.isEmpty ? nil : EvMapFit.region(home: data.home, stops: places)
         return Fit(key: key, region: region, wide: wide, size: size)

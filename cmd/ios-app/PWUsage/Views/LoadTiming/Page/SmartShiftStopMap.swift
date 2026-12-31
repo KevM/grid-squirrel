@@ -31,6 +31,20 @@ struct TimelineTripChain {
         WeekPin.groups(keys: trips.map(\.stableKey), stops: stops, samePlace: { $0 == $1 })
     }
 
+    /// Consecutive visit numbers only. Missing locations must never turn 1 → 2 → 3 into 1 → 3.
+    static func legs(_ pins: [WeekPin]) -> [EvRouteLeg] {
+        var places: [Int: EvLatLng] = [:]
+        for pin in pins {
+            for visit in pin.visits { places[visit.number] = pin.location }
+        }
+        var seen = Set<EvRouteLeg>()
+        return places.keys.sorted().compactMap { number in
+            guard let from = places[number], let to = places[number + 1], from != to else { return nil }
+            let leg = EvRouteLeg(from: from, to: to)
+            return seen.insert(leg).inserted ? leg : nil
+        }
+    }
+
     func distance(returnsHome: Bool) -> String? {
         guard let miles = trips[index].distanceMiles else { return nil }
         let amount = "\(miles.formatted(.number.precision(.fractionLength(0 ... 1)))) mi"
@@ -46,6 +60,7 @@ struct SmartShiftStopMap: View {
     let stops: [EvTransientMapStop]
     let stop: EvTransientMapStop
     let active: Bool
+    let routes: EvTripRoutes
     let selectStop: (EvTripForecast) -> Void
     let openMap: () -> Void
 
@@ -59,7 +74,10 @@ struct SmartShiftStopMap: View {
 
     var body: some View {
         let pins = chain.pins(in: stops)
-        preview(pins)
+        let legs = TimelineTripChain.legs(pins)
+        let requests = active ? legs : []
+        preview(pins, legs: legs)
+            .task(id: requests) { await routes.load(requests) }
             .overlay(alignment: .topTrailing) {
                 Button(action: openMap) {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -87,30 +105,35 @@ struct SmartShiftStopMap: View {
     }
 
     /// Frame destinations only. Including home can hide the difference between two nearby stops.
-    static func region(_ pins: [WeekPin]) -> MKCoordinateRegion? {
-        guard let fit = EvMapFit.region(home: nil, stops: pins.map(\.location)) else { return nil }
+    static func region(_ pins: [WeekPin], lines: [MKPolyline] = []) -> MKCoordinateRegion? {
+        let places = pins.map(\.location) + lines.flatMap(\.routeCorners)
+        guard let fit = EvMapFit.region(home: nil, stops: places) else { return nil }
         let center = CLLocation(latitude: fit.center.latitude, longitude: fit.center.longitude)
-        let radius = pins.map { pin in
-            center.distance(from: CLLocation(latitude: pin.location.latitude, longitude: pin.location.longitude))
+        let radius = places.map { place in
+            center.distance(from: CLLocation(latitude: place.latitude, longitude: place.longitude))
         }.max() ?? 0
         let width = max(1600, radius * 3.5)
         return MKCoordinateRegion(center: center.coordinate, latitudinalMeters: width, longitudinalMeters: width)
     }
 
-    private func preview(_ pins: [WeekPin]) -> some View {
-        let region = Self.region(pins)
+    private func preview(_ pins: [WeekPin], legs: [EvRouteLeg]) -> some View {
+        let lines = routes.lines
+        let region = Self.region(pins, lines: legs.compactMap { lines[$0] })
         let position = region.map { MapCameraPosition.region($0) } ?? .automatic
         return Map(position: .constant(position), interactionModes: [], selection: $feature) {
             if !chain.linked, let pin = pins.first {
                 Annotation("", coordinate: coordinate(pin)) { marker(pin) }
                     .annotationTitles(.hidden)
             }
-            ForEach(chain.trips.indices.dropFirst(), id: \.self) { index in
-                if let from = pins.first(where: { $0.visits.contains { $0.number == index } }),
-                   let to = pins.first(where: { $0.visits.contains { $0.number == index + 1 } }),
-                   from.id != to.id {
-                    MapPolyline(coordinates: [coordinate(from), coordinate(to)])
-                        .stroke(Color.emphasis, style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [1, 6]))
+            ForEach(legs, id: \.self) { leg in
+                if let line = lines[leg] {
+                    MapPolyline(line).stroke(Color.blue.opacity(0.85), lineWidth: 4)
+                } else {
+                    MapPolyline(coordinates: [
+                        SmartShiftTripPins.coordinate(leg.fromLatitude, leg.fromLongitude),
+                        SmartShiftTripPins.coordinate(leg.toLatitude, leg.toLongitude)
+                    ])
+                    .stroke(Color.emphasis, style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [1, 6]))
                 }
             }
         }
