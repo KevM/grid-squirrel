@@ -180,21 +180,6 @@ struct TimelineOutingCard: View {
     private func destination(_ trip: EvTripForecast, point: EvTimeline.Point) -> some View {
         let chain = TimelineTripChain(trip: trip, ordered: editor.trips)
         return VStack(alignment: .leading, spacing: 6) {
-            if chain.linked {
-                Button { toggle(point.key) } label: {
-                    HStack(spacing: 8) {
-                        Text("\(chain.index + 1)")
-                            .font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                            .frame(width: 24, height: 24).background(Color.blue, in: Circle())
-                        Text(trip.displayTitle).font(.subheadline.bold()).lineLimit(1)
-                        Spacer()
-                        Image(systemName: "chevron.up").font(.caption)
-                    }
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Hide details for \(trip.displayTitle), \(chain.position)")
-            }
             if stops.contains(where: { $0.id == trip.stableKey }),
                let distance = chain.distance(returnsHome: point.endpoint == .home) {
                 Text(distance).font(.caption)
