@@ -6,6 +6,8 @@ struct SmartShiftTimeline: View {
     let stops: EvMapStops?
     let reveal: (String) -> Void
     let openTrips: (String?) -> Void
+    var openWeek: (String?) -> Void = { _ in }
+    var returning: Binding<String?> = .constant(nil)
     @State private var state = SmartShiftTimelineState()
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -41,6 +43,16 @@ struct SmartShiftTimeline: View {
             if let old, let new, let first = keys.firstIndex(of: old), let next = keys.firstIndex(of: new),
                first < next { reveal(new) }
         }
+        .task(id: returning.wrappedValue) {
+            guard let key = returning.wrappedValue else { return }
+            defer { returning.wrappedValue = nil }
+            guard let trip = editor.trips.first(where: { $0.stableKey == key }),
+                  let day = ready.days.first(where: { $0.events.contains { $0.tripId == trip.id } }),
+                  let point = day.events.first(where: { $0.tripId == trip.id }) else { return }
+            state.restore(day: day.id, key: point.key)
+            await Task.yield()
+            reveal(point.key)
+        }
         .onChange(of: keys) { _, values in state.reconcile(keys: values) }
     }
 
@@ -64,6 +76,10 @@ struct SmartShiftTimeline: View {
         HStack {
             Text("Battery outlook").font(.headline)
             Spacer()
+            Button { openWeek(nil) } label: {
+                Image(systemName: "map").frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("Show week map")
             let collapse = state.folded.count != ready.days.count
             Button(collapse ? "Collapse all" : "Expand all") {
                 state.selected = nil
@@ -143,7 +159,7 @@ struct SmartShiftTimeline: View {
             if let trip = editor.trips.first(where: { $0.id == point.tripId }) {
                 SmartShiftTripCard(trip: trip, editor: editor, point: point, level: level,
                                    expanded: expanded, stop: stops?.stops.first { $0.id == trip.stableKey },
-                                   toggle: toggle, openMap: { openTrips(trip.stableKey) })
+                                   toggle: toggle, openMap: { openWeek(trip.stableKey) })
             }
         case .charge:
             if let charge = wire.sessions.first(where: { $0.key == point.sessionKey })?.charge {

@@ -63,4 +63,16 @@ struct SmartShiftTripPinsTests {
         #expect(none.pins == [gym, store])
         #expect(none.dots.isEmpty)
     }
+
+    @Test func weekPinsKeepVisitNumbersAndCycleAcrossDays() throws {
+        let repeatVisit = Self.stop("later", 37.10001, day: "2026-12-13")
+        let pins = WeekPin.groups(keys: [gym.id, "unlocated", store.id, repeatVisit.id],
+                                  stops: [repeatVisit, store, gym, school])
+        #expect(pins.count == 2)
+        let pin = try #require(pins.first)
+        #expect(pin.visits.map(\.number) == [1, 4])
+        #expect(pin.next(after: nil) == gym.id)
+        #expect(pin.next(after: gym.id) == repeatVisit.id)
+        #expect(pin.next(after: repeatVisit.id) == gym.id)
+    }
 }

@@ -139,4 +139,13 @@ struct SmartShiftTripFramingTests {
         #expect(!SmartShiftTripFraming.sharePlace(
             EvLatLng(latitude: 0, longitude: 10), EvLatLng(latitude: 0, longitude: 10.0008)))
     }
+
+    @Test func weekSelectionOutlivesTheNextThreeButNotItsFilter() {
+        var selection = SmartShiftTripSelection(tripKey: "later")
+        selection.reconcile(with: shown + ["later"])
+        #expect(selection.tripKey == "later")
+        #expect(SmartShiftTripFraming.region(selection: selection, shown: ["later"], stops: [], home: nil) == nil)
+        selection.reconcile(with: shown)
+        #expect(selection.tripKey == nil)
+    }
 }

@@ -25,6 +25,9 @@ struct LoadTimingView: View {
     @State var carSheet: SmartShiftCarSheetTarget?
     @State var isSolarForecastSheetPresented = false
     @State var isCalendarSettingsPresented = false
+    @State var weekMap: WeekMapRoute?
+    @State var weekReturn: String?
+    @State var weekDestination: (ready: EvTimelineModel.Ready, key: String)?
     @State var timeline = EvTimelineModel()
     /// The full-screen trips map while it is open, opened by "See all trips" or a tap on the page's map. It is
     /// made when opened, so it holds the car, home and sign-in it was opened for.
@@ -154,7 +157,11 @@ struct LoadTimingView: View {
         // These are here and not on the page, which gives way to the loading page and takes its handlers with it:
         // another job has other trips, so its pick and map position start over, and a trip that is gone can't
         // stay picked.
-        .onChange(of: Self.shownJobID(store: profileStore)) { tripMap.reset() }
+        .onChange(of: Self.shownJobID(store: profileStore)) {
+            tripMap.reset()
+            weekReturn = nil
+            weekMap = nil
+        }
         .onChange(of: coordinator.evTrips.map(\.stableKey)) { _, keys in tripMap.selection.reconcile(with: keys) }
         .onChange(of: profileStore.lastLevelEdit) { _, edit in
             guard let edit else { return }
@@ -293,7 +300,7 @@ struct LoadTimingView: View {
     /// waits (the store keeps its message) and appears when the last sheet closes.
     var isPresentingSheet: Bool {
         isProfileSheetPresented || carSheet != nil || isSolarForecastSheetPresented
-            || isCalendarSettingsPresented || allTrips != nil || editingJobDraft != nil
+            || isCalendarSettingsPresented || allTrips != nil || weekMap != nil || editingJobDraft != nil
             || detailsSnapshot != nil
     }
 

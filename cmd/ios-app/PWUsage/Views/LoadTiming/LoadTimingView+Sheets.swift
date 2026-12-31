@@ -15,6 +15,9 @@ extension LoadTimingView {
                 SolarForecastSettingsSheet(coordinator: coordinator, site: site)
             }
             .sheet(isPresented: $isCalendarSettingsPresented) { calendarSettingsSheet }
+            .fullScreenCover(item: $weekMap, onDismiss: finishWeekMap) { route in
+                weekScreen(route)
+            }
             .fullScreenCover(item: $allTrips) { allTripsScreen($0) }
             // The full-screen trips go with the sign-in or home they opened for.
             .onChange(of: coordinator.selectedSiteID) { allTrips = nil }

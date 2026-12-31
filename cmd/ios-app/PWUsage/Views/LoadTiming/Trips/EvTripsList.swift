@@ -60,6 +60,14 @@ struct EvTripsList: View {
     }
 
     private var list: some View {
+        ScrollViewReader { proxy in
+            rows.onAppear {
+                if let key = model.focusedRowKey { proxy.scrollTo(key, anchor: .center) }
+            }
+        }
+    }
+
+    private var rows: some View {
         List {
             if let title = model.undoTitle {
                 Button("Undo change to " + title) { model.undoChange() }

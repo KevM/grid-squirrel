@@ -30,10 +30,9 @@ extension LoadTimingView {
             if let ready {
                 SmartShiftTimeline(ready: ready, stops: coordinator.evMapStops, reveal: {
                     reader.scrollTo($0, anchor: .top)
-                }, openTrips: { key in
-                    openAllTrips(editor: ready.editor)
-                    if let key { allTrips?.model.tapTrip(key) }
-                })
+                }, openTrips: { _ in openAllTrips(editor: ready.editor) }, openWeek: { key in
+                    weekMap = WeekMapRoute(ready: ready, initialKey: key)
+                }, returning: $weekReturn)
                 carPrompt(pass.job)
                 SolarLocationInvitationCard(coordinator: coordinator)
             } else {

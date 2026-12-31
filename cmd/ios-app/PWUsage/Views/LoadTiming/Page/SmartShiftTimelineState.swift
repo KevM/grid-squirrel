@@ -4,6 +4,11 @@ struct SmartShiftTimelineState {
     var selected: String?
     var folded: Set<String> = []
 
+    mutating func restore(day: String, key: String) {
+        folded.remove(day)
+        selected = key
+    }
+
     mutating func select(_ key: String) { selected = selected == key ? nil : key }
 
     mutating func fold(_ day: String, keys: [String]) {

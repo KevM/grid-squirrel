@@ -163,4 +163,15 @@ struct SmartShiftTripMapStateTests {
         #expect(state.nextFit(region: picked, layout: .overlaid(inset: 220), cameraMovedByUser: true) != nil)
         #expect(state.nextFit(region: picked, layout: .wide, cameraMovedByUser: true) != nil)
     }
+
+    @Test func newStopsDoNotUndoManualPanUntilRefit() {
+        var state = SmartShiftTripMapState()
+        state.selection.tripKey = "week"
+        _ = state.nextFit(region: overview, layout: .wide, cameraMovedByUser: false)
+        #expect(state.nextFit(region: picked, layout: .wide, cameraMovedByUser: true,
+                              keepsDraggedCamera: true, preservePanOnRefresh: true) == nil)
+        state.selection.tripKey = "refit"
+        #expect(state.nextFit(region: picked, layout: .wide, cameraMovedByUser: true,
+                              keepsDraggedCamera: true, preservePanOnRefresh: true) != nil)
+    }
 }
