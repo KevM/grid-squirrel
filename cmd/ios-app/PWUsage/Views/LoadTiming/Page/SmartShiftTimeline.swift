@@ -34,6 +34,9 @@ struct SmartShiftTimeline: View {
         let sections = TimelineDaySection.visible(days, rows: rows)
         VStack(alignment: .leading, spacing: 12) {
             heading(expandable: Set(sections.filter { !$0.compact }.map(\.id)))
+            if simulation.dragging, let explanation = simulation.moveExplanation {
+                Text(explanation).font(.callout)
+            }
             if let message = simulation.message { Text(message).font(.callout) }
             if wire.needsChargingStop, !days.contains(where: \.needsStop) {
                 Label("A later drive needs a charging stop.", systemImage: "exclamationmark.triangle")
@@ -56,7 +59,7 @@ struct SmartShiftTimeline: View {
         .onChange(of: state.selected) { old, new in
             if new != nil || !simulation.undoing { simulation.cancel() }
             if let point = wire.points.first(where: { $0.key == new }), let key = point.sessionKey,
-               ready.wire.previewToken != nil, (EvTimeline.instant(point.startAt) ?? .distantPast) > .now {
+               ready.wire.previewToken != nil, canAdjust(point) {
                 fetch(key)
             }
             if let old, let new {
@@ -74,7 +77,7 @@ struct SmartShiftTimeline: View {
             await Task.yield()
             reveal(point.key)
         }
-        .onChange(of: editor.isWriting) { _, writing in if writing { simulation.reset() } }
+        .onChange(of: editor.isWriting) { _, writing in if writing { simulation.tripWriteBegan() } }
         .onChange(of: simulation.chosen == nil) { _, restored in
             if restored { state.selected = nil }
         }
@@ -213,9 +216,15 @@ struct SmartShiftTimeline: View {
         simulation.fetch(key, ready: ready, api: previewAPI, undo: undo, refresh: refresh)
     }
 
+    private func canAdjust(_ point: EvTimeline.Point) -> Bool {
+        guard let start = EvTimeline.instant(point.startAt), let issued = EvTimeline.instant(wire.asOf),
+              let end = point.endAt.flatMap(EvTimeline.instant), end > .now else { return false }
+        return start > .now || start.timeIntervalSince1970 == floor(issued.timeIntervalSince1970)
+    }
+
     private func handle(_ point: EvTimeline.Point, _ charge: EvPlannedChargeSession) -> ChargeHandle? {
         guard let key = point.sessionKey, ready.wire.previewToken != nil, previewAPI != nil,
-              (EvTimeline.instant(point.startAt) ?? .distantPast) > .now else { return nil }
+              canAdjust(point) else { return nil }
         func prepare() {
             if simulation.focus != key || simulation.message != nil { fetch(key) }
         }
@@ -246,7 +255,9 @@ struct SmartShiftTimeline: View {
             guard let time = option.charge?.startAt, let start = EvTimeline.instant(time) else { continue }
             if calendar.isDate(day.date, inSameDayAs: start) { rows.append(.move(option)) }
         }
-        return rows.sorted { $0.start < $1.start }
+        // A daily allowance may settle during an overnight charge. Draw its
+        // intermediate level before the final charge level, on the same day.
+        return rows.sorted { $0.settledAt < $1.settledAt }
     }
 
     @ViewBuilder
@@ -262,8 +273,11 @@ struct SmartShiftTimeline: View {
                 if simulation.state.edits.contains(where: { $0.sessionKey == key }) {
                     Button("Undo move") { undo(key) }.frame(minHeight: 44)
                 }
-                if simulation.options.isEmpty, simulation.message == nil {
-                    Text("No other charging times are available.")
+                if !simulation.dragging, let reason = simulation.moveExplanation {
+                    Text(reason).foregroundStyle(.secondary)
+                }
+                if let reason = simulation.options.first(where: { $0.edit.kind == "skip" })?.unavailableReason {
+                    Text(reason).foregroundStyle(.secondary)
                 }
                 if simulation.message != nil {
                     Button("Retry") { fetch(key) }.frame(minHeight: 44)
@@ -284,7 +298,7 @@ struct SmartShiftTimeline: View {
                     .id(key)
             }
         } else if let skip {
-            Text("No later window fits this charge.").foregroundStyle(.secondary)
+            if !simulation.moves.isEmpty { Text("No later window fits this charge.").foregroundStyle(.secondary) }
             skipEffect(skip)
         }
     }

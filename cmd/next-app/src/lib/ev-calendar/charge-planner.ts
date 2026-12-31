@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Conflict, gaps, optionsFor, type Scenario } from './timeline-alternatives';
 import { CROSSOVER_MI_PER_KWH } from './efficiency-units';
 import { Temporal } from '@js-temporal/polyfill';
@@ -68,6 +69,7 @@ export type VehicleChargePlanStatus =
     | 'exceeds_capacity';
 
 export interface VehicleChargePlanDTO {
+    availabilityRevision?: string;
     vehicleJobId: string;
     vehicleName: string;
     capacityKwh: number;
@@ -339,10 +341,12 @@ function buildDailyDemands(params: {
         // return times internally, but the viewer can see only shared departures.
         const trace = params.trace;
         if (trace) {
-            dayTrips.forEach((trip, index) => {
+            const visible = dayTrips.filter(t => params.visibleSubscriptionIds?.has(t.subscriptionId));
+            let nextVisible = 0;
+            dayTrips.forEach(trip => {
                 const owned = params.visibleSubscriptionIds?.has(trip.subscriptionId);
                 const departure = Date.parse(trip.departAt ?? '');
-                const startsChain = dayTrips[index + 1]?.chainedFromPrevious;
+                const startsChain = owned && visible[++nextVisible]?.chainedFromPrevious;
                 const sharedAt = departure > nowMs && Date.parse(trip.endAt) > nowMs && trip.distanceMiles !== null
                     ? departure : nowMs;
                 trace.consumption.push({
@@ -366,7 +370,7 @@ function buildDailyDemands(params: {
         const baselineWallKwh = baselineBatteryKwh / params.chargingEfficiency;
         if (baselineBatteryKwh > 0) {
             params.trace?.consumption.push({
-                start: dayEndSec * 1000, end: dayEndSec * 1000, endpoint: 'unknown', batteryKwh: baselineBatteryKwh,
+                start: dayEndSec * 1000 - 1, end: dayEndSec * 1000 - 1, endpoint: 'unknown', batteryKwh: baselineBatteryKwh,
             });
         }
 
@@ -897,6 +901,14 @@ export function planVehicleCharges(params: {
         }))
         .filter(interval => Number.isFinite(interval.startSec) && Number.isFinite(interval.endSec) && interval.endSec > interval.startSec)
         .sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
+    // Bind local reminders to availability without sending other members' appointments.
+    // Use schedule inputs, never the moving "now" boundary of an active absence.
+    basePlan.availabilityRevision = createHash('sha256').update(JSON.stringify([
+        rawAway, params.unavailableUntil ?? null, settings.chargingLevel, driving.chargingEfficiency,
+        driving.efficiencyMiPerKwh, driving.dailyBaselineMiles, params.timing?.pricingPeriods,
+        params.timing?.tariffTimeline?.map(t => [t.periodKey, t.buyRate, t.sellRate]),
+        process.env.EV_TIMELINE_ENABLED === '1',
+    ])).digest('hex');
     const awayIntervals: AwayInterval[] = [];
     if (params.unavailableUntil && params.unavailableUntil > params.now) {
         awayIntervals.push({ startSec: nowSec, endSec: Math.ceil(params.unavailableUntil.getTime() / 1000) });

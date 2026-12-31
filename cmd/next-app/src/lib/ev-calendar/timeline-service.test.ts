@@ -62,6 +62,36 @@ describe('timeline baseline', () => {
         expect(shared?.points[0]).toMatchObject({ startAt: input.now.toISOString(), afterPct: 62 });
     });
 
+    it('reports a projection invariant failure separately from missing inputs', async () => {
+        const projection = await import('./timeline-projection');
+        const stub = vi.spyOn(projection, 'projectTimeline').mockReturnValueOnce(null);
+        try {
+            expect(() => project(inputs())).toThrow('Invalid timeline projection');
+        } finally {
+            stub.mockRestore();
+        }
+    });
+
+    it('keeps other members out of the viewer’s chain', () => {
+        const input = inputs();
+        const first = input.trips[0];
+        const hidden = { ...first, id: 13, distanceMiles: 3, estimatedWallKwh: 1, subscriptionId: 'private', chainedFromPrevious: true,
+            departAt: '2026-12-08T12:30Z', startAt: '2026-12-08T13:00Z',
+            endAt: '2026-12-08T13:30Z', returnAt: '2026-12-08T14:00Z' };
+        input.trips = [first, hidden];
+        expect(project(input)?.points[0].endpoint).toBe('home');
+        input.trips = [first, { ...hidden, chainedFromPrevious: false },
+            { ...hidden, id: 14, subscriptionId: 'mine', departAt: '2026-12-08T12:45Z' }];
+        expect(project(input)?.points[0].endpoint).toBe('stop');
+    });
+
+    it('places the daily allowance on its local day', () => {
+        const input = inputs();
+        input.car.carSettings!.dailyBaselineMiles = 1;
+        const other = project(input)?.points.find(p => p.kind === 'other');
+        expect(other?.startAt).toMatch(/^2026-12-08T23:59:59/);
+    });
+
     it('distinguishes intermediate stops from the home return and ignores excluded trips', () => {
         const input = inputs();
         const trip = input.trips[0];
@@ -165,6 +195,17 @@ it('replays a constrained household without mutating the recommendation', async 
     expect(result.options[0].timeline?.firstShortfallAt).toBeTruthy();
     expect(result.options.some((o) => o.partial)).toBe(true);
     const move = result.options.find((o) => o.partial)!;
+    const immediate = { ...input, trips: input.trips.slice(1), estimatedSoc: { ...input.estimatedSoc, socPct: 35 } };
+    const cheap = input.timing.tariffTimeline![0];
+    immediate.timing = { ...input.timing, tariffTimeline: [
+        { ...cheap, end: start + 6 * 3600 },
+        { ...cheap, start: start + 6 * 3600, buyRate: 0.55, periodKey: 'high', name: 'Peak' },
+    ] };
+    const current = project(immediate)!;
+    expect(current.sessions[0].charge.startAt).toBe(immediate.now.toISOString());
+    const active = preview({ ...household, inputs: [immediate] }, 'home', 'me',
+        { ...request, revision: current.revision }, +immediate.now + 500);
+    expect(active.options[0].timeline?.sessions).toHaveLength(0);
     const replay = preview(household, 'home', 'me', { ...request, edits: [move.edit] }, +input.now);
     expect(replay.timeline).toEqual(move.timeline);
     expect(project(input)).toEqual(baseline);
@@ -231,6 +272,7 @@ it('offers priced windows across rates without treating chained stops as home', 
     const baseline = buildTimeline(household, 'home', 'me', 'car')!;
     const request = { vehicleJobId: 'car', revision: baseline.revision, sessionKey: 'charge-0', token: '', edits: [] };
     const result = preview(household, 'home', 'me', request, +input.now);
+    expect(result.blockedReason).toBe('home_window_required');
     const windows = result.options.flatMap((o) => o.timeline?.sessions.map((s) => s.charge) ?? []);
     expect(windows.some((c) => c.periodName === 'Peak')).toBe(true);
     expect(windows.some((c) => c.periodName === 'Night')).toBe(true);

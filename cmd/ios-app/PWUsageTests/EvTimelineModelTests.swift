@@ -265,5 +265,12 @@ struct EvTimelineModelTests {
         }
         #expect(count == 1)
         #expect(model.current(request(status: "planned"), now: now) == nil)
+        let stale = request(status: "planned")
+        model.retry(stale)
+        _ = await model.load(stale, api: api, editor: editor(), now: { now }, refresh: { count += 1 })
+        #expect(count == 2)
+        model.reset()
+        _ = await model.load(stale, api: api, editor: editor(), now: { now }, refresh: { count += 1 })
+        #expect(count == 3)
     }
 }

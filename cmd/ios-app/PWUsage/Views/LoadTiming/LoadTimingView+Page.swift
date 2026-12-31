@@ -177,10 +177,15 @@ extension LoadTimingView {
 
     var tripsTimeZone: String { coordinator.evCalendarForecast?.timeZone ?? timeZone }
 
+    static func offersRetry(hasCalendars: Bool?, needsEfficiency: Bool, requested: Bool) -> Bool {
+        hasCalendars != false && (requested || hasCalendars == nil || !needsEfficiency)
+    }
+
     @ViewBuilder
     func missingOutlook(for job: LoadProfile, request: EvTimelineModel.Request? = nil) -> some View {
         let forecast = coordinator.evCalendarForecast
-        if forecast?.hasCalendars != false && (forecast == nil || job.efficiencyPromptDraft == nil) {
+        if Self.offersRetry(hasCalendars: forecast?.hasCalendars, needsEfficiency: job.efficiencyPromptDraft != nil,
+                            requested: request != nil) {
             LoadTimingCard {
                 Text("Battery outlook unavailable").font(.headline)
                 Button("Retry") {

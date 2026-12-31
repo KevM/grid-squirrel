@@ -32,7 +32,7 @@ struct EvTimelineTests {
         #expect(timeline.firstShortfallAt == nil)
     }
 
-    @Test("Malformed or incompatible timelines leave the old daily view available",
+    @Test("Malformed or incompatible timelines are rejected",
           arguments: [("\"version\": 1", "\"version\": 2"), ("\"points\"", "\"missing\""), ("\"trip\"", "\"future\"")])
     func incompatible(original: String, replacement: String) throws {
         let data = try fixture()

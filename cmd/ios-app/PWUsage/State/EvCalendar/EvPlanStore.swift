@@ -102,7 +102,8 @@ struct EvPlanStore {
         let saved = try choices(for: scope)
         var result: [String: [EvPlannedChargeSession]] = [:]
         for plan in forecast.vehicles {
-            if let choice = saved[plan.id], choice.applies(to: plan, timeZone: forecast.timeZone, now: now) {
+            if let choice = saved[plan.id], choice.availabilityRevision == plan.availabilityRevision,
+               choice.applies(to: plan, timeZone: forecast.timeZone, now: now) {
                 result[plan.id] = choice.sessions
             }
         }

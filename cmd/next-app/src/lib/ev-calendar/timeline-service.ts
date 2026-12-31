@@ -34,7 +34,10 @@ export function buildTimeline(household: Household, siteId: string, memberId: st
     const plan = planHousehold(inputs.map((input, i) => i === index ? { ...input, trace, scenario } : input))[index];
     if (plan.status === 'missing_tariff' || plan.status === 'missing_efficiency') return null;
     const projection = projectTimeline(plan, trace, now, timeZone);
-    if (!projection) return null;
+    if (!projection) {
+        if (scenario) throw new Conflict(scenario.edits[0]?.sessionKey ?? '');
+        throw new Error('Invalid timeline projection');
+    }
     capture?.(trace);
 
     const midnight = Temporal.Instant.fromEpochMilliseconds(+now).toZonedDateTimeISO(timeZone)
@@ -102,7 +105,12 @@ export function preview(household: Household, site: string, member: string, requ
             .epochMilliseconds / 1000;
     const sessions = original.sessions.map((s) => ({ ...s, gain: trace?.gains.get(s.charge) ?? 0 }));
     const available = sessions
-        .filter((s) => Date.parse(s.charge.startAt) > actual && Date.parse(s.charge.startAt) < cutoff * 1000)
+        .filter(({ charge }) => {
+            const start = Date.parse(charge.startAt);
+            // A recommendation starting now is not evidence that the car is plugged in.
+            return start < cutoff * 1000 && Date.parse(charge.endAt) > actual &&
+                (start > actual || start === Math.floor(now / 1000) * 1000);
+        })
         .slice(0, 12);
     for (const key of [sessionKey, ...edits.map((e) => e.sessionKey)]) {
         if (!available.some((s) => s.key === key)) throw new Conflict(key);
@@ -113,7 +121,8 @@ export function preview(household: Household, site: string, member: string, requ
         const value = buildTimeline(household, site, member, job, { ...scenario, edits: changes });
         if (
             !value ||
-            value.sessions.some((s) => Date.parse(s.charge.startAt) < actual && Date.parse(s.charge.startAt) >= now)
+            value.sessions.some((s) => Date.parse(s.charge.startAt) < actual &&
+                !sessions.some(original => s.key === original.key && s.charge.startAt === original.charge.startAt))
         )
             throw new Conflict(sessionKey);
         if (value.points.some((point) => point.afterPct === null && point.kind !== 'charge')) {
@@ -145,7 +154,9 @@ export function preview(household: Household, site: string, member: string, requ
             return { edit, reason: 'unavailable' };
         }
     });
-    return { timeline, options };
+    const deadline = Math.min(cutoff, Date.parse(sessions[index].charge.deadlineAt) / 1000);
+    const blocked = trace.blocked?.some(gap => gap.endSec > now / 1000 && gap.startSec < deadline);
+    return { timeline, options, blockedReason: blocked ? 'home_window_required' : undefined };
 }
 
 export async function getTimeline(siteId: string, memberId: string, jobId: string, request?: PreviewRequest) {

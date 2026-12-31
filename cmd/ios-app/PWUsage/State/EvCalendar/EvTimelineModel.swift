@@ -68,10 +68,12 @@ final class EvTimelineModel {
     func isLoaded(_ request: Request) -> Bool { ready?.request == request }
 
     func retry(_ request: Request) {
+        refreshed = false
         if unavailableRequest == request { unavailableRequest = nil }
     }
 
     func reset() {
+        refreshed = false
         token += 1
         ready = nil
         unavailableRequest = nil
@@ -79,7 +81,8 @@ final class EvTimelineModel {
 
     private func prepareTrips(_ editor: EvTripsModel, request: Request, wire: EvTimeline) async -> Bool {
         // Only reuse the trips that came with this exact mutation forecast.
-        if editor.editedForecast == request.forecast, wire.matches(request.plan, trips: editor.trips) {
+        if editor.editedForecast == request.forecast,
+           wire.matches(request.plan, trips: editor.trips, forecastAt: request.forecast) {
             return true
         }
         return await editor.reloadTrips()
@@ -117,7 +120,7 @@ final class EvTimelineModel {
             guard current() else { return nil }
             guard await prepareTrips(editor, request: request, wire: wire) else { return nil }
             guard current(), !editor.isWriting, expiry > now() else { return nil }
-            guard wire.matches(request.plan, trips: editor.trips) else {
+            guard wire.matches(request.plan, trips: editor.trips, forecastAt: request.forecast) else {
                 ready = nil
                 if !refreshed {
                     refreshed = true

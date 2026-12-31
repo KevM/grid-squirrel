@@ -1,4 +1,4 @@
-/// Member-scoped, transient projection. Reject newer contracts so the daily plan stays usable.
+/// Member-scoped, transient projection. Reject unsupported versions and keep Retry available.
 public struct EvTimeline: Decodable, Equatable, Sendable {
     public enum Version: Int, Decodable, Sendable {
         case first = 1

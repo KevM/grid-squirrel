@@ -20,6 +20,7 @@ public struct EvSavedChargePlan: Codable, Equatable, Sendable {
         }
     }
 
+    public let availabilityRevision: String?
     public let choices: [Choice]
     public let sessions: [EvPlannedChargeSession]
     private let job: String
@@ -43,6 +44,7 @@ public struct EvSavedChargePlan: Codable, Equatable, Sendable {
             result.append(Choice(deadline: deadline, start: moved?.startAt))
         }
         guard result.count == edits.count else { return nil }
+        availabilityRevision = plan.availabilityRevision
         choices = result
         sessions = adjusted.sessions.map(\.charge)
         job = plan.id
@@ -59,6 +61,10 @@ public struct EvSavedChargePlan: Codable, Equatable, Sendable {
               savedZone == TimeZone(identifier: timeZone), plan.estimatedSoc.recordedAt == anchor,
               capacity == plan.capacityKwh, target == plan.targetStateOfCharge, floor == plan.comfortFloorPct,
               !choices.isEmpty, deadlines == plan.sessions.map(\.deadlineAt) else { return false }
-        return choices.allSatisfy { (EvTimeline.instant($0.deadline) ?? .distantPast) > now }
+        return choices.allSatisfy { choice in
+            guard (EvTimeline.instant(choice.deadline) ?? .distantPast) > now else { return false }
+            guard let start = choice.start else { return true }
+            return (EvTimeline.instant(start) ?? .distantPast) > now
+        }
     }
 }

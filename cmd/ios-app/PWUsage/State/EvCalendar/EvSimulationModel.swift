@@ -30,6 +30,19 @@ final class EvSimulationModel {
         return wire
     }
 
+    private var requiresHomeWindow = false
+
+    var moveExplanation: String? {
+        if let blocked = options.first(where: { $0.edit.kind == "move" && $0.unavailableReason != nil }) {
+            return blocked.unavailableReason
+        }
+        if requiresHomeWindow {
+            return "Charging needs time at home with a known rate. Trips and gaps in pricing limit the available times."
+        }
+        guard !loading, focus != nil, message == nil, moves.isEmpty else { return nil }
+        return "No other home charging window fits before departure."
+    }
+
     var moves: [EvChargeOption] {
         var starts = Set<String>()
         return options.filter { option in
@@ -47,6 +60,13 @@ final class EvSimulationModel {
             return "After the next affected trip · \(Int(before.rounded()))% → \(level) if skipped"
         }
         return skip.timeline?.firstShortfallAt == nil ? "No change to visible trips." : "Skipping risks a low battery."
+    }
+
+    // Cancel transient interactions. A rejected write may leave the same baseline
+    // installed, so only a new baseline should replace the committed choice.
+    func tripWriteBegan() {
+        cancel()
+        message = nil
     }
 
     func reset() {
@@ -87,6 +107,7 @@ final class EvSimulationModel {
         generation += 1
         task?.cancel()
         task = nil
+        requiresHomeWindow = false
         options = []
         candidate = nil
         focus = nil
@@ -147,18 +168,25 @@ final class EvSimulationModel {
                     cancel()
                     return
                 }
-                let start = response.timeline.sessions.first { $0.key == key }?.charge.startAt
-                options = response.options.filter { option in
-                    guard let wire = option.timeline, self.valid(wire, for: ready.wire),
-                          option.edit.sessionKey == key else { return false }
-                    return option.edit.kind == "skip" || option.charge?.startAt != start
-                }
+                requiresHomeWindow = response.blockedReason == "home_window_required"
+                options = alternatives(response, key: key, baseline: ready.wire)
             } catch {
                 guard let self, generation == request, !Task.isCancelled, ready.editor.isCurrent() else { return }
                 await handle(error, ready: ready, refresh: refresh)
             }
         }
         return task
+    }
+
+    private func alternatives(_ response: EvChargePreview, key: String,
+                              baseline: EvTimeline) -> [EvChargeOption] {
+        let start = response.timeline.sessions.first { $0.key == key }?.charge.startAt
+        return response.options.filter { option in
+            guard option.edit.sessionKey == key else { return false }
+            guard let wire = option.timeline else { return option.unavailableReason != nil }
+            guard valid(wire, for: baseline) else { return false }
+            return option.edit.kind == "skip" || option.charge?.startAt != start
+        }
     }
 
     private func handle(_ error: Error, ready: EvTimelineModel.Ready, refresh: @MainActor () async -> Void) async {
@@ -262,7 +290,7 @@ final class EvSimulationModel {
         guard let updated = EvSavedChargePlan(plan: ready.request.plan, baseline: ready.wire,
                                               adjusted: result, edits: proposed.edits),
             updated.choices == plan.choices else { throw SaveError.unavailable }
-        if updated.sessions != plan.sessions { try write?(ready, updated) }
+        if updated != plan { try write?(ready, updated) }
         state = proposed
         skippedPoints = skipped
         chosen = result

@@ -2165,10 +2165,28 @@ describe('planVehicleCharges — urgent charge split sizing', () => {
         expect(plan.charge2!.toSocPct).toBe(80);
     });
 
+    it('invalidates moved reminders for a new absence even when the deadline stays fixed', () => {
+        const now = new Date('2026-12-11T15:20:00Z');
+        const departure = makeChicagoTrip(1, '2026-12-12', 16, 30, 11);
+        const appointment = makeChicagoTrip(2, '2026-12-11', 15, 0, 0, 120);
+        const forecast = (trips: TripForecast[], clock = now) => planVehicleCharges({
+            car: makeCar({ capacityKwh: 77, initialStateOfCharge: 38, targetStateOfCharge: 80, comfortFloorPct: 30 }),
+            estimatedSoc: { socPct: 38, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+            trips, timing: makeChicagoTouTiming(now.toISOString()), context: null, intervals: null,
+            now: clock, billingCycleEndSec: +now / 1000 + 30 * 86_400, timeZone: CHICAGO_TZ,
+        });
+        const before = forecast([departure]);
+        expect(before.charge1).toBeTruthy();
+        expect(forecast([departure], new Date(+now + 2000)).availabilityRevision).toBe(before.availabilityRevision);
+        const after = forecast([appointment, departure]);
+        expect(after.charge1?.deadlineAt).toBe(before.charge1?.deadlineAt);
+        expect(after.availabilityRevision).not.toBe(before.availabilityRevision);
+    });
+
     it('compares the same energy across solar forecasts and available peak credits', () => {
         const now = new Date('2026-12-11T15:20:00Z'); // 9:20 AM Chicago
         const start = now.getTime() / 1000;
-        function charge(bankKwh: number, powerKw: number) {
+        function charge(bankKwh: number, powerKw: number, clock = now) {
             const plan = planVehicleCharges({
                 car: makeCar({ capacityKwh: 77, initialStateOfCharge: 38, targetStateOfCharge: 80,
                     comfortFloorPct: 30, chargingLevel: 'level2', chargingEfficiency: 0.9 }),
@@ -2182,13 +2200,18 @@ describe('planVehicleCharges — urgent charge split sizing', () => {
                     })),
                 },
                 intervals: [{ periodStart: start, periodEnd: start + 6 * 3600, powerKw }],
-                now, billingCycleEndSec: start + 30 * 86_400, timeZone: CHICAGO_TZ,
+                now: clock, billingCycleEndSec: start + 30 * 86_400, timeZone: CHICAGO_TZ,
             });
             expect(plan.charge2).toBeNull();
             expect(plan.charge1).toMatchObject({ wallKwh: 35.9, toSocPct: 80 });
             return plan.charge1;
         }
 
+        const later = new Date(+now + 2000);
+        const first = charge(50, 0)!;
+        expect(charge(50, 0, later)).toEqual({
+            ...first, startAt: later.toISOString(), endAt: new Date(Date.parse(first.endAt) + 2000).toISOString(),
+        });
         for (const daytime of [charge(50, 0), charge(50, 8), charge(0, 8)]) {
             expect(daytime).toMatchObject({ startAt: now.toISOString(), estimatedCost: 1.39, usesExportCushion: true });
         }

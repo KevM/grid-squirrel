@@ -141,6 +141,8 @@
             #expect(hero() == baseline)
             model.use(move, ready: ready)
             let moved = hero()
+            model.tripWriteBegan()
+            #expect(hero() == moved)
             #expect(moved.barHeadline == "Charge moved")
             #expect(moved.headline == baseline.headline)
             #expect(moved.detail?.hasPrefix("Today · ") == true)

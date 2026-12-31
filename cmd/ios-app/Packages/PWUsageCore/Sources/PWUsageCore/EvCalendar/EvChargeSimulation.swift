@@ -31,6 +31,27 @@ public struct EvChargeOption: Decodable, Sendable, Identifiable {
     public let edit: EvChargeEdit
     public let timeline: EvTimeline?
     public let partial: Bool?
+    public let reason: String?
+
+    public var unavailableReason: String? {
+        guard timeline == nil, reason == "unavailable" else { return nil }
+        return edit.kind == "skip" ? "Skipping conflicts with another planned charge." :
+            "Some home windows can’t fit this charge alongside the other planned drives and charges."
+    }
+
+    public var warning: String? {
+        Self.warning(partial: partial == true,
+                     shortfall: timeline?.needsChargingStop == true || timeline?.firstShortfallAt != nil)
+    }
+
+    public static func warning(partial: Bool, shortfall: Bool) -> String? {
+        if shortfall {
+            return partial ? "Partial charge · A later drive may need a charging stop." :
+                "A later drive may need a charging stop."
+        }
+        return partial ? "Partial charge" : nil
+    }
+
     public var id: String { edit.gapKey ?? "skip" }
     public var charge: EvPlannedChargeSession? {
         timeline?.sessions.first { $0.key == edit.sessionKey }?.charge
@@ -40,8 +61,9 @@ public struct EvChargeOption: Decodable, Sendable, Identifiable {
 public struct EvChargePreview: Decodable, Sendable {
     public let timeline: EvTimeline
     public let options: [EvChargeOption]
+    public let blockedReason: String?
 
-    private enum CodingKeys: CodingKey { case timeline, options }
+    private enum CodingKeys: CodingKey { case timeline, options, blockedReason }
 
     private struct OptionalOption: Decodable {
         let value: EvChargeOption?
@@ -52,14 +74,18 @@ public struct EvChargePreview: Decodable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        blockedReason = try values.decodeIfPresent(String.self, forKey: .blockedReason)
         timeline = try values.decode(EvTimeline.self, forKey: .timeline)
         options = try values.decode([OptionalOption].self, forKey: .options).compactMap(\.value)
     }
 
     #if DEBUG
-        public init(sample: EvTimeline, alternatives: [(EvChargeEdit, EvTimeline)]) {
+        public init(sample: EvTimeline, alternatives: [(EvChargeEdit, EvTimeline)], blocked: [EvChargeOption] = []) {
+            blockedReason = nil
             timeline = sample
-            options = alternatives.map { EvChargeOption(edit: $0.0, timeline: $0.1, partial: false) }
+            options = alternatives.map {
+                EvChargeOption(edit: $0.0, timeline: $0.1, partial: false, reason: nil)
+            } + blocked
         }
     #endif
 }

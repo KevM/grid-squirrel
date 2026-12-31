@@ -14,6 +14,10 @@ Suspending a home membership pauses that member’s feeds and excludes their tri
 planning, return times and energy deductions. With the [Home readers](../../../README.md#unmapped-home-reads) enabled, the feed owner also needs current Home access. The subscription remains in place. Ended trips
 still expire on schedule. Restoring access makes unexpired trips available again.
 
+The planner includes an opaque `availabilityRevision` on vehicle plans with charging windows.
+It changes with the car’s absences, charging level or efficiency. A reminder can therefore
+fall back to the forecast when a moved time needs rechecking, without sharing event details.
+
 ## Pipeline
 
 `calendar-sync-service.ts` syncs the connecting member’s calendars together (`syncSiteCalendars`), with
@@ -201,8 +205,9 @@ A skip supplies kind and session key. A move also supplies a server-issued gap k
 The response includes the current scenario and alternatives. Refresh on 409.
 The signed token pins the calculation time for at most five minutes.
 The response is private and uncached. Disabled or unknown vehicles return 404.
-Unreconciled driving, unavailable inputs or a projection that fails the energy
-check return 503. Keep using the daily forecast in either case.
+Unreconciled driving or unavailable inputs return 503. Baseline projection invariant
+failures return 500 and log `projection_failed`. Keep the timeline shell and offer Retry.
+Preview can report `home_window_required` without disclosing any private absence times.
 
 - `timeline-inputs.ts` loads saved inputs without seeding jobs, pruning trips,
   syncing calendars or requesting solar updates. Both forecast paths plan all

@@ -50,6 +50,8 @@
             #expect(try store.choices(for: scope).isEmpty)
             model.use(move, ready: ready)
             let saved = try #require(try store.choices(for: scope)["car"])
+            let movedStart = try #require(saved.choices.first?.start.flatMap(EvTimeline.instant))
+            #expect(!saved.applies(to: ready.request.plan, timeZone: "GMT", now: movedStart))
             let encoded = try #require(String(data: try JSONEncoder().encode(saved), encoding: .utf8))
             for field in ["gapKey", "sessionKey", "previewToken", "tripId", "latitude", "original-gap"] {
                 #expect(!encoded.contains(field))
@@ -152,6 +154,17 @@
             await model.fetch("charge-0", ready: ready, api: Preview(), refresh: {})?.value
             model.use(try #require(model.moves.first), ready: ready)
             try await sync()
+            // A rejected trip write restores the same editor without a new forecast.
+            model.tripWriteBegan()
+            #expect(model.display(ready) != ready.wire)
+            #expect(model.state.edits.count == 1)
+            var payload = try #require(JSONSerialization.jsonObject(
+                with: JSONEncoder().encode(ready.request.plan)) as? [String: Any])
+            payload["availabilityRevision"] = "new-absence"
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            let changed = try JSONDecoder().decode(EvVehicleChargePlan.self, from: data)
+            let refreshed = EvPlanFixtures.forecast(siteID: scope.siteID, vehicles: [changed])
+            #expect(try store.reminderSessions(for: scope, forecast: refreshed, now: date).isEmpty)
             #expect(center.addedRequests.count == 2)
             #expect(center.addedRequests.last?.content.body != original.content.body)
             await model.fetch("charge-0", ready: ready, api: Preview(), refresh: {})?.value

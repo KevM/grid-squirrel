@@ -88,12 +88,19 @@ extension EvTimeline {
         return charge.startAt == point.startAt && charge.endAt == point.endAt
     }
 
-    public func matches(_ plan: EvVehicleChargePlan, trips: [EvTripForecast]) -> Bool {
+    public func matches(_ plan: EvVehicleChargePlan, trips: [EvTripForecast], forecastAt: String? = nil) -> Bool {
+        let projected = sessions.map(\.charge)
+        let planned = plan.sessions
         guard vehicleJobId == plan.vehicleJobId, abs(currentPct - plan.estimatedSoc.socPct) < 0.01,
               floorPct == plan.comfortFloorPct,
               anchorAt == nil || anchorAt == plan.estimatedSoc.recordedAt,
               status == plan.status || (plan.status == "exceeds_capacity" && needsChargingStop),
-              sessions.map(\.charge) == plan.sessions else { return false }
+              projected.count == planned.count else { return false }
+        if projected != planned {
+            guard let forecastAt, let first = projected.first, let original = planned.first,
+                  projected.dropFirst() == planned.dropFirst(),
+                  first.matchesImmediate(original, forecastAt: forecastAt, asOf: asOf) else { return false }
+        }
         let visible = trips.filter { $0.vehicleJobId == vehicleJobId && !$0.excluded && $0.skipReason == nil }
         let ids = points.compactMap(\.tripId)
         guard Set(ids).count == ids.count, let now = Self.instant(asOf),

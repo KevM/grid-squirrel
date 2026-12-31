@@ -14,6 +14,11 @@ enum ChargeRow: Identifiable {
         }
     }
 
+    var settledAt: String {
+        if case .event(let point) = self, point.kind == .charge { return point.endAt ?? start }
+        return start
+    }
+
     var start: String {
         switch self {
         case .event(let point), .skipped(let point): point.startAt
@@ -76,8 +81,8 @@ struct SmartShiftChargeMove: View {
                     Text(charge.interval(zone: zone)).bold()
                     let cost = charge.estimatedCost.formatted(.currency(code: currency))
                     let energy = charge.wallKwh.formatted(.number.precision(.fractionLength(1)))
-                    let label = option.partial == true ? "Partial charge" : "Move here"
-                    Text("\(label) · \(energy) kWh · \(cost)")
+                    Text("Move here · \(energy) kWh · \(cost)")
+                    if let warning = option.warning { Text(warning) }
                 }
                 .font(.caption).padding(8)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -199,9 +204,8 @@ struct ChargeTimePicker: View {
                     ProgressView("Checking home charging times…")
                 } else if let message = simulation.message {
                     Text(message)
-                } else if simulation.moves.isEmpty {
-                    Text("No other charging times are available.")
                 } else {
+                    if let reason = simulation.moveExplanation { Text(reason).foregroundStyle(.secondary) }
                     ForEach(simulation.moves) { option in
                         if let charge = option.charge, let start = EvTimeline.instant(charge.startAt) {
                             Button { apply(option) } label: {
@@ -212,7 +216,7 @@ struct ChargeTimePicker: View {
                                     let cost = charge.estimatedCost.formatted(.currency(code: currency))
                                     let target = Int(charge.toSocPct.rounded())
                                     Text("To \(target)% · \(cost)").foregroundStyle(.secondary)
-                                    if option.partial == true { Text("Partial charge").font(.caption) }
+                                    if let warning = option.warning { Text(warning).font(.caption) }
                                 }
                             }
                         }
