@@ -17,10 +17,9 @@ struct WeekTripCards: View {
         VStack(spacing: 0) {
             if let error = ready.editor.mutationError {
                 Text(error).font(.caption).foregroundStyle(.red).padding(.horizontal)
-            } else if ready.editor.undoTitle != nil {
-                Button("Undo trip change") { ready.editor.undoChange() }.font(.callout)
             }
             pages
+                .overlay(alignment: .bottom) { TripUndoBanner(model: ready.editor) }
             controls
         }
         .alert("Ignore this place?", isPresented: Binding(

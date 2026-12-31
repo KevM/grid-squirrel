@@ -30,10 +30,6 @@ struct SmartShiftTimeline: View {
                 Label("A later drive needs a charging stop.", systemImage: "exclamationmark.triangle")
                     .font(.callout)
             }
-            if let title = editor.undoTitle {
-                Button("Undo change to " + title) { editor.undoChange() }
-                    .font(.callout).frame(minHeight: 44)
-            }
             if let error = editor.mutationError {
                 Text(error).font(.callout).foregroundStyle(.secondary)
             }

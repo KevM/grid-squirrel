@@ -29,6 +29,7 @@ struct EvTripsList: View {
 
     var body: some View {
         content
+            .overlay(alignment: .bottom) { TripUndoBanner(model: model) }
             .alert("Ignore this place?", isPresented: isAsking, presenting: ignoring) { trip in
                 Button("Ignore Place", role: .destructive) { model.ignorePlace(trip) }
                 Button("Cancel", role: .cancel) {}
@@ -61,7 +62,7 @@ struct EvTripsList: View {
                 }
                 .frame(minHeight: 44)
             }
-        case .ready where days.isEmpty && browsing != nil && model.mutationError == nil && model.undoTitle == nil:
+        case .ready where days.isEmpty && browsing != nil && model.mutationError == nil:
             ContentUnavailableView("No upcoming trips", systemImage: "car")
         case .ready where browsing == nil && model.days.isEmpty:
             ContentUnavailableView(
@@ -82,9 +83,6 @@ struct EvTripsList: View {
 
     private var rows: some View {
         List {
-            if let title = model.undoTitle {
-                Button("Undo change to " + title) { model.undoChange() }
-            }
             if let error = model.mutationError {
                 Text(error).font(.footnote).foregroundStyle(.red)
             }

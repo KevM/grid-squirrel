@@ -18,12 +18,6 @@ struct EvTripDay: Identifiable {
     var id: String { date }
 }
 
-private enum PendingTripMutation {
-    case setExcluded(Bool)
-    case setCombined(Bool)
-    case ignorePlace(label: String)
-}
-
 /// One car’s editor queue, shared by the timeline and All Trips. Map stops stay on the page.
 @MainActor @Observable
 final class EvTripsModel: Identifiable {
@@ -40,22 +34,30 @@ final class EvTripsModel: Identifiable {
     private(set) var home: EvLatLng?
     /// Why the last change failed, until the next one.
     private(set) var mutationError: String?
-    private var undo: (key: String, action: PendingTripMutation)?
+    private var undo: TripUndo?
     private var undoing = false
     private(set) var isWriting = false
 
-    var undoTitle: String? {
-        guard let undo, !isWriting, isCurrent(),
+    var undoDeadline: ContinuousClock.Instant? { undo?.deadline }
+
+    func expireUndo(at now: ContinuousClock.Instant) {
+        if let undo, now >= undo.deadline { self.undo = nil }
+    }
+
+    var undoMessage: String? {
+        guard let undo, undo.deadline > .now, !isWriting, isCurrent(),
               let trip = trips.first(where: { $0.stableKey == undo.key && $0.skipReason == nil }) else { return nil }
         switch undo.action {
-        case .setExcluded(let target) where trip.excluded != target: return trip.displayTitle
-        case .setCombined(let target) where trip.chainedFromPrevious != target: return trip.displayTitle
+        case .setExcluded(let target) where trip.excluded != target:
+            return target ? "Trip included" : "Trip excluded"
+        case .setCombined(let target) where trip.chainedFromPrevious != target:
+            return target ? "Trips separated" : "Trips combined"
         default: return nil
         }
     }
 
     func undoChange() {
-        guard let undo, undoTitle != nil, let trip = trips.first(where: { $0.stableKey == undo.key }) else { return }
+        guard let undo, undoMessage != nil, let trip = trips.first(where: { $0.stableKey == undo.key }) else { return }
         undoing = true
         enqueue(trip, undo.action)
     }
@@ -318,7 +320,7 @@ final class EvTripsModel: Identifiable {
                 }
                 setTripsKeepingPending(result.trips)
                 latestResult = result
-                rememberChange(key, mutation)
+                undo = undoing ? nil : TripUndo(key: key, reversing: mutation)
             } catch {
                 undo = nil
                 guard await recoverEditor(from: error) else { return }
@@ -330,15 +332,6 @@ final class EvTripsModel: Identifiable {
             }
         }
         if let latestResult, isCurrent() { onChanged(latestResult) }
-    }
-
-    private func rememberChange(_ key: String, _ mutation: PendingTripMutation) {
-        guard !undoing else { return }
-        switch mutation {
-        case .setExcluded(let value): undo = (key, .setExcluded(!value))
-        case .setCombined(let value): undo = (key, .setCombined(!value))
-        case .ignorePlace: undo = nil
-        }
     }
 
     private static func mayHaveCommitted(_ error: any Error) -> Bool {
