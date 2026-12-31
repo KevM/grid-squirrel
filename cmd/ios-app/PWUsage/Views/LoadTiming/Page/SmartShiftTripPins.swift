@@ -80,7 +80,7 @@ enum SmartShiftTripPins {
         }
         if let stop = layers.picked {
             Annotation(stop.title, coordinate: coordinate(stop.latitude, stop.longitude), anchor: .bottom) {
-                PickedPin(color: colors[stop.id] ?? Color.emphasis)
+                SelectedTripPin(calendarColor: colors[stop.id])
             }
             .annotationTitles(.visible)
         }
@@ -92,16 +92,19 @@ enum SmartShiftTripPins {
 }
 
 /// The picked trip's pin: the calendar color with a white ring, a little larger than the others.
-private struct PickedPin: View {
-    let color: Color
+struct SelectedTripPin: View {
+    let calendarColor: Color?
+
+    var fill: Color { calendarColor ?? .emphasis }
+    var glyph: Color { calendarColor == nil ? .onEmphasis : .black }
 
     var body: some View {
         Image(systemName: "car.fill")
             // A fixed size: the circle doesn't grow with text, so the glyph mustn't either.
             .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(Color.onEmphasis)
+            .foregroundStyle(glyph)
             .frame(width: 36, height: 36)
-            .background(color, in: Circle())
+            .background(fill, in: Circle())
             .overlay(Circle().stroke(.white, lineWidth: 2))
             .shadow(radius: 2)
     }

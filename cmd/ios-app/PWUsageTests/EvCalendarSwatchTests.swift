@@ -30,4 +30,26 @@ struct EvCalendarSwatchTests {
         }
         #expect(Set(centers).count == colors.count)
     }
+
+    @Test func tripWithoutCalendarKeepsEmphasisPair() {
+        let pin = SelectedTripPin(calendarColor: nil)
+        #expect(pin.fill == .emphasis)
+        #expect(pin.glyph == .onEmphasis)
+    }
+
+    @Test(arguments: EvCalendarColor.allCases, [ColorScheme.light, .dark])
+    func selectedPinContrast(color: EvCalendarColor, scheme: ColorScheme) {
+        let pin = SelectedTripPin(calendarColor: color.tint)
+        var environment = EnvironmentValues()
+        environment.colorScheme = scheme
+        // Compare the solid colors directly. The glyph shadow can darken nearby pixels in a screenshot.
+        func luminance(_ color: Color) -> Float {
+            let value = color.resolve(in: environment)
+            return 0.2126 * value.linearRed + 0.7152 * value.linearGreen + 0.0722 * value.linearBlue
+        }
+        let glyph = luminance(pin.glyph)
+        let fill = luminance(pin.fill)
+        let ratio = (max(glyph, fill) + 0.05) / (min(glyph, fill) + 0.05)
+        #expect(ratio >= 3)
+    }
 }
