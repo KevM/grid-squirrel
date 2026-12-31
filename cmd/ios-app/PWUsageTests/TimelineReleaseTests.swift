@@ -1,0 +1,148 @@
+#if DEBUG
+    import Foundation
+    @testable import PWUsage
+    import PWUsageCore
+    import SwiftUI
+    import Testing
+
+    @MainActor
+    struct TimelineReleaseTests {
+        @Test func outlook() throws {
+            let busy = TimelineExample.busy.ready
+            #expect(busy.days.map(\.end) == [80, 80, 57])
+            let rows = busy.days.flatMap(\.events)
+            #expect(rows.compactMap(\.tripId).count == 13)
+            #expect(rows.filter { $0.endpoint == .stop }.count == 3)
+            #expect(rows.filter { $0.kind == .charge }.map(\.beforePct) == [48, 42])
+            #expect(busy.wire.points.last?.afterPct == 22)
+            #expect(TimelineExample.covered.ready.wire.sessions.isEmpty)
+            let shared = TimelineExample.shared.ready
+            #expect(shared.days.first?.end == 42)
+            let other = try #require(shared.wire.points.first { $0.kind == .other })
+            #expect(other.tripId == nil && other.sessionKey == nil)
+            let far = TimelineExample.requiresStop.ready
+            #expect(far.days.first?.needsStop == true)
+            #expect(far.wire.points.first?.afterPct == nil)
+            let now = TimelineExample.now.addingTimeInterval(6 * 3600)
+            #expect(TimelineExample.stale.ready.expiry < now)
+            #expect(busy.expiry > now)
+        }
+
+        private final class Preview: EvPreviewAPI {
+            var disabled = false
+
+            func preview(site _: String, baseline: EvTimeline, focus: String,
+                         edits _: [EvChargeEdit]) async throws -> EvChargePreview {
+                if disabled { throw PWUsageAPIError.requestRejected(statusCode: 404, message: nil) }
+                return EvChargePreview(sample: baseline, alternatives: [
+                    (EvChargeEdit(sessionKey: focus), TimelineExample.skipped.ready.wire),
+                    (EvChargeEdit(sessionKey: focus, gapKey: "early"), TimelineExample.moved.ready.wire)
+                ])
+            }
+        }
+
+        @Test func simulation() async throws {
+            let sample = TimelineExample.busy.ready
+            var retired = false
+            let ready = EvTimelineModel.Ready(request: sample.request, wire: sample.wire, days: sample.days,
+                                              editor: sample.editor, expiry: .distantFuture, joined: sample.joined,
+                                              unavailable: { retired = true })
+            let model = EvSimulationModel()
+            let api = Preview()
+            let key = "charge-0"
+            await model.fetch(key, ready: ready, api: api, refresh: {})?.value
+            model.use(try #require(model.options.first), ready: ready)
+            let skipped = model.display(ready)
+            #expect(skipped.outlook?[1].low == 10)
+            #expect(skipped.sessions.map(\.key) == ["charge-1"])
+            await model.fetch(key, ready: ready, api: api, undo: true, refresh: {})?.value
+            #expect(model.display(ready) == ready.wire)
+            await model.fetch(key, ready: ready, api: api, refresh: {})?.value
+            let move = try #require(model.moves.first)
+            model.use(move, ready: ready)
+            #expect(model.display(ready).sessions.first?.charge.startAt == TimelineExample.time(0, 16))
+            model.reset()
+            #expect(model.display(ready) == ready.wire)
+            await model.fetch(key, ready: ready, api: api, refresh: {})?.value
+            model.use(move, ready: ready)
+            model.accepted = true
+            #expect(model.chosen != nil)
+            api.disabled = true
+            await model.fetch(key, ready: ready, api: api, refresh: {})?.value
+            #expect(retired && !model.accepted)
+            #expect(model.chosen == nil && model.state.edits.isEmpty)
+        }
+
+        @Test func savedPlan() async throws {
+            let now = TimelineExample.now
+            let api = DemoAPI(now: { now })
+            let site = DemoFixtures.site.id
+            let forecast = try await api.fetchEvCalendarForecast(siteID: site, syncIfStale: false)
+            let trips = try await api.fetchEvCalendarTrips(siteID: site).trips
+            let jobs = try await api.fetchJobs(siteID: site)
+            let bill = try await api.fetchBill(siteID: site)
+            let plan = try #require(forecast.vehicles.first { $0.id == "car" })
+            let timeline = try await api.fetchTimeline(siteID: site, jobID: plan.id)
+            let key = try #require(timeline.sessions.first?.key)
+            let alternative = EvTimeline.demo(plan: plan, trips: trips, efficiency: 0.8, zone: DemoFixtures.timeZone,
+                                              now: now, skippingFirst: true)
+            let edit = EvChargeEdit(sessionKey: key)
+            let preview = EvChargePreview(sample: timeline, alternatives: [(edit, alternative)])
+            let simulation = EvSimulationModel()
+            simulation.candidate = preview.options.first
+            #expect(simulation.candidate?.timeline?.sessions.count == timeline.sessions.count - 1)
+            let after = try await api.fetchEvCalendarForecast(siteID: site, syncIfStale: false)
+            #expect(after == forecast)
+            #expect(try await api.fetchJobs(siteID: site) == jobs)
+            #expect(try await api.fetchBill(siteID: site) == bill)
+            func notifications(_ value: EvCalendarForecast) -> [EvChargeNotificationRequest] {
+                EvChargeNotificationPlanner.planNotifications(siteID: site, forecast: value,
+                                                              now: now, deliveredCycleKeys: [])
+            }
+            #expect(notifications(after) == notifications(forecast))
+            let snapshot = EvPlanSnapshot(forecast: after, trips: trips.map(EvSavedTrip.init), savedAt: now)
+            let data = try JSONEncoder().encode(snapshot)
+            let json = try #require(String(data: data, encoding: .utf8))
+            for field in ["previewToken", "latitude", "longitude", "applePlaceName",
+                          "applePlaceId", "gapKey", "sessionKey"] {
+                #expect(!json.contains("\"\(field)\""))
+            }
+            #expect(try JSONDecoder().decode(EvPlanSnapshot.self, from: data) == snapshot)
+        }
+
+        @Test func layouts() throws {
+            let sample = TimelineExample.busy.ready
+            for width in [375, 812, 820, 1180] {
+                for dark in [false, true] {
+                    // Keep large text captures within the simulator's maximum render height.
+                    var folded: Set<String> = dark ? ["2026-12-10"] : []
+                    if dark || width == 812 || width == 1180 { folded.insert("2026-12-08") }
+                    let initial = SmartShiftTimelineState(selected: "charge-1", folded: folded)
+                    let view = SmartShiftTimeline(ready: sample, stops: nil, reveal: { _ in }, openTrips: { _ in },
+                                                  state: initial)
+                        .padding()
+                        .frame(width: CGFloat(width))
+                        .background(Color(uiColor: dark ? .black : .systemGray6))
+                        .environment(\.colorScheme, dark ? .dark : .light)
+                        .environment(\.dynamicTypeSize, dark ? .accessibility2 : .large)
+                    let host = UIHostingController(rootView: view)
+                    host.safeAreaRegions = []
+                    host.overrideUserInterfaceStyle = dark ? .dark : .light
+                    let size = host.sizeThatFits(in: CGSize(width: width, height: 10000))
+                    host.view.frame = CGRect(origin: .zero, size: size)
+                    host.view.layoutIfNeeded()
+                    let format = UIGraphicsImageRendererFormat()
+                    format.scale = 1
+                    let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                        let drawn = host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+                        #expect(drawn)
+                    }
+                    #expect(image.size.width == CGFloat(width))
+                    #expect(image.size.height > 500)
+                    let name = "timeline-\(width)-\(dark ? "dark-large" : "light").png"
+                    Attachment.record(try #require(image.pngData()), named: name)
+                }
+            }
+        }
+    }
+#endif

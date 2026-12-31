@@ -5,9 +5,10 @@
 #endif
 
 extension EvTimeline {
-    /// Demo only. The sample home and previews have no shared demand.
+    /// Sample data only. Anonymous driving carries no appointment identity or location.
     public static func demo(plan: EvVehicleChargePlan, trips: [EvTripForecast], efficiency: Double,
-                            zone: TimeZone, now: Date) -> Self {
+                            zone: TimeZone, now: Date, sharedDrive: (at: Date, wallKwh: Double)? = nil,
+                            skippingFirst: Bool = false) -> Self {
         let active = trips.filter {
             $0.vehicleJobId == plan.vehicleJobId && !$0.excluded && $0.skipReason == nil
                 && (instant($0.endAt) ?? .distantPast) > now
@@ -18,7 +19,15 @@ extension EvTimeline {
                           delta: -(trip.estimatedWallKwh ?? 0) * efficiency * 100 / plan.capacityKwh,
                           endpoint: chained ? .stop : .home)
         }
-        let sessions = plan.sessions.enumerated().map { Session(key: "charge-\($0.offset)", charge: $0.element) }
+        if let sharedDrive {
+            let time = sharedDrive.at.ISO8601Format()
+            changes.append(Change(trip: nil, start: time, end: time,
+                                  delta: -sharedDrive.wallKwh * efficiency * 100 / plan.capacityKwh,
+                                  endpoint: .unknown))
+        }
+        let sessions = plan.sessions.enumerated().dropFirst(skippingFirst ? 1 : 0).map {
+            Session(key: "charge-\($0.offset)", charge: $0.element)
+        }
         for session in sessions {
             let charge = session.charge
             changes.append(Change(trip: nil, start: charge.startAt, end: charge.endAt,
@@ -29,13 +38,16 @@ extension EvTimeline {
         var level: Double? = initial
         let points = changes.map { $0.apply(to: &level) }
         let dates = demoDays(changes: changes, initial: initial, zone: zone, now: now)
+        let shortfall = points.first { ($0.afterPct ?? -1) < plan.comfortFloorPct }
+        let needsStop = plan.needsChargingStop == true || plan.status == "exceeds_capacity"
         return Self(version: .first, vehicleJobId: plan.vehicleJobId, timeZone: zone.identifier,
                     currencyCode: "USD", revision: "demo-" + now.ISO8601Format(),
                     previewToken: nil, asOf: now.ISO8601Format(),
                     validUntil: now.addingTimeInterval(300).ISO8601Format(), coverageEnd: dates.last?.date ?? "",
-                    status: plan.status, needsChargingStop: false, anchorAt: nil,
+                    status: plan.status, needsChargingStop: needsStop, anchorAt: nil,
                     currentPct: initial, floorPct: plan.comfortFloorPct,
-                    points: points, days: dates, sessions: sessions, firstShortfallAt: nil, reasonTripId: nil)
+                    points: points, days: dates, sessions: sessions,
+                    firstShortfallAt: shortfall?.startAt, reasonTripId: nil)
     }
 
     private struct Change {
@@ -49,10 +61,12 @@ extension EvTimeline {
         func apply(to level: inout Double?) -> Point {
             let before = level
             level = level.flatMap { $0 + delta < 0 ? nil : min(100, $0 + delta) }
-            return Point(key: session ?? "trip-\(trip ?? 0)", kind: trip == nil ? .charge : .trip,
+            let kind: Kind = session != nil ? .charge : trip == nil ? .other : .trip
+            let key = session ?? trip.map { "trip-\($0)" } ?? "other-0"
+            return Point(key: key, kind: kind,
                          tripId: trip, sessionKey: session, startAt: start, endAt: end,
                          beforePct: before, afterPct: level, endpoint: endpoint,
-                         quality: level == nil ? .unknown : .estimated)
+                         quality: level == nil ? .unknown : kind == .other ? .partial : .estimated)
         }
     }
 

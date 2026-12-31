@@ -11,7 +11,7 @@ struct SmartShiftTimeline: View {
     var simulation = EvSimulationModel()
     var previewAPI: (any EvPreviewAPI)?
     var refresh: @MainActor () async -> Void = {}
-    @State private var state = SmartShiftTimelineState()
+    @State var state = SmartShiftTimelineState()
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var wire: EvTimeline { simulation.display(ready) }

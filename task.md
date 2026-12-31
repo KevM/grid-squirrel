@@ -269,4 +269,5 @@ verification; Oakridge is the only site with a snapshot so far.
 
 Follow [phase 5](docs/plans/2026-12-30-smart-shift-event-timeline.md#slice-5--release).
 - [x] Close gaps in outcome logging and active-preview rollback.
-- [ ] Test the acceptance fixtures and document release evidence and remaining gates.
+- [x] Test the acceptance fixtures and document [release evidence](docs/operations/smart-shift-timeline-release.md).
+- [ ] Finish hands-on accessibility, navigation, older-version and Preview monitoring checks before wider rollout.

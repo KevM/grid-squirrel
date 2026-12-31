@@ -55,4 +55,11 @@ public struct EvChargePreview: Decodable, Sendable {
         timeline = try values.decode(EvTimeline.self, forKey: .timeline)
         options = try values.decode([OptionalOption].self, forKey: .options).compactMap(\.value)
     }
+
+    #if DEBUG
+        public init(sample: EvTimeline, alternatives: [(EvChargeEdit, EvTimeline)]) {
+            timeline = sample
+            options = alternatives.map { EvChargeOption(edit: $0.0, timeline: $0.1, partial: false) }
+        }
+    #endif
 }

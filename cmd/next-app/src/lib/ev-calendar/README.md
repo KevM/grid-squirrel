@@ -189,6 +189,10 @@ same table.
 
 ## Timeline baseline
 
+See the [release checks](../../../../../docs/operations/smart-shift-timeline-release.md)
+and [outcome monitoring and rollback](../../../../../docs/operations/observability.md#smart-shift-event-timeline-806).
+The route owns terminal outcome logging. The planner and projection must stay read-only.
+
 With `EV_TIMELINE_ENABLED=1`, a signed-in site member can POST
 `{"vehicleJobId":"car-a","edits":[]}` as JSON to
 `/api/site/[id]/ev-calendar/timeline`. To preview a session, send the vehicle ID, baseline revision, its
