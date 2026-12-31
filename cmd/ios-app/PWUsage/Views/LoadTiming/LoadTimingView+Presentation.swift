@@ -53,7 +53,8 @@ extension LoadTimingView {
             switch route {
             case .jobsUnavailable: scrolling { jobsUnavailableView }
             // One place for every wait, so the page's clock runs from the first wait to the answer.
-            case .loading: SmartShiftPageLoading(showsBattery: selectedProfile?.kind == .car)
+            case .loading:
+                SmartShiftPageLoading(showsBattery: selectedProfile?.kind == .car, isSelected: isSelected)
             case .noJobs: scrolling { noJobsCard }
             case .page: if let pass, let answer = content?.answer { page(pass, answer: answer, ready: ready) }
             case .noResponse: noResponsePage

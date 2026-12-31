@@ -165,24 +165,40 @@ struct SmartShiftDetailsRow: View {
 /// other places are blank cards in the page's own card color, plainly there on any screen. The owner keeps the
 /// title and menu.
 struct SmartShiftPageLoading: View {
-    var showsBattery = true
-    /// When the wait began, kept while the page stays so a slow wait is noticed.
+    let showsBattery: Bool
+    let isSelected: Bool
+    @State private var showPlaceholder = false
     @State private var since: Date
 
-    init(showsBattery: Bool = true, since: Date = .now) {
+    init(showsBattery: Bool = true, isSelected: Bool = true, since: Date = .now) {
+        self.isSelected = isSelected
         self.showsBattery = showsBattery
         _since = State(initialValue: since)
     }
 
     var body: some View {
-        SmartShiftPage {
-            SmartShiftLoadingStoryCard(since: since)
-            if showsBattery { block(height: 96) }
-        } supporting: {
-            block(height: 190)
-        } footer: {
-            block(height: 44)
+        ZStack {
+            Color.clear
+            if isSelected, showPlaceholder {
+                SmartShiftPage {
+                    SmartShiftLoadingStoryCard(since: since)
+                    if showsBattery { block(height: 96) }
+                } supporting: {
+                    block(height: 190)
+                } footer: {
+                    block(height: 44)
+                }
+            }
         }
+        .task(id: isSelected) {
+            guard isSelected else {
+                showPlaceholder = false
+                since = .now
+                return
+            }
+            if await SmartShiftLoadingStory.waitForPlaceholder() { showPlaceholder = true }
+        }
+        .onDisappear { showPlaceholder = false }
     }
 
     private func block(height: CGFloat) -> some View {

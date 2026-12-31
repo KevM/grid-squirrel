@@ -134,6 +134,18 @@ struct SmartShiftScreenRouteTests {
 struct SmartShiftLoadingStoryTests {
     let start = Date(timeIntervalSinceReferenceDate: 1000)
 
+    @Test func fastAnswerCancelsPlaceholder() async {
+        let wait = Task { await SmartShiftLoadingStory.waitForPlaceholder() }
+        wait.cancel()
+        #expect(await wait.value == false)
+    }
+
+    @Test func sustainedWaitShowsPlaceholderAfterGracePeriod() async {
+        let start = ContinuousClock.now
+        #expect(await SmartShiftLoadingStory.waitForPlaceholder())
+        #expect(start.duration(to: .now) >= .milliseconds(250))
+    }
+
     @Test func theStorySaysWhatItIsDoingThenThatItIsSlow() {
         let early = SmartShiftLoadingStory(since: start, now: start.addingTimeInterval(1))
         #expect(!early.isSlow)
