@@ -89,6 +89,7 @@ struct TimelineChargeCard<Controls: View>: View {
             }
         }
         .font(.subheadline).foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

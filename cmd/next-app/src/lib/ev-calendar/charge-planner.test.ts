@@ -2165,6 +2165,38 @@ describe('planVehicleCharges — urgent charge split sizing', () => {
         expect(plan.charge2!.toSocPct).toBe(80);
     });
 
+    it('compares the same energy across solar forecasts and available peak credits', () => {
+        const now = new Date('2026-12-11T15:20:00Z'); // 9:20 AM Chicago
+        const start = now.getTime() / 1000;
+        function charge(bankKwh: number, powerKw: number) {
+            const plan = planVehicleCharges({
+                car: makeCar({ capacityKwh: 77, initialStateOfCharge: 38, targetStateOfCharge: 80,
+                    comfortFloorPct: 30, chargingLevel: 'level2', chargingEfficiency: 0.9 }),
+                estimatedSoc: { socPct: 38, source: 'manual', confidence: 'anchored', recordedAt: now.toISOString() },
+                trips: [makeChicagoTrip(1, '2026-12-12', 16, 30, 11)],
+                timing: makeChicagoTouTiming(now.toISOString(), 12, bankKwh),
+                context: {
+                    timeZone: CHICAGO_TZ, asOf: start,
+                    slots: Array.from({ length: 48 }, (_, i) => ({
+                        localMinute: i * 30, gridNetExportKw: 0, homeKw: 1, batteryNetChargeKw: 0,
+                    })),
+                },
+                intervals: [{ periodStart: start, periodEnd: start + 6 * 3600, powerKw }],
+                now, billingCycleEndSec: start + 30 * 86_400, timeZone: CHICAGO_TZ,
+            });
+            expect(plan.charge2).toBeNull();
+            expect(plan.charge1).toMatchObject({ wallKwh: 35.9, toSocPct: 80 });
+            return plan.charge1;
+        }
+
+        for (const daytime of [charge(50, 0), charge(50, 8), charge(0, 8)]) {
+            expect(daytime).toMatchObject({ startAt: now.toISOString(), estimatedCost: 1.39, usesExportCushion: true });
+        }
+        expect(charge(0, 0)).toMatchObject({
+            startAt: '2026-12-12T02:00:00.000Z', estimatedCost: 3.69, usesExportCushion: false,
+        });
+    });
+
     it('keeps a single full daytime charge when banked On-Peak export makes daytime charging cheaper', () => {
         const now = new Date('2026-12-11T15:20:00Z'); // Fri 9:20 AM CST
         const soc: VehicleCurrentSoc = {
