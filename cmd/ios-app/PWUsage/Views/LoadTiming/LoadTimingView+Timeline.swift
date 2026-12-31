@@ -76,7 +76,7 @@ extension EvSimulationModel {
         let returned = wire.points.last { point in
             guard point.endpoint == .home, point.tripId != nil,
                   let arrival = point.endAt.flatMap(EvTimeline.instant) else { return false }
-            return arrival <= start && start.timeIntervalSince(arrival) < 12 * 3600
+            return now <= arrival && arrival <= start
         }
         let trip = ready.editor.trips.first { $0.id == returned?.tripId }
         let cue = trip.map { "Plug in after \($0.displayTitle)" } ?? "Plug in when you’re home"
@@ -85,17 +85,9 @@ extension EvSimulationModel {
             start.formatted(Date.FormatStyle(timeZone: zone).weekday(.wide))
         let target = Int(session.toSocPct.rounded())
         let reason = session.needsChargingStop == true ? " Plan a charging stop along the way." : ""
-        if let adjustment, let end = EvTimeline.instant(session.endAt) {
-            let style = Date.FormatStyle(timeZone: zone).hour().minute()
-            let finish = calendar.isDate(start, inSameDayAs: end) ? style : style.weekday(.wide)
-            let when = today ? "today" : day
-            return SmartShiftAnswer(headline: "Charge at home \(when) at \(start.formatted(style))",
-                                    detail: "Reach \(target)% by \(end.formatted(finish)).\(reason)",
-                                    menuLine: adjustment.title, adjustment: adjustment)
-        }
-        return SmartShiftAnswer(headline: cue, savings: answer.savings,
+        return SmartShiftAnswer(headline: cue, savings: adjustment == nil ? answer.savings : nil,
                                 detail: "\(day) · \(session.interval(zone: zone)) to \(target)%.\(reason)",
-                                menuLine: answer.menuLine)
+                                menuLine: adjustment?.title ?? answer.menuLine, adjustment: adjustment)
     }
 
     private func adjustment(from baseline: EvTimeline, to wire: EvTimeline) -> SmartShiftAnswer.Adjustment? {

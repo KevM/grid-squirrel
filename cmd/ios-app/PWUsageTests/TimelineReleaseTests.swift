@@ -113,6 +113,17 @@
             #expect(model.chosen == nil && model.state.edits.isEmpty)
         }
 
+        @Test func plugInAfterTheLastStopEvenWhenChargingTheNextDay() {
+            let sample = TimelineExample.busy.ready
+            let trips = Array(TimelineExample.trips.prefix(3))
+            let wire = EvTimeline.demo(plan: sample.request.plan, trips: trips, efficiency: 0.8,
+                                       zone: .gmt, now: TimelineExample.now, skippingFirst: true)
+            let ready = EvTimelineModel.Ready(request: sample.request, wire: wire, days: wire.outlook ?? [],
+                                              editor: sample.editor, expiry: .distantFuture, joined: trips)
+            let hero = EvSimulationModel().timelineAnswer(.init(headline: "Plug in"), ready: ready)
+            #expect(hero.headline == "Plug in after Groceries")
+        }
+
         @Test func heroShowsAppliedChangesAndRestoresTheRecommendation() async throws {
             let sample = TimelineExample.busy.ready
             let ready = EvTimelineModel.Ready(request: sample.request, wire: sample.wire, days: sample.days,
@@ -122,6 +133,7 @@
             func hero() -> SmartShiftAnswer { model.timelineAnswer(answer, ready: ready) }
             let baseline = hero()
             #expect(baseline.adjustment == nil)
+            #expect(baseline.headline == "Plug in after Soccer practice")
             await model.fetch("charge-0", ready: ready, api: Preview(), refresh: {})?.value
             let move = try #require(model.moves.first)
             _ = model.beginDrag()
@@ -130,7 +142,8 @@
             model.use(move, ready: ready)
             let moved = hero()
             #expect(moved.barHeadline == "Charge moved")
-            #expect(moved.headline.hasPrefix("Charge at home today at "))
+            #expect(moved.headline == baseline.headline)
+            #expect(moved.detail?.hasPrefix("Today · ") == true)
             #expect(moved.menuLine == moved.barHeadline)
             #expect(moved.savings == nil)
             #expect(moved.detail != baseline.detail)
@@ -145,7 +158,8 @@
             let next = TimelineExample.now.addingTimeInterval(44 * 3600)
             let weekday = next.formatted(Date.FormatStyle(timeZone: .gmt).weekday(.wide))
             let time = next.formatted(Date.FormatStyle(timeZone: .gmt).hour().minute())
-            #expect(hero().headline == "Charge at home \(weekday) at \(time)")
+            #expect(hero().headline == "Plug in after Dinner")
+            #expect(hero().detail?.hasPrefix("\(weekday) · \(time)") == true)
             #expect(hero().savings == nil)
             await model.fetch("charge-0", ready: ready, api: Preview(), undo: true, refresh: {})?.value
             #expect(hero() == baseline)
