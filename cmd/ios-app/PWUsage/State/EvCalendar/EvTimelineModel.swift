@@ -27,13 +27,13 @@ final class EvTimelineModel {
     }
 
     private var ready: Ready?
-    private var fallback: Request?
+    private var unavailableRequest: Request?
 
     // SwiftUI renders once before the request task starts.
     func isPending(_ request: Request?, now: Date) -> Bool {
         guard let request else { return false }
         if let ready, ready.request == request { return ready.expiry <= now }
-        return fallback != request
+        return unavailableRequest != request
     }
 
     @ObservationIgnored private var token = 0
@@ -67,10 +67,14 @@ final class EvTimelineModel {
 
     func isLoaded(_ request: Request) -> Bool { ready?.request == request }
 
+    func retry(_ request: Request) {
+        if unavailableRequest == request { unavailableRequest = nil }
+    }
+
     func reset() {
         token += 1
         ready = nil
-        fallback = nil
+        unavailableRequest = nil
     }
 
     private func prepareTrips(_ editor: EvTripsModel, request: Request, wire: EvTimeline) async -> Bool {
@@ -93,14 +97,14 @@ final class EvTimelineModel {
         token += 1
         let generation = token
         func current() -> Bool { !Task.isCancelled && token == generation && editor.isCurrent() }
-        fallback = nil
+        unavailableRequest = nil
         guard current() else { return nil }
         // An invalid or expired reply must also retire a previous answer for this request.
         var installed = false
         defer {
             if !installed, current() {
                 ready = nil
-                fallback = request
+                unavailableRequest = request
             }
         }
         do {
@@ -126,7 +130,7 @@ final class EvTimelineModel {
                              expiry: expiry, joined: editor.trips, unavailable: { [weak self] in
                                  guard let self, token == generation else { return }
                                  reset()
-                                 fallback = request
+                                 unavailableRequest = request
                              })
             install(next, now: now())
             installed = true

@@ -217,20 +217,6 @@ struct SmartShiftPageTests {
         let level = try #require(SmartShiftBatteryLevel(profile: Self.car(level: 130), plan: nil))
         #expect(level.percent == 100)
     }
-
-    // MARK: - Trips
-
-    @Test func seeAllRowCountsPlannedTrips() {
-        #expect(SmartShiftTripsCopy.seeAll(plannedCount: 7) == "See all 7 trips")
-        #expect(SmartShiftTripsCopy.seeAll(plannedCount: 1) == "See all trips")
-        #expect(SmartShiftTripsCopy.seeAll(plannedCount: 0) == "See all trips")
-    }
-
-    @Test func unlocatedLineAgreesWithTheCount() {
-        #expect(SmartShiftTripsCopy.unlocated(count: 1) == "1 trip has no location we could find")
-        #expect(SmartShiftTripsCopy.unlocated(count: 2) == "2 trips have no location we could find")
-        #expect(SmartShiftTripsCopy.unlocated(count: 0) == nil)
-    }
 }
 
 @MainActor

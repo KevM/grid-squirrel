@@ -2,7 +2,7 @@
 
 Design for [#806](https://github.com/gridsquirrel/grid-squirrel/issues/806) · 30 December 2026 · iPhone and iPad
 
-**Help the homeowner decide when to plug in.** Show what the next few drives will do to the car’s battery, why a particular home charging window works, and what changes if the driver moves or skips it. The existing planner owns the recommendation. The timeline replaces the separate daily chart and map-led trip summary for a car with a usable plan. Other Smart Shift jobs keep their current experience.
+**Help the homeowner decide when to plug in.** Show what the next few drives will do to the car’s battery, why a particular home charging window works, and what changes if the driver moves or skips it. The existing planner owns the recommendation. The timeline replaces the separate daily chart and map-led trip summary for all cars. Keep the timeline layout when the forecast is unavailable and offer Retry. Other Smart Shift jobs keep their current experience.
 
 ## What the driver sees
 
@@ -63,8 +63,8 @@ In expanded details, show what the plan can substantiate. The [session contract]
 
 ## Data and verification
 
-- [EvBatteryProjection](../../cmd/ios-app/Packages/PWUsageCore/Sources/PWUsageCore/EvCalendar/EvBatteryProjection.swift) provides daily points. Add an optional ordered projection with stable event keys, timestamps, before and after levels, coverage and uncertainty. Reconcile to daily totals including usual driving and shared demand once. Represent unattributed use separately. Never distribute a daily total arbitrarily across cards or subtract wall energy directly from battery capacity.
-- Obtain feasible alternatives and repriced outcomes from the planner using the same input revision. Preview known alternatives during drag. Reject late responses for an older car, plan or selection. Preserve the current contract and fallback for older clients and incomplete data.
+- The timeline uses an ordered projection with stable event keys, timestamps, before and after levels, coverage and uncertainty. Reconcile to daily totals including usual driving and shared demand once. Represent unattributed use separately. Never distribute a daily total arbitrarily across cards or subtract wall energy directly from battery capacity.
+- Obtain feasible alternatives and repriced outcomes from the planner using the same input revision. Preview known alternatives during drag. Reject late responses for an older car, plan or selection. Keep the forecast contract independent of the timeline. An unavailable timeline leaves the battery editor accessible.
 - Respect [EV calendar privacy and map constraints](../../cmd/next-app/src/lib/ev-calendar/README.md). Only show per-trip distances with the permitted MapKit presentation. Keep stops transient. No persisted route geometry or new logging of locations. Other members’ demand contributes to the plan without exposing their titles, destinations, calendar colors or pins. Missing maps, weather or charger data must leave charging advice usable.
 
 ### Acceptance walkthrough

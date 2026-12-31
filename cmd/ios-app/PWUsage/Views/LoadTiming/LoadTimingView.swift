@@ -58,9 +58,7 @@ struct LoadTimingView: View {
     /// Every job's short answer, kept for the title menu for the same reason.
     @State var menuAnswers: [String: SmartShiftAnswer] = [:]
 
-    /// The trip picked on the page and where the map looks, kept here because the page rebuilds its trips when the
-    /// width crosses the two-column line.
-    @State var tripMap = SmartShiftTripMapState()
+    @State var timelineRetry = 0
 
     /// What re-arms the page's refresh task: the next time one is due, and how many have fired.
     struct RefreshKey: Equatable {
@@ -164,17 +162,12 @@ struct LoadTimingView: View {
             carSheet = carSheet?.staying(jobIDs: ids)
             if let sheet = allTrips, !sheet.model.isOpen(forJobs: ids) { allTrips = nil }
         }
-        // These are here and not on the page, which gives way to the loading page and takes its handlers with it:
-        // another job has other trips, so its pick and map position start over, and a trip that is gone can't
-        // stay picked.
         .onChange(of: Self.shownJobID(store: profileStore)) {
             batteryEdit = nil
             previousTimeline = nil
-            tripMap.reset()
             weekReturn = nil
             weekMap = nil
         }
-        .onChange(of: coordinator.evTrips.map(\.stableKey)) { _, keys in tripMap.selection.reconcile(with: keys) }
         .onChange(of: profileStore.lastLevelEdit) { _, edit in
             guard let edit else { return }
             forecastsBeforeEdit[edit.jobID] = coordinator.evForecastState.forecast?.generatedAt

@@ -121,6 +121,16 @@ struct TimelineTripChainTests {
 #if DEBUG
     @MainActor
     struct TimelineDaySectionTests {
+        @Test func noDrivingIsDistinctFromUnavailableOrOtherDriving() throws {
+            let plan = TimelineExample.covered.ready.request.plan
+            let wire = EvTimeline.demo(plan: plan, trips: [], efficiency: 0.8, zone: .gmt,
+                                       now: TimelineExample.now.addingTimeInterval(6 * 3600))
+            let days = try #require(wire.outlook)
+            #expect(SmartShiftTimeline.hasNoDriving(days))
+            #expect(!SmartShiftTimeline.hasNoDriving([]))
+            #expect(!SmartShiftTimeline.hasNoDriving(TimelineExample.busy.ready.days))
+        }
+
         @Test func todayAndSharedDrivingRemainWithoutEmptyFutureDays() throws {
             let plan = TimelineExample.covered.ready.request.plan
             let now = TimelineExample.now.addingTimeInterval(6 * 3600)
@@ -129,6 +139,7 @@ struct TimelineTripChainTests {
             let days = try #require(wire.outlook)
             let visible = TimelineDaySection.visible(days) { $0.events.map(ChargeRow.event) }
             #expect(days.count == 3)
+            #expect(!SmartShiftTimeline.hasNoDriving(days))
             #expect(visible.map(\.id) == [days[0].id, days[2].id])
             #expect(visible.map(\.compact) == [true, true])
             #expect(visible.last?.day.end == 62)

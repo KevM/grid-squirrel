@@ -76,7 +76,7 @@ extension LoadTimingView {
             case .noResponse: noResponsePage
             }
         }
-        .task(id: TimelineTask(active: isSelected, request: request)) {
+        .task(id: TimelineTask(active: isSelected, retry: timelineRetry, request: request)) {
             guard isSelected else {
                 if let request, timeline.isLoaded(request) { return }
                 timeline.reset()
@@ -94,7 +94,7 @@ extension LoadTimingView {
                 previousTimeline = TimelineSnapshot(baseline: ready, answer: answer)
             }
         }
-        // A momentary gap between the trip list and its matching plan is not a daily fallback.
+        // Keep the timeline visible while the matching trip list and plan arrive.
         .task(id: !refreshing && ready == nil && snapshot != nil && batteryEdit == nil) {
             guard !refreshing, ready == nil, snapshot != nil, batteryEdit == nil,
                   await SmartShiftLoadingStory.waitForPlaceholder() else { return }
@@ -135,18 +135,22 @@ extension LoadTimingView {
         }
     }
 
-    private var noResponsePage: some View {
+    @ViewBuilder private var noResponsePage: some View {
         let message = LoadTimingPresentation.noResponseRecommendationMessage
-        let summary = selectedProfile.flatMap { tripSummary(for: $0, now: Date(), hasPlan: false) }
-        let hasMap = summary.map(tripsHaveMap) ?? false
-        return SmartShiftPage(supportingScrolls: !hasMap) {
-            SmartShiftAnswerCard(answer: SmartShiftAnswer(headline: message.title, detail: message.detail))
-            if let job = selectedProfile, summary != nil { carPrompt(job) }
-        } wideLeading: {
-            if let summary, hasMap { tripsList(summary) }
-        } supporting: {
-            if let summary { tripMapView(summary) }
-        } footer: {
+        let hero = SmartShiftAnswerCard(answer: SmartShiftAnswer(headline: message.title, detail: message.detail))
+        if let job = selectedProfile, job.kind == .car {
+            SmartShiftTimelinePage {
+                hero
+            } battery: {
+                if let level = SmartShiftBatteryLevel(profile: job, plan: nil) {
+                    SmartShiftBatteryCard(level: level) { openCarSheet(for: job, shownCharge: nil) }
+                }
+            } outlook: {
+                missingOutlook(for: job)
+                carPrompt(job)
+            } footer: {}
+        } else {
+            scrolling { hero }
         }
     }
 

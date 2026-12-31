@@ -567,6 +567,7 @@ deployment. A disabled route is expected during rollback.
 
 To roll back, unset `EV_TIMELINE_ENABLED` or set it to `0` in the affected deployment
 and redeploy. Confirm the endpoint returns 404 and the original forecast still loads.
+The app keeps the car timeline layout with an unavailable message and Retry when the baseline is disabled.
 The app drops an active simulation on a disabled preview response. An idle timeline
 is revalidated by its next expiry (at most five minutes). The demo uses local data.
 No database rollback or job edits are required. Re-enable only after the checks in

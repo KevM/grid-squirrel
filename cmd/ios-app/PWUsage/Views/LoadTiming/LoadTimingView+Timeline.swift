@@ -33,6 +33,7 @@ extension LoadTimingView {
 
     struct TimelineTask: Equatable {
         let active: Bool
+        let retry: Int
         let request: EvTimelineModel.Request?
     }
 

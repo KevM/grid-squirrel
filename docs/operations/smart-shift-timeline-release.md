@@ -49,13 +49,14 @@ and [monitor and rollback procedure](observability.md#smart-shift-event-timeline
 | Disposable PostgreSQL hold suite including related repositories | 408 passed, 1 skipped (local S3Mock erasure) |
 | Disposable PostgreSQL membership and isolation suite | 122 passed |
 | iOS lint and optimized simulator build | Passed |
-| PWUsageCore | 1,009 passed |
-| Full iPhone simulator suite | 2,015 passed |
-| iPad simulator release, page, itinerary, demo, map reuse, title menu, charge appearance, trip editing, timeline model, quiet day and routing suites | 101 passed |
+| PWUsageCore | 1,004 passed |
+| Full iPhone simulator suite | 2,014 passed |
+| iPad simulator release, page, itinerary, demo, map reuse, title menu, charge appearance, trip editing, timeline model, quiet day and routing suites | 100 passed |
 
 The targeted suites overlap the broader suites. Do not sum these counts.
-The sandbox returned 404 with reason `disabled` and exposed the daily fallback on
-the phone. Re-enabling the flag and relaunching restored 200 responses.
+The sandbox returned 404 with reason `disabled` before the daily page was removed.
+Re-enabling the flag and relaunching restored 200 responses. The current client
+keeps the timeline layout and offers Retry when the endpoint is disabled.
 Automated cases cover 404, 405, 503, expiry, stale responses and rollback during
 a preview. The disabled flag does not require a database rollback.
 
@@ -67,7 +68,7 @@ a preview. The disabled flag does not require a database rollback.
 - [ ] Verify embedded POI sheets, swiping, day selection, map return and trip edits
       with an applied choice. Include missing maps and an overnight absence.
 - [ ] Run an older client against the new service and the new client against an
-      actual pre-route service. Verify rollback with an active override and check
+      actual pre-route service. Check the unavailable outlook and Retry after recovery. Verify rollback with an active override and check
       the local reminder state after recovery.
 - [ ] Repeat the pricing comparison on the release service. Exercise a controlled
       projection failure in an isolated Preview with synthetic data and verify the

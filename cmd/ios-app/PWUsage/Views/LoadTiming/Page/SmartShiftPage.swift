@@ -19,46 +19,13 @@ enum SmartShiftPageLayout {
     }
 }
 
-private struct SmartShiftTwoColumnsKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
 extension EnvironmentValues {
     @Entry var smartShiftOutlookWidth: CGFloat?
-
-    /// True inside `SmartShiftPage` while it shows two columns, so a block that draws differently there (the
-    /// trips with their map) can tell.
-    var smartShiftTwoColumns: Bool {
-        get { self[SmartShiftTwoColumnsKey.self] }
-        set { self[SmartShiftTwoColumnsKey.self] = newValue }
-    }
 }
 
-/// Draws its content except in two columns while `isHidden`, for a block that moves to the left column there.
-struct SmartShiftHiddenInTwoColumns<Content: View>: View {
-    let isHidden: Bool
-    @ViewBuilder let content: Content
-    @Environment(\.smartShiftTwoColumns) private var isWide
-
-    var body: some View {
-        if !(isHidden && isWide) { content }
-    }
-}
-
-/// Order and width split only; the owner supplies the pieces. `primary` is the answer and battery;
-/// `supporting` is the trips or the start times; `footer` is the details row.
-///
-/// One column scrolls primary, supporting, footer in that order. Two columns scroll `primary` and `footer`
-/// on the left and show `supporting` on the right, which scrolls only when it doesn't fit. A map there
-/// passes `supportingScrolls: false` so dragging it doesn't fight a scroll view. `primary` and its scroll
-/// position survive a change of layout. `supporting` is rebuilt, so what the owner needs kept (the picked
-/// trip, the map's camera) belongs in the owner, not inside it.
-struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer: View>: View {
-    let supportingScrolls: Bool
+/// Start-time comparisons for non-car jobs.
+struct SmartShiftPage<Primary: View, Supporting: View, Footer: View>: View {
     let primary: Primary
-    /// Shown in the left column under `primary` in two columns only, for a block whose list moves there while
-    /// `supporting` keeps its map.
-    let wideLeading: WideLeading
     let supporting: Supporting
     let footer: Footer
     /// Told how far the scrolling column has moved under the bar, so the owner can hand a headline to the bar.
@@ -68,14 +35,12 @@ struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     init(
-        supportingScrolls: Bool = true, onScrollOffsetChange: @escaping (Double) -> Void = { _ in },
-        @ViewBuilder primary: () -> Primary, @ViewBuilder wideLeading: () -> WideLeading,
+        onScrollOffsetChange: @escaping (Double) -> Void = { _ in },
+        @ViewBuilder primary: () -> Primary,
         @ViewBuilder supporting: () -> Supporting, @ViewBuilder footer: () -> Footer
     ) {
-        self.supportingScrolls = supportingScrolls
         self.onScrollOffsetChange = onScrollOffsetChange
         self.primary = primary()
-        self.wideLeading = wideLeading()
         self.supporting = supporting()
         self.footer = footer()
     }
@@ -89,7 +54,6 @@ struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer
                 width: proxy.size.width, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
                 compactHeight: verticalSizeClass == .compact)
             layout(isWide: isWide)
-                .environment(\.smartShiftTwoColumns, isWide)
         }
     }
 
@@ -101,7 +65,7 @@ struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer
             ScrollView {
                 VStack(alignment: .leading, spacing: Self.spacing) {
                     primary
-                    if isWide { wideLeading } else { supporting }
+                    if !isWide { supporting }
                     footer
                 }
                 .padding(EdgeInsets(top: Self.inset, leading: Self.inset, bottom: Self.inset,
@@ -121,11 +85,7 @@ struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer
         let padded = VStack(alignment: .leading, spacing: Self.spacing) { supporting }
             .padding(EdgeInsets(top: Self.inset, leading: Self.inset / 2, bottom: Self.inset, trailing: Self.inset))
             .frame(maxWidth: .infinity, alignment: .top)
-        if supportingScrolls {
-            ScrollView { padded }.scrollBounceBehavior(.basedOnSize)
-        } else {
-            padded.frame(maxHeight: .infinity, alignment: .top)
-        }
+        ScrollView { padded }.scrollBounceBehavior(.basedOnSize)
     }
 }
 
@@ -204,20 +164,7 @@ struct SmartShiftTimelinePage<Hero: View, Battery: View, Outlook: View, Footer: 
                     }
                 }
             }
-            .environment(\.smartShiftTwoColumns, wide)
         }
-    }
-}
-
-extension SmartShiftPage where WideLeading == EmptyView {
-    init(
-        supportingScrolls: Bool = true, onScrollOffsetChange: @escaping (Double) -> Void = { _ in },
-        @ViewBuilder primary: () -> Primary, @ViewBuilder supporting: () -> Supporting,
-        @ViewBuilder footer: () -> Footer
-    ) {
-        self.init(
-            supportingScrolls: supportingScrolls, onScrollOffsetChange: onScrollOffsetChange, primary: primary,
-            wideLeading: { EmptyView() }, supporting: supporting, footer: footer)
     }
 }
 

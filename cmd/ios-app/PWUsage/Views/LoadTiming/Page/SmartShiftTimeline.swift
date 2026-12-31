@@ -38,6 +38,9 @@ struct SmartShiftTimeline: View {
             if let error = editor.mutationError {
                 Text(error).font(.callout).foregroundStyle(.secondary)
             }
+            if Self.hasNoDriving(days), !simulation.dragging, !ready.updatingTrips {
+                Text("No trips planned in the next three days.").font(.subheadline).foregroundStyle(.secondary)
+            }
             track(sections)
             footer
         }
@@ -72,6 +75,12 @@ struct SmartShiftTimeline: View {
             if restored { state.selected = nil }
         }
         .onChange(of: keys) { _, values in state.reconcile(keys: values) }
+    }
+
+    static func hasNoDriving(_ days: [EvTimeline.OutlookDay]) -> Bool {
+        !days.isEmpty && days.allSatisfy { day in
+            !day.needsStop && day.events.allSatisfy { $0.kind == .charge }
+        }
     }
 
     private func track(_ sections: [TimelineDaySection]) -> some View {

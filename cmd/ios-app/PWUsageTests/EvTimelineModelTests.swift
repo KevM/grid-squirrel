@@ -124,7 +124,7 @@ struct EvTimelineModelTests {
         #expect(service.fetchCount == 2)
     }
 
-    @Test func loadingDoesNotFlashTheDailyChart() async {
+    @Test func loadingWaitsForTheCurrentTimeline() async {
         let service = api
         #expect(!model.isPending(nil, now: now))
         #expect(model.isPending(request(), now: now))
@@ -138,7 +138,7 @@ struct EvTimelineModelTests {
     }
 
     @Test(arguments: [404, 405, 503])
-    func unavailableBaselineFallsBackWithoutRefresh(_ status: Int) async {
+    func unavailableBaselineWaitsForExplicitRetry(_ status: Int) async {
         let service = api
         let trips = editor()
         var refreshes = 0
@@ -152,6 +152,13 @@ struct EvTimelineModelTests {
         #expect(refreshes == 0)
         #expect(!model.isPending(request(), now: now))
         #expect(model.isPending(request(2), now: now))
+        model.retry(request(2))
+        #expect(!model.isPending(request(), now: now))
+        model.retry(request())
+        #expect(model.isPending(request(), now: now))
+        service.failure = nil
+        _ = await model.load(request(), api: service, editor: trips, now: { now }, refresh: {})
+        #expect(model.current(request(), now: now) != nil)
     }
 
     @Test func rollbackOnlyRetiresTheMatchingBaseline() async throws {
@@ -199,7 +206,7 @@ struct EvTimelineModelTests {
         #expect(model.current(request(), now: now) == nil)
     }
 
-    @Test func staleTripsStayOnDailyView() async {
+    @Test func staleTripsLeaveTheOutlookUnavailable() async {
         let trips = TripsAPIStub()
         trips.fetchFailure = URLError(.notConnectedToInternet)
         let editor = EvTripsModel(api: trips, siteID: "home", jobID: "car", isCurrent: { true }, onChanged: { _ in })

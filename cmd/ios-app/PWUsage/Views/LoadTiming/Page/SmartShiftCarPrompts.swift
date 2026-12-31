@@ -59,25 +59,3 @@ struct SmartShiftCalendarInvitation: View {
             .frame(minHeight: 44)
     }
 }
-
-/// A car with a calendar whose page is the on-device estimate (no efficiency yet, or no rate plan) has no trips
-/// list under its answer, so this keeps the way to the full list.
-struct SmartShiftSeeAllTripsCard: View {
-    let onSeeAll: () -> Void
-
-    var body: some View {
-        LoadTimingCard {
-            Button(action: onSeeAll) {
-                HStack(spacing: 8) {
-                    Text(SmartShiftTripsCopy.seeAll(plannedCount: 0)).font(.subheadline)
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
-                }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.emphasis)
-        }
-    }
-}
