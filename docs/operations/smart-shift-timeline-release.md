@@ -31,7 +31,8 @@ and [monitor and rollback procedure](observability.md#smart-shift-event-timeline
    and expiration of trip undo. Anonymous driving has no personal event ID.
 5. **Presentation** — The iPhone 17e and iPad mini simulator runs each generated
    eight PNGs from `TimelineReleaseTests/layouts` at 375, 812, 820 and 1180 points.
-   The light captures use Large text. Dark captures use Accessibility 2 with two
+   Two additional renders pair daytime and overnight charges in light and dark mode.
+   The light timeline captures use Large text. Dark captures use Accessibility 2 with two
    days folded. Review found a truncated savings explanation. After the fix, the
    375- and 820-point large-text examples wrap the sentence. These are static
    renders. The earlier 0.5-point maximum gauge offset measurement predates the
@@ -49,8 +50,8 @@ and [monitor and rollback procedure](observability.md#smart-shift-event-timeline
 | Disposable PostgreSQL membership and isolation suite | 122 passed |
 | iOS lint and optimized simulator build | Passed |
 | PWUsageCore | 1,009 passed |
-| Full iPhone simulator suite | 2,004 passed |
-| iPad simulator release, page, itinerary, demo and map reuse suites | 55 passed |
+| Full iPhone simulator suite | 2,006 passed |
+| iPad simulator release, page, itinerary, demo, map reuse, title menu and charge appearance suites | 74 passed |
 
 The targeted suites overlap the broader suites. Do not sum these counts.
 The sandbox returned 404 with reason `disabled` and exposed the daily fallback on

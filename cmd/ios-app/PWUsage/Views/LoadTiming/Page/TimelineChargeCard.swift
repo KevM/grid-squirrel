@@ -21,14 +21,24 @@ struct TimelineChargeCard<Controls: View>: View {
     }
 
     private var cardFill: Color {
-        guard daylight else { return Color.mint.opacity(0.12) }
+        // A tint of the night sky in light mode and a deep indigo surface in dark mode.
+        if !daylight {
+            if scheme == .light { return Color(red: 227 / 255, green: 232 / 255, blue: 1) }
+            return Color(red: 34 / 255, green: 37 / 255, blue: 75 / 255)
+        }
         // Solar amber 100 stays warm over the blue-gray grouped page.
-        return scheme == .light ? Color(red: 254 / 255, green: 243 / 255, blue: 198 / 255) : Color.orange.opacity(0.12)
+        if scheme == .light { return Color(red: 254 / 255, green: 243 / 255, blue: 198 / 255) }
+        return Color(red: 73 / 255, green: 52 / 255, blue: 16 / 255)
     }
 
     private var symbolColor: Color {
-        // The style guide’s darker amber 700 keeps the sun legible on the pale fill.
-        daylight && scheme == .light ? Color(red: 187 / 255, green: 77 / 255, blue: 0) : .primary
+        if !daylight {
+            if scheme == .light { return Color(red: 69 / 255, green: 66 / 255, blue: 174 / 255) }
+            return Color(red: 67 / 255, green: 223 / 255, blue: 1)
+        }
+        // Solar amber 700 on the pale fill and the style guide's amber 400 on dark.
+        if scheme == .light { return Color(red: 187 / 255, green: 77 / 255, blue: 0) }
+        return Color(red: 251 / 255, green: 191 / 255, blue: 36 / 255)
     }
 
     var body: some View {

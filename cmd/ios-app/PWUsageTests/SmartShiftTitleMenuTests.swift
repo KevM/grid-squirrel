@@ -1,6 +1,7 @@
 import Foundation
 @testable import PWUsage
 import PWUsageCore
+import SwiftUI
 import Testing
 
 /// The title menu's items, and the pricing that feeds them: every job is priced, whichever one is open.
@@ -13,6 +14,26 @@ struct SmartShiftTitleMenuTests {
     static let car = LoadProfile(id: "car", name: "Ioniq 5", kind: .car, energyKwh: 0, durationHours: 0,
                                  carSettings: CarLoadSettings(capacityKwh: 60, initialStateOfCharge: 20,
                                                               targetStateOfCharge: 80, chargingLevel: .level2))
+
+    @MainActor
+    @Test("The job picker fits a toolbar with a long name and a scrolled answer")
+    func toolbarSpace() {
+        let jobs = [SmartShiftTitleMenu.Item(id: "car", name: "Family car with a long name",
+                                             symbol: "car", answer: nil),
+                    SmartShiftTitleMenu.Item(id: "pump", name: "Pool pump", symbol: "drop", answer: nil)]
+        for width in [140, 420] {
+            let menu = SmartShiftTitleMenu(jobs: jobs, selectedID: "car", answerInBar: "Plug in after practice",
+                                           onSelect: { _ in }, onManage: {})
+                .environment(\.horizontalSizeClass, width == 140 ? .compact : .regular)
+                .environment(\.verticalSizeClass, .regular)
+                .environment(\.dynamicTypeSize, .xLarge)
+            let host = UIHostingController(rootView: menu)
+            host.safeAreaRegions = []
+            let size = host.sizeThatFits(in: CGSize(width: width, height: 100))
+            #expect(size.width <= CGFloat(width))
+            #expect(size.height == 44)
+        }
+    }
 
     // MARK: - Items
 
