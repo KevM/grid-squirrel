@@ -246,6 +246,42 @@
             #expect(try JSONDecoder().decode(EvPlanSnapshot.self, from: data) == snapshot)
         }
 
+        @Test("The whole Smart Shift page scrolls together on a landscape phone")
+        func landscapePhone() throws {
+            let sample = TimelineExample.busy.ready
+            let page = NavigationStack {
+                SmartShiftPage {
+                    SmartShiftAnswerCard(answer: SmartShiftAnswer(headline: "Plug in after practice"))
+                    Text("Battery now").frame(height: 180)
+                } supporting: {
+                    SmartShiftTimeline(ready: sample, stops: nil, reveal: { _ in }, openTrips: { _ in })
+                } footer: {
+                    SmartShiftDetailsRow {}
+                }
+                .navigationTitle("Family car")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+            .environment(\.verticalSizeClass, .compact)
+            .environment(\.dynamicTypeSize, .large)
+            let host = UIHostingController(rootView: page)
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 874, height: 402))
+            window.rootViewController = host
+            window.isHidden = false
+            defer { window.isHidden = true }
+            host.view.frame = window.bounds
+            host.view.layoutIfNeeded()
+
+            func scrolls(_ view: UIView) -> [UIScrollView] {
+                if let scroll = view as? UIScrollView { return [scroll] }
+                return view.subviews.flatMap { scrolls($0) }
+            }
+            let columns = scrolls(host.view)
+            #expect(columns.count == 1)
+            let column = try #require(columns.first)
+            #expect(column.bounds.width > 640)
+            #expect(column.contentSize.height > 1000)
+        }
+
         @Test func layouts() throws {
             let sample = TimelineExample.busy.ready
             for width in [375, 812, 820, 1180] {

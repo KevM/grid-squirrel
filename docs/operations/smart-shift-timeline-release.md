@@ -35,7 +35,9 @@ and [monitor and rollback procedure](observability.md#smart-shift-event-timeline
    days folded. Review found a truncated savings explanation. After the fix, the
    375- and 820-point large-text examples wrap the sentence. These are static
    renders. The earlier 0.5-point maximum gauge offset measurement predates the
-   final styling changes.
+   final styling changes. A separate full-page regression at 874 × 402 points
+   reproduced the split scroll under the phone toolbar, then verified a single
+   full-width scroll view containing both the answer and the timeline.
 
 ## Verification
 
@@ -47,8 +49,8 @@ and [monitor and rollback procedure](observability.md#smart-shift-event-timeline
 | Disposable PostgreSQL membership and isolation suite | 122 passed |
 | iOS lint and optimized simulator build | Passed |
 | PWUsageCore | 1,009 passed |
-| Full iPhone simulator suite | 2,000 passed |
-| iPad simulator release, itinerary and demo suites | 30 passed |
+| Full iPhone simulator suite | 2,001 passed |
+| iPad simulator release, page, itinerary and demo suites | 52 passed |
 
 The targeted suites overlap the broader suites. Do not sum these counts.
 The sandbox returned 404 with reason `disabled` and exposed the daily fallback on

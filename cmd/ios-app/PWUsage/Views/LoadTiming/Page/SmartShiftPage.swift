@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// When the page splits in two. Width only: no size class, idiom or orientation, because most iPhones in
-/// landscape still report a compact width and a Mac window or an unfolded phone changes width live.
+/// A short window needs one scroll surface under the navigation bar, even on a wide phone.
 enum SmartShiftPageLayout {
     /// The content width, inside safe areas and any sidebar, at which the page becomes two columns.
     static let twoColumnMinimumWidth: Double = 640
@@ -9,8 +8,8 @@ enum SmartShiftPageLayout {
     /// The scrolling column's coordinate space, for an owner that tracks where a block sits in it.
     static let scrollSpace = "smartShiftPageScroll"
 
-    static func usesTwoColumns(width: Double, isAccessibilitySize: Bool) -> Bool {
-        !isAccessibilitySize && width >= twoColumnMinimumWidth
+    static func usesTwoColumns(width: Double, isAccessibilitySize: Bool, compactHeight: Bool = false) -> Bool {
+        !compactHeight && !isAccessibilitySize && width >= twoColumnMinimumWidth
     }
 }
 
@@ -58,6 +57,7 @@ struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer
     let onScrollOffsetChange: (Double) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     init(
         supportingScrolls: Bool = true, onScrollOffsetChange: @escaping (Double) -> Void = { _ in },
@@ -78,11 +78,10 @@ struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer
     var body: some View {
         GeometryReader { proxy in
             let isWide = SmartShiftPageLayout.usesTwoColumns(
-                width: proxy.size.width, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+                width: proxy.size.width, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                compactHeight: verticalSizeClass == .compact)
             layout(isWide: isWide)
                 .environment(\.smartShiftTwoColumns, isWide)
-                .frame(maxWidth: isWide ? .infinity : SectionTheme.maxContentWidth)
-                .frame(maxWidth: .infinity)
         }
     }
 
@@ -99,6 +98,8 @@ struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer
                 }
                 .padding(EdgeInsets(top: Self.inset, leading: Self.inset, bottom: Self.inset,
                                     trailing: isWide ? Self.inset / 2 : Self.inset))
+                .frame(maxWidth: isWide ? .infinity : SectionTheme.maxContentWidth)
+                .frame(maxWidth: .infinity)
                 .coordinateSpace(name: SmartShiftPageLayout.scrollSpace)
             }
             // Measured against the edge below the bar: visibility APIs count content under the
