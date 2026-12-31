@@ -81,6 +81,13 @@ final class EvTimelineModel {
         return await editor.reloadTrips()
     }
 
+    private func install(_ next: Ready, now: Date) {
+        if let ready, ready.expiry > now, retainedEditor(for: next.request) === next.editor {
+            next.editor.updateUndo(from: ready, to: next)
+        }
+        ready = next
+    }
+
     func load(_ request: Request, api: any EvTimelineAPI, editor: EvTripsModel,
               now: () -> Date, refresh: () async -> Void) async -> Date? {
         token += 1
@@ -115,12 +122,13 @@ final class EvTimelineModel {
                 return nil
             }
             refreshed = false
-            ready = Ready(request: request, wire: wire, days: days, editor: editor,
-                          expiry: expiry, joined: editor.trips, unavailable: { [weak self] in
-                              guard let self, token == generation else { return }
-                              reset()
-                              fallback = request
-                          })
+            let next = Ready(request: request, wire: wire, days: days, editor: editor,
+                             expiry: expiry, joined: editor.trips, unavailable: { [weak self] in
+                                 guard let self, token == generation else { return }
+                                 reset()
+                                 fallback = request
+                             })
+            install(next, now: now())
             installed = true
             return expiry
         } catch {

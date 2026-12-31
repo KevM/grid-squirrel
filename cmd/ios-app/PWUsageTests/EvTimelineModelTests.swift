@@ -89,6 +89,9 @@ struct EvTimelineModelTests {
         let updated = Stub(.demo(plan: plan, trips: editor.trips, efficiency: 0.9, zone: .gmt, now: now))
         _ = await model.load(next, api: updated, editor: editor, now: { now }, refresh: {})
         #expect(service.fetchCount == 1)
+        // This stub links the trips without changing their driving estimates.
+        #expect(editor.undoMessage == "Trips combined")
+        #expect(editor.undoDetail == nil)
         #expect(model.current(next, now: now)?.joined == editor.trips)
         #expect(model.editingSnapshot(next, now: now, checking: false) == nil)
         _ = await model.load(request(), api: updated, editor: editor, now: { now }, refresh: {})

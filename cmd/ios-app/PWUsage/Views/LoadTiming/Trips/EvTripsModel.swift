@@ -34,7 +34,7 @@ final class EvTripsModel: Identifiable {
     private(set) var home: EvLatLng?
     /// Why the last change failed, until the next one.
     private(set) var mutationError: String?
-    private var undo: TripUndo?
+    private(set) var undo: TripUndo?
     private var undoing = false
     private(set) var isWriting = false
     private(set) var editedForecast: String?
@@ -45,16 +45,10 @@ final class EvTripsModel: Identifiable {
         if let undo, now >= undo.deadline { self.undo = nil }
     }
 
-    var undoMessage: String? {
-        guard let undo, undo.deadline > .now, !isWriting, isCurrent(),
-              let trip = trips.first(where: { $0.stableKey == undo.key && $0.skipReason == nil }) else { return nil }
-        switch undo.action {
-        case .setExcluded(let target) where trip.excluded != target:
-            return target ? "Trip included" : "Trip excluded"
-        case .setCombined(let target) where trip.chainedFromPrevious != target:
-            return target ? "Trips separated" : "Trips combined"
-        default: return nil
-        }
+    func updateUndo(from before: EvTimelineModel.Ready, to after: EvTimelineModel.Ready) {
+        guard let change = undo, change.deadline > .now, case .setCombined(false) = change.action,
+              change.impact == nil, !isWriting else { return }
+        undo?.impact = TripCombinationImpact(key: change.key, before: before, after: after)
     }
 
     func undoChange() {
