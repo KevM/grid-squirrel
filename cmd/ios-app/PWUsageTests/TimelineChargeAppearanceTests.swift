@@ -12,8 +12,15 @@
             return view.subviews.lazy.compactMap { grabber(in: $0) }.first
         }
 
+        private func snapshot(_ view: UIView) throws -> Data {
+            let image = UIGraphicsImageRenderer(size: view.bounds.size).image { _ in
+                view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+            }
+            return try #require(image.pngData())
+        }
+
         @Test("The grabber has its own full-height column", arguments: [256, 420])
-        func grabberColumn(width: Int) throws {
+        func grabberColumn(width: Int) async throws {
             let wire = TimelineExample.moved.ready.wire
             let point = try #require(wire.points.first { $0.kind == .charge })
             let charge = try #require(wire.sessions.first?.charge)
@@ -21,14 +28,20 @@
             var toggled = false
             let handle = ChargeHandle(interval: "4 PM – 8 PM", pick: { picked = true }, begin: { "drag" },
                                       cancel: { _ in })
-            let card = TimelineChargeCard(charge: charge, point: point,
+            func card(updating: Bool) -> some View {
+                var grabber = handle
+                grabber.updating = updating
+                return TimelineChargeCard(charge: charge, point: point,
                                           level: TimelineLevel(point: point, minimum: wire.floorPct),
                                           currency: wire.currencyCode, expanded: false, toggle: { toggled = true },
-                                          handle: handle, controls: { EmptyView() })
-                .environment(\.timeZone, .gmt)
-                .environment(\.dynamicTypeSize, .large)
-                .environment(\.colorScheme, .light)
-            let host = UIHostingController(rootView: card)
+                                          handle: grabber, controls: { EmptyView() })
+                    .environment(\.timeZone, .gmt)
+                    .environment(\.dynamicTypeSize, .large)
+                    .environment(\.colorScheme, .light)
+                    .allowsHitTesting(!updating)
+                    .accessibilityHidden(updating)
+            }
+            let host = UIHostingController(rootView: card(updating: false))
             host.safeAreaRegions = []
             let size = host.sizeThatFits(in: CGSize(width: width, height: 1000))
             let window = UIWindow(frame: CGRect(origin: .zero, size: size))
@@ -45,10 +58,18 @@
             #expect(button.interactions.contains { ($0 as? UIDragInteraction)?.isEnabled == true })
             button.sendActions(for: .touchUpInside)
             #expect(picked && !toggled)
-            let image = UIGraphicsImageRenderer(size: size).image { _ in
-                host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
-            }
-            Attachment.record(try #require(image.pngData()), named: "grabber-\(width).png")
+            let before = try snapshot(host.view)
+            Attachment.record(before, named: "grabber-\(width).png")
+            picked = false
+            host.rootView = card(updating: true)
+            host.view.layoutIfNeeded()
+            try await eventually { grabber(in: host.view)?.isUserInteractionEnabled == false }
+            let pending = try #require(grabber(in: host.view))
+            #expect(!pending.interactions.contains { ($0 as? UIDragInteraction)?.isEnabled == true })
+            pending.sendActions(for: .touchUpInside)
+            #expect(!picked && !toggled)
+            let unchanged = try snapshot(host.view) == before
+            #expect(unchanged)
         }
 
         @Test("Daytime and overnight charges in the same timeline", arguments: [false, true])

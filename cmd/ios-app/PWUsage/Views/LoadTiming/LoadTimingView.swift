@@ -22,7 +22,8 @@ struct LoadTimingView: View {
     @ObservedObject var profileStore: LoadProfileStore
     @State var isProfileSheetPresented = false
     /// The car whose charge sheet is open, fixed when it opened so a switch of job can't change it.
-    @State var batteryEdit: BatteryEdit?
+    @State var batteryEdit: TimelineSnapshot?
+    @State var previousTimeline: TimelineSnapshot?
     @State var carSheet: SmartShiftCarSheetTarget?
     @State var isSolarForecastSheetPresented = false
     @State var isCalendarSettingsPresented = false
@@ -168,6 +169,7 @@ struct LoadTimingView: View {
         // stay picked.
         .onChange(of: Self.shownJobID(store: profileStore)) {
             batteryEdit = nil
+            previousTimeline = nil
             tripMap.reset()
             weekReturn = nil
             weekMap = nil

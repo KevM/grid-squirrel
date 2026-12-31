@@ -46,12 +46,12 @@ struct EvTimelineModelTests {
     @Test func batteryEditBridgesTheForecastGapOnlyForTheSameCarAndHome() async throws {
         _ = await model.load(request(), api: api, editor: editor(), now: { now }, refresh: {})
         let baseline = try #require(model.current(request(), now: now))
-        var edit = LoadTimingView.BatteryEdit(baseline: baseline, answer: .init(headline: "Charge at home"))
+        var edit = LoadTimingView.TimelineSnapshot(baseline: baseline, answer: .init(headline: "Charge at home"))
         model.reset()
-        let scope = LoadTimingView.BatteryEditScope(job: plan.id, site: "home", account: "me",
-                                                    generation: 1, location: 0)
+        let scope = LoadTimingView.TimelineScope(job: plan.id, site: "home", account: "me",
+                                                 generation: 1, location: 0)
         func snapshot(time: Date? = nil, pending: Bool = false,
-                      change: (inout LoadTimingView.BatteryEditScope) -> Void = { _ in }) -> EvTimelineModel.Ready? {
+                      change: (inout LoadTimingView.TimelineScope) -> Void = { _ in }) -> EvTimelineModel.Ready? {
             var current = scope
             change(&current)
             return edit.snapshot(scope: current, now: time ?? now, pending: pending)

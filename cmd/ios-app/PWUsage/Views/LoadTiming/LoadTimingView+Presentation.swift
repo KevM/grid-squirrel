@@ -45,19 +45,23 @@ extension LoadTimingView {
         let checking = isSelected && ready != nil && checkedCharges != check
         let waiting = checking || timeline.isPending(request, now: now)
             || pass.map(waitingForTimelineForecast) == true
-        let scope = BatteryEditScope(job: pass?.job.id, site: coordinator.selectedSiteID,
-                                     account: coordinator.accountScopeID, generation: coordinator.siteGeneration,
-                                     location: coordinator.evLocationRevision)
-        let battery = coordinator.canRequestAccountData && isSelected && (ready == nil || checking)
-            ? batteryEdit?.snapshot(scope: scope, now: now, pending: waiting) : nil
-        let editing = battery ?? timeline.editingSnapshot(request, now: now, checking: checking)
-        let answer = battery == nil ? content?.answer.map { simulation.timelineAnswer($0, ready: editing ?? ready) }
-            : batteryEdit?.answer
+        let scope = TimelineScope(job: pass?.job.id, site: coordinator.selectedSiteID,
+                                  account: coordinator.accountScopeID, generation: coordinator.siteGeneration,
+                                  location: coordinator.evLocationRevision)
+        let refreshing = waiting || content == .loading || profileStore.loadState == .loading
+        let canRetain = coordinator.canRequestAccountData && isSelected && !coordinator.awaitingLocationForecast
+            && (ready == nil || refreshing)
+        let retained = canRetain ? batteryEdit ?? previousTimeline : nil
+        let snapshot = retained?.snapshot(scope: scope, now: now, pending: refreshing)
+        let editing = snapshot ?? timeline.editingSnapshot(request, now: now, checking: checking)
+        let answer = snapshot == nil ? content?.answer.map { simulation.timelineAnswer($0, ready: editing ?? ready) }
+            : retained?.answer
         var answers = pass?.answers
         if let pass, let answer { answers?[pass.job.id] = answer }
         let route = SmartShiftScreenRoute.resolve(
             jobsUnavailable: SmartShiftJobsNotice.from(profileStore.loadState) == .unavailable,
-            jobsLoading: profileStore.loadState == .loading, hasJob: selectedProfile != nil,
+            jobsLoading: profileStore.loadState == .loading && snapshot == nil,
+            hasJob: selectedProfile != nil,
             pass: content.map { _ in answer == nil ? .waiting : .answered } ?? .missing,
             billUnavailable: coordinator.bill.isUnavailable, timelinePending: waiting && editing == nil)
         // Keep the request alive across the loading → page transition.
@@ -84,6 +88,17 @@ extension LoadTimingView {
             guard !Task.isCancelled, checkedCharges != check else { return }
             await resumeCharges(ready)
             if !Task.isCancelled { checkedCharges = check }
+        }
+        .onChange(of: refreshing || editing != nil ? nil : check, initial: true) { _, settled in
+            if settled != nil, let ready, let answer {
+                previousTimeline = TimelineSnapshot(baseline: ready, answer: answer)
+            }
+        }
+        // A momentary gap between the trip list and its matching plan is not a daily fallback.
+        .task(id: !refreshing && ready == nil && snapshot != nil && batteryEdit == nil) {
+            guard !refreshing, ready == nil, snapshot != nil, batteryEdit == nil,
+                  await SmartShiftLoadingStory.waitForPlaceholder() else { return }
+            previousTimeline = nil
         }
         .onChange(of: batteryEdit?.refreshed == true && !waiting) { _, settled in
             if settled { batteryEdit = nil }

@@ -110,7 +110,7 @@ struct SmartShiftTimeline: View {
     }
 
     @ViewBuilder private var footer: some View {
-        if !ready.updatingTrips, let id = wire.reasonTripId, let trip = editor.trips.first(where: { $0.id == id }),
+        if let id = wire.reasonTripId, let trip = editor.trips.first(where: { $0.id == id }),
            !wire.points.contains(where: { $0.tripId == id && keys.contains($0.key) }) {
             let date = EvCalendarDateFormatting.coveredThrough(trip.date, locale: .current) ?? trip.date
             Text("This charge also helps with \(trip.displayTitle) on \(date).")
@@ -156,7 +156,7 @@ struct SmartShiftTimeline: View {
                         outing([point] + group.rest)
                     } else {
                         event(point).id(point.key)
-                            .disabled(ready.updatingTrips)
+                            .accessibilityHidden(ready.updatingTrips)
                             .allowsHitTesting(!ready.updatingTrips)
                     }
                 case .skipped(let point):
@@ -201,12 +201,12 @@ struct SmartShiftTimeline: View {
     }
 
     private func handle(_ point: EvTimeline.Point, _ charge: EvPlannedChargeSession) -> ChargeHandle? {
-        guard !ready.updatingTrips, let key = point.sessionKey, ready.wire.previewToken != nil, previewAPI != nil,
+        guard let key = point.sessionKey, ready.wire.previewToken != nil, previewAPI != nil,
               (EvTimeline.instant(point.startAt) ?? .distantPast) > .now else { return nil }
         func prepare() {
             if simulation.focus != key || simulation.message != nil { fetch(key) }
         }
-        return ChargeHandle(interval: charge.interval(zone: zone), pick: {
+        return ChargeHandle(interval: charge.interval(zone: zone), updating: ready.updatingTrips, pick: {
             prepare()
             adjusting = true
         }, begin: {

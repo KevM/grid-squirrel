@@ -3,7 +3,7 @@ import SwiftUI
 
 extension LoadTimingView {
     // Presentation only. Never use the previous reading to validate a charge or restore reminders.
-    struct BatteryEditScope: Equatable {
+    struct TimelineScope: Equatable {
         var job: String?
         var site: String?
         var account: String?
@@ -11,18 +11,18 @@ extension LoadTimingView {
         var location: Int
     }
 
-    struct BatteryEdit {
+    struct TimelineSnapshot {
         let id = UUID()
         let baseline: EvTimelineModel.Ready
         let answer: SmartShiftAnswer
         var refreshed = false
 
         @MainActor
-        func snapshot(scope: BatteryEditScope, now: Date, pending: Bool) -> EvTimelineModel.Ready? {
+        func snapshot(scope: TimelineScope, now: Date, pending: Bool) -> EvTimelineModel.Ready? {
             let request = baseline.request
             guard !refreshed || pending, baseline.expiry > now, baseline.editor.isCurrent(),
-                  scope == BatteryEditScope(job: request.plan.id, site: request.site, account: request.account,
-                                            generation: request.generation, location: request.location) else {
+                  scope == TimelineScope(job: request.plan.id, site: request.site, account: request.account,
+                                         generation: request.generation, location: request.location) else {
                 return nil
             }
             var snapshot = baseline

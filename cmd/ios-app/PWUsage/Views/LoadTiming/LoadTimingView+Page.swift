@@ -42,12 +42,7 @@ extension LoadTimingView {
         .overlay(alignment: .bottom) {
             if let ready {
                 if ready.updatingTrips {
-                    HStack {
-                        ProgressView().controlSize(.small)
-                        Text("Updating battery outlook…").font(.subheadline)
-                    }
-                    .padding().background(.regularMaterial, in: Capsule()).padding(.bottom, 8)
-                    .allowsHitTesting(false)
+                    TimelineUpdateNotice()
                 } else {
                     TripUndoBanner(model: ready.editor)
                 }
@@ -152,7 +147,7 @@ extension LoadTimingView {
             SmartShiftBatteryCard(level: level, projection: projection) {
                 // The sheet opens on the level the card shows, not the job's older saved one.
                 let shown = plan == nil ? nil : level.percent
-                if let timeline, let answer { batteryEdit = BatteryEdit(baseline: timeline, answer: answer) }
+                if let timeline, let answer { batteryEdit = TimelineSnapshot(baseline: timeline, answer: answer) }
                 openCarSheet(for: pass.job, shownCharge: shown)
             }
         }
@@ -253,6 +248,24 @@ extension LoadTimingView {
             } else if let draft = job.efficiencyPromptDraft {
                 SmartShiftEfficiencyPrompt { openJobEditor(draft, efficiencyFirst: true) }
             }
+        }
+    }
+}
+
+private struct TimelineUpdateNotice: View {
+    @State private var visible = false
+
+    var body: some View {
+        HStack {
+            ProgressView().controlSize(.small)
+            Text("Updating battery outlook…").font(.subheadline)
+        }
+        .padding().background(.regularMaterial, in: Capsule()).padding(.bottom, 8)
+        .allowsHitTesting(false)
+        .opacity(visible ? 1 : 0)
+        .accessibilityHidden(!visible)
+        .task {
+            if await SmartShiftLoadingStory.waitForPlaceholder() { visible = true }
         }
     }
 }

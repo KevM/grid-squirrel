@@ -110,6 +110,7 @@ private struct ChargeTargetFill: View {
 /// A tap opens the picker. The native drag session handles scrolling near the screen edges.
 struct ChargeHandle: UIViewRepresentable {
     let interval: String
+    var updating = false
     let pick: () -> Void
     let begin: () -> String
     let cancel: (String) -> Void
@@ -131,12 +132,18 @@ struct ChargeHandle: UIViewRepresentable {
     func updateUIView(_ button: UIButton, context: Context) {
         context.coordinator.handle = self
         button.accessibilityValue = interval
+        button.isUserInteractionEnabled = !updating
+        for case let drag as UIDragInteraction in button.interactions {
+            drag.isEnabled = !updating
+        }
     }
 
     final class Coordinator: NSObject, UIDragInteractionDelegate {
         var handle: ChargeHandle
         init(_ handle: ChargeHandle) { self.handle = handle }
-        @objc func tap() { handle.pick() }
+        @objc func tap() {
+            if !handle.updating { handle.pick() }
+        }
 
         static func provider(_ id: String) -> NSItemProvider {
             let provider = NSItemProvider()
@@ -149,6 +156,7 @@ struct ChargeHandle: UIViewRepresentable {
         }
 
         func dragInteraction(_: UIDragInteraction, itemsForBeginning session: any UIDragSession) -> [UIDragItem] {
+            guard !handle.updating else { return [] }
             let id = handle.begin()
             session.localContext = id
             let item = UIDragItem(itemProvider: Self.provider(id))
