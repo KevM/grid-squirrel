@@ -10,6 +10,7 @@ struct TimelineChargeCard<Controls: View>: View {
     let toggle: () -> Void
     let handle: ChargeHandle?
     @ViewBuilder let controls: () -> Controls
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.timeZone) private var zone
 
     private var daylight: Bool {
@@ -19,13 +20,29 @@ struct TimelineChargeCard<Controls: View>: View {
         return (8 ..< 18).contains(calendar.component(.hour, from: start))
     }
 
+    private var cardFill: Color {
+        guard daylight else { return Color.mint.opacity(0.12) }
+        // Solar amber 100 stays warm over the blue-gray grouped page.
+        return scheme == .light ? Color(red: 254 / 255, green: 243 / 255, blue: 198 / 255) : Color.orange.opacity(0.12)
+    }
+
+    private var symbolColor: Color {
+        // The style guide’s darker amber 700 keeps the sun legible on the pale fill.
+        daylight && scheme == .light ? Color(red: 187 / 255, green: 77 / 255, blue: 0) : .primary
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button(action: toggle) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Label("Charge at home", systemImage: daylight ? "sun.max.fill" : "bolt.fill")
-                            .font(.subheadline.bold())
+                        Label {
+                            Text("Charge at home")
+                        } icon: {
+                            Image(systemName: daylight ? "sun.max.fill" : "bolt.fill")
+                                .foregroundStyle(symbolColor)
+                        }
+                        .font(.subheadline.bold())
                         Spacer()
                         Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
                     }
@@ -59,7 +76,7 @@ struct TimelineChargeCard<Controls: View>: View {
         }
         .padding(12)
         .clipped()
-        .background((daylight ? Color.orange : Color.mint).opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+        .background(cardFill, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private var details: some View {

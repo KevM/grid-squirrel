@@ -326,8 +326,8 @@
         }
 
         @Test func layouts() throws {
-            let sample = TimelineExample.busy.ready
             for width in [375, 812, 820, 1180] {
+                let sample = width == 375 ? TimelineExample.moved.ready : TimelineExample.busy.ready
                 for dark in [false, true] {
                     // Keep large text captures within the simulator's maximum render height.
                     var folded: Set<String> = dark ? ["2026-12-10"] : []
