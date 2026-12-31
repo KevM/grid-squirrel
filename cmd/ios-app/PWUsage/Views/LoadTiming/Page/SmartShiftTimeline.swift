@@ -235,9 +235,9 @@ struct SmartShiftTimeline: View {
 
     @ViewBuilder
     private func controls(_ key: String) -> some View {
-        if simulation.loading, simulation.focus == key {
+        if simulation.loading {
             ProgressView("Checking home charging times…")
-        } else if simulation.focus == key {
+        } else {
             VStack(alignment: .leading, spacing: 4) {
                 if !simulation.moves.isEmpty {
                     Button("Adjust time") { adjusting = true }.frame(minHeight: 44)
@@ -255,7 +255,7 @@ struct SmartShiftTimeline: View {
                 if simulation.message != nil {
                     Button("Retry") { fetch(key) }.frame(minHeight: 44)
                 }
-            }.font(.callout)
+            }.font(.subheadline)
         }
     }
 
@@ -278,9 +278,11 @@ struct SmartShiftTimeline: View {
             let stable = simulation.chosen ?? ready.wire
             if let charge = stable.sessions.first(where: { $0.key == point.sessionKey })?.charge {
                 TimelineChargeCard(charge: charge, point: point, level: level, currency: wire.currencyCode,
-                                   expanded: expanded, toggle: toggle, handle: handle(point, charge))
-                if expanded, let key = point.sessionKey {
-                    controls(key)
+                                   expanded: expanded, toggle: toggle, handle: handle(point, charge)) {
+                    if let key = point.sessionKey, simulation.focus == key {
+                        Divider()
+                        controls(key)
+                    }
                 }
             }
         case .other:

@@ -1,7 +1,7 @@
 import PWUsageCore
 import SwiftUI
 
-struct TimelineChargeCard: View {
+struct TimelineChargeCard<Controls: View>: View {
     let charge: EvPlannedChargeSession
     let point: EvTimeline.Point
     let level: TimelineLevel
@@ -9,6 +9,7 @@ struct TimelineChargeCard: View {
     let expanded: Bool
     let toggle: () -> Void
     let handle: ChargeHandle?
+    @ViewBuilder let controls: () -> Controls
     @Environment(\.timeZone) private var zone
 
     private var daylight: Bool {
@@ -20,25 +21,27 @@ struct TimelineChargeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 0) {
-                Button(action: toggle) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack {
-                            Label("Charge at home", systemImage: daylight ? "sun.max.fill" : "bolt.fill")
-                                .font(.subheadline.bold())
-                            Spacer()
-                            Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
-                        }
-                        Text(charge.interval(zone: zone)).font(.subheadline)
-                        HStack {
-                            level
-                            Spacer()
-                            Text(charge.estimatedCost, format: .currency(code: currency)).font(.caption)
-                        }
+            Button(action: toggle) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Label("Charge at home", systemImage: daylight ? "sun.max.fill" : "bolt.fill")
+                            .font(.subheadline.bold())
+                        Spacer()
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    .padding(.trailing, handle == nil ? 0 : 36)
+                    Text(charge.interval(zone: zone)).font(.subheadline)
+                        .padding(.trailing, handle == nil ? 0 : 36)
+                    HStack {
+                        level
+                        Spacer()
+                        Text(charge.estimatedCost, format: .currency(code: currency)).font(.caption)
+                    }
                 }
-                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .overlay(alignment: .topTrailing) {
                 if let handle {
                     handle.frame(width: 44, height: 44)
                         .padding(.top, -10).padding(.trailing, -8)
@@ -46,7 +49,11 @@ struct TimelineChargeCard: View {
             }
             .gaugeMark(point.key, point.afterPct)
             if expanded {
-                details.gaugeMark(point.key, point.afterPct, tail: true)
+                VStack(alignment: .leading, spacing: 10) {
+                    details
+                    controls()
+                }
+                .gaugeMark(point.key, point.afterPct, tail: true)
             }
         }
         .padding(12)
@@ -81,7 +88,7 @@ struct TimelineChargeCard: View {
                     : "Covers driving through \(date).")
             }
         }
-        .font(.callout).foregroundStyle(.secondary)
+        .font(.subheadline).foregroundStyle(.secondary)
     }
 }
 
