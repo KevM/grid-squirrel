@@ -16,9 +16,9 @@ When no charge is needed, lead with coverage through the last reliable day. Dist
 
 ### The gauge and cards
 
-Use the soft **Fill** treatment in both appearances. The left edge is empty, the right edge is full. Tint the occupied width softly and leave a neutral track visible. Draw a higher-contrast line with a marker aligned to each event header. The line moves left for driving and right for charging. The vertical axis follows event order, so card height says nothing about elapsed time. Expansion adds vertical space without changing the battery level.
+Use the soft **Fill** treatment in both appearances. The left edge is empty, the right edge is full. Tint the occupied width softly and leave a neutral track visible. Draw a fine edge with a higher-contrast marker aligned to each event header. The line moves left for driving and right for charging. The vertical axis follows event order, so card height says nothing about elapsed time. Expansion adds vertical space without changing the battery level.
 
-Keep the gauge free of grids, permanent scale labels and a dashed minimum line. Use muted mint in the normal range, amber near the driver’s minimum and coral below it. A five-percentage-point amber band is a starting point for testing. Keep the percentage, direction of change and a text or accessibility warning independent of color. Highlight the selected marker. Recalculate marker positions after folding, text resizing, rotation and reordering.
+Keep the gauge free of grids, permanent scale labels and a dashed minimum line. Use a soft green fill in the normal range, amber near the driver’s minimum and coral below it. A five-percentage-point amber band is a starting point for testing. Keep the percentage, direction of change and a text or accessibility warning independent of color. Highlight the selected marker. Recalculate marker positions after folding, text resizing, rotation and reordering.
 
 | Card | At a glance | When expanded |
 | --- | --- | --- |

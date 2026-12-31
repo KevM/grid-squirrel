@@ -87,6 +87,7 @@ struct SmartShiftTimeline: View {
             }
         }
         .padding(.leading, width + 10)
+        .padding(.bottom, 5) // Keep the last folded day’s marker inside the rounded track.
         .backgroundPreferenceValue(GaugeMarks.self) { marks in
             SmartShiftGauge(marks: marks, floor: wire.floorPct, selected: state.selected)
                 .frame(width: width).frame(maxWidth: .infinity, alignment: .leading)
