@@ -42,6 +42,23 @@ struct WeekItineraryTests {
         }
     }
 
+    @Test("Panel snaps in both directions and stays in bounds", arguments: [false, true])
+    func panel(accessible: Bool) {
+        let compact = WeekPanelSize.card
+        let half = WeekPanelSize.half
+        let list = WeekPanelSize.list
+        for height: CGFloat in [230, 600, 850] {
+            let distance = half.height(available: height, accessible: accessible)
+                - compact.height(available: height, accessible: accessible)
+            #expect(distance > 0)
+            #expect(list.height(available: height, accessible: accessible) <= height)
+            #expect(compact.snap(translation: -distance, available: height, accessible: accessible) == half)
+            #expect(list.snap(translation: distance, available: height, accessible: accessible) == half)
+            #expect(half.snap(translation: 900, available: height, accessible: accessible) == compact)
+            #expect(half.snap(translation: -900, available: height, accessible: accessible) == list)
+        }
+    }
+
     @Test func missingCoordinateNeverCreatesAShortcut() throws {
         let itinerary = try WeekItinerary(week: week(missing: 2), day: day, selected: nil)
         #expect(itinerary.drives.filter { $0.leg == nil }.map(\.id) == [2, 3])

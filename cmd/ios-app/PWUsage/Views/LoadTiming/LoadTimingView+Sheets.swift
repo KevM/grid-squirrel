@@ -63,12 +63,11 @@ extension LoadTimingView {
     /// Opens every trip of the page's car on a full-screen map. A change made there reaches the page behind it:
     /// the forecast, the trips and, through the usual gate, the stops. An answer that lands after sign-out or a
     /// home switch is dropped by the model.
-    func openAllTrips(editor: EvTripsModel? = nil) {
-        editor?.showAll()
+    func openAllTrips() {
         allTrips = EvTripsPresentation(
             coordinator: coordinator, siteID: site.id,
             jobID: selectedProfile?.kind == .car ? selectedProfile?.id : nil,
-            api: coordinator.evCalendarAPI, editor: editor)
+            api: coordinator.evCalendarAPI)
     }
 
     private func allTripsScreen(_ sheet: EvTripsPresentation) -> some View {
@@ -150,12 +149,12 @@ final class EvTripsPresentation: Identifiable {
     private(set) var model: EvTripsModel
 
     init(coordinator: DashboardCoordinator, siteID: String, jobID: String?,
-         api: (any EvCalendarAPI)?, editor: EvTripsModel? = nil) {
+         api: (any EvCalendarAPI)?) {
         self.coordinator = coordinator
         self.siteID = siteID
         self.api = api
-        model = editor ?? Self.makeModel(coordinator: coordinator, siteID: siteID, jobID: jobID,
-                                         api: api, generation: coordinator.siteGeneration)
+        model = Self.makeModel(coordinator: coordinator, siteID: siteID, jobID: jobID,
+                               api: api, generation: coordinator.siteGeneration)
     }
 
     func resumeIfVerified() {

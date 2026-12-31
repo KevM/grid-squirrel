@@ -6,12 +6,14 @@ struct WeekMapRoute: Identifiable {
     let id = UUID()
     let ready: EvTimelineModel.Ready
     let initialKey: String?
+    var showsList = false
 }
 
 struct SmartShiftWeekMap: View {
     let route: WeekMapRoute
     let stops: EvMapStops?
     let close: (String?) -> Void
+    @State private var panel: WeekPanelSize
     @State private var feature: MapFeature?
     @State private var day: String?
     @State private var selected: String?
@@ -28,6 +30,7 @@ struct SmartShiftWeekMap: View {
         self.route = route
         self.stops = stops
         self.close = close
+        _panel = State(initialValue: route.showsList ? .list : .card)
         _selected = State(initialValue: route.initialKey)
     }
 
@@ -42,12 +45,14 @@ struct SmartShiftWeekMap: View {
         let data = week
         let itinerary = WeekItinerary(week: data, day: day, selected: selected)
         GeometryReader { proxy in
-            let wide = proxy.size.width >= 680 || proxy.size.height < 320
+            let wide = proxy.size.width >= 680 || proxy.size.height < 390
             let width = wide ? min(340, proxy.size.width * 0.44) : proxy.size.width - 24
-            let height = min(proxy.size.height * (wide ? 0.65 : 0.43), typeSize.isAccessibilitySize ? 310 : 202)
+            let available = max(120, proxy.size.height - 84)
+            let height = panel.height(available: available, accessible: typeSize.isAccessibilitySize)
             ZStack(alignment: .top) {
                 if data.stops.isEmpty {
                     ContentUnavailableView("No mapped trips", systemImage: "map")
+                        .padding(wide ? .trailing : .bottom, wide ? width : height)
                 } else {
                     mapView(data, itinerary: itinerary, wide: wide,
                             inset: wide ? width + 24 : height + 24)
@@ -56,13 +61,16 @@ struct SmartShiftWeekMap: View {
                     .padding(.horizontal, 8)
                     .background(.regularMaterial, in: Capsule())
                     .padding(.horizontal, 12).padding(.top, 8)
-                carousel(data, itinerary: itinerary)
-                    .frame(width: width, height: height)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
-                    .clipShape(RoundedRectangle(cornerRadius: 24))
-                    .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wide ? .bottomTrailing : .bottom)
+                WeekTripPanel(size: $panel, available: available) { compact in
+                    if compact {
+                        carousel(data, itinerary: itinerary)
+                    } else {
+                        tripList(data)
+                    }
+                }
+                .frame(width: width)
+                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wide ? .bottomTrailing : .bottom)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
@@ -82,6 +90,7 @@ struct SmartShiftWeekMap: View {
             Button {
                 feature = nil
                 selected = nil
+                panel = .card
                 refits += 1
             } label: {
                 Image(systemName: "scope").frame(width: 44, height: 44)
@@ -92,7 +101,7 @@ struct SmartShiftWeekMap: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
                     ForEach(data.dates, id: \.self) { date in
-                        filter(date, title: EvCalendarDateFormatting.coveredThrough(date, locale: .current) ?? date)
+                        filter(date, title: date == data.dates.first ? "Today" : shortDate(date))
                     }
                 }
             }
@@ -103,9 +112,13 @@ struct SmartShiftWeekMap: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
+    private func shortDate(_ date: String) -> String {
+        guard let instant = EvTimeline.instant(date + "T12:00:00Z") else { return date }
+        return instant.formatted(Date.FormatStyle(timeZone: .gmt).weekday(.abbreviated).day())
+    }
+
     private func filter(_ date: String?, title: String) -> some View {
         Button(title) {
-            selected = nil
             feature = nil
             day = date
         }
@@ -119,6 +132,7 @@ struct SmartShiftWeekMap: View {
         let colors = SmartShiftTripPins.colors(
             calendars: calendars, trips: data.trips.map { ($0.stableKey, $0.subscriptionId) })
         return GeometryReader { proxy in
+            let target = fit(data, itinerary, wide: wide, size: viewport(proxy.size, wide: wide, inset: inset))
             Map(position: $map.camera, selection: $feature) {
                 WeekDriveMap(drives: itinerary.drives, lines: routes.lines, heading: heading)
                 let links = day == nil && selected == nil ? data.links : []
@@ -133,7 +147,9 @@ struct SmartShiftWeekMap: View {
                     Marker("Home", systemImage: "house.fill",
                            coordinate: SmartShiftTripPins.coordinate(home.latitude, home.longitude)).tint(.gray)
                 }
-                ForEach(data.pins) { pin in
+                ForEach(data.pins.filter { pin in
+                    day != nil || selected == nil || pin.visits.contains { itinerary.focusedKeys.contains($0.stop.id) }
+                }) { pin in
                     let place = pin.location
                     Annotation("", coordinate: SmartShiftTripPins.coordinate(place.latitude, place.longitude)) {
                         pinButton(pin, colors: colors)
@@ -147,20 +163,25 @@ struct SmartShiftWeekMap: View {
             .safeAreaPadding(.top, 74)
             .safeAreaPadding(wide ? .trailing : .bottom, inset)
             .ignoresSafeArea()
-            .task(id: fit(data, itinerary, wide: wide, size: proxy.size)) {
-                apply(fit(data, itinerary, wide: wide, size: proxy.size))
-            }
+            .task(id: target) { apply(target) }
         }
+    }
+
+    private func viewport(_ size: CGSize, wide: Bool, inset: CGFloat) -> CGSize {
+        CGSize(width: size.width - (wide ? inset : 0), height: size.height - (wide ? 0 : inset))
     }
 
     private func pinButton(_ pin: WeekPin, colors: [String: Color]) -> some View {
         let picked = pin.visits.first { $0.stop.id == selected }
         let visit = picked ?? pin.visits[0]
         let count = pin.visits.count
-        return Button { selected = pin.next(after: selected) } label: {
-            Text("\(visit.number)").font(.subheadline.bold()).foregroundStyle(.black)
+        return Button {
+            selected = pin.next(after: selected)
+            panel = .card
+        } label: {
+            Text("\(visit.number)").font(.subheadline.bold()).foregroundStyle(picked == nil ? Color.black : .white)
                 .frame(width: 32, height: 32)
-                .background(colors[visit.stop.id] ?? .mint, in: Circle())
+                .background(picked == nil ? (colors[visit.stop.id] ?? .mint) : .blue, in: Circle())
                 .overlay { Circle().stroke(.white, lineWidth: 2) }
                 .overlay { if picked != nil { Circle().stroke(.primary, lineWidth: 3).padding(-3) } }
                 .overlay(alignment: .topTrailing) {
@@ -212,78 +233,33 @@ struct SmartShiftWeekMap: View {
         }
     }
 
+    private func tripList(_ data: SmartShiftWeek) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(day.flatMap { EvCalendarDateFormatting.coveredThrough($0, locale: .current) } ?? "All Trips")
+                    .font(.headline)
+                Spacer()
+                Button("Map", systemImage: "chevron.down") { panel = .card }
+                    .frame(minHeight: 44)
+            }
+            .padding(.horizontal)
+            EvTripsList(model: route.ready.editor, timeZoneID: route.ready.wire.timeZone,
+                        browsing: TripListSelection(
+                            day: day, key: selected, week: data,
+                            selectDay: { date in
+                                day = date
+                                panel = .card
+                            },
+                            selectTrip: { trip in
+                                selected = trip.stableKey
+                                panel = .card
+                            }))
+                            .scrollContentBackground(.hidden)
+        }
+    }
+
     private func carousel(_ data: SmartShiftWeek, itinerary: WeekItinerary) -> some View {
-        let page = Binding<String>(
-            get: { selected ?? "" },
-            set: { key in
-                if key.isEmpty || data.keys.contains(key) { selected = key.isEmpty ? nil : key }
-            })
-        return TabView(selection: page) {
-            if day != nil, !itinerary.drives.isEmpty {
-                WeekDriveList(itinerary: itinerary, points: route.ready.wire.points, lines: routes.lines,
-                              loading: loading) { selected = $0 }.tag("")
-            } else {
-                overview(data).tag("")
-            }
-            ForEach(Array(data.trips.enumerated()), id: \.element.stableKey) { index, trip in
-                card(trip, index: index, data: data).tag(trip.stableKey)
-            }
-        }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        .id(day)
-    }
-
-    private func overview(_ data: SmartShiftWeek) -> some View {
-        VStack(spacing: 8) {
-            Text(data.trips.isEmpty ? "No upcoming trips" : "\(data.trips.count) upcoming trips").font(.headline)
-            if let first = data.keys.first {
-                Button("Explore trips") { selected = first }.buttonStyle(.bordered)
-            }
-            if !data.links.isEmpty { Text("Dotted lines connect linked stops.").font(.caption) }
-        }.padding()
-    }
-
-    private func card(_ trip: EvTripForecast, index: Int, data: SmartShiftWeek) -> some View {
-        let stop = data.stops.first { $0.id == trip.stableKey }
-        let wire = route.ready.wire
-        let charging = wire.needsChargingStop && wire.points.contains {
-            $0.tripId == trip.id && $0.startAt == wire.firstShortfallAt
-        }
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    EvCalendarMarker(subscriptionID: trip.subscriptionId)
-                    Text("Stop \(index + 1) of \(data.trips.count)").font(.caption)
-                    Spacer()
-                    Button(day == nil ? "All stops" : "All drives") { selected = nil }
-                        .font(.subheadline).frame(minHeight: 44)
-                }
-                Text(trip.displayTitle).font(.headline)
-                Text(EvCalendarDateFormatting.shortSessionTime(
-                    trip.startAt, timeZoneID: route.ready.wire.timeZone, locale: .current))
-                if charging {
-                    Text("Plan a charging stop before departure.").font(.caption.bold())
-                }
-                if let stop {
-                    OpenInMapsButton(place: .stop(stop))
-                    if charging, let url = chargingSearch(stop) {
-                        Link("Search Maps for fast charging", destination: url).frame(minHeight: 44)
-                    }
-                } else {
-                    Text("No map location for this trip.").foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading).padding()
-        }.scrollBounceBehavior(.basedOnSize)
-    }
-
-    private func chargingSearch(_ stop: EvTransientMapStop) -> URL? {
-        let coordinates = "\(stop.latitude),\(stop.longitude)"
-        var url = URLComponents(string: "https://maps.apple.com/")
-        url?.queryItems = [
-            URLQueryItem(name: "ll", value: coordinates),
-            URLQueryItem(name: "q", value: "EV fast charging")
-        ]
-        return url?.url
+        WeekTripCards(ready: route.ready, data: data, itinerary: itinerary, lines: routes.lines,
+                      loading: loading, day: day, selected: $selected, expand: { panel = .list })
     }
 }

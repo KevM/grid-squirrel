@@ -35,6 +35,7 @@ struct WeekPin: Identifiable {
 struct SmartShiftWeek {
     let dates: [String]
     let trips: [EvTripForecast]
+    let listTrips: [EvTripForecast]
     let stops: [EvTransientMapStop]
     let home: EvLatLng?
 
@@ -48,10 +49,14 @@ struct SmartShiftWeek {
         let start = calendar.startOfDay(for: now)
         let days = (0 ..< 7).compactMap { calendar.date(byAdding: .day, value: $0, to: start)?.formatted(style) }
         dates = days
-        let visible = trips.filter {
-            days.contains($0.date) && (day == nil || day == $0.date) && !$0.excluded
-                && ($0.skipReason == nil || ["location_not_found", "geocode_failed"].contains($0.skipReason ?? ""))
+        // Keep excluded and skipped trips editable without numbering them as planned drives.
+        listTrips = trips.filter {
+            days.contains($0.date) && (day == nil || day == $0.date)
                 && (EvTimeline.instant($0.endAt) ?? .distantPast) > now
+        }
+        let visible = listTrips.filter {
+            !$0.excluded
+                && ($0.skipReason == nil || ["location_not_found", "geocode_failed"].contains($0.skipReason ?? ""))
         }
         self.trips = visible
         stops = SmartShiftTripFraming.stops(for: visible.filter { $0.skipReason == nil }.map(\.stableKey),

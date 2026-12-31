@@ -120,8 +120,11 @@ struct SmartShiftTimeline: View {
         if editor.trips.contains(where: { !$0.excluded && $0.skipReason == "location_not_found" }) {
             Text("Some trips are missing a location and aren’t included.").font(.callout).foregroundStyle(.secondary)
         }
-        Button { openTrips(nil) } label: {
-            Label("All Trips", systemImage: "map").frame(maxWidth: .infinity, minHeight: 44)
+        Button {
+            let id = wire.points.first { $0.key == state.selected }?.tripId
+            openTrips(editor.trips.first { $0.id == id }?.stableKey)
+        } label: {
+            Label("All Trips", systemImage: "list.bullet").frame(maxWidth: .infinity, minHeight: 44)
         }
     }
 

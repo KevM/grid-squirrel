@@ -24,9 +24,6 @@ extension LoadTimingView {
               let trip = ready.editor.trips.first(where: { $0.stableKey == key }) else { return }
         if ready.days.contains(where: { $0.events.contains { $0.tripId == trip.id } }) {
             weekReturn = key
-        } else {
-            openAllTrips(editor: ready.editor)
-            ready.editor.tapTrip(key)
         }
     }
 }

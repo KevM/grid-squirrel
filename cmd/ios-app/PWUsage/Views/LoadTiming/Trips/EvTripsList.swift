@@ -12,6 +12,16 @@ struct EvTripsList: View {
     var selectsOnMap = true
     var stops: [EvTransientMapStop] = []
 
+    var browsing: TripListSelection?
+
+    private var days: [EvTripDay] {
+        guard let browsing else { return model.days }
+        return browsing.week.dates.compactMap { date in
+            let trips = browsing.week.listTrips.filter { $0.date == date }
+            return trips.isEmpty ? nil : EvTripDay(date: date, groups: EvTripGroup.group(trips))
+        }
+    }
+
     @Environment(\.verifyHomeRefresh) var verifyHomeRefresh
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// The trip the person is asked to confirm ignoring the place of.
@@ -51,7 +61,9 @@ struct EvTripsList: View {
                 }
                 .frame(minHeight: 44)
             }
-        case .ready where model.days.isEmpty:
+        case .ready where days.isEmpty && browsing != nil && model.mutationError == nil && model.undoTitle == nil:
+            ContentUnavailableView("No upcoming trips", systemImage: "car")
+        case .ready where browsing == nil && model.days.isEmpty:
             ContentUnavailableView(
                 "No Upcoming Trips", systemImage: "car",
                 description: Text("No trips for this car in the next 10 days."))
@@ -63,7 +75,7 @@ struct EvTripsList: View {
     private var list: some View {
         ScrollViewReader { proxy in
             rows.onAppear {
-                if let key = model.focusedRowKey { proxy.scrollTo(key, anchor: .center) }
+                if let key = browsing?.key ?? model.focusedRowKey { proxy.scrollTo(key, anchor: .center) }
             }
         }
     }
@@ -79,11 +91,11 @@ struct EvTripsList: View {
             if let noMapNote {
                 Label(noMapNote, systemImage: "map").font(.footnote).foregroundStyle(.secondary)
             }
-            ForEach(model.days) { day in
+            ForEach(days) { day in
                 Section {
                     ForEach(day.groups) { group in groupRows(group) }
                 } header: {
-                    dayHeader(day)
+                    if browsing?.day == nil { dayHeader(day) }
                 }
             }
         }
@@ -94,10 +106,12 @@ struct EvTripsList: View {
     // MARK: - Days
 
     @ViewBuilder private func dayHeader(_ day: EvTripDay) -> some View {
-        let isSelected = selectsOnMap && model.focus == .day(day.date)
+        let isSelected = browsing.map { $0.day == day.date } ?? (selectsOnMap && model.focus == .day(day.date))
         let title = EvCalendarDateFormatting.coveredThrough(day.date, locale: .current) ?? day.date
         if selectsOnMap {
-            Button { model.tapDay(day.date) } label: {
+            Button {
+                if let browsing { browsing.selectDay(day.date) } else { model.tapDay(day.date) }
+            } label: {
                 HStack {
                     Text(title).font(.subheadline.weight(.semibold))
                     Spacer(minLength: 8)
@@ -159,10 +173,21 @@ struct EvTripsList: View {
                            isSelected: Bool) -> some View {
         let isPlanned = model.isPlanned(trip)
         return HStack(spacing: 10) {
-            if let connector {
-                EvTripRouteConnector(isFirst: connector.isFirst, isLast: connector.isLast)
+            if let index = browsing?.week.keys.firstIndex(of: trip.stableKey) {
+                WeekStopBadge(number: index + 1, trip: trip, selected: isSelected)
+                    .background {
+                        if let connector {
+                            Rectangle().fill(Color.accentColor.opacity(0.4)).frame(width: 2)
+                                .padding(.top, connector.isFirst ? 0 : -22)
+                                .padding(.bottom, connector.isLast ? 0 : -22)
+                        }
+                    }
+            } else {
+                if let connector {
+                    EvTripRouteConnector(isFirst: connector.isFirst, isLast: connector.isLast)
+                }
+                EvCalendarMarker(subscriptionID: trip.subscriptionId)
             }
-            EvCalendarMarker(subscriptionID: trip.subscriptionId)
             VStack(alignment: .leading, spacing: 2) {
                 Text(trip.displayTitle)
                     .multilineTextAlignment(.leading)
@@ -182,12 +207,15 @@ struct EvTripsList: View {
     }
 
     private func row(_ trip: EvTripForecast, connector: (isFirst: Bool, isLast: Bool)?) -> some View {
-        let isSelected = selectsOnMap && model.focus == .trip(trip.stableKey)
+        let isSelected = browsing.map { $0.key == trip.stableKey }
+            ?? (selectsOnMap && model.focus == .trip(trip.stableKey))
         let content = tripLabel(trip, connector: connector, isSelected: isSelected)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
-                if selectsOnMap {
-                    Button { model.tapTrip(trip.stableKey) } label: { content }
+                if selectsOnMap, browsing?.canSelect(trip) ?? true {
+                    Button {
+                        if let browsing { browsing.selectTrip(trip) } else { model.tapTrip(trip.stableKey) }
+                    } label: { content }
                         .buttonStyle(.borderless)
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -202,7 +230,7 @@ struct EvTripsList: View {
                     onIgnorePlace: { ignoring = trip })
                     .buttonStyle(.borderless)
             }
-            if isSelected, let stop = stops.first(where: { $0.id == trip.stableKey }) {
+            if browsing == nil, isSelected, let stop = stops.first(where: { $0.id == trip.stableKey }) {
                 OpenInMapsButton(place: .stop(stop))
                     .font(.caption)
             }
@@ -212,6 +240,36 @@ struct EvTripsList: View {
             onToggleExcluded: { model.toggleExcluded(trip) },
             onToggleCombined: { model.toggleCombined(trip) },
             onIgnorePlace: { ignoring = trip }))
+        .listRowBackground(isSelected && browsing != nil ? Color.accentColor.opacity(0.12) : nil)
         .id(trip.stableKey)
+    }
+}
+
+struct TripListSelection {
+    let day: String?
+    let key: String?
+    let week: SmartShiftWeek
+    let selectDay: (String) -> Void
+    let selectTrip: (EvTripForecast) -> Void
+
+    func canSelect(_ trip: EvTripForecast) -> Bool {
+        week.keys.contains(trip.stableKey)
+    }
+}
+
+struct WeekStopBadge: View {
+    let number: Int
+    let trip: EvTripForecast
+    let selected: Bool
+    @Environment(\.tripCalendars) private var calendars
+
+    var body: some View {
+        let calendar = calendars.first { $0.id == trip.subscriptionId }
+        let tint = calendar.map { EvCalendarColor($0).tint } ?? .mint
+        Text("\(number)").font(.caption.bold())
+            .foregroundStyle(selected ? Color.white : .black)
+            .frame(minWidth: 26, minHeight: 26)
+            .background(selected ? Color.blue : tint, in: Circle())
+            .accessibilityLabel("Stop \(number)")
     }
 }

@@ -88,8 +88,20 @@ struct DemoCalendarTests {
         #expect(state.folded.count == 6)
     }
 
-    @Test("Week map fills the screen behind the floating carousel", arguments: [390, 1024])
-    func weekLayout(width: Int) async throws {
+    @Test("The list and map share one week and day filter, with excluded rows available for editing")
+    func weekList() async throws {
+        let items = try await trips().map { $0.id == 1 ? $0.with(excluded: true) : $0 }
+        let week = SmartShiftWeek(now: clock.date, zone: DemoFixtures.timeZone, trips: items, map: nil, day: nil)
+        #expect(week.listTrips.map(\.id) == [1, 2, 3, 4, 5])
+        #expect(week.trips.map(\.id) == [2, 3, 4, 5])
+        let day = SmartShiftWeek(now: clock.date, zone: DemoFixtures.timeZone, trips: items,
+                                 map: nil, day: week.dates[1])
+        #expect(day.listTrips.map(\.id) == [1, 2])
+        #expect(day.keys == Array(week.keys.prefix(1)))
+    }
+
+    @Test("Week map fills the screen behind the floating carousel", arguments: [390, 1024], [false, true])
+    func weekLayout(width: Int, list: Bool) async throws {
         let site = DemoFixtures.site.id
         let car = try await plan()
         let request = EvTimelineModel.Request(
@@ -101,7 +113,7 @@ struct DemoCalendarTests {
         let ready = try #require(model.current(request, now: clock.date))
         let result = try await api.fetchEvTransientMapStops(siteID: site, date: nil)
         let stops = EvMapStops(home: result.home, stops: result.stops, fetchedAt: clock.date, plannedKeys: [])
-        let route = WeekMapRoute(ready: ready, initialKey: editor.trips.first?.stableKey)
+        let route = WeekMapRoute(ready: ready, initialKey: editor.trips.first?.stableKey, showsList: list)
         let host = UIHostingController(rootView: SmartShiftWeekMap(route: route, stops: stops, close: { _ in }))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 760))
         window.rootViewController = host
