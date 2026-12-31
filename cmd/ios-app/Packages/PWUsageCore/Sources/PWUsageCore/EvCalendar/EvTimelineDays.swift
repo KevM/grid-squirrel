@@ -14,6 +14,34 @@ extension EvTimeline {
         public let needsStop: Bool
     }
 
+    /// Calendar sync replaces database rows before the new battery projection arrives.
+    /// Keep the forecast values and event identity, but direct actions to the current trip.
+    /// These display points never replace the original points used for plan validation.
+    public static func displayDays(_ days: [OutlookDay], joined: [EvTripForecast],
+                                   current: [EvTripForecast]) -> [OutlookDay] {
+        func eventKey(_ trip: EvTripForecast) -> String {
+            "event-\(trip.subscriptionId):\(trip.stableKey)"
+        }
+        var originals: [Int: String] = [:]
+        var active: [String: Int] = [:]
+        for trip in joined { originals[trip.id] = eventKey(trip) }
+        for trip in current where !trip.excluded && trip.skipReason == nil {
+            active[eventKey(trip)] = trip.id
+        }
+        return days.map { day in
+            let events = day.events.compactMap { point -> Point? in
+                guard let id = point.tripId else { return point }
+                guard let key = originals[id], let currentID = active[key] else { return nil }
+                return Point(key: key, kind: point.kind, tripId: currentID,
+                             sessionKey: point.sessionKey, startAt: point.startAt, endAt: point.endAt,
+                             beforePct: point.beforePct, afterPct: point.afterPct,
+                             endpoint: point.endpoint, quality: point.quality)
+            }
+            return OutlookDay(id: day.id, date: day.date, events: events, low: day.low,
+                              end: day.end, needsStop: day.needsStop)
+        }
+    }
+
     public static func instant(_ value: String) -> Date? {
         EvChargeNotificationPlanner.parseISO(value)
     }

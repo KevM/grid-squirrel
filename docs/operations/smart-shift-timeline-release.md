@@ -28,7 +28,9 @@ and [monitor and rollback procedure](observability.md#smart-shift-event-timeline
 4. **Navigation** — Simulator tests cover the separate All Trips list, full-screen
    map, day selection, return state, repeated destinations, nearby pin spacing,
    four drives fitting the default panel, immediate grouping during a pending edit
-   and expiration of trip undo. Anonymous driving has no personal event ID.
+   and expiration of trip undo. Combining and separating trips preserve every card
+   when the sync replaces trip IDs before the new projection arrives. Anonymous
+   driving has no personal event ID.
 5. **Presentation** — The iPhone 17e and iPad mini simulator runs each generated
    eight PNGs from `TimelineReleaseTests/layouts` at 375, 812, 820 and 1180 points.
    Two additional renders pair daytime and overnight charges in light and dark mode.
@@ -50,8 +52,8 @@ and [monitor and rollback procedure](observability.md#smart-shift-event-timeline
 | Disposable PostgreSQL membership and isolation suite | 122 passed |
 | iOS lint and optimized simulator build | Passed |
 | PWUsageCore | 1,004 passed |
-| Full iPhone simulator suite | 2,014 passed |
-| iPad simulator release, page, itinerary, demo, map reuse, title menu, charge appearance, trip editing, timeline model, quiet day and routing suites | 100 passed |
+| Full iPhone simulator suite | 2,015 passed |
+| iPad simulator release, page, itinerary, demo, map reuse, title menu, charge appearance, trip editing, timeline model, quiet day and routing suites | 101 passed |
 
 The targeted suites overlap the broader suites. Do not sum these counts.
 The sandbox returned 404 with reason `disabled` before the daily page was removed.

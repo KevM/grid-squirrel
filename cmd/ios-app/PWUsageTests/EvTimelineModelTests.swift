@@ -124,6 +124,48 @@ struct EvTimelineModelTests {
         #expect(service.fetchCount == 2)
     }
 
+    @Test(arguments: [true, false])
+    func replacingTripIDsKeepsEveryCardDuringRecalculation(combine: Bool) async throws {
+        let service = TripsAPIStub()
+        func trips(_ firstID: Int, combined: Bool) -> [EvTripForecast] {
+            [EvTripsModelTests.trip("first", id: firstID, day: "2026-12-18", job: "car"),
+             EvTripsModelTests.trip("second", id: firstID + 1, day: "2026-12-18", hour: 17,
+                                    job: "car", chained: combined)]
+        }
+        service.trips = trips(1, combined: !combine)
+        let editor = EvTripsModel(api: service, siteID: "home", jobID: "car", isCurrent: { true }, onChanged: { _ in })
+        func load() async throws -> EvTimelineModel.Ready {
+            let api = Stub(.demo(plan: plan, trips: service.trips, efficiency: 0.9, zone: .gmt, now: now))
+            _ = await model.load(request(), api: api, editor: editor, now: { now }, refresh: {})
+            return try #require(model.current(request(), now: now))
+        }
+        func rows(_ ready: EvTimelineModel.Ready) -> [ChargeRow] {
+            let timeline = SmartShiftTimeline(ready: ready, stops: nil, reveal: { _ in }, openTrips: { _ in })
+            return timeline.days.flatMap { timeline.rows($0) }
+        }
+        let original = try await load()
+        let keys = rows(original).map(\.id)
+        #expect(keys.count == 2)
+        service.holdMutations = true
+        editor.toggleCombined(editor.trips[1])
+        try await eventually { service.heldCount == 1 }
+        service.trips = trips(101, combined: combine)
+        service.releaseMutations()
+        await editor.waitUntilIdle()
+        let updating = try #require(model.editingSnapshot(request(), now: now, checking: false))
+        let interim = rows(updating)
+        #expect(interim.map(\.id) == keys)
+        let ids = interim.compactMap { row -> Int? in
+            guard case let .event(point) = row else { return nil }
+            return point.tripId
+        }
+        #expect(ids == [101, 102])
+        #expect(original.wire.points.compactMap(\.tripId) == [1, 2])
+        #expect(TimelineGroup.rows(interim, trips: editor.trips).count == (combine ? 1 : 2))
+        let latest = try await load()
+        #expect(rows(latest).map(\.id) == keys)
+    }
+
     @Test func loadingWaitsForTheCurrentTimeline() async {
         let service = api
         #expect(!model.isPending(nil, now: now))

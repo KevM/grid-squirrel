@@ -151,7 +151,9 @@ struct TimelineOutingCard: View {
     let openMap: (String) -> Void
 
     private func preview(_ point: EvTimeline.Point) -> EvTimeline.Point? {
-        simulation.candidate?.timeline?.points.first { $0.key == point.key && $0 != point }
+        simulation.candidate?.timeline?.points.first {
+            $0.tripId == point.tripId && ($0.beforePct != point.beforePct || $0.afterPct != point.afterPct)
+        }
     }
 
     var body: some View {
