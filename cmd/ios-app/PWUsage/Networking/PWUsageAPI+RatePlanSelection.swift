@@ -46,7 +46,12 @@ extension PWUsageAPI {
     }
 
     func exportRatePlanAiHandoff(siteID: String) async throws -> TariffAiHandoffExportResponse {
-        let data = try await request(url: makeSiteURL(siteID: siteID, suffix: "tariffs/ai-handoff"))
+        let url = try makeSiteURL(
+            siteID: siteID,
+            suffix: "tariffs/ai-handoff",
+            queryItems: [URLQueryItem(name: "schema", value: RatePlanAiHandoffModel.expectedSchema)]
+        )
+        let data = try await request(url: url)
         return try decodeSelectionPayload(TariffAiHandoffExportResponse.self, from: data)
     }
 

@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { errorFields, observeRoute, setLogContext } from '@/lib/observability';
-import { buildRatePlanAiHandoffMarkdown } from '@/lib/tariff-ai-handoff';
+import { IOS_APP_VERSION_HEADER } from '@/lib/ios-app-version';
+import {
+  AI_HANDOFF_FILENAME,
+  AI_HANDOFF_SCHEMA,
+  LEGACY_AI_HANDOFF_SCHEMA,
+  buildRatePlanAiHandoffMarkdown,
+} from '@/lib/tariff-ai-handoff';
 import { TariffNotFoundError, TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
 
 export const dynamic = 'force-dynamic';
@@ -19,8 +25,12 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
     }
     try {
       const timeline = await new TariffTimelineRepo().getTimeline(siteId, user.id);
-      const markdown = buildRatePlanAiHandoffMarkdown(timeline);
-      return json({ markdown, filename: 'pwusage-rate-plan-check.md' }, 200);
+      // Older iOS builds validate the original identifier locally before previewing.
+      const legacyIos = req.headers.has(IOS_APP_VERSION_HEADER) && req.nextUrl.searchParams.get('schema') !== AI_HANDOFF_SCHEMA;
+      const markdown = buildRatePlanAiHandoffMarkdown(
+        timeline, undefined, legacyIos ? LEGACY_AI_HANDOFF_SCHEMA : AI_HANDOFF_SCHEMA
+      );
+      return json({ markdown, filename: AI_HANDOFF_FILENAME }, 200);
     } catch (error) {
       if (error instanceof TariffNotFoundError) return json({ error: error.message }, 404);
       return json({ error: 'Could not export rate plans.', ...errorFields(error) }, 500);

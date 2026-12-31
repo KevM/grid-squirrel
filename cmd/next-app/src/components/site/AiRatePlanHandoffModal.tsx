@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { buildRatePlanAiHandoffMarkdown } from '@/lib/tariff-ai-handoff';
+import { AI_HANDOFF_FILENAME, buildRatePlanAiHandoffMarkdown } from '@/lib/tariff-ai-handoff';
 import type {
   SiteTariffsTimelineResponse,
   TariffAiHandoffCommitResponse,
@@ -148,7 +148,7 @@ export function AiRatePlanHandoffModal({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'pwusage-rate-plan-check.md';
+    link.download = AI_HANDOFF_FILENAME;
     link.click();
     URL.revokeObjectURL(url);
   };

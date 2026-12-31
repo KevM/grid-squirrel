@@ -13,14 +13,16 @@ import {
   type TariffPlanWriteInput,
 } from './tariff-timeline';
 
-export const AI_HANDOFF_SCHEMA = 'pwusage-rate-plan-handoff/v1' as const;
+export const AI_HANDOFF_SCHEMA = 'grid-squirrel-rate-plan-handoff/v1' as const;
+export const AI_HANDOFF_FILENAME = 'grid-squirrel-rate-plan-check.md';
+export const LEGACY_AI_HANDOFF_SCHEMA = 'pwusage-rate-plan-handoff/v1' as const;
 const MAX_RAW_INPUT_BYTES = 256 * 1024;
 const MAX_PERIODS_PER_SCOPE = 12;
 const MAX_NOTES_OR_SOURCES = 10;
 const MAX_NOTE_LENGTH = 500;
 
 export interface RatePlanAiHandoffPayload {
-  schema: typeof AI_HANDOFF_SCHEMA;
+  schema: typeof AI_HANDOFF_SCHEMA | typeof LEGACY_AI_HANDOFF_SCHEMA;
   utilityName: string | null;
   countryCode: string | null;
   currency: string;
@@ -213,7 +215,8 @@ function renderPeriodMarkdown(period: TariffPeriodDTO, currency: string): string
 
 export function buildRatePlanAiHandoffMarkdown(
   timeline: SiteTariffsTimelineResponse,
-  exportedDate?: string
+  exportedDate?: string,
+  schema: RatePlanAiHandoffPayload['schema'] = AI_HANDOFF_SCHEMA
 ): string {
   const exportedAt = exportedDate ?? siteLocalDateString(new Date(), timeline.timezone || 'UTC');
   const utilityName = timeline.estimates?.utilityName ?? null;
@@ -230,7 +233,7 @@ export function buildRatePlanAiHandoffMarkdown(
   const actualGaps = computeUncoveredGaps(timeline.periods, historyStart, exportedAt);
 
   const payload: RatePlanAiHandoffPayload = {
-    schema: AI_HANDOFF_SCHEMA,
+    schema,
     utilityName,
     countryCode,
     currency,
@@ -273,7 +276,7 @@ export function buildRatePlanAiHandoffMarkdown(
       ? '4. **Include the Fixed comparison plan (`referencePeriods`)**: Because the homeowner has a Time of Use rate plan, verify or populate `referencePeriods` with the utility’s standard fixed/flat residential rate plan covering the same dates (use a single all-day `OFF_PEAK` window `0:00`–`24:00` per season; if the flat plan is tiered, blend the baseline tiers for a typical household and note the assumption in `notes`).'
       : '4. **Fixed comparison plan (`referencePeriods`)**: If the homeowner is on or switches to a Time of Use plan, also populate `referencePeriods` with the utility’s standard fixed/flat residential rate plan for savings analysis.',
     '5. **Record sources and notes**: List official tariff sheet URLs or `"User-provided utility bill (YYYY-MM)"` in `sources`, and explain any rider inclusions or tier blending in `notes`.',
-    '6. **Return the updated JSON**: Output a single fenced ```json code block matching the exact `pwusage-rate-plan-handoff/v1` schema below so the user can paste your reply back into Grid Squirrel.',
+    `6. **Return the updated JSON**: Output a single fenced \`\`\`json code block matching the exact \`${schema}\` schema below so the user can paste your reply back into Grid Squirrel.`,
     '',
     '---',
     '',
@@ -359,10 +362,10 @@ export function buildRatePlanAiHandoffMarkdown(
   lines.push(
     '---',
     '',
-    '## Re-Import Schema Rules (`pwusage-rate-plan-handoff/v1`)',
+    `## Re-Import Schema Rules (\`${schema}\`)`,
     '',
     'When returning corrections, output a single ```json code block adhering to these validation rules:',
-    '- `schema`: Must be `"pwusage-rate-plan-handoff/v1"`.',
+    `- \`schema\`: Must be \`"${schema}"\`.`,
     '- `actualPeriods` and `referencePeriods`: Arrays of rate plan periods (1–12 periods total across both arrays). Within each array, date ranges must not overlap.',
     '- `name`: 1–64 characters.',
     `- \`effectiveFrom\`: \`YYYY-MM-DD\` between \`2015-01-01\` and 1 year after \`${exportedAt}\`.`,
@@ -410,7 +413,7 @@ function extractJsonText(rawInput: string): string {
   }
 
   if (candidates.length > 0) {
-    const matchingSchema = candidates.filter(c => c.includes(AI_HANDOFF_SCHEMA));
+    const matchingSchema = candidates.filter(c => c.includes(AI_HANDOFF_SCHEMA) || c.includes(LEGACY_AI_HANDOFF_SCHEMA));
     return (matchingSchema.at(-1) ?? candidates.at(-1)) as string;
   }
 
@@ -520,7 +523,7 @@ export function parseRatePlanAiHandoffInput(
   if (!isPlainObject(parsed)) {
     throw new TariffValidationError('The AI handoff payload must be a JSON object.');
   }
-  if (parsed.schema !== AI_HANDOFF_SCHEMA) {
+  if (parsed.schema !== AI_HANDOFF_SCHEMA && parsed.schema !== LEGACY_AI_HANDOFF_SCHEMA) {
     throw new TariffValidationError(
       `Unsupported or missing schema (expected "${AI_HANDOFF_SCHEMA}").`
     );
