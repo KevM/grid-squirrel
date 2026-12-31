@@ -3,17 +3,16 @@ import { readCurrentBilling } from '../current-billing-service';
 import type { SiteWithTariffs } from '../db-types';
 import { createEnergyRepo } from '../energy-repo-factory';
 import type { CachedHouseholdPattern } from '../household-pattern-cache';
-import { loadHouseholdPatternForSite, toPlanningContextDTO } from '../household-pattern-service';
+import { loadHouseholdPatternForSite } from '../household-pattern-service';
 import { SiteRepo } from '../site-repo';
 import { resolveCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
 import { SmartShiftJobsRepo } from '../smart-shift-jobs-repo';
-import type { SmartShiftLoadTimingDTO } from '../smart-shift-wasm';
 import {
     getSolarForecastForSite,
-    MAXIMUM_USABLE_AGE_MS,
     type SolarForecastResult,
 } from '../solar-forecast-service';
-import { planVehicleCharges, type VehicleChargePlanDTO } from './charge-planner';
+import { EV_FORECAST_BILLING_OPTIONS, planHousehold, planningRates } from './timeline-inputs';
+import type { VehicleChargePlanDTO } from './charge-planner';
 import { defaultCalendarSyncDeps, syncSiteCalendars, type CalendarSyncDeps, type SiteCalendarSyncResult } from './calendar-sync-service';
 import { EvCalendarRepo, type CalendarSubscription, type TripForecast } from './ev-calendar-repo';
 import { detectCompletedEvCharge, type DetectedEvChargePrompt } from './ev-charge-detection';
@@ -52,17 +51,7 @@ export interface EvCalendarForecastDTO {
     syncPending?: boolean;
 }
 
-/**
- * The bill read the forecast needs. Its load-timing timeline runs 11 days ahead so charges can be
- * planned past the 7-day default. A caller that also renders Smart Shift can start this read once
- * and pass it to both (`billing` here and in `evaluateSmartShiftForSite`).
- */
-export const EV_FORECAST_BILLING_OPTIONS = {
-    includeOutlook: false,
-    includeLoadTimingTimeline: true,
-    loadTimingHorizonDays: 11,
-    refreshStale: false,
-} as const;
+export { EV_FORECAST_BILLING_OPTIONS } from './timeline-inputs';
 
 export interface EvCalendarForecastOptions {
     memberId?: string;
@@ -412,63 +401,13 @@ export async function getEvCalendarForecastForSite(
         })
         : null;
 
-    const summary = billingResult.status === 'current' ? billingResult.summary : null;
-    const currencyCode = summary?.currentBill.currency || 'USD';
-    const billingCycleEndSec = summary
-        ? Math.floor(Date.parse(summary.currentBill.cycleEnd) / 1000)
-        : Math.floor(now.getTime() / 1000) + 14 * 86_400;
-
-    let timing: SmartShiftLoadTimingDTO | null = null;
-    if (summary?.loadTiming) {
-        timing = {
-            hasTariff: summary.loadTiming.hasTariff,
-            hasCycleData: summary.loadTiming.hasCycleData,
-            activeIsCheapest: summary.loadTiming.activeIsCheapest,
-            periods: summary.loadTiming.periods,
-            pricingPeriods: summary.loadTiming.pricingPeriods,
-            tariffTimeline: (summary.loadTiming.tariffTimeline ?? []).map(segment => ({
-                start: Math.floor(Date.parse(segment.start) / 1000),
-                end: Math.floor(Date.parse(segment.end) / 1000),
-                periodKey: segment.periodKey,
-                tariffName: segment.tariffName,
-                name: segment.name,
-                buyRate: segment.buyRate,
-                sellRate: segment.sellRate,
-            })),
-            nextCheaper: summary.loadTiming.nextCheaper ?? null,
-            nextCheaperPhrase: summary.loadTiming.nextCheaperPhrase ?? null,
-            nextStartPhraseByKey: summary.loadTiming.nextStartPhraseByKey ?? {},
-        };
-    }
-
-    const computedAtSec = Math.floor(Date.parse(patternEntry.computedAt) / 1000);
-    const planningContext = toPlanningContextDTO(patternEntry.pattern, site.timezone, computedAtSec);
-    const forecastAgeMs = forecastResult.status === 'ready' ? now.getTime() - forecastResult.fetchedAtSec * 1000 : Infinity;
-    const intervals = forecastResult.status === 'ready' && forecastAgeMs >= 0 && forecastAgeMs <= MAXIMUM_USABLE_AGE_MS
-        ? forecastResult.intervals
-        : null;
-
-    // Share the site's projected export-cushion banks across vehicles so two cars never double-spend
-    // the same bank in the Bill Outlook summary.
-    const sharedBanksRef: { current: Map<string, number> | null } = { current: null };
+    const { currencyCode, ...pricing } = planningRates(site.timezone, now, billingResult, patternEntry, forecastResult);
     const visibleIds = new Set(visible.map(sub => sub.id));
-    const vehicles: VehicleChargePlanDTO[] = subscriptions.length > 0
-        ? carJobs.map(car => planVehicleCharges({
-            car,
-            estimatedSoc: socByJob.get(car.id)!,
-            trips,
-            visibleSubscriptionIds: visibleIds,
-            unavailableUntil: unavailableUntil?.get(car.id),
-            timing,
-            context: planningContext,
-            intervals,
-            now,
-            billingCycleEndSec,
-            timeZone: site.timezone,
-            sharedBanksRef,
-            confirmedAnchor: confirmedAnchorsByJob.get(car.id) ?? null,
-        }))
-        : [];
+    const vehicles = subscriptions.length > 0 ? planHousehold(carJobs.map(car => ({
+        car, estimatedSoc: socByJob.get(car.id)!, trips, visibleSubscriptionIds: visibleIds,
+        unavailableUntil: unavailableUntil?.get(car.id), ...pricing, now, timeZone: site.timezone,
+        confirmedAnchor: confirmedAnchorsByJob.get(car.id) ?? null,
+    }))) : [];
 
     // Car and trip edits also clear lastParsedAt. Only an actual move
     // invalidates distances, including previously unreachable destinations.

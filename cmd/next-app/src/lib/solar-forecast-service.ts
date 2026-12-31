@@ -50,6 +50,8 @@ export type SolarForecastResult =
     };
 
 export interface GetSolarForecastOptions {
+  /** Read usable cached intervals without demand writes or refresh work. */
+  readOnly?: boolean;
   now?: Date;
   allowBlockingRefresh?: boolean;
   scheduleBackground?: (fn: () => Promise<void>) => void;
@@ -225,7 +227,7 @@ export async function getSolarForecastForSite(
   const read = await deps.forecastRepo.getCacheWithDemand(site.id);
   const cached = read?.cache ?? null;
   if (read && isCacheFresh(read.cache, now, endOfTomorrow)) {
-    await touchDemandIfDue(deps, site.id, read.lastForecastRequestedAt, now);
+    if (!options.readOnly) await touchDemandIfDue(deps, site.id, read.lastForecastRequestedAt, now);
     return toReadyResult(read.cache);
   }
 
@@ -235,9 +237,10 @@ export async function getSolarForecastForSite(
   if (!config) {
     return { status: 'none' };
   }
-  await touchDemandIfDue(deps, site.id, layoutRow?.lastForecastRequestedAt ?? null, now);
+  if (!options.readOnly) await touchDemandIfDue(deps, site.id, layoutRow?.lastForecastRequestedAt ?? null, now);
 
   const isUsableStale = isCacheUsable(cached, config.cacheRevision, now, endOfTomorrow, MAXIMUM_USABLE_AGE_MS);
+  if (options.readOnly) return isUsableStale ? toReadyResult(cached) : { status: 'none' };
   if (isUsableStale) {
     if (options.scheduleBackground) {
       options.scheduleBackground(async () => {

@@ -538,3 +538,46 @@ describe('calendar feedback', () => {
         expect(pruneFinishedTrips).toHaveBeenCalledTimes(2);
     });
 });
+
+it('reads a baseline without seeding, syncing or pruning and reproduces the household plan on every pass', async () => {
+    const { loadTimelineInputs, planHousehold } = await import('./timeline-inputs');
+    const { EvCalendarRepo } = await import('./ev-calendar-repo');
+    const { VehicleSocRepo } = await import('./vehicle-soc-repo');
+    const { SiteRepo } = await import('../site-repo');
+    const { SmartShiftJobsRepo } = await import('../smart-shift-jobs-repo');
+    const { jobs, options, now, syncCalendars, pruneFinishedTrips } = scenario();
+    const deps = options.deps!;
+    jobs.push({ ...jobs[0], id: 'car-2' });
+    const [trip] = await deps.calendarRepo!.listTripForecasts('site-1');
+    deps.calendarRepo!.listTripForecasts = async () => [trip, { ...trip, id: 2, vehicleJobId: 'car-2' }];
+    const legacy = await getEvCalendarForecastForSite('site-1', { ...options, syncIfStale: false });
+    expect(legacy?.vehicles).toHaveLength(2);
+    pruneFinishedTrips.mockClear();
+    try {
+        vi.spyOn(SiteRepo.prototype, 'getSite').mockImplementation(deps.siteRepo!.getSite);
+        vi.spyOn(SmartShiftJobsRepo.prototype, 'list').mockResolvedValue(jobs);
+        const seed = vi.spyOn(SmartShiftJobsRepo.prototype, 'listOrSeed').mockRejectedValue(new Error('unexpected seed'));
+        vi.spyOn(EvCalendarRepo.prototype, 'listSubscriptions').mockImplementation(deps.calendarRepo!.listSubscriptions);
+        vi.spyOn(EvCalendarRepo.prototype, 'listTripForecasts').mockImplementation(deps.calendarRepo!.listTripForecasts);
+        vi.spyOn(EvCalendarRepo.prototype, 'vehicleUnavailability').mockResolvedValue(new Map());
+        vi.spyOn(EvCalendarRepo.prototype, 'pruneFinishedTrips').mockImplementation(pruneFinishedTrips);
+        vi.spyOn(VehicleSocRepo.prototype, 'latestBySite').mockImplementation(deps.socRepo!.latestBySite);
+        vi.spyOn(VehicleSocRepo.prototype, 'latestConfirmedAnchorsBySite').mockResolvedValue(new Map());
+        vi.spyOn(await import('../current-billing-service'), 'readCurrentBilling').mockImplementation(deps.readBilling!);
+        vi.spyOn(await import('../household-pattern-service'), 'loadHouseholdPatternForSite').mockImplementation(deps.loadPattern!);
+        const solar = vi.spyOn(await import('../solar-forecast-service'), 'getSolarForecastForSite').mockImplementation(deps.getForecast!);
+        const baseline = await loadTimelineInputs('site-1', 'member', 'car-1', now);
+        if (typeof baseline === 'string') throw new Error(baseline);
+        const before = structuredClone(baseline.inputs);
+        expect(planHousehold(baseline.inputs)).toEqual(legacy?.vehicles);
+        expect(planHousehold(baseline.inputs)).toEqual(legacy?.vehicles);
+        expect(baseline.inputs).toEqual(before);
+        expect(solar).toHaveBeenCalledWith(expect.anything(), { now, readOnly: true });
+        expect(seed).not.toHaveBeenCalled();
+        expect(syncCalendars).not.toHaveBeenCalled();
+        expect(pruneFinishedTrips).not.toHaveBeenCalled();
+        expect(await loadTimelineInputs('site-1', 'member', 'foreign', now)).toBe('missing');
+    } finally {
+        vi.restoreAllMocks();
+    }
+});
