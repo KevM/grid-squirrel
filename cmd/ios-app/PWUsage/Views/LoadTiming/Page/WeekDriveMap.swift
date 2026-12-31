@@ -76,7 +76,7 @@ struct WeekDriveList: View {
                     Text("Some routes are unavailable.").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .padding()
+            .padding(.horizontal)
         }
         .scrollBounceBehavior(.basedOnSize)
     }

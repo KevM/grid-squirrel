@@ -69,19 +69,16 @@ struct WeekTripCards: View {
             })
         return GeometryReader { proxy in
             ScrollView(.horizontal) {
-                LazyHStack(spacing: 8) {
+                LazyHStack(spacing: 0) {
                     ForEach([""] + data.keys, id: \.self) { key in
                         pageContent(key)
-                            .frame(width: max(1, proxy.size.width - 48), height: proxy.size.height)
-                            .background(.background.opacity(0.8), in: RoundedRectangle(cornerRadius: 16))
-                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                            .frame(width: proxy.size.width, height: proxy.size.height)
                     }
                 }
                 .scrollTargetLayout()
             }
-            .safeAreaPadding(.horizontal, 24)
             .scrollIndicators(.hidden)
-            .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+            .scrollTargetBehavior(.paging)
             .scrollPosition(id: page, anchor: .center)
             .id(day)
         }
@@ -107,7 +104,7 @@ struct WeekTripCards: View {
         } else if day != nil, !itinerary.drives.isEmpty {
             let points = ready.editor.trips == ready.joined ? ready.wire.points : []
             WeekDriveList(itinerary: itinerary, points: points, lines: lines,
-                          loading: loading) { selected = $0 }.padding(.vertical, 10)
+                          loading: loading) { selected = $0 }
         } else {
             overview(data)
         }
