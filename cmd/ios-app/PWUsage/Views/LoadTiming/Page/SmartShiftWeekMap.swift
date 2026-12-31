@@ -7,6 +7,11 @@ struct WeekMapRoute: Identifiable {
     let ready: EvTimelineModel.Ready
     let initialKey: String?
     var showsList = false
+
+    @MainActor var initialDay: String? {
+        guard !showsList, let initialKey else { return nil }
+        return ready.editor.trips.first { $0.stableKey == initialKey }?.date
+    }
 }
 
 struct SmartShiftWeekMap: View {
@@ -31,6 +36,7 @@ struct SmartShiftWeekMap: View {
         self.stops = stops
         self.close = close
         _panel = State(initialValue: route.showsList ? .list : .card)
+        _day = State(initialValue: route.initialDay)
         _selected = State(initialValue: route.initialKey)
     }
 
@@ -57,10 +63,18 @@ struct SmartShiftWeekMap: View {
                     mapView(data, itinerary: itinerary, wide: wide,
                             inset: wide ? width + 24 : height + 24)
                 }
-                filters(data)
-                    .padding(.horizontal, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.horizontal, 12).padding(.top, 8)
+                HStack(spacing: 10) {
+                    filters(data)
+                        .padding(.horizontal, 6)
+                        .background(.regularMaterial, in: Capsule())
+                    Button("Done") { close(selected) }
+                        .font(.body.weight(.semibold))
+                        .fixedSize()
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .background(.regularMaterial, in: Capsule())
+                }
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .padding(.horizontal, 12).padding(.top, 8)
                 WeekTripPanel(size: $panel, available: available) { compact in
                     if compact {
                         carousel(data, itinerary: itinerary)
@@ -98,18 +112,21 @@ struct SmartShiftWeekMap: View {
             .accessibilityLabel("Fit map")
             .disabled(data.stops.isEmpty)
             filter(nil, title: "Week")
-            ScrollView(.horizontal) {
-                HStack(spacing: 6) {
-                    ForEach(data.dates, id: \.self) { date in
-                        filter(date, title: date == data.dates.first ? "Today" : shortDate(date))
+            ScrollViewReader { reader in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(data.dates, id: \.self) { date in
+                            filter(date, title: date == data.dates.first ? "Today" : shortDate(date))
+                                .id(date)
+                        }
                     }
                 }
+                .scrollIndicators(.hidden)
+                .onChange(of: day, initial: true) { _, date in
+                    if let date { reader.scrollTo(date, anchor: .center) }
+                }
             }
-            .scrollIndicators(.hidden)
-            Button("Done") { close(selected) }
-                .font(.body.weight(.semibold)).frame(minWidth: 52, minHeight: 44)
         }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private func shortDate(_ date: String) -> String {

@@ -113,7 +113,10 @@ struct DemoCalendarTests {
         let ready = try #require(model.current(request, now: clock.date))
         let result = try await api.fetchEvTransientMapStops(siteID: site, date: nil)
         let stops = EvMapStops(home: result.home, stops: result.stops, fetchedAt: clock.date, plannedKeys: [])
-        let route = WeekMapRoute(ready: ready, initialKey: editor.trips.first?.stableKey, showsList: list)
+        let trip = try #require(editor.trips.first { $0.id == 3 })
+        let route = WeekMapRoute(ready: ready, initialKey: trip.stableKey, showsList: list)
+        #expect(route.initialDay == (list ? nil : trip.date))
+        #expect(WeekMapRoute(ready: ready, initialKey: nil).initialDay == nil)
         let host = UIHostingController(rootView: SmartShiftWeekMap(route: route, stops: stops, close: { _ in }))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 760))
         window.rootViewController = host
