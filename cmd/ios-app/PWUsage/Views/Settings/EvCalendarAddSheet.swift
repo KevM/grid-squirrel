@@ -9,7 +9,7 @@ struct EvCalendarAddSheet: View {
     @State private var checker = CalendarLinkChecker()
     @State private var link = ""
     @State private var fields = EvCalendarFields()
-    @State private var isSaving = false
+    private var isSaving: Bool { model.addProgress != nil }
     @State private var errorMessage: String?
     @State private var helpPath: [CalendarHelpRoute] = []
 
@@ -20,45 +20,21 @@ struct EvCalendarAddSheet: View {
 
     var body: some View {
         NavigationStack(path: $helpPath) {
-            Form {
-                Section {
-                    TextField("Label (e.g. Personal, Family)", text: $fields.label)
-                    linkField
-                    if case .problem(let problem) = checker.state {
-                        problemRow(problem)
-                    }
-                    Toggle("Only events with a car #tag", isOn: $fields.taggedOnly)
-                    EvCalendarRoundTripStepper(miles: $fields.maxRoundTripMiles)
-                } footer: {
-                    Text(
-                        "Other members of this home can see your departure time, vehicle and estimated "
-                            + "energy use. Appointment details stay private. Trips disappear when they end. "
-                            + "Works with iCloud (Public Calendar link), Google Calendar (Secret address in iCal "
-                            + "format), Outlook, and Fastmail. Turn on \"Only events with a car #tag\" when sharing "
-                            + "one calendar across multiple cars. Links are encrypted at rest and never shown again."
-                    )
-                }
-                Section {
-                    NavigationLink("Where Do I Find This Link?", value: CalendarHelpRoute.providers)
-                }
-                if let errorMessage {
-                    Section {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
+            Group {
+                if let progress = model.addProgress {
+                    syncProgress(progress)
+                } else {
+                    calendarForm
                 }
             }
             .navigationTitle("Add Calendar")
             .inlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if isSaving {
-                        ProgressView()
-                    } else {
+                if !isSaving {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
                         Button("Add") { Task { await add() } }
                             .disabled(!canAdd)
                     }
@@ -67,6 +43,67 @@ struct EvCalendarAddSheet: View {
             .interactiveDismissDisabled(isSaving)
             .navigationDestination(for: CalendarHelpRoute.self, destination: helpPage)
         }
+    }
+
+    private func syncProgress(_ progress: EvCalendarSettingsModel.AddProgress) -> some View {
+        VStack(spacing: 12) {
+            ProgressView()
+            if progress == .syncing {
+                Text("Syncing calendars…").font(.headline)
+                Text("Smart Shift checks your calendars for trips. The first sync can take a little longer.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Calendar added").font(.headline)
+                Text("Updating trips and your charging plan…").foregroundStyle(.secondary)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding()
+        .accessibilityElement(children: .combine)
+    }
+
+    private var calendarForm: some View {
+        Form {
+            Section {
+                TextField("Label (e.g. Personal, Family)", text: $fields.label)
+                linkField
+                if checker.isPublicGoogleLink { googleWarning }
+                if case .problem(let problem) = checker.state {
+                    problemRow(problem)
+                }
+                Toggle("Only events with a car #tag", isOn: $fields.taggedOnly)
+                EvCalendarRoundTripStepper(miles: $fields.maxRoundTripMiles)
+            } footer: {
+                Text(
+                    "Other members of this home can see your departure time, vehicle and estimated "
+                        + "energy use. Appointment details stay private. Trips disappear when they end. "
+                        + "Works with iCloud (Public Calendar link), Google Calendar (Secret address in iCal "
+                        + "format), Outlook, and Fastmail. Turn on \"Only events with a car #tag\" when sharing "
+                        + "one calendar across multiple cars. Links are encrypted at rest and never shown again."
+                )
+            }
+            Section {
+                NavigationLink("Where Do I Find This Link?", value: CalendarHelpRoute.providers)
+            }
+            if let errorMessage {
+                Section {
+                    Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+    }
+
+    private var googleWarning: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Public Google Calendar link", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text("This link may show only busy times. Smart Shift needs event locations to plan trips. "
+                + "Use Google Calendar’s Secret address in iCal format.")
+            NavigationLink("Find the secret address", value: CalendarHelpRoute.steps(providerID: "google"))
+        }
+        .font(.footnote)
     }
 
     @ViewBuilder private func helpPage(_ route: CalendarHelpRoute) -> some View {
@@ -97,6 +134,16 @@ struct EvCalendarAddSheet: View {
                 pasteButton
             } else {
                 linkStatusIcon
+                Button {
+                    link = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Clear calendar link")
             }
         }
     }
@@ -146,8 +193,7 @@ struct EvCalendarAddSheet: View {
     }
 
     private func add() async {
-        isSaving = true
-        defer { isSaving = false }
+        guard canAdd else { return }
         if let message = await model.add(url: link, fields: fields) {
             errorMessage = message
         } else {

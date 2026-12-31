@@ -49,6 +49,12 @@ final class EvCalendarSettingsModel {
         case failed(String)
     }
 
+    enum AddProgress {
+        case syncing
+        case refreshingTrips
+    }
+
+    private(set) var addProgress: AddProgress?
     private(set) var phase = Phase.loading
     private(set) var subscriptions: [EvCalendarSubscription] = []
     private(set) var ignoredLocations: [EvIgnoredLocation] = []
@@ -159,7 +165,10 @@ final class EvCalendarSettingsModel {
 
     /// Adds a calendar. Returns nil on success, or the message to show in the Add sheet.
     func add(url: String, fields: EvCalendarFields) async -> String? {
-        await enqueue { await self.createSubscription(url: url, fields: fields) }.value
+        guard addProgress == nil else { return "A calendar is already syncing." }
+        addProgress = .syncing
+        defer { addProgress = nil }
+        return await enqueue { await self.createSubscription(url: url, fields: fields) }.value
     }
 
     private func createSubscription(url: String, fields: EvCalendarFields) async -> String? {
@@ -175,6 +184,7 @@ final class EvCalendarSettingsModel {
             subscriptions = result.subscriptions
             phase = .loaded
             errorMessage = nil
+            addProgress = .refreshingTrips
             await refreshForecast()
             return nil
         } catch {

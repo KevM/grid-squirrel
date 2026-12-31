@@ -108,6 +108,35 @@ struct CalendarLinkCheckTests {
         #expect(!history.contains(.valid(older)))
     }
 
+    @Test("A valid public Google feed warns immediately and clearing it removes the warning")
+    func publicGoogleFeed() async {
+        let checker = checker(FakeFeedFetcher())
+        checker.linkChanged(" https://calendar.google.com/calendar/ical/a%40example.com/public/basic.ics?x=1 ")
+        #expect(checker.isPublicGoogleLink)
+        await checker.waitForCheck()
+        guard case .valid = checker.state else {
+            Issue.record("A public calendar with locations can still be useful")
+            return
+        }
+        #expect(checker.isPublicGoogleLink)
+        checker.linkChanged("")
+        #expect(!checker.isPublicGoogleLink)
+        #expect(checker.state == .idle)
+    }
+
+    @Test("Replacing a public link removes the warning", arguments: [
+        "https://calendar.google.com/calendar/ical/a/private-token/basic.ics",
+        "https://example.org/calendar/ical/a/public/basic.ics",
+        "https://calendar.google.com/calendar/u/0/r"
+    ])
+    func replacePublicLink(link: String) {
+        let checker = checker(FakeFeedFetcher())
+        checker.linkChanged("webcal://calendar.google.com/calendar/ical/a/public/basic.ics")
+        #expect(checker.isPublicGoogleLink)
+        checker.linkChanged(link)
+        #expect(!checker.isPublicGoogleLink)
+    }
+
     @Test("Clearing the field resets the check")
     func emptyResetsToIdle() async {
         let checker = checker(FakeFeedFetcher())
