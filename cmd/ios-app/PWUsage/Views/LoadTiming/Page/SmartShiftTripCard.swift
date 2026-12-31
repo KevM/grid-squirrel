@@ -7,10 +7,11 @@ struct SmartShiftTripCard: View {
     let point: EvTimeline.Point
     let level: TimelineLevel
     let expanded: Bool
-    let stops: [EvTransientMapStop]
     let chain: TimelineTripChain
+    @Environment(\.tripCalendars) private var calendars
+    let first: Bool
+    let last: Bool
     let toggle: () -> Void
-    let openMap: () -> Void
     @State private var ignoring = false
     @State private var actionsVisible = false
 
@@ -32,11 +33,20 @@ struct SmartShiftTripCard: View {
                 VStack(alignment: .leading, spacing: 8) { actions }
                     .buttonStyle(.bordered).font(.caption)
             }
-            if expanded { destination.gaugeMark(point.key, point.afterPct, tail: true) }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .padding(.vertical, 12)
+        .overlay(alignment: .bottom) {
+            if !last { Divider().padding(.leading, 32) }
+        }
+        .background(alignment: .topLeading) {
+            if !last {
+                Rectangle().fill(tint.opacity(0.5)).frame(width: 2)
+                    .padding(.leading, 11).padding(.top, 40)
+            }
+            if !first {
+                Rectangle().fill(tint.opacity(0.5)).frame(width: 2, height: 8).padding(.leading, 11)
+            }
+        }
         .alert("Ignore this place?", isPresented: $ignoring) {
             Button("Ignore Place", role: .destructive) { editor.ignorePlace(trip) }
             Button("Cancel", role: .cancel) {}
@@ -62,7 +72,7 @@ struct SmartShiftTripCard: View {
 
     private var time: some View {
         HStack {
-            EvCalendarMarker(subscriptionID: trip.subscriptionId)
+            if !chain.linked { EvCalendarMarker(subscriptionID: trip.subscriptionId) }
             if let start = EvTimeline.instant(trip.startAt) {
                 Text(start, style: .time).font(.caption).foregroundStyle(.secondary)
             }
@@ -70,42 +80,77 @@ struct SmartShiftTripCard: View {
         }
     }
 
-    @ViewBuilder private var position: some View {
-        if chain.linked {
-            Label(chain.position, systemImage: "link")
-                .font(.caption.weight(.semibold)).foregroundStyle(Color.emphasis)
-                .padding(.horizontal, 7).padding(.vertical, 3)
-                .background(Color.emphasis.opacity(0.1), in: Capsule())
-        }
+    private var tint: Color {
+        calendars.first { $0.id == trip.subscriptionId }.map { EvCalendarColor($0).tint } ?? .mint
+    }
+
+    private var badge: some View {
+        Text("\(chain.index + 1)")
+            .font(.system(size: 14, weight: .bold)).foregroundStyle(.black)
+            .frame(width: 24, height: 24)
+            .background(tint, in: Circle())
+            .overlay { if expanded { Circle().stroke(.primary, lineWidth: 2).padding(-3) } }
+            .accessibilityLabel(chain.position)
     }
 
     private var header: some View {
         HStack(alignment: .top, spacing: 0) {
             Button(action: toggle) {
-                VStack(alignment: .leading, spacing: 5) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack { time; position }.fixedSize(horizontal: true, vertical: false)
-                        VStack(alignment: .leading, spacing: 4) { time; position }
+                HStack(alignment: .top, spacing: 8) {
+                    if chain.linked { badge }
+                    VStack(alignment: .leading, spacing: 5) {
+                        time
+                        Text(trip.displayTitle).font(.subheadline.bold()).multilineTextAlignment(.leading)
+                        level
                     }
-                    Text(trip.displayTitle).font(.subheadline.bold()).multilineTextAlignment(.leading)
-                    level
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(expanded ? .isSelected : [])
             EvTripActionMenu(trip: trip, previousTripTitle: previous, onToggleExcluded: exclude,
                              onToggleCombined: combine, onIgnorePlace: { ignoring = true })
         }
     }
+}
 
-    private var destination: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if chain.index > 0 {
-                Text("Direct from \(chain.trips[chain.index - 1].displayTitle)").font(.caption)
+struct TimelineOutingCard: View {
+    let points: [EvTimeline.Point]
+    let editor: EvTripsModel
+    let minimum: Double
+    let selected: String?
+    let stops: [EvTransientMapStop]
+    let toggle: (String) -> Void
+    let openMap: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(points, id: \.key) { point in
+                if let trip = editor.trips.first(where: { $0.id == point.tripId }) {
+                    SmartShiftTripCard(trip: trip, editor: editor, point: point,
+                                       level: TimelineLevel(point: point, minimum: minimum),
+                                       expanded: selected == point.key,
+                                       chain: TimelineTripChain(trip: trip, ordered: editor.trips),
+                                       first: point.key == points.first?.key, last: point.key == points.last?.key,
+                                       toggle: { toggle(point.key) })
+                        .id(point.key)
+                }
             }
-            if chain.index + 1 < chain.trips.count {
-                Text("Next stop · \(chain.trips[chain.index + 1].displayTitle)").font(.caption)
+            if let point = points.first(where: { $0.key == selected }),
+               let trip = editor.trips.first(where: { $0.id == point.tripId }) {
+                destination(trip, point: point)
+                    .padding(.bottom, 12)
+                    .gaugeMark(points.last?.key ?? point.key, points.last?.afterPct, tail: true)
             }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func destination(_ trip: EvTripForecast, point: EvTimeline.Point) -> some View {
+        let chain = TimelineTripChain(trip: trip, ordered: editor.trips)
+        return VStack(alignment: .leading, spacing: 6) {
             if stops.contains(where: { $0.id == trip.stableKey }),
                let distance = chain.distance(returnsHome: point.endpoint == .home) {
                 Text(distance).font(.caption)
@@ -114,7 +159,7 @@ struct SmartShiftTripCard: View {
                 Text("\(point.endpoint == .home ? "Back home" : "At this stop") · \(time, style: .time)")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            SmartShiftStopMap(chain: chain, stops: stops, openMap: openMap)
+            SmartShiftStopMap(chain: chain, stops: stops, openMap: { openMap(trip.stableKey) })
         }
     }
 }

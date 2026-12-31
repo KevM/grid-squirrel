@@ -78,12 +78,35 @@ struct SmartShiftStopMap: View {
         let radius = pins.map { pin in
             center.distance(from: CLLocation(latitude: pin.location.latitude, longitude: pin.location.longitude))
         }.max() ?? 0
-        let width = max(pins.count == 1 ? 750.0 : 240.0, radius * 3.5)
+        let width = max(1600, radius * 3.5)
         return MKCoordinateRegion(center: center.coordinate, latitudinalMeters: width, longitudinalMeters: width)
     }
 
+    /// Combine only the card's annotations. Keep the original places and route for the week map.
+    static func markers(_ pins: [WeekPin], in region: MKCoordinateRegion) -> [WeekPin] {
+        var groups: [WeekPin] = []
+        for pin in pins {
+            let point = pin.location
+            if let index = groups.firstIndex(where: { group in
+                let latitude = abs(point.latitude - group.location.latitude) / region.span.latitudeDelta
+                let longitude = abs(point.longitude - group.location.longitude)
+                let width = 36 + 15 * (group.visits.count + pin.visits.count - 2)
+                let horizontal = min(longitude, 360 - longitude) / region.span.longitudeDelta
+                return latitude * 190 < 36 && horizontal * 190 < Double(width)
+            }) {
+                groups[index].visits += pin.visits
+                groups[index].visits.sort { $0.number < $1.number }
+            } else {
+                groups.append(pin)
+            }
+        }
+        return groups
+    }
+
     private func preview(_ pins: [WeekPin]) -> some View {
-        let position = Self.region(pins).map { MapCameraPosition.region($0) } ?? .automatic
+        let region = Self.region(pins)
+        let position = region.map { MapCameraPosition.region($0) } ?? .automatic
+        let markers = region.map { Self.markers(pins, in: $0) } ?? pins
         return Map(position: .constant(position), interactionModes: []) {
             ForEach(chain.trips.indices.dropFirst(), id: \.self) { index in
                 if let from = pins.first(where: { $0.visits.contains { $0.number == index } }),
@@ -93,8 +116,10 @@ struct SmartShiftStopMap: View {
                         .stroke(Color.emphasis, style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [1, 6]))
                 }
             }
-            ForEach(pins) { pin in
-                Annotation("", coordinate: coordinate(pin)) {
+            ForEach(markers) { pin in
+                let active = pin.visits.first { $0.stop.id == selected.stableKey }?.stop
+                let location = active.map { SmartShiftTripPins.coordinate($0.latitude, $0.longitude) }
+                Annotation("", coordinate: location ?? coordinate(pin)) {
                     marker(pin)
                 }
                 .annotationTitles(.hidden)

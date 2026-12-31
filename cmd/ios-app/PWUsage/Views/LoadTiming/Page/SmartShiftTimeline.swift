@@ -11,6 +11,7 @@ struct SmartShiftTimeline: View {
     var simulation = EvSimulationModel()
     var previewAPI: (any EvPreviewAPI)?
     var refresh: @MainActor () async -> Void = {}
+    @State private var adjusting = false
     @State var state = SmartShiftTimelineState()
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -53,6 +54,10 @@ struct SmartShiftTimeline: View {
                 track
             }
             footer
+        }
+        .sheet(isPresented: $adjusting) {
+            ChargeTimePicker(simulation: simulation, zone: zone, currency: wire.currencyCode,
+                             apply: { adjusting = false; apply($0) })
         }
         .environment(\.timeZone, zone)
         .onChange(of: state.selected) { old, new in
@@ -155,14 +160,17 @@ struct SmartShiftTimeline: View {
         }
         .buttonStyle(.plain)
         let rows = rows(day)
-        if folded || rows.isEmpty {
+        if (folded && !simulation.dragging) || rows.isEmpty {
             Color.clear.frame(height: 1).gaugeMark(day.id, day.end)
         } else {
-            ForEach(rows) { row in
-                switch row {
+            ForEach(TimelineGroup.rows(rows, trips: editor.trips)) { group in
+                switch group.first {
                 case .event(let point):
-                    let preview = simulation.candidate?.timeline?.points.first { $0.key == point.key }
-                    event(point.kind == .trip ? preview ?? point : point).id(point.key)
+                    if point.kind == .trip {
+                        outing([point] + group.rest)
+                    } else {
+                        event(point).id(point.key)
+                    }
                 case .skipped(let point):
                     if let key = point.sessionKey {
                         Button("Charge skipped · Undo") { undo(key) }
@@ -176,6 +184,15 @@ struct SmartShiftTimeline: View {
         }
     }
 
+    private func outing(_ points: [EvTimeline.Point]) -> some View {
+        let displayed = points.map { original in
+            simulation.candidate?.timeline?.points.first { $0.key == original.key } ?? original
+        }
+        return TimelineOutingCard(points: displayed, editor: editor, minimum: wire.floorPct,
+                                  selected: state.selected, stops: stops?.stops ?? [],
+                                  toggle: { state.select($0) }, openMap: { openWeek($0) })
+    }
+
     private func undo(_ key: String) {
         state.selected = nil
         fetch(key, undo: true)
@@ -184,6 +201,21 @@ struct SmartShiftTimeline: View {
     private func fetch(_ key: String, undo: Bool = false) {
         guard let previewAPI else { return }
         simulation.fetch(key, ready: ready, api: previewAPI, undo: undo, refresh: refresh)
+    }
+
+    private func handle(_ point: EvTimeline.Point, _ charge: EvPlannedChargeSession) -> ChargeHandle? {
+        guard let key = point.sessionKey, ready.wire.previewToken != nil, previewAPI != nil,
+              (EvTimeline.instant(point.startAt) ?? .distantPast) > .now else { return nil }
+        func prepare() {
+            if simulation.focus != key || simulation.message != nil { fetch(key) }
+        }
+        return ChargeHandle(interval: charge.interval(zone: zone), pick: {
+            prepare()
+            adjusting = true
+        }, begin: {
+            prepare()
+            return simulation.beginDrag()
+        }, cancel: { simulation.endDrag($0) })
     }
 
     private func apply(_ option: EvChargeOption) {
@@ -200,7 +232,7 @@ struct SmartShiftTimeline: View {
                 rows.append(.skipped(point))
             }
         }
-        for option in simulation.moves {
+        for option in simulation.moves where simulation.dragging {
             guard let time = option.charge?.startAt, let start = EvTimeline.instant(time) else { continue }
             if calendar.isDate(day.date, inSameDayAs: start) { rows.append(.move(option)) }
         }
@@ -209,13 +241,12 @@ struct SmartShiftTimeline: View {
 
     @ViewBuilder
     private func controls(_ key: String) -> some View {
-        if simulation.loading {
+        if simulation.loading, simulation.focus == key {
             ProgressView("Checking home charging times…")
         } else if simulation.focus == key {
             VStack(alignment: .leading, spacing: 4) {
                 if !simulation.moves.isEmpty {
-                    Label("Drag to a time or tap it", systemImage: "line.3.horizontal")
-                        .frame(minHeight: 44).draggable(simulation.dragID)
+                    Button("Adjust time") { adjusting = true }.frame(minHeight: 44)
                 }
                 if let skip = simulation.options.first(where: { $0.edit.kind == "skip" && $0.timeline != nil }) {
                     Text(simulation.effect(skip, baseline: ready.wire))
@@ -248,18 +279,12 @@ struct SmartShiftTimeline: View {
         let toggle = { state.select(point.key) }
         let level = TimelineLevel(point: point, minimum: wire.floorPct)
         switch point.kind {
-        case .trip:
-            if let trip = editor.trips.first(where: { $0.id == point.tripId }) {
-                SmartShiftTripCard(trip: trip, editor: editor, point: point, level: level,
-                                   expanded: expanded, stops: stops?.stops ?? [],
-                                   chain: TimelineTripChain(trip: trip, ordered: editor.trips),
-                                   toggle: toggle, openMap: { openWeek(trip.stableKey) })
-            }
+        case .trip: EmptyView() // Rendered together in TimelineOutingCard.
         case .charge:
             let stable = simulation.chosen ?? ready.wire
             if let charge = stable.sessions.first(where: { $0.key == point.sessionKey })?.charge {
                 TimelineChargeCard(charge: charge, point: point, level: level, currency: wire.currencyCode,
-                                   expanded: expanded, toggle: toggle)
+                                   expanded: expanded, toggle: toggle, handle: handle(point, charge))
                 if expanded, let key = point.sessionKey {
                     controls(key)
                 }

@@ -61,8 +61,15 @@ struct TimelineTripChainTests {
         let pins = returning.pins(in: [stop(1, latitude: 43.750), stop(4, latitude: 43.752)])
         #expect(pins.count == 2)
         let region = try #require(SmartShiftStopMap.region(pins))
-        #expect(region.span.latitudeDelta > 0.002)
+        #expect(region.span.latitudeDelta > 0.014)
         #expect(region.span.latitudeDelta < 0.02)
+        let markers = SmartShiftStopMap.markers(pins, in: region)
+        #expect(markers.count == 1)
+        #expect(markers.first?.visits.map(\.number) == [1, 2])
+        let far = returning.pins(in: [stop(1, latitude: 43.75), stop(4, latitude: 43.81)])
+        let wide = try #require(SmartShiftStopMap.region(far))
+        #expect(wide.span.latitudeDelta > 0.06)
+        #expect(SmartShiftStopMap.markers(far, in: wide).count == 2)
     }
 
     @Test func proximityAloneNeverCreatesALink() throws {
@@ -72,7 +79,7 @@ struct TimelineTripChainTests {
         let solo = TimelineTripChain(trip: first, ordered: [first, second])
         #expect(!solo.linked)
         let region = try #require(SmartShiftStopMap.region(solo.pins(in: stops)))
-        #expect(region.span.latitudeDelta > 0.004)
+        #expect(region.span.latitudeDelta > 0.014)
         let grouped = TimelineTripChain(trip: first, ordered: [first, trip(2, linked: true)])
         let pins = grouped.pins(in: stops)
         #expect(pins.count == 1)

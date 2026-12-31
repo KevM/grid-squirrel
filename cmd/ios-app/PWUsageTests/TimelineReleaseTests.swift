@@ -7,6 +7,17 @@
 
     @MainActor
     struct TimelineReleaseTests {
+        @Test func groupedStopsKeepIndependentBatteryPoints() throws {
+            let busy = TimelineExample.busy.ready
+            let rows = busy.days[0].events.map(ChargeRow.event)
+            let groups = TimelineGroup.rows(rows, trips: busy.joined)
+            #expect(groups.count == 4)
+            #expect(groups[1].id == "trip-1")
+            #expect(groups[1].rest.map(\.key) == ["trip-2"])
+            let interrupted = TimelineGroup.rows([rows[1], rows[4], rows[2]], trips: busy.joined)
+            #expect(interrupted.count == 3)
+        }
+
         @Test func outlook() throws {
             let busy = TimelineExample.busy.ready
             #expect(busy.days.map(\.end) == [80, 80, 57])
@@ -41,6 +52,15 @@
             }
         }
 
+        @Test func dragPayloadCanBeReadByTheStringDropTarget() async throws {
+            let id = EvSimulationModel().beginDrag()
+            let provider = ChargeHandle.Coordinator.provider(id)
+            let value: String = try await withCheckedThrowingContinuation { continuation in
+                _ = provider.loadTransferable(type: String.self) { continuation.resume(with: $0) }
+            }
+            #expect(value == id)
+        }
+
         @Test func simulation() async throws {
             let sample = TimelineExample.busy.ready
             var retired = false
@@ -59,7 +79,21 @@
             #expect(model.display(ready) == ready.wire)
             await model.fetch(key, ready: ready, api: api, refresh: {})?.value
             let move = try #require(model.moves.first)
+            let drag = model.beginDrag()
+            model.candidate = move
+            #expect(model.dragging)
+            #expect(model.display(ready) == move.timeline)
+            model.endDrag(drag)
+            #expect(!model.dragging)
+            #expect(model.display(ready) == ready.wire)
+            #expect(model.state.edits.isEmpty)
+            model.cancel()
+            await model.fetch(key, ready: ready, api: api, refresh: {})?.value
+            let next = model.beginDrag()
+            model.endDrag(drag)
+            #expect(next != drag && model.dragging)
             model.use(move, ready: ready)
+            #expect(!model.dragging)
             #expect(model.display(ready).sessions.first?.charge.startAt == TimelineExample.time(0, 16))
             model.reset()
             #expect(model.display(ready) == ready.wire)

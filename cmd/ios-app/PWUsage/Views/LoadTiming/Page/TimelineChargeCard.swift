@@ -8,6 +8,7 @@ struct TimelineChargeCard: View {
     let currency: String
     let expanded: Bool
     let toggle: () -> Void
+    let handle: ChargeHandle?
     @Environment(\.timeZone) private var zone
 
     private var daylight: Bool {
@@ -19,24 +20,30 @@ struct TimelineChargeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button(action: toggle) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Label("Charge at home", systemImage: daylight ? "sun.max.fill" : "bolt.fill")
-                            .font(.subheadline.bold())
-                        Spacer()
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
+            HStack(alignment: .top, spacing: 0) {
+                Button(action: toggle) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Label("Charge at home", systemImage: daylight ? "sun.max.fill" : "bolt.fill")
+                                .font(.subheadline.bold())
+                            Spacer()
+                            Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption)
+                        }
+                        Text(charge.interval(zone: zone)).font(.subheadline)
+                        HStack {
+                            level
+                            Spacer()
+                            Text(charge.estimatedCost, format: .currency(code: currency)).font(.caption)
+                        }
                     }
-                    Text(charge.interval(zone: zone)).font(.subheadline)
-                    HStack {
-                        level
-                        Spacer()
-                        Text(charge.estimatedCost, format: .currency(code: currency)).font(.caption)
-                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                .buttonStyle(.plain)
+                if let handle {
+                    handle.frame(width: 44, height: 44)
+                        .padding(.top, -10).padding(.trailing, -8)
+                }
             }
-            .buttonStyle(.plain)
             .gaugeMark(point.key, point.afterPct)
             if expanded {
                 details.gaugeMark(point.key, point.afterPct, tail: true)

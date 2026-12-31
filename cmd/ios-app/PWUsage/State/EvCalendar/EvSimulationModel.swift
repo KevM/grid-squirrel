@@ -14,6 +14,7 @@ final class EvSimulationModel {
     var message: String?
     var accepted = false
     var candidate: EvChargeOption?
+    private(set) var dragging = false
     private(set) var dragID = UUID().uuidString
     private var generation = 0
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -52,7 +53,20 @@ final class EvSimulationModel {
         accepted = false
     }
 
+    func beginDrag() -> String {
+        dragID = UUID().uuidString
+        dragging = true
+        return dragID
+    }
+
+    func endDrag(_ id: String) {
+        guard id == dragID else { return }
+        candidate = nil
+        dragging = false
+    }
+
     func cancel() {
+        dragging = false
         dragID = UUID().uuidString
         generation += 1
         task?.cancel()
