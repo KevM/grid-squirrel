@@ -2,15 +2,20 @@ import PWUsageCore
 import SwiftUI
 
 extension LoadTimingView {
-    // A saved plan can answer the headline before the live forecast allows a timeline request.
+    struct TimelineTask: Equatable {
+        let active: Bool
+        let request: EvTimelineModel.Request?
+    }
+
+    // Wait for the live forecast before presenting a saved headline that the timeline may replace.
     func waitingForTimelineForecast(_ pass: SmartShiftPass) -> Bool {
         guard case .waiting(.some) = coordinator.evForecastState else { return false }
-        return pass.priced.plan != nil && isSelected && coordinator.canRequestAccountData
+        return pass.priced.plan != nil && !coordinator.requiresSignIn
             && coordinator.evCalendarAPI is any EvTimelineAPI && !coordinator.evForecastRefreshFailed
     }
 
     func timelineRequest(_ pass: SmartShiftPass) -> EvTimelineModel.Request? {
-        guard isSelected, coordinator.canRequestAccountData, coordinator.selectedSiteID == site.id,
+        guard coordinator.canRequestAccountData, coordinator.selectedSiteID == site.id,
               coordinator.evCalendarAPI is any EvTimelineAPI,
               !coordinator.awaitingLocationForecast, let plan = pass.priced.plan,
               let forecast = coordinator.loadedEvForecast, forecast.siteId == site.id,
@@ -30,9 +35,16 @@ extension LoadTimingView {
         let editor = timeline.retainedEditor(for: request) ?? EvTripsPresentation(
             coordinator: coordinator, siteID: site.id, jobID: request.plan.id, api: coordinator.evCalendarAPI).model
         while !Task.isCancelled, editor.isCurrent() {
-            guard let expiry = await timeline.load(request, api: api, editor: editor, now: coordinator.now, refresh: {
-                await coordinator.refreshAfterTripEdit()
-            }) else { return }
+            let expiry: Date
+            if let ready = timeline.current(request, now: coordinator.now()) {
+                expiry = ready.expiry
+            } else {
+                guard let loaded = await timeline.load(request, api: api, editor: editor,
+                                                       now: coordinator.now, refresh: {
+                                                           await coordinator.refreshAfterTripEdit()
+                                                       }) else { return }
+                expiry = loaded
+            }
             let delay = max(1, expiry.timeIntervalSince(coordinator.now()))
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
             guard !Task.isCancelled, timeline.isLoaded(request) else { return }

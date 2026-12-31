@@ -29,9 +29,10 @@ final class EvTimelineModel {
     private var fallback: Request?
 
     // SwiftUI renders once before the request task starts.
-    func isPending(_ request: Request?) -> Bool {
+    func isPending(_ request: Request?, now: Date) -> Bool {
         guard let request else { return false }
-        return ready?.request != request && fallback != request
+        if let ready, ready.request == request { return ready.expiry <= now }
+        return fallback != request
     }
 
     @ObservationIgnored private var token = 0

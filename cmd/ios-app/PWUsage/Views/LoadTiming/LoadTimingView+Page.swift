@@ -3,24 +3,22 @@ import SwiftUI
 
 /// The shared page for the open job: notice, answer, battery, then its trips or start times.
 extension LoadTimingView {
-    func page(_ pass: SmartShiftPass, answer: SmartShiftAnswer) -> some View {
+    func page(_ pass: SmartShiftPass, answer: SmartShiftAnswer, ready: EvTimelineModel.Ready?) -> some View {
         ScrollViewReader { reader in
-            jobPage(pass, answer: answer, reader: reader)
+            jobPage(pass, answer: answer, reader: reader, ready: ready)
         }
     }
 
-    private func jobPage(_ pass: SmartShiftPass, answer: SmartShiftAnswer, reader: ScrollViewProxy) -> some View {
+    private func jobPage(_ pass: SmartShiftPass, answer: SmartShiftAnswer, reader: ScrollViewProxy,
+                         ready: EvTimelineModel.Ready?) -> some View {
         let refresh = SmartShiftRefreshTimes.next(
             comparison: pass.priced.plan == nil ? pass.priced.evaluation?.result.comparison : nil,
             plan: pass.priced.plan, planExpiry: coordinator.evForecastState.nextPlanExpiry(now: pass.now),
             now: pass.now)
         let summary = tripSummary(for: pass.job, now: pass.now, hasPlan: pass.priced.plan != nil)
-        let request = timelineRequest(pass)
-        let ready = timeline.current(request, now: pass.now)
-        let pending = timeline.isPending(request) || waitingForTimelineForecast(pass)
-        let hasMap = ready == nil && !pending && (summary.map(tripsHaveMap) ?? false)
+        let hasMap = ready == nil && (summary.map(tripsHaveMap) ?? false)
         return SmartShiftPage(supportingScrolls: !hasMap, onScrollOffsetChange: scrollOffsetChanged) {
-            primary(pass, answer: timelineAnswer(answer, ready: ready), showingTimeline: ready != nil || pending)
+            primary(pass, answer: timelineAnswer(answer, ready: ready), showingTimeline: ready != nil)
         } wideLeading: {
             // In two columns the list and the other cards sit on the left and the map alone fills the right.
             if let summary, hasMap {
@@ -38,8 +36,6 @@ extension LoadTimingView {
                 refresh: { await coordinator.refreshAfterTripEdit() })
                 carPrompt(pass.job)
                 SolarLocationInvitationCard(coordinator: coordinator)
-            } else if pending {
-                ProgressView("Loading battery outlook…").frame(maxWidth: .infinity)
             } else {
                 supporting(pass, summary: summary, hasMap: hasMap)
             }
@@ -49,9 +45,6 @@ extension LoadTimingView {
         }
         // A new job starts at the top, with a headline to track.
         .id(pass.job.id)
-        .onChange(of: ready?.wire.asOf) { _, _ in simulation.reset() }
-        .onChange(of: request) { _, _ in simulation.reset() }
-        .task(id: request) { await loadTimeline(request) }
         // A trip that leaves the list can't stay picked. (Another job's pick and a pick whose trip is gone are
         // also dealt with in the body, which stays while the loading page replaces this one.)
         .onChange(of: summary?.next.map(\.stableKey) ?? []) { _, keys in tripMap.selection.reconcile(with: keys) }

@@ -38,21 +38,37 @@ extension LoadTimingView {
             SmartShiftPageContent.resolve(
                 $0.priced, refreshSettled: coordinator.refreshSettled, billUnavailable: coordinator.bill.isUnavailable)
         }
+        let request = pass.flatMap(timelineRequest)
+        let now = pass?.now ?? .now
+        let ready = timeline.current(request, now: now)
+        let waiting = timeline.isPending(request, now: now)
+            || pass.map(waitingForTimelineForecast) == true
         let route = SmartShiftScreenRoute.resolve(
             jobsUnavailable: SmartShiftJobsNotice.from(profileStore.loadState) == .unavailable,
             jobsLoading: profileStore.loadState == .loading, hasJob: selectedProfile != nil,
             pass: content.map { $0 == .loading ? .waiting : .answered } ?? .missing,
-            billUnavailable: coordinator.bill.isUnavailable)
-        return Group {
+            billUnavailable: coordinator.bill.isUnavailable, timelinePending: waiting)
+        // Keep the request alive across the loading → page transition.
+        return ZStack {
             switch route {
             case .jobsUnavailable: scrolling { jobsUnavailableView }
             // One place for every wait, so the page's clock runs from the first wait to the answer.
             case .loading: SmartShiftPageLoading(showsBattery: selectedProfile?.kind == .car)
             case .noJobs: scrolling { noJobsCard }
-            case .page: if let pass, let answer = content?.answer { page(pass, answer: answer) }
+            case .page: if let pass, let answer = content?.answer { page(pass, answer: answer, ready: ready) }
             case .noResponse: noResponsePage
             }
         }
+        .task(id: TimelineTask(active: isSelected, request: request)) {
+            guard isSelected else {
+                if let request, timeline.isLoaded(request) { return }
+                timeline.reset()
+                return
+            }
+            await loadTimeline(request)
+        }
+        .onChange(of: ready?.wire.asOf) { _, _ in simulation.reset() }
+        .onChange(of: request) { _, _ in simulation.reset() }
         .onChange(of: pass?.answers, initial: true) { _, answers in
             if let answers { menuAnswers = answers }
         }

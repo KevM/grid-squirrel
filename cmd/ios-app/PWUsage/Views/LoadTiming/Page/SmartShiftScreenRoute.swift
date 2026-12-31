@@ -13,12 +13,12 @@ enum SmartShiftScreenRoute: Equatable {
     }
 
     static func resolve(jobsUnavailable: Bool, jobsLoading: Bool, hasJob: Bool, pass: Pass,
-                        billUnavailable: Bool) -> SmartShiftScreenRoute {
+                        billUnavailable: Bool, timelinePending: Bool = false) -> SmartShiftScreenRoute {
         if jobsUnavailable { return .jobsUnavailable }
         if jobsLoading { return .loading }
         if !hasJob { return .noJobs }
         switch pass {
-        case .answered: return .page
+        case .answered: return timelinePending ? .loading : .page
         case .waiting: return .loading
         case .missing: return billUnavailable ? .noResponse : .loading
         }
