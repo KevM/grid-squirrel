@@ -251,7 +251,8 @@ struct SmartShiftTimeline: View {
         case .trip:
             if let trip = editor.trips.first(where: { $0.id == point.tripId }) {
                 SmartShiftTripCard(trip: trip, editor: editor, point: point, level: level,
-                                   expanded: expanded, stop: stops?.stops.first { $0.id == trip.stableKey },
+                                   expanded: expanded, stops: stops?.stops ?? [],
+                                   chain: TimelineTripChain(trip: trip, ordered: editor.trips),
                                    toggle: toggle, openMap: { openWeek(trip.stableKey) })
             }
         case .charge:

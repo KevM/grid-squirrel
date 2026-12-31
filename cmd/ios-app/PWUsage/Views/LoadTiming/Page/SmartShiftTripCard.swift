@@ -1,4 +1,3 @@
-import MapKit
 import PWUsageCore
 import SwiftUI
 
@@ -8,7 +7,8 @@ struct SmartShiftTripCard: View {
     let point: EvTimeline.Point
     let level: TimelineLevel
     let expanded: Bool
-    let stop: EvTransientMapStop?
+    let stops: [EvTransientMapStop]
+    let chain: TimelineTripChain
     let toggle: () -> Void
     let openMap: () -> Void
     @State private var ignoring = false
@@ -60,20 +60,32 @@ struct SmartShiftTripCard: View {
         editor.toggleCombined(trip)
     }
 
+    private var time: some View {
+        HStack {
+            EvCalendarMarker(subscriptionID: trip.subscriptionId)
+            if let start = EvTimeline.instant(trip.startAt) {
+                Text(start, style: .time).font(.caption).foregroundStyle(.secondary)
+            }
+            Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
+        }
+    }
+
+    @ViewBuilder private var position: some View {
+        if chain.linked {
+            Label(chain.position, systemImage: "link")
+                .font(.caption.weight(.semibold)).foregroundStyle(Color.emphasis)
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(Color.emphasis.opacity(0.1), in: Capsule())
+        }
+    }
+
     private var header: some View {
         HStack(alignment: .top, spacing: 0) {
             Button(action: toggle) {
                 VStack(alignment: .leading, spacing: 5) {
-                    if trip.chainedFromPrevious, let previous {
-                        Label("Direct from \(previous)", systemImage: "arrow.turn.down.right")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        EvCalendarMarker(subscriptionID: trip.subscriptionId)
-                        if let start = EvTimeline.instant(trip.startAt) {
-                            Text(start, style: .time).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
+                    ViewThatFits(in: .horizontal) {
+                        HStack { time; position }.fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 4) { time; position }
                     }
                     Text(trip.displayTitle).font(.subheadline.bold()).multilineTextAlignment(.leading)
                     level
@@ -88,34 +100,21 @@ struct SmartShiftTripCard: View {
 
     private var destination: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if chain.index > 0 {
+                Text("Direct from \(chain.trips[chain.index - 1].displayTitle)").font(.caption)
+            }
+            if chain.index + 1 < chain.trips.count {
+                Text("Next stop · \(chain.trips[chain.index + 1].displayTitle)").font(.caption)
+            }
+            if stops.contains(where: { $0.id == trip.stableKey }),
+               let distance = chain.distance(returnsHome: point.endpoint == .home) {
+                Text(distance).font(.caption)
+            }
             if point.endpoint != .unknown, let time = point.endAt.flatMap(EvTimeline.instant) {
                 Text("\(point.endpoint == .home ? "Back home" : "At this stop") · \(time, style: .time)")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if let stop {
-                Button(action: openMap) {
-                    Map(interactionModes: []) {
-                        Marker(stop.title, coordinate: SmartShiftTripPins.coordinate(stop.latitude, stop.longitude))
-                    }
-                    .allowsHitTesting(false)
-                    .frame(height: 190)
-                    .overlay(alignment: .topLeading) {
-                        if let miles = trip.distanceMiles {
-                            Text("\(miles.formatted(.number.precision(.fractionLength(0 ... 1)))) mi")
-                                .font(.caption.bold()).padding(7).background(.regularMaterial, in: Capsule())
-                                .padding(8)
-                        }
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .padding(9).background(.regularMaterial, in: Circle()).padding(8)
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain).accessibilityLabel("Show \(trip.displayTitle) on the map")
-            } else {
-                Text("No map available for this trip.").font(.caption).foregroundStyle(.secondary)
-            }
+            SmartShiftStopMap(chain: chain, stops: stops, openMap: openMap)
         }
     }
 }

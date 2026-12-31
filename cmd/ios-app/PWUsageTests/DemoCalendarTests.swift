@@ -56,6 +56,7 @@ struct DemoCalendarTests {
         let view = SmartShiftTimeline(ready: ready, stops: nil, reveal: { _ in }, openTrips: { _ in })
             .frame(width: CGFloat(width)).background(Color(.systemGroupedBackground))
             .environment(\.colorScheme, width == 390 ? .dark : .light)
+            .environment(\.dynamicTypeSize, width == 300 ? .accessibility2 : .large)
         let subscriptions = try await api.fetchEvCalendarForecast(siteID: site, syncIfStale: false).subscriptions
         let host = UIHostingController(rootView: view.environment(\.tripCalendars, subscriptions))
         let size = host.sizeThatFits(in: CGSize(width: width, height: 5000))

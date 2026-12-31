@@ -1,4 +1,6 @@
+import MapKit
 @testable import PWUsage
+import PWUsageCore
 import Testing
 
 struct SmartShiftTimelineTests {
@@ -29,5 +31,52 @@ struct SmartShiftTimelineTests {
         #expect(SmartShiftTripCard.isSwipe(.init(width: -75, height: 9)))
         #expect(!SmartShiftTripCard.isSwipe(.init(width: -40, height: 70)))
         #expect(!SmartShiftTripCard.isSwipe(.init(width: 20, height: 5)))
+    }
+}
+
+@MainActor
+struct TimelineTripChainTests {
+    private func trip(_ id: Int, linked: Bool = false, car: String = "car", excluded: Bool = false) -> EvTripForecast {
+        .init(id: id, subscriptionId: "calendar", vehicleJobId: car, eventUidHash: String(id), date: "2026-12-31",
+              startAt: "2026-12-31T1\(id):00Z", endAt: "2026-12-31T1\(id):30Z", displayTitle: String(id),
+              distanceMiles: 26.7, estimatedWallKwh: 10, chainedFromPrevious: linked, excluded: excluded)
+    }
+
+    private func stop(_ id: Int, latitude: Double) -> EvTransientMapStop {
+        .init(eventUidHash: String(id), vehicleJobId: "car", date: "2026-12-31", title: String(id),
+              latitude: latitude, longitude: -87.71)
+    }
+
+    @Test func eitherCardShowsTheSameOuting() throws {
+        let first = trip(1)
+        let second = trip(4, linked: true)
+        let ordered = [first, trip(2, car: "other"), trip(3, excluded: true), second, trip(5)]
+        let outbound = TimelineTripChain(trip: first, ordered: ordered)
+        let returning = TimelineTripChain(trip: second, ordered: ordered)
+        #expect(outbound.trips.map(\.id) == [1, 4])
+        #expect(outbound.trips == returning.trips)
+        #expect(outbound.position == "Stop 1 of 2")
+        #expect(returning.position == "Stop 2 of 2")
+        #expect(returning.distance(returnsHome: true)?.contains("including the drive home") == true)
+        let pins = returning.pins(in: [stop(1, latitude: 43.750), stop(4, latitude: 43.752)])
+        #expect(pins.count == 2)
+        let region = try #require(SmartShiftStopMap.region(pins))
+        #expect(region.span.latitudeDelta > 0.002)
+        #expect(region.span.latitudeDelta < 0.02)
+    }
+
+    @Test func proximityAloneNeverCreatesALink() throws {
+        let first = trip(1)
+        let second = trip(2)
+        let stops = [stop(1, latitude: 43.750), stop(2, latitude: 43.7501)]
+        let solo = TimelineTripChain(trip: first, ordered: [first, second])
+        #expect(!solo.linked)
+        let region = try #require(SmartShiftStopMap.region(solo.pins(in: stops)))
+        #expect(region.span.latitudeDelta > 0.004)
+        let grouped = TimelineTripChain(trip: first, ordered: [first, trip(2, linked: true)])
+        let pins = grouped.pins(in: stops)
+        #expect(pins.count == 1)
+        #expect(pins.first?.visits.map(\.number) == [1, 2])
+        #expect(grouped.pins(in: [stops[1]]).first?.visits.first?.number == 2)
     }
 }
