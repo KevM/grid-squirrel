@@ -35,7 +35,7 @@ enum RatePlanAiHandoffInputError: LocalizedError, Equatable {
 @MainActor
 @Observable
 final class RatePlanAiHandoffModel {
-    nonisolated static let expectedSchema = "pwusage-rate-plan-handoff/v1"
+    nonisolated static let expectedSchema = "grid-squirrel-rate-plan-handoff/v1"
 
     private struct SchemaEnvelope: Decodable {
         let schema: String?
@@ -102,7 +102,7 @@ final class RatePlanAiHandoffModel {
         else {
             return .failure(.invalidJSON)
         }
-        guard envelope.schema == expectedSchema else {
+        guard envelope.schema == expectedSchema || envelope.schema == "pwusage-rate-plan-handoff/v1" else {
             return .failure(.unsupportedSchema(envelope.schema))
         }
         return .success(candidate)

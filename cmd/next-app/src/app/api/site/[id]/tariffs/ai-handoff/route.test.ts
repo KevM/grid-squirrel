@@ -56,7 +56,11 @@ describe('/api/site/[id]/tariffs/ai-handoff routes', () => {
     expect(res.status).toBe(401);
   });
 
-  it('exports markdown on GET', async () => {
+  it.each([
+    ['web', '', 'grid-squirrel-rate-plan-handoff/v1'],
+    ['older iOS', '', 'pwusage-rate-plan-handoff/v1'],
+    ['updated iOS', '?schema=grid-squirrel-rate-plan-handoff/v1', 'grid-squirrel-rate-plan-handoff/v1'],
+  ])('exports consistent Markdown for %s', async (client, query, schema) => {
     mocks.getTimeline.mockResolvedValueOnce({
       version: 2,
       siteId: 'site-1',
@@ -71,12 +75,13 @@ describe('/api/site/[id]/tariffs/ai-handoff routes', () => {
       holidayDates: [],
       teslaSync: { latestTariffId: null, latestTariffName: null, latestUpdatedAt: null, differsFromActiveManual: false },
     });
-    const req = new NextRequest('http://localhost/api/site/site-1/tariffs/ai-handoff');
+    const req = new NextRequest(`http://localhost/api/site/site-1/tariffs/ai-handoff${query}`);
+    if (client !== 'web') req.headers.set('X-PWUsage-App-Version', '1.0.0');
     const res = await GET(req, { params: Promise.resolve({ id: 'site-1' }) });
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.filename).toBe('pwusage-rate-plan-check.md');
-    expect(body.markdown).toContain('pwusage-rate-plan-handoff/v1');
+    expect(body.filename).toBe('grid-squirrel-rate-plan-check.md');
+    expect(body.markdown.match(/[a-z-]+-rate-plan-handoff\/v1/g)).toEqual(Array(4).fill(schema));
   });
 
   it('returns preview on POST /preview', async () => {

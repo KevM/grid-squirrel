@@ -11,6 +11,12 @@ struct RatePlanAiHandoffModelTests {
         return try MobileContractDecoder.make().decode(TariffAiHandoffPreviewResponse.self, from: Data(json.utf8))
     }
 
+    @Test("Accepts replies from previously exported PWUsage prompts")
+    func acceptsLegacySchema() throws {
+        let json = #"{"schema":"pwusage-rate-plan-handoff/v1","actualPeriods":[]}"#
+        #expect(try RatePlanAiHandoffModel.extractValidatedJSON(from: json).get() == json)
+    }
+
     @Test("Extracts JSON from surrounding Markdown and prose before previewing")
     func stripsProseAndMarkdownAroundJSON() async {
         var sentRawInput: String?
@@ -28,14 +34,14 @@ struct RatePlanAiHandoffModelTests {
         Here is what I found for your utility:
 
         ```json
-        {"schema":"pwusage-rate-plan-handoff/v1","actualPeriods":[]}
+        {"schema":"grid-squirrel-rate-plan-handoff/v1","actualPeriods":[]}
         ```
 
         Hope that helps!
         """
         await model.loadPreview()
 
-        #expect(sentRawInput == #"{"schema":"pwusage-rate-plan-handoff/v1","actualPeriods":[]}"#)
+        #expect(sentRawInput == #"{"schema":"grid-squirrel-rate-plan-handoff/v1","actualPeriods":[]}"#)
         #expect(model.presentedPreview?.reviewHash == "hash-1")
         #expect(model.reviewError == nil)
     }
@@ -57,7 +63,7 @@ struct RatePlanAiHandoffModelTests {
 
         model.rawInput = #"{"schema":"wrong/v1"}"#
         await model.loadPreview()
-        #expect(model.reviewError?.contains("pwusage-rate-plan-handoff/v1") == true)
+        #expect(model.reviewError?.contains("grid-squirrel-rate-plan-handoff/v1") == true)
         #expect(model.presentedPreview == nil)
     }
 
@@ -70,7 +76,7 @@ struct RatePlanAiHandoffModelTests {
                 commit: { _ in throw PWUsageAPIError.invalidResponse }
             )
         )
-        model.rawInput = #"{"schema":"pwusage-rate-plan-handoff/v1"}"#
+        model.rawInput = #"{"schema":"grid-squirrel-rate-plan-handoff/v1"}"#
         await model.loadPreview()
         #expect(model.preview != nil)
         #expect(model.presentedPreview != nil)
@@ -79,7 +85,7 @@ struct RatePlanAiHandoffModelTests {
         model.isVerifiedAgainstBill = true
         #expect(model.canApply)
 
-        model.rawInput = #"{"schema":"pwusage-rate-plan-handoff/v1", "notes":["changed"]}"#
+        model.rawInput = #"{"schema":"grid-squirrel-rate-plan-handoff/v1", "notes":["changed"]}"#
         #expect(model.preview == nil)
         #expect(model.presentedPreview == nil)
         #expect(!model.isAcknowledged)
@@ -97,7 +103,7 @@ struct RatePlanAiHandoffModelTests {
                 commit: { _ in throw RatePlanSelectionError.aiHandoffReviewStale(freshPreview) }
             )
         )
-        model.rawInput = #"{"schema":"pwusage-rate-plan-handoff/v1"}"#
+        model.rawInput = #"{"schema":"grid-squirrel-rate-plan-handoff/v1"}"#
         await model.loadPreview()
         model.isAcknowledged = true
         model.isVerifiedAgainstBill = true
@@ -132,7 +138,7 @@ struct RatePlanAiHandoffModelTests {
                 preview: { _ in
                     await Task.yield()
                     await MainActor.run {
-                        box.model?.rawInput = #"{"schema":"pwusage-rate-plan-handoff/v1","notes":["newer"]}"#
+                        box.model?.rawInput = #"{"schema":"grid-squirrel-rate-plan-handoff/v1","notes":["newer"]}"#
                     }
                     return try Self.makePreview(hash: "stale-hash")
                 },
@@ -140,11 +146,27 @@ struct RatePlanAiHandoffModelTests {
             )
         )
         box.model = model
-        model.rawInput = #"{"schema":"pwusage-rate-plan-handoff/v1"}"#
+        model.rawInput = #"{"schema":"grid-squirrel-rate-plan-handoff/v1"}"#
 
         await model.loadPreview()
 
         #expect(model.preview == nil)
         #expect(model.presentedPreview == nil)
+    }
+}
+
+extension PWUsageAPITests {
+    @Test("Rate plan exports request the Grid Squirrel schema")
+    func requestsGridSquirrelHandoff() async throws {
+        StubURLProtocol.requestHandler = { request in
+            let url = try #require(request.url)
+            let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+            #expect(components.path == "/api/site/site-1/tariffs/ai-handoff")
+            let schema = URLQueryItem(name: "schema", value: "grid-squirrel-rate-plan-handoff/v1")
+            #expect(components.queryItems?.contains(schema) == true)
+            let body = #"{"markdown":"Prompt","filename":"grid-squirrel-rate-plan-check.md"}"#
+            return (try Self.response(request, status: 200), Data(body.utf8))
+        }
+        _ = try await api.exportRatePlanAiHandoff(siteID: "site-1")
     }
 }

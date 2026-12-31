@@ -147,6 +147,8 @@ describe('tariff-ai-handoff', () => {
     const timeline = sampleTimeline();
     const md = buildRatePlanAiHandoffMarkdown(timeline, '2026-11-18');
 
+    expect(md).toContain('grid-squirrel-rate-plan-handoff/v1');
+    expect(md).not.toContain('pwusage');
     // Includes site & period metadata
     expect(md).toContain('Austin Energy');
     expect(md).toContain('America/Chicago');
@@ -216,8 +218,12 @@ Here is what I found from the official Austin Energy tariff sheet and your uploa
 }
 \`\`\`
 Hope this helps!
+\`\`\`json
+{"schema":"other/v1"}
+\`\`\`
 `;
     const parsed = parseRatePlanAiHandoffInput(reply, '2026-11-18');
+    expect(parsed.schema).toBe(AI_HANDOFF_SCHEMA);
     expect(parsed.notes).toEqual(['Added regulatory charge of $0.012/kWh from bill.']);
     expect(parsed.sources).toEqual(['https://austinenergy.com/rates', 'User-provided utility bill (2026-08)']);
     expect(parsed.actualPeriods).toHaveLength(1);

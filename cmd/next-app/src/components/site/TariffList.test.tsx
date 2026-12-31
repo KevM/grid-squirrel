@@ -217,7 +217,7 @@ describe('TariffList v2 timeline', () => {
     );
     expect(modalHtml).toContain('Check with Your AI Assistant');
     expect(modalHtml).toContain('You can also attach a PDF or photo of your utility bill');
-    expect(modalHtml).toContain('pwusage-rate-plan-handoff/v1');
+    expect(modalHtml).toContain('grid-squirrel-rate-plan-handoff/v1');
 
     const aiImportedHtml = renderTimeline({
       ...baseTimeline,
