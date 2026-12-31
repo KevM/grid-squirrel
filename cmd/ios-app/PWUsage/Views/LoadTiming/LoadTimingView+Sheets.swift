@@ -8,7 +8,7 @@ extension LoadTimingView {
             .sheet(isPresented: $isProfileSheetPresented) {
                 LoadProfilesSheet(store: profileStore)
             }
-            .sheet(item: $carSheet, onDismiss: refreshCalendarForecast) { target in
+            .sheet(item: $carSheet, onDismiss: finishBatteryEdit) { target in
                 CarQuickEditSheet(store: profileStore, carID: target.id, shownCharge: target.shownCharge)
             }
             .sheet(isPresented: $isSolarForecastSheetPresented) {
@@ -36,6 +36,15 @@ extension LoadTimingView {
                         detailsSnapshot = nil
                     })
             }
+    }
+
+    private func finishBatteryEdit() {
+        let id = batteryEdit?.id
+        let siteID = site.id
+        Task {
+            await coordinator.refreshEvCalendarForecast(afterJobEditsIn: profileStore, siteID: siteID)
+            if batteryEdit?.id == id { batteryEdit?.refreshed = true }
+        }
     }
 
     private func openPendingSolarSettings() {

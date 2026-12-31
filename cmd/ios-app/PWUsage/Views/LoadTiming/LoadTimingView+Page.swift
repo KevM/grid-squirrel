@@ -71,7 +71,7 @@ extension LoadTimingView {
         SmartShiftTimelinePage(onScrollOffsetChange: scrollOffsetChanged, updatingTrips: ready.updatingTrips) {
             hero(pass, answer: answer, ready: ready)
         } battery: {
-            batteryCard(pass, hideChart: true)
+            batteryCard(pass, timeline: ready, answer: answer)
             SmartShiftJobsOfflineNote(store: profileStore)
         } outlook: {
             SmartShiftTimeline(ready: ready, stops: coordinator.evMapStops, reveal: {
@@ -139,10 +139,11 @@ extension LoadTimingView {
     }
 
     @ViewBuilder
-    private func batteryCard(_ pass: SmartShiftPass, hideChart: Bool = false) -> some View {
+    private func batteryCard(_ pass: SmartShiftPass, timeline: EvTimelineModel.Ready? = nil,
+                             answer: SmartShiftAnswer? = nil) -> some View {
         let plan = batteryPlan(for: pass)
         if let level = SmartShiftBatteryLevel(profile: pass.job, plan: plan) {
-            let projection = hideChart || pass.priced.plan == nil ? nil : plan.flatMap {
+            let projection = timeline != nil || pass.priced.plan == nil ? nil : plan.flatMap {
                 EvBatteryProjection(
                     plan: $0,
                     efficiency: pass.job.carSettings?.chargingEfficiency ?? CarLoadSettings.defaultChargingEfficiency,
@@ -151,6 +152,7 @@ extension LoadTimingView {
             SmartShiftBatteryCard(level: level, projection: projection) {
                 // The sheet opens on the level the card shows, not the job's older saved one.
                 let shown = plan == nil ? nil : level.percent
+                if let timeline, let answer { batteryEdit = BatteryEdit(baseline: timeline, answer: answer) }
                 openCarSheet(for: pass.job, shownCharge: shown)
             }
         }

@@ -43,16 +43,22 @@ extension LoadTimingView {
         let ready = timeline.current(request, now: now)
         let check = ChargePlanTask(active: isSelected, request: request, issued: ready?.wire.asOf)
         let checking = isSelected && ready != nil && checkedCharges != check
-        let editing = timeline.editingSnapshot(request, now: now, checking: checking)
-        let answer = content?.answer.map { simulation.timelineAnswer($0, ready: editing ?? ready) }
-        var answers = pass?.answers
-        if let pass, let answer { answers?[pass.job.id] = answer }
         let waiting = checking || timeline.isPending(request, now: now)
             || pass.map(waitingForTimelineForecast) == true
+        let scope = BatteryEditScope(job: pass?.job.id, site: coordinator.selectedSiteID,
+                                     account: coordinator.accountScopeID, generation: coordinator.siteGeneration,
+                                     location: coordinator.evLocationRevision)
+        let battery = coordinator.canRequestAccountData && isSelected && (ready == nil || checking)
+            ? batteryEdit?.snapshot(scope: scope, now: now, pending: waiting) : nil
+        let editing = battery ?? timeline.editingSnapshot(request, now: now, checking: checking)
+        let answer = battery == nil ? content?.answer.map { simulation.timelineAnswer($0, ready: editing ?? ready) }
+            : batteryEdit?.answer
+        var answers = pass?.answers
+        if let pass, let answer { answers?[pass.job.id] = answer }
         let route = SmartShiftScreenRoute.resolve(
             jobsUnavailable: SmartShiftJobsNotice.from(profileStore.loadState) == .unavailable,
             jobsLoading: profileStore.loadState == .loading, hasJob: selectedProfile != nil,
-            pass: content.map { $0 == .loading ? .waiting : .answered } ?? .missing,
+            pass: content.map { _ in answer == nil ? .waiting : .answered } ?? .missing,
             billUnavailable: coordinator.bill.isUnavailable, timelinePending: waiting && editing == nil)
         // Keep the request alive across the loading → page transition.
         return ZStack {
@@ -78,6 +84,9 @@ extension LoadTimingView {
             guard !Task.isCancelled, checkedCharges != check else { return }
             await resumeCharges(ready)
             if !Task.isCancelled { checkedCharges = check }
+        }
+        .onChange(of: batteryEdit?.refreshed == true && !waiting) { _, settled in
+            if settled { batteryEdit = nil }
         }
         .onChange(of: checking ? nil : answers, initial: true) { _, answers in
             if let answers { menuAnswers = answers }

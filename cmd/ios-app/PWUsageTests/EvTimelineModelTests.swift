@@ -43,6 +43,32 @@ struct EvTimelineModelTests {
         }
     }
 
+    @Test func batteryEditBridgesTheForecastGapOnlyForTheSameCarAndHome() async throws {
+        _ = await model.load(request(), api: api, editor: editor(), now: { now }, refresh: {})
+        let baseline = try #require(model.current(request(), now: now))
+        var edit = LoadTimingView.BatteryEdit(baseline: baseline, answer: .init(headline: "Charge at home"))
+        model.reset()
+        let scope = LoadTimingView.BatteryEditScope(job: plan.id, site: "home", account: "me",
+                                                    generation: 1, location: 0)
+        func snapshot(time: Date? = nil, pending: Bool = false,
+                      change: (inout LoadTimingView.BatteryEditScope) -> Void = { _ in }) -> EvTimelineModel.Ready? {
+            var current = scope
+            change(&current)
+            return edit.snapshot(scope: current, now: time ?? now, pending: pending)
+        }
+        #expect(snapshot()?.updatingTrips == true)
+        #expect(model.current(request(), now: now) == nil)
+        #expect(snapshot { $0.job = "another" } == nil)
+        #expect(snapshot { $0.site = "away" } == nil)
+        #expect(snapshot { $0.account = "other" } == nil)
+        #expect(snapshot { $0.generation = 2 } == nil)
+        #expect(snapshot { $0.location = 2 } == nil)
+        #expect(snapshot(time: baseline.expiry) == nil)
+        edit.refreshed = true
+        #expect(snapshot(pending: true) != nil)
+        #expect(snapshot() == nil)
+    }
+
     @Test func cancelledOfflineAndStalePreviews() async throws {
         _ = await model.load(request(), api: api, editor: editor(), now: { now }, refresh: {})
         let ready = try #require(model.current(request(), now: now))

@@ -22,6 +22,7 @@ struct LoadTimingView: View {
     @ObservedObject var profileStore: LoadProfileStore
     @State var isProfileSheetPresented = false
     /// The car whose charge sheet is open, fixed when it opened so a switch of job can't change it.
+    @State var batteryEdit: BatteryEdit?
     @State var carSheet: SmartShiftCarSheetTarget?
     @State var isSolarForecastSheetPresented = false
     @State var isCalendarSettingsPresented = false
@@ -166,6 +167,7 @@ struct LoadTimingView: View {
         // another job has other trips, so its pick and map position start over, and a trip that is gone can't
         // stay picked.
         .onChange(of: Self.shownJobID(store: profileStore)) {
+            batteryEdit = nil
             tripMap.reset()
             weekReturn = nil
             weekMap = nil
