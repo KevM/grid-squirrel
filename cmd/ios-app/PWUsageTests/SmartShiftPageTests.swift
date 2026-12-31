@@ -20,6 +20,14 @@ struct SmartShiftPageTests {
         #expect(!SmartShiftPageLayout.usesTwoColumns(width: 640, isAccessibilitySize: true))
     }
 
+    @Test func gaugeGrowsOnlyWithRoomInTheOutlookColumn() {
+        #expect(SmartShiftPageLayout.gaugeWidth(outlookColumn: nil, isAccessibilitySize: false) == 54)
+        #expect(SmartShiftPageLayout.gaugeWidth(outlookColumn: 300, isAccessibilitySize: false) == 54)
+        #expect(SmartShiftPageLayout.gaugeWidth(outlookColumn: 456, isAccessibilitySize: false) == 68)
+        #expect(SmartShiftPageLayout.gaugeWidth(outlookColumn: 900, isAccessibilitySize: false) == 84)
+        #expect(SmartShiftPageLayout.gaugeWidth(outlookColumn: 900, isAccessibilitySize: true) == 30)
+    }
+
     // MARK: - Out of date
 
     @Test func aFailedRequestIsOutOfDateWhateverIsSaved() {

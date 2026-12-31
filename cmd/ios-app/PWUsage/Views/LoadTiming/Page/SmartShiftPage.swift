@@ -8,6 +8,12 @@ enum SmartShiftPageLayout {
     /// The scrolling column's coordinate space, for an owner that tracks where a block sits in it.
     static let scrollSpace = "smartShiftPageScroll"
 
+    static func gaugeWidth(outlookColumn: CGFloat?, isAccessibilitySize: Bool) -> CGFloat {
+        if isAccessibilitySize { return 30 }
+        guard let outlookColumn else { return 54 }
+        return min(84, max(54, (outlookColumn * 0.15).rounded()))
+    }
+
     static func usesTwoColumns(width: Double, isAccessibilitySize: Bool, compactHeight: Bool = false) -> Bool {
         !compactHeight && !isAccessibilitySize && width >= twoColumnMinimumWidth
     }
@@ -18,6 +24,8 @@ private struct SmartShiftTwoColumnsKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    @Entry var smartShiftOutlookWidth: CGFloat?
+
     /// True inside `SmartShiftPage` while it shows two columns, so a block that draws differently there (the
     /// trips with their map) can tell.
     var smartShiftTwoColumns: Bool {
@@ -149,16 +157,20 @@ struct SmartShiftTimelinePage<Hero: View, Battery: View, Outlook: View, Footer: 
             let wide = SmartShiftPageLayout.usesTwoColumns(
                 width: proxy.size.width, isAccessibilitySize: typeSize.isAccessibilitySize,
                 compactHeight: verticalSize == .compact)
+            let inset: CGFloat = 20
+            let gap: CGFloat = 20
             let columns = wide
-                ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+                ? AnyLayout(HStackLayout(alignment: .top, spacing: gap))
                 : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
-            let sidebar = max(280, (proxy.size.width - 60) * 0.4)
+            let available = proxy.size.width - 2 * inset - gap
+            let sidebar = max(280, available * 0.4)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     hero
                     columns {
                         if !wide { battery }
                         VStack(alignment: .leading, spacing: 14) { outlook }
+                            .environment(\.smartShiftOutlookWidth, wide ? available - sidebar : nil)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         VStack(alignment: .leading, spacing: 14) {
                             if wide { battery }
@@ -167,7 +179,7 @@ struct SmartShiftTimelinePage<Hero: View, Battery: View, Outlook: View, Footer: 
                         .frame(width: wide ? sidebar : nil, alignment: .leading)
                     }
                 }
-                .padding(20)
+                .padding(inset)
                 .frame(maxWidth: wide ? .infinity : SectionTheme.maxContentWidth)
                 .frame(maxWidth: .infinity)
                 .coordinateSpace(name: SmartShiftPageLayout.scrollSpace)

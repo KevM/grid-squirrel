@@ -15,13 +15,16 @@ struct SmartShiftTimeline: View {
     @State var state = SmartShiftTimelineState()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.smartShiftOutlookWidth) private var outlookWidth
 
     private var wire: EvTimeline { simulation.display(ready) }
     private var days: [EvTimeline.OutlookDay] { simulation.chosen?.outlook ?? ready.days }
     private var editor: EvTripsModel { ready.editor }
     private var keys: [String] { days.flatMap { $0.events.map(\.key) } }
     private var zone: TimeZone { TimeZone(identifier: wire.timeZone) ?? .gmt }
-    private var width: CGFloat { typeSize.isAccessibilitySize ? 30 : 54 }
+    private var gaugeWidth: CGFloat {
+        SmartShiftPageLayout.gaugeWidth(outlookColumn: outlookWidth, isAccessibilitySize: typeSize.isAccessibilitySize)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -79,13 +82,13 @@ struct SmartShiftTimeline: View {
                 section(day)
             }
         }
-        .padding(.leading, width + 10)
+        .padding(.leading, gaugeWidth + 10)
         .padding(.bottom, 5) // Keep the last folded day’s marker inside the rounded track.
         .timelineMap(trips: editor.trips, stops: stops?.stops ?? [])
         .backgroundPreferenceValue(GaugeMarks.self) { marks in
             SmartShiftGauge(marks: marks, floor: wire.floorPct, selected: state.selected)
                 .opacity(ready.updatingTrips ? 0.25 : 1)
-                .frame(width: width).frame(maxWidth: .infinity, alignment: .leading)
+                .frame(width: gaugeWidth).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
