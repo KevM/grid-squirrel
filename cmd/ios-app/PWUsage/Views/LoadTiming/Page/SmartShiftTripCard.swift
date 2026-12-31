@@ -201,7 +201,14 @@ struct TimelineOutingCard: View {
                     .font(.caption).foregroundStyle(.secondary)
                     .hiddenWhileUpdating(updating)
             }
-            SmartShiftStopMap(chain: chain, stops: stops, openMap: { openMap(trip.stableKey) })
+            SmartShiftStopMap(chain: chain, stops: stops, selectStop: { stop in
+                guard stop.id != trip.id else { return }
+                if let target = points.first(where: { $0.tripId == stop.id }) {
+                    toggle(target.key)
+                } else {
+                    openMap(stop.stableKey)
+                }
+            }, openMap: { openMap(trip.stableKey) })
         }
     }
 }

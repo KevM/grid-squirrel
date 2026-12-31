@@ -44,9 +44,13 @@ struct TimelineTripChain {
 struct SmartShiftStopMap: View {
     let chain: TimelineTripChain
     let stops: [EvTransientMapStop]
+    let selectStop: (EvTripForecast) -> Void
     let openMap: () -> Void
 
     @Environment(\.tripCalendars) private var calendars
+    @State private var feature: MapFeature?
+    @State private var destination: MKMapItem?
+    @State private var resolving = false
     @State private var visibleRect: MKMapRect?
 
     private var selected: EvTripForecast { chain.trips[chain.index] }
@@ -57,18 +61,28 @@ struct SmartShiftStopMap: View {
             if let name = stop.applePlaceName, name != selected.displayTitle {
                 Label(name, systemImage: "mappin").font(.caption)
             }
-            Button(action: openMap) {
-                preview(pins)
-                    .allowsHitTesting(false)
-                    .frame(height: 190)
-                    .overlay(alignment: .topTrailing) {
+            preview(pins)
+                .frame(height: 190)
+                .overlay(alignment: .topTrailing) {
+                    Button(action: openMap) {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .padding(9).background(.regularMaterial, in: Circle()).padding(8)
+                            .padding(9).background(.regularMaterial, in: Circle())
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Show \(selected.displayTitle) on the week map")
+                    .buttonStyle(.plain)
+                    .padding(6)
+                    .accessibilityLabel("Show \(selected.displayTitle) on the day map")
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .mapItemDetailSheet(item: $destination)
+                .task(id: resolving) {
+                    guard resolving else { return }
+                    defer { resolving = false }
+                    let item = await TripMapPlace.stop(stop).item()
+                    guard !Task.isCancelled, feature == nil else { return }
+                    destination = item
+                }
+                .onChange(of: selected.stableKey) { feature = nil; resolving = false; destination = nil }
         } else {
             Text("No map available for this trip.").font(.caption).foregroundStyle(.secondary)
         }
@@ -88,7 +102,7 @@ struct SmartShiftStopMap: View {
     private func preview(_ pins: [WeekPin]) -> some View {
         let region = Self.region(pins)
         let position = region.map { MapCameraPosition.region($0) } ?? .automatic
-        return Map(position: .constant(position), interactionModes: []) {
+        return Map(position: .constant(position), interactionModes: [], selection: $feature) {
             if !chain.linked, let pin = pins.first {
                 Annotation("", coordinate: coordinate(pin)) { marker(pin) }
                     .annotationTitles(.hidden)
@@ -103,6 +117,8 @@ struct SmartShiftStopMap: View {
             }
         }
         .mapStyle(.standard(elevation: .flat))
+        .mapFeatureSelectionDisabled { $0.kind != .pointOfInterest }
+        .mapFeatureSelectionAccessory(.sheet)
         .onMapCameraChange { visibleRect = $0.rect }
         .overlay {
             if chain.linked, let visibleRect {
@@ -134,8 +150,10 @@ struct SmartShiftStopMap: View {
                         path.addLine(to: center)
                     }
                     .stroke(color, lineWidth: 1.5)
+                    .allowsHitTesting(false)
                     Circle().fill(color).stroke(.white, lineWidth: 1.5)
                         .frame(width: 8, height: 8).position(anchor)
+                        .allowsHitTesting(false)
                 }
             }
             ForEach(pins.indices, id: \.self) { index in
@@ -164,13 +182,31 @@ struct SmartShiftStopMap: View {
             if chain.linked {
                 ForEach(pin.visits, id: \.number) { visit in
                     let active = visit.stop.id == selected.stableKey
-                    Text("\(visit.number)").font(.system(size: 15, weight: .bold))
-                        .frame(width: 28, height: 28)
-                        .foregroundStyle(active ? Color.white : Color.black)
-                        .background(active ? Color.blue : tintForVisit(visit), in: Circle())
+                    Button {
+                        feature = nil
+                        selectStop(chain.trips[visit.number - 1])
+                    } label: {
+                        Text("\(visit.number)").font(.system(size: 15, weight: .bold))
+                            .frame(width: 28, height: 28)
+                            .foregroundStyle(active ? Color.white : Color.black)
+                            .background(active ? Color.blue : tintForVisit(visit), in: Circle())
+                            .contentShape(Rectangle().inset(by: pin.visits.count == 1 ? -8 : -1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Stop \(visit.number), \(chain.trips[visit.number - 1].displayTitle)")
+                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
             } else {
-                Image(systemName: "mappin.circle.fill").font(.title).foregroundStyle(.blue)
+                Button { resolving = true } label: {
+                    if resolving {
+                        ProgressView().frame(width: 28, height: 28)
+                    } else {
+                        Image(systemName: "mappin.circle.fill").font(.title).foregroundStyle(.blue)
+                            .contentShape(Rectangle().inset(by: -8))
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Show place details for \(selected.displayTitle)")
             }
         }
         .padding(2).background(.background, in: Capsule())
