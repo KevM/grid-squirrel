@@ -1,5 +1,5 @@
 import type { TrmnlSection } from './types';
-import { renderSocChart, renderBatterySocGlyphStrip } from '../charts';
+import { renderSocChart, renderBatterySocGlyphStrip } from '../soc-chart';
 import * as components from '../components';
 
 export const socSection: TrmnlSection = {

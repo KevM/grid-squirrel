@@ -10,6 +10,10 @@ The [preview document](presentation/trmnl-preview-document.ts) wraps the same ma
 
 [Authentication](../../../../../Authentication.md#workflow-2-trmnl-install-and-configuration) covers setup and callback verification. The [repository](server/trmnl-installation-repo.ts) owns atomic installation claims. Preserve the [loose pending flow](../../../../../DesignDecisions.md#3-loose-pending-trmnl-installation-flow) across webhook retries.
 
+## Charts
+
+[Energy paths](presentation/charts.ts), [battery charts](presentation/soc-chart.ts) and mashups share [site-local ticks](presentation/chart-axis.ts). The battery line uses [centered smoothing](../../lib/soc-chart.ts). Glyphs use measured checkpoints.
+
 ## Dashboard readings
 
 [Usage aggregation](domain/tou-aggregation.ts) groups bill periods for the display using [Billing’s shared usage buckets](../billing/domain/usage-buckets.ts). Keep versions distinct until pricing and prefer embedded schedules when IDs overlap. [Bill labels](presentation/display-bill.ts) distinguish unavailable totals from zero. [Battery selection](domain/battery-reading.ts) checks both source and cache age, then tries the latest stored row and chart samples in order. Only current live power determines charging direction.
