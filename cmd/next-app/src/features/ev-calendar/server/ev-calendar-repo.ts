@@ -1,3 +1,4 @@
+import { activeFeeds, withLockedCalendars } from './calendar-transaction';
 import type { CalendarColor, CalendarSubscription, TripForecast, IgnoredLocation, TripSkipReason } from '../contracts/calendar';
 import { mappedHomeGuard } from '@/lib/home-membership-access';
 import {
@@ -207,14 +208,8 @@ export interface SiteForecastBasis {
 
 type Queryable = Pick<Pool, 'query'> | PoolClient;
 
-// Suspension keeps the feed and its normal expiry clock. Use the same membership
-// test for fetching, the in-flight revision check, planning and completed drives.
-const activeFeeds = () => `SELECT feed.id FROM "SiteCalendarSubscription" feed
-    JOIN "SiteMember" owner ON owner.site_id = feed.site_id AND owner.user_id = feed.created_by_user_id
-    WHERE feed.site_id = $1 AND owner.access_suspended_at IS NULL ${mappedHomeGuard('owner')}`;
-
 async function readForecastBasis(db: Queryable, siteId: string, memberId?: string): Promise<SiteForecastBasis> {
-    // Sequential on purpose: lockForecastBasis passes a transaction client.
+    // Sequential on purpose: withLockedCalendars passes a transaction client.
     const tripFlags = await db.query<{ event_uid_hash: string; vehicle_job_id: string; excluded: boolean; chain_override: boolean | null }>(
         `SELECT event_uid_hash, vehicle_job_id, excluded, chain_override
          FROM "SiteCalendarTripForecast"
@@ -450,7 +445,7 @@ export class EvCalendarRepo {
         subscriptionId: string,
         pruning?: { now: Date; cars: readonly VehiclePruneCar[] },
     ): Promise<boolean> {
-        return this.withSiteEditLock(siteId, async client => {
+        return this.withSiteEditLock(siteId, async (client, earliestCreated) => {
             const existsRes = await client.query(
                 'SELECT 1 FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id = $2 AND created_by_user_id = $3',
                 [siteId, subscriptionId, this.memberId],
@@ -458,11 +453,6 @@ export class EvCalendarRepo {
             if ((existsRes.rowCount ?? 0) === 0) return false;
 
             if (pruning) {
-                const subRes = await client.query<{ created_at: Date | null }>(
-                    'SELECT MIN(created_at) AS created_at FROM "SiteCalendarSubscription" WHERE site_id = $1',
-                    [siteId],
-                );
-                const earliestCreated = subRes.rows[0]?.created_at ?? null;
                 await this.pruneAndDeductInTx(client, siteId, pruning.now, pruning.cars, earliestCreated, []);
             }
             const res = await client.query(
@@ -534,16 +524,8 @@ export class EvCalendarRepo {
         forecasts: ReadonlyArray<{ subscriptionId: string; trips: readonly PlannedTrip[] | null; fetch?: CalendarFetchRecord }>,
         pruning?: { now: Date; cars: readonly VehiclePruneCar[] },
     ): Promise<Map<string, TripForecast[]> | null> {
-        const client = await this.db.connect();
-        try {
-            await client.query('BEGIN');
-            // Plan edits hold these rows too (withSiteEditLock), so the basis read below cannot
-            // change before commit.
-            const owned = await client.query<{ id: string; created_at: Date }>(
-                `SELECT id, created_at FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id IN (${activeFeeds()}) ORDER BY id FOR UPDATE`,
-                [siteId],
-            );
-            const ownedIds = new Set(owned.rows.map(row => row.id));
+        return withLockedCalendars<Map<string, TripForecast[]> | null>(this.db, siteId, 'active', async (client, feeds, earliestCreated) => {
+            const ownedIds = new Set(feeds.map(row => row.id));
             const current = await readForecastBasis(client, siteId, this.memberId);
             if (
                 current.calendars !== basis.calendars
@@ -551,8 +533,7 @@ export class EvCalendarRepo {
                 || !sameBoolMap(current.chainOverrides, basis.chainOverrides)
                 || !sameSet(current.ignoredLocationHashes, basis.ignoredLocationHashes)
             ) {
-                await client.query('ROLLBACK');
-                return null;
+                return { value: null, rollback: true };
             }
 
             if (pruning) {
@@ -574,10 +555,6 @@ export class EvCalendarRepo {
                         }
                     }
                 }
-                const earliestCreated = owned.rows.reduce<Date | null>(
-                    (min, row) => (!min || row.created_at < min ? row.created_at : min),
-                    null,
-                );
                 await this.pruneAndDeductInTx(client, siteId, pruning.now, pruning.cars, earliestCreated, plannedFinished);
             }
 
@@ -631,14 +608,8 @@ export class EvCalendarRepo {
                 );
                 stored.set(subscriptionId, res.rows.map(mapTrip));
             }
-            await client.query('COMMIT');
-            return stored;
-        } catch (error) {
-            await client.query('ROLLBACK').catch(() => undefined);
-            throw error;
-        } finally {
-            client.release();
-        }
+            return { value: stored };
+        });
     }
 
     /**
@@ -650,17 +621,7 @@ export class EvCalendarRepo {
         now: Date,
         cars: readonly VehiclePruneCar[] | ((client: PoolClient) => Promise<readonly VehiclePruneCar[]>),
     ): Promise<number> {
-        const client = await this.db.connect();
-        try {
-            await client.query('BEGIN');
-            const owned = await client.query<{ created_at: Date }>(
-                'SELECT created_at FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id FOR UPDATE',
-                [siteId],
-            );
-            const earliestCreated = owned.rows.reduce<Date | null>(
-                (min, row) => (!min || row.created_at < min ? row.created_at : min),
-                null,
-            );
+        return withLockedCalendars(this.db, siteId, 'all', async (client, _feeds, earliestCreated) => {
             // The scheduled reader resolves jobs under the same locks as replacement.
             const pruneCars = typeof cars === 'function' ? await cars(client) : cars;
             const deleted = await this.pruneAndDeductInTx(client, siteId, now, pruneCars, earliestCreated, []);
@@ -672,14 +633,8 @@ export class EvCalendarRepo {
                     [siteId],
                 );
             }
-            await client.query('COMMIT');
-            return deleted;
-        } catch (error) {
-            await client.query('ROLLBACK').catch(() => undefined);
-            throw error;
-        } finally {
-            client.release();
-        }
+            return { value: deleted };
+        });
     }
 
     private async pruneAndDeductInTx(
@@ -920,20 +875,14 @@ export class EvCalendarRepo {
      * It clears only the editor's validators, so the next sync re-reads their calendars
      * and re-chains the site instead of keeping trips routed around the old plan.
      */
-    private async withSiteEditLock<T>(siteId: string, edit: (client: PoolClient) => Promise<T>): Promise<T> {
-        const client = await this.db.connect();
-        try {
-            await client.query('BEGIN');
-            await client.query('SELECT 1 FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id FOR UPDATE', [siteId]);
-            const result = await edit(client);
+    private async withSiteEditLock<T>(
+        siteId: string,
+        edit: (client: PoolClient, earliestCreated: Date | null) => Promise<T>,
+    ): Promise<T> {
+        return withLockedCalendars(this.db, siteId, 'all', async (client, _feeds, earliestCreated) => {
+            const value = await edit(client, earliestCreated);
             await client.query('UPDATE "SiteCalendarSubscription" SET last_parsed_at = NULL WHERE site_id = $1 AND created_by_user_id = $2', [siteId, this.memberId]);
-            await client.query('COMMIT');
-            return result;
-        } catch (error) {
-            await client.query('ROLLBACK').catch(() => undefined);
-            throw error;
-        } finally {
-            client.release();
-        }
+            return { value };
+        });
     }
 }

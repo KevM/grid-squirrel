@@ -24,7 +24,10 @@ it.each([
     const statements: string[] = [];
     const query = async (sql: string, args: unknown[] = []) => {
         statements.push(sql);
-        if (sql.includes('MIN(created_at)')) return { rows: [{ created_at: new Date(0) }] };
+        if (sql.includes('ORDER BY id FOR UPDATE')) return { rows: [
+            { id: 'calendar', created_at: now },
+            { id: 'older', created_at: new Date(0) },
+        ] };
         if (sql.includes('FROM "SiteCalendarTripForecast"')) {
             expect(sql.includes('site_id = $1 AND end_at <= $2')).toBe(true);
             expect(args[1] === now).toBe(true);
@@ -46,6 +49,7 @@ it.each([
             comfortFloorPct: 20, calendarTags: [], isDefaultCalendarCar: true },
     }] });
     expect(removed).toBe(true);
+    expect(statements.some(sql => sql.includes('MIN(created_at)'))).toBe(false);
     expect(statements.filter(sql => /^(DELETE|INSERT|COMMIT)/.test(sql)).map(sql => sql.split(' ')[2] ?? sql))
         .toEqual(['"SiteCalendarTripForecast"', '"SiteProcessedCalendarTrip"', '"VehicleSocSnapshot"', '"SiteCalendarSubscription"', 'COMMIT']);
 });
