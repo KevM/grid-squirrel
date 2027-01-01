@@ -765,6 +765,34 @@ describe.skipIf(!safeActivityTestSocket)('TariffTimelineRepo & Tesla sync preced
      WHERE p.site_id = $1 ORDER BY p.effective_from`, [siteId]
   )).rows;
 
+  it('prefers the covering Tesla rate over preserved and newer versions for export credit', async () => {
+    const db = local.database;
+    const repo = new TariffTimelineRepo();
+    const site = 's-export-credit';
+    await db.query(`INSERT INTO "Site"(id, user_id, timezone, json) VALUES ($1, 'u1', 'UTC', '{}')`, [site]);
+    const read = (date?: string) => repo.loadSitePublicConversionContext(site, date);
+    expect(await read()).toEqual({ hasTeslaSellFallback: false, fallbackSellRate: 0 });
+    await db.query(`INSERT INTO "Tariff"(site_id, name, source, version, is_current, updated)
+      SELECT $1, 'Rate', 'tesla', n, false, date '2026-01-01' + n FROM generate_series(1,3) n`, [site]);
+    await db.query(`INSERT INTO "TariffSeason"(tariff_id,name,from_month,from_day,to_month,to_day,buy_rate,sell_rate)
+      SELECT id,'Year',1,1,12,31,0.25,version * 0.01 FROM "Tariff" WHERE site_id=$1`, [site]);
+    await db.query(`INSERT INTO "TariffSchedule"(season_id,name,buy_rate,sell_rate,from_day_of_week,to_day_of_week,from_hour,from_minute,to_hour,to_minute)
+      SELECT s.id,'OFF_PEAK',s.buy_rate,s.sell_rate,0,6,0,0,24,0 FROM "TariffSeason" s
+      JOIN "Tariff" t ON t.id=s.tariff_id WHERE t.site_id=$1`, [site]);
+    await db.query(`INSERT INTO "TariffEffectivePeriod"(site_id,tariff_id,effective_from,effective_to,source)
+      SELECT site_id,id,'2026-01-01','2026-01-31','tesla' FROM "Tariff" WHERE site_id=$1 AND version=1`, [site]);
+    await db.query(`WITH chosen AS (
+      INSERT INTO "TariffSelection"(site_id,scope,tariff_id,effective_from,source,choice_kind,candidate_kind)
+      SELECT site_id,'actual',id,'2026-01-01','tesla','owner','restore_tesla' FROM "Tariff" WHERE site_id=$1 AND version=2
+      RETURNING id, tariff_id
+    ) INSERT INTO "TariffSelectionOriginal"(selection_id,site_id,scope,effective_from,effective_to,original_tariff_id)
+      SELECT id,$1,'actual','2026-01-01','2026-02-28',tariff_id FROM chosen`, [site]);
+    expect((await read('2026-01-31')).fallbackSellRate).toBe(0.01);
+    expect((await read('2026-02-28')).fallbackSellRate).toBe(0.02);
+    expect((await read('2026-03-01')).fallbackSellRate).toBe(0.03);
+    expect((await read()).fallbackSellRate).toBe(0.03);
+  });
+
   it('matches every Tesla version, even one that no longer owns a span, and walks back from the earliest match', async () => {
     const siteId = 's-unspanned-first-version';
     await local.database.query(`INSERT INTO "Site"(id, user_id, timezone, json, utility, rate_country, rate_country_source) VALUES ($1, 'u1', 'America/Chicago', '{}', 'We Energies', 'US', 'owner')`, [siteId]);
