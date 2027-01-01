@@ -1,4 +1,4 @@
-import type { OnboardingFinishReason, SiteHistoryOnboardingRow } from '@/lib/history-onboarding-repo';
+import type { OnboardingFinishReason, SiteHistoryOnboardingRow } from '@/features/solar/contracts/history-onboarding';
 import type { readSolarHistoryDays } from '@/lib/history-day-reads';
 import type { SolarLayoutRepo } from './solar-layout-repo';
 import type { SiteSolarLayoutRow } from '@/features/solar/contracts/layout';
