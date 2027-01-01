@@ -1,11 +1,11 @@
-import { isSafeDeletionSelection } from '@/lib/account-deletion-request';
+import { isSafeDeletionSelection } from '@/features/account-deletion/contracts/deletion';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
 import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
 import { createSiteTeslaClient, restoreBattery, type RestoreResult } from '@/features/battery-saver/server/battery-hold-service';
-import { accountFingerprint, logEvent } from './observability';
-import { verifyAfterAccountDeletion } from './history-archive/post-delete-sweep';
-import { SiteRepo } from './site-repo';
-import { createTeslaClientForSiteMember } from './tesla-client-factory';
+import { accountFingerprint, logEvent } from '@/lib/observability';
+import { verifyAfterAccountDeletion } from '@/lib/history-archive/post-delete-sweep';
+import { SiteRepo } from '@/lib/site-repo';
+import { createTeslaClientForSiteMember } from '@/lib/tesla-client-factory';
 
 export interface AccountDeletionSite {
     id: string;

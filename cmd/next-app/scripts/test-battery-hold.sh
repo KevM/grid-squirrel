@@ -22,7 +22,7 @@ export BATTERY_HOLD_TEST_SOCKET="$hold_socket"
 # Keep unrelated migration and query load out of that timing window.
 npm test -- --run src/features/battery-saver/server/battery-hold-activity-delivery-postgres.test.ts "$@"
 # Run account deletion without concurrent migrations competing for its test budget.
-npm test -- --run src/lib/account-deletion-postgres.test.ts "$@"
+npm test -- --run src/features/account-deletion/server/account-deletion-postgres.test.ts "$@"
 npm test -- --run src/lib/emergency-rehearsal-postgres.test.ts src/features/battery-saver/server/battery-hold-postgres.test.ts src/features/battery-saver/server/battery-hold-activity-postgres.test.ts \
   scripts/credential-boundaries.test.ts src/features/battery-saver/server/battery-hold-cron-postgres.test.ts src/features/battery-saver/server/battery-hold-activity-test-db.test.ts \
   src/lib/tariff-timeline-repo-postgres.test.ts src/lib/tariff-selection-audit-postgres.test.ts \

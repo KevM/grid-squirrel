@@ -1,21 +1,21 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { readdir, readFile } from 'node:fs/promises';
-import { retryArchiveErasure } from '../../scripts/retry-archive-erasure';
-import { purgeSiteObjects } from './history-archive/post-delete-sweep';
-import { attemptErasure } from './history-archive/erasure';
-import { MemoryObjectStore } from './history-archive/memory-object-store';
+import { retryArchiveErasure } from '../../../../scripts/retry-archive-erasure';
+import { purgeSiteObjects } from '@/lib/history-archive/post-delete-sweep';
+import { attemptErasure } from '@/lib/history-archive/erasure';
+import { MemoryObjectStore } from '@/lib/history-archive/memory-object-store';
 import { randomUUID } from 'node:crypto';
 
 const local = vi.hoisted(() => ({ database: undefined as unknown as import('pg').Pool }));
-vi.mock('./db', () => ({ pool: {
+vi.mock('@/lib/db', () => ({ pool: {
   query: (...args: unknown[]) => Reflect.apply(local.database.query, local.database, args),
   connect: () => local.database.connect(),
 } }));
 
-import { objectStoreFromEnv } from './history-archive/config';
-import { LOCAL_BUCKET, LOCAL_PREFIX } from './history-archive/local-archive';
+import { objectStoreFromEnv } from '@/lib/history-archive/config';
+import { LOCAL_BUCKET, LOCAL_PREFIX } from '@/lib/history-archive/local-archive';
 import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion-repo';
-vi.mock('./site-membership-flag', () => ({ siteMembershipEnabled: () => true }));
+vi.mock('@/lib/site-membership-flag', () => ({ siteMembershipEnabled: () => true }));
 import { BatteryHoldRepo } from '@/features/battery-saver/server/battery-hold-repo';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from '@/features/battery-saver/server/battery-hold-activity-test-db';
 

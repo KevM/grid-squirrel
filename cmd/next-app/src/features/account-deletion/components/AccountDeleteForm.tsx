@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Form';
 import { SectionCard } from '@/components/ui/SectionCard';
 import type { TeslaAppId } from '@/lib/tesla-apps';
-import { ACCOUNT_DELETE_CONFIRMATION, requestAccountDeletion } from '@/lib/account-deletion-request';
+import { ACCOUNT_DELETE_CONFIRMATION } from '../contracts/deletion';
+import { requestAccountDeletion } from './account-deletion-request';
 
 export function AccountDeleteForm({ children, teslaApp }: {
     children?: React.ReactNode;

@@ -15,7 +15,7 @@ vi.mock('@/lib/user-repo', () => ({
     },
 }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
-vi.mock('@/lib/account-deletion-service', () => ({ getAccountDeletionSites: mocks.getSites }));
+vi.mock('@/features/account-deletion/server/account-deletion-service', () => ({ getAccountDeletionSites: mocks.getSites }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
 vi.mock('@/lib/reauth', () => ({ resolveReauthReason: mocks.reauth }));
 

@@ -2,7 +2,7 @@ import { POST } from '@/app/api/site/[id]/battery-hold/route';
 import { NextRequest } from 'next/server';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { DELETE } from '@/app/api/user/route';
-import { requestAccountDeletion } from './account-deletion-request';
+import { requestAccountDeletion } from '@/features/account-deletion/components/account-deletion-request';
 
 const mocks = vi.hoisted(() => ({
     commandClient: vi.fn(), overview: vi.fn(), remove: vi.fn(), repair: vi.fn(), verifyArchive: vi.fn(),
@@ -15,7 +15,7 @@ vi.mock('./observability', () => ({
     observeRoute: (_path: string, handler: unknown) => handler,
     accountFingerprint: () => 'fictional', logEvent: vi.fn(),
 }));
-vi.mock('./account-deletion-repo', () => ({
+vi.mock('@/features/account-deletion/server/account-deletion-repo', () => ({
     ActiveBatterySaverError: class extends Error {},
     AccountDeletionRepo: class {
         getSitesForDeletion = mocks.overview;
